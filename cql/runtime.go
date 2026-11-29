@@ -12,4 +12,9 @@ func rowReaderFromCursor(columns Columns, cursor *wire.Cursor, lease *wire.Lease
 	return RowReader{columns: columns, cursor: cursor, lease: wire.RefOf(lease)}
 }
 func setParamOwnership(w *ParamWriter, owned bool) { w.ownBorrowed = owned }
-func beginStreamRow(r *StreamRowReader)            { r.index = 0 }
+func beginStreamRow(r *StreamRowReader) {
+	r.index = 0
+	if r.shared != nil {
+		r.shared.grown = 0
+	}
+}

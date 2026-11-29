@@ -1165,7 +1165,8 @@ limits. Streaming codecs still write seeded caller destinations. Set
 execopt.StreamOptions.Incremental for explicit bounded receive; the exclusive-connection,
 raw receive, transform, read-ahead and working-storage clauses below describe
 that explicit mode. execopt.StreamLimits receive budgets apply to incremental mode,
-except DiscardBytes, which a buffered stream also uses; a buffered stream given
+except DiscardBytes and MaxGrowBytes, which a buffered stream also uses; a
+buffered stream given
 MaxMetadataBytes, ReadAheadBytes or MaxTransformBytes is rejected.
 All framing, malformed-value, cancellation and decoder checks remain mandatory
 in both modes. Incremental native read-ahead is bounded by its configured limit
@@ -1196,13 +1197,14 @@ func (s *RowStream[R]) OutputStarted() bool // a row reached caller storage
 // package execopt
 type StreamOptions struct { // overrides come from PreparedStream.With
     Incremental bool
-    Limits StreamLimits // without Incremental, only DiscardBytes may be set
+    Limits StreamLimits // without Incremental, only DiscardBytes and MaxGrowBytes may be set
 }
 type StreamLimits struct {
     MaxMetadataBytes int64
     ReadAheadBytes int
     DiscardBytes int
     MaxTransformBytes int64
+    MaxGrowBytes int64 // per-row growth beyond seeded []byte/slice capacity; 0 allows none
 }
 
 // package cql: the streaming plans carry a Stream prefix.
@@ -1212,7 +1214,7 @@ type StreamStatement[P, R any] struct { // fields in memory-layout order
     CQL string
     Idempotent bool
 }
-func NewStreamStatement[P, R any](text string, params ParamEncoder[P], rows StreamRowDecoder[R]) StreamStatement[P, R]
+func NewStreamStatement[P, R any](text string, params ParamEncoder[P], rows StreamRowDecoder[R]) StreamStatement[P, R] // Idempotent
 func (StreamStatement[P, R]) WithIdempotent(bool) StreamStatement[P, R]
 type StreamRowDecoder[R any] interface {
     Compile(Columns) (CompiledStreamRow[R], error)
@@ -1234,6 +1236,7 @@ func StreamColumn[R, V any](string, StreamDecoder[V], func(*R) *V) StreamOutputF
 func StreamColumnAt[R, V any](int, StreamDecoder[V], func(*R) *V) StreamOutputField[R]
 func StreamIgnoreColumn[R any](string) StreamOutputField[R]
 func StreamRowInto[R any](reset func(*R), fields ...StreamOutputField[R]) StreamRowDecoder[R] // reset may be nil
+func StreamRow[R any](fields ...StreamOutputField[R]) StreamRowDecoder[R] // StreamRowInto(nil, fields...)
 func StreamOneColumn[T any](StreamDecoder[T]) StreamRowDecoder[T]
 func StreamRowOf[R any](...StructOption) (StreamRowDecoder[R], error)
 func MustStreamRowOf[R any](...StructOption) StreamRowDecoder[R]

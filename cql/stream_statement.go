@@ -48,7 +48,11 @@ func (s StreamStatement[P, R]) WithIdempotent(idempotent bool) StreamStatement[P
 // also inside a slice or a Nullable.
 // A [][]byte field decodes a sequence of blobs, or with `stream=Text` or
 // `stream=Varint` one of those. Storage of []byte and
-// slice fields is reused across rows. A string, time.Time, time.Duration,
+// slice fields is reused across rows, and must be seeded with the capacity
+// the largest value needs, nested lists' elements included, so their lengths
+// must be known in advance, unless execopt.StreamLimits.MaxGrowBytes lets a
+// row grow them; a value that does not fit fails the row with a
+// StreamCapacityError. A string, time.Time, time.Duration,
 // Decimal or pointer field decodes with an allocating decoder (StreamString,
 // StreamTimestampTime, StreamTimeDuration, StreamDecimal, StreamPointer),
 // a new value for each row; a map field needs WithStreamDecoder, as of

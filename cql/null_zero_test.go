@@ -101,7 +101,7 @@ func TestUDTAddedField(t *testing.T) {
 			Age  int32
 		}
 		grown2 := CodecTestMust(UDTType("ks", "person", ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "age", Type: integer}))
-		row := StreamRowInto(nil,
+		row := StreamRow(
 			StreamColumn("name", StreamTextBytes, func(v *streamed) *[]byte { return &v.Name }),
 			StreamColumn("age", StreamInt32, func(v *streamed) *int32 { return &v.Age }))
 		dst := streamed{Name: make([]byte, 0, 8), Age: 99}

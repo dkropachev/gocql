@@ -148,6 +148,13 @@ type streamRowsPlan[R any] struct {
 func StreamRowInto[R any](reset func(*R), fields ...StreamOutputField[R]) StreamRowDecoder[R] {
 	return streamRowsCodec[R]{reset: reset, fields: streamDeclarations(fields)}
 }
+// StreamRow maps result columns into caller storage with fields, as
+// StreamRowInto(nil, fields...) does: for a row whose fields map all its
+// state, it has no reset to pass. It is the streaming twin of Row.
+func StreamRow[R any](fields ...StreamOutputField[R]) StreamRowDecoder[R] {
+	return StreamRowInto(nil, fields...)
+}
+
 func (c streamRowsCodec[R]) Compile(columns Columns) (CompiledStreamRow[R], error) {
 	return c.compile(columns, false, udtOptions{}, false)
 }

@@ -269,7 +269,7 @@ func (p streamEncodedPlan) DecodeInto(r *StreamValueReader, dst *StreamCell) err
 	if !r.matches(p.validation.typ) {
 		return r.fail(typeValidation("type", "encoded metadata changed"))
 	}
-	if err := r.capacity(r.Remaining(), cap(dst.Bytes)); err != nil {
+	if err := reserve(r, &dst.Bytes, r.Remaining()); err != nil {
 		return err
 	}
 	dst.Bytes = dst.Bytes[:int(r.Remaining())]

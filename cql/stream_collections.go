@@ -110,7 +110,7 @@ func (p streamSequencePlan[T]) DecodeInto(r *StreamValueReader, dst *[]T) error 
 			return err
 		}
 	}
-	if err := r.capacity(int64(count), cap(*dst)); err != nil {
+	if err := reserve(r, dst, int64(count)); err != nil {
 		return err
 	}
 	*dst = (*dst)[:count]
@@ -205,7 +205,7 @@ func (p streamMapPlan[K, V]) DecodeInto(r *StreamValueReader, dst *[]Entry[K, V]
 	if err != nil {
 		return err
 	}
-	if err := r.capacity(int64(count), cap(*dst)); err != nil {
+	if err := reserve(r, dst, int64(count)); err != nil {
 		return err
 	}
 	*dst = (*dst)[:count]

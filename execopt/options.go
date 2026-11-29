@@ -221,8 +221,8 @@ type PrepareOptions struct {
 // Execution overrides come from the CompiledOptions of
 // gocql.PreparedStream.With, as for a prepared statement.
 type StreamOptions struct {
-	// Limits bounds the receive scratch of the stream. Only DiscardBytes
-	// applies to a buffered stream: a non-zero MaxMetadataBytes,
+	// Limits bounds the receive scratch of the stream. Only DiscardBytes and
+	// MaxGrowBytes apply to a buffered stream: a non-zero MaxMetadataBytes,
 	// ReadAheadBytes or MaxTransformBytes without Incremental is rejected
 	// with a cql.ValidationError.
 	Limits StreamLimits
@@ -235,7 +235,7 @@ type StreamOptions struct {
 // holds no response page: its memory is these budgets, whatever the size of
 // the result. A buffered stream instead holds one response page at a time,
 // bounded by the session's frame and decompression limits; of these fields
-// only DiscardBytes applies to it. Streams never prefetch.
+// only DiscardBytes and MaxGrowBytes apply to it. Streams never prefetch.
 //
 // Zero fields take defaults, so the zero StreamLimits is ready to use. A
 // negative field, or a MaxTransformBytes below 16, is rejected with a
@@ -252,6 +252,15 @@ type StreamLimits struct {
 	// MaxTransformBytes caps the scratch a decompressing stream holds.
 	// Default two maximum protocol v5 segment payloads, about 256 KiB.
 	MaxTransformBytes int64
+	// MaxGrowBytes lets a row outgrow its seeded storage, buffered or
+	// incremental: a []byte or slice destination, at any depth (a blob, a
+	// list or set, a map's entries, a StreamCell, a Decimal's digits),
+	// whose value needs more than its capacity grows to fit while the row's
+	// growth stays within this many bytes, counted as elements times their
+	// size. A grown destination keeps its capacity for later rows. Zero,
+	// the default, allows no growth: a value larger than its seeded
+	// capacity fails the row with a cql.StreamCapacityError.
+	MaxGrowBytes int64
 }
 
 func publicOptions(o implSession.Options) Options {

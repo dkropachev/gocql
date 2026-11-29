@@ -726,6 +726,7 @@ package cql
 	func cql.StreamOneColumn[T any](decoder cql.StreamDecoder[T]) cql.StreamRowDecoder[T]
 	type cql.StreamOutputField[R any] interface (sealed)
 	func cql.StreamPointer[T any](base cql.StreamDecoder[T]) cql.StreamDecoder[*T]
+	func cql.StreamRow[R any](fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
 	type cql.StreamRowDecoder[R any] interface
 		cql.StreamRowDecoder method Compile(cql.Columns) (cql.CompiledStreamRow[R], error)
 	func cql.StreamRowInto[R any](reset func(*R), fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
@@ -1434,6 +1435,7 @@ package execopt
 		execopt.StreamLimits field ReadAheadBytes int
 		execopt.StreamLimits field DiscardBytes int
 		execopt.StreamLimits field MaxTransformBytes int64
+		execopt.StreamLimits field MaxGrowBytes int64
 	type execopt.StreamOptions struct
 		execopt.StreamOptions field Limits execopt.StreamLimits
 		execopt.StreamOptions field Incremental bool
