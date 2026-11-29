@@ -28,7 +28,7 @@ func TestPreparedRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Keyspace != "ks" || info.Table != "tbl" || info.Kind != cql.OrdinaryStatement || info.HostID.Set {
+	if info.Keyspace != "ks" || info.Table != "tbl" || info.StatementKind != cql.OrdinaryStatement || info.HostID.Set {
 		t.Fatalf("Routing = %+v, want ks.tbl, ordinary, no host pin", info)
 	}
 	host := cql.UUID{15: 1}
@@ -47,7 +47,7 @@ func TestPreparedRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info, err := f.p.Routing(gridKey, serial); err != nil || info.Kind != cql.ConditionalStatement {
+	if info, err := f.p.Routing(gridKey, serial); err != nil || info.StatementKind != cql.ConditionalStatement {
 		t.Fatalf("Routing of a SERIAL read = %+v, %v; want it routed as conditional", info, err)
 	}
 	// An execution rejects a keyspace override that differs from the

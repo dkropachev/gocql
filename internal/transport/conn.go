@@ -510,6 +510,7 @@ func (c *Conn) InternalCloseWithError(err error) {
 	// are recycled only after the whole drain: one recycled earlier could be
 	// taken by a caller, registered on a later stream and found again here,
 	// and seen would then skip it unanswered while its caller waits.
+	callErr := closeErrorForCalls(err)
 	var seen map[*InternalCallReq]bool
 	c.InternalCalls.drain(func(req *InternalCallReq) {
 		if seen[req] {
@@ -520,9 +521,8 @@ func (c *Conn) InternalCloseWithError(err error) {
 		}
 		seen[req] = true
 
-		if err != nil {
-
-			req.deliver(InternalCallResp{InternalErr: err})
+		if callErr != nil {
+			req.deliver(InternalCallResp{InternalErr: callErr})
 		} else if req.typed {
 			// Typed callers of a connection that closes on cancellation do
 			// not watch InternalCtx; tell them directly.
@@ -1516,8 +1516,9 @@ func (c *Conn) execAdmitted(ctx context.Context, req protocol.FrameBuilder, trac
 				releaseStream = true
 				recycleCall = true
 			}
+		} else if n > 0 && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+			closeErr = closedByContext("write interrupted", err)
 		} else {
-
 			closeErr = err
 		}
 		return nil, runtimeerrors.NewQueryError(runtimeerrors.QueryErrorState{InternalErr: err, InternalPotentiallyExecuted: true})

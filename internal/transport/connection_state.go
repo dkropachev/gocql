@@ -525,7 +525,15 @@ func (h *typedHeartbeat) once() bool {
 		return ctx.Err() == nil
 	}
 	done := make(chan struct{})
-	stop := context.AfterFunc(callCtx, func() { c.InternalCloseWithError(callCtx.Err()); close(done) })
+	stop := context.AfterFunc(callCtx, func() {
+		err := callCtx.Err()
+		if ctx.Err() == nil {
+			// The heartbeat's own timeout, not the connection's end.
+			err = closedByContext("heartbeat timed out", err)
+		}
+		c.InternalCloseWithError(err)
+		close(done)
+	})
 	f, err := c.execAdmitted(callCtx, &protocol.WriteOptionsFrame{}, nil, 0, true)
 	if !stop() {
 		<-done

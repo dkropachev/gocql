@@ -221,8 +221,8 @@ type InternalExecutionRequest struct {
 	// batch whether every member is; Options.Idempotent overrides it.
 	idempotent bool
 	// serialRead reports a SERIAL or LOCAL_SERIAL read: admission sets
-	// routing.Kind to ConditionalStatement for its routing and keeps the
-	// statement's own kind in ownKind for what the caller sees.
+	// routing.StatementKind to ConditionalStatement for its routing and keeps
+	// the statement's own kind in ownKind for what the caller sees.
 	serialRead bool
 	ownKind    cql.StatementKind
 }
@@ -235,7 +235,7 @@ func (r *InternalExecutionRequest) statementKind() cql.StatementKind {
 	if r.serialRead {
 		return r.ownKind
 	}
-	return r.routing.Kind
+	return r.routing.StatementKind
 }
 
 // isIdempotent reports whether r may run more than once: its options'
@@ -253,7 +253,7 @@ func (r *InternalExecutionRequest) isIdempotent() bool {
 	if r.idempotent {
 		return true
 	}
-	return r.options.InternalProfile.Idempotent && r.routing.Kind != cql.ConditionalStatement && !r.hasCounter
+	return r.options.InternalProfile.Idempotent && r.routing.StatementKind != cql.ConditionalStatement && !r.hasCounter
 }
 
 // batchKind returns the kind of batch r sends, unset when r is not a batch.

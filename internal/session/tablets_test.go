@@ -47,7 +47,7 @@ func TestTablets(t *testing.T) {
 	t.Run("Feedback", func(t *testing.T) {
 		t.Run("ConcurrentPlans", func(t *testing.T) {
 			s := testSession(t)
-			info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Kind: cql.ConditionalStatement}
+			info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, StatementKind: cql.ConditionalStatement}
 			policy := codecTestMust(implRouting.NewRoutingPolicy(routing2.Options{NoLeaderAware: true}))
 			var wg sync.WaitGroup
 			for i := 0; i < 4; i++ {
@@ -94,7 +94,7 @@ func TestTablets(t *testing.T) {
 			// hinted replica's shard first.
 			s := testSession(t)
 			policy := codecTestMust(implRouting.NewRoutingPolicy(routing2.Options{FixedReplicaOrder: true, NoLeaderAware: true}))
-			info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 50, Set: true}, Kind: cql.OrdinaryStatement}
+			info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 50, Set: true}, StatementKind: cql.OrdinaryStatement}
 			for _, replica := range []metadata.Target{hTarget(1, 2), hTarget(2, 3)} {
 				stamp := s.CaptureTabletFeedback(info, s.Metadata())
 				payload := cql.BorrowBytes(testPayload(testHint(t, 0, 100, cql.Option[uint64]{}, replica)))
@@ -392,7 +392,7 @@ func TestTablets(t *testing.T) {
 				routing.SnapshotData(m).InternalPlacements = routing.SnapshotData(m).InternalPlacements.Put(k, implRouting.InternalTabletPlacement{InternalRanges: r})
 			}
 			set(hTarget(3, 1), hTarget(2, 2), hTarget(1, 3))
-			info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.LocalQuorum, Kind: cql.ConditionalStatement}
+			info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.LocalQuorum, StatementKind: cql.ConditionalStatement}
 			policy := codecTestMust(implRouting.NewRoutingPolicy(routing2.Options{Datacenter: "a", Rack: "r1", AllowRemote: true, RemoteForLocalConsistency: true}))
 			for i := 0; i < 10; i++ {
 				plan := implRouting.NewPlan(policy, info, m)

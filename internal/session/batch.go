@@ -233,10 +233,10 @@ func (b *Batch) appendEntry(s *implCluster.Core, source statementSource, stateme
 		start:     start,
 		end:       len(b.values),
 		count:     len(values.Cells),
-		kind:      r.Kind,
+		kind:      r.StatementKind,
 	})
 	if len(b.entries) == 1 {
-		b.routing.Kind = cql.OrdinaryStatement
+		b.routing.StatementKind = cql.OrdinaryStatement
 	}
 	if !idempotent {
 		b.notIdempotent = true
@@ -258,8 +258,8 @@ func (b *Batch) appendEntry(s *implCluster.Core, source statementSource, stateme
 	// Every member's kind is resolved before it joins (see
 	// binding.ResolveKind), so one conditional member makes the batch
 	// conditional and the batch is otherwise ordinary.
-	if r.Kind == cql.ConditionalStatement {
-		b.routing.Kind = cql.ConditionalStatement
+	if r.StatementKind == cql.ConditionalStatement {
+		b.routing.StatementKind = cql.ConditionalStatement
 	}
 }
 

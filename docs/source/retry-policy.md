@@ -9,8 +9,12 @@ statement's or the profile's, or `execopt.Options.Idempotent` when set), its
 batch member is conditional), the kind of batch it sends (`Batch`, unset for a
 single statement), `ExecutionStatus`, which reports whether the attempt
 may have changed data (see [Errors](errors.md)), the `Target` host and shard
-it went to, the statement's `Keyspace` and `Table`, and `Elapsed`, the time
-since the page's first attempt started. A `retry.Decision` selects
+it went to, the statement's `Keyspace` and `Table`, `Elapsed`, the time
+since the page's first attempt started, `Speculative`, which reports that the
+failed attempt was a speculative one, `InFlight`, the page's other
+attempts still pending, and `Started`, the page's attempts started so far plus
+retries scheduled with a `Delay`. `Attempt`, `Started` and `Safe.MaxAttempts`
+count speculative attempts with the others. A `retry.Decision` selects
 `retry.Stop` (the zero value), `retry.Same` (the same host) or `retry.Next`
 (the next host of the plan), with an optional `Consistency` for the next attempt and a
 `Delay` before it; `Result.AchievedConsistency` reports the consistency that
@@ -26,19 +30,25 @@ replacing other profile settings. In a profile, `ProfileBuilder.WithRetry(nil)`
 and a nil `Profile.Retry` mean the default, `retry.Safe{MaxAttempts: 3}`;
 `WithRetry(retry.NeverRetry{})` disables retries.
 
-`retry.Safe` bounds attempts (`MaxAttempts`, the first included; zero means
-three) and retries only when replay is safe. Among server errors, it moves to
+`retry.Safe` bounds the page's attempts (`MaxAttempts`, the first included;
+zero means three; it stops once `Started` reaches the bound, so attempts still
+in flight count) and retries only when replay is safe. Among server errors, it moves to
 the next host on Unavailable, Overloaded and Bootstrapping, which it treats as
 not executed, except for a non-idempotent unlogged or counter batch (below);
 retries in place a read timeout that had enough replicas but no data, and an
 idempotent logged batch whose batch log write timed out
-(`cqlerr.WriteTypeBatchLog`); and moves an idempotent request on after a
-coordinator server error (`cqlerr.CodeServer`). Every other server error stops, idempotent or not: write
-timeouts, read timeouts with data or too few replicas, read and write failures,
-and deterministic errors. A failure that is not a server error, such as a lost
-connection, is replayed on the next host only for an idempotent request or an
-attempt whose status is `cqlerr.NotExecuted`. The caller's cancellation or
-deadline never retries.
+(`cqlerr.WriteTypeBatchLog`); and moves an idempotent ordinary request
+(`StatementKind` is `cql.OrdinaryStatement`) on after a coordinator server
+error (`cqlerr.CodeServer`). Every other server error stops, idempotent or
+not: write timeouts, read timeouts with data or too few replicas, read and
+write failures, and deterministic errors. A failure that is not a server
+error is replayed on the next host only when `Attempt.Retryable()` holds: the
+error is transient, such as a lost connection or `cqlerr.ErrTimeoutNoResponse`,
+and the attempt's status is `cqlerr.NotExecuted` or the request is idempotent
+and not a possible lightweight transaction. So a codec error or a closed
+session stops even for an idempotent request, and a conditional request
+marked idempotent stops after a failure it may have executed through. The
+caller's cancellation or deadline never retries.
 
 `retry.Safe` is more conservative than `cqlerr.Retryable`, which an
 application's own retry loop uses: `Retryable` accepts any transient error
@@ -48,22 +58,30 @@ retries at once and on every request, where sending a rate-limited partition
 or an overloaded replica more work only adds load; an application loop can
 back off first.
 
-A custom policy can build on `cqlerr.KindOf` and the
-attempt's `ExecutionStatus`, or on `Attempt.Retryable()`, which applies
-`cqlerr.Retryable`'s rule to the attempt: `cqlerr.Retryable(a.Err)` cannot,
-since `Attempt.Err` holds no `ExecutionError` and so no idempotence, and it
-reports an idempotent attempt that timed out as not retryable.
-`Attempt.StatementKind` of a SERIAL or LOCAL_SERIAL read is
-`OrdinaryStatement`. `retry.PolicyFunc` adapts a function:
+A custom policy is easiest to build by wrapping `retry.Safe` and adjusting
+its decision, so the replay rules above still apply. `retry.PolicyFunc`
+adapts a function; this one backs off before retrying an overloaded
+coordinator:
 
 ```go
 policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
-	if a.Attempt < 5 && cqlerr.KindOf(a.Err) == cqlerr.KindOverloaded {
-		return retry.Decision{Action: retry.Next, Delay: 100 * time.Millisecond}
+	d := retry.Safe{MaxAttempts: 5}.Decide(a)
+	if d.Action != retry.Stop && cqlerr.KindOf(a.Err) == cqlerr.KindOverloaded {
+		d.Delay = 100 * time.Millisecond
 	}
-	return retry.Safe{}.Decide(a)
+	return d
 })
 ```
+
+A policy that decides on its own, without `Safe`, should gate every retry on
+`Attempt.Retryable()`, which applies `cqlerr.Retryable`'s rule to the attempt:
+a transient error, and an attempt that did not execute or an idempotent
+request that is not a possible lightweight transaction.
+`cqlerr.Retryable(a.Err)` cannot, since `Attempt.Err` holds no
+`ExecutionError` and so no idempotence, and it reports an idempotent attempt
+that timed out as not retryable. `cqlerr.KindOf` and the attempt's
+`ExecutionStatus` refine the choice. `Attempt.StatementKind` of a SERIAL or
+LOCAL_SERIAL read is `OrdinaryStatement`.
 
 A non-idempotent unlogged or counter batch is not retried after Unavailable or
 Overloaded. Cassandra checks such a batch one partition at a time and can

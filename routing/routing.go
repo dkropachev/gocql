@@ -7,8 +7,9 @@
 // NewPolicy builds the default token- and tablet-aware policy and
 // SingleTarget one that always routes to a single host; both are implemented
 // by the session. An application can implement Policy itself, often by
-// wrapping a built-in one, and test it on snapshots from package
-// routing/routingtest. HostRoutes, ReplicaRoutes, AppendReplicaRoutes and
+// wrapping a built-in one, or adapt a function that builds a plan with
+// PlanFunc, and test it on snapshots from package routing/routingtest.
+// HostRoutes, ReplicaRoutes, AppendReplicaRoutes and
 // RouteTo give a policy routes from a snapshot, and FilterPlan and Routes
 // work on plans. In a program that links no session, such as the tests of a
 // policy library that do not import routingtest, the built-in policies find
@@ -49,6 +50,22 @@ type Policy interface {
 	// driver calls it only when the picked route fails or Pick returned
 	// false, and skips the picked route if Fallback returns it again.
 	Fallback(Info, *metadata.Snapshot) Plan
+}
+
+// PlanFunc adapts a function that builds a request's whole plan to Policy:
+// Pick returns false, so every request starts with Fallback, which calls the
+// function. It suits a policy that has no cheap first route; one that has
+// should implement Pick, which a request tries without building a plan.
+type PlanFunc func(Info, *metadata.Snapshot) Plan
+
+// Pick returns false: the request starts with Fallback's routes.
+func (PlanFunc) Pick(Info, *metadata.Snapshot) (metadata.Route, bool) {
+	return metadata.Route{}, false
+}
+
+// Fallback returns f(info, snapshot).
+func (f PlanFunc) Fallback(info Info, snapshot *metadata.Snapshot) Plan {
+	return f(info, snapshot)
 }
 
 // Validator is implemented by a Policy that checks itself against the

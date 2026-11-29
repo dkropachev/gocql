@@ -118,7 +118,7 @@ func TestPlacementLookups(t *testing.T) {
 		if err != nil || !slices.Equal(got, want) {
 			t.Fatalf("held snapshot's Replicas after the overflow = %v, %v; want %v", got, err, want)
 		}
-		routes := routing.ReplicaRoutes(held, routing.Info{Keyspace: keyspace, Table: table, Token: cql.Some(ranges[0].End), Kind: cql.OrdinaryStatement})
+		routes := routing.ReplicaRoutes(held, routing.Info{Keyspace: keyspace, Table: table, Token: cql.Some(ranges[0].End), StatementKind: cql.OrdinaryStatement})
 		if len(routes) != len(want) {
 			t.Fatalf("held snapshot's ReplicaRoutes after the overflow = %v, want %d routes", routes, len(want))
 		}

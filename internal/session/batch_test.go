@@ -133,9 +133,9 @@ func TestBatch(t *testing.T) {
 		s, _, _ := runtimeTestSession(t, 0)
 		var batch Batch
 		members := []routing.Info{
-			{Keyspace: "a", Table: "untokened", Kind: cql.OrdinaryStatement},
-			{Keyspace: "b", Table: "first", Token: cql.Some[int64](7), Kind: cql.OrdinaryStatement},
-			{Keyspace: "c", Table: "second", Token: cql.Some[int64](9), Kind: cql.OrdinaryStatement},
+			{Keyspace: "a", Table: "untokened", StatementKind: cql.OrdinaryStatement},
+			{Keyspace: "b", Table: "first", Token: cql.Some[int64](7), StatementKind: cql.OrdinaryStatement},
+			{Keyspace: "c", Table: "second", Token: cql.Some[int64](9), StatementKind: cql.OrdinaryStatement},
 		}
 		for i := range members {
 			if err := batch.admit(s, &members[i]); err != nil {
@@ -522,11 +522,11 @@ func TestBatch(t *testing.T) {
 		s, _, _ := runtimeTestSession(t, 0)
 		var batch Batch
 		for i := range implCluster.MaxBatchStatements {
-			if err := batch.add(s, cqlText{}, "UPDATE t SET v=1", &routing.Info{Kind: cql.OrdinaryStatement}, false, model.EncodedValues{}); err != nil {
+			if err := batch.add(s, cqlText{}, "UPDATE t SET v=1", &routing.Info{StatementKind: cql.OrdinaryStatement}, false, model.EncodedValues{}); err != nil {
 				t.Fatalf("statement %d: %v", i+1, err)
 			}
 		}
-		err := batch.add(s, cqlText{}, "UPDATE t SET v=1", &routing.Info{Kind: cql.OrdinaryStatement}, false, model.EncodedValues{})
+		err := batch.add(s, cqlText{}, "UPDATE t SET v=1", &routing.Info{StatementKind: cql.OrdinaryStatement}, false, model.EncodedValues{})
 		if _, ok := errors.AsType[*cql.ValidationError](err); !ok {
 			t.Fatalf("statement %d: %v, want a cql.ValidationError", implCluster.MaxBatchStatements+1, err)
 		}
@@ -577,12 +577,12 @@ func TestBatch(t *testing.T) {
 		} {
 			var batch Batch
 			for _, kind := range tc.kinds {
-				if err := batch.add(s, cqlText{}, "UPDATE t SET v=1", &routing.Info{Kind: kind}, false, model.EncodedValues{}); err != nil {
+				if err := batch.add(s, cqlText{}, "UPDATE t SET v=1", &routing.Info{StatementKind: kind}, false, model.EncodedValues{}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if batch.routing.Kind != tc.want {
-				t.Errorf("%v: kind %v, want %v", tc.kinds, batch.routing.Kind, tc.want)
+			if batch.routing.StatementKind != tc.want {
+				t.Errorf("%v: kind %v, want %v", tc.kinds, batch.routing.StatementKind, tc.want)
 			}
 		}
 	})

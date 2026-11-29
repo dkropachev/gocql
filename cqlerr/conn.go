@@ -36,7 +36,10 @@ var (
 	// its timeout.
 	ErrTimeoutNoResponse = errors.New("gocql: no response from server within timeout")
 	// ErrConnectionClosed reports that the connection closed before the
-	// request was sent or its response arrived.
+	// request was sent or its response arrived. When another failure closed
+	// the connection, such as a broken frame or a failed heartbeat, the
+	// error a request reports matches both ErrConnectionClosed and that
+	// failure.
 	ErrConnectionClosed = errors.New("gocql: connection closed waiting for response")
 	// ErrNoStreams reports that the connection had no free stream ID for
 	// the request, so it was not sent.

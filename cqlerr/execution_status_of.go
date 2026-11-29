@@ -190,10 +190,12 @@ type ExecutionError struct {
 }
 
 // NewExecutionError returns the failure of a request that stopped with err
-// after attempts, whose ExecutionStatus reports status. Tests of code that
-// handles the driver's errors, such as a retry.Policy or a caller's
-// fallback, can use it; set Statement, Result, BatchSize, Idempotent and
-// StatementKind directly.
+// after attempts, whose ExecutionStatus reports status: the error a call
+// returns. Tests of code that handles a call's error, such as a caller's
+// retry loop over Retryable or a check of ConditionalUnknown, can use it;
+// set Statement, Result, BatchSize, Idempotent and StatementKind directly. A
+// retry.Policy never sees one: it reads retry.Attempt, whose Err is the
+// attempt's own error.
 func NewExecutionError(err error, status ExecutionStatus, attempts ...AttemptFailure) *ExecutionError {
 	return &ExecutionError{Err: err, status: status, Attempts: attempts}
 }

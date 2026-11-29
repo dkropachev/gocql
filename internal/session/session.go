@@ -157,7 +157,7 @@ func (s *Session) UnpreparedAddToBatch[P, R any](batch *Batch, statement binding
 	if err != nil {
 		return err
 	}
-	routing := routing2.Info{Kind: statement.Kind}
+	routing := routing2.Info{StatementKind: statement.Kind}
 	return batch.addValue(core, cqlText{}, statement.CQL, &routing, statement.Idempotent, plan, statement.BindMarkers, value, true)
 }
 

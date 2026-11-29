@@ -17,11 +17,14 @@ import (
 
 // decideRetry asks request's retry policy what to do after the attempt
 // number that failed with err on conn; first is when the page's first
-// attempt started. Without a policy it stops. It stays out of line so the
+// attempt started, speculative reports that the failed attempt was a
+// speculative one, inFlight counts the page's other attempts whose
+// outcome is still pending, and started counts the page's attempts started or
+// scheduled with a delay. Without a policy it stops. It stays out of line so the
 // request loops keep their happy-path frame small.
 //
 //go:noinline
-func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *transport.Conn, err error, number int, consistency cql.Consistency, status cqlerr.ExecutionStatus, first time.Time) retry.Decision {
+func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *transport.Conn, err error, number int, consistency cql.Consistency, status cqlerr.ExecutionStatus, first time.Time, speculative bool, inFlight, started int) retry.Decision {
 	policy := request.options.InternalProfile.Retry
 	if policy == nil {
 		return retry.Decision{}
@@ -35,6 +38,9 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 		StatementKind:   request.statementKind(),
 		Batch:           request.batchKind(),
 		ExecutionStatus: status,
+		Speculative:     speculative,
+		InFlight:        inFlight,
+		Started:         started,
 		Keyspace:        request.routing.Keyspace,
 		Table:           request.routing.Table,
 	}

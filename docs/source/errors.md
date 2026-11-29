@@ -194,10 +194,14 @@ change statement `Applied` is set and the request reports
 `PartiallyExecuted`: the server applied the change, so do not send it again
 as if it had not.
 
-To test code that handles these errors, such as a `retry.Policy` or a
-fallback path, build one with `cqlerr.NewExecutionError(err, status,
-attempts...)`, and a server error with its type or
-`cqlerr.NewOtherServerError(code, message)`. A successful call names its coordinator host
+To test code that handles a call's error, such as a retry loop over
+`cqlerr.Retryable` or a check of `cqlerr.ConditionalUnknown`, build one with
+`cqlerr.NewExecutionError(err, status, attempts...)`. A `retry.Policy` never
+sees an `ExecutionError`; test it with a `retry.Attempt` whose `Err` is the
+attempt's own error. Build a server error with its type or
+`cqlerr.NewOtherServerError(code, message)`, and give it the message and
+warnings a server would send with `cqlerr.WithServerMessage(err, message,
+warnings...)`, which keeps its type. A successful call names its coordinator host
 in `Result.HostID`; an `observe.Hooks` attempt hook sees the shard of every attempt in
 `AttemptEvent.Target`.
 

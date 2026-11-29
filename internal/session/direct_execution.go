@@ -173,7 +173,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 			// cancellation is the cause.
 			return failure(ctxErr)
 		}
-		decision := decideRetry(ctx, request, conn, err, attempt, consistency, attemptStatus, first)
+		decision := decideRetry(ctx, request, conn, err, attempt, consistency, attemptStatus, first, false, 0, attempt)
 		if decision.Action == retry.Stop {
 			return failure(err)
 		}
@@ -272,7 +272,7 @@ func startDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn,
 //
 //go:noinline
 func (s *InternalSessionRuntime) endDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, attempt int, consistency cql.Consistency, started time.Time, response *transport.InternalResponsePage, err error, end func(routing2.AttemptEvent)) {
-	event := routing2.AttemptEvent{RequestID: request.InternalLogical.id, Page: int(request.page), Attempt: attempt, Target: attemptTarget(request, conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Consistency: consistency, Started: started, Latency: time.Since(started), Err: err, CQLTraceID: responseTraceID(response)}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: request.InternalLogical.id, Page: int(request.page), Attempt: attempt, Target: attemptTarget(request, conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Consistency: consistency, Started: started}, Latency: time.Since(started), Err: err, CQLTraceID: responseTraceID(response)}
 	attemptEnded(&event, request.partialBatch())
 	if end != nil {
 		perfAdd(1, 1)

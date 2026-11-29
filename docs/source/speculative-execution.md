@@ -92,5 +92,11 @@ Concurrent branches share serialized plan advancement and the same encoded
 input owner. Losing attempts are cancelled and drain before borrowed input can
 be reused. Request results and observers account for every started attempt:
 `routing.AttemptEvent.Speculative` marks the extra ones, and
-`metrics.Snapshot.Speculations` counts them. Disabled speculation allocates no
-scheduler or timer.
+`metrics.Snapshot.Speculations` counts them. When an attempt fails, the
+retry policy's `retry.Attempt` reports whether it was speculative
+(`Speculative`) and how many of the page's other attempts are still pending
+(`InFlight`); `Attempt.Attempt`, `Attempt.Started` and
+`retry.Safe.MaxAttempts` count speculative attempts with the others, so
+`retry.Safe` starts no retry once the attempts started reach `MaxAttempts`,
+even while one of them is still running. Disabled speculation allocates no scheduler or
+timer.

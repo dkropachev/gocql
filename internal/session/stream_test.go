@@ -1150,7 +1150,7 @@ func TestStream(t *testing.T) {
 					state, _ := preparedState(t, s, columns)
 					bound := func() *Bound[cql.Bytes] {
 						opaqueStorageValuex := new(Bound[cql.Bytes])
-						BoundData(opaqueStorageValuex).InternalRequest = InternalExecutionRequest{statement: state.InternalStatement, InternalSource: state.preparedSource(), InternalValues: model.EncodedValues{Columns: cql.NewColumns()}, InternalOwner: InternalNewInputOwner(), routing: routing.Info{Kind: cql.OrdinaryStatement}}
+						BoundData(opaqueStorageValuex).InternalRequest = InternalExecutionRequest{statement: state.InternalStatement, InternalSource: state.preparedSource(), InternalValues: model.EncodedValues{Columns: cql.NewColumns()}, InternalOwner: InternalNewInputOwner(), routing: routing.Info{StatementKind: cql.OrdinaryStatement}}
 						BoundData(opaqueStorageValuex).InternalRows = cql.OneColumn(cql.BytesViewCodec)
 						return opaqueStorageValuex
 					}()
@@ -1205,7 +1205,7 @@ func TestStream(t *testing.T) {
 			columns := cql.NewColumns(cql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "value", Type: cql.BlobType})
 			state, _ := preparedState(t, s, columns)
 			bound := new(Bound[cql.Bytes])
-			BoundData(bound).InternalRequest = InternalExecutionRequest{statement: state.InternalStatement, InternalSource: state.preparedSource(), InternalValues: model.EncodedValues{Columns: cql.NewColumns()}, InternalOwner: InternalNewInputOwner(), routing: routing.Info{Kind: cql.OrdinaryStatement}}
+			BoundData(bound).InternalRequest = InternalExecutionRequest{statement: state.InternalStatement, InternalSource: state.preparedSource(), InternalValues: model.EncodedValues{Columns: cql.NewColumns()}, InternalOwner: InternalNewInputOwner(), routing: routing.Info{StatementKind: cql.OrdinaryStatement}}
 			BoundData(bound).InternalRows = cql.OneColumn(cql.BytesViewCodec)
 			id := cql.UUID{15: 11}
 			done := make(chan struct{})
@@ -1667,7 +1667,7 @@ func TestStream(t *testing.T) {
 			columns := cql.NewColumns(cql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "value", Type: cql.BlobType})
 			state, _ := preparedState(t, s, columns)
 			bound := new(Bound[cql.Bytes])
-			BoundData(bound).InternalRequest = InternalExecutionRequest{statement: state.InternalStatement, InternalSource: state.preparedSource(), InternalValues: model.EncodedValues{Columns: cql.NewColumns()}, InternalOwner: InternalNewInputOwner(), routing: routing.Info{Kind: cql.OrdinaryStatement}}
+			BoundData(bound).InternalRequest = InternalExecutionRequest{statement: state.InternalStatement, InternalSource: state.preparedSource(), InternalValues: model.EncodedValues{Columns: cql.NewColumns()}, InternalOwner: InternalNewInputOwner(), routing: routing.Info{StatementKind: cql.OrdinaryStatement}}
 			BoundData(bound).InternalRows = cql.OneColumn(cql.BytesViewCodec)
 			defer bound.Close()
 			// The first page is empty. The next omits metadata, then an equal full

@@ -24,7 +24,7 @@ func TestRoutingPolicy(t *testing.T) {
 			if err := policy.Validate(m); err != nil {
 				t.Fatal(err)
 			}
-			info := routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true, Value: 1}, Kind: cql.ConditionalStatement}
+			info := routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true, Value: 1}, StatementKind: cql.ConditionalStatement}
 			a, b := NewPlan(policy, info, m), NewPlan(policy, info, m)
 			want := []byte{1, 2, 3, 4}
 			if got := v2PlanIDs(a); !bytes.Equal(got, want) {
@@ -34,7 +34,7 @@ func TestRoutingPolicy(t *testing.T) {
 				t.Fatalf("second plan=%v", got)
 			}
 			for i := 0; i < 20; i++ {
-				info.Kind = cql.OrdinaryStatement
+				info.StatementKind = cql.OrdinaryStatement
 				info.Consistency = cql.Serial
 				if got := v2PlanIDs(NewPlan(policy, info, m)); !bytes.Equal(got, want) {
 					t.Fatal("SERIAL order changed", got)
@@ -115,7 +115,7 @@ func TestRoutingPolicy(t *testing.T) {
 	t.Run("Pick", func(t *testing.T) {
 		t.Run("FirstRoute", func(t *testing.T) {
 			m := v2TestMetadata()
-			info := routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.Quorum, Kind: cql.OrdinaryStatement}
+			info := routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.Quorum, StatementKind: cql.OrdinaryStatement}
 			t.Run("rack replica first", func(t *testing.T) {
 				p := codecTestMust(NewRoutingPolicy(routing.Options{Datacenter: "a", Rack: "r1", AllowRemote: true, NoLeaderAware: true})).(*InternalRoutingPolicy)
 				var storage InternalLazyRoutingPlan
@@ -194,7 +194,7 @@ func TestRoutingPolicy(t *testing.T) {
 
 		t.Run("BuiltinFallback", func(t *testing.T) {
 			m := v2TestMetadata()
-			info := routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.Quorum, Kind: cql.OrdinaryStatement}
+			info := routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.Quorum, StatementKind: cql.OrdinaryStatement}
 			p := codecTestMust(NewRoutingPolicy(routing.Options{Datacenter: "a", Rack: "r1", NoLeaderAware: true}))
 			picked := 0
 			for range 200 {
@@ -215,7 +215,7 @@ func TestRoutingPolicy(t *testing.T) {
 				t.Fatalf("fallback %v, want [1 2 4]", hosts)
 			}
 			conditional := info
-			conditional.Kind = cql.ConditionalStatement
+			conditional.StatementKind = cql.ConditionalStatement
 			if _, ok := p.Pick(conditional, m); ok {
 				t.Fatal("Pick routed a conditional request, which keeps replica order")
 			}

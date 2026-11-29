@@ -32,7 +32,7 @@ func TestStatementDefaults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			return request.routing.Kind
+			return request.routing.StatementKind
 		}
 		sel, err := unpreparedQuery(s, binding.Statement[cql.EmptyParams, int32]{CQL: "SELECT v FROM ks.t", Rows: cql.OneColumn(cql.Int32Codec)}, Options{})
 		if got := kindOf(t, err, &sel.bound.privateStorage.InternalRequest); got != cql.OrdinaryStatement {
@@ -83,15 +83,15 @@ func TestStatementDefaults(t *testing.T) {
 				t.Fatal(err)
 			}
 			request := &q.bound.privateStorage.InternalRequest
-			if request.routing.Kind != cql.OrdinaryStatement || request.idempotent != idempotent {
-				t.Errorf("idempotent %v: kind %v, idempotent %v", idempotent, request.routing.Kind, request.idempotent)
+			if request.routing.StatementKind != cql.OrdinaryStatement || request.idempotent != idempotent {
+				t.Errorf("idempotent %v: kind %v, idempotent %v", idempotent, request.routing.StatementKind, request.idempotent)
 			}
 			var batch Batch
 			if err := q.AddToBatch(&batch, cql.EmptyParams{}); err != nil {
 				t.Fatal(err)
 			}
-			if batch.routing.Kind != cql.OrdinaryStatement {
-				t.Errorf("batch kind %v, want ordinary", batch.routing.Kind)
+			if batch.routing.StatementKind != cql.OrdinaryStatement {
+				t.Errorf("batch kind %v, want ordinary", batch.routing.StatementKind)
 			}
 			q.Close()
 		}
@@ -196,8 +196,8 @@ func TestStatementDefaults(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer q.Close()
-		if request := &q.bound.privateStorage.InternalRequest; request.routing.Kind != cql.OrdinaryStatement || !request.idempotent {
-			t.Errorf("query kind %v, idempotent %v", request.routing.Kind, request.idempotent)
+		if request := &q.bound.privateStorage.InternalRequest; request.routing.StatementKind != cql.OrdinaryStatement || !request.idempotent {
+			t.Errorf("query kind %v, idempotent %v", request.routing.StatementKind, request.idempotent)
 		}
 		for _, add := range []func(*Batch) error{
 			func(b *Batch) error { return p.AddToBatch(b, cql.EmptyParams{}) },
@@ -207,8 +207,8 @@ func TestStatementDefaults(t *testing.T) {
 			if err := add(&batch); err != nil {
 				t.Fatal(err)
 			}
-			if batch.routing.Kind != cql.OrdinaryStatement || batch.notIdempotent {
-				t.Errorf("batch kind %v, not idempotent %v", batch.routing.Kind, batch.notIdempotent)
+			if batch.routing.StatementKind != cql.OrdinaryStatement || batch.notIdempotent {
+				t.Errorf("batch kind %v, not idempotent %v", batch.routing.StatementKind, batch.notIdempotent)
 			}
 		}
 	})

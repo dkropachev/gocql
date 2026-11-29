@@ -280,7 +280,7 @@ func (s *InternalSessionRuntime) prepareTypedOnce(ctx context.Context, statement
 	}()
 	conn := options.privateStorage.InternalConnection
 	if conn == nil {
-		conn, err = s.Core.SelectTypedConn(ctx, routing2.Info{HostID: options.HostID, Kind: cql.OrdinaryStatement}, nil)
+		conn, err = s.Core.SelectTypedConn(ctx, routing2.Info{HostID: options.HostID, StatementKind: cql.OrdinaryStatement}, nil)
 	}
 	if err != nil {
 		return nil, false, err
@@ -790,8 +790,8 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	if resolved.InternalProfile.Consistency == cql.Serial || resolved.InternalProfile.Consistency == cql.LocalSerial {
 		// Errors and retry policies see the statement's own kind: an
 		// outcome-unknown SERIAL read applied nothing.
-		request.serialRead, request.ownKind = true, request.routing.Kind
-		request.routing.Kind = cql.ConditionalStatement
+		request.serialRead, request.ownKind = true, request.routing.StatementKind
+		request.routing.StatementKind = cql.ConditionalStatement
 	}
 	hooks := rt.observerHooks
 	if overridesObserver(values) {
@@ -855,7 +855,7 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	} else {
 		logical.observerCtx = ctx
 	}
-	if mode := rt.config.Timestamps.Mode(); mode != settings.ServerTimestampMode && request.routing.Kind == cql.OrdinaryStatement && !request.hasCounter {
+	if mode := rt.config.Timestamps.Mode(); mode != settings.ServerTimestampMode && request.routing.StatementKind == cql.OrdinaryStatement && !request.hasCounter {
 		if mode == settings.DriverTimestampMode {
 			request.timestamp = rt.timestamps.next(started)
 		} else {
@@ -1037,7 +1037,7 @@ func (rt *InternalSessionRuntime) exec[R any](ctx context.Context, b *Bound[R], 
 	if b == nil {
 		return cql.Result{}, notSent(cqltype.TypeValidation("binding", "nil binding"))
 	}
-	if b.privateStorage.InternalRequest.routing.Kind == cql.ConditionalStatement {
+	if b.privateStorage.InternalRequest.routing.StatementKind == cql.ConditionalStatement {
 		result, err := conditionalExec()
 		rt.describeStatement(err, &b.privateStorage.InternalRequest)
 		return result, err
@@ -1093,7 +1093,7 @@ func (rt *InternalSessionRuntime) apply[R any](ctx context.Context, b *Bound[R],
 	if b == nil {
 		return false, cql.Result{}, notSent(cqltype.TypeValidation("binding", "nil binding"))
 	}
-	if b.privateStorage.InternalRequest.routing.Kind == cql.OrdinaryStatement {
+	if b.privateStorage.InternalRequest.routing.StatementKind == cql.OrdinaryStatement {
 		err := notSent(cqltype.TypeValidation("Apply", "statement is not conditional; run it with Exec"))
 		rt.describeStatement(err, &b.privateStorage.InternalRequest)
 		return false, InternalExecutionErrorResult(err), err
@@ -1190,7 +1190,7 @@ func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionReques
 	if request.InternalLogical != nil {
 		requestID = request.InternalLogical.id
 	}
-	event := routing2.AttemptEvent{RequestID: requestID, Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Consistency: consistency, Started: started, Latency: time.Since(started), Err: err, CQLTraceID: responseTraceID(response), Speculative: speculative}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Consistency: consistency, Started: started, Speculative: speculative}, Latency: time.Since(started), Err: err, CQLTraceID: responseTraceID(response)}
 	attemptEnded(&event, request.partialBatch())
 	s.countAttemptEnd(request, conn, err)
 	if end != nil {
@@ -1262,7 +1262,7 @@ func requestSpeculationSkip(request *InternalExecutionRequest) cql.SpeculationSk
 	if request.options.InternalProfile.Speculation == nil {
 		return cql.SpeculationNotSkipped
 	}
-	return speculationSkip(request.routing.Kind, request.isIdempotent())
+	return speculationSkip(request.routing.StatementKind, request.isIdempotent())
 }
 
 // speculationDelay returns the delay before the speculative attempt that
@@ -1766,7 +1766,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 				// the cancellation is the cause.
 				return contextEnded()
 			}
-			decision := decideRetry(ctx, request, outcome.conn, attemptErr, outcome.event.Attempt, outcome.consistency, attemptStatus, pageStarted)
+			decision := decideRetry(ctx, request, outcome.conn, attemptErr, outcome.event.Attempt, outcome.consistency, attemptStatus, pageStarted, outcome.event.Speculative, active, startedCount+len(delayed))
 			if decision.Action == retry.Stop {
 				if active == 0 && len(delayed) == 0 {
 					return nil, log.error(lastErr, aggregate)

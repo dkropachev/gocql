@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -222,6 +223,86 @@ func TestInlineSpeculation(t *testing.T) {
 			t.Fatalf("second attempt came %v after the first, not on the speculation schedule", gap)
 		}
 	})
+
+	// When both attempts fail, the retry policy learns which one was
+	// speculative, counted in Attempt, and how many outcomes are still
+	// pending: the first decision sees the other attempt, the last none.
+	t.Run("FailedSpeculativeAttempt", func(t *testing.T) {
+		s, _, peers := runtimeTestSession(t, 2)
+		type request struct{ peer, stream int }
+		requests := make(chan request, 4)
+		done := make(chan struct{})
+		t.Cleanup(func() { close(done) })
+		for i := range peers {
+			go func() {
+				for {
+					stream := readRequestStream(peers[i])
+					if stream < 0 {
+						return
+					}
+					select {
+					case requests <- request{peer: i, stream: stream}:
+					case <-done:
+						return
+					}
+				}
+			}()
+		}
+		var mu sync.Mutex
+		var seen []retry.Attempt
+		profile := settings.InternalDefaultProfile()
+		profile.Speculation = scheduleSpeculation{}
+		profile.Retry = retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
+			mu.Lock()
+			seen = append(seen, a)
+			mu.Unlock()
+			return retry.Decision{}
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		next := func() (request, bool) {
+			select {
+			case r := <-requests:
+				return r, true
+			case <-ctx.Done():
+				return request{}, false
+			}
+		}
+		go func() {
+			slow, ok := next()
+			if !ok {
+				return
+			}
+			fast, ok := next()
+			if !ok {
+				return
+			}
+			_, _ = peers[fast.peer].Write(serverError(t, fast.stream, cqlerr.CodeUnavailable, unavailableBody()))
+			_, _ = peers[slow.peer].Write(serverError(t, slow.stream, cqlerr.CodeUnavailable, unavailableBody()))
+		}()
+		bound := runtimeQuery(t)
+		defer bound.Close()
+		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(Options{Profile: &profile, Idempotent: cql.Some(true)}))
+		if page != nil {
+			page.Close()
+		}
+		if _, ok := errors.AsType[*cqlerr.UnavailableError](err); !ok {
+			t.Fatalf("err = %v", err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(seen) != 2 {
+			t.Fatalf("Decide called %d times: %+v", len(seen), seen)
+		}
+		if seen[0].InFlight != 1 || seen[1].InFlight != 0 {
+			t.Errorf("InFlight %d then %d, want 1 then 0", seen[0].InFlight, seen[1].InFlight)
+		}
+		for _, a := range seen {
+			if a.Speculative != (a.Attempt == 2) {
+				t.Errorf("attempt %d: Speculative %t", a.Attempt, a.Speculative)
+			}
+		}
+	})
 }
 
 // scheduleSpeculation starts one speculative attempt 50ms after the first.
@@ -267,7 +348,7 @@ func TestSpeculationInput(t *testing.T) {
 	options := &InternalResolvedOptions{}
 	options.InternalProfile.Speculation = recordSpeculation{&seen}
 	request := &InternalExecutionRequest{idempotent: true, options: options}
-	request.routing.Kind = cql.OrdinaryStatement
+	request.routing.StatementKind = cql.OrdinaryStatement
 	request.routing.Keyspace, request.routing.Table = "ks", "tbl"
 	request.routing.Consistency = cql.LocalQuorum
 	deadline := time.Now().Add(time.Hour)

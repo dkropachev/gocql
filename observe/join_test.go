@@ -46,7 +46,7 @@ func TestJoin(t *testing.T) {
 		}
 		ctx, endRequest := o.Request(context.Background(), observe.RequestStart{ID: 7})
 		endAttempt := o.Attempt(ctx, routing.AttemptStart{Attempt: 1})
-		endAttempt(routing.AttemptEvent{Attempt: 1})
+		endAttempt(routing.AttemptEvent{AttemptStart: routing.AttemptStart{Attempt: 1}})
 		endRequest(observe.RequestEvent{})
 		want := []string{
 			"a start 7 parent=<nil>",
@@ -84,7 +84,7 @@ func TestJoin(t *testing.T) {
 			t.Fatal("a join of attempt hooks has a request hook or no attempt hook")
 		}
 		end := o.Attempt(context.Background(), routing.AttemptStart{Attempt: 2})
-		end(routing.AttemptEvent{Attempt: 2})
+		end(routing.AttemptEvent{AttemptStart: routing.AttemptStart{Attempt: 2}})
 		want := []string{"a attempt 2 parent=<nil>", "b attempt 2 parent=<nil>", "a attempt end 2", "b attempt end 2"}
 		if !slices.Equal(log, want) {
 			t.Fatalf("calls\n%q\nwant\n%q", log, want)
@@ -132,7 +132,7 @@ func TestJoin(t *testing.T) {
 		}
 		// A panic in an end function still ends the others.
 		endAttempt := o.Attempt(context.Background(), routing.AttemptStart{Attempt: 2})
-		if v := recovered(func() { endAttempt(routing.AttemptEvent{Attempt: 2}) }); v != "end" {
+		if v := recovered(func() { endAttempt(routing.AttemptEvent{AttemptStart: routing.AttemptStart{Attempt: 2}}) }); v != "end" {
 			t.Fatalf("attempt end raised %v, want the end panic", v)
 		}
 		want := []string{"a start 1 parent=<nil>", "a end 1", "b attempt 2 parent=<nil>", "b attempt end 2"}

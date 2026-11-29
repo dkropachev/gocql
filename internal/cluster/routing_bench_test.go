@@ -36,7 +36,7 @@ func BenchmarkRouting(b *testing.B) {
 						h := testHint(b, 0, 100, cql.Option[uint64]{}, hTarget(1, 0), hTarget(2, 0), hTarget(3, 0))
 						root, _ := implRouting.InternalUpdateTabletRange(nil, h)
 						routing.SnapshotData(m).InternalPlacements = routing.SnapshotData(m).InternalPlacements.Put(implRouting.InternalMetadataTable{InternalKeyspace: "ks", InternalTable: "table"}, implRouting.InternalTabletPlacement{InternalRanges: root})
-						info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.Quorum, Kind: cql.OrdinaryStatement}
+						info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.Quorum, StatementKind: cql.OrdinaryStatement}
 						p := codecTestMust(implRouting.NewRoutingPolicy(routing2.Options{Datacenter: "a", Rack: rack, FixedReplicaOrder: !shuffle, NoLeaderAware: true})).(*implRouting.InternalRoutingPolicy)
 						var storage routing.InternalLazyRoutingPlan
 						b.ReportAllocs()
@@ -72,7 +72,7 @@ func BenchmarkRouting(b *testing.B) {
 					info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.Quorum}
 					options := routing2.Options{Datacenter: "a", Rack: "r1", NoLeaderAware: kind != "leader"}
 					if kind == "lwt" {
-						info.Kind = cql.ConditionalStatement
+						info.StatementKind = cql.ConditionalStatement
 					}
 					if kind == "leader" {
 						routing.SnapshotData(m).InternalKeyspaces["ks"].ConsistencyMode = "global"
@@ -131,7 +131,7 @@ func BenchmarkRouting(b *testing.B) {
 						i := 0
 						for pb.Next() {
 							m := s.Metadata()
-							info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: tokens[i&4095], Set: true}, Consistency: cql.Quorum, Kind: cql.OrdinaryStatement}
+							info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: tokens[i&4095], Set: true}, Consistency: cql.Quorum, StatementKind: cql.OrdinaryStatement}
 							i++
 							tablet := routing.InternalLookupTabletCached(m, info, &cache)
 							conn, err := s.SelectTypedConn(ctx, info, p.InternalPlanWith(info, m, &plan, &tablet))

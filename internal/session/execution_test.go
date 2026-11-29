@@ -216,7 +216,7 @@ func TestExecution(t *testing.T) {
 							want = implCql.ConditionalStatement
 						}
 					}
-					if b.Routing().Kind != want {
+					if b.Routing().StatementKind != want {
 						t.Fatal(cql, b.Routing())
 					}
 					b.Close()
@@ -730,7 +730,7 @@ func TestExecution(t *testing.T) {
 
 		t.Run("SafeExecutionStatus", func(t *testing.T) {
 			for _, written := range []bool{false, true} {
-				err := runtimeerrors.NewQueryError(runtimeerrors.QueryErrorState{InternalErr: errors.New("write"), InternalPotentiallyExecuted: written})
+				err := runtimeerrors.NewQueryError(runtimeerrors.QueryErrorState{InternalErr: cqlerr.ErrConnectionClosed, InternalPotentiallyExecuted: written})
 				status := cqlerr.ExecutionStatusOf(err)
 				decision := (retry.Safe{}).Decide(retry.Attempt{Err: err, Attempt: 1, ExecutionStatus: status})
 				if (decision.Action == retry.Next) == written {
@@ -870,7 +870,7 @@ func TestExecution(t *testing.T) {
 						_, _ = ps[0].Write(typedTestResponse(t, 4, stream, runtimeRowsBody(nil, "result")))
 					}()
 					b := runtimeQuery(t)
-					BoundData(b).InternalRequest.routing.Kind = kind
+					BoundData(b).InternalRequest.routing.StatementKind = kind
 					result := make(chan error, 1)
 					go func() {
 						page, err := RunPage(context.Background(), s, b, implCql.StartPage(), 0, testOptions(Options{Profile: handle, Idempotent: implCql.Some(true)}))

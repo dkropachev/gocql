@@ -162,8 +162,8 @@ func TestUnpreparedAddToBatch(t *testing.T) {
 	if err := session.UnpreparedAddToBatch(&batch, conditional, []byte("x")); err != nil {
 		t.Fatal(err)
 	}
-	if batch.routing.Kind != cql.ConditionalStatement {
-		t.Fatalf("kind = %v", batch.routing.Kind)
+	if batch.routing.StatementKind != cql.ConditionalStatement {
+		t.Fatalf("kind = %v", batch.routing.StatementKind)
 	}
 	bad := statement
 	bad.CQL = " "

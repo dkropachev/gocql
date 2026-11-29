@@ -213,6 +213,8 @@ func (x *typedExec) run(ctx context.Context, req *model.AttemptRequest, dest *In
 					x.releaseStream = true
 					x.recycleCall = true
 				}
+			} else if n > 0 && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+				x.closeErr = closedByContext("write interrupted", err)
 			} else {
 				x.closeErr = err
 			}
@@ -451,4 +453,39 @@ func ContextError(ctx context.Context) error {
 		return nil
 	}
 	return context.Cause(ctx)
+}
+
+// connClosedError is the error a call in flight on a connection receives
+// when the connection closes because of another failure. It matches
+// cqlerr.ErrConnectionClosed, so cqlerr.KindOf reports KindConnection and a
+// retry policy may move the call to another host, unless the cause it wraps
+// classifies better, as a server or protocol error does.
+type connClosedError struct{ cause error }
+
+func (e *connClosedError) Error() string { return e.cause.Error() }
+
+func (e *connClosedError) Unwrap() []error {
+	return []error{cqlerr.ErrConnectionClosed, e.cause}
+}
+
+// closeErrorForCalls returns the error the calls in flight receive when a
+// connection closes with err. A context error passes unchanged: it is the
+// calls' own context, such as the setup's; a close caused by another
+// context's end uses closedByContext instead.
+func closeErrorForCalls(err error) error {
+	if err == nil || errors.Is(err, cqlerr.ErrConnectionClosed) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return &connClosedError{cause: err}
+}
+
+// closedByContext returns the error to close a connection with when a
+// context other than the in-flight calls' own ended, such as a heartbeat's
+// timeout or a request's deadline cutting its write short. The calls'
+// contexts are still live, so the error reports a lost connection and names
+// the context error only in its message: errors.Is does not match
+// context.DeadlineExceeded, which would read as the calls' own deadline.
+func closedByContext(what string, err error) error {
+	return fmt.Errorf("%w: %s: %v", cqlerr.ErrConnectionClosed, what, err) //nolint:errorlint // the context error is not the calls' own
 }

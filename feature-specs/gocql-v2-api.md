@@ -1604,7 +1604,7 @@ applications.
 type Info struct {
     Keyspace, Table string
     Token cql.Option[int64]
-    Kind cql.StatementKind
+    StatementKind cql.StatementKind
     Consistency cql.Consistency
     HostID cql.Option[cql.UUID]  // HostID, ShardID and AnyShardFallback pin a request, which the
     ShardID cql.Option[uint32]   // session routes without the Policy: Pick and Fallback never
@@ -1616,6 +1616,7 @@ type Policy interface {
     Pick(Info, *metadata.Snapshot) (metadata.Route, bool) // cheap first route; false: start with Fallback
     Fallback(Info, *metadata.Snapshot) Plan               // every route, in order
 }
+type PlanFunc func(Info, *metadata.Snapshot) Plan // Policy: Pick returns false, Fallback calls it
 type Validator interface { Validate(*metadata.Snapshot) error } // optional; once per snapshot
 type Learner interface { Learn(AttemptEvent) }                  // optional
 func PlanOf(routes ...metadata.Route) Plan                         // a plan of routes, in order
@@ -1630,27 +1631,21 @@ func Filter(p Policy, keep func(metadata.Route) bool) Policy       // p without 
 func Prefer(p Policy, prefer func(metadata.Route) bool) Policy     // p's preferred routes first
 func Concat(policies ...Policy) Policy                             // each policy's routes in turn
 type AttemptEvent struct {
+    AttemptStart // how the attempt began
+    Latency time.Duration
+    Err error
+    ExecutionStatus cqlerr.ExecutionStatus // Executed when Err is nil
+    CQLTraceID cql.Option[cql.UUID]
+    Canceled, TimedOut bool // by cqlerr.KindOf(Err)
+}
+func (AttemptEvent) CQLTrace() (cql.CQLTraceRef, bool) // the reference cqltrace.Fetch takes; false without CQLTraceID
+type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe imports routing
     RequestID uint64
     Page int    // 1-based, within the request
     Attempt int // 1-based, within the page
     Target metadata.Target
     Address string
     AddrPort netip.AddrPort // zero for a Unix socket
-    Consistency cql.Consistency
-    Started time.Time
-    Latency time.Duration
-    Err error
-    ExecutionStatus cqlerr.ExecutionStatus // Executed when Err is nil
-    CQLTraceID cql.Option[cql.UUID]
-    Canceled, TimedOut, Speculative bool // by cqlerr.KindOf(Err)
-}
-func (AttemptEvent) CQLTrace() (cql.CQLTraceRef, bool) // the reference cqltrace.Fetch takes; false without CQLTraceID
-type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe imports routing
-    RequestID uint64
-    Page, Attempt int
-    Target metadata.Target
-    Address string
-    AddrPort netip.AddrPort
     Consistency cql.Consistency
     Started time.Time
     Speculative bool
@@ -1713,12 +1708,14 @@ type Attempt struct {
     Context context.Context // the execution's; carries the caller's values
     Err error
     Keyspace, Table string
-    Attempt int // 1-based
+    Attempt int // 1-based, speculative attempts included
     Idempotent bool
     Consistency cql.Consistency
     StatementKind cql.StatementKind
     Batch cql.Option[cql.BatchKind]
     ExecutionStatus cqlerr.ExecutionStatus
+    Speculative bool // the failed attempt was speculative
+    InFlight int // the page's other attempts whose outcome is still pending
     Target metadata.Target // the failed attempt's host and shard
     Elapsed time.Duration // since the page's first attempt started
 }
@@ -1731,7 +1728,7 @@ type Decision struct { // an invalid decision fails with a ValidationError wrapp
 }
 type Policy interface { Decide(Attempt) Decision }
 type PolicyFunc func(Attempt) Decision
-type Safe struct { MaxAttempts int }
+type Safe struct { MaxAttempts int } // attempts, speculative ones included; past its server-error rules it retries only when Attempt.Retryable()
 type NeverRetry struct{}                     // stops after the first failed attempt
 ```
 
@@ -1800,7 +1797,7 @@ type Cluster struct {
 type Table struct { Keyspace, Name string }
 func NewSnapshot(Cluster) (*metadata.Snapshot, error) // links the built-in policies' engine; rejects duplicate hosts, unknown replicas, overlapping tablets
 func Host(id cql.UUID, datacenter, rack string) metadata.HostSnapshot // enabled, up, connected
-func Request(keyspace, table string, token int64) routing.Info        // Kind OrdinaryStatement
+func Request(keyspace, table string, token int64) routing.Info        // StatementKind OrdinaryStatement
 ```
 
 Tablet v2 takes precedence over v1 when both are negotiated. Every EXECUTE on a
@@ -2286,7 +2283,9 @@ reports an `ExecutionStatus` (`NotExecuted`, `MaybeExecuted`,
 `PartiallyExecuted`, and `Executed`, which `ExecutionStatusOf(nil)` returns;
 `ExecutionStatusOf(err)`; compare with `==`, as the
 numeric order is not the severity order). `NewExecutionError(err, status,
-attempts...)` builds one for tests; `ExecutionError.StatementKind` records
+attempts...)` builds one for tests of code that handles a call's error, and
+`WithServerMessage(err, message, warnings...)` gives a server error the
+message and warnings a server sends; `ExecutionError.StatementKind` records
 the request's resolved statement kind. `AttemptAs[T](err)` finds an error of
 type `T` in `err`, then in the attempts, newest first, and `AttemptIs(err,
 target)` is its `errors.Is` counterpart. `ConditionalUnknown(err)` reports a
