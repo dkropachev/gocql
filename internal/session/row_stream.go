@@ -551,7 +551,13 @@ func (s *RowStream[R]) loadPage() error {
 		return s.loadBufferedPage()
 	}
 	var log attemptLog
+	request := s.privateStorage.request
+	page, started := request.InternalLogical.nextPage()
+	request.page = page
 	err := rowStreamLoadPage(s, &log)
+	if err != nil {
+		request.InternalLogical.failPage(started)
+	}
 	if err == nil || log.empty() {
 		return err
 	}
@@ -560,10 +566,10 @@ func (s *RowStream[R]) loadPage() error {
 	return failure
 }
 
-// rowStreamLoadPage loads the next page, recording its failed attempts in log.
+// rowStreamLoadPage loads the page loadPage numbered, recording its failed
+// attempts in log.
 func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 	request := s.privateStorage.request
-	request.page = request.InternalLogical.nextPage()
 	snapshot := s.privateStorage.session.Metadata()
 	request.tabletFeedback = s.privateStorage.session.CaptureTabletFeedback(request.routing, snapshot)
 	tablet := lookupRequestTablet(snapshot, request)

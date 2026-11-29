@@ -363,8 +363,11 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `KeyspaceMetadata.Functions[name]`, `Aggregates[name]` | keyed by signature, such as `"add(int,int)"`: `metadata.Keyspace.Function(name, argTypes...)`, or `FunctionsNamed(name)` for every overload |
 | `AggregateMetadata.FinalFunc`, `StateFunc` | `metadata.Aggregate.FinalFunc`, `StateFunc`: a `cql.Option[metadata.Function]`, unset when the aggregate has none or the function was not found |
 | `KeyspaceMetadata.ToCQL()` | `metadata.Keyspace.ToCQL()` builds the statements from the metadata; `ServerCQL()` returns ScyllaDB's own `DESCRIBE KEYSPACE` output |
-| `KeyspaceMetadata.Tables` to list table names | `session.Metadata().TableNames(keyspace)`, sorted, without copying the schema |
-| `KeyspaceMetadata.StrategyOptions` to read a replication factor | `metadata.Keyspace.ReplicationFactor(dc)`, or `session.Metadata().Replication(ks).Factor(dc)`, which does not copy the keyspace's schema |
+| `KeyspaceMetadata.Tables` to list table names | `session.Metadata().TableNames(keyspace)`, sorted, without copying the schema; `ViewNames(keyspace)` lists the views |
+| `KeyspaceMetadata.Views` or `Indexes` filtered by base table | `session.Metadata().TableViews(ks, table)` and `TableIndexes(ks, table)`, which copy only those |
+| `KeyspaceMetadata.StrategyClass`, `StrategyOptions` | `metadata.Keyspace.Replication`, a `metadata.Replication`: `Class`, `Options`, `TabletBased` and `InitialTablets` |
+| `KeyspaceMetadata.StrategyOptions` to read a replication factor | `metadata.Keyspace.Replication.Factor(dc)`, or `session.Metadata().Replication(ks).Factor(dc)`, which does not copy the keyspace's schema |
+| a missing table, telling "dropped" from "not loaded" | `session.Metadata().SchemaLoaded(ks)`: true when a failed `Table` lookup means the table does not exist; `Mode()` is the metadata mode |
 | `session.KeyspaceMetadata` with a quoted name such as `"MyTable"` | lookups take the internal name, `MyTable`; `metadata.Name(cqlIdent)` converts a CQL identifier |
 | `gocql.ColumnPartitionKey`, `ColumnClusteringKey`, `ColumnRegular`, `ColumnCompact`, `ColumnStatic` | `metadata.ColumnKindPartitionKey`, `ColumnKindClusteringKey`, `ColumnKindRegular`, `ColumnKindCompact`, `ColumnKindStatic` |
 | `HostInfo.HostID()` | `metadata.HostSnapshot.HostID` |
@@ -374,8 +377,10 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `IndexMetadata.KeyspaceName`, `TableName` | `metadata.Index.Keyspace`, `Table` |
 | `IndexMetadata.Options["target"]` | `metadata.Index.Target`, the indexed column, and `TargetKind` (column, keys, values, entries, full); `Options` still holds the server's text |
 | `IndexMetadata.Columns`, `PartitionKey`, `ClusteringColumns`, `OrderedColumns` | `metadata.Index.BackingView`, ScyllaDB's view that stores the index; nil on Cassandra |
-| `TableMetadata.Equals` and the other metadata `Equals` methods | `Equal` |
-| `TableMetadataOptions.GcGraceSeconds`, `MemtableFlushPeriodInMs`, `DcLocalReadRepairChance`, `BloomFilterFpChance`, `CrcCheckChance` | `metadata.TableOptions.GCGraceSeconds`, `MemtableFlushPeriodInMS`, `DCLocalReadRepairChance`, `BloomFilterFPChance`, `CRCCheckChance` |
+| `TableMetadata.Equals` and the other metadata `Equals` methods | `Equal`, which compares IDs and schema versions too; `Table`, `View` and `Keyspace` have `SameSchema` to compare the structure alone |
+| `TableMetadataOptions.GcGraceSeconds`, `MemtableFlushPeriodInMs`, `DefaultTimeToLive` | `metadata.TableOptions.GCGrace`, `MemtableFlushPeriod`, `DefaultTTL`, each a `time.Duration` |
+| `TableMetadataOptions.DcLocalReadRepairChance`, `BloomFilterFpChance`, `CrcCheckChance` | `metadata.TableOptions.DCLocalReadRepairChance`, `BloomFilterFPChance`, `CRCCheckChance` |
+| ScyllaDB table extensions (`tombstone_gc`, `paxos_grace_seconds`, `per_partition_rate_limit`, `scylla_encryption_options`) read from raw bytes | `metadata.TableOptions.TombstoneGC`, `PaxosGrace`, `PerPartitionRateLimit`, and `Other` (CQL literal text); a view's `synchronous_updates` is `metadata.View.SynchronousUpdates`; `ToCQL` writes them all |
 | `ColumnMetadata.ClusteringOrder` (string) and `Order` (`ASC`/`DESC`) | `metadata.Column.ClusteringOrder`, a `metadata.ColumnOrder`: `ColumnOrderAsc`, `ColumnOrderDesc`, or `ColumnOrderNone` for a column that is not a clustering column |
 | `TableMetadata.ID`, `ViewMetadata.ID`, `BaseTableID` | `metadata.Table.ID`, `View.ID`, `View.BaseTableID` and `TableOptions.Version`, all `cql.UUID` |
 | `gocql.Type`, `gocql.TypeInt` and the other kind constants | `cql.Kind`, `cql.KindInt`, ...; `gocql.TypeAscii` is `cql.KindASCII`; an ascii column maps with `cql.StringCodec` or `cql.TextViewCodec`, which validate ASCII for it |
@@ -384,7 +389,8 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `session.AwaitSchemaAgreement(ctx)` | `session.AwaitSchemaAgreement(ctx)` |
 | `gocql.ObservedQuery`, `QueryObserver` | the `Request` and `Attempt` hooks of `observe.Hooks`; `observe.Join` combines several |
 | `ObservedQuery.Values`, `ObservedBatch.Values` | `observe.RequestStart.Values`, and each `RequestStart.BatchStatements` entry's `Values`: an `observe.BoundValues` view, valid until the request's end function returns, whose `Format` can redact columns |
-| `ObservedQuery.Metrics`, per-host query metrics | `Session.HostMetrics`, which appends a `metrics.Host` per host: attempts, failures, timeouts, connections and requests in flight |
+| `ObservedQuery.Metrics`, per-host query metrics | `Session.HostMetrics`, which appends a `metrics.Host` per host, with its address, datacenter and rack: attempts, failures, timeouts, connections and requests in flight |
+| `ObservedQuery.End.Sub(ObservedQuery.Start)` as a latency | `observe.RequestEvent.Waited`, the time the request waited for the cluster, without the time spent reading rows between pages |
 | `gocql.ConnectObserver`, `HostStateNotifier` | `session.Subscribe(event.Filter{...})`: `event.KindPool` reports a host's pool connecting (`ChangePoolUp`) or the host marked down (`ChangePoolDown`), `KindStatus` and `KindTopology` the cluster's own events; a DOWN status event makes the session mark the host down, which a `ChangePoolDown` event reports first |
 
 ## Not carried over

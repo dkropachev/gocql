@@ -11,61 +11,114 @@ import (
 
 // Equal reports whether ks and other hold the same keyspace: its name,
 // replication, options and every table, view, type, function, aggregate and
-// index in it, compared with their Equal methods. ServerCQL is not compared.
-// Two nil keyspaces are equal, and nil never equals non-nil.
+// index in it, compared with their Equal methods, so that tables and views
+// compare their IDs and schema versions too. ServerCQL is not compared.
+// SameSchema ignores the IDs and versions. Two nil keyspaces are equal, and
+// nil never equals non-nil.
 func (ks *Keyspace) Equal(other *Keyspace) bool {
 	if ks == nil || other == nil {
 		return ks == other
 	}
-	return ks.Name == other.Name &&
-		ks.StrategyClass == other.StrategyClass &&
-		compareStringMaps(ks.StrategyOptions, other.StrategyOptions) &&
-		ks.ConsistencyMode == other.ConsistencyMode &&
-		ks.InitialTablets == other.InitialTablets &&
-		ks.TabletBased == other.TabletBased &&
-		ks.DurableWrites == other.DurableWrites &&
+	return ks.sameOptions(other) &&
 		maps.EqualFunc(ks.Tables, other.Tables, (*Table).Equal) &&
 		maps.EqualFunc(ks.Views, other.Views, (*View).Equal) &&
-		maps.EqualFunc(ks.Types, other.Types, (*Type).Equal) &&
-		maps.EqualFunc(ks.Functions, other.Functions, (*Function).Equal) &&
-		maps.EqualFunc(ks.Aggregates, other.Aggregates, aggregateEqual) &&
 		maps.EqualFunc(ks.Indexes, other.Indexes, (*Index).Equal)
 }
 
-// Equal reports whether v and other describe the same materialized view:
-// IDs, names, base table, WHERE clause, columns, options and extensions. Two
-// nil views are equal, and nil never equals non-nil.
+// SameSchema reports whether ks and other describe the same keyspace schema:
+// as Equal, but tables, views and the views backing indexes are compared
+// with SameSchema, which ignores their IDs and schema versions. It tells
+// whether a keyspace matches an expected schema, such as one on another
+// cluster. Two nil keyspaces are the same, and nil never matches non-nil.
+func (ks *Keyspace) SameSchema(other *Keyspace) bool {
+	if ks == nil || other == nil {
+		return ks == other
+	}
+	return ks.sameOptions(other) &&
+		maps.EqualFunc(ks.Tables, other.Tables, (*Table).SameSchema) &&
+		maps.EqualFunc(ks.Views, other.Views, (*View).SameSchema) &&
+		maps.EqualFunc(ks.Indexes, other.Indexes, indexSameSchema)
+}
+
+// sameOptions compares what Equal and SameSchema compare alike: the name,
+// replication and options, and the types, functions and aggregates.
+func (ks *Keyspace) sameOptions(other *Keyspace) bool {
+	return ks.Name == other.Name &&
+		ks.Replication.Class == other.Replication.Class &&
+		compareStringMaps(ks.Replication.Options, other.Replication.Options) &&
+		ks.Replication.InitialTablets == other.Replication.InitialTablets &&
+		ks.Replication.TabletBased == other.Replication.TabletBased &&
+		ks.ConsistencyMode == other.ConsistencyMode &&
+		ks.DurableWrites == other.DurableWrites &&
+		maps.EqualFunc(ks.Types, other.Types, (*Type).Equal) &&
+		maps.EqualFunc(ks.Functions, other.Functions, (*Function).Equal) &&
+		maps.EqualFunc(ks.Aggregates, other.Aggregates, aggregateEqual)
+}
+
+// Equal reports whether v and other are the same materialized view at the
+// same schema version: it compares identity, the ID, BaseTableID and
+// Options.Version, as well as the names, base table, WHERE clause, columns,
+// options and extensions. SameSchema compares the structure alone. Two nil
+// views are equal, and nil never equals non-nil.
 func (v *View) Equal(other *View) bool {
 	if v == nil || other == nil {
 		return v == other
 	}
 	return v.ID == other.ID &&
 		v.BaseTableID == other.BaseTableID &&
-		v.Keyspace == other.Keyspace &&
+		v.Options.Version == other.Options.Version &&
+		v.sameSchema(other)
+}
+
+// SameSchema reports whether v and other describe the same materialized
+// view structure: as Equal, ignoring the ID, BaseTableID and
+// Options.Version. Two nil views are the same, and nil never matches non-nil.
+func (v *View) SameSchema(other *View) bool {
+	if v == nil || other == nil {
+		return v == other
+	}
+	return v.sameSchema(other)
+}
+
+func (v *View) sameSchema(other *View) bool {
+	return v.Keyspace == other.Keyspace &&
 		v.Name == other.Name &&
 		v.BaseTable == other.BaseTable &&
 		v.WhereClause == other.WhereClause &&
 		v.IncludeAllColumns == other.IncludeAllColumns &&
+		v.SynchronousUpdates == other.SynchronousUpdates &&
 		columnsEqual(v.Columns, other.Columns, v.PartitionKey, other.PartitionKey, v.ClusteringColumns, other.ClusteringColumns, v.OrderedColumns, other.OrderedColumns) &&
-		v.Options.Equal(&other.Options) &&
+		v.Options.sameOptions(&other.Options) &&
 		maps.EqualFunc(v.Extensions, other.Extensions, bytes.Equal)
 }
 
 // Equal reports whether i and other describe the same secondary index:
-// names, kind, target, options and backing view. Two nil indexes are
-// equal, and nil never equals non-nil.
+// names, kind, target, options and backing view, compared with View.Equal.
+// Two nil indexes are equal, and nil never equals non-nil.
 func (i *Index) Equal(other *Index) bool {
 	if i == nil || other == nil {
 		return i == other
 	}
+	return i.sameIndex(other) && i.BackingView.Equal(other.BackingView)
+}
+
+// indexSameSchema compares two indexes as Index.Equal does, but their
+// backing views with View.SameSchema.
+func indexSameSchema(a, b *Index) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.sameIndex(b) && a.BackingView.SameSchema(b.BackingView)
+}
+
+func (i *Index) sameIndex(other *Index) bool {
 	return i.Name == other.Name &&
 		i.Keyspace == other.Keyspace &&
 		i.Table == other.Table &&
 		i.Kind == other.Kind &&
 		i.Target == other.Target &&
 		i.TargetKind == other.TargetKind &&
-		compareStringMaps(i.Options, other.Options) &&
-		i.BackingView.Equal(other.BackingView)
+		compareStringMaps(i.Options, other.Options)
 }
 
 // Equal reports whether t and other describe the same user-defined type:

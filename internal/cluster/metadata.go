@@ -18,7 +18,6 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
-	"github.com/scylladb/gocql/v2/event"
 	"github.com/scylladb/gocql/v2/internal/binding"
 	connectivity "github.com/scylladb/gocql/v2/internal/connectivity"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
@@ -278,6 +277,7 @@ func (s *Core) tryPublishV2Metadata() bool {
 	m := routing.NewMetadataSnapshot(routing.SnapshotState{InternalGeneration: 1, InternalKeyspaces: make(map[string]*metadata.Keyspace), InternalRanges: make(map[string][]routing.Span), InternalTablets: make(map[routing.InternalMetadataTable][]routing.Span)})
 	routing.SnapshotData(m).InternalDiagnostics = diagnostics
 	routing.SnapshotData(m).InternalPartitioners = config.Partitioners
+	routing.SnapshotData(m).InternalMode = config.Metadata.Mode
 	if old != nil {
 		routing.SnapshotData(m).InternalGeneration = routing.SnapshotData(old).InternalGeneration + 1
 	}
@@ -909,7 +909,7 @@ func (s *Core) RefreshV2AllSchema(ctx context.Context) error {
 					failures[name] = checkErr
 					break
 				}
-				if current.StrategyClass != base.StrategyClass || !maps.Equal(current.StrategyOptions, base.StrategyOptions) {
+				if current.Replication.Class != base.Replication.Class || !maps.Equal(current.Replication.Options, base.Replication.Options) {
 					failures[name] = cqltype.TypeValidation("schema refresh", "replication changed during refresh")
 					continue
 				}
@@ -1121,7 +1121,7 @@ func (s *Core) StartV2SchemaRetry() {
 				}
 			} else if incomplete {
 				// The schema the Incomplete events lacked is published now.
-				s.PublishV2LocalEvent(event.Event{Kind: event.KindOverflow, Generation: s.Metadata().Generation(), Change: event.ChangePublicationResync})
+				s.publishV2SchemaResync()
 			}
 		}
 		for keyspace, version := range scopes {
@@ -1258,7 +1258,7 @@ func (s *Core) invalidateV2ChangedTablets(keyspace string, current *metadata.Key
 	if previous == nil {
 		return
 	}
-	if !maps.Equal(previous.StrategyOptions, current.StrategyOptions) || previous.StrategyClass != current.StrategyClass {
+	if !maps.Equal(previous.Replication.Options, current.Replication.Options) || previous.Replication.Class != current.Replication.Class {
 		s.privateStorage.InternalMetadataDescriber.RemoveTabletsWithKeyspace(keyspace)
 		return
 	}

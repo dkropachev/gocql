@@ -625,7 +625,7 @@ func TestRouting(t *testing.T) {
 				t.Fatal(err)
 			}
 			ks, _ := s.Metadata().Keyspace(keyspace)
-			if !ks.TabletBased || ks.Tables["records"].ID == (cql.UUID{}) {
+			if !ks.Replication.TabletBased || ks.Tables["records"].ID == (cql.UUID{}) {
 				t.Fatal("server tablet/table UUID metadata absent", ks)
 			}
 			insert := codecTestMust(s.Prepare(ctx, cql.Statement[int32, cql.EmptyRow]{CQL: "INSERT INTO " + keyspace + ".records(pk,v) VALUES(?,7)", Params: cql.OneParam(cql.Int32Codec)}, execopt.PrepareOptions{}))

@@ -523,6 +523,20 @@ func (h *HostInfo) ConnectAddressAndPort() string {
 	return net.JoinHostPort(addr.String(), strconv.Itoa(h.privateStorage.InternalPort))
 }
 
+// ConnectAddrPort returns the address and port ConnectAddressAndPort names,
+// as a netip.AddrPort, the zero AddrPort when the address is not an IP.
+func (h *HostInfo) ConnectAddrPort() netip.AddrPort {
+	h.privateStorage.InternalMu.RLock()
+	defer h.privateStorage.InternalMu.RUnlock()
+	addr, _ := hostInfoConnectAddressLocked(h)
+	ip, ok := netip.AddrFromSlice(addr)
+	port := h.privateStorage.InternalPort
+	if !ok || port < 0 || port > 65535 {
+		return netip.AddrPort{}
+	}
+	return netip.AddrPortFrom(ip.Unmap(), uint16(port))
+}
+
 func (h *HostInfo) String() string {
 	h.privateStorage.InternalMu.RLock()
 	defer h.privateStorage.InternalMu.RUnlock()

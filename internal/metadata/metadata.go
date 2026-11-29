@@ -11,6 +11,7 @@ import (
 	"maps"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -84,6 +85,9 @@ func cloneV2TableOptions(o metadata.TableOptions) metadata.TableOptions {
 	o.Compaction = maps.Clone(o.Compaction)
 	o.Compression = maps.Clone(o.Compression)
 	o.CDC = maps.Clone(o.CDC)
+	o.TombstoneGC = maps.Clone(o.TombstoneGC)
+	o.PerPartitionRateLimit = maps.Clone(o.PerPartitionRateLimit)
+	o.Other = maps.Clone(o.Other)
 	return o
 }
 func cloneV2Function(f metadata.Function) metadata.Function {
@@ -151,7 +155,7 @@ func InternalCloneV2Index(ix *metadata.Index) *metadata.Index {
 // that adding or removing entries does not race with readers of k.
 func shallowCloneKeyspace(k *metadata.Keyspace) *metadata.Keyspace {
 	r := *k
-	r.StrategyOptions = maps.Clone(k.StrategyOptions)
+	r.Replication.Options = maps.Clone(k.Replication.Options)
 	r.Tables = maps.Clone(k.Tables)
 	r.Functions = maps.Clone(k.Functions)
 	r.Aggregates = maps.Clone(k.Aggregates)
@@ -167,7 +171,7 @@ func InternalCloneV2Keyspace(k *metadata.Keyspace) *metadata.Keyspace {
 		return nil
 	}
 	r := *k
-	r.StrategyOptions = maps.Clone(k.StrategyOptions)
+	r.Replication.Options = maps.Clone(k.Replication.Options)
 	KeyspaceData(&r).InternalTablesInvalidated = maps.Clone(KeyspaceData(k).InternalTablesInvalidated)
 	r.Tables = make(map[string]*metadata.Table, len(k.Tables))
 	for n, t := range k.Tables {
@@ -403,10 +407,10 @@ func v2DecodeTableMetadata(keyspace string) cql.RowDecoder[metadata.Table] {
 		InternalV2SchemaColumn("compaction", v2MetadataStringMap{}, func(r *metadata.Table) *map[string]string { return &r.Options.Compaction }),
 		InternalV2SchemaColumn("compression", v2MetadataStringMap{}, func(r *metadata.Table) *map[string]string { return &r.Options.Compression }),
 		InternalV2SchemaColumn("crc_check_chance", cql.Float64Codec, func(r *metadata.Table) *float64 { return &r.Options.CRCCheckChance }),
-		InternalV2SchemaColumn("default_time_to_live", InternalV2MetadataInt{}, func(r *metadata.Table) *int { return &r.Options.DefaultTimeToLive }),
-		InternalV2SchemaColumn("gc_grace_seconds", InternalV2MetadataInt{}, func(r *metadata.Table) *int { return &r.Options.GCGraceSeconds }),
+		InternalV2SchemaColumn("default_time_to_live", v2MetadataDuration{unit: time.Second}, func(r *metadata.Table) *time.Duration { return &r.Options.DefaultTTL }),
+		InternalV2SchemaColumn("gc_grace_seconds", v2MetadataDuration{unit: time.Second}, func(r *metadata.Table) *time.Duration { return &r.Options.GCGrace }),
 		InternalV2SchemaColumn("max_index_interval", InternalV2MetadataInt{}, func(r *metadata.Table) *int { return &r.Options.MaxIndexInterval }),
-		InternalV2SchemaColumn("memtable_flush_period_in_ms", InternalV2MetadataInt{}, func(r *metadata.Table) *int { return &r.Options.MemtableFlushPeriodInMS }),
+		InternalV2SchemaColumn("memtable_flush_period_in_ms", v2MetadataDuration{unit: time.Millisecond}, func(r *metadata.Table) *time.Duration { return &r.Options.MemtableFlushPeriod }),
 		InternalV2SchemaColumn("min_index_interval", InternalV2MetadataInt{}, func(r *metadata.Table) *int { return &r.Options.MinIndexInterval }),
 		InternalV2SchemaColumn("speculative_retry", InternalV2MetadataText{}, func(r *metadata.Table) *string { return &r.Options.SpeculativeRetry }),
 	}}
@@ -482,10 +486,10 @@ func v2DecodeViewMetadata(keyspace string) cql.RowDecoder[metadata.View] {
 		InternalV2SchemaColumn("compaction", v2MetadataStringMap{}, func(r *metadata.View) *map[string]string { return &r.Options.Compaction }),
 		InternalV2SchemaColumn("compression", v2MetadataStringMap{}, func(r *metadata.View) *map[string]string { return &r.Options.Compression }),
 		InternalV2SchemaColumn("crc_check_chance", cql.Float64Codec, func(r *metadata.View) *float64 { return &r.Options.CRCCheckChance }),
-		InternalV2SchemaColumn("default_time_to_live", InternalV2MetadataInt{}, func(r *metadata.View) *int { return &r.Options.DefaultTimeToLive }),
-		InternalV2SchemaColumn("gc_grace_seconds", InternalV2MetadataInt{}, func(r *metadata.View) *int { return &r.Options.GCGraceSeconds }),
+		InternalV2SchemaColumn("default_time_to_live", v2MetadataDuration{unit: time.Second}, func(r *metadata.View) *time.Duration { return &r.Options.DefaultTTL }),
+		InternalV2SchemaColumn("gc_grace_seconds", v2MetadataDuration{unit: time.Second}, func(r *metadata.View) *time.Duration { return &r.Options.GCGrace }),
 		InternalV2SchemaColumn("max_index_interval", InternalV2MetadataInt{}, func(r *metadata.View) *int { return &r.Options.MaxIndexInterval }),
-		InternalV2SchemaColumn("memtable_flush_period_in_ms", InternalV2MetadataInt{}, func(r *metadata.View) *int { return &r.Options.MemtableFlushPeriodInMS }),
+		InternalV2SchemaColumn("memtable_flush_period_in_ms", v2MetadataDuration{unit: time.Millisecond}, func(r *metadata.View) *time.Duration { return &r.Options.MemtableFlushPeriod }),
 		InternalV2SchemaColumn("min_index_interval", InternalV2MetadataInt{}, func(r *metadata.View) *int { return &r.Options.MinIndexInterval }),
 		InternalV2SchemaColumn("speculative_retry", InternalV2MetadataText{}, func(r *metadata.View) *string { return &r.Options.SpeculativeRetry }),
 	}}
@@ -515,10 +519,10 @@ func InternalV2DecodeKeyspace() cql.RowDecoder[v2KeyspaceRow] {
 	return InternalV2SchemaRows[v2KeyspaceRow]{InternalFields: []InternalV2SchemaField[v2KeyspaceRow]{InternalV2SchemaColumn("keyspace_name", InternalV2MetadataText{}, func(r *v2KeyspaceRow) *string { return &r.InternalName }), InternalV2RequiredSchemaColumn("durable_writes", cql.BoolCodec, func(r *v2KeyspaceRow) *bool { return &r.durable }), InternalV2RequiredSchemaColumn("replication", v2MetadataStringMap{}, func(r *v2KeyspaceRow) *map[string]string { return &r.replication })}}
 }
 func InternalV2KeyspaceFromRow(name string, row v2KeyspaceRow) *metadata.Keyspace {
-	ks := &metadata.Keyspace{Name: name, DurableWrites: row.durable, StrategyClass: row.replication["class"], StrategyOptions: make(map[string]string, len(row.replication))}
+	ks := &metadata.Keyspace{Name: name, DurableWrites: row.durable, Replication: metadata.Replication{Class: row.replication["class"], Options: make(map[string]string, len(row.replication))}}
 	for k, v := range row.replication {
 		if k != "class" {
-			ks.StrategyOptions[k] = v
+			ks.Replication.Options[k] = v
 		}
 	}
 	return ks
@@ -550,6 +554,9 @@ func InternalGetV2TableMetadata(ctx context.Context, s Source, keyspace, table s
 	rows, err := InternalQueryV2SchemaRows(ctx, s, `SELECT * FROM system_schema.tables`+where, args, v2DecodeTableMetadata(keyspace))
 	if err != nil {
 		return nil, err
+	}
+	for i := range rows {
+		applyV2ScyllaExtensions(&rows[i].Options, rows[i].Extensions)
 	}
 	if !s.InternalSchemaSettings().Scylla {
 		return rows, nil
@@ -600,7 +607,12 @@ func InternalGetV2ViewMetadata(ctx context.Context, s Source, keyspace, table st
 		where += ` AND base_table_name = ? ALLOW FILTERING`
 		args = append(args, table)
 	}
-	return InternalQueryV2SchemaRows(ctx, s, `SELECT * FROM system_schema.views`+where, args, v2DecodeViewMetadata(keyspace))
+	rows, err := InternalQueryV2SchemaRows(ctx, s, `SELECT * FROM system_schema.views`+where, args, v2DecodeViewMetadata(keyspace))
+	for i := range rows {
+		applyV2ScyllaExtensions(&rows[i].Options, rows[i].Extensions)
+		rows[i].SynchronousUpdates = v2SynchronousUpdates(rows[i].Extensions)
+	}
+	return rows, err
 }
 func InternalGetV2CreateStatements(ctx context.Context, s Source, keyspace string) ([]byte, error) {
 	decoder := InternalV2SchemaRows[string]{InternalFields: []InternalV2SchemaField[string]{InternalV2RequiredSchemaColumn("create_statement", InternalV2MetadataText{}, func(s *string) *string { return s })}}

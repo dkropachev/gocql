@@ -12,6 +12,8 @@ import (
 type SubscriptionStorage struct {
 	events chan event.Event
 	parent *InternalV2PeripheralState
+	// err is why the subscription closed, set as it closes.
+	err    error
 	filter event.Filter
 	mu     sync.Mutex
 	closed bool

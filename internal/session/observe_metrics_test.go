@@ -6,6 +6,8 @@ package session
 import (
 	"context"
 	"encoding/binary"
+	"net"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +16,8 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/binding"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
+	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
+	frm "github.com/scylladb/gocql/v2/internal/frame"
 	"github.com/scylladb/gocql/v2/internal/pool"
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/metrics"
@@ -131,7 +135,8 @@ func TestPageLatency(t *testing.T) {
 	profile.Prefetch = 0
 	b := runtimeQuery(t)
 	defer b.Close()
-	rows, err := Run(context.Background(), s, b, testOptions(Options{Profile: &profile}))
+	observer := new(pageObserver)
+	rows, err := Run(context.Background(), s, b, testOptions(Options{Profile: &profile, Observer: hooksOf(observer)}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +152,90 @@ func TestPageLatency(t *testing.T) {
 	latency, ok := s.InternalLatencySample(id)
 	if !ok || latency >= reading {
 		t.Fatalf("recorded latency %v (%t), want a page's, under the %v spent reading rows", latency, ok, reading)
+	}
+	// RequestEvent.Waited sums the pages as the percentiles measure them,
+	// leaving out the time spent reading rows that Finished includes.
+	observer.mu.Lock()
+	defer observer.mu.Unlock()
+	if len(observer.requests) != 1 {
+		t.Fatalf("%d request events, want 1", len(observer.requests))
+	}
+	if e := observer.requests[0]; e.Waited <= 0 || e.Waited >= reading || e.Pages != 2 {
+		t.Fatalf("Waited %v over %d pages, want above zero and under the %v spent reading rows", e.Waited, e.Pages, reading)
+	}
+}
+
+// TestFailedRequestWaited checks that a request whose page fails counts
+// that page in RequestEvent.Waited until it failed.
+func TestFailedRequestWaited(t *testing.T) {
+	s, conns, peers := runtimeTestSession(t, 1)
+	defer s.Close()
+	const delay = 50 * time.Millisecond
+	// The server reads the request and never answers it.
+	read := make(chan struct{})
+	go func() { defer close(read); typedTestReadRequest(t, conns[0], peers[0]) }()
+	defer func() { <-read }()
+	observer := new(pageObserver)
+	b := runtimeQuery(t)
+	defer b.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), delay)
+	defer cancel()
+	if _, err := Run(ctx, s, b, testOptions(Options{Observer: hooksOf(observer)})); err == nil {
+		t.Fatal("request succeeded")
+	}
+	observer.mu.Lock()
+	defer observer.mu.Unlock()
+	if len(observer.requests) != 1 {
+		t.Fatalf("%d request events, want 1", len(observer.requests))
+	}
+	if e := observer.requests[0]; e.Err == nil || e.Waited < delay/2 {
+		t.Fatalf("failed request: Waited %v, err %v; want about %v", e.Waited, e.Err, delay)
+	}
+}
+
+// TestFailedPrefetchWaited checks that a prefetched page that fails counts
+// in RequestEvent.Waited only until it failed, not while the application
+// was still reading the previous page.
+func TestFailedPrefetchWaited(t *testing.T) {
+	s, conns, peers := runtimeTestSession(t, 1)
+	defer s.Close()
+	go func() {
+		stream := typedTestReadRequest(t, conns[0], peers[0])
+		if _, err := peers[0].Write(typedTestResponse(t, 4, stream, runtimeRowsBody([]byte("p2"), "a"))); err != nil {
+			return
+		}
+		stream = typedTestReadRequest(t, conns[0], peers[0])
+		body := binary.BigEndian.AppendUint32(nil, 0x2000) // syntax error, not retried
+		body = binary.BigEndian.AppendUint16(body, 4)
+		body = append(body, "fail"...)
+		frame := typedTestResponse(t, 4, stream, body)
+		frame[4] = byte(frm.OpError)
+		_, _ = peers[0].Write(frame)
+	}()
+	profile := settings.InternalDefaultProfile()
+	profile.Prefetch = 1
+	b := runtimeQuery(t)
+	defer b.Close()
+	observer := new(pageObserver)
+	rows, err := Run(context.Background(), s, b, testOptions(Options{Profile: &profile, Observer: hooksOf(observer)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const reading = 300 * time.Millisecond
+	var row cql.Bytes
+	for rows.NextInto(&row) {
+		time.Sleep(reading)
+	}
+	if err := rows.Close(); err == nil {
+		t.Fatal("second page succeeded")
+	}
+	observer.mu.Lock()
+	defer observer.mu.Unlock()
+	if len(observer.requests) != 1 {
+		t.Fatalf("%d request events, want 1", len(observer.requests))
+	}
+	if e := observer.requests[0]; e.Err == nil || e.Pages != 2 || e.Waited <= 0 || e.Waited >= reading {
+		t.Fatalf("failed prefetch: Waited %v over %d pages, err %v; want under the %v spent reading rows", e.Waited, e.Pages, e.Err, reading)
 	}
 }
 
@@ -244,6 +333,11 @@ func TestUntrackedAndHostMetrics(t *testing.T) {
 		hostPool = p
 	}
 	conns[0].InternalErrorHandler = hostPool
+	host := implEndpoint.HostInfoData(hostPool.InternalHost)
+	host.InternalConnectAddress = net.IPv4(10, 0, 0, 7)
+	host.InternalPort = 9042
+	host.InternalDataCenter = "dc1"
+	host.InternalRack = "r1"
 	void := binary.BigEndian.AppendUint32(nil, 1)
 	go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
 	b := runtimeQuery(t)
@@ -257,6 +351,9 @@ func TestUntrackedAndHostMetrics(t *testing.T) {
 	}
 	if len(hosts) != 1 || hosts[0].Attempts != 1 || hosts[0].Errors != 0 || hosts[0].HostID != conns[0].InternalHostID() {
 		t.Fatalf("hosts %+v, want one host with one attempt", hosts)
+	}
+	if h := hosts[0]; h.Address != "10.0.0.7:9042" || h.AddrPort != netip.MustParseAddrPort("10.0.0.7:9042") || h.Datacenter != "dc1" || h.Rack != "r1" {
+		t.Fatalf("host %+v, want 10.0.0.7:9042 in dc1/r1", h)
 	}
 	before := s.Metrics()
 	var untracked Options

@@ -86,6 +86,7 @@ func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 	index.InternalSetLocal(c.LocalDatacenter, c.LocalRack)
 	state := implRouting.SnapshotState{
 		InternalGeneration:   c.Generation,
+		InternalMode:         metadata.ModeFull,
 		InternalHosts:        hosts,
 		InternalHostIndex:    index,
 		InternalKeyspaces:    maps.Clone(c.Keyspaces),

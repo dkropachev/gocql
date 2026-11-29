@@ -35,13 +35,5 @@ func TestReplicationFactor(t *testing.T) {
 		if got != c.want || ok != c.ok {
 			t.Errorf("%s: Factor(%q) = %d, %v; want %d, %v", c.name, c.dc, got, ok, c.want, c.ok)
 		}
-		ks := &metadata.Keyspace{StrategyClass: c.class, StrategyOptions: c.options}
-		if got2, ok2 := ks.ReplicationFactor(c.dc); got2 != got || ok2 != ok {
-			t.Errorf("%s: Keyspace.ReplicationFactor = %d, %v; Replication.Factor = %d, %v", c.name, got2, ok2, got, ok)
-		}
-	}
-	var nilKeyspace *metadata.Keyspace
-	if _, ok := nilKeyspace.ReplicationFactor("dc1"); ok {
-		t.Error("a nil keyspace has a replication factor")
 	}
 }

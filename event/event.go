@@ -5,7 +5,12 @@
 // gocql.Session.Subscribe.
 package event
 
-import "github.com/scylladb/gocql/v2/internal/link"
+import (
+	"context"
+	"iter"
+
+	"github.com/scylladb/gocql/v2/internal/link"
+)
 
 // Subscription owns a bounded queue of events. When the queue overflows,
 // the queued events are discarded and one KindOverflow event, whose
@@ -13,20 +18,24 @@ import "github.com/scylladb/gocql/v2/internal/link"
 // subscription stays open and keeps delivering. Read Session.Metadata again
 // after an Overflow event to catch up. gocql.Session.Subscribe makes one; a
 // nil or zero Subscription is closed: its Events queue is closed and empty.
+//
+// The subscription closes on its own Close and when its session shuts
+// down; Err tells which.
 type Subscription struct {
 	events <-chan Event
 	close  func()
+	err    func() error
 }
 
 // The session creates subscriptions through internal/link.
 func init() {
-	link.Set(link.NewSubscription, func(events <-chan Event, close func()) *Subscription {
-		return &Subscription{events: events, close: close}
+	link.Set(link.NewSubscription, func(events <-chan Event, close func(), err func() error) *Subscription {
+		return &Subscription{events: events, close: close, err: err}
 	})
 }
 
 // Events returns the subscription's queue. It is closed when the
-// subscription closes.
+// subscription closes: by Close, or when the session shuts down.
 func (s *Subscription) Events() <-chan Event {
 	if s == nil || s.events == nil {
 		return closedEvents
@@ -45,5 +54,39 @@ var closedEvents = func() <-chan Event {
 func (s *Subscription) Close() {
 	if s != nil && s.close != nil {
 		s.close()
+	}
+}
+
+// Err returns why the subscription closed: cqlerr.ErrClosed when its session
+// shut down, and nil after its own Close, or while it is open. Read it once
+// the Events queue is closed, to tell a session shutdown from a Close.
+func (s *Subscription) Err() error {
+	if s == nil || s.err == nil {
+		return nil
+	}
+	return s.err()
+}
+
+// All returns the subscription's events, in order, for a range loop. The
+// sequence ends when ctx ends or the subscription closes; Err tells whether
+// the session shut down. Breaking out of the loop does not close the
+// subscription.
+func (s *Subscription) All(ctx context.Context) iter.Seq[Event] {
+	return func(yield func(Event) bool) {
+		events := s.Events()
+		done := ctx.Done()
+		for {
+			if ctx.Err() != nil {
+				return
+			}
+			select {
+			case <-done:
+				return
+			case e, ok := <-events:
+				if !ok || !yield(e) {
+					return
+				}
+			}
+		}
 	}
 }

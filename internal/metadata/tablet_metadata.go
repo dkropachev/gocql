@@ -54,8 +54,8 @@ func InternalReadV2ScyllaKeyspaces(ctx context.Context, s Source, keyspaces map[
 		}
 		seen[r.name] = true
 		if ks := keyspaces[r.name]; ks != nil {
-			ks.TabletBased = r.initial >= 0
-			ks.InitialTablets = max(int(r.initial), 0)
+			ks.Replication.TabletBased = r.initial >= 0
+			ks.Replication.InitialTablets = max(int(r.initial), 0)
 			// The server stores the option as written in CREATE KEYSPACE.
 			if settings.TabletsV2 && strings.EqualFold(r.consistency, "global") {
 				ks.ConsistencyMode = metadata.ConsistencyGlobal

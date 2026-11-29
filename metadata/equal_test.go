@@ -41,9 +41,9 @@ func populatedIndex() *metadata.Index {
 
 func populatedKeyspace() *metadata.Keyspace {
 	return &metadata.Keyspace{
-		StrategyOptions: map[string]string{"dc1": "3"},
-		Tables:          map[string]*metadata.Table{"tbl": populatedTableMetadata()},
-		Functions:       map[string]*metadata.Function{"fn(int)": populatedFunction()},
+		Replication: metadata.Replication{Class: "NetworkTopologyStrategy", Options: map[string]string{"dc1": "3"}, InitialTablets: 8, TabletBased: true},
+		Tables:      map[string]*metadata.Table{"tbl": populatedTableMetadata()},
+		Functions:   map[string]*metadata.Function{"fn(int)": populatedFunction()},
 		Aggregates: map[string]*metadata.Aggregate{"agg(int)": {
 			Keyspace: "ks", Name: "agg", StateType: "int", ArgumentTypes: []string{"int"},
 			StateFunc: cql.Some(*populatedFunction()),
@@ -53,9 +53,6 @@ func populatedKeyspace() *metadata.Keyspace {
 		Views:           map[string]*metadata.View{"v": populatedView()},
 		ConsistencyMode: "global",
 		Name:            "ks",
-		StrategyClass:   "NetworkTopologyStrategy",
-		InitialTablets:  8,
-		TabletBased:     true,
 		DurableWrites:   true,
 	}
 }
@@ -89,5 +86,50 @@ func TestSchemaEqual(t *testing.T) {
 			}
 			assertEveryFieldCompared(t, c.populated(), c.equal)
 		})
+	}
+}
+
+// TestSameSchema checks that SameSchema ignores the identity Equal compares,
+// IDs and schema versions, and still compares the structure.
+func TestSameSchema(t *testing.T) {
+	t.Parallel()
+	table, other := populatedTableMetadata(), populatedTableMetadata()
+	other.ID, other.Options.Version = cql.UUID{9}, cql.UUID{8}
+	if table.Equal(other) || !table.SameSchema(other) {
+		t.Errorf("tables differing in ID and version: Equal %v, SameSchema %v", table.Equal(other), table.SameSchema(other))
+	}
+	other.Options.Comment = "changed"
+	if table.SameSchema(other) {
+		t.Error("Table.SameSchema ignored a changed option")
+	}
+	var nilTable *metadata.Table
+	if !nilTable.SameSchema(nil) || nilTable.SameSchema(table) {
+		t.Error("Table.SameSchema nil handling")
+	}
+
+	view, otherView := populatedView(), populatedView()
+	otherView.ID, otherView.BaseTableID, otherView.Options.Version = cql.UUID{7}, cql.UUID{6}, cql.UUID{5}
+	if view.Equal(otherView) || !view.SameSchema(otherView) {
+		t.Errorf("views differing in IDs and version: Equal %v, SameSchema %v", view.Equal(otherView), view.SameSchema(otherView))
+	}
+	otherView.SynchronousUpdates = cql.Some(true)
+	if view.SameSchema(otherView) {
+		t.Error("View.SameSchema ignored SynchronousUpdates")
+	}
+
+	ks, otherKS := populatedKeyspace(), populatedKeyspace()
+	otherKS.Tables["tbl"].ID = cql.UUID{4}
+	otherKS.Views["v"].ID = cql.UUID{3}
+	otherKS.Indexes["ix"].BackingView.BaseTableID = cql.UUID{2}
+	if ks.Equal(otherKS) || !ks.SameSchema(otherKS) {
+		t.Errorf("keyspaces differing in IDs: Equal %v, SameSchema %v", ks.Equal(otherKS), ks.SameSchema(otherKS))
+	}
+	otherKS.Replication.InitialTablets = 16
+	if ks.SameSchema(otherKS) {
+		t.Error("Keyspace.SameSchema ignored the replication")
+	}
+	var nilKS *metadata.Keyspace
+	if !nilKS.SameSchema(nil) || nilKS.SameSchema(ks) {
+		t.Error("Keyspace.SameSchema nil handling")
 	}
 }

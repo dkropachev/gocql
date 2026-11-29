@@ -99,7 +99,7 @@ func (a *v2Adapter) Evidence() any {
 		}
 	}
 	keyspace, _ := a.s.Metadata().Keyspace("bench_compare")
-	return map[string]any{"keyspace_strategy": keyspace.StrategyOptions, "keyspace_strategy_class": keyspace.StrategyClass, "metrics": a.s.Metrics(), "routing_samples": routing, "hosts": a.s.Metadata().Hosts(), "protocol": 4, "consistency": "LOCAL_QUORUM", "page_size": 32, "prefetch": 0, "retries": 0, "compression": "none", "tls": false, "coalesce_wait_ns": 0, "incremental_receive": *incremental, "metadata_refresh_ns": int64(*metadataRefresh)}
+	return map[string]any{"keyspace_strategy": keyspace.Replication.Options, "keyspace_strategy_class": keyspace.Replication.Class, "metrics": a.s.Metrics(), "routing_samples": routing, "hosts": a.s.Metadata().Hosts(), "protocol": 4, "consistency": "LOCAL_QUORUM", "page_size": 32, "prefetch": 0, "retries": 0, "compression": "none", "tls": false, "coalesce_wait_ns": 0, "incremental_receive": *incremental, "metadata_refresh_ns": int64(*metadataRefresh)}
 }
 
 var keyParams = cql.Params(cql.Param("k", cql.Int32Codec, func(k int32) int32 { return k }))

@@ -42,7 +42,7 @@ func vnodeTestRing(tb testing.TB, r *rand.Rand, nodes, dcs, racks, vnodes int) *
 
 func BenchmarkBuildV2VnodeRanges(b *testing.B) {
 	ring := vnodeTestRing(b, rand.New(rand.NewSource(1)), 12, 2, 3, 256)
-	ks := &metadata2.Keyspace{Name: "ks", StrategyClass: "org.apache.cassandra.locator.NetworkTopologyStrategy", StrategyOptions: map[string]string{"dc0": "3", "dc1": "3"}}
+	ks := &metadata2.Keyspace{Name: "ks", Replication: metadata2.Replication{Class: "org.apache.cassandra.locator.NetworkTopologyStrategy", Options: map[string]string{"dc0": "3", "dc1": "3"}}}
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := InternalBuildV2VnodeRanges(ring, ks); err != nil {
@@ -57,16 +57,16 @@ func BenchmarkBuildV2VnodeRanges(b *testing.B) {
 func TestBuildV2VnodeRangesMatchesFullWalk(t *testing.T) {
 	r := rand.New(rand.NewSource(7))
 	strategies := []*metadata2.Keyspace{
-		{StrategyClass: "SimpleStrategy", StrategyOptions: map[string]string{"replication_factor": "0"}},
-		{StrategyClass: "SimpleStrategy", StrategyOptions: map[string]string{"replication_factor": "1"}},
-		{StrategyClass: "org.apache.cassandra.locator.SimpleStrategy", StrategyOptions: map[string]string{"replication_factor": "3"}},
-		{StrategyClass: "SimpleStrategy", StrategyOptions: map[string]string{"replication_factor": "99"}},
-		{StrategyClass: "NetworkTopologyStrategy", StrategyOptions: map[string]string{"dc0": "3"}},
-		{StrategyClass: "NetworkTopologyStrategy", StrategyOptions: map[string]string{"dc0": "2", "dc1": "3", "dc2": "1"}},
-		{StrategyClass: "NetworkTopologyStrategy", StrategyOptions: map[string]string{"dc0": "5", "dc1": "0", "dcX": "3"}},
-		{StrategyClass: "NetworkTopologyStrategy", StrategyOptions: map[string]string{"dc0": "99", "dc1": "99"}},
-		{StrategyClass: "EverywhereStrategy"},
-		{StrategyClass: "LocalStrategy"},
+		{Replication: metadata2.Replication{Class: "SimpleStrategy", Options: map[string]string{"replication_factor": "0"}}},
+		{Replication: metadata2.Replication{Class: "SimpleStrategy", Options: map[string]string{"replication_factor": "1"}}},
+		{Replication: metadata2.Replication{Class: "org.apache.cassandra.locator.SimpleStrategy", Options: map[string]string{"replication_factor": "3"}}},
+		{Replication: metadata2.Replication{Class: "SimpleStrategy", Options: map[string]string{"replication_factor": "99"}}},
+		{Replication: metadata2.Replication{Class: "NetworkTopologyStrategy", Options: map[string]string{"dc0": "3"}}},
+		{Replication: metadata2.Replication{Class: "NetworkTopologyStrategy", Options: map[string]string{"dc0": "2", "dc1": "3", "dc2": "1"}}},
+		{Replication: metadata2.Replication{Class: "NetworkTopologyStrategy", Options: map[string]string{"dc0": "5", "dc1": "0", "dcX": "3"}}},
+		{Replication: metadata2.Replication{Class: "NetworkTopologyStrategy", Options: map[string]string{"dc0": "99", "dc1": "99"}}},
+		{Replication: metadata2.Replication{Class: "EverywhereStrategy"}},
+		{Replication: metadata2.Replication{Class: "LocalStrategy"}},
 	}
 	for range 40 {
 		nodes := 1 + r.Intn(9)
@@ -75,7 +75,7 @@ func TestBuildV2VnodeRangesMatchesFullWalk(t *testing.T) {
 			want, wantErr := referenceVnodeRanges(ring, ks)
 			got, err := InternalBuildV2VnodeRanges(ring, ks)
 			if (err != nil) != (wantErr != nil) {
-				t.Fatalf("%s %v: err %v, want %v", ks.StrategyClass, ks.StrategyOptions, err, wantErr)
+				t.Fatalf("%s %v: err %v, want %v", ks.Replication.Class, ks.Replication.Options, err, wantErr)
 			}
 			for i := range want {
 				if len(want[i].Replicas) == 0 {
@@ -86,7 +86,7 @@ func TestBuildV2VnodeRangesMatchesFullWalk(t *testing.T) {
 				}
 			}
 			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("%d nodes, %s %v:\n got %v\nwant %v", nodes, ks.StrategyClass, ks.StrategyOptions, got, want)
+				t.Fatalf("%d nodes, %s %v:\n got %v\nwant %v", nodes, ks.Replication.Class, ks.Replication.Options, got, want)
 			}
 		}
 	}
@@ -99,7 +99,7 @@ func TestVnodeRangeCache(t *testing.T) {
 	r := rand.New(rand.NewSource(3))
 	ring := vnodeTestRing(t, r, 6, 2, 2, 4)
 	nts := func(name, rf string) *metadata2.Keyspace {
-		return &metadata2.Keyspace{Name: name, StrategyClass: "NetworkTopologyStrategy", StrategyOptions: map[string]string{"dc0": rf, "dc1": rf}}
+		return &metadata2.Keyspace{Name: name, Replication: metadata2.Replication{Class: "NetworkTopologyStrategy", Options: map[string]string{"dc0": rf, "dc1": rf}}}
 	}
 	same := func(a, b []routing.Span) bool { return len(a) > 0 && &a[0] == &b[0] }
 	var c vnodeRangeCache
@@ -130,7 +130,7 @@ func TestVnodeRangeCache(t *testing.T) {
 	if want, _ := InternalBuildV2VnodeRanges(moved, nts("a", "2")); !reflect.DeepEqual(third["a"], want) {
 		t.Fatal("ranges of the changed ring differ from built ones")
 	}
-	_, errs = c.build(moved, map[string]*metadata2.Keyspace{"bad": {StrategyClass: "SimpleStrategy", StrategyOptions: map[string]string{"replication_factor": "x"}}})
+	_, errs = c.build(moved, map[string]*metadata2.Keyspace{"bad": {Replication: metadata2.Replication{Class: "SimpleStrategy", Options: map[string]string{"replication_factor": "x"}}}})
 	if len(errs) != 1 {
 		t.Fatalf("errs %v, want one", errs)
 	}
@@ -166,13 +166,13 @@ func referenceVnodeRanges(ring *InternalTokenRing, ks *metadata2.Keyspace) ([]ro
 		}
 		return int(n), nil
 	}
-	nts := strings.HasSuffix(ks.StrategyClass, "NetworkTopologyStrategy")
+	nts := strings.HasSuffix(ks.Replication.Class, "NetworkTopologyStrategy")
 	rf := 1
 	dcs := make(map[string]int)
 	var err error
 	switch {
 	case nts:
-		for dc, value := range ks.StrategyOptions {
+		for dc, value := range ks.Replication.Options {
 			if dc == "class" {
 				continue
 			}
@@ -181,12 +181,12 @@ func referenceVnodeRanges(ring *InternalTokenRing, ks *metadata2.Keyspace) ([]ro
 				return nil, err
 			}
 		}
-	case strings.HasSuffix(ks.StrategyClass, "SimpleStrategy"):
-		rf, err = factor(ks.StrategyOptions["replication_factor"], len(hosts))
+	case strings.HasSuffix(ks.Replication.Class, "SimpleStrategy"):
+		rf, err = factor(ks.Replication.Options["replication_factor"], len(hosts))
 		if err != nil {
 			return nil, err
 		}
-	case strings.HasSuffix(ks.StrategyClass, "EverywhereStrategy"):
+	case strings.HasSuffix(ks.Replication.Class, "EverywhereStrategy"):
 		rf = len(hosts)
 	}
 	out := make([]routing.Span, len(ring.InternalTokens))

@@ -116,16 +116,16 @@ func getReplicationFactorFromOpts(val string) (int, error) {
 func getStrategy(ks *metadata2.Keyspace, logger *slog.Logger) placementStrategy {
 	logger = logging.Or(logger)
 	switch {
-	case strings.Contains(ks.StrategyClass, "SimpleStrategy"):
-		rf, err := getReplicationFactorFromOpts(ks.StrategyOptions["replication_factor"])
+	case strings.Contains(ks.Replication.Class, "SimpleStrategy"):
+		rf, err := getReplicationFactorFromOpts(ks.Replication.Options["replication_factor"])
 		if err != nil {
 			logger.Warn("unparsable replication factor; keyspace not token-aware", logging.KeyKeyspace, ks.Name, logging.Err(err))
 			return nil
 		}
 		return &simpleStrategy{rf: rf}
-	case strings.Contains(ks.StrategyClass, "NetworkTopologyStrategy"):
+	case strings.Contains(ks.Replication.Class, "NetworkTopologyStrategy"):
 		dcs := make(map[string]int)
-		for dc, rf := range ks.StrategyOptions {
+		for dc, rf := range ks.Replication.Options {
 			if dc == "class" {
 				continue
 			}
@@ -140,10 +140,10 @@ func getStrategy(ks *metadata2.Keyspace, logger *slog.Logger) placementStrategy 
 			dcs[dc] = rf
 		}
 		return &networkTopology{dcs: dcs}
-	case strings.Contains(ks.StrategyClass, "LocalStrategy"):
+	case strings.Contains(ks.Replication.Class, "LocalStrategy"):
 		return nil
 	default:
-		logger.Debug("unsupported replication strategy; keyspace not token-aware", logging.KeyKeyspace, ks.Name, "strategy", ks.StrategyClass)
+		logger.Debug("unsupported replication strategy; keyspace not token-aware", logging.KeyKeyspace, ks.Name, "strategy", ks.Replication.Class)
 		return nil
 	}
 }

@@ -587,7 +587,12 @@ type logicalExecution struct {
 	request        *InternalExecutionRequest
 	lifetime       executionLifetime
 	id             uint64
-	finished       atomic.Bool
+	// waited sums, in nanoseconds, the latencies recordPage recorded and the
+	// time failed pages waited (failPage), for observe.RequestEvent.Waited.
+	// Pages add to it as they end, which a prefetched page does on its own
+	// goroutine, before the application reaches it.
+	waited   atomic.Int64
+	finished atomic.Bool
 	// pages counts the pages the execution started; nextPage numbers them.
 	pages atomic.Int32
 	// attemptTimed is set once an attempt took started as its own start:
@@ -617,21 +622,38 @@ func (l *logicalExecution) InternalFinish(result cql.Result, err error) {
 	}
 	if end := l.requestEnd; end != nil {
 		perfAdd(0, 1)
-		event := observe.RequestEvent{Result: codec.CloneResult(result), Err: err, Finished: time.Now(), Pages: int(l.pages.Load())}
+		event := observe.RequestEvent{Result: codec.CloneResult(result), Err: err, Finished: time.Now(), Waited: time.Duration(l.waited.Load()), Pages: int(l.pages.Load())}
 		rt.ObserveSafely(l.observerCtx, func() { end(event) })
 	}
 }
 
 // nextPage numbers the page the execution starts, counting it in the
-// session's metrics, and returns its 1-based number.
-func (l *logicalExecution) nextPage() int32 {
+// session's metrics, and returns its 1-based number and, with a Request
+// hook, when it started, for failPage.
+func (l *logicalExecution) nextPage() (int32, time.Time) {
 	if l == nil {
-		return 1
+		return 1, time.Time{}
 	}
 	if !l.untracked {
 		l.rt.pages.Add(1)
 	}
-	return l.pages.Add(1)
+	page := l.pages.Add(1)
+	started := l.started
+	if l.requestEnd != nil && (page > 1 || started.IsZero()) {
+		started = time.Now()
+	}
+	return page, started
+}
+
+// failPage counts a page that started at started and failed in
+// observe.RequestEvent.Waited, up to now: a prefetched page fails before
+// the application reaches it, so the time the application then spends
+// reading the previous page stays out of Waited.
+func (l *logicalExecution) failPage(started time.Time) {
+	if l == nil || l.requestEnd == nil || started.IsZero() {
+		return
+	}
+	l.waited.Add(int64(max(time.Since(started), 0)))
 }
 
 // startRequest calls the observer's StartRequest with the caller's context.
@@ -1338,9 +1360,11 @@ func pinnedUsable(conn *transport.Conn) bool {
 
 // executePage executes one page of request, starting from state.
 func (s *InternalSessionRuntime) executePage(ctx context.Context, request *InternalExecutionRequest, state cql.PageState) (*transport.InternalResponsePage, error) {
-	request.page = request.InternalLogical.nextPage()
+	page, started := request.InternalLogical.nextPage()
+	request.page = page
 	response, err := s.executePageAttempts(ctx, request, state)
 	if err != nil {
+		request.InternalLogical.failPage(started)
 		s.describeStatement(err, request)
 	}
 	return response, err

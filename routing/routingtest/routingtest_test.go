@@ -234,7 +234,7 @@ func TestReplicaRoutesWithoutTableSchema(t *testing.T) {
 			t.Fatalf("built-in plan without table schema: %v", got)
 		}
 	}
-	c.Keyspaces["ks"].TabletBased = true
+	c.Keyspaces["ks"].Replication.TabletBased = true
 	if routes := routing.ReplicaRoutes(mustSnapshot(t, c), info); len(routes) != 0 {
 		t.Fatalf("a tablet keyspace routed a table it has no placement for: %v", routes)
 	}

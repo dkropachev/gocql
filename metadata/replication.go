@@ -10,19 +10,23 @@ import (
 )
 
 // Replication is how a keyspace places its replicas: its replication
-// strategy and options. Snapshot.Replication returns it without copying the
+// strategy and options, and on ScyllaDB its tablets. Keyspace.Replication
+// holds it, and Snapshot.Replication returns it without copying the
 // keyspace's schema.
 //
 // The zero Replication names no strategy and has no replication factor.
 type Replication struct {
-	// Options holds the replication options other than the class, as
-	// Keyspace.StrategyOptions does.
+	// Options holds the replication options other than the class, such as
+	// replication factors by datacenter.
 	Options map[string]string
-	// Class is the replication strategy class, as Keyspace.StrategyClass
-	// is.
+	// Class is the replication strategy class, such as
+	// "org.apache.cassandra.locator.NetworkTopologyStrategy".
 	Class string
+	// InitialTablets is the tablet count a tablet keyspace was created with.
+	// Zero lets the server choose.
+	InitialTablets int
 	// TabletBased reports a ScyllaDB keyspace that distributes its data in
-	// tablets rather than vnodes, as Keyspace.TabletBased does.
+	// tablets rather than vnodes.
 	TabletBased bool
 }
 
@@ -63,13 +67,4 @@ func parseFactor(v string) (int, bool) {
 		return 0, false
 	}
 	return int(min(n, math.MaxInt32)), true
-}
-
-// ReplicationFactor returns the number of replicas the keyspace keeps in
-// datacenter dc, as Replication.Factor does for its strategy and options.
-func (ks *Keyspace) ReplicationFactor(dc string) (int, bool) {
-	if ks == nil {
-		return 0, false
-	}
-	return Replication{Class: ks.StrategyClass, Options: ks.StrategyOptions}.Factor(dc)
 }

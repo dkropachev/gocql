@@ -67,11 +67,9 @@ func TestSnapshotLookups(t *testing.T) {
 		Keyspaces: map[string]*metadata.Keyspace{
 			"b": {
 				Name: "b", Tables: map[string]*metadata.Table{"t": table},
-				Views:           map[string]*metadata.View{"v": {Name: "v", OrderedColumns: []*metadata.Column{{Name: "id"}}}},
-				Types:           map[string]*metadata.Type{"u": {Name: "u", FieldNames: []string{"f"}, FieldTypes: []string{"int"}}},
-				Indexes:         map[string]*metadata.Index{"ix": {Name: "ix", Table: "t", Target: "id", TargetKind: metadata.IndexTargetColumn, Options: map[string]string{"target": "id"}}},
-				StrategyClass:   "org.apache.cassandra.locator.NetworkTopologyStrategy",
-				StrategyOptions: map[string]string{"dc": "3"},
+				Views:   map[string]*metadata.View{"v": {Name: "v", OrderedColumns: []*metadata.Column{{Name: "id"}}}},
+				Types:   map[string]*metadata.Type{"u": {Name: "u", FieldNames: []string{"f"}, FieldTypes: []string{"int"}}},
+				Indexes: map[string]*metadata.Index{"ix": {Name: "ix", Table: "t", Target: "id", TargetKind: metadata.IndexTargetColumn, Options: map[string]string{"target": "id"}}}, Replication: metadata.Replication{Class: "org.apache.cassandra.locator.NetworkTopologyStrategy", Options: map[string]string{"dc": "3"}},
 			},
 			"a": {Name: "a"},
 		},
@@ -148,5 +146,63 @@ func TestSnapshotLookups(t *testing.T) {
 	}
 	if _, ok := s.Host(cql.UUID{3}); ok {
 		t.Error("Host found an unknown host")
+	}
+}
+
+// TestSnapshotTableObjects checks ViewNames, TableViews and TableIndexes,
+// that they copy what they return, and Mode and SchemaLoaded.
+func TestSnapshotTableObjects(t *testing.T) {
+	backing := &metadata.View{Name: "ix_index", BaseTable: "t"}
+	s, err := routingtest.NewSnapshot(routingtest.Cluster{
+		Keyspaces: map[string]*metadata.Keyspace{
+			"ks": {
+				Name:   "ks",
+				Tables: map[string]*metadata.Table{"t": {Name: "t"}, "u": {Name: "u"}},
+				Views: map[string]*metadata.View{
+					"v2": {Name: "v2", BaseTable: "t"},
+					"v1": {Name: "v1", BaseTable: "t", Options: metadata.TableOptions{Comment: "c"}},
+					"w":  {Name: "w", BaseTable: "u"},
+				},
+				Indexes: map[string]*metadata.Index{
+					"ix": {Name: "ix", Table: "t", Options: map[string]string{"target": "a"}, BackingView: backing},
+					"iy": {Name: "iy", Table: "u"},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ViewNames("ks"); !slices.Equal(got, []string{"v1", "v2", "w"}) {
+		t.Errorf("ViewNames(ks) = %v", got)
+	}
+	if got := s.ViewNames("none"); got != nil {
+		t.Errorf("ViewNames(none) = %v", got)
+	}
+	views := s.TableViews("ks", "t")
+	if len(views) != 2 || views[0].Name != "v1" || views[1].Name != "v2" {
+		t.Fatalf("TableViews(ks, t) = %v", views)
+	}
+	views[0].Options.Comment = "changed"
+	if again := s.TableViews("ks", "t"); again[0].Options.Comment != "c" {
+		t.Error("TableViews returned the snapshot's view, not a copy")
+	}
+	indexes := s.TableIndexes("ks", "t")
+	if len(indexes) != 1 || indexes[0].Name != "ix" || indexes[0].BackingView == nil || indexes[0].BackingView.Name != "ix_index" {
+		t.Fatalf("TableIndexes(ks, t) = %v", indexes)
+	}
+	indexes[0].Options["target"] = "changed"
+	if again := s.TableIndexes("ks", "t"); again[0].Options["target"] != "a" {
+		t.Error("TableIndexes returned the snapshot's index, not a copy")
+	}
+	if s.TableViews("ks", "none") != nil || s.TableIndexes("none", "t") != nil {
+		t.Error("lookups of an absent table found objects")
+	}
+	if s.Mode() != metadata.ModeFull || !s.SchemaLoaded("ks") || s.SchemaLoaded("none") {
+		t.Errorf("Mode %v, SchemaLoaded(ks) %v, SchemaLoaded(none) %v", s.Mode(), s.SchemaLoaded("ks"), s.SchemaLoaded("none"))
+	}
+	var empty *metadata.Snapshot
+	if empty.Mode() != metadata.ModeNone || empty.SchemaLoaded("ks") || empty.ViewNames("ks") != nil || empty.TableViews("ks", "t") != nil || empty.TableIndexes("ks", "t") != nil {
+		t.Error("an empty snapshot reports schema")
 	}
 }

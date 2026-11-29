@@ -23,7 +23,6 @@ type KeyspaceState struct {
 
 // keyspaceRep mirrors metadata.Keyspace.
 type keyspaceRep struct {
-	StrategyOptions map[string]string
 	Tables          map[string]*metadata.Table
 	Functions       map[string]*metadata.Function
 	Aggregates      map[string]*metadata.Aggregate
@@ -32,10 +31,8 @@ type keyspaceRep struct {
 	Views           map[string]*metadata.View
 	ConsistencyMode metadata.ConsistencyMode
 	Name            string
-	StrategyClass   string
 	state           KeyspaceState
-	InitialTablets  int
-	TabletBased     bool
+	Replication     metadata.Replication
 	DurableWrites   bool
 }
 

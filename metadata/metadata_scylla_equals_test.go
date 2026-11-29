@@ -19,6 +19,7 @@ package metadata_test
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/metadata"
@@ -150,16 +151,20 @@ func populatedTableMetadataOptions() *metadata.TableOptions {
 		Comment:                 "a table",
 		Version:                 cql.UUID{3},
 		Partitioner:             "org.apache.cassandra.dht.Murmur3Partitioner",
-		GCGraceSeconds:          864000,
+		GCGrace:                 864000 * time.Second,
 		MaxIndexInterval:        2048,
-		MemtableFlushPeriodInMS: 1,
+		MemtableFlushPeriod:     time.Millisecond,
 		MinIndexInterval:        128,
 		ReadRepairChance:        0.1,
 		BloomFilterFPChance:     0.01,
-		DefaultTimeToLive:       60,
+		DefaultTTL:              time.Minute,
 		DCLocalReadRepairChance: 0.2,
 		CRCCheckChance:          0.9,
 		InMemory:                true,
+		TombstoneGC:             map[string]string{"mode": "repair"},
+		PerPartitionRateLimit:   map[string]string{"max_writes_per_second": "100"},
+		Other:                   map[string]string{"scylla_encryption_options": "{'key_provider': 'x'}"},
+		PaxosGrace:              cql.Option[time.Duration]{Value: time.Hour, Set: true},
 	}
 }
 

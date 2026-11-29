@@ -275,7 +275,7 @@ func TestRoutingPolicy(t *testing.T) {
 				{"SimpleStrategy", map[string]string{"replication_factor": "0"}, nil},
 				{"UnknownStrategy", nil, []byte{1}},
 			} {
-				ranges, err := cluster.InternalBuildV2VnodeRanges(ring, &metadata2.Keyspace{StrategyClass: test.strategy, StrategyOptions: test.options})
+				ranges, err := cluster.InternalBuildV2VnodeRanges(ring, &metadata2.Keyspace{Replication: metadata2.Replication{Class: test.strategy, Options: test.options}})
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -343,15 +343,15 @@ func TestMetadata(t *testing.T) {
 			if keyspaceMetadata.Name != fixtureKeyspace("") {
 				t.Errorf("Expected keyspace name to be 'gocql' but was '%s'", keyspaceMetadata.Name)
 			}
-			if keyspaceMetadata.StrategyClass != "org.apache.cassandra.locator.NetworkTopologyStrategy" {
-				t.Errorf("Expected replication strategy class to be 'org.apache.cassandra.locator.NetworkTopologyStrategy' but was '%s'", keyspaceMetadata.StrategyClass)
+			if keyspaceMetadata.Replication.Class != "org.apache.cassandra.locator.NetworkTopologyStrategy" {
+				t.Errorf("Expected replication strategy class to be 'org.apache.cassandra.locator.NetworkTopologyStrategy' but was '%s'", keyspaceMetadata.Replication.Class)
 			}
-			if keyspaceMetadata.StrategyOptions == nil {
+			if keyspaceMetadata.Replication.Options == nil {
 				t.Error("Expected replication strategy options map but was nil")
 			}
-			rfStr, ok := keyspaceMetadata.StrategyOptions["datacenter1"]
+			rfStr, ok := keyspaceMetadata.Replication.Options["datacenter1"]
 			if !ok {
-				t.Fatalf("Expected strategy option 'datacenter1' but was not found in %v", keyspaceMetadata.StrategyOptions)
+				t.Fatalf("Expected strategy option 'datacenter1' but was not found in %v", keyspaceMetadata.Replication.Options)
 			}
 			rfInt, err := strconv.Atoi(rfStr)
 			if err != nil {

@@ -119,12 +119,14 @@ const (
 	// another host.
 	ChangeReconnected Change = "RECONNECTED"
 	// ChangeResync is an Overflow event sent when the subscription's queue
-	// overflowed.
+	// overflowed. Every subscription whose queue overflows receives it,
+	// whatever its Filter.
 	ChangeResync Change = "RESYNC"
 	// ChangePublicationResync is an Overflow event sent when the session
-	// fails to publish a metadata change, and when a schema refresh retried
-	// after an Event.Incomplete event published the schema that event
-	// lacked.
+	// fails to publish a metadata change, to every subscription, and when a
+	// schema refresh retried after an Event.Incomplete event published the
+	// schema that event lacked, only to the subscriptions whose Filter takes
+	// KindSchema, whatever their Filter.Keyspace.
 	ChangePublicationResync Change = "PUBLICATION_RESYNC"
 )
 
@@ -257,9 +259,12 @@ func (e Event) String() string {
 // The zero Filter receives every kind of event, of every keyspace, through a
 // queue of 64 events.
 type Filter struct {
-	// Keyspace, when not empty, delivers only events of that keyspace, which
-	// excludes events without one, such as Topology events. Overflow events
-	// are always delivered.
+	// Keyspace, when not empty, delivers only the Schema events of that
+	// keyspace. It narrows Schema events alone: the other kinds, which
+	// concern no keyspace, are delivered as Kinds selects them, so
+	// Filter{Keyspace: "app", Kinds: []Kind{KindSchema, KindPool}} receives
+	// app's Schema events and every Pool event. Overflow events are always
+	// delivered.
 	Keyspace string
 	// Kinds, when not empty, lists the kinds to deliver. Overflow events are
 	// always delivered.

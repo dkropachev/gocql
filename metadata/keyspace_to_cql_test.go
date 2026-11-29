@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
 )
@@ -215,11 +216,9 @@ func TestKeyspaceToCQL(t *testing.T) {
 			t.Parallel()
 
 			ks := &Keyspace{
-				Name:          "ks",
-				StrategyClass: "SimpleStrategy",
-				StrategyOptions: map[string]string{
+				Name: "ks", Replication: Replication{Class: "SimpleStrategy", Options: map[string]string{
 					"replication_factor": `'1', 'dc_evil': '9`,
-				},
+				}},
 			}
 
 			var sb strings.Builder
@@ -241,10 +240,8 @@ func TestKeyspaceToCQL(t *testing.T) {
 				{
 					name: "network topology strategy is emitted unqualified",
 					ks: &Keyspace{
-						Name:            "ks",
-						DurableWrites:   true,
-						StrategyClass:   "org.apache.cassandra.locator.NetworkTopologyStrategy",
-						StrategyOptions: map[string]string{"dc1": "3"},
+						Name:          "ks",
+						DurableWrites: true, Replication: Replication{Class: "org.apache.cassandra.locator.NetworkTopologyStrategy", Options: map[string]string{"dc1": "3"}},
 					},
 					// fixStrategy drops the org.apache.cassandra.locator. prefix.
 					wants: []string{
@@ -257,10 +254,8 @@ func TestKeyspaceToCQL(t *testing.T) {
 				{
 					name: "durable_writes false is emitted explicitly",
 					ks: &Keyspace{
-						Name:            "ks",
-						DurableWrites:   false,
-						StrategyClass:   "SimpleStrategy",
-						StrategyOptions: map[string]string{"replication_factor": "1"},
+						Name:          "ks",
+						DurableWrites: false, Replication: Replication{Class: "SimpleStrategy", Options: map[string]string{"replication_factor": "1"}},
 					},
 					wants: []string{"'class': 'SimpleStrategy'", "durable_writes = false"},
 				},
@@ -287,10 +282,8 @@ func TestKeyspaceToCQL(t *testing.T) {
 
 			base := func() *Keyspace {
 				return &Keyspace{
-					Name:            "ks1",
-					StrategyClass:   "org.apache.cassandra.locator.NetworkTopologyStrategy",
-					StrategyOptions: map[string]string{"datacenter1": "2"},
-					DurableWrites:   true,
+					Name: "ks1", Replication: Replication{Class: "org.apache.cassandra.locator.NetworkTopologyStrategy", Options: map[string]string{"datacenter1": "2"}},
+					DurableWrites: true,
 				}
 			}
 			const head = "CREATE KEYSPACE ks1 WITH replication = {'class': 'NetworkTopologyStrategy', 'datacenter1': '2'} AND durable_writes = true"
@@ -301,8 +294,8 @@ func TestKeyspaceToCQL(t *testing.T) {
 			}{
 				{"Vnodes", func(*Keyspace) {}, head + ";\n"},
 				{"VnodesOnTabletServer", func(ks *Keyspace) { ks.state.TabletsOption = true }, head + " AND tablets = {'enabled': false};\n"},
-				{"Tablets", func(ks *Keyspace) { ks.TabletBased = true }, head + " AND tablets = {'enabled': true};\n"},
-				{"InitialTablets", func(ks *Keyspace) { ks.TabletBased, ks.InitialTablets = true, 8 }, head + " AND tablets = {'initial': 8};\n"},
+				{"Tablets", func(ks *Keyspace) { ks.Replication.TabletBased = true }, head + " AND tablets = {'enabled': true};\n"},
+				{"InitialTablets", func(ks *Keyspace) { ks.Replication.TabletBased, ks.Replication.InitialTablets = true, 8 }, head + " AND tablets = {'initial': 8};\n"},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					t.Parallel()
@@ -333,10 +326,8 @@ func TestKeyspaceToCQL(t *testing.T) {
 			t.Parallel()
 
 			ks := &Keyspace{
-				Name:            "ks",
-				DurableWrites:   true,
-				StrategyClass:   "SimpleStrategy",
-				StrategyOptions: map[string]string{"replication_factor": "1"},
+				Name:          "ks",
+				DurableWrites: true, Replication: Replication{Class: "SimpleStrategy", Options: map[string]string{"replication_factor": "1"}},
 				Types: map[string]*Type{
 					"addr": {Keyspace: "ks", Name: "addr", FieldNames: []string{"street", "zip"}, FieldTypes: []string{"text", "int"}},
 				},
@@ -349,7 +340,7 @@ func TestKeyspaceToCQL(t *testing.T) {
 							"home": col("home", "frozen<addr>", ColumnKindRegular),
 						},
 						PartitionKey: []*Column{col("id", "uuid", ColumnKindPartitionKey)},
-						Options:      TableOptions{GCGraceSeconds: 864000},
+						Options:      TableOptions{GCGrace: 864000 * time.Second},
 					},
 				},
 				Indexes: map[string]*Index{
@@ -442,16 +433,14 @@ func TestKeyspaceToCQL(t *testing.T) {
 
 			build := func() *Keyspace {
 				ks := &Keyspace{
-					Name:            "ks",
-					DurableWrites:   true,
-					StrategyClass:   "SimpleStrategy",
-					StrategyOptions: map[string]string{"replication_factor": "1"},
-					Types:           map[string]*Type{},
-					Tables:          map[string]*Table{},
-					Indexes:         map[string]*Index{},
-					Functions:       map[string]*Function{},
-					Aggregates:      map[string]*Aggregate{},
-					Views:           map[string]*View{},
+					Name:          "ks",
+					DurableWrites: true, Replication: Replication{Class: "SimpleStrategy", Options: map[string]string{"replication_factor": "1"}},
+					Types:      map[string]*Type{},
+					Tables:     map[string]*Table{},
+					Indexes:    map[string]*Index{},
+					Functions:  map[string]*Function{},
+					Aggregates: map[string]*Aggregate{},
+					Views:      map[string]*View{},
 				}
 				for _, n := range []string{"a_t", "b_t", "c_t"} {
 					ks.Types[n] = &Type{Keyspace: "ks", Name: n, FieldNames: []string{"f"}, FieldTypes: []string{"int"}}
@@ -507,9 +496,7 @@ func TestKeyspaceToCQL(t *testing.T) {
 			t.Parallel()
 
 			ks := &Keyspace{
-				Name:            "my-ks",
-				StrategyClass:   "SimpleStrategy",
-				StrategyOptions: map[string]string{"replication_factor": "1"},
+				Name: "my-ks", Replication: Replication{Class: "SimpleStrategy", Options: map[string]string{"replication_factor": "1"}},
 				Types: map[string]*Type{
 					"z-type": {Keyspace: "my-ks", Name: "z-type", FieldNames: []string{"order"}, FieldTypes: []string{"int"}},
 				},
@@ -874,4 +861,50 @@ func TestKeyspaceToCQL(t *testing.T) {
 			}
 		})
 	})
+}
+
+// TestKeyspaceToCQLScyllaOptions checks that ToCQL writes the ScyllaDB
+// options the loader reads from schema extensions, and the durations in
+// their units.
+func TestKeyspaceToCQLScyllaOptions(t *testing.T) {
+	pk := &Column{Name: "id", Type: "int", Kind: ColumnKindPartitionKey}
+	opts := TableOptions{
+		TombstoneGC:         map[string]string{"mode": "repair"},
+		PaxosGrace:          cql.Some(time.Hour),
+		Other:               map[string]string{"scylla_encryption_options": "{'key_provider': 'LocalFileSystemKeyProviderFactory'}"},
+		GCGrace:             864000 * time.Second,
+		MemtableFlushPeriod: 2 * time.Second,
+		DefaultTTL:          time.Minute,
+	}
+	ks := &Keyspace{
+		Name:        "ks",
+		Replication: Replication{Class: "SimpleStrategy", Options: map[string]string{"replication_factor": "1"}},
+		Tables: map[string]*Table{"t": {
+			Keyspace: "ks", Name: "t", Columns: map[string]*Column{"id": pk},
+			PartitionKey: []*Column{pk}, OrderedColumns: []*Column{pk}, Options: opts,
+		}},
+		Views: map[string]*View{"v": {
+			Keyspace: "ks", Name: "v", BaseTable: "t", WhereClause: "id IS NOT NULL", IncludeAllColumns: true,
+			PartitionKey: []*Column{pk}, Options: TableOptions{PerPartitionRateLimit: map[string]string{"max_reads_per_second": "10"}},
+			SynchronousUpdates: cql.Some(false),
+		}},
+	}
+	got, err := ks.ToCQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"tombstone_gc = {'mode': 'repair'}",
+		"paxos_grace_seconds = 3600",
+		"scylla_encryption_options = {'key_provider': 'LocalFileSystemKeyProviderFactory'}",
+		"gc_grace_seconds = 864000",
+		"memtable_flush_period_in_ms = 2000",
+		"default_time_to_live = 60",
+		"per_partition_rate_limit = {'max_reads_per_second': '10'}",
+		"synchronous_updates = false",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("ToCQL is missing %q\n--- got ---\n%s", want, got)
+		}
+	}
 }

@@ -112,8 +112,8 @@ func TestReadV2ScyllaKeyspacesTablets(t *testing.T) {
 			initial int
 		}{"vnodes": {}, "nullrow": {}, "auto": {true, 0}, "eight": {true, 8}} {
 			ks := keyspaces[name]
-			if ks.TabletBased != want.based || ks.InitialTablets != want.initial || KeyspaceData(ks).TabletsOption != tablets {
-				t.Errorf("tablets %v, %s: TabletBased %v, InitialTablets %d, TabletsOption %v", tablets, name, ks.TabletBased, ks.InitialTablets, KeyspaceData(ks).TabletsOption)
+			if ks.Replication.TabletBased != want.based || ks.Replication.InitialTablets != want.initial || KeyspaceData(ks).TabletsOption != tablets {
+				t.Errorf("tablets %v, %s: TabletBased %v, InitialTablets %d, TabletsOption %v", tablets, name, ks.Replication.TabletBased, ks.Replication.InitialTablets, KeyspaceData(ks).TabletsOption)
 			}
 		}
 	}
