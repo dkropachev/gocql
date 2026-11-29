@@ -38,11 +38,15 @@ type StreamLimits struct {
 	MaxDepth     int
 	MaxCount     int64
 	DiscardBytes int
+	// GrowBytes is how many bytes a stream row decoder may allocate beyond
+	// the seeded capacity of its destination's slices, per row. Zero
+	// allows none.
+	GrowBytes int64
 }
 
 // CheckStreamLimits validates and fills defaults without allocating storage.
 func CheckStreamLimits(l StreamLimits) (StreamLimits, error) {
-	if l.MaxBytes < 0 || l.MaxDepth < 0 || l.MaxCount < 0 || l.DiscardBytes < 0 || l.MaxBytes > math.MaxInt32 || l.MaxCount > math.MaxInt32 {
+	if l.MaxBytes < 0 || l.MaxDepth < 0 || l.MaxCount < 0 || l.DiscardBytes < 0 || l.GrowBytes < 0 || l.MaxBytes > math.MaxInt32 || l.MaxCount > math.MaxInt32 {
 		return l, ErrLimit
 	}
 	if l.MaxBytes == 0 {

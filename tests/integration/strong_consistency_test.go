@@ -181,14 +181,14 @@ func TestStrongConsistency(t *testing.T) {
 	}
 
 	// The first write also creates the row the reads return.
-	toLeader("global write", global, prepared[global].write, cql.Quorum)
-	toLeader("global read", global, prepared[global].read, cql.LocalQuorum)
-	toLeader("global read", global, prepared[global].read, cql.Quorum)
-	spread("global read", global, prepared[global].read, cql.One)
-	spread("global read", global, prepared[global].read, cql.LocalOne)
-	if _, err := prepared[eventual].write(eventual, cql.Quorum); err != nil {
+	toLeader("global write", global, prepared[global].write, cql.ConsistencyQuorum)
+	toLeader("global read", global, prepared[global].read, cql.ConsistencyLocalQuorum)
+	toLeader("global read", global, prepared[global].read, cql.ConsistencyQuorum)
+	spread("global read", global, prepared[global].read, cql.ConsistencyOne)
+	spread("global read", global, prepared[global].read, cql.ConsistencyLocalOne)
+	if _, err := prepared[eventual].write(eventual, cql.ConsistencyQuorum); err != nil {
 		t.Fatal(err)
 	}
-	spread("eventual write", eventual, prepared[eventual].write, cql.Quorum)
-	spread("eventual read", eventual, prepared[eventual].read, cql.Quorum)
+	spread("eventual write", eventual, prepared[eventual].write, cql.ConsistencyQuorum)
+	spread("eventual read", eventual, prepared[eventual].read, cql.ConsistencyQuorum)
 }

@@ -197,7 +197,7 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 		return err
 	}
 	defer worker.Close()
-	stream, err := worker.Run(ctx, cql.EmptyParams{})
+	stream, err := worker.Run(ctx, cql.NoParams)
 	if incremental && !segments && frameCompression != cql.NoCompression {
 		if _, ok := errors.AsType[*cql.StreamCapabilityError](err); !ok {
 			return fmt.Errorf("expected frame compression capability error, got %w", err)
@@ -211,7 +211,7 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	defer stream.Close()
 	// One goroutine owns one worker; overlapping use is rejected immediately.
 	blockedCtx, blockedCancel := context.WithTimeout(ctx, 20*time.Millisecond)
-	_, blockedErr := worker.Run(blockedCtx, cql.EmptyParams{})
+	_, blockedErr := worker.Run(blockedCtx, cql.NoParams)
 	blockedCancel()
 	if !errors.Is(blockedErr, cqlerr.ErrBusy) {
 		return fmt.Errorf("worker admission: %w", blockedErr)

@@ -53,7 +53,7 @@ func staleTabletSnapshot(signal *atomic.Uint64) *MetadataSnapshot {
 func TestStalePlacementPublicLookups(t *testing.T) {
 	var signal atomic.Uint64
 	m := staleTabletSnapshot(&signal)
-	info := routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some[int64](50), StatementKind: cql.OrdinaryStatement, Consistency: cql.Quorum}
+	info := routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some[int64](50), StatementKind: cql.OrdinaryStatement, Consistency: cql.ConsistencyQuorum}
 	check := func(when string) {
 		t.Helper()
 		replicas, err := m.Public().Replicas("ks", "t", 50)

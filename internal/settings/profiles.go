@@ -57,7 +57,7 @@ func (p *Profile) InternalMarkUnbuilt() { p.unbuilt = true }
 func (p *Profile) InternalBuilt() bool { return !p.unbuilt }
 
 func InternalDefaultProfile() Profile {
-	return Profile{Consistency: cql.LocalQuorum, SerialConsistency: cql.Option[cql.Consistency]{Value: cql.LocalSerial, Set: true}, Timeout: 30 * time.Second, PageSize: 5000, Prefetch: 1, Retry: retry.Safe{MaxAttempts: 3}}
+	return Profile{Consistency: cql.ConsistencyLocalQuorum, SerialConsistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyLocalSerial, Set: true}, Timeout: 30 * time.Second, PageSize: 5000, Prefetch: 1, Retry: retry.Safe{MaxAttempts: 3}}
 }
 
 // ValidateProfile checks the profile. A cql.ValidationError names, in its
@@ -69,7 +69,7 @@ func (p Profile) ValidateProfile() error {
 	if !InternalValidConsistency(p.Consistency) {
 		return cqltype.TypeValidation("WithConsistency", "unknown consistency %v", p.Consistency)
 	}
-	if p.SerialConsistency.Set && p.SerialConsistency.Value != cql.Serial && p.SerialConsistency.Value != cql.LocalSerial {
+	if p.SerialConsistency.Set && p.SerialConsistency.Value != cql.ConsistencySerial && p.SerialConsistency.Value != cql.ConsistencyLocalSerial {
 		return cqltype.TypeValidation("WithSerialConsistency", "must be SERIAL or LOCAL_SERIAL, got %v", p.SerialConsistency.Value)
 	}
 	if p.Timeout < 0 {
@@ -93,7 +93,7 @@ func (p Profile) ValidateProfile() error {
 	return nil
 }
 func InternalValidConsistency(c cql.Consistency) bool {
-	return c >= cql.Any && c <= cql.LocalOne
+	return c >= cql.ConsistencyAny && c <= cql.ConsistencyLocalOne
 }
 
 // SpeculationPolicy schedules additional attempts of eligible executions.

@@ -36,7 +36,7 @@ func TestUnpreparedCompiledOptions(t *testing.T) {
 	if _, _, err := s.UnpreparedOne(ctx, gridSelect(), gridKey, &dst, options); err != nil {
 		t.Fatalf("UnpreparedOne: %v", err)
 	}
-	if sent := srv.sent(); len(sent) != 1 || sent[0].consistency != cql.Three {
+	if sent := srv.sent(); len(sent) != 1 || sent[0].consistency != cql.ConsistencyThree {
 		t.Fatalf("sent %+v, want one request at THREE", sent)
 	}
 }

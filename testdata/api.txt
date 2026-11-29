@@ -284,9 +284,7 @@ package config
 package cql
 	var cql.ASCIIType cql.DataType
 	func cql.ASCIIValue(s string) cql.Value
-	const cql.All cql.Consistency = 5
 	func cql.AllowMissingFields() cql.StructOption
-	const cql.Any cql.Consistency = 0
 	type cql.BatchKind uint8
 		cql.BatchKind method (T) String() string
 	var cql.BigIntType cql.DataType
@@ -387,6 +385,17 @@ package cql
 		cql.Consistency method (T) MarshalText() (text []byte, err error)
 		cql.Consistency method (T) String() string
 		cql.Consistency method (*T) UnmarshalText(text []byte) error
+	const cql.ConsistencyAll cql.Consistency = 5
+	const cql.ConsistencyAny cql.Consistency = 0
+	const cql.ConsistencyEachQuorum cql.Consistency = 7
+	const cql.ConsistencyLocalOne cql.Consistency = 10
+	const cql.ConsistencyLocalQuorum cql.Consistency = 6
+	const cql.ConsistencyLocalSerial cql.Consistency = 9
+	const cql.ConsistencyOne cql.Consistency = 1
+	const cql.ConsistencyQuorum cql.Consistency = 4
+	const cql.ConsistencySerial cql.Consistency = 8
+	const cql.ConsistencyThree cql.Consistency = 3
+	const cql.ConsistencyTwo cql.Consistency = 2
 	func cql.ConvertCodec[A, B any](base cql.Codec[B], to func(A) (B, error), from func(B) (A, error)) cql.Codec[A]
 	func cql.ConvertDecoder[A, B any](base cql.Decoder[B], from func(B) (A, error)) cql.Decoder[A]
 	func cql.ConvertEncoder[A, B any](base cql.Encoder[B], to func(A) (B, error)) cql.Encoder[A]
@@ -458,9 +467,10 @@ package cql
 		cql.DynamicRow method (T) Columns() cql.Columns
 		cql.DynamicRow method (T) Get(name string) (cql.Value, error)
 	var cql.DynamicRows cql.RowDecoder[cql.DynamicRow]
-	const cql.EachQuorum cql.Consistency = 7
 	type cql.EmptyParams = cql.EmptyRow
+		cql.EmptyParams method (T) Compile(columns cql.Columns) (cql.CompiledParams[cql.EmptyParams], error)
 	type cql.EmptyRow struct
+		cql.EmptyRow method (T) Compile(columns cql.Columns) (cql.CompiledParams[cql.EmptyParams], error)
 	func cql.EmptyValue(t cql.DataType) (cql.Value, error)
 	func cql.EncodeValue[T any](typ cql.DataType, encoder cql.Encoder[T], value T) (cql.EncodedValue, error)
 	type cql.EncodedValue struct
@@ -530,9 +540,6 @@ package cql
 	func cql.ListEncoder[T any](element cql.Encoder[T]) cql.Encoder[[]T]
 	func cql.ListType(element cql.DataType) (cql.DataType, error)
 	func cql.ListValue(element cql.DataType, values ...cql.Value) (cql.Value, error)
-	const cql.LocalOne cql.Consistency = 10
-	const cql.LocalQuorum cql.Consistency = 6
-	const cql.LocalSerial cql.Consistency = 9
 	const cql.LoggedBatch cql.BatchKind = 0
 	func cql.MapCodec[K comparable, V any](key cql.Codec[K], value cql.Codec[V]) cql.Codec[map[K]V]
 	func cql.MapEntriesCodec[K, V any](key cql.Codec[K], value cql.Codec[V]) cql.Codec[[]cql.Entry[K, V]]
@@ -564,7 +571,7 @@ package cql
 	func cql.NewTimeUUID() cql.TimeUUID
 	func cql.NilAsUnset() cql.StructOption
 	const cql.NoCompression cql.Compression = 0
-	var cql.NoParams cql.ParamEncoder[cql.EmptyParams]
+	var cql.NoParams cql.EmptyParams
 	func cql.NonNull[T any](v T) cql.Nullable[T]
 	func cql.NullAsZero() cql.StructOption
 	type cql.NullDecoder[T any] interface
@@ -576,7 +583,6 @@ package cql
 	func cql.NullableCodec[T any](base cql.Codec[T]) cql.Codec[cql.Nullable[T]]
 	func cql.NullableDecoder[T any](base cql.Decoder[T]) cql.Decoder[cql.Nullable[T]]
 	func cql.NullableEncoder[T any](base cql.Encoder[T]) cql.Encoder[cql.Nullable[T]]
-	const cql.One cql.Consistency = 1
 	func cql.OneColumn[T any](decoder cql.Decoder[T]) cql.RowDecoder[T]
 	func cql.OneParam[T any](encoder cql.Encoder[T]) cql.ParamEncoder[T]
 	type cql.Option[T any] struct
@@ -586,6 +592,7 @@ package cql
 	type cql.OutputField[R any] interface (sealed)
 	type cql.PageState struct
 		cql.PageState method (T) Complete() bool
+		cql.PageState method (T) Cursor() string
 		cql.PageState method (T) MarshalBinary() ([]byte, error)
 		cql.PageState method (T) MarshalText() ([]byte, error)
 		cql.PageState method (T) More() bool
@@ -627,7 +634,6 @@ package cql
 		cql.ProtocolError field Offset int64
 		cql.ProtocolError method (*T) Error() string
 		cql.ProtocolError method (*T) Unwrap() error
-	const cql.Quorum cql.Consistency = 4
 	func cql.RandomUUID() cql.UUID
 	type cql.Result struct
 		cql.Result field Address string
@@ -653,7 +659,6 @@ package cql
 	func cql.ScalarCodec[T any](kinds []cql.Kind, encode func(*cql.ValueWriter, T) error, decode func(b []byte) (T, error)) cql.Codec[T]
 	func cql.ScalarType(kind cql.Kind) (cql.DataType, error)
 	func cql.Select[P, R any](text string, params cql.ParamEncoder[P], rows cql.RowDecoder[R]) cql.Statement[P, R]
-	const cql.Serial cql.Consistency = 8
 	func cql.SetCodec[T any](element cql.Codec[T]) cql.Codec[[]T]
 	func cql.SetDecoder[T any](element cql.Decoder[T]) cql.Decoder[[]T]
 	func cql.SetEncoder[T any](element cql.Encoder[T]) cql.Encoder[[]T]
@@ -723,6 +728,7 @@ package cql
 	func cql.StreamOneColumn[T any](decoder cql.StreamDecoder[T]) cql.StreamRowDecoder[T]
 	type cql.StreamOutputField[R any] interface (sealed)
 	func cql.StreamPointer[T any](base cql.StreamDecoder[T]) cql.StreamDecoder[*T]
+	func cql.StreamRow[R any](fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
 	type cql.StreamRowDecoder[R any] interface
 		cql.StreamRowDecoder method Compile(cql.Columns) (cql.CompiledStreamRow[R], error)
 	func cql.StreamRowInto[R any](reset func(*R), fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
@@ -779,7 +785,6 @@ package cql
 	var cql.TextType cql.DataType
 	func cql.TextValue(s string) cql.Value
 	var cql.TextViewCodec cql.Codec[cql.Text]
-	const cql.Three cql.Consistency = 3
 	var cql.TimeDurationCodec cql.Codec[time.Duration]
 	type cql.TimeOfDay int64
 		cql.TimeOfDay method (T) MarshalText() ([]byte, error)
@@ -825,7 +830,6 @@ package cql
 	func cql.TupleEncoder[T any](codec cql.ParamEncoder[T]) cql.Encoder[T]
 	func cql.TupleType(fields ...cql.DataType) (cql.DataType, error)
 	func cql.TupleValue(t cql.DataType, values ...cql.Value) (cql.Value, error)
-	const cql.Two cql.Consistency = 2
 	func cql.UDTCodecOf[T any](opts ...cql.StructOption) (cql.Codec[T], error)
 	func cql.UDTDecoder[T any](codec cql.RowDecoder[T], opts ...cql.StructOption) cql.Decoder[T]
 	func cql.UDTEncoder[T any](codec cql.ParamEncoder[T], opts ...cql.StructOption) cql.Encoder[T]
@@ -1018,7 +1022,6 @@ package cqlerr
 	var cqlerr.ErrNoKeyspace error
 	var cqlerr.ErrNoStreams error
 	var cqlerr.ErrNoTable error
-	var cqlerr.ErrPagingComplete error
 	var cqlerr.ErrPagingNoProgress error
 	var cqlerr.ErrPagingStateLimit error
 	var cqlerr.ErrReadHeaderTimeout error
@@ -1434,6 +1437,7 @@ package execopt
 		execopt.StreamLimits field ReadAheadBytes int
 		execopt.StreamLimits field DiscardBytes int
 		execopt.StreamLimits field MaxTransformBytes int64
+		execopt.StreamLimits field MaxGrowBytes int64
 	type execopt.StreamOptions struct
 		execopt.StreamOptions field Limits execopt.StreamLimits
 		execopt.StreamOptions field Incremental bool

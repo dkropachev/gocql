@@ -89,7 +89,9 @@ func (w *Worker[P, R]) Run(ctx context.Context, value P) (Rows[R], error) {
 }
 
 // RunPage executes one page, resuming from state. cql.StartPage() begins the first
-// page. Page.State remains available after Close; close the page before reusing w.
+// page, and a complete state returns an empty page whose State is complete,
+// without encoding value or sending a request. Page.State remains available
+// after Close; close the page before reusing w.
 // pageSize is this page's size: zero uses the worker's resolved page size, so
 // a page size that changes per request needs no new options. With
 // cql.Unpaged the page is the whole result: the response is bounded by the

@@ -176,7 +176,7 @@ func TestHotPathAllocs(t *testing.T) {
 		// options, are resolved when the options are compiled, not per
 		// call. (Joining the observer to a session observer costs what
 		// observe.Join costs per request.)
-		compiled, err := NewCompiledOptions(session.Core(), Options{Consistency: cql.Some(cql.Quorum)})
+		compiled, err := NewCompiledOptions(session.Core(), Options{Consistency: cql.Some(cql.ConsistencyQuorum)})
 		if err != nil {
 			t.Fatal(err)
 		}

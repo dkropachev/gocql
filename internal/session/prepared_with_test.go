@@ -52,7 +52,7 @@ func TestPreparedWithBrokenView(t *testing.T) {
 	if want == nil {
 		t.Fatal("prefetch over an unpaged view has no DefaultsError")
 	}
-	view := bad.With(testOptions(Options{Consistency: cql.Some(cql.One)}))
+	view := bad.With(testOptions(Options{Consistency: cql.Some(cql.ConsistencyOne)}))
 	if err := view.DefaultsError(); !errors.Is(err, want) {
 		t.Fatalf("With on a broken view: DefaultsError = %v, want %v", err, want)
 	}

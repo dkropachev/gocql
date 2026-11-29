@@ -179,7 +179,7 @@ func TestPool(t *testing.T) {
 		}
 		defer r.InternalClose(false)
 		decoder := cql.StreamRowInto(func(*cql.Pair[int32, []byte]) {}, cql.StreamColumn("id", cql.StreamInt32, func(r *cql.Pair[int32, []byte]) *int32 { return &r.First }), cql.StreamColumn("value", cql.StreamByteSlice, func(r *cql.Pair[int32, []byte]) *[]byte { return &r.Second }))
-		request := &attemptRequest{Statement: "SELECT id,value FROM " + qualified, Consistency: cql.Quorum, PageSize: 2}
+		request := &attemptRequest{Statement: "SELECT id,value FROM " + qualified, Consistency: cql.ConsistencyQuorum, PageSize: 2}
 		seen := map[int32]bool{}
 		pages := 0
 		for {

@@ -2928,7 +2928,7 @@ func TestConn(t *testing.T) {
 			req := fixtureQueryFrame{
 				statement: "SELECT * FROM system.local",
 				params: fixtureQueryParams{
-					consistency: cql.Quorum,
+					consistency: cql.ConsistencyQuorum,
 					keyspace:    "gocql_test",
 				},
 			}
@@ -3020,7 +3020,7 @@ func TestConn(t *testing.T) {
 
 			req := fixtureQueryFrame{
 				statement: "SELECT * FROM system.local",
-				params:    fixtureQueryParams{consistency: cql.Quorum, keyspace: "gocql_test"},
+				params:    fixtureQueryParams{consistency: cql.ConsistencyQuorum, keyspace: "gocql_test"},
 			}
 			framer := implProtocol.NewFramer(nil, implProtocol.ProtoVersion5)
 			require.NoError(t, req.BuildFrame(framer, 1))
@@ -3119,7 +3119,7 @@ func TestConn(t *testing.T) {
 
 			req := fixtureQueryFrame{
 				statement: "SELECT * FROM system.local",
-				params:    fixtureQueryParams{consistency: cql.Quorum, keyspace: "gocql_test"},
+				params:    fixtureQueryParams{consistency: cql.ConsistencyQuorum, keyspace: "gocql_test"},
 			}
 
 			// A request-direction frame parses as an error on the response path; for

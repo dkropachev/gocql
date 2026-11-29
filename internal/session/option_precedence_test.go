@@ -17,22 +17,22 @@ import (
 // whole, then each set Options field.
 func TestOptionPrecedence(t *testing.T) {
 	session := settings.InternalDefaultProfile()
-	session.Consistency = cql.One
+	session.Consistency = cql.ConsistencyOne
 	session.PageTimeout = 5 * time.Second
 	session.Timeout = time.Second
 
 	r, err := resolveOptionValues(&session, Options{})
-	if err != nil || r.InternalProfile.Consistency != cql.One || r.InternalProfile.PageTimeout != 5*time.Second {
+	if err != nil || r.InternalProfile.Consistency != cql.ConsistencyOne || r.InternalProfile.PageTimeout != 5*time.Second {
 		t.Fatalf("session profile not applied: %+v, %v", r.InternalProfile, err)
 	}
 
 	replacement := settings.InternalDefaultProfile()
-	replacement.Consistency = cql.Two
+	replacement.Consistency = cql.ConsistencyTwo
 	r, err = resolveOptionValues(&session, Options{Profile: &replacement})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.InternalProfile.Consistency != cql.Two {
+	if r.InternalProfile.Consistency != cql.ConsistencyTwo {
 		t.Errorf("Options.Profile consistency = %v, want TWO", r.InternalProfile.Consistency)
 	}
 	if r.InternalProfile.PageTimeout != replacement.PageTimeout || r.InternalProfile.Timeout != replacement.Timeout {
@@ -41,13 +41,13 @@ func TestOptionPrecedence(t *testing.T) {
 
 	r, err = resolveOptionValues(&session, Options{
 		Profile:     &replacement,
-		Consistency: cql.Some(cql.Three),
+		Consistency: cql.Some(cql.ConsistencyThree),
 		Timeout:     cql.Some(2 * time.Second),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.InternalProfile.Consistency != cql.Three || r.InternalProfile.Timeout != 2*time.Second {
+	if r.InternalProfile.Consistency != cql.ConsistencyThree || r.InternalProfile.Timeout != 2*time.Second {
 		t.Errorf("Options fields did not override the profile: %+v", r.InternalProfile)
 	}
 
@@ -105,7 +105,7 @@ func TestOptionTimeoutsReplace(t *testing.T) {
 	// An unset option keeps the profile's limit.
 	profile := settings.InternalDefaultProfile()
 	profile.Timeout, profile.PageTimeout = time.Second, 2*time.Second
-	if r, err := resolveOptionValues(&profile, Options{Consistency: cql.Some(cql.One)}); err != nil || r.InternalProfile.Timeout != time.Second || r.InternalProfile.PageTimeout != 2*time.Second {
+	if r, err := resolveOptionValues(&profile, Options{Consistency: cql.Some(cql.ConsistencyOne)}); err != nil || r.InternalProfile.Timeout != time.Second || r.InternalProfile.PageTimeout != 2*time.Second {
 		t.Errorf("unset options changed the profile's limits: %+v, %v", r.InternalProfile, err)
 	}
 	for _, options := range []Options{{Timeout: cql.Some(-time.Second)}, {PageTimeout: cql.Some(-time.Second)}} {

@@ -102,7 +102,7 @@ func (s *Session) CompileOptions(options execopt.Options) (execopt.CompiledOptio
 // written from constants and compiled once at setup, such as the defaults
 // of a Prepared.With view:
 //
-//	quorum := session.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.Quorum)})
+//	quorum := session.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum)})
 func (s *Session) MustCompileOptions(options execopt.Options) execopt.CompiledOptions {
 	o, err := s.CompileOptions(options)
 	if err != nil {
@@ -113,10 +113,14 @@ func (s *Session) MustCompileOptions(options execopt.Options) execopt.CompiledOp
 
 // UnpreparedExec executes an occasional statement without preparing it or
 // leaving a worker to close. It must return no result columns. Parameters are
-// described by statement.BindMarkers, which a statement with parameters (P
-// other than cql.EmptyParams) must set: without them the call fails with a
-// cql.ValidationError before anything is sent. With cql.DynamicParams and no
-// BindMarkers, the markers take the types of the values. At most one
+// described by statement.BindMarkers. Without them, cql.DynamicParams takes
+// the markers' types from the values, and a positional typed mapping
+// (cql.OneParam, cql.ParamOf, cql.Params of cql.ParamAt fields) the default
+// CQL type of each field's Go type: text for string, int for int32, bigint
+// for int64, uuid for cql.UUID, timestamp for time.Time and so on. A mapping
+// by name (cql.Param, cql.ParamsOf), whose marker order only the CQL gives,
+// or a Go type without a default fails with a cql.ValidationError before
+// anything is sent; set BindMarkers with WithBindMarkers. At most one
 // execopt.CompiledOptions may be passed; omitting it uses the session defaults.
 func (s *Session) UnpreparedExec[P any](ctx context.Context, statement cql.Statement[P, cql.EmptyRow], value P, options ...execopt.CompiledOptions) (cql.Result, error) {
 	o, ok := oneOption(options)
@@ -128,7 +132,7 @@ func (s *Session) UnpreparedExec[P any](ctx context.Context, statement cql.State
 
 // UnpreparedCommand executes statement, CQL text without bind markers or
 // result columns such as DDL, once and unprepared. It is
-// UnpreparedExec(ctx, cql.Write(statement, cql.NoParams), cql.EmptyParams{}, options...)
+// UnpreparedExec(ctx, cql.Write(statement, cql.NoParams), cql.NoParams, options...)
 // without the statement and parameter values to spell out, and so a
 // documented exception to the execution grid: the none cell of the throwaway
 // row for a statement with nothing to bind. At most one execopt.CompiledOptions may
@@ -138,7 +142,7 @@ func (s *Session) UnpreparedCommand(ctx context.Context, statement string, optio
 	if !ok {
 		return tooManyOptionsResult()
 	}
-	return s.internal().UnpreparedExec(ctx, internalStatement(cql.Write(statement, cql.NoParams)), cql.EmptyParams{}, o)
+	return s.internal().UnpreparedExec(ctx, internalStatement(cql.Write(statement, cql.NoParams)), cql.NoParams, o)
 }
 
 // UnpreparedOne executes an occasional statement and decodes its first row.
@@ -344,7 +348,7 @@ func (s *Session) Observer() observe.Hooks { return s.internal().Observer() }
 // from. Derive a per-call profile, for execopt.Options.Profile, from it, so
 // that the settings it does not change stay the session's:
 //
-//	reads := session.DefaultProfile().Builder().WithConsistency(cql.One)
+//	reads := session.DefaultProfile().Builder().WithConsistency(cql.ConsistencyOne)
 //	options, err := session.CompileOptions(execopt.Options{Profile: reads})
 //
 // config.NewProfile, by contrast, starts from the driver's defaults. A zero

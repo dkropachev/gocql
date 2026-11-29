@@ -30,7 +30,7 @@ import (
 )
 
 // Consistency is a consistency level. Its values are the native protocol's, so
-// the zero Consistency is Any; a setting that may be left unset is a
+// the zero Consistency is ConsistencyAny; a setting that may be left unset is a
 // cql.Option[Consistency], never the zero level. ParseConsistency reads a
 // level's name. Later releases may add values, so a switch over them needs a
 // default case.
@@ -38,120 +38,124 @@ type Consistency uint16
 
 // Consistency levels, with their native protocol values.
 const (
-	// Any accepts a write once any node, including a hint, stored it.
-	Any Consistency = 0x00
+	// ConsistencyAny accepts a write once any node, including a hint, stored it.
+	ConsistencyAny Consistency = 0x00
 
-	// One needs one replica.
-	One Consistency = 0x01
+	// ConsistencyOne needs one replica.
+	ConsistencyOne Consistency = 0x01
 
-	// Two needs two replicas.
-	Two Consistency = 0x02
+	// ConsistencyTwo needs two replicas.
+	ConsistencyTwo Consistency = 0x02
 
-	// Three needs three replicas.
-	Three Consistency = 0x03
+	// ConsistencyThree needs three replicas.
+	ConsistencyThree Consistency = 0x03
 
-	// Quorum needs a majority of all replicas.
-	Quorum Consistency = 0x04
+	// ConsistencyQuorum needs a majority of all replicas.
+	ConsistencyQuorum Consistency = 0x04
 
-	// All needs every replica.
-	All Consistency = 0x05
+	// ConsistencyAll needs every replica.
+	ConsistencyAll Consistency = 0x05
 
-	// LocalQuorum needs a majority of the replicas in the coordinator's
+	// ConsistencyLocalQuorum needs a majority of the replicas in the coordinator's
 	// datacenter.
-	LocalQuorum Consistency = 0x06
+	ConsistencyLocalQuorum Consistency = 0x06
 
-	// EachQuorum needs a majority of the replicas in each datacenter.
-	EachQuorum Consistency = 0x07
+	// ConsistencyEachQuorum needs a majority of the replicas in each datacenter.
+	ConsistencyEachQuorum Consistency = 0x07
 
-	// Serial is the serial consistency of a conditional statement across all
+	// ConsistencySerial is the serial consistency of a conditional statement across all
 	// datacenters.
-	Serial Consistency = 0x08
+	ConsistencySerial Consistency = 0x08
 
-	// LocalSerial is the serial consistency of a conditional statement within
+	// ConsistencyLocalSerial is the serial consistency of a conditional statement within
 	// the coordinator's datacenter.
-	LocalSerial Consistency = 0x09
+	ConsistencyLocalSerial Consistency = 0x09
 
-	// LocalOne needs one replica in the coordinator's datacenter.
-	LocalOne Consistency = 0x0A
+	// ConsistencyLocalOne needs one replica in the coordinator's datacenter.
+	ConsistencyLocalOne Consistency = 0x0A
 )
 
 // String returns the level's protocol name, such as "LOCAL_QUORUM", or
 // Consistency(n) for a value it does not define.
 func (c Consistency) String() string {
 	switch c {
-	case Any:
+	case ConsistencyAny:
 		return "ANY"
-	case One:
+	case ConsistencyOne:
 		return "ONE"
-	case Two:
+	case ConsistencyTwo:
 		return "TWO"
-	case Three:
+	case ConsistencyThree:
 		return "THREE"
-	case Quorum:
+	case ConsistencyQuorum:
 		return "QUORUM"
-	case All:
+	case ConsistencyAll:
 		return "ALL"
-	case LocalQuorum:
+	case ConsistencyLocalQuorum:
 		return "LOCAL_QUORUM"
-	case EachQuorum:
+	case ConsistencyEachQuorum:
 		return "EACH_QUORUM"
-	case Serial:
+	case ConsistencySerial:
 		return "SERIAL"
-	case LocalSerial:
+	case ConsistencyLocalSerial:
 		return "LOCAL_SERIAL"
-	case LocalOne:
+	case ConsistencyLocalOne:
 		return "LOCAL_ONE"
 	default:
 		return fmt.Sprintf("Consistency(%d)", uint16(c))
 	}
 }
 
-// IsSerial reports whether c is Serial or LocalSerial.
+// IsSerial reports whether c is ConsistencySerial or ConsistencyLocalSerial.
 func (c Consistency) IsSerial() bool {
-	return c == Serial || c == LocalSerial
+	return c == ConsistencySerial || c == ConsistencyLocalSerial
 }
 
 // MarshalText implements encoding.TextMarshaler with the level's String
-// form. Its error is always nil.
+// form, and returns a ValidationError for a value String does not name.
 func (c Consistency) MarshalText() (text []byte, err error) {
+	if c > ConsistencyLocalOne {
+		return nil, typeValidation("consistency", "undefined level %d", uint16(c))
+	}
 	return []byte(c.String()), nil
 }
 
 // UnmarshalText implements encoding.TextUnmarshaler. It accepts the protocol
-// names String returns for the defined levels, in any case, and returns an
-// error for any other text.
+// names String returns for the defined levels, in any case, and returns a
+// ValidationError whose Field is "consistency" for any other text.
 func (c *Consistency) UnmarshalText(text []byte) error {
 	switch strings.ToUpper(string(text)) {
 	case "ANY":
-		*c = Any
+		*c = ConsistencyAny
 	case "ONE":
-		*c = One
+		*c = ConsistencyOne
 	case "TWO":
-		*c = Two
+		*c = ConsistencyTwo
 	case "THREE":
-		*c = Three
+		*c = ConsistencyThree
 	case "QUORUM":
-		*c = Quorum
+		*c = ConsistencyQuorum
 	case "ALL":
-		*c = All
+		*c = ConsistencyAll
 	case "LOCAL_QUORUM":
-		*c = LocalQuorum
+		*c = ConsistencyLocalQuorum
 	case "EACH_QUORUM":
-		*c = EachQuorum
+		*c = ConsistencyEachQuorum
 	case "SERIAL":
-		*c = Serial
+		*c = ConsistencySerial
 	case "LOCAL_SERIAL":
-		*c = LocalSerial
+		*c = ConsistencyLocalSerial
 	case "LOCAL_ONE":
-		*c = LocalOne
+		*c = ConsistencyLocalOne
 	default:
-		return fmt.Errorf("invalid consistency %q", string(text))
+		return typeValidation("consistency", "unknown level %q", string(text))
 	}
 	return nil
 }
 
 // ParseConsistency parses a consistency name, such as "local_quorum",
-// ignoring case. It is Consistency.UnmarshalText for a string.
+// ignoring case. It is Consistency.UnmarshalText for a string, so it rejects
+// an unknown name with a ValidationError.
 func ParseConsistency(s string) (Consistency, error) {
 	var consistency Consistency
 	err := consistency.UnmarshalText([]byte(s))

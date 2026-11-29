@@ -809,7 +809,7 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	// retried like a conditional statement (strict replica order, no
 	// speculation, no client timestamp), but its result is ordinary rows, so
 	// the none column's up-front conditional rejection does not apply.
-	if resolved.InternalProfile.Consistency == cql.Serial || resolved.InternalProfile.Consistency == cql.LocalSerial {
+	if resolved.InternalProfile.Consistency == cql.ConsistencySerial || resolved.InternalProfile.Consistency == cql.ConsistencyLocalSerial {
 		// Errors and retry policies see the statement's own kind: an
 		// outcome-unknown SERIAL read applied nothing.
 		request.serialRead, request.ownKind = true, request.routing.StatementKind
@@ -963,10 +963,15 @@ func (rt *InternalSessionRuntime) newRowsFromResponse[R any](runctx context.Cont
 
 // RunPage executes one page of b, resuming from state. A pageSize of zero uses
 // the page size options resolve to; cqltype.Unpaged requests the whole result
-// in one response; any other positive value is this page's size.
+// in one response; any other positive value is this page's size. A complete
+// state returns an empty page, also complete, without sending a request.
 func RunPage[R any](ctx context.Context, s *implCluster.Core, b *Bound[R], state cql.PageState, pageSize int32, options CompiledOptions) (*Page[R], error) {
 	return runtimeOf(s).runSinglePage(ctx, b, state, pageSize, options)
 }
+
+// completedPage returns the empty page RunPage returns for a complete state:
+// it has no rows, no columns and a complete State, and holds nothing.
+func completedPage[R any]() *Page[R] { return new(Page[R]) }
 
 // runSinglePage executes one page of b; see RunPage.
 func (rt *InternalSessionRuntime) runSinglePage[R any](ctx context.Context, b *Bound[R], state cql.PageState, pageSize int32, options CompiledOptions) (*Page[R], error) {
@@ -980,7 +985,7 @@ func (rt *InternalSessionRuntime) runSinglePage[R any](ctx context.Context, b *B
 
 func (rt *InternalSessionRuntime) runSinglePageOnce[R any](ctx context.Context, b *Bound[R], state cql.PageState, pageSize int32, options CompiledOptions) (*Page[R], error) {
 	if state.Complete() {
-		return nil, notSent(cqlerr.ErrPagingComplete)
+		return completedPage[R](), nil
 	}
 	// The token may come from an untrusted client; one larger than the
 	// session keeps for its own executions is refused before it is sent.
@@ -1164,7 +1169,7 @@ func (rt *InternalSessionRuntime) execColumns(request *InternalExecutionRequest,
 	}
 	var scratch InternalResolvedOptions
 	switch options.resolve(rt, &scratch).InternalProfile.Consistency {
-	case cql.Serial, cql.LocalSerial:
+	case cql.ConsistencySerial, cql.ConsistencyLocalSerial:
 		return nil
 	}
 	err := notSent(cqltype.TypeValidation("Exec", "the statement returns result columns; read them with One, Each, All or Run"))

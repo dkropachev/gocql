@@ -69,6 +69,11 @@ var (
 	// rejects a built-in parameter mapping that binds one named field to two
 	// markers of one name.
 	RepeatedMarkers = NewSlot("cql.repeatedMarkers")
+	// InferBindMarkers holds func(encoder any) (cql.Columns, bool, error):
+	// it returns the bind markers of an unprepared execution of a built-in
+	// positional parameter mapping, from its fields' default CQL types, and
+	// whether encoder can infer them at all.
+	InferBindMarkers = NewSlot("cql.inferBindMarkers")
 )
 
 // Package cql's Result, which the engine fills in. The functions take and

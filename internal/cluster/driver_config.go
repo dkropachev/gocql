@@ -884,7 +884,7 @@ func buildQueryDefaultsReport(cfg *InternalClusterSettings) queryDefaultsReport 
 // and is left to a follow-up.
 func consistencyName(c cql.Consistency) string {
 	switch c {
-	case cql.Any, cql.One, cql.Two, cql.Three, cql.Quorum, cql.All, cql.LocalQuorum, cql.EachQuorum, cql.LocalOne, cql.Serial, cql.LocalSerial:
+	case cql.ConsistencyAny, cql.ConsistencyOne, cql.ConsistencyTwo, cql.ConsistencyThree, cql.ConsistencyQuorum, cql.ConsistencyAll, cql.ConsistencyLocalQuorum, cql.ConsistencyEachQuorum, cql.ConsistencyLocalOne, cql.ConsistencySerial, cql.ConsistencyLocalSerial:
 		return c.String()
 	default:
 		return ""

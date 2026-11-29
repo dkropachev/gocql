@@ -32,11 +32,7 @@ func ExampleFetch() {
 		log.Fatal(err)
 	}
 	defer session.Close()
-	insert := cql.Statement[int32, cql.EmptyRow]{
-		CQL:         "INSERT INTO app.items (id) VALUES (?)",
-		Params:      cql.OneParam(cql.Int32Codec),
-		BindMarkers: cql.NewColumns(cql.ColumnSpec{Name: "id", Type: cql.IntType}),
-	}
+	insert := cql.Write("INSERT INTO app.items (id) VALUES (?)", cql.OneParam(cql.Int32Codec)) // the marker is an int
 	traced, err := session.CompileOptions(execopt.Options{CQLTrace: cql.Some(true)})
 	if err != nil {
 		log.Fatal(err)
@@ -68,12 +64,8 @@ func ExampleFetchAll() {
 		log.Fatal(err)
 	}
 	defer session.Close()
-	insert := cql.Statement[int32, cql.EmptyRow]{
-		CQL:         "INSERT INTO app.items (id) VALUES (?)",
-		Params:      cql.OneParam(cql.Int32Codec),
-		BindMarkers: cql.NewColumns(cql.ColumnSpec{Name: "id", Type: cql.IntType}),
-	}
-	traced, err := session.CompileOptions(execopt.Options{CQLTrace: cql.Some(true), Consistency: cql.Some(cql.All)})
+	insert := cql.Write("INSERT INTO app.items (id) VALUES (?)", cql.OneParam(cql.Int32Codec)) // the marker is an int
+	traced, err := session.CompileOptions(execopt.Options{CQLTrace: cql.Some(true), Consistency: cql.Some(cql.ConsistencyAll)})
 	if err != nil {
 		log.Fatal(err)
 	}

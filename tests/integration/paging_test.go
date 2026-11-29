@@ -54,7 +54,7 @@ func TestPaging(t *testing.T) {
 		// leave a replica that a ONE read can reach before it has every row
 		// (W+R must exceed RF), so the fixture is written at ALL.
 		session := createV2SessionFromConfig(createV2ClusterWithout(fixtureConsistency, func(c *config.ConfigBuilder) {
-			editDefaultProfile(c, func(p *config.ProfileBuilder) { p.WithConsistency(cql.All) })
+			editDefaultProfile(c, func(p *config.ProfileBuilder) { p.WithConsistency(cql.ConsistencyAll) })
 		}), t, false)
 		defer session.Close()
 		table := testTableName(t)
@@ -88,14 +88,14 @@ func TestPaging(t *testing.T) {
 		// Manual paging needs a page cursor, which only prepared statements return.
 		prepared := cassandraPrepared(t, session, cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: selectCQL, Params: cql.NoParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{})
 		t.Run("AutoPagination", func(t *testing.T) {
-			for _, c := range []cql.Consistency{cql.One, cql.Quorum} {
+			for _, c := range []cql.Consistency{cql.ConsistencyOne, cql.ConsistencyQuorum} {
 				t.Run(c.String(), func(t *testing.T) {
 					validate(t, cassandraUnpreparedAll(t, session, selectCQL, cql.DynamicRows, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: c, Set: true}, PageSize: pageSize}))
 				})
 			}
 		})
 		t.Run("ManualPagination", func(t *testing.T) {
-			for _, c := range []cql.Consistency{cql.One, cql.Quorum} {
+			for _, c := range []cql.Consistency{cql.ConsistencyOne, cql.ConsistencyQuorum} {
 				t.Run(c.String(), func(t *testing.T) {
 					var result []cql.DynamicRow
 					state := cql.StartPage()

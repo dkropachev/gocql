@@ -91,7 +91,7 @@ func TestAttemptFields(t *testing.T) {
 			start = s
 			return func(e routing2.AttemptEvent) { end = e }
 		}}
-		options := Options{Observer: o, Consistency: cql.Some(cql.LocalQuorum)}
+		options := Options{Observer: o, Consistency: cql.Some(cql.ConsistencyLocalQuorum)}
 		if general {
 			options.Profile = generalPathProfile()
 		}
@@ -99,10 +99,10 @@ func TestAttemptFields(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := conns[0].Address()
-		if start.Address != want || start.Consistency != cql.LocalQuorum {
+		if start.Address != want || start.Consistency != cql.ConsistencyLocalQuorum {
 			t.Errorf("general %t: start address %q, consistency %v", general, start.Address, start.Consistency)
 		}
-		if end.Address != want || end.Consistency != cql.LocalQuorum || end.ExecutionStatus != cqlerr.Executed {
+		if end.Address != want || end.Consistency != cql.ConsistencyLocalQuorum || end.ExecutionStatus != cqlerr.Executed {
 			t.Errorf("general %t: end address %q, consistency %v, status %v", general, end.Address, end.Consistency, end.ExecutionStatus)
 		}
 	}

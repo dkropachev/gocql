@@ -120,7 +120,7 @@ func TestClusterExamples(t *testing.T) {
 		t.Helper()
 		var n int64
 		_, err := s.UnpreparedEach(ctx, cql.Select(query, cql.NoParams, cql.OneColumn(cql.Int64Codec)),
-			cql.EmptyParams{}, &n, func(*int64) error { return nil })
+			cql.NoParams, &n, func(*int64) error { return nil })
 		if err != nil {
 			t.Fatalf("%s: %v", query, err)
 		}
@@ -186,6 +186,7 @@ func TestClusterExamples(t *testing.T) {
 				}
 			},
 		},
+		{name: "SessionUnpreparedOne", run: ExampleSession_UnpreparedOne, want: []string{"true org.apache.cassandra.locator.LocalStrategy"}},
 		{name: "SessionSubscribe", run: ExampleSession_Subscribe, want: []string{"app.events 2 columns"}},
 	} {
 		t.Run(ex.name, func(t *testing.T) {

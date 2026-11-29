@@ -144,7 +144,7 @@ func (s *RowStream[R]) installBufferedPage(response *transport.InternalResponseP
 		p.bufferedPage.Owner.Release()
 	}
 	p.bufferedPage, p.bufferedIndex = response, 0
-	limits := wire.StreamLimits{DiscardBytes: p.limits.DiscardBytes}
+	limits := wire.StreamLimits{DiscardBytes: p.limits.DiscardBytes, GrowBytes: p.limits.MaxGrowBytes}
 	configured := InternalRuntimeFor(p.session).config.Limits
 	if configured.MaxMetadataDepth > 0 {
 		limits.MaxDepth = min(configured.MaxMetadataDepth, 128) + 2

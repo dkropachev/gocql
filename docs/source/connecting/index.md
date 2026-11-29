@@ -13,7 +13,7 @@ cfg, err := config.New(config.ScyllaV4, "10.0.0.1", "10.0.0.2").
     WithKeyspace("app").
     WithPool(config.PerShard{Connections: 2}).
     WithDefaultProfile(config.NewProfile().
-        WithConsistency(cql.LocalQuorum).WithTimeout(5 * time.Second)).
+        WithConsistency(cql.ConsistencyLocalQuorum).WithTimeout(5 * time.Second)).
     Build()
 ```
 
@@ -116,7 +116,7 @@ with `Profile.Builder`; `Config.DefaultProfile` reads a built configuration's
 default profile back:
 
 ```go
-reads := cfg.DefaultProfile().Builder().WithConsistency(cql.One).MustBuild()
+reads := cfg.DefaultProfile().Builder().WithConsistency(cql.ConsistencyOne).MustBuild()
 ```
 
 `Config.Observer` returns the hooks `WithObserver` chose, which

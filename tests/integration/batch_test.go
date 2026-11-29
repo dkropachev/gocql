@@ -103,7 +103,7 @@ func TestBatch(t *testing.T) {
 			session := createV2SessionFromConfig(createV2ClusterWithout(fixtureRetry|fixtureConsistency, func(cfg *config.ConfigBuilder) {
 				// The batch below writes at ONE, so the rows are read back at ALL:
 				// a QUORUM read could miss the one replica that took the write.
-				editDefaultProfile(cfg, func(p *config.ProfileBuilder) { p.WithRetry(retryPolicy).WithConsistency(cql.All) })
+				editDefaultProfile(cfg, func(p *config.ProfileBuilder) { p.WithRetry(retryPolicy).WithConsistency(cql.ConsistencyAll) })
 			}), t, false)
 			defer session.Close()
 			table := testTableName(t)
@@ -114,11 +114,11 @@ func TestBatch(t *testing.T) {
 			require.Equal(t, retryPolicy, inherited.InternalProfile.Retry)
 			override := sessionTestRetry{action: retry.Next, maxAttempts: 4}
 			observer := new(sessionTestObserver)
-			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.One, Set: true}, Retry: override, CQLTrace: cql.Some(true), Observer: hooksOf(observer)}
+			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}, Retry: override, CQLTrace: cql.Some(true), Observer: hooksOf(observer)}
 			resolved, err := resolveOptions(session, options)
 			require.NoError(t, err)
 			require.Equal(t, override, resolved.InternalProfile.Retry)
-			require.Equal(t, cql.One, resolved.InternalProfile.Consistency)
+			require.Equal(t, cql.ConsistencyOne, resolved.InternalProfile.Consistency)
 			require.True(t, resolved.InternalOptions.CQLTrace.Value)
 			// Native batch kind remains explicit on Batch.Kind.
 			// Per-request Result/Observer replace attempts/latency on a mutable batch.
@@ -133,7 +133,7 @@ func TestBatch(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, 1, result.Attempts)
 				require.Greater(t, result.AttemptLatency, time.Duration(0))
-				require.Equal(t, cql.One, result.AchievedConsistency)
+				require.Equal(t, cql.ConsistencyOne, result.AchievedConsistency)
 				require.NotEmpty(t, result.CQLTraces())
 			}
 			requests, attempts := observer.snapshot()
@@ -168,7 +168,7 @@ func TestBatch(t *testing.T) {
 			query := fmt.Sprintf("INSERT INTO %s (id) VALUES (?)", table)
 			fullQuery := strings.Join([]string{begin, query, end}, "\n")
 			prepared := cassandraWritePrepared(t, session, fullQuery, execopt.PrepareOptions{})
-			if _, err := prepared.Exec(context.Background(), []cql.Value{cql.IntValue(5)}, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.Quorum, Set: true}})); err != nil {
+			if _, err := prepared.Exec(context.Background(), []cql.Value{cql.IntValue(5)}, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyQuorum, Set: true}})); err != nil {
 				t.Fatal(err)
 			}
 		})

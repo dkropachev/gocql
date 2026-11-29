@@ -117,7 +117,7 @@ func testIfPolicyInitializedProperly(t *testing.T, cluster config.Config, keyspa
 			t.Fatal(err)
 		}
 		handle := profile.Builder()
-		rows, err := prepared.Run(ctx, key, bindOptions(session, execopt.Options{Profile: handle, Consistency: cql.Option[cql.Consistency]{Value: cql.One, Set: true}}))
+		rows, err := prepared.Run(ctx, key, bindOptions(session, execopt.Options{Profile: handle, Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}}))
 		if err != nil {
 			t.Fatal(err)
 		}

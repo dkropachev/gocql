@@ -20,10 +20,17 @@ type Statement[P, R any] struct {
 	Params ParamEncoder[P]
 	// Rows decodes R. It may be nil when R is EmptyRow.
 	Rows RowDecoder[R]
-	// BindMarkers supplies parameter metadata for unprepared execution, which
-	// rejects a statement with parameters (P other than EmptyParams) that has
-	// none, unless Params is DynamicParams: its markers then take the types
-	// of the values. Preparation obtains this metadata from the server
+	// BindMarkers supplies parameter metadata for unprepared execution.
+	// Without it, DynamicParams takes its markers' types from the values,
+	// and a positional mapping (OneParam, ParamOf, Params of ParamAt fields)
+	// the default CQL type of each field's Go type, the type its built-in
+	// codec maps first: text for string, int for int32, bigint for int64
+	// and int, uuid for UUID, timestamp for time.Time, blob for []byte, a
+	// list for a slice. Unprepared execution rejects any other statement
+	// with parameters (P other than EmptyParams) without BindMarkers: a
+	// mapping by name (Param, ParamsOf), since only the CQL gives its
+	// markers' order, or a Go type without a default, such as a struct with
+	// a CQLCodec method. Preparation obtains this metadata from the server
 	// instead.
 	BindMarkers Columns
 	// Idempotent marks the statement safe to run more than once: speculative
@@ -37,11 +44,19 @@ type Statement[P, R any] struct {
 	Idempotent bool
 }
 
-// NoParams encodes the parameters of a statement without bind markers. Pass
-// it to NewStatement, Select or Write, where a nil encoder leaves P without a
-// type to infer; a Statement literal may leave Params nil instead. The driver
-// does not read this variable, so reassigning it changes only code that does.
-var NoParams ParamEncoder[EmptyParams] = emptyParams
+// NoParams is the one spelling of "no parameters", at both ends: pass it to
+// NewStatement, Select or Write as the encoder, where a nil one leaves P
+// without a type to infer, and to Exec, One, Run and the other calls as the
+// value. It is the EmptyParams value, which is its own encoder (see
+// EmptyRow.Compile), so cql.EmptyParams{} is the same thing spelled longer.
+var NoParams EmptyParams
+
+// Compile makes EmptyParams, the input type of a statement without bind
+// markers, its own ParamEncoder, so NoParams serves as both the encoder and
+// the value. It rejects bind markers.
+func (EmptyRow) Compile(columns Columns) (CompiledParams[EmptyParams], error) {
+	return emptyParams.Compile(columns)
+}
 
 // NewStatement returns a statement of text with params and rows, its type
 // arguments inferred from them. It is not Idempotent; use WithIdempotent.
@@ -73,7 +88,8 @@ func (s Statement[P, R]) WithIdempotent(idempotent bool) Statement[P, R] {
 }
 
 // WithBindMarkers returns a copy of s whose BindMarkers are markers, the
-// parameter metadata of unprepared execution.
+// parameter metadata of unprepared execution, for a statement whose markers
+// unprepared execution cannot infer (see BindMarkers).
 func (s Statement[P, R]) WithBindMarkers(markers ...ColumnSpec) Statement[P, R] {
 	s.BindMarkers = NewColumns(markers...)
 	return s

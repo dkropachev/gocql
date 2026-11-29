@@ -78,7 +78,7 @@ func sentinelKind(err error) Kind {
 	switch err {
 	case ErrClosed, ErrStaleRows, cql.ErrReleased: //nolint:errorlint // one node of a tree walkErrors walks
 		return KindClosed
-	case ErrUseStmt, ErrNoKeyspace, ErrNoTable, ErrBusy, ErrConditionalExec, ErrPagingComplete,
+	case ErrUseStmt, ErrNoKeyspace, ErrNoTable, ErrBusy, ErrConditionalExec,
 		ErrPagingStateLimit, ErrNoCurrentRow:
 		return KindInvalid
 	case ErrFrameTooBig, ErrPagingNoProgress:

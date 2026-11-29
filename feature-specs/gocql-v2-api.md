@@ -273,7 +273,8 @@ const (UnknownStatement StatementKind = iota; OrdinaryStatement; ConditionalStat
 func NewStatement[P, R any](text string, params ParamEncoder[P], rows RowDecoder[R]) Statement[P, R]
 func Select[P, R any](text string, params ParamEncoder[P], rows RowDecoder[R]) Statement[P, R] // Idempotent
 func Write[P any](text string, params ParamEncoder[P]) Statement[P, EmptyRow]
-var NoParams ParamEncoder[EmptyParams] // the driver fills nil Params and Rows with its own
+var NoParams EmptyParams // the encoder and the value of "no parameters"
+func (EmptyRow) Compile(Columns) (CompiledParams[EmptyParams], error) // EmptyParams is its own encoder
 
 type EmptyParams = EmptyRecord   // EmptyRecord is struct{}
 type EmptyRow = EmptyRecord
@@ -928,7 +929,11 @@ computes routing from the same owned bytes; encoders are not called again for
 routing, retries, reprepare or paging. The Unprepared calls take parameter
 Columns from Statement.BindMarkers. A statement with parameters (P other than
 EmptyParams) and no BindMarkers fails with a ValidationError before it is
-sent, except with cql.DynamicParams, whose markers take the values' types. Worker options are captured at construction, including owned
+sent, except with cql.DynamicParams, whose markers take the values' types,
+and a positional typed mapping (OneParam, ParamOf, Params of ParamAt
+fields), whose markers take the default CQL type of each Go type (string
+text, int32 int, int64 bigint, UUID uuid, time.Time timestamp, ...); a
+mapping by name or a Go type without a default still needs BindMarkers. Worker options are captured at construction, including owned
 custom payload bytes; the selected profile is loaded per execution. Profile
 replacement never changes an active execution's retry or continuation options.
 
@@ -1141,9 +1146,10 @@ completion. State remains available after page closure. The raw server token
 is not exported, because it alone cannot tell start from completion; the
 MarshalBinary/MarshalText forms and ParsePageState carry the whole state. The
 zero PageState and StartPage() mean start; use More/Complete to distinguish
-the others. A continuation with zero token bytes still has More()==true. Complete is
-output-only: passing it to RunPage returns cqlerr.ErrPagingComplete before
-admission/I/O. The page size cql.Unpaged (math.MaxInt32) resolves to
+the others. A continuation with zero token bytes still has More()==true.
+PageState.Cursor() is the MarshalText form as a string; ParsePageState reads
+it back, completion included. Passing a complete state to RunPage returns an
+empty page whose State is complete, before admission/I/O. The page size cql.Unpaged (math.MaxInt32) resolves to
 a request without a page size and rejects an explicit nonzero prefetch. Exec of a
 prepared statement whose PREPARE metadata has result columns fails before sending,
 except at SERIAL or LOCAL_SERIAL; otherwise Exec drains and
@@ -1160,7 +1166,8 @@ limits. Streaming codecs still write seeded caller destinations. Set
 execopt.StreamOptions.Incremental for explicit bounded receive; the exclusive-connection,
 raw receive, transform, read-ahead and working-storage clauses below describe
 that explicit mode. execopt.StreamLimits receive budgets apply to incremental mode,
-except DiscardBytes, which a buffered stream also uses; a buffered stream given
+except DiscardBytes and MaxGrowBytes, which a buffered stream also uses; a
+buffered stream given
 MaxMetadataBytes, ReadAheadBytes or MaxTransformBytes is rejected.
 All framing, malformed-value, cancellation and decoder checks remain mandatory
 in both modes. Incremental native read-ahead is bounded by its configured limit
@@ -1191,13 +1198,14 @@ func (s *RowStream[R]) OutputStarted() bool // a row reached caller storage
 // package execopt
 type StreamOptions struct { // overrides come from PreparedStream.With
     Incremental bool
-    Limits StreamLimits // without Incremental, only DiscardBytes may be set
+    Limits StreamLimits // without Incremental, only DiscardBytes and MaxGrowBytes may be set
 }
 type StreamLimits struct {
     MaxMetadataBytes int64
     ReadAheadBytes int
     DiscardBytes int
     MaxTransformBytes int64
+    MaxGrowBytes int64 // per-row growth beyond seeded []byte/slice capacity; 0 allows none
 }
 
 // package cql: the streaming plans carry a Stream prefix.
@@ -1207,7 +1215,7 @@ type StreamStatement[P, R any] struct { // fields in memory-layout order
     CQL string
     Idempotent bool
 }
-func NewStreamStatement[P, R any](text string, params ParamEncoder[P], rows StreamRowDecoder[R]) StreamStatement[P, R]
+func NewStreamStatement[P, R any](text string, params ParamEncoder[P], rows StreamRowDecoder[R]) StreamStatement[P, R] // Idempotent
 func (StreamStatement[P, R]) WithIdempotent(bool) StreamStatement[P, R]
 type StreamRowDecoder[R any] interface {
     Compile(Columns) (CompiledStreamRow[R], error)
@@ -1229,6 +1237,7 @@ func StreamColumn[R, V any](string, StreamDecoder[V], func(*R) *V) StreamOutputF
 func StreamColumnAt[R, V any](int, StreamDecoder[V], func(*R) *V) StreamOutputField[R]
 func StreamIgnoreColumn[R any](string) StreamOutputField[R]
 func StreamRowInto[R any](reset func(*R), fields ...StreamOutputField[R]) StreamRowDecoder[R] // reset may be nil
+func StreamRow[R any](fields ...StreamOutputField[R]) StreamRowDecoder[R] // StreamRowInto(nil, fields...)
 func StreamOneColumn[T any](StreamDecoder[T]) StreamRowDecoder[T]
 func StreamRowOf[R any](...StructOption) (StreamRowDecoder[R], error)
 func MustStreamRowOf[R any](...StructOption) StreamRowDecoder[R]
@@ -1467,7 +1476,7 @@ func (CompiledOptions) Values() Options          // a copy, to derive other opti
 type Options struct {
     Profile *config.ProfileBuilder                // replaces the session profile whole; validated and copied when compiled
     Consistency cql.Option[cql.Consistency]
-    SerialConsistency cql.Option[cql.Consistency] // cql.Serial or cql.LocalSerial; unset inherits
+    SerialConsistency cql.Option[cql.Consistency] // cql.ConsistencySerial or cql.ConsistencyLocalSerial; unset inherits
     Timeout cql.Option[time.Duration]             // replaces the profile timeout; Some(0): no limit
     PageTimeout cql.Option[time.Duration]         // replaces the profile page timeout; Some(0): no limit
     PageSize int                                  // 0 inherits; cql.Unpaged: whole result; above it rejected
@@ -2344,7 +2353,7 @@ last check's version per host and unreachable hosts, and the cause, which is
 conditions are sentinels tested with `errors.Is`: among them `ErrBusy`,
 `ErrClosed`, `ErrStaleRows`, `ErrNoKeyspace`,
 `ErrNoTable`, `ErrNoCurrentRow`, `ErrRequestTimeout`, `ErrNoConnections`,
-`ErrConditionalExec`, `ErrPagingNoProgress`, `ErrPagingComplete` and
+`ErrConditionalExec`, `ErrPagingNoProgress` and
 `ErrPagingStateLimit`; a released borrowed view reports `cql.ErrReleased`,
 which package `cql` defines. Typed driver errors include `ValidationError`,
 `UnsupportedSettingError`, `CodecError` (column/index/nested path and stage),

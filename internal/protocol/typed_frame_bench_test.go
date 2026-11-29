@@ -23,7 +23,7 @@ func BenchmarkTypedFrame(b *testing.B) {
 			name   string
 			paging []byte
 		}{{"point", nil}, {"page", []byte("paging-state-token-0123456789")}} {
-			r := &model.AttemptRequest{PreparedID: []byte("0123456789abcdef"), Values: values, ValueCount: 2, Consistency: cql.LocalQuorum, PageSize: 5000, SerialConsistency: cql.LocalSerial, DefaultTimestamp: true, Timestamp: 1, PagingState: c.paging}
+			r := &model.AttemptRequest{PreparedID: []byte("0123456789abcdef"), Values: values, ValueCount: 2, Consistency: cql.ConsistencyLocalQuorum, PageSize: 5000, SerialConsistency: cql.ConsistencyLocalSerial, DefaultTimestamp: true, Timestamp: 1, PagingState: c.paging}
 			template, _ := NewParamsTemplate(r, 4)
 			for _, mode := range []string{"fields", "template"} {
 				b.Run(c.name+"/"+mode, func(b *testing.B) {

@@ -20,7 +20,7 @@ import (
 // the view's consistency and takes the call's timeout.
 func TestLayeredOptionsSpeculationWithTrace(t *testing.T) {
 	speculation := constantSpeculation{delay: time.Millisecond}
-	view := testOptions(Options{Speculation: speculation, Consistency: cql.Some(cql.Quorum), Timeout: cql.Some(time.Second)})
+	view := testOptions(Options{Speculation: speculation, Consistency: cql.Some(cql.ConsistencyQuorum), Timeout: cql.Some(time.Second)})
 	call := testOptions(Options{CQLTrace: cql.Some(true), Timeout: cql.Some(time.Minute)})
 	layered, err := layerOptions(view, call)
 	if err != nil {
@@ -33,7 +33,7 @@ func TestLayeredOptionsSpeculationWithTrace(t *testing.T) {
 	if resolved.InternalProfile.Speculation != speculation || !resolved.InternalOptions.CQLTrace.Value {
 		t.Fatalf("layered options speculate with %v and trace %v, want both", resolved.InternalProfile.Speculation, resolved.InternalOptions.CQLTrace)
 	}
-	if resolved.InternalProfile.Consistency != cql.Quorum || resolved.InternalProfile.Timeout != time.Minute {
+	if resolved.InternalProfile.Consistency != cql.ConsistencyQuorum || resolved.InternalProfile.Timeout != time.Minute {
 		t.Fatalf("layered options resolve to %v and %v, want QUORUM and the call's minute", resolved.InternalProfile.Consistency, resolved.InternalProfile.Timeout)
 	}
 	// The call disables the view's speculation.
@@ -52,8 +52,8 @@ func TestLayeredOptionsSpeculationWithTrace(t *testing.T) {
 // so alternating between them allocates nothing, and a zero side returns the
 // other.
 func TestLayeredOptionsCache(t *testing.T) {
-	view := testOptions(Options{Consistency: cql.Some(cql.Quorum)})
-	other := testOptions(Options{Consistency: cql.Some(cql.Two)})
+	view := testOptions(Options{Consistency: cql.Some(cql.ConsistencyQuorum)})
+	other := testOptions(Options{Consistency: cql.Some(cql.ConsistencyTwo)})
 	call := testOptions(Options{PageSize: 3})
 	var viewCache, otherCache layerCache
 	first, err := viewCache.layered(view, call)
@@ -64,7 +64,7 @@ func TestLayeredOptionsCache(t *testing.T) {
 		t.Fatal("the same options over the same view compiled again")
 	}
 	second, _ := otherCache.layered(other, call)
-	if second.p == first.p || second.Values().Consistency.Value != cql.Two || second.Values().PageSize != 3 {
+	if second.p == first.p || second.Values().Consistency.Value != cql.ConsistencyTwo || second.Values().PageSize != 3 {
 		t.Fatalf("options over another view = %+v", second.Values())
 	}
 	if allocs := testing.AllocsPerRun(100, func() {
@@ -120,12 +120,12 @@ func TestOverlayOptionFlags(t *testing.T) {
 func TestOverlayOptions(t *testing.T) {
 	hostA, hostB := cql.UUID{1}, cql.UUID{2}
 	base := Options{
-		Keyspace: "a", PageSize: 10, Consistency: cql.Some(cql.Quorum), SerialConsistency: cql.Some(cql.LocalSerial),
+		Keyspace: "a", PageSize: 10, Consistency: cql.Some(cql.ConsistencyQuorum), SerialConsistency: cql.Some(cql.ConsistencyLocalSerial),
 		HostID: cql.Some(hostA), ShardID: cql.Some(uint32(1)), AnyShardFallback: cql.Some(true),
 		CQLTrace: cql.Some(true), Idempotent: cql.Some(true), CustomPayload: []cql.PayloadEntry{{Key: "a"}},
 	}
-	out := overlayOptions(base, Options{Keyspace: "b", Consistency: cql.Some(cql.One), HostID: cql.Some(hostB)})
-	if out.Keyspace != "b" || out.Consistency.Value != cql.One || out.PageSize != 10 || out.SerialConsistency != cql.Some(cql.LocalSerial) {
+	out := overlayOptions(base, Options{Keyspace: "b", Consistency: cql.Some(cql.ConsistencyOne), HostID: cql.Some(hostB)})
+	if out.Keyspace != "b" || out.Consistency.Value != cql.ConsistencyOne || out.PageSize != 10 || out.SerialConsistency != cql.Some(cql.ConsistencyLocalSerial) {
 		t.Fatalf("overlay = %+v", out)
 	}
 	if out.HostID.Value != hostB || out.ShardID.Set || out.AnyShardFallback.Set {

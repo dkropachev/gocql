@@ -168,7 +168,9 @@ func (p *Prepared[P, R]) Run(ctx context.Context, value P, options ...execopt.Co
 // RunPage executes one page, resuming from state, as Worker.RunPage does with
 // pageSize: zero uses the resolved page size and cql.Unpaged requests the
 // whole result. It serves stateless pagination from concurrent handlers: keep
-// Page.State, not the page. The page holds one of the statement's pooled
+// Page.State, not the page, or its Cursor string. A complete state returns an
+// empty page whose State is complete, without sending a request, so a client
+// that sends the last cursor back reads no rows rather than an error. The page holds one of the statement's pooled
 // queries until it is closed, as Run's rows do. RunPage is safe for concurrent
 // use; each Page is not. At most one execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int, options ...execopt.CompiledOptions) (*Page[R], error) {

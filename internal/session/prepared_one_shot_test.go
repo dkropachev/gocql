@@ -145,18 +145,18 @@ func TestPreparedOneShot(t *testing.T) {
 			defer peers[0].Close()
 			requests := make(chan oneShotRequest, 1)
 			p := oneShotPrepare(t, s, peers[0], requests)
-			quorum := testOptions(Options{Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.Quorum}, PageSize: 7})
-			two := testOptions(Options{Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.Two}})
+			quorum := testOptions(Options{Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.ConsistencyQuorum}, PageSize: 7})
+			two := testOptions(Options{Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.ConsistencyTwo}})
 			defaults := settings.InternalDefaultProfile()
 			for i, tc := range []struct {
 				options     CompiledOptions
 				consistency cql.Consistency
 				pageSize    int32
 			}{
-				{quorum, cql.Quorum, 7},
-				{two, cql.Two, defaults.PageSize},
+				{quorum, cql.ConsistencyQuorum, 7},
+				{two, cql.ConsistencyTwo, defaults.PageSize},
 				{CompiledOptions{}, defaults.Consistency, defaults.PageSize},
-				{quorum, cql.Quorum, 7},
+				{quorum, cql.ConsistencyQuorum, 7},
 			} {
 				errs := make(chan error, 1)
 				var dst []byte

@@ -9,6 +9,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/binding"
+	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 )
 
@@ -92,7 +93,9 @@ func unpreparedCall[P, R any](s *Session, statement binding.Statement[P, R], val
 
 // unpreparedMarkers completes statement's BindMarkers for an unprepared
 // execution with value. Without them, cql.DynamicParams takes its markers'
-// types from the values; any other statement with parameters, P other than
+// types from the values, and a built-in positional mapping (cql.OneParam,
+// cql.ParamOf, cql.Params of cql.ParamAt fields) from the default CQL types
+// of its fields' Go types; any other statement with parameters, P other than
 // cql.EmptyParams, is rejected, since its encoder would bind nothing.
 func unpreparedMarkers[P, R any](statement *binding.Statement[P, R], value P) error {
 	if statement.BindMarkers.Len() != 0 {
@@ -117,6 +120,14 @@ func unpreparedMarkers[P, R any](statement *binding.Statement[P, R], value P) er
 			statement.BindMarkers = cql.NewColumns(specs...)
 			return nil
 		}
+	}
+	markers, ok, err := codec.InferBindMarkers(statement.Params)
+	if err != nil {
+		return err
+	}
+	if ok {
+		statement.BindMarkers = markers
+		return nil
 	}
 	return cqltype.TypeValidation("bind markers", "a statement with parameters executed without preparation needs BindMarkers")
 }

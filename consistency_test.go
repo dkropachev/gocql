@@ -4,6 +4,7 @@
 package gocql
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -30,6 +31,16 @@ func TestConsistency(t *testing.T) {
 				}
 			}
 		})
+		// An undefined level fails to marshal, as an undefined Compression
+		// does, rather than writing text UnmarshalText rejects.
+		t.Run("Undefined", func(t *testing.T) {
+			t.Parallel()
+
+			var verr *cql.ValidationError
+			if text, err := cql.Consistency(0x42).MarshalText(); !errors.As(err, &verr) || verr.Field != "consistency" {
+				t.Fatalf("Consistency(0x42).MarshalText() = %q, %v; want a ValidationError for consistency", text, err)
+			}
+		})
 	})
 
 	t.Run("ParseConsistency", func(t *testing.T) {
@@ -38,8 +49,9 @@ func TestConsistency(t *testing.T) {
 			t.Parallel()
 
 			for _, in := range []string{"", "bogus", " one", "LOCAL QUORUM"} {
-				if _, err := cql.ParseConsistency(in); err == nil {
-					t.Fatalf("ParseConsistency(%q) returned no error", in)
+				var verr *cql.ValidationError
+				if _, err := cql.ParseConsistency(in); !errors.As(err, &verr) || verr.Field != "consistency" {
+					t.Fatalf("ParseConsistency(%q) error = %v, want a ValidationError for consistency", in, err)
 				}
 
 				func() {
@@ -70,7 +82,7 @@ func TestConsistency(t *testing.T) {
 				}
 			}
 
-			if got := cql.MustParseConsistency("Local_Quorum"); got != cql.LocalQuorum {
+			if got := cql.MustParseConsistency("Local_Quorum"); got != cql.ConsistencyLocalQuorum {
 				t.Fatalf("ParseConsistency is case-insensitive: got %v for Local_Quorum", got)
 			}
 		})
@@ -92,7 +104,7 @@ func TestConsistency(t *testing.T) {
 		t.Run("IgnoresCase", func(t *testing.T) {
 			t.Parallel()
 
-			for in, want := range map[string]cql.Consistency{"quorum": cql.Quorum, "Local_One": cql.LocalOne, "local_serial": cql.LocalSerial} {
+			for in, want := range map[string]cql.Consistency{"quorum": cql.ConsistencyQuorum, "Local_One": cql.ConsistencyLocalOne, "local_serial": cql.ConsistencyLocalSerial} {
 				var got cql.Consistency
 				if err := got.UnmarshalText([]byte(in)); err != nil || got != want {
 					t.Fatalf("UnmarshalText(%q) = %v, %v; want %v", in, got, err, want)
@@ -105,12 +117,12 @@ func TestConsistency(t *testing.T) {
 			t.Parallel()
 
 			for _, in := range []string{"", " QUORUM", "Consistency(66)", "LOCALQUORUM"} {
-				got := cql.LocalOne
+				got := cql.ConsistencyLocalOne
 				err := got.UnmarshalText([]byte(in))
 				if err == nil || !strings.Contains(err.Error(), "invalid consistency") {
 					t.Fatalf("UnmarshalText(%q) error = %v, want invalid consistency", in, err)
 				}
-				if got != cql.LocalOne {
+				if got != cql.ConsistencyLocalOne {
 					t.Fatalf("UnmarshalText(%q) changed the receiver to %v on error", in, got)
 				}
 			}
@@ -122,15 +134,15 @@ var allConsistencies = []struct {
 	c    cql.Consistency
 	name string
 }{
-	{cql.Any, "ANY"},
-	{cql.One, "ONE"},
-	{cql.Two, "TWO"},
-	{cql.Three, "THREE"},
-	{cql.Quorum, "QUORUM"},
-	{cql.All, "ALL"},
-	{cql.LocalQuorum, "LOCAL_QUORUM"},
-	{cql.EachQuorum, "EACH_QUORUM"},
-	{cql.Serial, "SERIAL"},
-	{cql.LocalSerial, "LOCAL_SERIAL"},
-	{cql.LocalOne, "LOCAL_ONE"},
+	{cql.ConsistencyAny, "ANY"},
+	{cql.ConsistencyOne, "ONE"},
+	{cql.ConsistencyTwo, "TWO"},
+	{cql.ConsistencyThree, "THREE"},
+	{cql.ConsistencyQuorum, "QUORUM"},
+	{cql.ConsistencyAll, "ALL"},
+	{cql.ConsistencyLocalQuorum, "LOCAL_QUORUM"},
+	{cql.ConsistencyEachQuorum, "EACH_QUORUM"},
+	{cql.ConsistencySerial, "SERIAL"},
+	{cql.ConsistencyLocalSerial, "LOCAL_SERIAL"},
+	{cql.ConsistencyLocalOne, "LOCAL_ONE"},
 }

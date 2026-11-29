@@ -613,7 +613,7 @@ func TestResponse(t *testing.T) {
 			t.Parallel()
 
 			body := errBody(ProtoVersion5, cqlerr.CodeReadFailure, "rf", func(f *Framer) {
-				f.WriteConsistency(cql.One)
+				f.WriteConsistency(cql.ConsistencyOne)
 				f.WriteInt(0)
 				f.WriteInt(1)
 				f.WriteInt(-1)
@@ -664,7 +664,7 @@ func TestResponse(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					t.Parallel()
 					body := errBody(ProtoVersion5, cqlerr.CodeReadFailure, "rf", func(f *Framer) {
-						f.WriteConsistency(cql.One)
+						f.WriteConsistency(cql.ConsistencyOne)
 						f.WriteInt(0)
 						f.WriteInt(1)
 						tc.write(f)

@@ -1,7 +1,9 @@
 # Streaming into caller storage
 
 `session.PrepareStream(ctx, cql.NewStreamStatement(text, params, decoder))`
-prepares directly for caller-storage decoding. Its immutable
+prepares directly for caller-storage decoding. A stream reads rows, so
+`NewStreamStatement` marks it idempotent, as `cql.Select` does; call
+`WithIdempotent(false)` on one whose CQL changes something. Its immutable
 `PreparedStream` handle can be shared; `prepared.Worker()` creates
 a `StreamWorker` for one goroutine. Streaming is always prepared; `Rows` supplies the
 streaming decoder. The worker's `Run(ctx, parameters)` method returns a cursor; `NextInto(&row)` decodes
@@ -37,7 +39,7 @@ if err != nil { return err }
 worker, err := prepared.Worker()
 if err != nil { return err }
 defer worker.Close()
-stream, err := worker.Run(ctx, cql.EmptyParams{})
+stream, err := worker.Run(ctx, cql.NoParams)
 if err != nil { return err }
 defer stream.Close()
 for stream.NextInto(&row) {
@@ -79,10 +81,16 @@ Seed the outer slice slots **and each nested slice's capacity** before the first
 NextInto. Decoders reuse capacity without growing or reallocating payloads. A
 value exceeding available capacity returns StreamCapacityError before writing
 that value body; earlier fields may already have changed. Provision capacity
-from the application's bounds, not from untrusted remote lengths. Reset clears
+from the application's bounds, not from untrusted remote lengths. When those
+lengths are not known in advance, `execopt.StreamLimits{MaxGrowBytes: n}`
+opts in to bounded growth, in either mode: a `[]byte` or slice destination at
+any depth (a blob, a list or set and its elements, a map's entries, a
+`StreamCell`, a `DecimalParts`' digits) that is too small grows to fit while
+the row's growth stays within n bytes, counted as elements times their size,
+and keeps its capacity for later rows. Reset clears
 logical values recursively while preserving mapped capacity. cql.StreamRowInto's
 callback, which may be nil, clears unmapped application state; it must preserve
-mapped buffers. Custom decoders and plans have the same responsibility in
+mapped buffers. `cql.StreamRow(fields...)` is `cql.StreamRowInto(nil, fields...)`. Custom decoders and plans have the same responsibility in
 their `Reset`. Like `RowInto`, `cql.StreamRowInto` needs a field for every
 result column and a column for every field; `cql.StreamIgnoreColumn` skips a
 column.
@@ -116,8 +124,8 @@ supported. Raw eligible payload reads target caller arrays directly; TLS,
 segment integrity and LZ4 use bounded staging/transform units. Protocol 4 LZ4
 or Snappy frame compression is explicitly rejected with StreamCapabilityError
 before streaming submission. Incremental mode reports its capability error explicitly.
-Set execopt.StreamOptions.Limits for metadata, read-ahead, discard and transform budgets.
-Only DiscardBytes applies to a buffered stream; the others require Incremental,
+Set execopt.StreamOptions.Limits for metadata, read-ahead, discard, transform and growth budgets.
+Only DiscardBytes and MaxGrowBytes apply to a buffered stream; the others require Incremental,
 and setting them without it is rejected with a `cql.ValidationError`.
 The `MaxFrameBytes`, `MaxDecompressedBytes` and `MaxMetadataDepth` fields of
 `config.Limits`, which the configuration builder's `WithLimits` sets, bound
@@ -136,7 +144,7 @@ tag has `nullzero` or `cql.StreamRowOf` is given `cql.NullAsZero()`; a UDT's
 fields decode NULL, and a field the value predates, as zero.
 
 The seeded decoders, such as `cql.StreamTextBytes`, never grow the caller's
-buffers. `cql.StreamString`, `cql.StreamPointer`, `cql.StreamMap`,
+buffers, unless `MaxGrowBytes` allows it. `cql.StreamString`, `cql.StreamPointer`, `cql.StreamMap`,
 `cql.StreamTimestampTime`, `cql.StreamTimeDuration` and
 `cql.StreamDecimal` allocate each value instead, as the buffered codecs
 do, and never reuse a buffer between rows; `cql.StreamRowOf` maps `string`,

@@ -384,14 +384,14 @@ func TestSelectWithoutFrom(t *testing.T) {
 		}
 		for _, tc := range []struct{ name, stmt string }{{"star", "SELECT *"}, {"column reference", "SELECT some_column"}, {"distinct", "SELECT DISTINCT 1"}} {
 			t.Run(tc.name, func(t *testing.T) {
-				page, err := conn.InternalExecuteTyped(context.Background(), &attemptRequest{Statement: tc.stmt, Consistency: cql.One})
+				page, err := conn.InternalExecuteTyped(context.Background(), &attemptRequest{Statement: tc.stmt, Consistency: cql.ConsistencyOne})
 				if page != nil {
 					page.Owner.Release()
 				}
 				if !isRejectedByServer(err) {
 					t.Fatalf("%q rejection=%v", tc.stmt, err)
 				}
-				page, err = conn.InternalExecuteTyped(context.Background(), &attemptRequest{Statement: "SELECT 1", Consistency: cql.One})
+				page, err = conn.InternalExecuteTyped(context.Background(), &attemptRequest{Statement: "SELECT 1", Consistency: cql.ConsistencyOne})
 				if err != nil {
 					t.Fatalf("same connection unusable after rejection: %v", err)
 				}

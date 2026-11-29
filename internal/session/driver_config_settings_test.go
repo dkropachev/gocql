@@ -171,7 +171,7 @@ func TestDriverConfigReportFromSettings(t *testing.T) {
 				c.Metadata.AgreementTimeout, c.Metadata.AgreementPoll = 9*time.Second, time.Second
 				c.Timestamps = settings.ClientTimestamps{}
 				p := *c.DefaultProfile
-				p.Consistency, p.SerialConsistency, p.PageSize, p.Timeout = cql.One, cql.Option[cql.Consistency]{}, 10, 0
+				p.Consistency, p.SerialConsistency, p.PageSize, p.Timeout = cql.ConsistencyOne, cql.Option[cql.Consistency]{}, 10, 0
 				p.Retry, p.Speculation = nil, reportSpeculation{}
 				c.DefaultProfile = &p
 			},

@@ -72,7 +72,7 @@ cfg, err := config.New(config.ScyllaV4, "10.0.0.1", "10.0.0.2").
 	WithKeyspace("app").
 	WithAuth(auth.Password("u", "p")).
 	WithLocalDatacenter("dc1").
-	WithDefaultProfile(config.NewProfile().WithConsistency(cql.LocalQuorum)).
+	WithDefaultProfile(config.NewProfile().WithConsistency(cql.ConsistencyLocalQuorum)).
 	Build()
 if err != nil {
 	return err
@@ -170,7 +170,7 @@ if err != nil {
 }
 // Prepare once and keep selectName; compile options once too, and keep
 // them with the session.
-one, err := session.CompileOptions(execopt.Options{Consistency: cql.Some(cql.One)})
+one, err := session.CompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
 if err != nil {
 	return err
 }
@@ -193,7 +193,7 @@ if !found {
 | `iter.MapScan(m)`, `iter.SliceMap()` | rows decoded with `cql.DynamicRows`; `row.Get(name)` returns a `cql.Value` |
 | `query.WithContext(ctx)` | `ctx` is the first argument |
 | `query.Consistency(c)` | `execopt.Options{Consistency: cql.Some(c)}` |
-| `query.SerialConsistency(gocql.LocalSerial)` | `execopt.Options{SerialConsistency: cql.Some(cql.LocalSerial)}` |
+| `query.SerialConsistency(gocql.LocalSerial)` | `execopt.Options{SerialConsistency: cql.Some(cql.ConsistencyLocalSerial)}` |
 | `query.PageSize(n)` | `execopt.Options{PageSize: n}`, or the page size argument of `RunPage` |
 | `query.Prefetch(threshold)` | `execopt.Options{Prefetch: cql.Some(on)}`: prefetch is on or off, and when on `Rows` request the next page as soon as a page arrives; the profile's `WithPrefetch(on)` sets the default, true |
 | `query.Idempotent(true)` | `statement.WithIdempotent(true)` on the `cql.Statement`, or `execopt.Options{Idempotent: cql.Some(true)}` for one execution |
@@ -277,7 +277,7 @@ var listUsers *gocql.Prepared[cql.EmptyParams, string]
 var state cql.PageState
 -->
 ```go
-page, err := listUsers.RunPage(ctx, cql.EmptyParams{}, state, 100)
+page, err := listUsers.RunPage(ctx, cql.NoParams, state, 100)
 if err != nil {
 	return err
 }
@@ -287,12 +287,12 @@ for user, err := range page.All(nil) { // closes the page when the loop ends
 	}
 	// use user
 }
-next := page.State()
-cursor, err := next.MarshalText() // the opaque cursor to hand out
+cursor := page.State().Cursor() // the opaque cursor to hand out
 ```
 
 `cql.ParsePageState(cursor)` restores the state, start and completion
-included, an empty cursor being the start. v1's raw `PageState()` bytes have
+included, an empty cursor being the start; `RunPage` with a complete state
+returns an empty, complete page without sending a request. v1's raw `PageState()` bytes have
 no v2 equivalent: they cannot tell the start from completion. The cursor carries server state: authenticate or encrypt it before giving
 it to an untrusted client. See [paging](statements/paging.md).
 
@@ -325,7 +325,9 @@ prepared metadata. See [batches](statements/batches.md) and
 | `net.IP` for an inet | the same, with `cql.InetIPCodec`; `netip.Addr` with `cql.InetCodec` does not allocate |
 | a `gocql.Unmarshaler` that reads NULL as a zero value | a `cql.Decoder` never sees NULL unless it implements `cql.NullDecoder`; otherwise the decode fails with `cql.ErrNull` |
 | a custom (class name) column type | `cql.CustomType(class)`; read it as bytes with `cql.ByteSliceCodec`, `cql.BytesViewCodec` or `cql.DynamicCodec` |
-| `gocql.Consistency` constants (`gocql.Quorum`, ...) | `cql.Consistency` constants (`cql.Quorum`, ...); `cql.ParseConsistency` |
+| `gocql.Any`, `gocql.One`, `gocql.Two`, `gocql.Three` | `cql.ConsistencyAny`, `cql.ConsistencyOne`, `cql.ConsistencyTwo`, `cql.ConsistencyThree` |
+| `gocql.Quorum`, `gocql.All`, `gocql.LocalQuorum`, `gocql.EachQuorum` | `cql.ConsistencyQuorum`, `cql.ConsistencyAll`, `cql.ConsistencyLocalQuorum`, `cql.ConsistencyEachQuorum` |
+| `gocql.Serial`, `gocql.LocalSerial`, `gocql.LocalOne` | `cql.ConsistencySerial`, `cql.ConsistencyLocalSerial`, `cql.ConsistencyLocalOne`; `cql.ParseConsistency` reads a level's name |
 | `gocql.Marshaler`, `gocql.Unmarshaler` | `cql.ConvertCodec` for a type that converts to a built-in one, `cql.TextMarshalerCodec` for one with `MarshalText`, `cql.ScalarCodec` for another scalar; otherwise `cql.Encoder[T]`, `cql.Decoder[T]`, `cql.Codec[T]`; see [custom codecs](custom-codecs.md) |
 | `gocql.UnsetValue` | `cql.BindUnset[T]()`, a `nilunset` field tag, `cql.NilAsUnset()`, or `cql.UnsetValue()` for dynamic values; see [data types](data-types.md) |
 | `gocql.Marshal(info, v)`, `gocql.Unmarshal(info, data, &v)` | `cql.EncodeValue(typ, cql.MustCodecOf[T](), v)` and `cql.DecodeValue(cql.MustCodecOf[T](), encoded)`: `CodecOf` derives the codec a struct field of type T maps with |

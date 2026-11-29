@@ -40,10 +40,11 @@ type StreamLimits struct {
 	MaxMetadataBytes             int64
 	ReadAheadBytes, DiscardBytes int
 	MaxTransformBytes            int64
+	MaxGrowBytes                 int64
 }
 
 func InternalCheckedStreamLimits(l StreamLimits) (StreamLimits, error) {
-	if l.MaxMetadataBytes < 0 || l.ReadAheadBytes < 0 || l.DiscardBytes < 0 || l.MaxTransformBytes < 0 {
+	if l.MaxMetadataBytes < 0 || l.ReadAheadBytes < 0 || l.DiscardBytes < 0 || l.MaxTransformBytes < 0 || l.MaxGrowBytes < 0 {
 		return l, cqltype.TypeValidation("stream limits", "negative budget")
 	}
 	if l.MaxMetadataBytes == 0 {
@@ -307,7 +308,7 @@ func (r *InternalExclusiveConn) InternalExchange(ctx context.Context, request *m
 				r.InternalUnits.beginFrame()
 			}
 			limits := r.InternalConn.typedProtocolLimits()
-			header, body, err := r.readStreamEnvelope(ctx, wire.StreamLimits{MaxBytes: min(limits.MaxFrameBytes, limits.MaxDecompressedBytes), MaxDepth: limits.MaxMetadataDepth + 2, DiscardBytes: r.InternalLimits.DiscardBytes})
+			header, body, err := r.readStreamEnvelope(ctx, wire.StreamLimits{MaxBytes: min(limits.MaxFrameBytes, limits.MaxDecompressedBytes), MaxDepth: limits.MaxMetadataDepth + 2, DiscardBytes: r.InternalLimits.DiscardBytes, GrowBytes: r.InternalLimits.MaxGrowBytes})
 			if err != nil {
 				return err
 			}
@@ -589,7 +590,7 @@ func (r *InternalExclusiveConn) drainVerifiedControl() error {
 		}
 		r.InternalUnits.beginFrame()
 		limits := r.InternalConn.typedProtocolLimits()
-		h, body, err := frm.ReadStreamEnvelope(r.InternalCtx, r.InternalUnits, r.InternalConn.InternalVersion, wire.StreamLimits{MaxBytes: min(limits.MaxFrameBytes, limits.MaxDecompressedBytes), MaxDepth: limits.MaxMetadataDepth + 2, DiscardBytes: r.InternalLimits.DiscardBytes}, r.InternalConn.typedResponseExtensionFlags())
+		h, body, err := frm.ReadStreamEnvelope(r.InternalCtx, r.InternalUnits, r.InternalConn.InternalVersion, wire.StreamLimits{MaxBytes: min(limits.MaxFrameBytes, limits.MaxDecompressedBytes), MaxDepth: limits.MaxMetadataDepth + 2, DiscardBytes: r.InternalLimits.DiscardBytes, GrowBytes: r.InternalLimits.MaxGrowBytes}, r.InternalConn.typedResponseExtensionFlags())
 		if err != nil {
 			return err
 		}

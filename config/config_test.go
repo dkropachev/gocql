@@ -67,19 +67,19 @@ func TestConfigReadBack(t *testing.T) {
 		return ctx, func(observe.RequestEvent) {}
 	}}
 	cfg := mustBuildConfig(t, New(ScyllaV4, "h").WithObserver(observer).
-		WithDefaultProfile(NewProfile().WithConsistency(cql.Quorum).WithPageSize(7).WithRetry(retry.NeverRetry{})))
+		WithDefaultProfile(NewProfile().WithConsistency(cql.ConsistencyQuorum).WithPageSize(7).WithRetry(retry.NeverRetry{})))
 	if cfg.Observer().Request == nil {
 		t.Fatal("Observer() = nil, want the configured observer")
 	}
 	p := cfg.DefaultProfile()
-	if p.Consistency != cql.Quorum || p.PageSize != 7 || p.Retry != (retry.NeverRetry{}) || p.Routing == nil {
+	if p.Consistency != cql.ConsistencyQuorum || p.PageSize != 7 || p.Retry != (retry.NeverRetry{}) || p.Routing == nil {
 		t.Fatalf("DefaultProfile() = %+v", p)
 	}
-	derived := p.Builder().WithConsistency(cql.One).MustBuild()
-	if derived.Consistency != cql.One || derived.PageSize != 7 || derived.Retry != (retry.NeverRetry{}) || p.Consistency != cql.Quorum {
+	derived := p.Builder().WithConsistency(cql.ConsistencyOne).MustBuild()
+	if derived.Consistency != cql.ConsistencyOne || derived.PageSize != 7 || derived.Retry != (retry.NeverRetry{}) || p.Consistency != cql.ConsistencyQuorum {
 		t.Fatalf("derived %+v from %+v", derived, p)
 	}
-	if again := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultProfile(derived.Builder())).DefaultProfile(); again.Consistency != cql.One || again.PageSize != 7 {
+	if again := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultProfile(derived.Builder())).DefaultProfile(); again.Consistency != cql.ConsistencyOne || again.PageSize != 7 {
 		t.Fatalf("a derived profile did not round-trip: %+v", again)
 	}
 	if _, err := (Profile{}).Builder().Build(); err == nil {
@@ -194,11 +194,11 @@ func TestConfigBuilder(t *testing.T) {
 
 	t.Run("LastCallWins", func(t *testing.T) {
 		c := mustBuildConfig(t, New(ScyllaV4, "h").WithPool(PerShard{Connections: 3}).WithPool(PerShard{Connections: 4, ShardAwarePort: cql.Some(false)}).
-			WithDefaultProfile(NewProfile().WithConsistency(cql.One)).
-			WithDefaultProfile(NewProfile().WithConsistency(cql.All)).
+			WithDefaultProfile(NewProfile().WithConsistency(cql.ConsistencyOne)).
+			WithDefaultProfile(NewProfile().WithConsistency(cql.ConsistencyAll)).
 			WithClientRoutes(ClientRoute{ConnectionID: "c1", Hostname: "a"}, ClientRoute{ConnectionID: "c2", Hostname: "x"}).
 			WithClientRoutes(ClientRoute{ConnectionID: "c1", Hostname: "b"})).settings
-		if c.Pool.ConnectionsPerShard != 4 || c.DefaultProfile.Consistency != cql.All {
+		if c.Pool.ConnectionsPerShard != 4 || c.DefaultProfile.Consistency != cql.ConsistencyAll {
 			t.Fatalf("pool %+v consistency %v", c.Pool, c.DefaultProfile.Consistency)
 		}
 		// The last WithClientRoutes replaces every route and override.
@@ -307,8 +307,8 @@ func TestConfigBuilder(t *testing.T) {
 			"WithObserver none":                                                          c.Observer.IsZero(),
 			"WithConfigReport true":                                                      c.ReportConfiguration,
 			"WithErrorStatementText off":                                                 c.ErrorStatementBytes == 0,
-			"Profile WithConsistency LOCAL_QUORUM":                                       p.Consistency == cql.LocalQuorum,
-			"Profile WithSerialConsistency LOCAL_SERIAL":                                 p.SerialConsistency == cql.Some(cql.LocalSerial),
+			"Profile WithConsistency LOCAL_QUORUM":                                       p.Consistency == cql.ConsistencyLocalQuorum,
+			"Profile WithSerialConsistency LOCAL_SERIAL":                                 p.SerialConsistency == cql.Some(cql.ConsistencyLocalSerial),
 			"Profile WithTimeout 30s":                                                    p.Timeout == 30*time.Second,
 			"Profile WithPageTimeout none":                                               p.PageTimeout == 0,
 			"Profile WithPageSize 5000":                                                  p.PageSize == 5000,
@@ -324,18 +324,18 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("ProfileExclusiveOptionsReplace", func(t *testing.T) {
-		p := codecTestMust(NewProfile().WithSerialConsistency(cql.LocalSerial).WithSerialConsistency(cql.Serial).WithTimeout(0).WithTimeout(time.Second).WithPrefetch(false).WithPrefetch(true).Build())
-		if p.SerialConsistency != cql.Some(cql.Serial) || p.Timeout != time.Second || !p.Prefetch {
+		p := codecTestMust(NewProfile().WithSerialConsistency(cql.ConsistencyLocalSerial).WithSerialConsistency(cql.ConsistencySerial).WithTimeout(0).WithTimeout(time.Second).WithPrefetch(false).WithPrefetch(true).Build())
+		if p.SerialConsistency != cql.Some(cql.ConsistencySerial) || p.Timeout != time.Second || !p.Prefetch {
 			t.Fatalf("a later call did not replace an earlier one: %+v", p)
 		}
-		p = codecTestMust(NewProfile().WithSerialConsistency(cql.Serial).WithTimeout(time.Second).WithTimeout(0).WithPrefetch(true).WithPrefetch(false).Build())
+		p = codecTestMust(NewProfile().WithSerialConsistency(cql.ConsistencySerial).WithTimeout(time.Second).WithTimeout(0).WithPrefetch(true).WithPrefetch(false).Build())
 		if p.Timeout != 0 || p.Prefetch {
 			t.Fatalf("a later clearing call did not replace an earlier one: %+v", p)
 		}
 		// An unset SerialConsistency on a built Profile is the default,
 		// LOCAL_SERIAL: there is no way to send none.
 		p.SerialConsistency = cql.Option[cql.Consistency]{}
-		if got := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultProfile(p.Builder())).settings.DefaultProfile.SerialConsistency; got != cql.Some(cql.LocalSerial) {
+		if got := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultProfile(p.Builder())).settings.DefaultProfile.SerialConsistency; got != cql.Some(cql.ConsistencyLocalSerial) {
 			t.Fatalf("unset SerialConsistency = %v, want LOCAL_SERIAL", got)
 		}
 	})
@@ -598,20 +598,20 @@ func TestConfigBuilder(t *testing.T) {
 		if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "Profile" || !strings.Contains(err.Error(), "NewProfile") {
 			t.Fatalf("Build with a Profile literal = %v, want a profile ValidationError naming NewProfile", err)
 		}
-		if _, err = (Profile{PageSize: 1000}).Builder().WithConsistency(cql.One).Build(); err == nil {
+		if _, err = (Profile{PageSize: 1000}).Builder().WithConsistency(cql.ConsistencyOne).Build(); err == nil {
 			t.Fatal("Profile.Builder made a Profile literal acceptable")
 		}
 		built := codecTestMust(NewProfile().Build())
 		edited := built
 		edited.PageSize = 1000
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultProfile(edited.Builder().WithConsistency(cql.One))).settings
-		if c.DefaultProfile.PageSize != 1000 || c.DefaultProfile.Consistency != cql.One || c.DefaultProfile.Retry == nil {
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultProfile(edited.Builder().WithConsistency(cql.ConsistencyOne))).settings
+		if c.DefaultProfile.PageSize != 1000 || c.DefaultProfile.Consistency != cql.ConsistencyOne || c.DefaultProfile.Retry == nil {
 			t.Fatalf("edited copy of a built profile: %+v", *c.DefaultProfile)
 		}
 	})
 
 	t.Run("DefaultProfileSnapshotsAndReplaces", func(t *testing.T) {
-		profile := codecTestMust(NewProfile().WithConsistency(cql.Quorum).WithPageSize(7).WithTimeout(0).Build())
+		profile := codecTestMust(NewProfile().WithConsistency(cql.ConsistencyQuorum).WithPageSize(7).WithTimeout(0).Build())
 		b := New(ScyllaV4, "h").WithDefaultProfile(profile.Builder())
 		other := New(ScyllaV4, "h").WithDefaultProfile(profile.Builder())
 		profile.PageSize = 99
@@ -623,9 +623,9 @@ func TestConfigBuilder(t *testing.T) {
 		if got := mustBuildConfig(t, other).settings.DefaultProfile.PageSize; got != 7 {
 			t.Fatalf("configuring another builder changed the shared profile: %d", got)
 		}
-		replacement := codecTestMust(NewProfile().WithConsistency(cql.One).Build())
+		replacement := codecTestMust(NewProfile().WithConsistency(cql.ConsistencyOne).Build())
 		replaced := mustBuildConfig(t, b.WithDefaultProfile(replacement.Builder())).settings.DefaultProfile
-		if replaced.Consistency != cql.One || replaced.PageSize != 5000 || replaced.Timeout == 0 {
+		if replaced.Consistency != cql.ConsistencyOne || replaced.PageSize != 5000 || replaced.Timeout == 0 {
 			t.Fatalf("WithDefaultProfile merged instead of replacing: %+v", replaced)
 		}
 		invalid := replacement
@@ -650,14 +650,14 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("DefaultProfileDerives", func(t *testing.T) {
-		b := New(ScyllaV4, "h").WithDefaultProfile(NewProfile().WithConsistency(cql.Quorum))
+		b := New(ScyllaV4, "h").WithDefaultProfile(NewProfile().WithConsistency(cql.ConsistencyQuorum))
 		base := mustBuildConfig(t, b)
 		derived := base.DefaultProfile().Builder().WithPageSize(7)
 		c := mustBuildConfig(t, b.WithDefaultProfile(derived)).settings
-		if c.DefaultProfile.Consistency != cql.Quorum || c.DefaultProfile.PageSize != 7 {
+		if c.DefaultProfile.Consistency != cql.ConsistencyQuorum || c.DefaultProfile.PageSize != 7 {
 			t.Fatalf("profile = %+v", *c.DefaultProfile)
 		}
-		if p := base.DefaultProfile(); p.PageSize != 5000 || p.Consistency != cql.Quorum {
+		if p := base.DefaultProfile(); p.PageSize != 5000 || p.Consistency != cql.ConsistencyQuorum {
 			t.Fatalf("deriving changed the base profile: %+v", p)
 		}
 		if _, err := derived.WithPageSize(0).Build(); err == nil {
@@ -1027,14 +1027,14 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("ProfileBuild", func(t *testing.T) {
-		p, err := NewProfile().WithConsistency(cql.One).WithSerialConsistency(cql.Serial).WithPrefetch(false).Build()
+		p, err := NewProfile().WithConsistency(cql.ConsistencyOne).WithSerialConsistency(cql.ConsistencySerial).WithPrefetch(false).Build()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.Consistency != cql.One || p.SerialConsistency != cql.Some(cql.Serial) || p.Prefetch || p.Routing == nil {
+		if p.Consistency != cql.ConsistencyOne || p.SerialConsistency != cql.Some(cql.ConsistencySerial) || p.Prefetch || p.Routing == nil {
 			t.Fatalf("profile = %+v", p)
 		}
-		if _, err := NewProfile().WithSerialConsistency(cql.Quorum).Build(); err == nil {
+		if _, err := NewProfile().WithSerialConsistency(cql.ConsistencyQuorum).Build(); err == nil {
 			t.Fatal("non-serial serial consistency accepted")
 		}
 	})

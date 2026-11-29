@@ -23,11 +23,13 @@ import (
 	"io"
 	"math"
 	"math/bits"
+	"unsafe"
 
 	"github.com/scylladb/gocql/v2/internal/wire"
 )
 
-// StreamCapacityError reports required final storage without implicit growth.
+// StreamCapacityError reports required final storage beyond the destination's
+// capacity and the row's growth budget (execopt.StreamLimits.MaxGrowBytes).
 // The driver returns it filled in; its zero value is an error without detail.
 type StreamCapacityError struct {
 	// Path names the column of the value.
@@ -108,7 +110,11 @@ type streamDecodeState struct {
 	rows         []*StreamRowReader
 	discard      []byte
 	discardBytes int
-	scalar       [32]byte
+	// growBytes is how many bytes a row may allocate beyond its seeded
+	// capacity (execopt.StreamLimits.MaxGrowBytes), and grown how many the
+	// current row has; beginStreamRow resets grown.
+	growBytes, grown int64
+	scalar           [32]byte
 }
 
 func (s *streamDecodeState) value(depth int) *StreamValueReader {
@@ -294,6 +300,31 @@ func (r *StreamValueReader) capacity(n int64, available int) error {
 	}
 	return nil
 }
+
+// reserve makes room for n elements in *dst. Within its capacity it does
+// nothing; beyond it, it grows *dst to exactly n elements, keeping the
+// seeded slots and its length, when the row's growth budget
+// (execopt.StreamLimits.MaxGrowBytes) covers the extra elements' bytes, and
+// fails with a StreamCapacityError otherwise.
+func reserve[T any](r *StreamValueReader, dst *[]T, n int64) error {
+	available := cap(*dst)
+	if n >= 0 && n <= int64(available) {
+		return nil
+	}
+	if n < 0 || r.shared == nil || r.shared.growBytes == 0 || n > math.MaxInt32 {
+		return r.capacity(n, available)
+	}
+	size := max(int64(unsafe.Sizeof(*new(T))), 1)
+	extra := (n - int64(available)) * size
+	if extra > r.shared.growBytes-r.shared.grown {
+		return r.capacity(n, available)
+	}
+	r.shared.grown += extra
+	grown := make([]T, n)
+	copy(grown, (*dst)[:available])
+	*dst = grown[:len(*dst)]
+	return nil
+}
 func (r *StreamValueReader) childBody(typ DataType, state CellState, size int64, validation *streamValidationPlan, fn func(*StreamValueReader) error) error {
 	if err := r.check(); err != nil {
 		return err
@@ -466,7 +497,7 @@ func newStreamRowReader(columns Columns, scope *wire.Stream) (*StreamRowReader, 
 	if scope == nil {
 		return nil, typeValidation("stream reader", "nil envelope")
 	}
-	state := &streamDecodeState{discardBytes: scope.Limits().DiscardBytes}
+	state := &streamDecodeState{discardBytes: scope.Limits().DiscardBytes, growBytes: scope.Limits().GrowBytes}
 	r := &StreamRowReader{columns: columns, scope: scope, shared: state, active: true}
 	r.validations = make([]*streamValidationPlan, columns.Len())
 	for i, c := range columnSlice(columns) {
@@ -492,7 +523,7 @@ func newStreamRowReaderReusingValidation(columns Columns, scope *wire.Stream, pr
 			if scope == nil {
 				return nil, typeValidation("stream reader", "nil envelope")
 			}
-			state := &streamDecodeState{discardBytes: scope.Limits().DiscardBytes}
+			state := &streamDecodeState{discardBytes: scope.Limits().DiscardBytes, growBytes: scope.Limits().GrowBytes}
 			return &StreamRowReader{columns: columns, scope: scope, shared: state, validations: prior.validations, active: true}, nil
 		}
 	}

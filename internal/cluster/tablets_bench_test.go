@@ -22,7 +22,7 @@ func BenchmarkTablets(b *testing.B) {
 	b.Run("FeedbackCaptureParallel", func(b *testing.B) {
 		s := testSession(b)
 		m := s.Metadata()
-		info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.Quorum}
+		info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.ConsistencyQuorum}
 		b.ReportAllocs()
 		b.ResetTimer()
 		b.RunParallel(func(pb *testing.PB) {
@@ -102,7 +102,7 @@ func BenchmarkTablets(b *testing.B) {
 					b.ReportAllocs()
 					b.ResetTimer()
 					for i := 0; i < b.N; i++ {
-						info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: tokens[i&4095], Set: true}, Consistency: cql.Quorum}
+						info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: tokens[i&4095], Set: true}, Consistency: cql.ConsistencyQuorum}
 						stamp := s.CaptureTabletFeedback(info, m)
 						tablet := routing.InternalLookupTabletCached(m, info, &cache)
 						block := tablet.VersionBlock(info)

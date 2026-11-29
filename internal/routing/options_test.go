@@ -131,7 +131,7 @@ func withoutHost(tiers [][]byte, host byte) [][]byte {
 // drops it from the plan and changes nothing else, and with host 1 measured
 // slow by latency-aware routing, which moves it after every other host.
 func TestPolicyOptions(t *testing.T) {
-	vnode := routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some[int64](1), StatementKind: cql.OrdinaryStatement, Consistency: cql.Quorum}
+	vnode := routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some[int64](1), StatementKind: cql.OrdinaryStatement, Consistency: cql.ConsistencyQuorum}
 	tablet := vnode
 	tablet.Table, tablet.Token = "tt", cql.Some[int64](50)
 	outside := tablet
@@ -271,7 +271,7 @@ func TestPolicyOptions(t *testing.T) {
 	})
 
 	t.Run("LocalConsistencyStaysLocal", func(t *testing.T) {
-		local := routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some[int64](1), StatementKind: cql.OrdinaryStatement, Consistency: cql.LocalQuorum}
+		local := routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some[int64](1), StatementKind: cql.OrdinaryStatement, Consistency: cql.ConsistencyLocalQuorum}
 		policy := routing.NewPolicy(routing.Options{Datacenter: "a", AllowRemote: true, FixedReplicaOrder: true, NoLeaderAware: true})
 		m := optionsSnapshot(t, nil)
 		if hosts := policyHosts(policy, local, m); !inTiers(hosts, [][]byte{{1, 2}, {4}}) {

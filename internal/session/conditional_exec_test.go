@@ -75,7 +75,7 @@ func TestExecSerialConsistencyReadIsNotRejectedUpFront(t *testing.T) {
 	requests := make(chan oneShotRequest, 1)
 	p := oneShotPrepare(t, s, peers[0], requests)
 	sizes := answerOneShot(t, peers[0], requests, "v")
-	opts := testOptions(Options{Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.Serial}})
+	opts := testOptions(Options{Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.ConsistencySerial}})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, err := p.Exec(ctx, 1, opts)

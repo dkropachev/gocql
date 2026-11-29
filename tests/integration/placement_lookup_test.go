@@ -136,7 +136,7 @@ func learnTablets(ctx context.Context, t *testing.T, session *gocql.Session, pre
 	t.Helper()
 	deadline := time.Now().Add(time.Minute)
 	for i := int32(0); time.Now().Before(deadline); i++ {
-		options := execopt.Options{Consistency: cql.Some(cql.One)}
+		options := execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)}
 		if hosts := session.Metadata().Hosts(); len(hosts) > 0 {
 			h := hosts[int(i)%len(hosts)]
 			options.HostID = cql.Some(h.HostID)

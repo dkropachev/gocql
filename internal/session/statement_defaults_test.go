@@ -216,14 +216,16 @@ func TestStatementDefaults(t *testing.T) {
 
 // TestUnpreparedMarkers checks that an unprepared statement with parameters
 // but no BindMarkers fails before it is sent, unless it binds
-// cql.DynamicParams, whose markers come from the values' types.
+// cql.DynamicParams, whose markers come from the values' types, or a
+// positional typed mapping, whose markers come from its Go types.
 func TestUnpreparedMarkers(t *testing.T) {
 	s, _, _ := runtimeTestSession(t, 1)
 	defer s.Close()
 	session := InternalWrapSession(s)
 	ctx := context.Background()
 
-	missing := binding.Statement[int64, cql.EmptyRow]{CQL: "INSERT INTO ks.t(v) VALUES(?)", Params: cql.OneParam(cql.Int64Codec)}
+	// A mapping by name does not give its markers' order.
+	missing := binding.Statement[int64, cql.EmptyRow]{CQL: "INSERT INTO ks.t(v) VALUES(?)", Params: cql.Params(cql.Param("v", cql.Int64Codec, func(v int64) int64 { return v }))}
 	if _, err := session.UnpreparedExec(ctx, missing, 1); !hasErrorType[*cql.ValidationError](err) {
 		t.Errorf("UnpreparedExec without BindMarkers: %v, want a ValidationError", err)
 	} else if !strings.Contains(err.Error(), "BindMarkers") {
@@ -252,6 +254,27 @@ func TestUnpreparedMarkers(t *testing.T) {
 	}
 	if err := session.UnpreparedAddToBatch(&batch, binding.Statement[[]cql.Value, cql.EmptyRow]{CQL: dynamic.CQL, Params: cql.DynamicParams}, values); err != nil || batch.Len() != 1 {
 		t.Errorf("UnpreparedAddToBatch with DynamicParams: %v, %d members", err, batch.Len())
+	}
+
+	// OneParam and ParamOf infer one marker of their Go type's default
+	// CQL type.
+	inferred := binding.Statement[int64, cql.EmptyRow]{CQL: missing.CQL, Params: cql.OneParam(cql.Int64Codec)}
+	if err := unpreparedMarkers(&inferred, 1); err != nil {
+		t.Fatal(err)
+	}
+	if marker, _ := inferred.BindMarkers.At(0); inferred.BindMarkers.Len() != 1 || !marker.Type.Equal(cql.BigIntType) {
+		t.Errorf("OneParam(Int64Codec) markers %v, want one bigint", inferred.BindMarkers)
+	}
+	text := binding.Statement[string, cql.EmptyRow]{CQL: missing.CQL, Params: cql.ParamOf[string]()}
+	if err := unpreparedMarkers(&text, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if marker, _ := text.BindMarkers.At(0); text.BindMarkers.Len() != 1 || !marker.Type.Equal(cql.TextType) {
+		t.Errorf("ParamOf[string] markers %v, want one text", text.BindMarkers)
+	}
+	batch = Batch{}
+	if err := session.UnpreparedAddToBatch(&batch, binding.Statement[int64, cql.EmptyRow]{CQL: missing.CQL, Params: cql.OneParam(cql.Int64Codec)}, 1); err != nil || batch.Len() != 1 {
+		t.Errorf("UnpreparedAddToBatch with an inferred marker: %v, %d members", err, batch.Len())
 	}
 
 	for _, explicit := range []cql.Columns{cql.NewColumns(cql.ColumnSpec{Name: "v", Type: cql.BigIntType})} {

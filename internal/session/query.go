@@ -412,8 +412,18 @@ func (q *Query[P, R]) Run(ctx context.Context, value P) (Rows[R], error) {
 }
 
 // RunPage executes one page of the query with value, resuming from state, as
-// the package-level RunPage does with pageSize.
+// the package-level RunPage does with pageSize. A complete state returns an
+// empty, complete page without encoding value or sending a request, after the
+// same closed, busy and context checks as any other execution.
 func (q *Query[P, R]) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int32) (*Page[R], error) {
+	if state.Complete() && q != nil {
+		// Nothing is left to read, so value is neither encoded nor sent.
+		if err := q.state.begin(ctx); err != nil {
+			return nil, notSent(err)
+		}
+		q.state.owner.InternalRelease()
+		return completedPage[R](), nil
+	}
 	if err := q.capture(ctx, value); err != nil {
 		return nil, err
 	}

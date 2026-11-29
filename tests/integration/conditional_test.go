@@ -50,7 +50,7 @@ func TestConditional(t *testing.T) {
 		cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY, v int)", table))
 		insert := cassandraCASPrepared(t, session, fmt.Sprintf("INSERT INTO %s(id,v) VALUES (?,?) IF NOT EXISTS", table), cql.DynamicRows)
 		// A per-call profile derived from the session's keeps its settings.
-		profile := session.DefaultProfile().Builder().WithSerialConsistency(cql.Serial)
+		profile := session.DefaultProfile().Builder().WithSerialConsistency(cql.ConsistencySerial)
 		options := session.MustCompileOptions(execopt.Options{Profile: profile})
 		values := []cql.Value{cql.IntValue(1), cql.IntValue(2)}
 		applied, _, err := insert.Apply(t.Context(), values, options)
@@ -237,7 +237,7 @@ func TestConditional(t *testing.T) {
 			name     string
 			override cql.Option[cql.Consistency]
 			valid    bool
-		}{{"Inherit", cql.Option[cql.Consistency]{}, true}, {"Serial", cql.Some(cql.Serial), true}, {"Local", cql.Some(cql.LocalSerial), true}, {"NotSerial", cql.Some(cql.Quorum), false}} {
+		}{{"Inherit", cql.Option[cql.Consistency]{}, true}, {"Serial", cql.Some(cql.ConsistencySerial), true}, {"Local", cql.Some(cql.ConsistencyLocalSerial), true}, {"NotSerial", cql.Some(cql.ConsistencyQuorum), false}} {
 			t.Run(tc.name, func(t *testing.T) {
 				insert := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id) VALUES (?)", table), execopt.PrepareOptions{})
 				// Serial consistency is checked when the options are built.

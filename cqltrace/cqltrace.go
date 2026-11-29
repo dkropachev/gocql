@@ -138,7 +138,7 @@ type Fetcher struct {
 	// and no error, with Info.Settled false.
 	Settle time.Duration
 	// Consistency is the consistency the trace tables are read at. Zero
-	// (cql.Any, which cannot read) means cql.One.
+	// (cql.ConsistencyAny, which cannot read) means cql.ConsistencyOne.
 	Consistency cql.Consistency
 }
 
@@ -211,8 +211,8 @@ func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRe
 		return Info{ID: id}, &cql.ValidationError{Field: "session", Err: errors.New("nil session")}
 	}
 	consistency := f.Consistency
-	if consistency == cql.Any {
-		consistency = cql.One
+	if consistency == cql.ConsistencyAny {
+		consistency = cql.ConsistencyOne
 	}
 	base := execopt.Options{Consistency: cql.Some(consistency), Idempotent: cql.Some(true), NoSessionObserver: cql.Some(true)}
 	anywhere, err := compileUntracked(s, base)

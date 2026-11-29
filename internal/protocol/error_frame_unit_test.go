@@ -94,31 +94,31 @@ func errorFrameCases() []errorFrameCase {
 		errorFrameCase{
 			name: "Unavailable", proto: ProtoVersion4,
 			body: errBody(ProtoVersion4, cqlerr.CodeUnavailable, "unavail", func(f *Framer) {
-				f.WriteConsistency(cql.LocalQuorum)
+				f.WriteConsistency(cql.ConsistencyLocalQuorum)
 				f.WriteInt(3)
 				f.WriteInt(1)
 			}),
-			want: response(ProtoVersion4, runtimeerrors.WithMessage(&cqlerr.UnavailableError{Consistency: cql.LocalQuorum, Required: 3, Alive: 1}, "unavail")),
+			want: response(ProtoVersion4, runtimeerrors.WithMessage(&cqlerr.UnavailableError{Consistency: cql.ConsistencyLocalQuorum, Required: 3, Alive: 1}, "unavail")),
 		},
 		errorFrameCase{
 			name: "WriteTimeout", proto: ProtoVersion4,
 			body: errBody(ProtoVersion4, cqlerr.CodeWriteTimeout, "wt", func(f *Framer) {
-				f.WriteConsistency(cql.Quorum)
+				f.WriteConsistency(cql.ConsistencyQuorum)
 				f.WriteInt(1)
 				f.WriteInt(2)
 				f.WriteString("BATCH_LOG")
 			}),
-			want: response(ProtoVersion4, runtimeerrors.WithMessage(&cqlerr.WriteTimeoutError{Consistency: cql.Quorum, Received: 1, BlockFor: 2, WriteType: cqlerr.WriteTypeBatchLog}, "wt")),
+			want: response(ProtoVersion4, runtimeerrors.WithMessage(&cqlerr.WriteTimeoutError{Consistency: cql.ConsistencyQuorum, Received: 1, BlockFor: 2, WriteType: cqlerr.WriteTypeBatchLog}, "wt")),
 		},
 		errorFrameCase{
 			name: "ReadTimeout", proto: ProtoVersion4,
 			body: errBody(ProtoVersion4, cqlerr.CodeReadTimeout, "rt", func(f *Framer) {
-				f.WriteConsistency(cql.One)
+				f.WriteConsistency(cql.ConsistencyOne)
 				f.WriteInt(0)
 				f.WriteInt(1)
 				f.WriteByteValue(1)
 			}),
-			want: response(ProtoVersion4, runtimeerrors.WithMessage(&cqlerr.ReadTimeoutError{Consistency: cql.One, Received: 0, BlockFor: 1, DataPresent: true}, "rt")),
+			want: response(ProtoVersion4, runtimeerrors.WithMessage(&cqlerr.ReadTimeoutError{Consistency: cql.ConsistencyOne, Received: 0, BlockFor: 1, DataPresent: true}, "rt")),
 		},
 		errorFrameCase{
 			name: "AlreadyExists", proto: ProtoVersion4,
@@ -140,24 +140,24 @@ func errorFrameCases() []errorFrameCase {
 		errorFrameCase{
 			name: "ReadFailureV4", proto: ProtoVersion4,
 			body: errBody(ProtoVersion4, cqlerr.CodeReadFailure, "rf", func(f *Framer) {
-				f.WriteConsistency(cql.All)
+				f.WriteConsistency(cql.ConsistencyAll)
 				f.WriteInt(1)
 				f.WriteInt(3)
 				f.WriteInt(2)
 				f.WriteByteValue(0)
 			}),
-			want: response(ProtoVersion4, runtimeerrors.WithMessage(&cqlerr.ReadFailureError{Consistency: cql.All, Received: 1, BlockFor: 3, NumFailures: 2, DataPresent: false}, "rf")),
+			want: response(ProtoVersion4, runtimeerrors.WithMessage(&cqlerr.ReadFailureError{Consistency: cql.ConsistencyAll, Received: 1, BlockFor: 3, NumFailures: 2, DataPresent: false}, "rf")),
 		},
 		errorFrameCase{
 			name: "ReadFailureV5", proto: ProtoVersion5,
 			body: errBody(ProtoVersion5, cqlerr.CodeReadFailure, "rf", func(f *Framer) {
-				f.WriteConsistency(cql.All)
+				f.WriteConsistency(cql.ConsistencyAll)
 				f.WriteInt(1)
 				f.WriteInt(3)
 				writeErrMap(f, errMapEntry{"10.0.0.1", 1}, errMapEntry{"2001:db8::1", 2})
 				f.WriteByteValue(1)
 			}),
-			want: response(ProtoVersion5, runtimeerrors.WithMessage(&cqlerr.ReadFailureError{Consistency: cql.All, Received: 1, BlockFor: 3, NumFailures: 2, DataPresent: true,
+			want: response(ProtoVersion5, runtimeerrors.WithMessage(&cqlerr.ReadFailureError{Consistency: cql.ConsistencyAll, Received: 1, BlockFor: 3, NumFailures: 2, DataPresent: true,
 				ErrorMap: cqlerr.ErrorMap{netip.MustParseAddr("10.0.0.1"): 1, netip.MustParseAddr("2001:db8::1"): 2}}, "rf")),
 		},
 		errorFrameCase{
@@ -165,7 +165,7 @@ func errorFrameCases() []errorFrameCase {
 			// address, as net.IP's String printed it before.
 			name: "ReadFailureV5MappedAddress", proto: ProtoVersion5,
 			body: errBody(ProtoVersion5, cqlerr.CodeReadFailure, "rf", func(f *Framer) {
-				f.WriteConsistency(cql.All)
+				f.WriteConsistency(cql.ConsistencyAll)
 				f.WriteInt(1)
 				f.WriteInt(3)
 				f.WriteInt(1)
@@ -175,42 +175,42 @@ func errorFrameCases() []errorFrameCase {
 				f.WriteShort(5)
 				f.WriteByteValue(0)
 			}),
-			want: response(ProtoVersion5, runtimeerrors.WithMessage(&cqlerr.ReadFailureError{Consistency: cql.All, Received: 1, BlockFor: 3, NumFailures: 1,
+			want: response(ProtoVersion5, runtimeerrors.WithMessage(&cqlerr.ReadFailureError{Consistency: cql.ConsistencyAll, Received: 1, BlockFor: 3, NumFailures: 1,
 				ErrorMap: cqlerr.ErrorMap{netip.MustParseAddr("10.0.0.4"): 5}}, "rf")),
 		},
 		errorFrameCase{
 			name: "WriteFailureV4", proto: ProtoVersion4,
 			body: errBody(ProtoVersion4, cqlerr.CodeWriteFailure, "wf", func(f *Framer) {
-				f.WriteConsistency(cql.Two)
+				f.WriteConsistency(cql.ConsistencyTwo)
 				f.WriteInt(0)
 				f.WriteInt(2)
 				f.WriteInt(1)
 				f.WriteString("SIMPLE")
 			}),
-			want: response(ProtoVersion4, runtimeerrors.WithMessage(&cqlerr.WriteFailureError{Consistency: cql.Two, Received: 0, BlockFor: 2, NumFailures: 1, WriteType: cqlerr.WriteTypeSimple}, "wf")),
+			want: response(ProtoVersion4, runtimeerrors.WithMessage(&cqlerr.WriteFailureError{Consistency: cql.ConsistencyTwo, Received: 0, BlockFor: 2, NumFailures: 1, WriteType: cqlerr.WriteTypeSimple}, "wf")),
 		},
 		errorFrameCase{
 			name: "WriteFailureV5", proto: ProtoVersion5,
 			body: errBody(ProtoVersion5, cqlerr.CodeWriteFailure, "wf", func(f *Framer) {
-				f.WriteConsistency(cql.Two)
+				f.WriteConsistency(cql.ConsistencyTwo)
 				f.WriteInt(0)
 				f.WriteInt(2)
 				writeErrMap(f, errMapEntry{"10.0.0.2", 3})
 				f.WriteString("SIMPLE")
 			}),
-			want: response(ProtoVersion5, runtimeerrors.WithMessage(&cqlerr.WriteFailureError{Consistency: cql.Two, Received: 0, BlockFor: 2, NumFailures: 1, WriteType: cqlerr.WriteTypeSimple,
+			want: response(ProtoVersion5, runtimeerrors.WithMessage(&cqlerr.WriteFailureError{Consistency: cql.ConsistencyTwo, Received: 0, BlockFor: 2, NumFailures: 1, WriteType: cqlerr.WriteTypeSimple,
 				ErrorMap: cqlerr.ErrorMap{netip.MustParseAddr("10.0.0.2"): 3}}, "wf")),
 		},
 		errorFrameCase{
 			name: "WriteFailureV5EmptyMap", proto: ProtoVersion5,
 			body: errBody(ProtoVersion5, cqlerr.CodeWriteFailure, "wf", func(f *Framer) {
-				f.WriteConsistency(cql.Two)
+				f.WriteConsistency(cql.ConsistencyTwo)
 				f.WriteInt(0)
 				f.WriteInt(2)
 				writeErrMap(f)
 				f.WriteString("SIMPLE")
 			}),
-			want: response(ProtoVersion5, runtimeerrors.WithMessage(&cqlerr.WriteFailureError{Consistency: cql.Two, BlockFor: 2, WriteType: cqlerr.WriteTypeSimple, ErrorMap: cqlerr.ErrorMap{}}, "wf")),
+			want: response(ProtoVersion5, runtimeerrors.WithMessage(&cqlerr.WriteFailureError{Consistency: cql.ConsistencyTwo, BlockFor: 2, WriteType: cqlerr.WriteTypeSimple, ErrorMap: cqlerr.ErrorMap{}}, "wf")),
 		},
 		errorFrameCase{
 			name: "FunctionFailure", proto: ProtoVersion4,
@@ -229,11 +229,11 @@ func errorFrameCases() []errorFrameCase {
 		errorFrameCase{
 			name: "CASWriteUnknown", proto: ProtoVersion4,
 			body: errBody(ProtoVersion4, cqlerr.CodeCASWriteUnknown, "cas", func(f *Framer) {
-				f.WriteConsistency(cql.Serial)
+				f.WriteConsistency(cql.ConsistencySerial)
 				f.WriteInt(1)
 				f.WriteInt(2)
 			}),
-			want: response(ProtoVersion4, runtimeerrors.WithMessage(&cqlerr.CASWriteUnknownError{Consistency: cql.Serial, Received: 1, BlockFor: 2}, "cas")),
+			want: response(ProtoVersion4, runtimeerrors.WithMessage(&cqlerr.CASWriteUnknownError{Consistency: cql.ConsistencySerial, Received: 1, BlockFor: 2}, "cas")),
 		},
 		errorFrameCase{
 			name: "RateLimitReached", proto: ProtoVersion4, rateLimitCode: scyllaRateLimitCode,

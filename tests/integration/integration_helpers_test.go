@@ -120,7 +120,7 @@ func editDefaultProfile(b *config.ConfigBuilder, edit func(*config.ProfileBuilde
 // fixtureProfileExcept applies the fixture's profile choices, except skip.
 func fixtureProfileExcept(p *config.ProfileBuilder, skip fixtureParts) {
 	if skip&fixtureConsistency == 0 {
-		p.WithConsistency(cql.Quorum)
+		p.WithConsistency(cql.ConsistencyQuorum)
 	}
 	if skip&fixtureTimeout == 0 {
 		p.WithTimeout(*flagTimeout)

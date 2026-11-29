@@ -163,7 +163,7 @@ func TestRouting(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, err = prepared.Exec(ctx, []cql.Value{cql.UUIDValue(codecTestMust(cql.ParseUUID(connectionID))), cql.UUIDValue(codecTestMust(cql.ParseUUID(hostID))), cql.TextValue(ip.String()), cql.TextValue(rack)}, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.All}}))
+				_, err = prepared.Exec(ctx, []cql.Value{cql.UUIDValue(codecTestMust(cql.ParseUUID(connectionID))), cql.UUIDValue(codecTestMust(cql.ParseUUID(hostID))), cql.TextValue(ip.String()), cql.TextValue(rack)}, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.ConsistencyAll}}))
 
 				if err != nil {
 					t.Fatalf("unable to insert connection metadata: %s", err.Error())
@@ -434,7 +434,7 @@ func TestRouting(t *testing.T) {
 			v2ConfigureRouting(t, cluster, routing.Options{FixedReplicaOrder: true, NoLeaderAware: true})
 			// The rows are read back at ONE from whichever replica the tablet
 			// routes to: write them at ALL so a lagging replica cannot miss one.
-			editDefaultProfile(cluster, func(p *config.ProfileBuilder) { p.WithConsistency(cql.All) })
+			editDefaultProfile(cluster, func(p *config.ProfileBuilder) { p.WithConsistency(cql.ConsistencyAll) })
 			session := createV2SessionFromConfig(cluster, t, false)
 			defer session.Close()
 			supported, err := v2TabletsSupported(ctx, session)
@@ -467,7 +467,7 @@ func TestRouting(t *testing.T) {
 				success := false
 				for attempt := 1; time.Since(startTime) < timeout; attempt++ {
 					observer := new(v2TabletAttemptObserver)
-					options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.One, Set: true}, Observer: hooksOf(observer)}
+					options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}, Observer: hooksOf(observer)}
 					// Warm the cache by visiting existing shard slots. With RF equal to the
 					// cluster size and token-aligned tablet shards, every ordinary V1 request
 					// can already reach an owner and legitimately receive no feedback.
@@ -787,7 +787,7 @@ func TestRouting(t *testing.T) {
 			session := createV2SessionFromConfig(createV2ClusterWithout(fixtureConsistency, func(c *config.ConfigBuilder) {
 				c.WithPool(config.PerHost{Connections: 1})
 				// The row is read back at ONE: write it at ALL so any replica has it.
-				editDefaultProfile(c, func(p *config.ProfileBuilder) { p.WithPageSize(1).WithConsistency(cql.All) })
+				editDefaultProfile(c, func(p *config.ProfileBuilder) { p.WithPageSize(1).WithConsistency(cql.ConsistencyAll) })
 			}), t, false)
 			defer session.Close()
 			conns := waitForHostConns(t, session)
@@ -799,7 +799,7 @@ func TestRouting(t *testing.T) {
 			cassandraWrite(t, session, fmt.Sprintf("INSERT INTO %s(id,data) VALUES(?,?)", table), cql.IntValue(42), cql.TextValue("8 * 6 ="))
 			prepared := cassandraDynamicPrepared(t, session, fmt.Sprintf("SELECT data FROM %s WHERE id=?", table), execopt.PrepareOptions{})
 			require.True(t, routingTestInfo(t, prepared, []cql.Value{cql.IntValue(42)}).Token.Set)
-			require.Equal(t, "8 * 6 =", cassandraText(t, cassandraReadOne(t, session, prepared, []cql.Value{cql.IntValue(42)}, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.One, Set: true}}), "data"))
+			require.Equal(t, "8 * 6 =", cassandraText(t, cassandraReadOne(t, session, prepared, []cql.Value{cql.IntValue(42)}, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}}), "data"))
 		})
 		t.Run("HostPolicy", func(t *testing.T) {
 			t.Parallel()

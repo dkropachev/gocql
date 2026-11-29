@@ -30,7 +30,7 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 		Timeout:       cql.Some(time.Second), PageTimeout: cql.Some(2 * time.Second),
 		Prefetch: cql.Some(false), PageSize: 5, Now: cql.Some(time.Unix(456, 0).UTC()),
 		ShardID: cql.Some[uint32](2), AnyShardFallback: cql.Some(true),
-		SerialConsistency: cql.Some(cql.Serial), Consistency: cql.Some(cql.One),
+		SerialConsistency: cql.Some(cql.ConsistencySerial), Consistency: cql.Some(cql.ConsistencyOne),
 		HostID:     cql.Some(cql.MustParseUUID("00112233-4455-4677-8899-aabbccddeeff")),
 		Idempotent: cql.Some(true), CQLTrace: cql.Some(true), NoSessionObserver: cql.Some(false),
 	}
@@ -43,7 +43,7 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 	if _, err := compileOptions(execopt.Options{AnyShardFallback: cql.Some(false)}); err != nil {
 		t.Fatalf("a cleared AnyShardFallback without a shard ID = %v", err)
 	}
-	for _, level := range []cql.Consistency{cql.Quorum, cql.LocalOne, cql.Consistency(0xff)} {
+	for _, level := range []cql.Consistency{cql.ConsistencyQuorum, cql.ConsistencyLocalOne, cql.Consistency(0xff)} {
 		var v *cql.ValidationError
 		if _, err := compileOptions(execopt.Options{SerialConsistency: cql.Some(level)}); !errors.As(err, &v) || v.Field != "SerialConsistency" {
 			t.Fatalf("SerialConsistency %v = %v, want a SerialConsistency cql.ValidationError", level, err)
@@ -224,14 +224,14 @@ func TestTooManyOptions(t *testing.T) {
 // Worker before the handle is touched.
 func TestPreparedStreamWith(t *testing.T) {
 	ps := new(PreparedStream[cql.EmptyParams, cql.EmptyRow])
-	a := codecTestMust(compileOptions(execopt.Options{Consistency: cql.Some(cql.Quorum), PageSize: 7}))
-	b := codecTestMust(compileOptions(execopt.Options{Consistency: cql.Some(cql.One)}))
+	a := codecTestMust(compileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7}))
+	b := codecTestMust(compileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)}))
 	view := ps.With(a).With(b)
 	internal := (*implSession.PreparedStream[cql.EmptyParams, cql.EmptyRow])(view)
 	if err := internal.DefaultsError(); err != nil {
 		t.Fatal(err)
 	}
-	if got := internal.Defaults().Values(); got.Consistency != cql.Some(cql.One) || got.PageSize != 7 {
+	if got := internal.Defaults().Values(); got.Consistency != cql.Some(cql.ConsistencyOne) || got.PageSize != 7 {
 		t.Fatalf("With(a).With(b) defaults = %+v, want b's consistency and a's page size", got)
 	}
 	unpaged := codecTestMust(compileOptions(execopt.Options{PageSize: cql.Unpaged}))

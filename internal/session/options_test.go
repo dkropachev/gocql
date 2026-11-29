@@ -103,7 +103,7 @@ func TestOptions(t *testing.T) {
 		t.Run("RejectsInvalidValues", func(t *testing.T) {
 			invalid := map[string]Options{
 				"consistency":  {Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.Consistency(0xff)}},
-				"serial":       {SerialConsistency: cql.Some(cql.Quorum)},
+				"serial":       {SerialConsistency: cql.Some(cql.ConsistencyQuorum)},
 				"timeout":      {Timeout: cql.Option[time.Duration]{Set: true, Value: -1}},
 				"page size":    {PageSize: -1},
 				"prefetch":     {Prefetch: cql.Option[int]{Set: true, Value: 2}},
@@ -120,7 +120,7 @@ func TestOptions(t *testing.T) {
 		})
 
 		t.Run("SerialConsistencyOverrides", func(t *testing.T) {
-			for _, want := range []cql.Consistency{cql.Serial, cql.LocalSerial} {
+			for _, want := range []cql.Consistency{cql.ConsistencySerial, cql.ConsistencyLocalSerial} {
 				set, err := resolveOptionValues(nil, Options{SerialConsistency: cql.Some(want)})
 				if err != nil {
 					t.Fatal(err)
@@ -159,13 +159,13 @@ func TestOptions(t *testing.T) {
 				t.Fatal("options with a profile not resolved at creation")
 			}
 
-			overrides := Options{Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.One}}
+			overrides := Options{Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.ConsistencyOne}}
 			bound, err := NewCompiledOptions(s, overrides)
 			if err != nil {
 				t.Fatal(err)
 			}
 			r := bound.resolve(rt, &scratch)
-			if r != &bound.p.resolved || r.InternalProfile.PageSize != 7 || r.InternalProfile.Consistency != cql.One {
+			if r != &bound.p.resolved || r.InternalProfile.PageSize != 7 || r.InternalProfile.Consistency != cql.ConsistencyOne {
 				t.Fatal("options not resolved for their session at creation", r.InternalProfile)
 			}
 
@@ -176,7 +176,7 @@ func TestOptions(t *testing.T) {
 			otherProfile.PageSize = 11
 			other.InternalSetProfile(&otherProfile)
 			scratch = InternalResolvedOptions{}
-			if r := bound.resolve(other, &scratch); r != &scratch || r.InternalProfile.PageSize != 11 || r.InternalProfile.Consistency != cql.One {
+			if r := bound.resolve(other, &scratch); r != &scratch || r.InternalProfile.PageSize != 11 || r.InternalProfile.Consistency != cql.ConsistencyOne {
 				t.Fatal("bound options not resolved for another session", r.InternalProfile)
 			}
 			if r := bound.resolveFixed(other); r == &bound.p.resolved || r.InternalProfile.PageSize != 11 || r.templates == nil {

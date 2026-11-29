@@ -41,7 +41,9 @@ state = page.State()
 ```
  `prepared.RunPage` serves
 concurrent handlers, such as a paginated endpoint: keep `page.State()`, not the
-page. The page size is an argument so it can come from each request; zero
+page, or hand out `page.State().Cursor()`. A complete state returns an empty
+page whose state is complete, without sending a request, so a client that
+sends the last cursor back reads no rows instead of an error. The page size is an argument so it can come from each request; zero
 uses the resolved page size. The page size `cql.Unpaged`, as that argument or
 as `execopt.Options{PageSize: cql.Unpaged}`, sends no page size, so the
 server returns the whole result in one response; keep it for small results. Check iteration errors and close all delivered pages.
@@ -56,8 +58,8 @@ state encodes as empty, and empty input decodes to it, so a request without a
 cursor starts paging; `"AA"`, the start state of earlier v2 releases, still
 decodes to it. Both carry
 the server token, so authenticate them as the `cql.PageState` doc describes
-before trusting one from a client. `cql.ParsePageState(cursor)` decodes a
-text cursor in one call. The raw server token is not exported: it cannot tell
+before trusting one from a client. `state.Cursor()` returns the text form as
+a string and `cql.ParsePageState(cursor)` decodes it in one call. The raw server token is not exported: it cannot tell
 the start from completion, so a cursor built from it alone would restart a
 finished query. Use `More()` and `Complete()` to tell the states apart.
 A page can hold fewer rows than the page size, or none, while `More()` is

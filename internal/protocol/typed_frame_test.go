@@ -26,7 +26,7 @@ func TestTypedFrame(t *testing.T) {
 		t.Run("EmptyContinuationIsPresent", func(t *testing.T) {
 			c := protocolSettings(4)
 
-			frame, err := c.BuildTypedRequest(&model.AttemptRequest{Statement: "q", Consistency: cql.One, PagingState: []byte{}}, 2)
+			frame, err := c.BuildTypedRequest(&model.AttemptRequest{Statement: "q", Consistency: cql.ConsistencyOne, PagingState: []byte{}}, 2)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -62,7 +62,7 @@ func TestTypedFrame(t *testing.T) {
 						bodySize += 3
 					}
 					settings.MaxFrameBytes = bodySize
-					request := &model.AttemptRequest{Statement: "q", Consistency: cql.One, Trace: true}
+					request := &model.AttemptRequest{Statement: "q", Consistency: cql.ConsistencyOne, Trace: true}
 					chain, err := settings.BuildTypedRequest(request, 23)
 					if err != nil {
 						t.Fatalf("body exactly at limit: %v", err)
@@ -108,17 +108,17 @@ func TestTypedFrame(t *testing.T) {
 		now := int32(7)
 		shapes := map[string]func(v byte) *model.AttemptRequest{
 			"query": func(byte) *model.AttemptRequest {
-				return &model.AttemptRequest{Statement: "SELECT v FROM ks.t WHERE k=?", Values: values, ValueCount: 1, Consistency: cql.Quorum, PageSize: 100, PagingState: []byte("state"), Timestamp: 42, DefaultTimestamp: true}
+				return &model.AttemptRequest{Statement: "SELECT v FROM ks.t WHERE k=?", Values: values, ValueCount: 1, Consistency: cql.ConsistencyQuorum, PageSize: 100, PagingState: []byte("state"), Timestamp: 42, DefaultTimestamp: true}
 			},
 			"execute": func(v byte) *model.AttemptRequest {
-				r := &model.AttemptRequest{PreparedID: []byte("prepared-id"), ResultMetadataID: []byte("md"), Values: values, ValueCount: 1, Consistency: cql.One, TabletVersionBlock: 3}
+				r := &model.AttemptRequest{PreparedID: []byte("prepared-id"), ResultMetadataID: []byte("md"), Values: values, ValueCount: 1, Consistency: cql.ConsistencyOne, TabletVersionBlock: 3}
 				if v == 5 {
 					r.Keyspace, r.HasNowInSeconds, r.NowInSeconds = "ks", true, now
 				}
 				return r
 			},
 			"batch": func(byte) *model.AttemptRequest {
-				return &model.AttemptRequest{Consistency: cql.One, Batch: &model.TypedBatchRequest{Items: []model.TypedBatchItem{{Statement: "INSERT", Values: values, ValueCount: 1}}}}
+				return &model.AttemptRequest{Consistency: cql.ConsistencyOne, Batch: &model.TypedBatchRequest{Items: []model.TypedBatchItem{{Statement: "INSERT", Values: values, ValueCount: 1}}}}
 			},
 		}
 		scratch := wire.NewBuilderScratch(256, 16)
@@ -285,7 +285,7 @@ func TestTypedFrame(t *testing.T) {
 				if version < 5 && (bit(5) || bit(6)) {
 					continue // keyspace and now_in_seconds require v5
 				}
-				r := &model.AttemptRequest{Statement: "SELECT v FROM ks.t WHERE k=?", Consistency: cql.LocalQuorum, Timestamp: 0x0102030405060708}
+				r := &model.AttemptRequest{Statement: "SELECT v FROM ks.t WHERE k=?", Consistency: cql.ConsistencyLocalQuorum, Timestamp: 0x0102030405060708}
 				if bit(0) {
 					r.Statement, r.PreparedID, r.ResultMetadataID = "", []byte("prepared-id"), []byte("md")
 				}
@@ -296,7 +296,7 @@ func TestTypedFrame(t *testing.T) {
 					r.PageSize = 100
 				}
 				if bit(3) {
-					r.SerialConsistency = cql.LocalSerial
+					r.SerialConsistency = cql.ConsistencyLocalSerial
 				}
 				if bit(4) {
 					r.DefaultTimestamp = true
