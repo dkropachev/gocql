@@ -33,7 +33,9 @@ with `prepared.Worker()`, or `prepared.With(options).Worker()` to fix its option
 `Apply`, `Run` and `RunPage`.
 The `session.Unprepared*` calls run a statement without preparing it and take the
 parameter columns from `Statement.BindMarkers`; with `cql.DynamicParams` and
-no markers, the markers take the types of the values. To decode into caller storage,
+no markers, the markers take the types of the values, and with a positional
+typed mapping (`cql.OneParam`, `cql.ParamOf`, `cql.Params` of `cql.ParamAt`
+fields) the default CQL type of each Go type. To decode into caller storage,
 use `session.PrepareStream` with a `cql.StreamStatement[P,R]` and call
 `prepared.Worker(streamOptions)`; this checks the streaming decoder directly
 without requiring a buffered row mapping. It buffers pages by default; set
@@ -70,8 +72,13 @@ request-timeouts
 
 For occasional statements, `Session.UnpreparedExec`, `UnpreparedOne`, and
 `UnpreparedEach` execute typed CQL text and own their cleanup. Parameters must
-be described by `Statement.BindMarkers`: a statement with parameters and no
-markers fails before it is sent, unless it binds `cql.DynamicParams`.
+be described by `Statement.BindMarkers`, unless the driver can infer them:
+`cql.DynamicParams` takes the values' types, and a positional typed mapping
+the default CQL type of each Go type (`string` is text, `int32` int, `int64`
+bigint, `cql.UUID` uuid, `time.Time` timestamp, `[]byte` blob, a slice a
+list). A mapping by name, such as `cql.ParamsOf`, needs `WithBindMarkers`,
+since only the CQL gives its markers' order; so does a Go type without a
+default. Either fails before it is sent.
 `Session.UnpreparedCommand(ctx, text)` runs text with nothing to bind and
 no result, such as DDL, without a statement value. They take at most one `execopt.CompiledOptions`,
 as the prepared calls do. Frequent statements should be prepared

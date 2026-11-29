@@ -213,3 +213,60 @@ var (
 	err     error
 )
 `
+
+// statementLiteral matches a cql.Statement composite literal: the type,
+// its type arguments (which may nest brackets), then the opening brace.
+var statementLiteral = regexp.MustCompile(`cql\.Statement\[(?:[^\[\]]|\[[^\[\]]*\])*\]\{`)
+
+// TestExamplesUseStatementConstructors keeps examples and user-facing docs on
+// cql.Select, cql.Write and cql.NewStatement: a cql.Statement[...]{...}
+// literal leaves Idempotent false where Select would set it, and spells type
+// arguments the constructors infer. It scans every example_test.go and
+// example_*_test.go, the programs under examples/, docs/source and the
+// README.
+func TestExamplesUseStatementConstructors(t *testing.T) {
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	examples := filepath.Join(root, "examples") + string(filepath.Separator)
+	docs := filepath.Join(root, "docs", "source") + string(filepath.Separator)
+	var files []string
+	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if path != root && (strings.HasPrefix(name, ".") || name == "testdata" || name == "tests") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		switch {
+		case name == "example_test.go", strings.HasPrefix(name, "example_") && strings.HasSuffix(name, "_test.go"),
+			strings.HasPrefix(path, examples) && strings.HasSuffix(name, ".go"),
+			strings.HasPrefix(path, docs) && strings.HasSuffix(name, ".md"),
+			path == filepath.Join(root, "README.md"):
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) < 10 {
+		t.Fatalf("found only %d files to scan; the walk is broken", len(files))
+	}
+	for _, path := range files {
+		text, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel, _ := filepath.Rel(root, path)
+		for _, loc := range statementLiteral.FindAllIndex(text, -1) {
+			line := 1 + strings.Count(string(text[:loc[0]]), "\n")
+			t.Errorf("%s:%d: %s...}: build the statement with cql.Select, cql.Write or cql.NewStatement", rel, line, text[loc[0]:loc[1]])
+		}
+	}
+}

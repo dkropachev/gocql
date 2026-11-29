@@ -38,6 +38,7 @@ var (
 	preservesRowDestination = link.Get[func(any) bool](link.PreservesRowDestination)
 	conditionalRows         = link.Get[func(any) bool](link.ConditionalRows)
 	repeatedMarkers         = link.Get[func(any, cql.Columns) error](link.RepeatedMarkers)
+	inferBindMarkers        = link.Get[func(any) (cql.Columns, bool, error)](link.InferBindMarkers)
 	cloneResult             = link.Get[func(cql.Result) cql.Result](link.CloneResult)
 	mergeResult             = link.Get[func(cql.Result, cql.Result) cql.Result](link.MergeResult)
 	addWarnings             = link.Get[func(cql.Result, []string) cql.Result](link.ResultAddWarnings)
@@ -124,6 +125,14 @@ func StreamReaderWorkingStorageBytes(r *cql.StreamRowReader) int64 { return stre
 // name, as the server names a statement's ? markers after their columns.
 func CheckRepeatedMarkers[P any](encoder cql.ParamEncoder[P], markers cql.Columns) error {
 	return repeatedMarkers(encoder, markers)
+}
+
+// InferBindMarkers returns the bind markers of an unprepared execution of
+// encoder, a built-in positional mapping such as cql.OneParam or cql.ParamOf,
+// from its fields' default CQL types. It reports false for an encoder that
+// cannot infer them, and a cql.ValidationError for a mapping it rejects.
+func InferBindMarkers[P any](encoder cql.ParamEncoder[P]) (cql.Columns, bool, error) {
+	return inferBindMarkers(encoder)
 }
 
 // CompileParams compiles encoder's plan for columns.

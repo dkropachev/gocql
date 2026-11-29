@@ -113,10 +113,14 @@ func (s *Session) MustCompileOptions(options execopt.Options) execopt.CompiledOp
 
 // UnpreparedExec executes an occasional statement without preparing it or
 // leaving a worker to close. It must return no result columns. Parameters are
-// described by statement.BindMarkers, which a statement with parameters (P
-// other than cql.EmptyParams) must set: without them the call fails with a
-// cql.ValidationError before anything is sent. With cql.DynamicParams and no
-// BindMarkers, the markers take the types of the values. At most one
+// described by statement.BindMarkers. Without them, cql.DynamicParams takes
+// the markers' types from the values, and a positional typed mapping
+// (cql.OneParam, cql.ParamOf, cql.Params of cql.ParamAt fields) the default
+// CQL type of each field's Go type: text for string, int for int32, bigint
+// for int64, uuid for cql.UUID, timestamp for time.Time and so on. A mapping
+// by name (cql.Param, cql.ParamsOf), whose marker order only the CQL gives,
+// or a Go type without a default fails with a cql.ValidationError before
+// anything is sent; set BindMarkers with WithBindMarkers. At most one
 // execopt.CompiledOptions may be passed; omitting it uses the session defaults.
 func (s *Session) UnpreparedExec[P any](ctx context.Context, statement cql.Statement[P, cql.EmptyRow], value P, options ...execopt.CompiledOptions) (cql.Result, error) {
 	o, ok := oneOption(options)

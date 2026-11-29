@@ -51,29 +51,25 @@ func Example() {
 		ID             cql.UUID
 		Timeline, Text string
 	}
-	insertPrepared, err := session.Prepare(ctx, cql.Statement[tweet, cql.EmptyRow]{
-		CQL: "INSERT INTO tweet (id,timeline,text) VALUES (?,?,?)",
-		Params: cql.Params(
+	insertPrepared, err := session.Prepare(ctx, cql.Write("INSERT INTO tweet (id,timeline,text) VALUES (?,?,?)",
+		cql.Params(
 			cql.Param("id", cql.UUIDCodec, func(v tweet) cql.UUID { return v.ID }),
 			cql.Param("timeline", cql.StringCodec, func(v tweet) string { return v.Timeline }),
 			cql.Param("text", cql.StringCodec, func(v tweet) string { return v.Text }),
-		),
-	})
+		)))
 	if err != nil {
 		log.Fatal(err)
 	}
 	if _, err := insertPrepared.Exec(ctx, tweet{cql.UUID(cql.NewTimeUUID()), "me", "hello world"}); err != nil {
 		log.Fatal(err)
 	}
-	selectTweetsPrepared, err := session.Prepare(ctx, cql.Statement[string, tweet]{
-		CQL:    "SELECT id,timeline,text FROM tweet WHERE timeline = ?",
-		Params: cql.OneParam(cql.StringCodec),
-		Rows: cql.Row(
+	selectTweetsPrepared, err := session.Prepare(ctx, cql.Select("SELECT id,timeline,text FROM tweet WHERE timeline = ?",
+		cql.OneParam(cql.StringCodec),
+		cql.Row(
 			cql.Column("id", cql.UUIDCodec, func(v *tweet) *cql.UUID { return &v.ID }),
 			cql.Column("timeline", cql.StringCodec, func(v *tweet) *string { return &v.Timeline }),
 			cql.Column("text", cql.StringCodec, func(v *tweet) *string { return &v.Text }),
-		),
-	})
+		)))
 	if err != nil {
 		log.Fatal(err)
 	}

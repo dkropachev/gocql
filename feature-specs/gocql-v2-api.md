@@ -928,7 +928,11 @@ computes routing from the same owned bytes; encoders are not called again for
 routing, retries, reprepare or paging. The Unprepared calls take parameter
 Columns from Statement.BindMarkers. A statement with parameters (P other than
 EmptyParams) and no BindMarkers fails with a ValidationError before it is
-sent, except with cql.DynamicParams, whose markers take the values' types. Worker options are captured at construction, including owned
+sent, except with cql.DynamicParams, whose markers take the values' types,
+and a positional typed mapping (OneParam, ParamOf, Params of ParamAt
+fields), whose markers take the default CQL type of each Go type (string
+text, int32 int, int64 bigint, UUID uuid, time.Time timestamp, ...); a
+mapping by name or a Go type without a default still needs BindMarkers. Worker options are captured at construction, including owned
 custom payload bytes; the selected profile is loaded per execution. Profile
 replacement never changes an active execution's retry or continuation options.
 

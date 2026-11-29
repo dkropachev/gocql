@@ -53,6 +53,7 @@ func init() {
 		}
 		return nil
 	})
+	link.Set(link.InferBindMarkers, inferBindMarkers)
 	link.Set(link.ConditionalRows, func(decoder any) bool {
 		_, ok := decoder.(interface{ conditionalRows() })
 		return ok
