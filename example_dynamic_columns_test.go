@@ -56,7 +56,7 @@ func Example_dynamicColumns() {
 		fmt.Println(column.Name, column.Type.Kind())
 	}
 	var row cql.DynamicRow
-	_, err = p.Each(ctx, cql.EmptyParams{}, &row, func(row *cql.DynamicRow) error {
+	_, err = p.Each(ctx, cql.NoParams, &row, func(row *cql.DynamicRow) error {
 		for i := range columns.All() {
 			value, err := row.At(i)
 			if err != nil {

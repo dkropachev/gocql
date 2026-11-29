@@ -468,7 +468,9 @@ package cql
 		cql.DynamicRow method (T) Get(name string) (cql.Value, error)
 	var cql.DynamicRows cql.RowDecoder[cql.DynamicRow]
 	type cql.EmptyParams = cql.EmptyRow
+		cql.EmptyParams method (T) Compile(columns cql.Columns) (cql.CompiledParams[cql.EmptyParams], error)
 	type cql.EmptyRow struct
+		cql.EmptyRow method (T) Compile(columns cql.Columns) (cql.CompiledParams[cql.EmptyParams], error)
 	func cql.EmptyValue(t cql.DataType) (cql.Value, error)
 	func cql.EncodeValue[T any](typ cql.DataType, encoder cql.Encoder[T], value T) (cql.EncodedValue, error)
 	type cql.EncodedValue struct
@@ -569,7 +571,7 @@ package cql
 	func cql.NewTimeUUID() cql.TimeUUID
 	func cql.NilAsUnset() cql.StructOption
 	const cql.NoCompression cql.Compression = 0
-	var cql.NoParams cql.ParamEncoder[cql.EmptyParams]
+	var cql.NoParams cql.EmptyParams
 	func cql.NonNull[T any](v T) cql.Nullable[T]
 	func cql.NullAsZero() cql.StructOption
 	type cql.NullDecoder[T any] interface

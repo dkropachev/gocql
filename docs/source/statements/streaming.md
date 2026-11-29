@@ -39,7 +39,7 @@ if err != nil { return err }
 worker, err := prepared.Worker()
 if err != nil { return err }
 defer worker.Close()
-stream, err := worker.Run(ctx, cql.EmptyParams{})
+stream, err := worker.Run(ctx, cql.NoParams)
 if err != nil { return err }
 defer stream.Close()
 for stream.NextInto(&row) {

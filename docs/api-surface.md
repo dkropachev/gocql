@@ -250,7 +250,7 @@ removes boilerplate from a common call without adding a way to execute.
 - `Session.UnpreparedCommand` runs CQL text, given as a string, with no
   bind markers and no result columns, such as DDL. It is the
   throwaway none cell, `UnpreparedExec`, with `cql.Write(statement, cql.NoParams)` and
-  `cql.EmptyParams{}` filled in, so it takes the throwaway row's
+  the value `cql.NoParams` filled in, so it takes the throwaway row's
   `...execopt.CompiledOptions`. Schema setup and occasional commands are most of the
   throwaway calls, and spelling the statement type and the empty parameters
   out in each one hid the CQL.

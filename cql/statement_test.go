@@ -48,4 +48,13 @@ func TestStatementConstructors(t *testing.T) {
 	if _, err := NoParams.Compile(Columns{}); err != nil {
 		t.Errorf("NoParams: %v", err)
 	}
+	if _, err := NoParams.Compile(NewColumns(ColumnSpec{Name: "k", Type: IntType})); err == nil {
+		t.Error("NoParams compiled against a bind marker")
+	}
+	// NoParams is the encoder and the value: both infer P = EmptyParams.
+	var noParams Statement[EmptyParams, EmptyRow] = Write("TRUNCATE t", NoParams)
+	var value EmptyParams = NoParams
+	if noParams.Params == nil || value != (EmptyParams{}) {
+		t.Errorf("Write with NoParams = %+v", noParams)
+	}
 }

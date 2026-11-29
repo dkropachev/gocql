@@ -27,7 +27,9 @@ as DDL, and
 `cql.Select(text, params, rows)`, `cql.Write(text, params)` and
 `cql.NewStatement(text, params, rows)` build a statement whose type arguments
 Go infers from the codecs; pass `cql.NoParams` for a statement without bind
-markers. `Select` marks the statement idempotent, as `WithIdempotent(true)` does for any statement.
+markers, both to build it and as the value of each call, such as
+`prepared.Run(ctx, cql.NoParams)`: it is the `cql.EmptyParams` value and
+its own encoder. `Select` marks the statement idempotent, as `WithIdempotent(true)` does for any statement.
 Parameters are copied on admission.
 
 A goroutine that runs one statement many times can own a reusable `Worker`:

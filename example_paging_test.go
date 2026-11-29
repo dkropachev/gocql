@@ -60,7 +60,7 @@ func Example_paging() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		page, err := p.RunPage(ctx, cql.EmptyParams{}, state, 2)
+		page, err := p.RunPage(ctx, cql.NoParams, state, 2)
 		if err != nil {
 			log.Fatal(err)
 		}

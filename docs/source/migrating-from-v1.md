@@ -277,7 +277,7 @@ var listUsers *gocql.Prepared[cql.EmptyParams, string]
 var state cql.PageState
 -->
 ```go
-page, err := listUsers.RunPage(ctx, cql.EmptyParams{}, state, 100)
+page, err := listUsers.RunPage(ctx, cql.NoParams, state, 100)
 if err != nil {
 	return err
 }

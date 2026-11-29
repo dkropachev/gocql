@@ -273,7 +273,8 @@ const (UnknownStatement StatementKind = iota; OrdinaryStatement; ConditionalStat
 func NewStatement[P, R any](text string, params ParamEncoder[P], rows RowDecoder[R]) Statement[P, R]
 func Select[P, R any](text string, params ParamEncoder[P], rows RowDecoder[R]) Statement[P, R] // Idempotent
 func Write[P any](text string, params ParamEncoder[P]) Statement[P, EmptyRow]
-var NoParams ParamEncoder[EmptyParams] // the driver fills nil Params and Rows with its own
+var NoParams EmptyParams // the encoder and the value of "no parameters"
+func (EmptyRow) Compile(Columns) (CompiledParams[EmptyParams], error) // EmptyParams is its own encoder
 
 type EmptyParams = EmptyRecord   // EmptyRecord is struct{}
 type EmptyRow = EmptyRecord

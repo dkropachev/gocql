@@ -77,7 +77,7 @@ func ExampleSession_ExecBatch() {
 	}
 	var row item
 	selectAll := cql.Select("SELECT pk, ck, description FROM example.batches", cql.NoParams, cql.MustRowOf[item]())
-	_, err = session.UnpreparedEach(ctx, selectAll, cql.EmptyParams{}, &row, func(v *item) error {
+	_, err = session.UnpreparedEach(ctx, selectAll, cql.NoParams, &row, func(v *item) error {
 		fmt.Println(v.PK, v.CK, v.Description)
 		return nil
 	})

@@ -44,11 +44,19 @@ type Statement[P, R any] struct {
 	Idempotent bool
 }
 
-// NoParams encodes the parameters of a statement without bind markers. Pass
-// it to NewStatement, Select or Write, where a nil encoder leaves P without a
-// type to infer; a Statement literal may leave Params nil instead. The driver
-// does not read this variable, so reassigning it changes only code that does.
-var NoParams ParamEncoder[EmptyParams] = emptyParams
+// NoParams is the one spelling of "no parameters", at both ends: pass it to
+// NewStatement, Select or Write as the encoder, where a nil one leaves P
+// without a type to infer, and to Exec, One, Run and the other calls as the
+// value. It is the EmptyParams value, which is its own encoder (see
+// EmptyRow.Compile), so cql.EmptyParams{} is the same thing spelled longer.
+var NoParams EmptyParams
+
+// Compile makes EmptyParams, the input type of a statement without bind
+// markers, its own ParamEncoder, so NoParams serves as both the encoder and
+// the value. It rejects bind markers.
+func (EmptyRow) Compile(columns Columns) (CompiledParams[EmptyParams], error) {
+	return emptyParams.Compile(columns)
+}
 
 // NewStatement returns a statement of text with params and rows, its type
 // arguments inferred from them. It is not Idempotent; use WithIdempotent.
