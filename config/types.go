@@ -179,4 +179,5 @@ func init() {
 	link.Set(link.ConfigResolve, Config.resolved)
 	link.Set(link.ProfileToEngine, internalProfile)
 	link.Set(link.ProfileFromEngine, publicProfile)
+	link.Set(link.ProfileBuilderToEngine, (*ProfileBuilder).engineProfile)
 }

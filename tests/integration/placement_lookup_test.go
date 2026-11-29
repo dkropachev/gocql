@@ -142,7 +142,7 @@ func learnTablets(ctx context.Context, t *testing.T, session *gocql.Session, pre
 			options.HostID = cql.Some(h.HostID)
 			if h.Shards > 0 {
 				options.ShardID = cql.Some(uint32(i) % h.Shards)
-				options.AnyShardFallback = true
+				options.AnyShardFallback = cql.Some(true)
 			}
 		}
 		if _, err := prepared.Exec(ctx, []cql.Value{cql.IntValue(i)}, bindOptions(session, options)); err != nil {

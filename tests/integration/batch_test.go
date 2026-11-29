@@ -114,12 +114,12 @@ func TestBatch(t *testing.T) {
 			require.Equal(t, retryPolicy, inherited.InternalProfile.Retry)
 			override := sessionTestRetry{action: retry.Next, maxAttempts: 4}
 			observer := new(sessionTestObserver)
-			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.One, Set: true}, Retry: override, CQLTrace: true, Observer: hooksOf(observer)}
+			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.One, Set: true}, Retry: override, CQLTrace: cql.Some(true), Observer: hooksOf(observer)}
 			resolved, err := resolveOptions(session, options)
 			require.NoError(t, err)
 			require.Equal(t, override, resolved.InternalProfile.Retry)
 			require.Equal(t, cql.One, resolved.InternalProfile.Consistency)
-			require.True(t, resolved.InternalOptions.CQLTrace)
+			require.True(t, resolved.InternalOptions.CQLTrace.Value)
 			// Native batch kind remains explicit on Batch.Kind.
 			// Per-request Result/Observer replace attempts/latency on a mutable batch.
 			require.Zero(t, (cql.Result{}).Attempts)
@@ -293,12 +293,12 @@ func TestBatch(t *testing.T) {
 			require.NoError(t, v2CreateTable(ctx, session, fmt.Sprintf(`CREATE TABLE %s (id int primary key, val text)`, table)))
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
 			cassandraAdd(t, batch, cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s (id, val) VALUES (?, ?) USING TTL 20", table), execopt.PrepareOptions{}), []cql.Value{cql.IntValue(1), cql.TextValue("val")})
-			_, err := session.ExecBatch(ctx, batch, bindOptions(session, execopt.Options{NowInSeconds: cql.Option[int32]{Value: 0, Set: true}}))
+			_, err := session.ExecBatch(ctx, batch, bindOptions(session, execopt.Options{Now: cql.Some(time.Unix(0, 0))}))
 			require.NoError(t, err)
 
 			prepared, err := session.Prepare(ctx, cql.Statement[int32, int32]{CQL: fmt.Sprintf(`SELECT TTL(val) FROM %s WHERE id = ?`, table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.Int32Codec)}, execopt.PrepareOptions{})
 			require.NoError(t, err)
-			rows, err := prepared.Run(ctx, int32(1), bindOptions(session, execopt.Options{NowInSeconds: cql.Option[int32]{Value: 10, Set: true}}))
+			rows, err := prepared.Run(ctx, int32(1), bindOptions(session, execopt.Options{Now: cql.Some(time.Unix(10, 0))}))
 			require.NoError(t, err)
 			defer rows.Close()
 			var ttl int32
@@ -315,11 +315,11 @@ func TestBatch(t *testing.T) {
 			table := testTableName(t)
 			require.NoError(t, v2CreateTable(ctx, session, fmt.Sprintf((`CREATE TABLE `+fixtureKeyspace("")+`.%s (id int primary key, val text)`), table)))
 			micros := time.Now().UnixMicro() - 1000
-			insert := cassandraWritePrepared(t, session, fmt.Sprintf(("INSERT INTO "+fixtureKeyspace("")+".%s (id, val) VALUES (?, ?)"), table), execopt.PrepareOptions{})
+			insert := cassandraWritePrepared(t, session, fmt.Sprintf(("INSERT INTO "+fixtureKeyspace("")+".%s (id, val) VALUES (?, ?) USING TIMESTAMP %d"), table, micros), execopt.PrepareOptions{})
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
 			cassandraAdd(t, batch, insert, []cql.Value{cql.IntValue(1), cql.TextValue("val")})
 			cassandraAdd(t, batch, insert, []cql.Value{cql.IntValue(2), cql.TextValue("val")})
-			_, err := session.ExecBatch(ctx, batch, bindOptions(session, execopt.Options{Timestamp: cql.Some(time.UnixMicro(micros))}))
+			_, err := session.ExecBatch(ctx, batch)
 			require.NoError(t, err)
 			for _, id := range []int32{1, 2} {
 				row, err := v2ReadOne(ctx, session, fmt.Sprintf((`SELECT writetime(val) AS written FROM `+fixtureKeyspace("")+`.%s WHERE id = ?`), table), cql.IntValue(id))

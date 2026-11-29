@@ -97,7 +97,7 @@ func (p *Page[R]) initResponse(response *transport.InternalResponsePage, decoder
 // All iterates the page's remaining rows as Rows.All does. State remains
 // available once the loop has closed the page.
 func (p *Page[R]) All(dst *R) iter.Seq2[*R, error] {
-	return allRows(dst, p.NextInto, p.Close)
+	return allRows(dst, p.NextInto, p.Clone, p.Close)
 }
 
 func (p *Page[R]) NextInto(dst *R) bool {

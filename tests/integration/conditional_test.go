@@ -50,8 +50,8 @@ func TestConditional(t *testing.T) {
 		cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY, v int)", table))
 		insert := cassandraCASPrepared(t, session, fmt.Sprintf("INSERT INTO %s(id,v) VALUES (?,?) IF NOT EXISTS", table), cql.DynamicRows)
 		// A per-call profile derived from the session's keeps its settings.
-		profile := session.DefaultProfile().Builder().WithSerialConsistency(cql.Serial).MustBuild()
-		options := session.MustCompileOptions(execopt.Options{Profile: &profile})
+		profile := session.DefaultProfile().Builder().WithSerialConsistency(cql.Serial)
+		options := session.MustCompileOptions(execopt.Options{Profile: profile})
 		values := []cql.Value{cql.IntValue(1), cql.IntValue(2)}
 		applied, _, err := insert.Apply(t.Context(), values, options)
 		require.NoError(t, err)

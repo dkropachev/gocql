@@ -368,16 +368,16 @@ func TestSession(t *testing.T) {
 				(*implSession.Session)(opaqueStorageValue).Data().InternalLogger = logging.Nop()
 				return opaqueStorageValue
 			}()
-			profileOptions, err := resolveOptions(session, execopt.Options{Profile: &profile})
+			profileOptions, err := resolveOptions(session, execopt.Options{Profile: profile.Builder()})
 			require.NoError(t, err)
 			runtimeFor(session).InternalSetProfile(&profileOptions.InternalProfile)
 			defer session.Close()
-			resolved, err := resolveOptions(session, execopt.Options{CQLTrace: true})
+			resolved, err := resolveOptions(session, execopt.Options{CQLTrace: cql.Some(true)})
 			require.NoError(t, err)
 			require.Equal(t, cql.All, resolved.InternalProfile.Consistency)
 			require.Equal(t, int32(100), resolved.InternalProfile.PageSize)
 			require.Equal(t, 1, resolved.InternalProfile.Prefetch)
-			require.True(t, resolved.InternalOptions.CQLTrace)
+			require.True(t, resolved.InternalOptions.CQLTrace.Value)
 
 			intType := cql.IntType
 			var encoded int32

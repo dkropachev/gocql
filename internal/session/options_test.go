@@ -223,7 +223,7 @@ func TestOptions(t *testing.T) {
 			// whatever keyspace its statement was prepared in.
 			for _, ts := range []bool{false, true} {
 				w := &model.AttemptRequest{PageSize: 10, DefaultTimestamp: ts, SerialConsistency: own.SerialConsistency.Value, Keyspace: "prepared_ks"}
-				setPrepared(w, &InternalHostPrepared{InternalId: []byte{1}}, &transport.Conn{}, true)
+				setPrepared(w, &InternalHostPrepared{InternalId: []byte{1}}, &transport.Conn{})
 				if w.Keyspace != "" {
 					t.Fatal("EXECUTE kept the keyspace")
 				}
@@ -264,21 +264,6 @@ func TestOptions(t *testing.T) {
 			var scratch InternalResolvedOptions
 			if paramsTemplate(&scratch, &model.AttemptRequest{}, 4) != nil {
 				t.Fatal("options resolved for one execution took a template")
-			}
-		})
-
-		// CompiledOptions with a timestamp send one with every request, so they encode no
-		// template without it.
-		t.Run("WithTimestamp", func(t *testing.T) {
-			profile := settings.InternalDefaultProfile()
-			templates := newOptionTemplates(&profile, &Options{Timestamp: cql.Option[int64]{Value: 1, Set: true}}, "ks")
-			for shape := range templates {
-				if templates[shape][0].Protocol != 0 || templates[shape][1].Protocol == 0 {
-					t.Fatalf("shape %d: want only the timestamp template", shape)
-				}
-			}
-			if templates.find(&model.AttemptRequest{PageSize: int(profile.PageSize), SerialConsistency: profile.SerialConsistency.Value}, 4) != nil {
-				t.Fatal("an empty slot matched a request")
 			}
 		})
 	})

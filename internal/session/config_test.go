@@ -21,7 +21,6 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"net"
 	"net/netip"
 	"reflect"
@@ -34,8 +33,6 @@ import (
 	"github.com/scylladb/gocql/v2/internal/binding"
 	"github.com/scylladb/gocql/v2/internal/cluster"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
-	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
-	"github.com/scylladb/gocql/v2/internal/pool"
 	implRouting "github.com/scylladb/gocql/v2/internal/routing"
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/internal/streams"
@@ -122,92 +119,14 @@ func TestConfig(t *testing.T) {
 			}()
 
 			InternalRuntimeFor(s).InternalSetProfile(c.DefaultProfile)
-			options := testOptions(Options{Timeout: implCql.Option[time.Duration]{Set: true}, PageTimeout: implCql.Option[time.Duration]{Set: true}, SerialConsistency: implCql.Some(implCql.LocalSerial), Prefetch: implCql.Option[int]{Set: true}, Timestamp: implCql.Option[int64]{Set: true}, NowInSeconds: implCql.Option[int32]{Set: true}})
+			options := testOptions(Options{Timeout: implCql.Option[time.Duration]{Set: true}, PageTimeout: implCql.Option[time.Duration]{Set: true}, SerialConsistency: implCql.Some(implCql.LocalSerial), Prefetch: implCql.Option[int]{Set: true}, Now: implCql.Option[int32]{Set: true}})
 			resolved, err := resolveOptions(s, options)
 			if err != nil {
 				t.Fatal(err)
 			}
 			// A set zero timeout option removes the profile's limit.
-			if resolved.InternalProfile.Timeout != 0 || resolved.InternalProfile.PageTimeout != 0 || resolved.InternalProfile.Prefetch != 0 || resolved.InternalProfile.SerialConsistency != implCql.Some(implCql.LocalSerial) || !resolved.InternalOptions.Timestamp.Set || !resolved.InternalOptions.NowInSeconds.Set {
+			if resolved.InternalProfile.Timeout != 0 || resolved.InternalProfile.PageTimeout != 0 || resolved.InternalProfile.Prefetch != 0 || resolved.InternalProfile.SerialConsistency != implCql.Some(implCql.LocalSerial) || !resolved.InternalOptions.Now.Set {
 				t.Fatal(resolved)
-			}
-		})
-	})
-
-	t.Run("IncludeMetadata", func(t *testing.T) {
-		t.Run("ChangesExecuteWireFlag", func(t *testing.T) {
-			s, _, _ := runtimeTestSession(t, 0)
-			defer s.Close()
-			c, peer := typedTestConn(t, 4, nil)
-			id := implCql.UUID{15: 1}
-			host := new(implEndpoint.HostInfo)
-			implEndpoint.HostInfoData(host).InternalHostId = id
-			implEndpoint.HostInfoData(host).InternalState.Store(implEndpoint.NodeUp)
-			c.InternalHost = host
-			c.InternalHooks = s.NewConnectionHooks()
-			implCluster.SessionData(s).InternalHostSource.InternalHosts[id.String()] = host
-			picker := pool.InternalNewDefaultConnPicker(1)
-			picker.Put(c)
-			implCluster.SessionData(s).InternalPool.InternalHostConnPools[id] = &pool.InternalHostConnPool{InternalHost: host, InternalConnPicker: picker}
-			c.InternalFramers.InternalDefaults.InternalScyllaUseMetadataID = true
-			c.InternalRefreshNativeProtocol()
-			go c.InternalServe(c.InternalCtx)
-			columns := implCql.NewColumns(implCql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "value", Type: implCql.BlobType})
-			state, _ := preparedState(t, s, columns)
-			handle := new(Prepared[implCql.EmptyRow, implCql.Bytes])
-			storage := PreparedData(handle)
-			storage.InternalState = state
-			storage.params = codecTestMust(implCql.NoParams.Compile(implCql.NewColumns()))
-			storage.rows = implCql.OneColumn(implCql.BytesViewCodec)
-			storage.plans = &InternalResultPlanCache[implCql.Bytes]{}
-			bound := codecTestMust(BindBorrowed(handle, implCql.EmptyRow{}))
-			defer bound.Close()
-			done := make(chan error, 1)
-			go func() {
-				for _, include := range []bool{false, true, false} {
-					opcode, stream, body, err := readRequest(peer)
-					if err != nil {
-						done <- err
-						return
-					}
-					if opcode != 10 {
-						done <- fmt.Errorf("wanted EXECUTE got%d", opcode)
-						return
-					}
-					at := 0
-					at += 2 + int(binary.BigEndian.Uint16(body[at:]))
-					at += 2 + int(binary.BigEndian.Uint16(body[at:]))
-					at += 2
-					skip := body[at]&2 != 0
-					if skip == include {
-						done <- fmt.Errorf("IncludeMetadata=%t produced skip=%t", include, skip)
-						return
-					}
-					if _, err = peer.Write(typedTestResponse(t, 4, stream, runtimeRowsBody(nil, "value"))); err != nil {
-						done <- err
-						return
-					}
-				}
-				done <- nil
-			}()
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			defer cancel()
-			for _, include := range []bool{false, true, false} {
-				page := codecTestMust(RunPage(ctx, s, bound, implCql.StartPage(), 0, testOptions(Options{IncludeMetadata: include, PageSize: implCql.Unpaged})))
-				var row implCql.Bytes
-				if !page.NextInto(&row) || string(ownedBytesForTest(row)) != "value" {
-					t.Fatal(page.Err())
-				}
-				if err := page.Close(); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := <-done; err != nil {
-				t.Fatal(err)
-			}
-			bound.Close()
-			if err := bound.Wait(ctx); err != nil {
-				t.Fatal(err)
 			}
 		})
 	})
@@ -228,10 +147,10 @@ func TestConfig(t *testing.T) {
 			if err := InternalAddBound(&batch, s, b); err != nil {
 				t.Fatal(err)
 			}
-			// A BATCH response is a single page: paging options compiled for
-			// statements are ignored, so the batch fails only for lack of hosts.
+			// A BATCH response is a single page: a batch rejects a page size
+			// before anything is sent.
 			_, err = InternalWrapSession(s).RunBatch(context.Background(), &batch, implCql.Row[implCql.EmptyRow](), testOptions(Options{PageSize: 1}))
-			if err == nil || hasErrorType[*settings.UnsupportedSettingError](err) {
+			if v, ok := errors.AsType[*implCql.ValidationError](err); !ok || v.Field != "PageSize" {
 				t.Fatal("batch with a page size:", err)
 			}
 		})
@@ -394,7 +313,7 @@ func TestConfig(t *testing.T) {
 			InternalRuntimeFor(s).config.Timestamps = settings.GeneratedTimestamps(func() int64 { calls.Add(1); return 987654321 })
 			done := make(chan error, 1)
 			go func() {
-				for step := 0; step < 5; step++ {
+				for step := 0; step < 4; step++ {
 					_, stream, body, err := readRequest(peers[0])
 					if err != nil {
 						done <- err
@@ -408,11 +327,7 @@ func TestConfig(t *testing.T) {
 							return
 						}
 					}
-					if step == 3 && (!hasTimestamp || binary.BigEndian.Uint64(body[len(body)-8:]) != 0) {
-						done <- errors.New("explicit zero timestamp lost")
-						return
-					}
-					if step == 4 && hasTimestamp {
+					if step == 3 && hasTimestamp {
 						done <- errors.New("conditional operation generated timestamp")
 						return
 					}
@@ -454,23 +369,10 @@ func TestConfig(t *testing.T) {
 			if count != 2 || calls.Load() != 1 {
 				t.Fatal("generator not one per logical execution", count, calls.Load())
 			}
-			explicit := runtimeQuery(t)
-			values := options.Values()
-			values.Timestamp = implCql.Option[int64]{Set: true, Value: 0}
-			values.PageSize = implCql.Unpaged
-			opts := testOptions(values)
-			page := codecTestMust(RunPage(ctx, s, explicit, implCql.StartPage(), 0, opts))
-			if err := page.Close(); err != nil {
-				t.Fatal(err)
-			}
-			explicit.Close()
-			if err := explicit.Wait(ctx); err != nil {
-				t.Fatal(err)
-			}
 			conditional := codecTestMust(BindUnpreparedBorrowed(binding.Statement[implCql.EmptyRow, implCql.Bytes]{Kind: implCql.ConditionalStatement, CQL: "UPDATE ks.tbl SET value = 0x01 WHERE k = 0 IF EXISTS", Params: implCql.NoParams, Rows: implCql.OneColumn(implCql.BytesViewCodec)}, implCql.NewColumns(), implCql.EmptyRow{}))
 			unpaged := options.Values()
 			unpaged.PageSize = implCql.Unpaged
-			page = codecTestMust(RunPage(ctx, s, conditional, implCql.StartPage(), 0, testOptions(unpaged)))
+			page := codecTestMust(RunPage(ctx, s, conditional, implCql.StartPage(), 0, testOptions(unpaged)))
 			if err := page.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -482,7 +384,7 @@ func TestConfig(t *testing.T) {
 				t.Fatal(err)
 			}
 			if calls.Load() != 1 {
-				t.Fatal("explicit/conditional execution invoked generator", calls.Load())
+				t.Fatal("conditional execution invoked generator", calls.Load())
 			}
 		})
 	})

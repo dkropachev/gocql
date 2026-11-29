@@ -10,8 +10,8 @@
 // (config.ConfigBuilder.WithDefaultProfile). Options.Profile, when set,
 // replaces that profile whole, and then each Options field that is set
 // overrides the matching field of the profile: a cql.Option whose Set is
-// true, a non-nil Retry or Speculation, a non-empty Keyspace or
-// CustomPayload, a non-zero PageSize, and a true flag. Idempotent, when set,
+// true, a non-nil Profile, Retry or Speculation, a non-empty Keyspace or
+// CustomPayload, and a non-zero PageSize. Idempotent, when set,
 // overrides the statement's cql.Statement.Idempotent and the profile's
 // Idempotent.
 //
@@ -20,7 +20,11 @@
 // over the profile, so the order, lowest first, is: the session's default
 // profile, Options.Profile (the call's, or else the view's), the view's other
 // fields, and the call's. Observers join, the view's first, and a HostID
-// brings its ShardID and AnyShardFallback with it.
+// brings its ShardID and AnyShardFallback with it. The cql.Option flags,
+// CQLTrace, NoSessionObserver and AnyShardFallback among them, let a call
+// clear what a view sets: cql.Some(false) replaces the view's cql.Some(true).
+// gocql.Prepared.With on a view lays its options over the view's defaults by
+// the same rule.
 //
 // Options.Timeout, when set, replaces the profile's Timeout, so it can
 // lengthen the limit as well as shorten it, and cql.Some(time.Duration(0))
@@ -54,10 +58,17 @@ import (
 // or give them to a statement with Prepared.With. Use context deadlines for
 // request time limits without rebuilding options.
 type Options struct { //nolint:govet // field order is the reading order of the API spec, not memory layout
-	// Profile replaces the session's default profile before other overrides.
-	// It must come from config.ProfileBuilder.Build; a config.Profile literal
-	// is rejected.
-	Profile *config.Profile
+	// Profile, when not nil, replaces the session's default profile whole
+	// before the other fields override it: a setting the builder did not
+	// choose keeps the driver's default, the one config.NewProfile starts
+	// from, not the session's. Start from Session.DefaultProfile().Builder()
+	// to change a few of the session's settings. Session.CompileOptions
+	// copies the builder, so later calls on it do not reach the compiled
+	// options, and validates it as config.ConfigBuilder.WithDefaultProfile
+	// does: the cql.ValidationError names the builder's setter, such as
+	// "WithPageSize", in its Field, and a zero ProfileBuilder fails with
+	// Field "Profile".
+	Profile *config.ProfileBuilder
 	// Consistency replaces the profile's consistency level when set.
 	Consistency cql.Option[cql.Consistency]
 	// SerialConsistency, when set, replaces the profile's
@@ -85,37 +96,33 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// execution is idempotent when its statement or its profile is, and a
 	// batch when every member is or its profile is.
 	Idempotent cql.Option[bool]
-	// Timestamp, when set, is the write timestamp of the execution, sent in
-	// microseconds since the Unix epoch, the unit of CQL's USING TIMESTAMP;
-	// finer precision is dropped. It replaces the session's client
-	// timestamp. Defaults given to Prepared.With, and so a worker from
-	// Prepared.Worker or PreparedStream.Worker, would stamp every write with
-	// the same time, so a Timestamp there fails the view's calls and the
-	// worker with a cql.ValidationError: pass it per call, through
-	// Session.CompileOptions.
-	Timestamp cql.Option[time.Time]
-	// NowInSeconds sets the server's current time, in seconds since the Unix
-	// epoch, for TTL and expiry. Only native protocol 5 carries it: on a
-	// session of another dialect, Session.CompileOptions and every execution
-	// fail with a cqlerr.UnsupportedSettingError, and nothing is sent.
-	NowInSeconds cql.Option[int32]
+	// Now, when set, is the server's current time for the execution, which
+	// decides TTL and expiry; it is sent in whole seconds since the Unix
+	// epoch, and finer precision is dropped. A time whose seconds do not fit
+	// in an int32, before 1901 or after 2038, is rejected with a
+	// cql.ValidationError. Only native protocol 5 carries it: on a session
+	// of another dialect, Session.CompileOptions and every execution fail
+	// with a cqlerr.UnsupportedSettingError, and nothing is sent. There is
+	// no option for a write timestamp: name it in the statement, with USING
+	// TIMESTAMP ? bound to a parameter.
+	Now cql.Option[time.Time]
 	// Keyspace replaces the session's keyspace for the execution; empty keeps
 	// it. Only native protocol 5 (CassandraV5) carries a request's keyspace:
 	// on a ScyllaV4 or CassandraV4 session, a keyspace other than the
 	// session's fails Session.CompileOptions and every execution with a
 	// cqlerr.UnsupportedSettingError. Qualify the table names instead.
 	Keyspace string
-	// CQLTrace asks the cluster to record a CQL trace session of every
-	// attempt in system_traces. cql.Result.CQLTraces names the sessions,
-	// failed attempts' included; package cqltrace reads them. This is
-	// server-side tracing, unrelated to client-side instrumentation such as
-	// OpenTelemetry, which uses observe.Hooks.
-	CQLTrace bool
+	// CQLTrace, set true, asks the cluster to record a CQL trace session of
+	// every attempt in system_traces. cql.Result.CQLTraces names the
+	// sessions, failed attempts' included; package cqltrace reads them. Set
+	// false, it traces nothing, whatever the view's defaults or the
+	// profile's config.ProfileBuilder.WithCQLTraceSampler would choose.
+	// Unset, those choose. This is server-side tracing, unrelated to
+	// client-side instrumentation such as OpenTelemetry, which uses
+	// observe.Hooks.
+	CQLTrace cql.Option[bool]
 	// CustomPayload is copied, including borrowed payload bytes, when compiled.
 	CustomPayload []cql.PayloadEntry
-	// IncludeMetadata asks the server for full result metadata even when the
-	// driver has validated metadata cached.
-	IncludeMetadata bool
 	// HostID sends the request to the host with this host ID when set,
 	// without consulting the profile's routing policy: a pin here takes
 	// precedence over a routing.SingleTarget policy, whose target and
@@ -128,13 +135,15 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// Session.CompileOptions and every execution fail with a
 	// cqlerr.UnsupportedSettingError, and nothing is sent.
 	ShardID cql.Option[uint32]
-	// AnyShardFallback lets a request pinned to ShardID use another shard of
-	// HostID when ShardID has no connection or the host has no such shard,
-	// as metadata.Target.AnyShardFallback does for a routing.SingleTarget
-	// policy. It requires ShardID. The zero value keeps the request on
-	// ShardID. A conditional request, or one with SERIAL or LOCAL_SERIAL
-	// consistency, stays on ShardID regardless.
-	AnyShardFallback bool
+	// AnyShardFallback, set true, lets a request pinned to ShardID use
+	// another shard of HostID when ShardID has no connection or the host has
+	// no such shard, as metadata.Target.AnyShardFallback does for a
+	// routing.SingleTarget policy; set true, it requires ShardID. Set false,
+	// or unset, the request stays on ShardID; a call sets false to keep the
+	// shard of a view whose defaults fall back. A HostID brings its own
+	// AnyShardFallback when laid over a view. A conditional request, or one
+	// with SERIAL or LOCAL_SERIAL consistency, stays on ShardID regardless.
+	AnyShardFallback cql.Option[bool]
 	// Retry replaces the profile's retry policy; nil keeps it. Use
 	// retry.NeverRetry{} to disable retries.
 	Retry retry.Policy
@@ -152,10 +161,11 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// returned. The zero Hooks adds nothing. To observe an execution with
 	// Observer alone, set NoSessionObserver too.
 	Observer observe.Hooks
-	// NoSessionObserver leaves the session's hooks out of the execution, so
-	// Observer alone observes it, or nothing does when Observer is the zero
-	// Hooks.
-	NoSessionObserver bool
+	// NoSessionObserver, set true, leaves the session's hooks out of the
+	// execution, so Observer alone observes it, or nothing does when
+	// Observer is the zero Hooks. Set false, it keeps them in, for a call on
+	// a view whose defaults leave them out.
+	NoSessionObserver cql.Option[bool]
 }
 
 // CompiledOptions is an immutable snapshot of execution overrides, made by
@@ -248,19 +258,16 @@ func publicOptions(o implSession.Options) Options {
 	v := Options{
 		Retry: o.Retry, Speculation: o.Speculation, Observer: o.Observer, Keyspace: o.Keyspace,
 		CustomPayload: o.CustomPayload, Timeout: o.Timeout, PageTimeout: o.PageTimeout,
-		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize,
-		NowInSeconds: o.NowInSeconds, ShardID: o.ShardID,
+		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, ShardID: o.ShardID,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
-		HostID: o.HostID, IncludeMetadata: o.IncludeMetadata,
-		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace,
+		HostID: o.HostID, Idempotent: o.Idempotent, CQLTrace: o.CQLTrace,
 		NoSessionObserver: o.NoSessionObserver, AnyShardFallback: o.AnyShardFallback,
 	}
-	if o.Timestamp.Set {
-		v.Timestamp = cql.Some(time.UnixMicro(o.Timestamp.Value).UTC())
+	if o.Now.Set {
+		v.Now = cql.Some(time.Unix(int64(o.Now.Value), 0).UTC())
 	}
 	if o.Profile != nil {
-		profile := implSettings.InternalProfileToPublic[config.Profile](*o.Profile)
-		v.Profile = &profile
+		v.Profile = implSettings.InternalProfileToPublic[config.Profile](*o.Profile).Builder()
 	}
 	return v
 }

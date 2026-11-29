@@ -26,10 +26,6 @@ type frozenOptions struct {
 	// rt is the runtime of the session the options were built for, nil when
 	// they were built without one.
 	rt *InternalSessionRuntime
-	// layered caches these options laid over the defaults of the view
-	// they were last passed to, so that a call passing options to a view
-	// with defaults allocates nothing once warm.
-	layered atomic.Pointer[layeredOptions]
 	// resolved holds the profile merged with the values, the values
 	// themselves and their encoded parameters blocks.
 	resolved InternalResolvedOptions
@@ -40,43 +36,24 @@ type frozenOptions struct {
 	bound bool
 }
 
-// layeredOptions is call options laid over the defaults of one view: the
-// result, or the error the combination fails with.
-type layeredOptions struct {
-	defaults *frozenOptions
-	options  CompiledOptions
-	err      error
-}
-
-// layeredOver returns o laid over defaults field by field, as the options of a
-// call are laid over the defaults of a view made by With: each field o sets
-// replaces the one of defaults, and the fields it leaves unset keep those
-// of defaults. Either one zero returns the other as it is. The result is
-// cached on o for the latest defaults, so a call that passes the same
-// options to the same view again allocates nothing. A combination the
-// options do not allow, such as an unpaged page size from defaults with a
-// prefetch from o, returns the cql.ValidationError compiling it would.
-func (o CompiledOptions) layeredOver(defaults CompiledOptions) (CompiledOptions, error) {
-	if o.p == nil {
-		return defaults, nil
+// layerOptions returns over laid on base field by field, as the options of a
+// call are laid over the defaults of a view made by With: each field over
+// sets replaces the one of base, and the fields it leaves unset keep those
+// of base. Either one zero returns the other as it is. A combination the
+// options do not allow, such as an unpaged page size from base with a
+// prefetch from over, returns the error compiling it would, an
+// UnsupportedSettingError there, inside a not-executed ExecutionError.
+// It compiles the combination on every call: views cache it.
+func layerOptions(base, over CompiledOptions) (CompiledOptions, error) {
+	if over.p == nil {
+		return base, nil
 	}
-	if defaults.p == nil {
-		return o, nil
+	if base.p == nil {
+		return over, nil
 	}
-	if l := o.p.layered.Load(); l != nil && l.defaults == defaults.p {
-		return l.options, l.err
-	}
-	return o.layer(defaults)
-}
-
-// layer compiles o over defaults and caches the result on o. It stays out
-// of line, off the cached path.
-//
-//go:noinline
-func (o CompiledOptions) layer(defaults CompiledOptions) (CompiledOptions, error) {
-	rt := defaults.p.rt
+	rt := base.p.rt
 	if rt == nil {
-		rt = o.p.rt
+		rt = over.p.rt
 	}
 	var core *implCluster.Core
 	if rt != nil {
@@ -84,10 +61,51 @@ func (o CompiledOptions) layer(defaults CompiledOptions) (CompiledOptions, error
 	}
 	// Both were validated and copied when compiled; the values are shared
 	// with them, and NewCompiledOptions copies the payload again.
-	layered, err := NewCompiledOptions(core, overlayOptions(defaults.p.resolved.InternalOptions, o.p.resolved.InternalOptions))
+	layered, err := NewCompiledOptions(core, overlayOptions(base.p.resolved.InternalOptions, over.p.resolved.InternalOptions))
 	// The call fails before anything is sent.
-	err = notSent(err)
-	o.p.layered.Store(&layeredOptions{defaults: defaults.p, options: layered, err: err})
+	return layered, notSent(err)
+}
+
+// layerSlots is how many call options a view keeps laid over its defaults.
+const layerSlots = 4
+
+// layerCache keeps call options laid over the defaults of one view, keyed by
+// the call's options, so that a call that passes options the view has seen
+// recently allocates nothing. Its slots are replaced in turn, so a view used
+// with more sets of options than it has slots compiles again, without
+// growing.
+type layerCache struct {
+	slots [layerSlots]atomic.Pointer[layeredOptions]
+	next  atomic.Uint32
+}
+
+// layeredOptions is call options laid over the defaults of one view: the
+// result, or the error the combination fails with.
+type layeredOptions struct {
+	over    *frozenOptions
+	options CompiledOptions
+	err     error
+}
+
+// layered returns over laid on defaults, from the cache when over was laid
+// on them before.
+func (c *layerCache) layered(defaults, over CompiledOptions) (CompiledOptions, error) {
+	for i := range c.slots {
+		if l := c.slots[i].Load(); l != nil && l.over == over.p {
+			return l.options, l.err
+		}
+	}
+	return c.layer(defaults, over)
+}
+
+// layer compiles over on defaults and caches the result. It stays out of
+// line, off the cached path.
+//
+//go:noinline
+func (c *layerCache) layer(defaults, over CompiledOptions) (CompiledOptions, error) {
+	layered, err := layerOptions(defaults, over)
+	slot := c.next.Add(1) % layerSlots
+	c.slots[slot].Store(&layeredOptions{over: over.p, options: layered, err: err})
 	return layered, err
 }
 
@@ -95,10 +113,9 @@ func (o CompiledOptions) layer(defaults CompiledOptions) (CompiledOptions, error
 // sets replaces base's, as resolveOptionValues lays options over a profile.
 // A cql.Option is set when its Set is true, a policy or keyspace when it is
 // not nil or empty, a page size when it is not zero, and a payload when it
-// has entries. Observers join, base's first, and the flags IncludeMetadata,
-// CQLTrace and NoSessionObserver are set when either sets them. A HostID pin brings its
-// ShardID and AnyShardFallback with it, so a pin to another host does not
-// keep base's shard.
+// has entries. Observers join, base's first. A HostID pin brings its ShardID and AnyShardFallback with
+// it, so a pin to another host does not keep base's shard; without a pin, a
+// set AnyShardFallback replaces base's.
 func overlayOptions(base, over Options) Options {
 	out := base
 	if over.Retry != nil {
@@ -126,20 +143,20 @@ func overlayOptions(base, over Options) Options {
 	overlayOption(&out.Timeout, over.Timeout)
 	overlayOption(&out.PageTimeout, over.PageTimeout)
 	overlayOption(&out.Prefetch, over.Prefetch)
-	overlayOption(&out.Timestamp, over.Timestamp)
-	overlayOption(&out.NowInSeconds, over.NowInSeconds)
+	overlayOption(&out.Now, over.Now)
 	overlayOption(&out.Consistency, over.Consistency)
 	overlayOption(&out.SerialConsistency, over.SerialConsistency)
 	overlayOption(&out.Idempotent, over.Idempotent)
 	if over.PageSize != 0 {
 		out.PageSize = over.PageSize
 	}
+	overlayOption(&out.CQLTrace, over.CQLTrace)
+	overlayOption(&out.NoSessionObserver, over.NoSessionObserver)
 	if over.HostID.Set {
 		out.HostID, out.ShardID, out.AnyShardFallback = over.HostID, over.ShardID, over.AnyShardFallback
+	} else {
+		overlayOption(&out.AnyShardFallback, over.AnyShardFallback)
 	}
-	out.IncludeMetadata = base.IncludeMetadata || over.IncludeMetadata
-	out.CQLTrace = base.CQLTrace || over.CQLTrace
-	out.NoSessionObserver = base.NoSessionObserver || over.NoSessionObserver
 	return out
 }
 
@@ -287,7 +304,7 @@ func (rt *InternalSessionRuntime) InternalSetProfile(profile *settings.Profile) 
 
 // checkDialectOptions rejects values that the dialect of a session with
 // config cannot honor, before anything is sent: a shard, which only ScyllaDB
-// has, and now_in_seconds, which only native protocol 5 carries. The error is
+// has, and now_in_seconds (execopt.Options.Now), which only native protocol 5 carries. The error is
 // an UnsupportedSettingError naming the option and the dialect.
 func checkDialectOptions(config *settings.Config, values *Options) error {
 	if values.ShardID.Set {
@@ -295,8 +312,8 @@ func checkDialectOptions(config *settings.Config, values *Options) error {
 			return err
 		}
 	}
-	if values.NowInSeconds.Set {
-		if err := settings.ProtocolV5Only(config, "NowInSeconds"); err != nil {
+	if values.Now.Set {
+		if err := settings.ProtocolV5Only(config, "Now"); err != nil {
 			return err
 		}
 	}

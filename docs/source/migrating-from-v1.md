@@ -198,14 +198,14 @@ if !found {
 | `query.Idempotent(true)` | `statement.WithIdempotent(true)` on the `cql.Statement`, or `execopt.Options{Idempotent: cql.Some(true)}` for one execution |
 | a time limit for one query other than the default | `execopt.Options{Timeout: cql.Some(d)}`, which replaces the profile's limit (30s by default) for that execution; `cql.Some(time.Duration(0))` removes it |
 | `query.RetryPolicy(p)` | `execopt.Options{Retry: p}` |
-| `query.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker bound like any parameter; for an occasional request, `execopt.Options{Timestamp: cql.Some(time.UnixMicro(ts))}` through `Session.CompileOptions`, passed per call: `Prepared.With` defaults and a `Worker` reject it |
-| `query.MapScanCAS(m)`, `query.ScanCAS(...)` for whether a write applied | `prepared.Apply(ctx, params)`, which returns `(applied, result, err)`; `prepared.One` with a `cql.CASRows` decoder reads the previous values too |
+| `query.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker bound like any parameter; `execopt.Options` has no timestamp field |
+| `query.MapScanCAS(m)`, `query.ScanCAS(...)` for whether a write applied | `prepared.Apply(ctx, params)`, or `session.UnpreparedApply(ctx, statement, params)` for an occasional one, which return `(applied, result, err)`; `prepared.One` with a `cql.CASRows` decoder reads the previous values too |
 | `query.Attempts()`, `query.Latency()` | the returned `cql.Result`'s `Attempts` and `AttemptLatency`, the sum of the completed attempts' latencies |
 | `iter.NumRows()` | `Result.FetchedRows`, the rows fetched over every page; `rows.Result().FetchedRows` on an open `Rows` |
-| `query.Observer(o)` | `execopt.Options{Observer: o}`, which v2 joins after the session's observer; add `NoSessionObserver: true` for v1's replacement |
+| `query.Observer(o)` | `execopt.Options{Observer: o}`, which v2 joins after the session's observer; add `NoSessionObserver: cql.Some(true)` for v1's replacement |
 | `iter.Host()` | `Result.HostID`; `rows.Result().HostID` on an open `Rows` |
 | `query.GetRoutingKey()` | `prepared.Routing(params)`, whose `Token` is the partition's token |
-| `query.Trace(tracer)` | `execopt.Options{CQLTrace: true}`, then `cqltrace.Fetch`; see [tracing](tracing.md) |
+| `query.Trace(tracer)` | `execopt.Options{CQLTrace: cql.Some(true)}`, then `cqltrace.Fetch`; see [tracing](tracing.md) |
 | a keyspace other than the session's | a qualified table name; on `CassandraV5`, also `execopt.Options{Keyspace: name}` or `execopt.PrepareOptions{Keyspace: name}` |
 | `query.Release()` | nothing to release; a reusable `prepared.Worker()` is closed with `Close` |
 

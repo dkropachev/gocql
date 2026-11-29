@@ -316,7 +316,7 @@ func TestExecutionStatusRefused(t *testing.T) {
 		}, nil},
 		{"UnpreparedTwoOptions", func(t *testing.T) error {
 			s, _, _ := runtimeTestSession(t, 1)
-			_, err := InternalWrapSession(s).UnpreparedExec(ctx, binding.Statement[cql.EmptyRow, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "DELETE FROM ks.tbl", Params: cql.NoParams}, cql.EmptyRow{}, Options{}, Options{})
+			_, err := InternalWrapSession(s).UnpreparedExec(ctx, binding.Statement[cql.EmptyRow, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "DELETE FROM ks.tbl", Params: cql.NoParams}, cql.EmptyRow{}, CompiledOptions{}, CompiledOptions{})
 			return err
 		}, nil},
 		{"ClosedSession", func(t *testing.T) error {

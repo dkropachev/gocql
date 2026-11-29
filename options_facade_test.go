@@ -6,6 +6,7 @@ package gocql
 import (
 	"context"
 	"errors"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
@@ -20,23 +22,26 @@ import (
 )
 
 func TestPublicOptionsSnapshot(t *testing.T) {
-	profile := codecTestMust(config.NewProfile().WithPageSize(11).Build())
+	builder := config.NewProfile().WithPageSize(11)
 	payload := []byte("original")
 	want := execopt.Options{
-		Profile: &profile, Retry: retry.Safe{MaxAttempts: 7}, Speculation: retry.NoSpeculation{}, Keyspace: "ks",
+		Retry: retry.Safe{MaxAttempts: 7}, Speculation: retry.NoSpeculation{}, Keyspace: "ks",
 		CustomPayload: []cql.PayloadEntry{{Key: "key", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes(payload)}}},
 		Timeout:       cql.Some(time.Second), PageTimeout: cql.Some(2 * time.Second),
-		Prefetch: cql.Some(false), Timestamp: cql.Some(time.UnixMicro(123).UTC()), PageSize: 5,
-		NowInSeconds: cql.Some[int32](456), ShardID: cql.Some[uint32](2), AnyShardFallback: true,
+		Prefetch: cql.Some(false), PageSize: 5, Now: cql.Some(time.Unix(456, 0).UTC()),
+		ShardID: cql.Some[uint32](2), AnyShardFallback: cql.Some(true),
 		SerialConsistency: cql.Some(cql.Serial), Consistency: cql.Some(cql.One),
-		HostID:          cql.Some(cql.MustParseUUID("00112233-4455-4677-8899-aabbccddeeff")),
-		IncludeMetadata: true, Idempotent: cql.Some(true), CQLTrace: true,
+		HostID:     cql.Some(cql.MustParseUUID("00112233-4455-4677-8899-aabbccddeeff")),
+		Idempotent: cql.Some(true), CQLTrace: cql.Some(true), NoSessionObserver: cql.Some(false),
 	}
 	if got := roundTripOptions(t, want); !reflect.DeepEqual(got, want) {
 		t.Fatalf("public options lost settings:\n got %+v\nwant %+v", got, want)
 	}
-	if _, err := compileOptions(execopt.Options{HostID: want.HostID, AnyShardFallback: true}); err == nil {
+	if _, err := compileOptions(execopt.Options{HostID: want.HostID, AnyShardFallback: cql.Some(true)}); err == nil {
 		t.Fatal("AnyShardFallback without a shard ID was accepted")
+	}
+	if _, err := compileOptions(execopt.Options{AnyShardFallback: cql.Some(false)}); err != nil {
+		t.Fatalf("a cleared AnyShardFallback without a shard ID = %v", err)
 	}
 	for _, level := range []cql.Consistency{cql.Quorum, cql.LocalOne, cql.Consistency(0xff)} {
 		var v *cql.ValidationError
@@ -44,17 +49,18 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 			t.Fatalf("SerialConsistency %v = %v, want a SerialConsistency cql.ValidationError", level, err)
 		}
 	}
-	raw := codecTestMust(compileOptions(want))
-	bound := execopt.CompiledOptions(raw)
-	profile.PageSize = 99
+	withProfile := want
+	withProfile.Profile = builder
+	bound := codecTestMust(compileOptions(withProfile))
+	builder.WithPageSize(99)
 	payload[0] = 'X'
 	got := bound.Values()
-	if got.Profile.PageSize != 11 || string(ownedBytesForTest(got.CustomPayload[0].Value.Value)) != "original" {
-		t.Fatal("bound public options borrowed caller profile or payload")
+	if got.Profile.MustBuild().PageSize != 11 || string(ownedBytesForTest(got.CustomPayload[0].Value.Value)) != "original" {
+		t.Fatal("bound public options borrowed caller profile builder or payload")
 	}
-	got.Profile.PageSize = 100
+	got.Profile.WithPageSize(100)
 	got.CustomPayload[0].Key = "changed"
-	if again := bound.Values(); again.Profile.PageSize != 11 || again.CustomPayload[0].Key != "key" {
+	if again := bound.Values(); again.Profile.MustBuild().PageSize != 11 || again.CustomPayload[0].Key != "key" {
 		t.Fatal("Values exposed mutable bound storage")
 	}
 	if zero := (execopt.CompiledOptions{}).Values(); !reflect.DeepEqual(zero, execopt.Options{}) {
@@ -62,10 +68,41 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 	}
 }
 
+// TestOptionsNowAndProfile checks the validation of the fields only the
+// public options can get wrong: a Now whose seconds do not fit in an int32
+// and a Profile builder, whose errors name its setter.
+func TestOptionsNowAndProfile(t *testing.T) {
+	field := func(err error) string {
+		if v, ok := errors.AsType[*cql.ValidationError](err); ok {
+			return v.Field
+		}
+		return ""
+	}
+	for _, now := range []time.Time{time.Unix(math.MaxInt32+1, 0), time.Unix(math.MinInt32-1, 0)} {
+		if _, err := compileOptions(execopt.Options{Now: cql.Some(now)}); field(err) != "Now" {
+			t.Fatalf("Now %v = %v, want a Now ValidationError", now, err)
+		}
+	}
+	got := codecTestMust(compileOptions(execopt.Options{Now: cql.Some(time.Unix(1234, 999))}))
+	if seconds := implSession.CompiledOptions(got).Values().Now; !seconds.Set || seconds.Value != 1234 {
+		t.Fatalf("Now is sent as %+v, want 1234 seconds", seconds)
+	}
+	if _, err := compileOptions(execopt.Options{Profile: &config.ProfileBuilder{}}); field(err) != "Profile" {
+		t.Fatalf("zero ProfileBuilder = %v, want a Profile ValidationError", err)
+	}
+	if _, err := compileOptions(execopt.Options{Profile: config.NewProfile().WithPageSize(-1)}); field(err) != "WithPageSize" {
+		t.Fatalf("negative page size = %v, want a WithPageSize ValidationError", err)
+	}
+}
+
 // compileOptions compiles o without a session, as tests that need no
 // session's dialect checks do.
 func compileOptions(o execopt.Options) (execopt.CompiledOptions, error) {
-	c, err := implSession.NewCompiledOptions(nil, internalOptions(o))
+	values, err := internalOptions(o)
+	if err != nil {
+		return execopt.CompiledOptions{}, err
+	}
+	c, err := implSession.NewCompiledOptions(nil, values)
 	return execopt.CompiledOptions(c), err
 }
 
@@ -82,14 +119,14 @@ func roundTripOptions(t *testing.T, o execopt.Options) execopt.Options {
 
 func TestOptionsProfileMustBeBuilt(t *testing.T) {
 	literal := config.Profile{PageSize: 1000}
-	_, err := compileOptions(execopt.Options{Profile: &literal})
+	_, err := compileOptions(execopt.Options{Profile: literal.Builder()})
 	if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "Profile" || !strings.Contains(err.Error(), "NewProfile") {
 		t.Fatalf("compiling a Profile literal = %v, want a profile ValidationError naming NewProfile", err)
 	}
 	built := codecTestMust(config.NewProfile().Build())
 	built.PageSize = 1000
-	compiled := codecTestMust(compileOptions(execopt.Options{Profile: &built}))
-	if got := execopt.CompiledOptions(compiled).Values().Profile; got == nil || got.PageSize != 1000 || !builtProfile(*got) {
+	compiled := codecTestMust(compileOptions(execopt.Options{Profile: built.Builder()}))
+	if got := execopt.CompiledOptions(compiled).Values().Profile; got == nil || got.MustBuild().PageSize != 1000 || !builtProfile(got.MustBuild()) {
 		t.Fatalf("edited built profile = %+v", got)
 	}
 }
@@ -181,25 +218,33 @@ func TestTooManyOptions(t *testing.T) {
 	checkPrepare("PrepareStream", err)
 }
 
-// TestWorkerRejectsFixedTimestamp checks that a Worker refuses a fixed
-// write timestamp, which every write it runs would carry.
-func TestWorkerRejectsFixedTimestamp(t *testing.T) {
-	options := execopt.Options{Timestamp: cql.Some(time.Now())}
-	var prepared Prepared[cql.EmptyParams, cql.EmptyRow]
-	if _, err := prepared.With(codecTestMust(compileOptions(options))).Worker(); !isTimestampValidation(err) {
-		t.Fatalf("Prepared.Worker = %v, want a Timestamp ValidationError", err)
+// TestPreparedStreamWith checks that With on a PreparedStream view lays its
+// defaults over the view's, keeping the fields the new defaults leave unset,
+// and that a combination that fails is kept by later views and fails
+// Worker before the handle is touched.
+func TestPreparedStreamWith(t *testing.T) {
+	ps := new(PreparedStream[cql.EmptyParams, cql.EmptyRow])
+	a := codecTestMust(compileOptions(execopt.Options{Consistency: cql.Some(cql.Quorum), PageSize: 7}))
+	b := codecTestMust(compileOptions(execopt.Options{Consistency: cql.Some(cql.One)}))
+	view := ps.With(a).With(b)
+	internal := (*implSession.PreparedStream[cql.EmptyParams, cql.EmptyRow])(view)
+	if err := internal.DefaultsError(); err != nil {
+		t.Fatal(err)
 	}
-	var stream PreparedStream[cql.EmptyParams, cql.EmptyRow]
-	if _, err := stream.With(codecTestMust(compileOptions(options))).Worker(); !isTimestampValidation(err) {
-		t.Fatalf("PreparedStream.Worker = %v, want a Timestamp ValidationError", err)
+	if got := internal.Defaults().Values(); got.Consistency != cql.Some(cql.One) || got.PageSize != 7 {
+		t.Fatalf("With(a).With(b) defaults = %+v, want b's consistency and a's page size", got)
 	}
-	// One-shot options carry it, in microseconds.
-	if got := implSession.CompiledOptions(codecTestMust(compileOptions(execopt.Options{Timestamp: cql.Some(time.UnixMicro(1234567))}))).Values().Timestamp; !got.Set || got.Value != 1234567 {
-		t.Fatalf("internal timestamp = %+v", got)
+	unpaged := codecTestMust(compileOptions(execopt.Options{PageSize: cql.Unpaged}))
+	prefetch := codecTestMust(compileOptions(execopt.Options{Prefetch: cql.Some(true)}))
+	bad := ps.With(unpaged).With(prefetch)
+	_, err := bad.Worker()
+	if _, ok := errors.AsType[*cqlerr.ExecutionError](err); !ok {
+		t.Fatalf("Worker of prefetch over an unpaged stream view = %v, want an ExecutionError", err)
 	}
-}
-
-func isTimestampValidation(err error) bool {
-	v, ok := errors.AsType[*cql.ValidationError](err)
-	return ok && v.Field == "Timestamp"
+	if _, ok := errors.AsType[*cqlerr.UnsupportedSettingError](err); !ok {
+		t.Fatalf("Worker of prefetch over an unpaged stream view = %v, want an UnsupportedSettingError", err)
+	}
+	if _, again := bad.With(b).Worker(); !errors.Is(again, err) {
+		t.Fatalf("With on a broken stream view dropped its error: %v", again)
+	}
 }

@@ -198,6 +198,43 @@ func TestApplyBatch(t *testing.T) {
 	if len(srv.sent()) != sent {
 		t.Fatal("ApplyBatch sent an ordinary batch")
 	}
+	// A BATCH response is a single page: paging options are rejected, naming
+	// the field, before anything is sent.
+	for field, options := range map[string]execopt.Options{
+		"PageSize": {PageSize: 10},
+		"Prefetch": {Prefetch: cql.Some(false)},
+	} {
+		compiled := s.MustCompileOptions(options)
+		if _, _, err := s.ApplyBatch(ctx, &batch, compiled); !isValidationField(err, field) {
+			t.Fatalf("ApplyBatch with %s = %v, want a %s cql.ValidationError", field, err, field)
+		}
+		if _, err := s.ExecBatch(ctx, &plain, compiled); !isValidationField(err, field) {
+			t.Fatalf("ExecBatch with %s = %v, want a %s cql.ValidationError", field, err, field)
+		}
+	}
+	if len(srv.sent()) != sent {
+		t.Fatal("a batch with paging options was sent")
+	}
+
+	// UnpreparedApply reports [applied] of an occasional conditional
+	// statement, and rejects one known not to be conditional before sending.
+	body := casAppliedBody(false)
+	answer.Store(&body)
+	conditional := cql.Write("UPDATE ks.tbl SET v = 1 WHERE k = 0 IF EXISTS", cql.NoParams)
+	applied, result, err := s.UnpreparedApply(ctx, conditional, cql.EmptyParams{}, s.MustCompileOptions(execopt.Options{SerialConsistency: cql.Some(cql.Serial)}))
+	if err != nil || applied || result.Attempts != 1 {
+		t.Fatalf("UnpreparedApply = %v, %+v, %v; want not applied after one attempt", applied, result, err)
+	}
+	sent = len(srv.sent())
+	if _, _, err := s.UnpreparedApply(ctx, cql.Write("UPDATE ks.tbl SET v = 1 WHERE k = 0", cql.NoParams), cql.EmptyParams{}); !errors.As(err, new(*cql.ValidationError)) {
+		t.Fatalf("UnpreparedApply of an ordinary statement = %v, want a cql.ValidationError", err)
+	}
+	if _, _, err := s.UnpreparedApply(ctx, conditional, cql.EmptyParams{}, execopt.CompiledOptions{}, execopt.CompiledOptions{}); !errors.As(err, new(*cql.ValidationError)) {
+		t.Fatalf("UnpreparedApply with two options = %v, want a cql.ValidationError", err)
+	}
+	if len(srv.sent()) != sent {
+		t.Fatal("UnpreparedApply sent a rejected statement")
+	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -238,8 +275,8 @@ func TestRowStreamAll(t *testing.T) {
 	if err := stream.Close(); err != nil {
 		t.Fatalf("Close after All = %v", err)
 	}
-	if p := stream.Progress(); p.Pages != 2 || !p.OutputStarted {
-		t.Fatalf("Progress = %+v, want two pages with output", p)
+	if !stream.OutputStarted() {
+		t.Fatal("OutputStarted = false after rows were written")
 	}
 	if r := stream.Result(); r.FetchedRows != 3 || r.Attempts != 2 {
 		t.Fatalf("Result = %+v, want three rows from two attempts", r)
@@ -281,7 +318,29 @@ func TestRowStreamAll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run after a panicking loop = %v, want the stream closed", err)
 	}
-	_ = last.Close()
+	// A nil dst cannot be seeded: All yields a ValidationError once and
+	// closes the stream.
+	var errs int
+	for row, err := range last.All(nil) {
+		if row != nil || !isValidationField(err, "dst") {
+			t.Fatalf("All(nil) yielded %v, %v; want a dst cql.ValidationError", row, err)
+		}
+		errs++
+	}
+	if errs != 1 || last.OutputStarted() {
+		t.Fatalf("All(nil) yielded %d errors, OutputStarted %v; want one error and no output", errs, last.OutputStarted())
+	}
+	next, err := w.Run(f.ctx, gridKey)
+	if err != nil {
+		t.Fatalf("Run after All(nil) = %v, want the stream closed", err)
+	}
+	_ = next.Close()
+}
+
+// isValidationField reports whether err is a cql.ValidationError for field.
+func isValidationField(err error, field string) bool {
+	v, ok := errors.AsType[*cql.ValidationError](err)
+	return ok && v.Field == field
 }
 
 // TestPreparedWith runs a statement through views made by With: a call
@@ -322,9 +381,17 @@ func TestPreparedWith(t *testing.T) {
 		_, err := view.Each(f.ctx, gridKey, &dst, func(*[]byte) error { return nil })
 		return err
 	})
-	// With on a view replaces its defaults.
-	sent("view.With(one).Run", cql.One, 5000, func() error {
+	// With on a view lays its options over the view's defaults, so the
+	// view's page size stays; With on p replaces them whole.
+	sent("view.With(one).Run", cql.One, 7, func() error {
 		rows, err := view.With(one).Run(f.ctx, gridKey)
+		if err != nil {
+			return err
+		}
+		return rows.Close()
+	})
+	sent("p.With(one).Run", cql.One, 5000, func() error {
+		rows, err := f.p.With(one).Run(f.ctx, gridKey)
 		if err != nil {
 			return err
 		}
@@ -353,19 +420,16 @@ func TestPreparedWith(t *testing.T) {
 	defer w.Close()
 	sent("view.Worker().One", cql.Quorum, 7, func() error { _, _, err := w.One(f.ctx, gridKey, &dst); return err })
 
-	// Defaults with a Timestamp would stamp every write of the view alike:
-	// the view's calls and its Worker fail before sending, while a
-	// Timestamp passed per call to a view is allowed.
-	stampOptions := f.s.MustCompileOptions(execopt.Options{Timestamp: cql.Some(time.Unix(1, 0))})
-	stamped := f.p.With(stampOptions)
-	if _, err := stamped.Worker(); !errors.As(err, new(*cql.ValidationError)) {
-		t.Fatalf("Worker of a view with a Timestamp = %v, want a cql.ValidationError", err)
+	// With on a view whose combination the options do not allow makes a
+	// view whose calls and Worker fail before sending.
+	invalid := unpaged.With(prefetch)
+	if _, err := invalid.Worker(); !errors.As(err, new(*cqlerr.UnsupportedSettingError)) {
+		t.Fatalf("Worker of an unpaged view given a prefetch = %v, want an UnsupportedSettingError", err)
 	}
 	before = len(f.srv.sent())
-	if _, _, err := stamped.One(f.ctx, gridKey, &dst); !errors.As(err, new(*cql.ValidationError)) || len(f.srv.sent()) != before {
-		t.Fatalf("One on a view with a Timestamp = %v, sent %d; want a cql.ValidationError before sending", err, len(f.srv.sent())-before)
+	if _, _, err := invalid.One(f.ctx, gridKey, &dst); !errors.As(err, new(*cqlerr.UnsupportedSettingError)) || len(f.srv.sent()) != before {
+		t.Fatalf("One on an unpaged view given a prefetch = %v, sent %d; want an UnsupportedSettingError before sending", err, len(f.srv.sent())-before)
 	}
-	sent("view.One with a per-call Timestamp", cql.Quorum, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, stampOptions); return err })
 	if _, _, err := new(Prepared[int32, []byte]).With(quorum).One(f.ctx, gridKey, &dst); !errors.As(err, new(*cql.ValidationError)) {
 		t.Fatalf("One on a view of a zero Prepared = %v, want a cql.ValidationError", err)
 	}

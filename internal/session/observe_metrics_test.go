@@ -301,7 +301,7 @@ func TestCQLTraceSampler(t *testing.T) {
 	for _, options := range []Options{
 		{Profile: &profile, Observer: hooks},
 		{Profile: &profile, Observer: hooks},
-		{Profile: &profile, Observer: hooks, CQLTrace: true},
+		{Profile: &profile, Observer: hooks, CQLTrace: cql.Some(true)},
 	} {
 		if _, err := Exec(context.Background(), s, b, testOptions(options)); err != nil {
 			t.Fatal(err)

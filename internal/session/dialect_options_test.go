@@ -38,7 +38,7 @@ func TestDialectOnlyOptions(t *testing.T) {
 			accepted: []settings.Config{{Server: settings.ServerScylla, Protocol: 4}, {Server: settings.ServerAny, Protocol: 4}},
 		},
 		"NowInSeconds": {
-			values: Options{NowInSeconds: cql.Some[int32](10)}, setting: "NowInSeconds", want: "CassandraV5",
+			values: Options{Now: cql.Some[int32](10)}, setting: "Now", want: "CassandraV5",
 			rejected: []settings.Config{{Server: settings.ServerScylla, Protocol: 4}, {Server: settings.ServerCassandra, Protocol: 4}, {Server: settings.ServerAny, Protocol: 4}},
 			accepted: []settings.Config{{Server: settings.ServerCassandra, Protocol: 5}},
 		},

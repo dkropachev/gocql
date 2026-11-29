@@ -23,9 +23,11 @@ type PreparedStream[P, R any] implSession.PreparedStream[P, R]
 // worker when its goroutine finishes, and close each execution cursor before
 // reusing it. At most one execopt.StreamOptions may be passed; omitting it
 // buffers one page. Execution overrides are the defaults of a view made by
-// With, or else the session defaults. Overrides with a Timestamp are
-// rejected with a cql.ValidationError, since every write of the worker would
-// carry it.
+// With, or else the session defaults. A view whose defaults With could not
+// lay over those of the view it was called on fails Worker with that
+// error: a cqlerr.ExecutionError around the error compiling the combination
+// would return, a cqlerr.UnsupportedSettingError for unpaged defaults with
+// Prefetch.
 func (p *PreparedStream[P, R]) Worker(options ...execopt.StreamOptions) (*StreamWorker[P, R], error) {
 	var o execopt.StreamOptions
 	switch len(options) {
@@ -36,10 +38,10 @@ func (p *PreparedStream[P, R]) Worker(options ...execopt.StreamOptions) (*Stream
 		return nil, tooManyStreamWorkerOptions()
 	}
 	internal := (*implSession.PreparedStream[P, R])(p)
-	values := internal.Defaults().Values()
-	if values.Timestamp.Set {
-		return nil, fixedWorkerTimestamp()
+	if err := internal.DefaultsError(); err != nil {
+		return nil, err
 	}
+	values := internal.Defaults().Values()
 	q, err := internal.Query(implSession.StreamOptions{Options: values, Limits: implTransport.StreamLimits(o.Limits), Incremental: o.Incremental})
 	return (*StreamWorker[P, R])(q), err
 }
@@ -47,7 +49,9 @@ func (p *PreparedStream[P, R]) Worker(options ...execopt.StreamOptions) (*Stream
 // With returns a view of p whose workers use defaults instead of the session
 // defaults, as Prepared.With does. The view shares p's preparation; making
 // one costs one small allocation, and neither needs closing. With on a view
-// replaces its defaults.
+// lays defaults over the view's own field by field, as a call's options are
+// laid over a Prepared view's; for a clean replacement, call With on the
+// PreparedStream that Session.PrepareStream returned.
 func (p *PreparedStream[P, R]) With(defaults execopt.CompiledOptions) *PreparedStream[P, R] {
 	return (*PreparedStream[P, R])((*implSession.PreparedStream[P, R])(p).With(implSession.CompiledOptions(defaults)))
 }

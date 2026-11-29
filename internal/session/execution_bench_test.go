@@ -59,7 +59,7 @@ func BenchmarkExecution(b *testing.B) {
 		for _, c := range []struct {
 			name   string
 			values Options
-		}{{"plain", Options{}}, {"timestamp", Options{Timestamp: cql.Option[int64]{Value: 1, Set: true}}}} {
+		}{{"plain", Options{}}, {"now", Options{Now: cql.Option[int32]{Value: 1, Set: true}}}} {
 			b.Run(c.name, func(b *testing.B) {
 				b.ReportAllocs()
 				for i := 0; i < b.N; i++ {

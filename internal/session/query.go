@@ -166,6 +166,19 @@ func (p *Prepared[P, R]) Query(values Options) (*Query[P, R], error) {
 	return newPreparedQuery(p, options, nil)
 }
 
+// DefaultsQuery returns a reusable query of p with p's defaults, the options
+// of a worker of a view, used as they are compiled, or the error the view's
+// calls fail with.
+func (p *Prepared[P, R]) DefaultsQuery() (*Query[P, R], error) {
+	if p == nil || p.privateStorage.InternalState == nil {
+		return nil, cqltype.TypeValidation("prepared", "nil handle")
+	}
+	if err := p.privateStorage.defaultsErr; err != nil {
+		return nil, err
+	}
+	return newPreparedQuery(p, p.privateStorage.defaults, nil)
+}
+
 // InternalCompileOptions freezes values for session s. Empty values become the
 // zero CompiledOptions, which use the session's shared default resolution.
 func InternalCompileOptions(s *implCluster.Core, values Options) (CompiledOptions, error) {

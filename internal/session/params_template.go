@@ -30,9 +30,6 @@ func newOptionTemplates(profile *settings.Profile, values *Options, keyspace str
 			version = 4
 		}
 		for ts := range t[shape] {
-			if ts == 0 && values.Timestamp.Set {
-				continue
-			}
 			w := model.AttemptRequest{PageSize: int(profile.PageSize), DefaultTimestamp: ts == 1}
 			if shape == 1 {
 				w.Keyspace = keyspace
@@ -40,8 +37,8 @@ func newOptionTemplates(profile *settings.Profile, values *Options, keyspace str
 			if profile.SerialConsistency.Set {
 				w.SerialConsistency = profile.SerialConsistency.Value
 			}
-			if values.NowInSeconds.Set {
-				w.HasNowInSeconds, w.NowInSeconds = true, values.NowInSeconds.Value
+			if values.Now.Set {
+				w.HasNowInSeconds, w.NowInSeconds = true, values.Now.Value
 			}
 			// An error leaves the slot empty: the request encodes its
 			// parameters field by field, which reports it.

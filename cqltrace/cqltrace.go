@@ -214,7 +214,7 @@ func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRe
 	if consistency == cql.Any {
 		consistency = cql.One
 	}
-	base := execopt.Options{Consistency: cql.Some(consistency), Idempotent: cql.Some(true), NoSessionObserver: true}
+	base := execopt.Options{Consistency: cql.Some(consistency), Idempotent: cql.Some(true), NoSessionObserver: cql.Some(true)}
 	anywhere, err := compileUntracked(s, base)
 	if err != nil {
 		return Info{ID: id}, err

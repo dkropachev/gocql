@@ -113,29 +113,41 @@ type rowsHolder[R any] struct {
 	rows rowsImpl[R]
 }
 
-// All iterates the remaining rows, decoding each into dst, or into a new R
-// for each row when dst is nil. An error is yielded once, as (nil, err), and
-// ends the iteration. The rows are closed when the loop ends, also when its
-// body panics.
+// All iterates the remaining rows, decoding each into dst, or, when dst is
+// nil, yielding an owned copy of each row, detached from the response. An
+// error is yielded once, as (nil, err), and ends the iteration. The rows are
+// closed when the loop ends, also when its body panics.
 func (r Rows[R]) All(dst *R) iter.Seq2[*R, error] {
-	return allRows(dst, r.NextInto, r.Close)
+	return allRows(dst, r.NextInto, r.Clone, r.Close)
 }
 
 // allRows iterates the rows next decodes, as Rows.All describes, and calls
-// close when the loop ends, also when its body panics. close's error, the
-// one that ended the rows, is yielded once when the loop ran to the end.
-func allRows[R any](dst *R, next func(*R) bool, close func() error) iter.Seq2[*R, error] {
+// close when the loop ends, also when its body panics. With a nil dst, each
+// row is decoded into scratch and the iterator yields a new R holding
+// clone's owned copy of it, so the caller may keep it after the rows close.
+// close's error, the one that ended the rows, is yielded once when the loop
+// ran to the end.
+func allRows[R any](dst *R, next func(*R) bool, clone func() (R, error), close func() error) iter.Seq2[*R, error] {
 	return func(yield func(*R, error) bool) {
 		// close is idempotent: the deferred call releases the rows when the
 		// loop breaks or its body panics.
 		defer func() { _ = close() }()
+		var scratch R
 		for {
 			row := dst
 			if row == nil {
-				row = new(R)
+				row = &scratch
 			}
 			if !next(row) {
 				break
+			}
+			if dst == nil {
+				owned, err := clone()
+				if err != nil {
+					yield(nil, err)
+					return
+				}
+				row = &owned
 			}
 			if !yield(row, nil) {
 				return

@@ -5,6 +5,9 @@ package gocql
 
 import (
 	"errors"
+	"fmt"
+	"math"
+	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/execopt"
@@ -19,32 +22,51 @@ func init() { link.Set(link.CompileUntracked, compileUntracked) }
 // compileUntracked is Session.CompileOptions for executions that the
 // session's metrics leave out, such as package cqltrace's reads.
 func compileUntracked(s *Session, options execopt.Options) (execopt.CompiledOptions, error) {
-	o := internalOptions(options)
+	o, err := internalOptions(options)
+	if err != nil {
+		return execopt.CompiledOptions{}, err
+	}
 	implSession.OptionsData(&o).InternalUntracked = true
 	compiled, err := s.internal().CompileOptions(o)
 	return execopt.CompiledOptions(compiled), err
 }
 
-func internalOptions(o execopt.Options) implSession.Options {
+// internalOptions converts o to the engine's options, validating what only
+// the public form can get wrong: a Now out of the protocol's range and the
+// builder of Profile.
+func internalOptions(o execopt.Options) (implSession.Options, error) {
 	v := implSession.Options{
 		Retry: o.Retry, Speculation: o.Speculation, Observer: o.Observer, Keyspace: o.Keyspace,
 		CustomPayload: o.CustomPayload, Timeout: o.Timeout, PageTimeout: o.PageTimeout,
-		Prefetch: prefetchPages(o.Prefetch), PageSize: o.PageSize,
-		NowInSeconds: o.NowInSeconds, ShardID: o.ShardID,
+		Prefetch: prefetchPages(o.Prefetch), PageSize: o.PageSize, ShardID: o.ShardID,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
-		HostID: o.HostID, IncludeMetadata: o.IncludeMetadata,
-		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace,
+		HostID: o.HostID, Idempotent: o.Idempotent, CQLTrace: o.CQLTrace,
 		NoSessionObserver: o.NoSessionObserver, AnyShardFallback: o.AnyShardFallback,
 	}
-	if o.Timestamp.Set {
-		v.Timestamp = cql.Some(o.Timestamp.Value.UnixMicro())
+	if o.Now.Set {
+		seconds := o.Now.Value.Unix()
+		if seconds < math.MinInt32 || seconds > math.MaxInt32 {
+			return implSession.Options{}, nowRange(o.Now.Value)
+		}
+		v.Now = cql.Some(int32(seconds))
 	}
 	if o.Profile != nil {
 		// The only copy of the caller's profile: compiling keeps it.
-		profile := implSettings.InternalProfileFromPublic(*o.Profile)
+		profile, err := implSettings.InternalProfileFromBuilder(o.Profile)
+		if err != nil {
+			return implSession.Options{}, err
+		}
 		v.Profile = &profile
 	}
-	return v
+	return v, nil
+}
+
+// nowRange is the error of an execopt.Options.Now whose seconds since the
+// Unix epoch do not fit the protocol's int32.
+//
+//go:noinline
+func nowRange(now time.Time) error {
+	return &cql.ValidationError{Field: "Now", Err: fmt.Errorf("%v is outside the seconds since the Unix epoch an int32 holds", now)}
 }
 
 // pageSize32 checks a RunPage page size, which the protocol carries as an
@@ -79,26 +101,17 @@ func tooManyStreamWorkerOptions() error {
 	return &cql.ValidationError{Field: "options", Err: errors.New("at most one StreamOptions")}
 }
 
-// fixedWorkerTimestamp is the error of a worker given a fixed
-// execopt.Options.Timestamp, which would stamp each of its writes alike.
-//
-//go:noinline
-func fixedWorkerTimestamp() error {
-	return &cql.ValidationError{Field: "Timestamp", Err: errors.New("a worker would give every write the same timestamp; pass it per call through Session.CompileOptions")}
-}
-
-// internalOptionList converts the optional execopt.CompiledOptions of a
-// throwaway call to the values it resolves for the session; the internal
-// call rejects more than one.
-func internalOptionList(options []execopt.CompiledOptions) []implSession.Options {
-	if len(options) == 0 {
-		return nil
+// oneOption returns the optional execopt.CompiledOptions of a call, the zero
+// one when it passes none, and false when it passes more than one.
+func oneOption(options []execopt.CompiledOptions) (implSession.CompiledOptions, bool) {
+	switch len(options) {
+	case 0:
+		return implSession.CompiledOptions{}, true
+	case 1:
+		return implSession.CompiledOptions(options[0]), true
+	default:
+		return implSession.CompiledOptions{}, false
 	}
-	out := make([]implSession.Options, len(options))
-	for i, o := range options {
-		out[i] = implSession.CompiledOptions(o).Values()
-	}
-	return out
 }
 
 // tooManyOptions is the error of a call given more than one CompiledOptions.

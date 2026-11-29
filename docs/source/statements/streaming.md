@@ -122,7 +122,10 @@ and setting them without it is rejected with a `cql.ValidationError`.
 The `MaxFrameBytes`, `MaxDecompressedBytes` and `MaxMetadataDepth` fields of
 `config.Limits`, which the configuration builder's `WithLimits` sets, bound
 response sizes and nesting. A limit error is terminal. `stream.Result()` reports the delivered rows and
-the attempts, and `stream.Progress()` the pages read.
+the attempts, and `stream.OutputStarted()` whether a row reached caller
+storage, so that a failed stream may have left a partial row there.
+`stream.All(&dst)` needs a seeded `dst`: a nil one is yielded as a
+`cql.ValidationError`.
 
 Lists, sets, and maps decode NULL as empty, matching buffered decoding, while
 preserving the destination's seeded capacity. `cql.StreamNullable` preserves the

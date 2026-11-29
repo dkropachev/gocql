@@ -487,7 +487,7 @@ func TestExecution(t *testing.T) {
 			observer := new(execVoidObserver)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			result, err := Exec(ctx, s, b, testOptions(Options{CQLTrace: true, Observer: hooksOf(observer)}))
+			result, err := Exec(ctx, s, b, testOptions(Options{CQLTrace: implCql.Some(true), Observer: hooksOf(observer)}))
 			if err != nil || result.Attempts != 1 || result.FetchedRows != 0 || len(result.CQLTraces()) != 1 || result.CQLTraces()[0] != (implCql.CQLTraceRef{ID: trace, HostID: result.HostID, Page: 1, Attempt: 1}) || len(result.Warnings()) != 1 || result.Warnings()[0] != "warning" {
 				t.Fatalf("result = %+v, %v", result, err)
 			}
@@ -601,7 +601,7 @@ func TestExecution(t *testing.T) {
 			observer := new(pairingObserver)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			rows, err := Run(ctx, s, b, testOptions(Options{Observer: hooksOf(observer), CQLTrace: true}))
+			rows, err := Run(ctx, s, b, testOptions(Options{Observer: hooksOf(observer), CQLTrace: implCql.Some(true)}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -828,7 +828,7 @@ func TestExecution(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			bound := runtimeQuery(t)
-			page, err := RunPage(ctx, s, bound, implCql.StartPage(), 0, testOptions(Options{Profile: handle, Idempotent: implCql.Some(true), CQLTrace: true}))
+			page, err := RunPage(ctx, s, bound, implCql.StartPage(), 0, testOptions(Options{Profile: handle, Idempotent: implCql.Some(true), CQLTrace: implCql.Some(true)}))
 			if err != nil {
 				t.Fatal(err)
 			}

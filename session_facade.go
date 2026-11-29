@@ -90,7 +90,11 @@ func (s *Session) PrepareStream[P, R any](ctx context.Context, statement cql.Str
 // invalid value is rejected with a cql.ValidationError, and a setting the
 // dialect lacks with a cqlerr.UnsupportedSettingError.
 func (s *Session) CompileOptions(options execopt.Options) (execopt.CompiledOptions, error) {
-	o, err := s.internal().CompileOptions(internalOptions(options))
+	values, err := internalOptions(options)
+	if err != nil {
+		return execopt.CompiledOptions{}, err
+	}
+	o, err := s.internal().CompileOptions(values)
 	return execopt.CompiledOptions(o), err
 }
 
@@ -115,7 +119,11 @@ func (s *Session) MustCompileOptions(options execopt.Options) execopt.CompiledOp
 // BindMarkers, the markers take the types of the values. At most one
 // execopt.CompiledOptions may be passed; omitting it uses the session defaults.
 func (s *Session) UnpreparedExec[P any](ctx context.Context, statement cql.Statement[P, cql.EmptyRow], value P, options ...execopt.CompiledOptions) (cql.Result, error) {
-	return s.internal().UnpreparedExec(ctx, internalStatement(statement), value, internalOptionList(options)...)
+	o, ok := oneOption(options)
+	if !ok {
+		return tooManyOptionsResult()
+	}
+	return s.internal().UnpreparedExec(ctx, internalStatement(statement), value, o)
 }
 
 // UnpreparedCommand executes statement, CQL text without bind markers or
@@ -126,7 +134,11 @@ func (s *Session) UnpreparedExec[P any](ctx context.Context, statement cql.State
 // row for a statement with nothing to bind. At most one execopt.CompiledOptions may
 // be passed, as for UnpreparedExec.
 func (s *Session) UnpreparedCommand(ctx context.Context, statement string, options ...execopt.CompiledOptions) (cql.Result, error) {
-	return s.internal().UnpreparedExec(ctx, internalStatement(cql.Write(statement, cql.NoParams)), cql.EmptyParams{}, internalOptionList(options)...)
+	o, ok := oneOption(options)
+	if !ok {
+		return tooManyOptionsResult()
+	}
+	return s.internal().UnpreparedExec(ctx, internalStatement(cql.Write(statement, cql.NoParams)), cql.EmptyParams{}, o)
 }
 
 // UnpreparedOne executes an occasional statement and decodes its first row.
@@ -136,7 +148,31 @@ func (s *Session) UnpreparedCommand(ctx context.Context, statement string, optio
 // dst it only reports whether a row exists. At most one execopt.CompiledOptions may be
 // passed; omitting it uses the session defaults.
 func (s *Session) UnpreparedOne[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
-	return s.internal().UnpreparedOne(ctx, internalStatement(statement), value, dst, internalOptionList(options)...)
+	o, ok := oneOption(options)
+	if !ok {
+		return tooManyOptionsFound()
+	}
+	return s.internal().UnpreparedOne(ctx, internalStatement(statement), value, dst, o)
+}
+
+// UnpreparedApply executes an occasional conditional statement, an INSERT,
+// UPDATE or DELETE with IF, without preparing it, and reports whether its
+// condition applied, as Prepared.Apply does: it reads only the [applied]
+// column of the first row, through cql.CASApplied, whatever R is, and
+// releases the response before it returns. The Result is that of the
+// execution, and with an error that of the failed execution. A statement
+// known not to be conditional, such as one whose CQL has no IF, is rejected
+// with a cql.ValidationError before it is sent; run it with UnpreparedExec.
+// Parameters are described by statement.BindMarkers, as for UnpreparedExec.
+// A conditional write that runs often is prepared once and run with
+// Prepared.Apply. At most one execopt.CompiledOptions may be passed; omitting
+// it uses the session defaults.
+func (s *Session) UnpreparedApply[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
+	o, ok := oneOption(options)
+	if !ok {
+		return tooManyOptionsFound()
+	}
+	return s.internal().UnpreparedApply(ctx, internalStatement(statement), value, o)
 }
 
 // UnpreparedEach executes an occasional statement, calling fn for every row
@@ -146,7 +182,11 @@ func (s *Session) UnpreparedOne[P, R any](ctx context.Context, statement cql.Sta
 // execopt.CompiledOptions may be passed; omitting it uses the session defaults. dst is decoded into as for Worker.Each: the
 // same pointer for every row, or a new R for each row when dst is nil.
 func (s *Session) UnpreparedEach[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, fn func(*R) error, options ...execopt.CompiledOptions) (cql.Result, error) {
-	return s.internal().UnpreparedEach(ctx, internalStatement(statement), value, dst, fn, internalOptionList(options)...)
+	o, ok := oneOption(options)
+	if !ok {
+		return tooManyOptionsResult()
+	}
+	return s.internal().UnpreparedEach(ctx, internalStatement(statement), value, dst, fn, o)
 }
 
 // UnpreparedAll executes an occasional statement and iterates every row
@@ -155,15 +195,20 @@ func (s *Session) UnpreparedEach[P, R any](ctx context.Context, statement cql.St
 // described by statement.BindMarkers, as for UnpreparedExec. At most one
 // execopt.CompiledOptions may be passed; omitting it uses the session defaults.
 func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) iter.Seq2[*R, error] {
-	return s.internal().UnpreparedAll(ctx, internalStatement(statement), value, dst, internalOptionList(options)...)
+	o, ok := oneOption(options)
+	if !ok {
+		return func(yield func(*R, error) bool) { yield(nil, tooManyOptions()) }
+	}
+	return s.internal().UnpreparedAll(ctx, internalStatement(statement), value, dst, o)
 }
 
 // ExecBatch sends batch as one CQL BATCH request of batch.Kind. A batch known to be
 // conditional is rejected with cqlerr.ErrConditionalExec before it is sent;
 // send it with ApplyBatch, or with RunConditionalBatch to read its rows. At
-// most one execopt.CompiledOptions
-// may be passed; paging options are ignored, because a BATCH response is a
-// single page. Options are compiled once with CompileOptions and reused, for a
+// most one execopt.CompiledOptions may be passed. A BATCH response is a
+// single page, so options that set paging, execopt.Options.PageSize or
+// Prefetch, are rejected with a cql.ValidationError naming the field before
+// anything is sent. Options are compiled once with CompileOptions and reused, for a
 // one-off batch too, so that sending resolves nothing. Do not modify batch
 // until the call returns. A reused batch sends without allocating.
 func (s *Session) ExecBatch(ctx context.Context, batch *Batch, options ...execopt.CompiledOptions) (cql.Result, error) {
@@ -295,10 +340,11 @@ func (s *Session) Observer() observe.Hooks { return s.internal().Observer() }
 
 // DefaultProfile returns a copy of the session's default profile
 // (config.ConfigBuilder.WithDefaultProfile), the one every execution starts
-// from. Derive a per-call profile from it, so that the settings it does not
-// change stay the session's:
+// from. Derive a per-call profile, for execopt.Options.Profile, from it, so
+// that the settings it does not change stay the session's:
 //
-//	reads := session.DefaultProfile().Builder().WithConsistency(cql.One).MustBuild()
+//	reads := session.DefaultProfile().Builder().WithConsistency(cql.One)
+//	options, err := session.CompileOptions(execopt.Options{Profile: reads})
 //
 // config.NewProfile, by contrast, starts from the driver's defaults. A zero
 // Session returns the driver's default profile.

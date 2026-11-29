@@ -321,7 +321,7 @@ func TestSelectWithoutFrom(t *testing.T) {
 					if e != nil {
 						t.Fatal(e)
 					}
-					rows, err := prepared.Run(context.Background(), cql.EmptyParams{}, bindOptions(session, execopt.Options{IncludeMetadata: mode == "prepared with metadata"}))
+					rows, err := prepared.Run(context.Background(), cql.EmptyParams{}, bindOptions(session, execopt.Options{}))
 					if err != nil {
 						t.Fatal(err)
 					}
