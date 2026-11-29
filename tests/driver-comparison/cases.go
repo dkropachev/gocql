@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	g "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/cql"
@@ -248,7 +247,7 @@ func (a *v2Adapter) Case(name string, id, n int) (op, error) {
 	case "D3":
 		return func(ctx context.Context, seq uint64) error {
 			k := pointKey(seq)
-			opts, err := a.options(execopt.Options{IncludeMetadata: true, Idempotent: cql.Some(true), Timestamp: cql.Some(time.Now())})
+			opts, err := a.options(execopt.Options{Idempotent: cql.Some(true)})
 			if err != nil {
 				return err
 			}

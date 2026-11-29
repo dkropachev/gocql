@@ -42,9 +42,9 @@ later input mutation cannot change the batch. It uses none of the worker's
 execution state: `Worker.AddToBatch` works while the worker runs or has an open
 `Rows`, and `Prepared.AddToBatch` takes no pooled query. `ExecBatch` and `RunConditionalBatch` take at most one
 `execopt.CompiledOptions` from `session.CompileOptions`. A batch response is a single
-page, so paging options are ignored and the options you compiled for
-statements work for batches too. Compile them once and reuse them, for a
-one-off batch as well:
+page, so options that set `PageSize` or `Prefetch` are rejected with a
+`cql.ValidationError` before anything is sent; compile batch options without
+them. Compile them once and reuse them, for a one-off batch as well:
 
 <!-- snippet
 var batch gocql.Batch

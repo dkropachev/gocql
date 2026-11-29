@@ -19,7 +19,7 @@ dialects, before anything is sent to the cluster:
 | `config.ConfigBuilder.WithClientRoutes` | `ScyllaV4` | `config.ConfigBuilder.Build` fails |
 | `config.ConfigBuilder.WithMetadataServerTimeout` with a positive duration | `ScyllaV4` | `config.ConfigBuilder.Build` fails |
 | `execopt.Options.ShardID` | `ScyllaV4` | `Session.CompileOptions` and the execution fail |
-| `execopt.Options.NowInSeconds` | `CassandraV5` | `Session.CompileOptions` and the execution fail |
+| `execopt.Options.Now` | `CassandraV5` | `Session.CompileOptions` and the execution fail |
 
 `execopt.Options.Keyspace` or `execopt.PrepareOptions.Keyspace` naming a keyspace
 other than the session's also needs `CassandraV5`, unless the statement names

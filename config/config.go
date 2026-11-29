@@ -704,9 +704,9 @@ func (b *ConfigBuilder) WithPreparedCacheSize(n int) *ConfigBuilder {
 // every other setter, nil does not restore the default. By default the
 // driver stamps each request with the time it was admitted, strictly
 // increasing per session. Only ordinary statements, and batches of them, are
-// stamped: a conditional one, declared or inferred (cql.UnknownStatement), a
-// counter write and a request with execopt.Options.Timestamp set take no
-// generated timestamp.
+// stamped: a conditional one, declared or inferred (cql.UnknownStatement),
+// and a counter write take no generated timestamp. A statement that names
+// its own timestamp with USING TIMESTAMP keeps it.
 func (b *ConfigBuilder) WithTimestampGenerator(next func() time.Time) *ConfigBuilder {
 	if next == nil {
 		b.settings.Timestamps = implSettings.GeneratedTimestamps(nil)
@@ -868,7 +868,8 @@ func (p *ProfileBuilder) MustBuild() Profile {
 	return profile
 }
 
-// Build validates the profile, for use as Options.Profile.
+// Build validates the profile and returns it. execopt.Options.Profile takes
+// the builder itself and validates it the same way.
 func (p *ProfileBuilder) Build() (Profile, error) {
 	if !p.started {
 		return Profile{}, &cql.ValidationError{Field: "profile", Err: errors.New("zero ProfileBuilder; start one with config.NewProfile")}
@@ -877,6 +878,19 @@ func (p *ProfileBuilder) Build() (Profile, error) {
 		return Profile{}, err
 	}
 	return publicProfile(p.profile), nil
+}
+
+// engineProfile validates p for execopt.Options.Profile, as Build does, and
+// returns its profile. The cql.ValidationError of a setting names its setter,
+// such as "WithPageSize"; a zero ProfileBuilder fails with Field "Profile".
+func (p *ProfileBuilder) engineProfile() (implSettings.Profile, error) {
+	if !p.started {
+		return implSettings.Profile{}, &cql.ValidationError{Field: "Profile", Err: errors.New("zero ProfileBuilder; start one with config.NewProfile")}
+	}
+	if err := p.profile.ValidateProfile(); err != nil {
+		return implSettings.Profile{}, err
+	}
+	return p.profile, nil
 }
 
 // WithConsistency sets the consistency level. Default LOCAL_QUORUM.
@@ -972,7 +986,8 @@ func (p *ProfileBuilder) WithIdempotent(on bool) *ProfileBuilder {
 // request's attempts, so that a sample of production traffic can be traced
 // without setting execopt.Options.CQLTrace on chosen calls. It receives the
 // request's routing.Info: its keyspace, table, token, consistency and kind.
-// A request whose options set CQLTrace is traced without asking. The
+// A request whose options set CQLTrace is not asked: cql.Some(true) traces
+// it and cql.Some(false) does not. The
 // function is shared by every request of the profile and must be safe for
 // concurrent use and fast: it runs on every request. Tracing writes to
 // system_traces on the cluster, so sample sparingly, such as one request in
@@ -980,8 +995,7 @@ func (p *ProfileBuilder) WithIdempotent(on bool) *ProfileBuilder {
 //
 //	var n atomic.Uint64
 //	profile := session.DefaultProfile().Builder().
-//		WithCQLTraceSampler(func(routing.Info) bool { return n.Add(1)%1000 == 0 }).
-//		MustBuild()
+//		WithCQLTraceSampler(func(routing.Info) bool { return n.Add(1)%1000 == 0 })
 func (p *ProfileBuilder) WithCQLTraceSampler(sample func(routing.Info) bool) *ProfileBuilder {
 	p.profile.CQLTraceSampler = sample
 	return p

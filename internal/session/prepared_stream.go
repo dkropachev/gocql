@@ -27,20 +27,34 @@ type StreamStatement[P, R any] struct {
 type PreparedStream[P, R any] struct {
 	prepared *Prepared[P, cql.EmptyRow]
 	defaults CompiledOptions
-	decoder  cql.StreamRowDecoder[R]
-	plan     cql.CompiledStreamRow[R]
-	columns  cql.Columns
+	// defaultsErr is why defaults could not be laid over the defaults of
+	// the view With was called on; Worker fails with it.
+	defaultsErr error
+	decoder     cql.StreamRowDecoder[R]
+	plan        cql.CompiledStreamRow[R]
+	columns     cql.Columns
 }
 
-// With returns a copy of p whose workers use defaults, sharing p's
-// preparation.
+// With returns a copy of p whose workers use defaults laid over p's own
+// defaults field by field, sharing p's preparation.
 func (p *PreparedStream[P, R]) With(defaults CompiledOptions) *PreparedStream[P, R] {
 	if p == nil {
 		return nil
 	}
 	v := *p
-	v.defaults = defaults
+	if p.defaultsErr == nil {
+		v.defaults, v.defaultsErr = layerOptions(p.defaults, defaults)
+	}
 	return &v
+}
+
+// DefaultsError returns why the defaults given to With cannot be used, an
+// error Worker fails with, or nil.
+func (p *PreparedStream[P, R]) DefaultsError() error {
+	if p == nil {
+		return nil
+	}
+	return p.defaultsErr
 }
 
 // Defaults returns the options With set, or the zero CompiledOptions.

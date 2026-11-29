@@ -43,10 +43,22 @@ func TestUnpreparedCalls(t *testing.T) {
 				t.Fatalf("Each unexpectedly detached its borrowed row: %v", err)
 			}
 		}
+		// A nil dst gives each row a new R the caller may keep: its
+		// borrowed fields are detached.
+		var kept []*cql.Bytes
+		for row, err := range s.UnpreparedAll(context.Background(), statement, int32(1), nil) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			kept = append(kept, row)
+		}
+		if len(kept) != 1 || string(ownedBytesForTest(*kept[0])) != loopbackValue {
+			t.Fatalf("All(nil) kept %d rows; want one detached row holding %q", len(kept), loopbackValue)
+		}
 		if _, err := s.UnpreparedEach(context.Background(), statement, int32(1), new(cql.Bytes), nil); err == nil {
 			t.Fatal("nil callback accepted")
 		}
-		if _, _, err := s.UnpreparedOne(context.Background(), statement, int32(1), new(cql.Bytes), Options{}, Options{}); err == nil {
+		if _, _, err := s.UnpreparedOne(context.Background(), statement, int32(1), new(cql.Bytes), CompiledOptions{}, CompiledOptions{}); err == nil {
 			t.Fatal("multiple options accepted")
 		}
 		deadline := time.Now().Add(5 * time.Second)
@@ -63,7 +75,7 @@ func TestUnpreparedCalls(t *testing.T) {
 		entered, release := make(chan struct{}), make(chan struct{})
 		defer close(release)
 		observer := &execVoidObserver{onAttempt: func(routing2.AttemptEvent) { close(entered); <-release }}
-		options := Options{Observer: hooksOf(observer), Profile: generalPathProfile()}
+		options := testOptions(Options{Observer: hooksOf(observer), Profile: generalPathProfile()})
 		served := make(chan struct{})
 		go func() {
 			defer close(served)

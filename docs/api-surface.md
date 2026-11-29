@@ -92,15 +92,15 @@ a stream's receive mode.
   options passed to a call are laid over them field by field, so the order,
   lowest first, is the session's profile, `execopt.Options.Profile`, the view's
   other fields, then the call's. The combination is compiled once and cached
-  on the call's options for the view it was last passed to, so a warm call
-  allocates nothing. The view shares the preparation and its pool, so it is
+  in a few slots on the view, keyed by the call's compiled options, so a warm
+  call allocates nothing, also when one set of options is shared by many
+  views. The view shares the preparation and its pool, so it is
   not a new row. A view whose `execopt.Options.Speculation` names a policy for
   a statement that cannot speculate (conditional, or not idempotent) fails
   every call, its `Worker` included, with a `cql.ValidationError` before
   sending, so `With` keeps its one-result form.
 - Throwaway: each call ends in `options ...execopt.CompiledOptions`, the same
-  optional parameter with at most one value, resolved against the session
-  on the call.
+  optional parameter with at most one value, used as compiled.
 
 A new cell follows the options form of its row.
 
@@ -215,8 +215,9 @@ and no options.
     Cassandra rows are partition rows, so the mapping is documented, not
     computed.
 - **Options.** As for the shared form: an optional `execopt.CompiledOptions`, so the
-  send resolves nothing per call. Paging options are ignored, so options
-  compiled for statements serve batches too.
+  send resolves nothing per call. Options that set paging, `PageSize` or
+  `Prefetch`, are rejected with a `cql.ValidationError` before sending,
+  since a BATCH response is a single page.
 - **Performance contract.** Once a reused batch has reached its working size,
   appending, `Reset` and `ExecBatch` allocate nothing
   (`internal/session/batch_allocs_test.go`), and `BenchmarkBatch` is the
@@ -260,8 +261,10 @@ removes boilerplate from a common call without adding a way to execute.
   conditional statement, where `One` would report a row that always exists;
   without them, reading whether a write applied meant declaring a
   `cql.CASRows` decoder on the statement. A statement known not to be
-  conditional is rejected before it is sent. There is no `UnpreparedApply`:
-  a conditional write that runs often is prepared.
+  conditional is rejected before it is sent. `Session.UnpreparedApply` is
+  the same shape for the throwaway row and takes its options form, so an
+  occasional conditional write, such as a lock or a migration marker, needs
+  no preparation; one that runs often is still prepared.
 
 ## Current deviations
 

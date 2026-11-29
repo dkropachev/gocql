@@ -46,7 +46,7 @@ var gridNonExecution = map[string][]string{
 	"Session": {
 		"AwaitSchemaAgreement", "Close", "Closed", "CompileOptions", "DefaultProfile", "Dialect",
 		"HostMetrics", "ID", "Metadata", "Metrics", "MustCompileOptions", "Observer", "Prepare", "PrepareStream",
-		"RefreshMetadata", "Subscribe", "UnpreparedAddToBatch", "UnpreparedCommand",
+		"RefreshMetadata", "Subscribe", "UnpreparedAddToBatch", "UnpreparedApply", "UnpreparedCommand",
 	},
 	"Worker":   {"AddToBatch", "Apply", "Close", "Wait"},
 	"Prepared": {"AddToBatch", "Apply", "BindMarkers", "Columns", "Info", "Routing", "With", "Worker"},
@@ -60,8 +60,9 @@ var gridExceptions = map[string]string{
 	"Session.UnpreparedCommand": "options ...execopt.CompiledOptions",
 	// The one-row shape of a conditional statement, as ApplyBatch is of a
 	// conditional batch.
-	"Prepared.Apply": "options ...execopt.CompiledOptions",
-	"Worker.Apply":   "",
+	"Prepared.Apply":          "options ...execopt.CompiledOptions",
+	"Worker.Apply":            "",
+	"Session.UnpreparedApply": "options ...execopt.CompiledOptions",
 }
 
 // apiMethod matches a method line of testdata/api.txt, which TestPublicAPI

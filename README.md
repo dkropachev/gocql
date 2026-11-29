@@ -67,8 +67,8 @@ from arbitrary Go values. See [custom codec contracts](docs/source/custom-codecs
 `prepared.Each(ctx, input, &dst, fn)` run the statement once. They are safe for
 concurrent use and run on queries the statement keeps for them, so they
 allocate no per-call execution state. Every one of them takes at most one
-`execopt.CompiledOptions` from `session.CompileOptions(options)`; none uses the
-session default. They return
+`execopt.CompiledOptions` from `session.CompileOptions(options)`; passing none
+uses the session default. They return
 only when the execution has finished. `One` detaches borrowed fields before
 returning, so its result remains valid.
 `Each` lends borrowed fields only until `fn` returns; clone any values retained

@@ -12,7 +12,6 @@ import (
 	"github.com/scylladb/gocql/v2/internal/transport"
 	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/retry"
-	// IncludeMetadata requests full result metadata even when a validated cache exists.
 )
 
 // Options lists execution overrides. Query constructors resolve them once;
@@ -27,24 +26,26 @@ type Options struct {
 	CustomPayload        []cql.PayloadEntry
 	Timeout, PageTimeout cql.Option[time.Duration]
 	Prefetch             cql.Option[int]
-	Timestamp            cql.Option[int64]
 	PageSize             int
-	NowInSeconds         cql.Option[int32]
-	ShardID              cql.Option[uint32]
-	Consistency          cql.Option[cql.Consistency]
-	HostID               cql.Option[cql.UUID]
+	// Now is the server's current time in seconds since the Unix epoch,
+	// sent as now_in_seconds.
+	Now         cql.Option[int32]
+	ShardID     cql.Option[uint32]
+	Consistency cql.Option[cql.Consistency]
+	HostID      cql.Option[cql.UUID]
 	// SerialConsistency, when set, replaces the profile's serial
 	// consistency; it must be SERIAL or LOCAL_SERIAL.
 	SerialConsistency cql.Option[cql.Consistency]
-	IncludeMetadata   bool
 	Idempotent        cql.Option[bool]
-	CQLTrace          bool
-	// AnyShardFallback lets a request pinned to ShardID use another shard
-	// of HostID.
-	AnyShardFallback bool
-	// NoSessionObserver leaves the session's observer out of the
+	// CQLTrace, set true, traces the execution; set false, it turns off a
+	// trace that options it is laid over ask for.
+	CQLTrace cql.Option[bool]
+	// AnyShardFallback, set true, lets a request pinned to ShardID use
+	// another shard of HostID.
+	AnyShardFallback cql.Option[bool]
+	// NoSessionObserver, set true, leaves the session's observer out of the
 	// execution, so Observer alone, or nothing, observes it.
-	NoSessionObserver bool
+	NoSessionObserver cql.Option[bool]
 }
 
 type InternalResolvedOptions struct {
@@ -131,7 +132,7 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 	if options.ShardID.Set && !options.HostID.Set {
 		return InternalResolvedOptions{}, cqltype.TypeValidation("shard", "requires a host ID")
 	}
-	if options.AnyShardFallback && !options.ShardID.Set {
+	if options.AnyShardFallback.Value && !options.ShardID.Set {
 		return InternalResolvedOptions{}, cqltype.TypeValidation("AnyShardFallback", "requires a shard ID")
 	}
 	keys := make(map[string]bool, len(options.CustomPayload))

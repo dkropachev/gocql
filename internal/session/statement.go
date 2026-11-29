@@ -322,10 +322,11 @@ type PreparedStorage[P, R any] struct {
 	// defaults are the options of a view's calls made without options.
 	defaults CompiledOptions
 	// defaultsErr is why defaults cannot run the statement, which fails
-	// every call of the view; see viewTimestampError and
-	// viewSpeculationError.
+	// every call of the view; see viewSpeculationError.
 	defaultsErr error
-	poolOnce    sync.Once
+	// layers caches call options laid over defaults.
+	layers   layerCache
+	poolOnce sync.Once
 	// kind is the kind executions run as, resolved at Prepare.
 	kind cql.StatementKind
 	// idempotent is the statement's cql.Statement.Idempotent.
@@ -333,8 +334,11 @@ type PreparedStorage[P, R any] struct {
 }
 
 // With returns a view of p that shares its preparation and its pool of
-// queries, and whose calls use defaults: the options a call passes are laid
-// over them field by field.
+// queries, and whose calls use defaults laid over p's own defaults field by
+// field: the options a call passes are laid over them the same way. On a
+// Prepared that is not a view, p's defaults are zero, so the view's are
+// defaults as they are. A view of a view whose DefaultsError is set keeps
+// that error and ignores defaults.
 func (p *Prepared[P, R]) With(defaults CompiledOptions) *Prepared[P, R] {
 	if p == nil {
 		return nil
@@ -345,22 +349,20 @@ func (p *Prepared[P, R]) With(defaults CompiledOptions) *Prepared[P, R] {
 	}
 	s := &p.privateStorage
 	v := new(Prepared[P, R])
-	v.privateStorage = PreparedStorage[P, R]{params: s.params, rows: s.rows, InternalState: s.InternalState, plans: s.plans, kind: s.kind, idempotent: s.idempotent, root: root, defaults: defaults}
-	if defaults.p != nil && defaults.values().Timestamp.Set {
-		v.privateStorage.defaultsErr = viewTimestampError()
-	} else if s.InternalState != nil {
-		v.privateStorage.defaultsErr = viewSpeculationError(s.InternalState.InternalSession, defaults, s.kind, s.idempotent)
+	v.privateStorage = PreparedStorage[P, R]{params: s.params, rows: s.rows, InternalState: s.InternalState, plans: s.plans, kind: s.kind, idempotent: s.idempotent, root: root, defaults: s.defaults}
+	if s.defaultsErr != nil {
+		v.privateStorage.defaultsErr = s.defaultsErr
+		return v
+	}
+	layered, err := layerOptions(s.defaults, defaults)
+	v.privateStorage.defaults = layered
+	switch {
+	case err != nil:
+		v.privateStorage.defaultsErr = err
+	case s.InternalState != nil:
+		v.privateStorage.defaultsErr = viewSpeculationError(s.InternalState.InternalSession, layered, s.kind, s.idempotent)
 	}
 	return v
-}
-
-// viewTimestampError is the cql.ValidationError of defaults with a
-// Timestamp: every write of the view, and of its workers, would carry the
-// same one.
-//
-//go:noinline
-func viewTimestampError() error {
-	return cqltype.TypeValidation("Timestamp", "a Prepared.With view would give every write the same timestamp; pass it per call through Session.CompileOptions")
 }
 
 // DefaultsError returns why the defaults given to With cannot run the
@@ -416,7 +418,10 @@ func (p *Prepared[P, R]) callOptions(options CompiledOptions) (CompiledOptions, 
 	if options.p == nil {
 		return p.privateStorage.defaults, nil
 	}
-	return options.layeredOver(p.privateStorage.defaults)
+	if p.privateStorage.defaults.p == nil {
+		return options, nil
+	}
+	return p.privateStorage.layers.layered(p.privateStorage.defaults, options)
 }
 
 type BoundStorage[R any] struct {

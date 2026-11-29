@@ -61,7 +61,7 @@ package gocql
 		gocql.RowStream method (*T) Columns() cql.Columns
 		gocql.RowStream method (*T) Err() error
 		gocql.RowStream method (*T) NextInto(dst *R) bool
-		gocql.RowStream method (*T) Progress() gocql.StreamProgress
+		gocql.RowStream method (*T) OutputStarted() bool
 		gocql.RowStream method (*T) Result() cql.Result
 	type gocql.Rows[R any] struct
 		gocql.Rows method (T) All(dst *R) iter.Seq2[*R, error]
@@ -94,14 +94,12 @@ package gocql
 		gocql.Session method (*T) Subscribe(filter event.Filter) (*event.Subscription, error)
 		gocql.Session method (*T) UnpreparedAddToBatch[P, R any](batch *gocql.Batch, statement cql.Statement[P, R], value P) error
 		gocql.Session method (*T) UnpreparedAll[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) iter.Seq2[*R, error]
+		gocql.Session method (*T) UnpreparedApply[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, options ...execopt.CompiledOptions) (bool, cql.Result, error)
 		gocql.Session method (*T) UnpreparedCommand(ctx context.Context, statement string, options ...execopt.CompiledOptions) (cql.Result, error)
 		gocql.Session method (*T) UnpreparedEach[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, fn func(*R) error, options ...execopt.CompiledOptions) (cql.Result, error)
 		gocql.Session method (*T) UnpreparedExec[P any](ctx context.Context, statement cql.Statement[P, cql.EmptyRow], value P, options ...execopt.CompiledOptions) (cql.Result, error)
 		gocql.Session method (*T) UnpreparedOne[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error)
 	var gocql.StopIteration error
-	type gocql.StreamProgress struct
-		gocql.StreamProgress field Pages int64
-		gocql.StreamProgress field OutputStarted bool
 	type gocql.StreamWorker[P any, R any] struct
 		gocql.StreamWorker method (*T) Close() error
 		gocql.StreamWorker method (*T) Run(ctx context.Context, value P) (*gocql.RowStream[R], error)
@@ -1375,7 +1373,7 @@ package execopt
 	type execopt.CompiledOptions struct
 		execopt.CompiledOptions method (T) Values() execopt.Options
 	type execopt.Options struct
-		execopt.Options field Profile *config.Profile
+		execopt.Options field Profile *config.ProfileBuilder
 		execopt.Options field Consistency cql.Option[cql.Consistency]
 		execopt.Options field SerialConsistency cql.Option[cql.Consistency]
 		execopt.Options field Timeout cql.Option[time.Duration]
@@ -1383,19 +1381,17 @@ package execopt
 		execopt.Options field PageSize int
 		execopt.Options field Prefetch cql.Option[bool]
 		execopt.Options field Idempotent cql.Option[bool]
-		execopt.Options field Timestamp cql.Option[time.Time]
-		execopt.Options field NowInSeconds cql.Option[int32]
+		execopt.Options field Now cql.Option[time.Time]
 		execopt.Options field Keyspace string
-		execopt.Options field CQLTrace bool
+		execopt.Options field CQLTrace cql.Option[bool]
 		execopt.Options field CustomPayload []cql.PayloadEntry
-		execopt.Options field IncludeMetadata bool
 		execopt.Options field HostID cql.Option[cql.UUID]
 		execopt.Options field ShardID cql.Option[uint32]
-		execopt.Options field AnyShardFallback bool
+		execopt.Options field AnyShardFallback cql.Option[bool]
 		execopt.Options field Retry retry.Policy
 		execopt.Options field Speculation retry.SpeculationPolicy
 		execopt.Options field Observer observe.Hooks
-		execopt.Options field NoSessionObserver bool
+		execopt.Options field NoSessionObserver cql.Option[bool]
 	type execopt.PrepareOptions struct
 		execopt.PrepareOptions field Keyspace string
 		execopt.PrepareOptions field HostID cql.Option[cql.UUID]

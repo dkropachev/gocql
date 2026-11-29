@@ -184,7 +184,7 @@ func TestObserver(t *testing.T) {
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s (id int PRIMARY KEY)", table))
 			write := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s (id) VALUES (?)", table), execopt.PrepareOptions{})
-			result, err := write.Exec(context.Background(), []cql.Value{cql.IntValue(42)}, bindOptions(session, execopt.Options{CQLTrace: true}))
+			result, err := write.Exec(context.Background(), []cql.Value{cql.IntValue(42)}, bindOptions(session, execopt.Options{CQLTrace: cql.Some(true)}))
 			require.NoError(t, err)
 			require.NotEmpty(t, result.CQLTraces())
 			checkTrace := func(refs []cql.CQLTraceRef) {
@@ -207,7 +207,7 @@ func TestObserver(t *testing.T) {
 			read := cassandraDynamicPrepared(t, session, fmt.Sprintf("SELECT id FROM %s WHERE id = ?", table), execopt.PrepareOptions{})
 			// Options are explicit per execution; the same statement can be traced repeatedly.
 			for i := 0; i < 2; i++ {
-				rows, err := read.Run(context.Background(), []cql.Value{cql.IntValue(42)}, bindOptions(session, execopt.Options{CQLTrace: true}))
+				rows, err := read.Run(context.Background(), []cql.Value{cql.IntValue(42)}, bindOptions(session, execopt.Options{CQLTrace: cql.Some(true)}))
 				require.NoError(t, err)
 				defer rows.Close()
 				var row cql.DynamicRow
@@ -228,7 +228,7 @@ func TestObserver(t *testing.T) {
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s (id int PRIMARY KEY)", table))
 			write := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s (id) VALUES (?)", table), execopt.PrepareOptions{})
-			result, err := write.Exec(context.Background(), []cql.Value{cql.IntValue(42)}, bindOptions(session, execopt.Options{CQLTrace: true}))
+			result, err := write.Exec(context.Background(), []cql.Value{cql.IntValue(42)}, bindOptions(session, execopt.Options{CQLTrace: cql.Some(true)}))
 			require.NoError(t, err)
 			require.NotEmpty(t, result.CQLTraces())
 			observer.reset()
@@ -265,12 +265,12 @@ func TestObserver(t *testing.T) {
 			table := testTableName(t)
 			require.NoError(t, v2CreateTable(ctx, session, fmt.Sprintf((`CREATE TABLE `+fixtureKeyspace("")+`.%s (id int primary key)`), table)))
 			write := cassandraWritePrepared(t, session, fmt.Sprintf(`INSERT INTO %s (id) VALUES (?)`, table), execopt.PrepareOptions{})
-			inserted, err := write.Exec(ctx, []cql.Value{cql.IntValue(42)}, bindOptions(session, execopt.Options{CQLTrace: true}))
+			inserted, err := write.Exec(ctx, []cql.Value{cql.IntValue(42)}, bindOptions(session, execopt.Options{CQLTrace: cql.Some(true)}))
 			require.NoError(t, err)
 			require.NotEmpty(t, inserted.CQLTraces())
 			prepared, err := session.Prepare(ctx, cql.Statement[int32, int32]{CQL: fmt.Sprintf(`SELECT id FROM %s WHERE id = ?`, table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.Int32Codec)}, execopt.PrepareOptions{})
 			require.NoError(t, err)
-			rows, err := prepared.Run(ctx, int32(42), bindOptions(session, execopt.Options{CQLTrace: true}))
+			rows, err := prepared.Run(ctx, int32(42), bindOptions(session, execopt.Options{CQLTrace: cql.Some(true)}))
 			require.NoError(t, err)
 			defer rows.Close()
 			var value int32

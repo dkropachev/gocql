@@ -13,7 +13,7 @@ import (
 )
 
 // UnpreparedExec executes one CQL text command and owns its query's cleanup.
-func (s *Session) UnpreparedExec[P any](ctx context.Context, statement binding.Statement[P, cql.EmptyRow], value P, options ...Options) (cql.Result, error) {
+func (s *Session) UnpreparedExec[P any](ctx context.Context, statement binding.Statement[P, cql.EmptyRow], value P, options ...CompiledOptions) (cql.Result, error) {
 	q, err := unpreparedCall(s, statement, value, options)
 	if err != nil {
 		return InternalExecutionErrorResult(err), err
@@ -23,7 +23,7 @@ func (s *Session) UnpreparedExec[P any](ctx context.Context, statement binding.S
 }
 
 // UnpreparedOne reads one owned row and owns its query's cleanup.
-func (s *Session) UnpreparedOne[P, R any](ctx context.Context, statement binding.Statement[P, R], value P, dst *R, options ...Options) (bool, cql.Result, error) {
+func (s *Session) UnpreparedOne[P, R any](ctx context.Context, statement binding.Statement[P, R], value P, dst *R, options ...CompiledOptions) (bool, cql.Result, error) {
 	q, err := unpreparedCall(s, statement, value, options)
 	if err != nil {
 		return false, InternalExecutionErrorResult(err), err
@@ -32,8 +32,19 @@ func (s *Session) UnpreparedOne[P, R any](ctx context.Context, statement binding
 	return q.One(ctx, value, dst)
 }
 
+// UnpreparedApply runs a conditional statement once, reporting whether its
+// condition applied, as Query.Apply does, and owns its query's cleanup.
+func (s *Session) UnpreparedApply[P, R any](ctx context.Context, statement binding.Statement[P, R], value P, options ...CompiledOptions) (bool, cql.Result, error) {
+	q, err := unpreparedCall(s, statement, value, options)
+	if err != nil {
+		return false, InternalExecutionErrorResult(err), err
+	}
+	defer q.state.close()
+	return q.Apply(ctx, value)
+}
+
 // UnpreparedEach visits rows synchronously and owns its query's cleanup.
-func (s *Session) UnpreparedEach[P, R any](ctx context.Context, statement binding.Statement[P, R], value P, dst *R, fn func(*R) error, options ...Options) (cql.Result, error) {
+func (s *Session) UnpreparedEach[P, R any](ctx context.Context, statement binding.Statement[P, R], value P, dst *R, fn func(*R) error, options ...CompiledOptions) (cql.Result, error) {
 	if fn == nil {
 		return nilEachCallback()
 	}
@@ -47,7 +58,7 @@ func (s *Session) UnpreparedEach[P, R any](ctx context.Context, statement bindin
 
 // UnpreparedAll iterates rows as Query.All does and owns its query's cleanup:
 // the query is closed when the iteration ends.
-func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement binding.Statement[P, R], value P, dst *R, options ...Options) iter.Seq2[*R, error] {
+func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement binding.Statement[P, R], value P, dst *R, options ...CompiledOptions) iter.Seq2[*R, error] {
 	return func(yield func(*R, error) bool) {
 		q, err := unpreparedCall(s, statement, value, options)
 		if err != nil {
@@ -61,23 +72,19 @@ func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement binding
 	}
 }
 
-// unpreparedCall validates and resolves the call's options, a throwaway call
-// having no setup step to do it in, and builds the query that runs it.
-func unpreparedCall[P, R any](s *Session, statement binding.Statement[P, R], value P, options []Options) (*Query[P, R], error) {
+// unpreparedCall builds the query that runs a throwaway call with its
+// compiled options, used as they are.
+func unpreparedCall[P, R any](s *Session, statement binding.Statement[P, R], value P, options []CompiledOptions) (*Query[P, R], error) {
 	if err := unpreparedMarkers(&statement, value); err != nil {
 		return nil, notSent(err)
 	}
-	var values Options
+	var o CompiledOptions
 	switch len(options) {
 	case 0:
 	case 1:
-		values = options[0]
+		o = options[0]
 	default:
 		return nil, notSent(cqltype.TypeValidation("options", "at most one CompiledOptions"))
-	}
-	o, err := queryOptions(s.Core(), values)
-	if err != nil {
-		return nil, notSent(err)
 	}
 	q, err := newUnpreparedQuery(s.Core(), statement, o)
 	return q, notSent(err)

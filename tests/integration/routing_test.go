@@ -93,7 +93,7 @@ func TestRouting(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				handle := new(profile)
+				handle := profile.Builder()
 				ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 				var row cql.DynamicRow
 				_, queryErr := session.UnpreparedEach(ctx, hostIDStatement, cql.EmptyParams{}, &row, func(*cql.DynamicRow) error { return nil }, bindOptions(session, execopt.Options{Profile: handle}))

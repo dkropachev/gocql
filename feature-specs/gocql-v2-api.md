@@ -838,6 +838,7 @@ func (s *Session) UnpreparedExec[P any](context.Context, cql.Statement[P, cql.Em
 func (s *Session) UnpreparedOne[P, R any](context.Context, cql.Statement[P, R], P, *R, ...execopt.CompiledOptions) (bool, Result, error)
 func (s *Session) UnpreparedEach[P, R any](context.Context, cql.Statement[P, R], P, *R, func(*R) error, ...execopt.CompiledOptions) (Result, error)
 func (s *Session) UnpreparedAll[P, R any](context.Context, cql.Statement[P, R], P, *R, ...execopt.CompiledOptions) iter.Seq2[*R, error]
+func (s *Session) UnpreparedApply[P, R any](context.Context, cql.Statement[P, R], P, ...execopt.CompiledOptions) (applied bool, Result, error)
 func (s *Session) UnpreparedAddToBatch[P, R any](*Batch, cql.Statement[P, R], P) error
 func (w *Worker[P, R]) Exec(context.Context, P) (Result, error)
 func (w *Worker[P, R]) Each(context.Context, P, *R, func(*R) error) (Result, error)
@@ -850,7 +851,7 @@ func (w *Worker[P, R]) AddToBatch(*Batch, P) error
 func (w *Worker[P, R]) Close() error                 // stop at once; returns nil
 func (w *Worker[P, R]) Wait(context.Context) error   // join the drain
 
-func (s *Session) ExecBatch(context.Context, *Batch, ...execopt.CompiledOptions) (Result, error)          // sends batch.Kind
+func (s *Session) ExecBatch(context.Context, *Batch, ...execopt.CompiledOptions) (Result, error)          // sends batch.Kind; PageSize and Prefetch rejected
 func (s *Session) ApplyBatch(context.Context, *Batch, ...execopt.CompiledOptions) (bool, Result, error)
 func (s *Session) RunConditionalBatch[X any](context.Context, *Batch, cql.RowDecoder[cql.CASResult[X]], ...execopt.CompiledOptions) (CASBatchRows[X], error) // cql.CASApplied: [applied] alone
 ```
@@ -861,8 +862,10 @@ laid over a profile: the order, lowest first, is the session's default
 profile, execopt.Options.Profile (the call's, else the view's), the view's other
 fields, then the call's. Observers join, view first; a HostID brings its
 ShardID and AnyShardFallback. The combination is compiled once and cached in a
-one-entry atomic pointer on the call's compiled options, keyed by the view's,
-so a warm call allocates nothing. A view whose execopt.Options.Speculation names
+few atomic slots on the view, keyed by the call's compiled options, so a warm
+call allocates nothing, also when one set of options is shared by many views.
+With on a view lays its options over the view's defaults the same way; With
+on the Prepared that Session.Prepare returned replaces them. A view whose execopt.Options.Speculation names
 a policy for a statement that cannot speculate (conditional, or not
 idempotent by the view's options, the statement and the profile) fails every
 call, its Worker included, with a cql.ValidationError before sending;
@@ -894,10 +897,10 @@ the resolved page size and cql.Unpaged requests the whole result. Both forms rep
 releasing the response, preserving already-owned built-in destination buffers.
 Each lends borrowed fields only during its callback. Custom row/value decoders
 fall back to their recursive Clone contract when One detaches results.
-Session.UnpreparedExec, UnpreparedOne, UnpreparedEach and UnpreparedAll provide occasional typed
+Session.UnpreparedExec, UnpreparedOne, UnpreparedEach, UnpreparedAll and UnpreparedApply provide occasional typed
 CQL text execution without a caller-owned query, and UnpreparedAddToBatch
 appends an unprepared statement to a batch. They take at most one
-execopt.CompiledOptions, resolved against the session on the call. Their cleanup stops admission
+execopt.CompiledOptions, used as compiled. Their cleanup stops admission
 on every return and keeps any remaining drain registered with the session.
 
 Input is copied during execution admission,
@@ -1159,12 +1162,12 @@ func (w *StreamWorker[P, R]) Close() error // returns nil
 func (w *StreamWorker[P, R]) Wait(context.Context) error
 type RowStream[R any] struct { /* exclusive pull receiver, automatic paging */ }
 func (s *RowStream[R]) NextInto(*R) bool
-func (s *RowStream[R]) All(*R) iter.Seq2[*R, error] // closes the stream when the loop ends
+func (s *RowStream[R]) All(*R) iter.Seq2[*R, error] // closes the stream when the loop ends; nil dst is a ValidationError
 func (s *RowStream[R]) Err() error
 func (s *RowStream[R]) Close() error
 func (s *RowStream[R]) Columns() cql.Columns
 func (s *RowStream[R]) Result() Result // FetchedRows counts delivered rows
-func (s *RowStream[R]) Progress() StreamProgress
+func (s *RowStream[R]) OutputStarted() bool // a row reached caller storage
 
 // package execopt
 type StreamOptions struct { // overrides come from PreparedStream.With
@@ -1176,12 +1179,6 @@ type StreamLimits struct {
     ReadAheadBytes int
     DiscardBytes int
     MaxTransformBytes int64
-}
-
-// package gocql
-type StreamProgress struct {
-    Pages int64
-    OutputStarted bool
 }
 
 // package cql: the streaming plans carry a Stream prefix.
@@ -1449,7 +1446,7 @@ type CompiledOptions struct { /* frozen, resolved options */ }
 func (CompiledOptions) Values() Options          // a copy, to derive other options
 
 type Options struct {
-    Profile *config.Profile                       // copied when resolved
+    Profile *config.ProfileBuilder                // replaces the session profile whole; validated and copied when compiled
     Consistency cql.Option[cql.Consistency]
     SerialConsistency cql.Option[cql.Consistency] // cql.Serial or cql.LocalSerial; unset inherits
     Timeout cql.Option[time.Duration]             // replaces the profile timeout; Some(0): no limit
@@ -1457,19 +1454,17 @@ type Options struct {
     PageSize int                                  // 0 inherits; cql.Unpaged: whole result; above it rejected
     Prefetch cql.Option[bool]                     // replaces the profile's prefetch
     Idempotent cql.Option[bool]                   // overrides cql.Statement.Idempotent and Profile.Idempotent
-    Timestamp cql.Option[time.Time]               // sent in microseconds; With defaults and workers reject it
-    NowInSeconds cql.Option[int32]
+    Now cql.Option[time.Time]                     // server's now, sent in Unix seconds; outside int32 rejected
     Keyspace string
-    CQLTrace bool                                 // server-side CQL tracing
+    CQLTrace cql.Option[bool]                     // server-side CQL tracing; Some(false) clears a view's
     CustomPayload []cql.PayloadEntry
-    IncludeMetadata bool                          // request full result metadata
     HostID cql.Option[cql.UUID]
     ShardID cql.Option[uint32]                    // strict unless AnyShardFallback
-    AnyShardFallback bool                         // requires ShardID: may use another shard of HostID
+    AnyShardFallback cql.Option[bool]             // Some(true) requires ShardID: may use another shard of HostID
     Retry retry.Policy                            // nil inherits; retry.NeverRetry{} disables
     Speculation retry.SpeculationPolicy           // nil inherits; retry.NoSpeculation{} disables
     Observer observe.Hooks                        // joined after the session's hooks
-    NoSessionObserver bool                        // leave the session's observer out
+    NoSessionObserver cql.Option[bool]            // Some(true) leaves the session's observer out
 }
 // package cql
 type PayloadEntry struct { Key string; Value Nullable[Bytes] }
@@ -1544,10 +1539,14 @@ no tracing/timestamp/keyspace override. Override validation returns typed
 errors, not panics. A profile is a plain value, made by `ProfileBuilder.Build`:
 it carries an unexported built mark, so a `Profile{...}` literal, whose unset
 fields would be zero rather than the defaults, fails `WithDefaultProfile` at
-Build and `execopt.Options.Profile` at compile time. A copy of a built profile stays
-built. Build copies
-the default profile and compiling copies execopt.Options.Profile, so changing a
-Profile after it was handed over has no effect. Admission validates nothing and
+Build, and its `Builder()` fails `execopt.Options.Profile` at compile time. A
+copy of a built profile stays built. `execopt.Options.Profile` takes a
+`*config.ProfileBuilder`, which compiling copies and validates as
+`WithDefaultProfile` does: the `cql.ValidationError` names the builder's
+setter in its `Field`, and a zero `ProfileBuilder` fails with `Field`
+`Profile`. Build copies the default profile and compiling copies the
+execopt.Options.Profile builder, so changing a builder or Profile after it
+was handed over has no effect. Admission validates nothing and
 shares the resolved options across attempts/pages; CustomPayload is copied once,
 when the options are compiled.
 Defaults:

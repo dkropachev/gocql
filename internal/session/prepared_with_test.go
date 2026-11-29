@@ -5,7 +5,10 @@ package session
 
 import (
 	"context"
+	"errors"
 	"testing"
+
+	"github.com/scylladb/gocql/v2/cql"
 )
 
 // TestPreparedWithSharesPool checks that a view made by With runs on the
@@ -34,5 +37,26 @@ func TestPreparedWithSharesPool(t *testing.T) {
 	waitIdle(t, p, 1)
 	if view.privateStorage.pool != nil || view.privateStorage.root != p {
 		t.Fatal("the view built a pool of its own instead of sharing p's")
+	}
+}
+
+// TestPreparedWithBrokenView checks that With on a view whose defaults did
+// not combine keeps that view's error, rather than starting from zero
+// defaults that would run the statement.
+func TestPreparedWithBrokenView(t *testing.T) {
+	p := new(Prepared[int32, []byte])
+	unpaged := testOptions(Options{PageSize: cql.Unpaged})
+	prefetch := testOptions(Options{Prefetch: cql.Some(1)})
+	bad := p.With(unpaged).With(prefetch)
+	want := bad.DefaultsError()
+	if want == nil {
+		t.Fatal("prefetch over an unpaged view has no DefaultsError")
+	}
+	view := bad.With(testOptions(Options{Consistency: cql.Some(cql.One)}))
+	if err := view.DefaultsError(); !errors.Is(err, want) {
+		t.Fatalf("With on a broken view: DefaultsError = %v, want %v", err, want)
+	}
+	if v := view.Defaults().Values(); v.PageSize != 0 || v.Prefetch.Set || v.Consistency.Set {
+		t.Fatalf("With on a broken view laid its defaults over the broken ones: %+v", v)
 	}
 }

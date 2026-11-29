@@ -421,7 +421,7 @@ func TestQuery(t *testing.T) {
 			require.Zero(t, zero.AttemptLatency)
 			retryPolicy := sessionTestRetry{action: retry.Next, maxAttempts: 3}
 			observer := new(sessionTestObserver)
-			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.All, Set: true}, SerialConsistency: cql.Some(cql.LocalSerial), PageSize: 10, Prefetch: cql.Some(true), Retry: retryPolicy, CQLTrace: true, Observer: hooksOf(observer)}
+			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.All, Set: true}, SerialConsistency: cql.Some(cql.LocalSerial), PageSize: 10, Prefetch: cql.Some(true), Retry: retryPolicy, CQLTrace: cql.Some(true), Observer: hooksOf(observer)}
 			resolved, err := resolveOptions(session, options)
 			require.NoError(t, err)
 			require.Equal(t, cql.All, resolved.InternalProfile.Consistency)
@@ -552,10 +552,10 @@ func TestQuery(t *testing.T) {
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY,val text)", table))
 			write := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id,val) VALUES(?,?) USING TTL 20", table), execopt.PrepareOptions{})
-			_, err := write.Exec(context.Background(), []cql.Value{cql.IntValue(1), cql.TextValue("val")}, bindOptions(session, execopt.Options{NowInSeconds: cql.Option[int32]{Value: 0, Set: true}}))
+			_, err := write.Exec(context.Background(), []cql.Value{cql.IntValue(1), cql.TextValue("val")}, bindOptions(session, execopt.Options{Now: cql.Some(time.Unix(0, 0))}))
 			require.NoError(t, err)
 			read := cassandraPrepared(t, session, cql.Statement[int32, int32]{CQL: fmt.Sprintf("SELECT TTL(val) FROM %s WHERE id=?", table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.Int32Codec)}, execopt.PrepareOptions{})
-			require.Equal(t, int32(10), cassandraReadOne(t, session, read, int32(1), execopt.Options{NowInSeconds: cql.Option[int32]{Value: 10, Set: true}}))
+			require.Equal(t, int32(10), cassandraReadOne(t, session, read, int32(1), execopt.Options{Now: cql.Some(time.Unix(10, 0))}))
 		})
 	})
 

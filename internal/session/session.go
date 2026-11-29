@@ -76,6 +76,9 @@ func (s *Session) ExecBatch(ctx context.Context, batch *Batch, options CompiledO
 		err := notSent(cqltype.TypeValidation("session", "nil session"))
 		return InternalExecutionErrorResult(err), err
 	}
+	if err := batchPagingError(options); err != nil {
+		return InternalExecutionErrorResult(err), err
+	}
 	core := s.Core()
 	q, err := beginBatch(ctx, core, batch)
 	if err != nil {
@@ -87,11 +90,27 @@ func (s *Session) ExecBatch(ctx context.Context, batch *Batch, options CompiledO
 	return result, err
 }
 
+// batchPagingError rejects options that set paging, PageSize or Prefetch,
+// for a batch: a BATCH response is a single page, so they would be ignored.
+func batchPagingError(options CompiledOptions) error {
+	if options.p == nil {
+		return nil
+	}
+	values := options.values()
+	if values.PageSize != 0 {
+		return notSent(cqltype.TypeValidation("PageSize", "a BATCH response is a single page"))
+	}
+	if values.Prefetch.Set {
+		return notSent(cqltype.TypeValidation("Prefetch", "a BATCH response is a single page"))
+	}
+	return nil
+}
+
 // RunBatch sends batch as one CQL BATCH of batch.Kind on s and returns its rows,
 // decoded with decoder. A conditional batch returns rows reporting whether it
 // applied; which rows depends on the server (docs/server-differences.md). A
-// BATCH response is a single page, so paging options are ignored. Options are
-// otherwise as for ExecBatch. The rows hold a pooled query until they are
+// BATCH response is a single page, so paging options are rejected, as by
+// ExecBatch. Options are otherwise as for ExecBatch. The rows hold a pooled query until they are
 // closed, as Prepared.Run's do. A batch sent again once its rows are closed
 // reuses their storage, and allocates nothing while R and decoder stay the
 // same.
@@ -101,6 +120,9 @@ func (s *Session) RunBatch[R any](ctx context.Context, batch *Batch, decoder cql
 	}
 	if decoder == nil {
 		return Rows[R]{}, notSent(cqltype.TypeValidation("batch rows", "nil decoder"))
+	}
+	if err := batchPagingError(options); err != nil {
+		return Rows[R]{}, err
 	}
 	_, rows, err := sendBatchRows(ctx, s.Core(), batch, decoder, options)
 	return rows, err

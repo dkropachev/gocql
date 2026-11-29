@@ -27,13 +27,14 @@
 // and native protocol version the caller connects to: ScyllaV4, CassandraV4
 // or CassandraV5. The driver negotiates no version. Statements declare
 // parameter encoders and row decoders. Session.Prepare creates shareable
-// immutable plans.
+// immutable plans, which run with the verbs Exec, One, Each, All, Run and
+// Apply.
 //
 // Prepared.Exec, One and Each execute a prepared statement once. They are safe
 // for concurrent use and run on queries the statement keeps for them, so they
 // allocate no per-call execution state. Every call takes at most one
-// execopt.CompiledOptions, made once by Session.CompileOptions; none uses the
-// session's default profile, or the defaults of a view made by Prepared.With,
+// execopt.CompiledOptions, made once by Session.CompileOptions; passing none
+// uses the session's default profile, or the defaults of a view made by Prepared.With,
 // over which a call's options are laid field by field. Prepared.Apply runs a
 // conditional statement and reports whether it applied.
 // Exec and Each return (cql.Result, error) and One returns (bool, cql.Result, error),
@@ -58,9 +59,9 @@
 // worker the pool drops stays open until it is closed. The page size
 // cql.Unpaged requests the whole result in one response.
 //
-// Session.UnpreparedExec, UnpreparedOne, UnpreparedEach and UnpreparedAll run
-// occasional CQL text statements without server preparation and without a
-// worker to close; prepare a statement that runs repeatedly. Parameters are
+// Session.UnpreparedExec, UnpreparedOne, UnpreparedEach, UnpreparedAll and
+// UnpreparedApply run occasional CQL text statements without server
+// preparation and without a worker to close; prepare a statement that runs repeatedly. Parameters are
 // copied during execution admission. Session.UnpreparedCommand runs CQL text
 // with nothing to bind and no result, such as DDL.
 //
@@ -69,7 +70,8 @@
 // batch is sent with Session.ApplyBatch, which reports whether it applied, or
 // with Session.RunConditionalBatch, which returns its rows as CASBatchRows,
 // whose Applied reports the same. Both reject a batch known to have no
-// conditional member.
+// conditional member. A BATCH response is a single page, so the batch calls
+// reject options that set paging.
 //
 // Session.PrepareStream prepares a cql.StreamStatement directly for caller
 // storage; its shareable PreparedStream creates a StreamWorker per goroutine.
@@ -79,7 +81,6 @@
 // Page-buffered memory scales with concurrent response pages and is bounded by
 // configured frame and decompression limits. Borrowed result views expire on
 // advancement or cursor Close unless a PageLease retains their page.
-// cql.ByteSliceCodec fills reusable owned slices with cql.RowInto.
 //
 // The driver logs through log/slog, to slog.Default() unless
 // config.ConfigBuilder.WithLogger supplies another logger. Debug carries

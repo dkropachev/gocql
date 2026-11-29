@@ -37,7 +37,7 @@ func ExampleFetch() {
 		Params:      cql.OneParam(cql.Int32Codec),
 		BindMarkers: cql.NewColumns(cql.ColumnSpec{Name: "id", Type: cql.IntType}),
 	}
-	traced, err := session.CompileOptions(execopt.Options{CQLTrace: true})
+	traced, err := session.CompileOptions(execopt.Options{CQLTrace: cql.Some(true)})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func ExampleFetchAll() {
 		Params:      cql.OneParam(cql.Int32Codec),
 		BindMarkers: cql.NewColumns(cql.ColumnSpec{Name: "id", Type: cql.IntType}),
 	}
-	traced, err := session.CompileOptions(execopt.Options{CQLTrace: true, Consistency: cql.Some(cql.All)})
+	traced, err := session.CompileOptions(execopt.Options{CQLTrace: cql.Some(true), Consistency: cql.Some(cql.All)})
 	if err != nil {
 		log.Fatal(err)
 	}

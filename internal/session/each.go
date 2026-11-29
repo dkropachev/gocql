@@ -178,6 +178,11 @@ func (rt *InternalSessionRuntime) decodeEach[R any](ctx context.Context, respons
 			codec.DetachRow(plan, decoder, row)
 			return errStopEach
 		}
+		if dst == nil {
+			// A new R for each row is the caller's to keep, so it must not
+			// borrow the response.
+			codec.DetachRow(plan, decoder, row)
+		}
 		if err := fn(row); err != nil {
 			if isStopIteration(err) {
 				return errStopEach

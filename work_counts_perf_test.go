@@ -152,7 +152,7 @@ func TestWorkCountsPerf(t *testing.T) {
 					if enabled {
 						profile.Speculation = speculation{}
 					}
-					handle := new(profile)
+					handle := profile.Builder()
 					options := execopt.Options{Profile: handle, Idempotent: cql.Some(true)}
 					if mode == "default" {
 						options = execopt.Options{}
@@ -329,7 +329,7 @@ func TestWorkCountsPerf(t *testing.T) {
 									defer bound.Close()
 									profile := defaultProfile()
 									profile.Prefetch = prefetch == 1
-									options := execopt.Options{Profile: new(profile)}
+									options := execopt.Options{Profile: profile.Builder()}
 									values := make([]string, cells)
 									for i := range values {
 										values[i] = "q"

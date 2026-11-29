@@ -78,7 +78,7 @@ func connect(hosts []string) (adapter, error) {
 		s.Close()
 		return nil, e
 	}
-	boundMetadata, e := s.CompileOptions(execopt.Options{IncludeMetadata: true})
+	boundMetadata, e := s.CompileOptions(execopt.Options{})
 	if e != nil {
 		s.Close()
 		return nil, e

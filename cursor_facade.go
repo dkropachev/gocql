@@ -4,6 +4,7 @@
 package gocql
 
 import (
+	"errors"
 	"iter"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -45,9 +46,12 @@ func (r Rows[R]) NextInto(dst *R) bool { return (implSession.Rows[R])(r).NextInt
 
 // All returns an iterator over the remaining rows, fetching pages as
 // NextInto does. Each row is decoded into dst, and the yielded pointer is dst
-// itself, reused for the next row: copy the row to keep it. With a nil dst,
-// each row is decoded into a new R, which the caller may keep. Borrowed
-// fields stay valid until the next iteration. An error is yielded once, as
+// itself, reused for the next row: copy the row to keep it. Its borrowed
+// fields stay valid until the next iteration. With a nil dst, each yielded
+// row is a new R holding an owned copy of the row, as Clone returns it, with
+// borrowed fields such as cql.Text, cql.Bytes and cql.DynamicRow values
+// detached, so the caller may keep it after the rows close; the copy costs
+// allocations that a reused dst avoids. An error is yielded once, as
 // (nil, err), and ends the iteration. The rows are closed when the loop
 // ends, early or not, so breaking out of the loop, or a panic in its body,
 // releases the execution.
@@ -86,8 +90,9 @@ func (r Rows[R]) Result() cql.Result { return (implSession.Rows[R])(r).Info() }
 // cql.ValidationError.
 type CASBatchRows[X any] implSession.CASBatchRows[X]
 
-// All returns an iterator over the remaining rows, as Rows.All does. Applied
-// still reports the outcome once the loop ran to the end.
+// All returns an iterator over the remaining rows, as Rows.All does: with a
+// nil dst, each yielded row is an owned copy. Applied still reports the
+// outcome once the loop ran to the end.
 func (r CASBatchRows[X]) All(dst *cql.CASResult[X]) iter.Seq2[*cql.CASResult[X], error] {
 	return (implSession.CASBatchRows[X])(r).All(dst)
 }
@@ -154,9 +159,10 @@ func (r *Page[R]) Retain() (*PageLease, error) {
 func (r *Page[R]) NextInto(dst *R) bool { return (*implSession.Page[R])(r).NextInto(dst) }
 
 // All returns an iterator over the page's remaining rows, as Rows.All does:
-// dst is reused for every row, and a nil dst decodes each into a new R. The
-// page is closed when the loop ends; State remains available to resume
-// from.
+// dst is reused for every row, and with a nil dst each yielded row is an
+// owned copy, as Clone returns it, which the caller may keep after the page
+// closes. The page is closed when the loop ends; State remains available to
+// resume from.
 func (r *Page[R]) All(dst *R) iter.Seq2[*R, error] { return (*implSession.Page[R])(r).All(dst) }
 
 // Err returns the terminal iteration error, if any.
@@ -194,16 +200,22 @@ func (r *RowStream[R]) NextInto(dst *R) bool { return (*implSession.RowStream[R]
 
 // All returns an iterator over the stream's rows, decoding each into dst,
 // which must be seeded as for NextInto: the yielded pointer is dst itself,
-// overwritten by the next row. An error is yielded once, as (nil, err), and
-// ends the iteration. The stream is closed when the loop ends, early or not,
-// so breaking out of the loop, or a panic in its body, releases the
-// execution and any reserved connection.
+// overwritten by the next row. Unlike Rows.All, All takes no nil dst, since
+// a stream decodes only into storage the caller provisioned: a nil dst is
+// yielded as a cql.ValidationError, and the stream is closed. An error is
+// yielded once, as (nil, err), and ends the iteration. The stream is closed
+// when the loop ends, early or not, so breaking out of the loop, or a panic
+// in its body, releases the execution and any reserved connection.
 func (r *RowStream[R]) All(dst *R) iter.Seq2[*R, error] {
 	return func(yield func(*R, error) bool) {
 		s := (*implSession.RowStream[R])(r)
 		// Close is idempotent: the deferred call releases the stream when
 		// the loop breaks or its body panics.
 		defer func() { _ = s.Close() }()
+		if dst == nil {
+			yield(nil, nilStreamDestination())
+			return
+		}
 		for s.NextInto(dst) {
 			if !yield(dst, nil) {
 				return
@@ -232,9 +244,17 @@ func (r *RowStream[R]) Columns() cql.Columns { return (*implSession.RowStream[R]
 // FetchedRows counts the rows NextInto delivered.
 func (r *RowStream[R]) Result() cql.Result { return (*implSession.RowStream[R])(r).Info().Result }
 
-// Progress reports the pages the stream has read and whether a row has been
-// written to caller storage.
-func (r *RowStream[R]) Progress() StreamProgress {
-	info := (*implSession.RowStream[R])(r).Info()
-	return StreamProgress{Pages: info.Pages, OutputStarted: info.OutputStarted}
+// OutputStarted reports whether a row has been written to the caller's
+// storage, so that a failed stream may have left a partial row there. A
+// stream that failed before OutputStarted reports true wrote nothing, and
+// can be run again into the same storage. The zero RowStream reports false.
+func (r *RowStream[R]) OutputStarted() bool {
+	return (*implSession.RowStream[R])(r).OutputStarted()
+}
+
+// nilStreamDestination is the error of RowStream.All given a nil dst.
+//
+//go:noinline
+func nilStreamDestination() error {
+	return &cql.ValidationError{Field: "dst", Err: errors.New("RowStream.All needs a seeded destination, not nil")}
 }

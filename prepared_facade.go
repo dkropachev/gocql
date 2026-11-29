@@ -102,8 +102,8 @@ func (p *Prepared[P, R]) One(ctx context.Context, value P, dst *R, options ...ex
 // point. Returning StopIteration stops successfully; other callback errors stop iteration and are returned. Each is safe for concurrent
 // use with independent destinations. At most one execopt.CompiledOptions may be passed.
 // dst is decoded into for every row and passed to fn, the same pointer each
-// time: copy a row to keep it. A nil dst decodes each row into a new R, which
-// fn may keep. With cql.ReuseBuffers, or a RowInto reset that keeps slices,
+// time: copy a row to keep it. A nil dst decodes each row into a new R with
+// its borrowed fields detached, which fn may keep. With cql.ReuseBuffers, or a RowInto reset that keeps slices,
 // []byte fields reuse their capacity, so a slice kept from one call of fn
 // aliases the next row's data: keep bytes.Clone(row.Field).
 func (p *Prepared[P, R]) Each(ctx context.Context, value P, dst *R, fn func(*R) error, options ...execopt.CompiledOptions) (cql.Result, error) {
@@ -120,10 +120,10 @@ func (p *Prepared[P, R]) Each(ctx context.Context, value P, dst *R, fn func(*R) 
 
 // All iterates every row across all pages, decoding each into dst, as
 // Worker.All does. Rows stream page by page; they are not loaded into memory.
-// The yielded row is dst, reused for every row, or a new R for each row when
-// dst is nil; its borrowed fields are valid only until the next iteration. An
-// error is yielded
-// once as (nil, err); breaking out of the loop releases the execution. All is
+// The yielded row is dst, reused for every row, whose borrowed fields are
+// valid only until the next iteration, or, when dst is nil, a new R for each
+// row with its borrowed fields detached, which the loop may keep. An error is
+// yielded once as (nil, err); breaking out of the loop releases the execution. All is
 // safe for concurrent use with independent destinations. At most one
 // execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) All(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) iter.Seq2[*R, error] {
@@ -193,13 +193,10 @@ func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageSta
 // paging. Close it when the goroutine is done with it. Its options are the
 // defaults of a view made by With, or else the session defaults: write
 // p.With(options).Worker() for a worker with options of its own. A view
-// whose defaults cannot run, such as defaults with a Timestamp, fails Worker
-// with its cql.ValidationError, as With describes.
+// whose defaults cannot run, such as defaults that speculate a statement
+// that cannot, fails Worker with its cql.ValidationError, as With describes.
 func (p *Prepared[P, R]) Worker() (*Worker[P, R], error) {
-	if err := p.internal().DefaultsError(); err != nil {
-		return nil, err
-	}
-	q, err := p.internal().Query(p.internal().Defaults().Values())
+	q, err := p.internal().DefaultsQuery()
 	return (*Worker[P, R])(q), err
 }
 
@@ -237,18 +234,17 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 // set. A zero execopt.CompiledOptions passed to a call counts as none.
 //
 // Laying options over a view's defaults compiles the combination once and
-// keeps it on the call's execopt.CompiledOptions for the view it was last
-// passed to, so a call that passes the same options to the same view again
-// allocates nothing; alternating one execopt.CompiledOptions between views
-// compiles again at each switch. A combination that is not valid, such as an
-// unpaged view and a call that sets Prefetch, fails the call with a
-// cql.ValidationError before anything is sent.
+// keeps it on the view, keyed by the call's execopt.CompiledOptions, for the
+// last few options the view was passed. A call that passes options the view
+// has seen recently allocates nothing, and one execopt.CompiledOptions shared
+// by many views stays cached on each of them. A view passed more distinct
+// options than it keeps compiles again for the older ones, so compile
+// recurring options once, rather than per call. A combination that is not
+// valid fails the call before anything is sent with a cqlerr.ExecutionError
+// around the error compiling it would return: for an unpaged view and a call
+// that sets Prefetch, a cqlerr.UnsupportedSettingError.
 //
-// Defaults with an execopt.Options.Timestamp, which would stamp every write
-// of the view alike, make a view whose every call, Routing and Worker
-// included, fails with a cql.ValidationError before anything is sent; pass
-// a Timestamp per call instead, laid over the view's defaults. Defaults
-// whose execopt.Options.Speculation names a policy for a statement
+// Defaults whose execopt.Options.Speculation names a policy for a statement
 // that cannot speculate, a conditional one or one that is not idempotent by
 // the defaults' Idempotent, the statement's or the profile's, make a view
 // whose every call, Routing and Worker included, fails with a
@@ -256,11 +252,20 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 // passes. Speculation that comes from a profile is not checked: each
 // execution reports why it did not speculate in cql.Result.SpeculationSkipped.
 //
+// With on a view lays defaults over the view's own field by field, as a
+// call's options are laid over them, so p.With(a).With(b) is a view of a
+// with b laid over it; the order, lowest first, is a, then b, then a call's
+// options. A combination that is not valid fails the new view's every call,
+// Routing and Worker included, with such a cqlerr.ExecutionError, around a
+// cqlerr.UnsupportedSettingError for unpaged defaults with Prefetch, and so does
+// every view made from it by With, whatever defaults it passes. For defaults
+// that replace a view's whole, call With on the Prepared that
+// Session.Prepare returned, whose defaults are the session's.
+//
 // The view shares p's preparation and its pool of queries: making one costs
-// one small allocation, and neither the view nor p needs closing. With on a
-// view replaces its defaults. Keep a view per set of defaults, as a
-// statement read at QUORUM in one place and at ONE in another, rather than
-// passing the options on every call.
+// one small allocation, and neither the view nor p needs closing. Keep a
+// view per set of defaults, as a statement read at QUORUM in one place and
+// at ONE in another, rather than passing the options on every call.
 func (p *Prepared[P, R]) With(defaults execopt.CompiledOptions) *Prepared[P, R] {
 	return (*Prepared[P, R])(p.internal().With(implSession.CompiledOptions(defaults)))
 }

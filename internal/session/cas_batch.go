@@ -56,7 +56,7 @@ type CASBatchRows[X any] struct {
 
 // All iterates the remaining rows as Rows.All does.
 func (r CASBatchRows[X]) All(dst *cql.CASResult[X]) iter.Seq2[*cql.CASResult[X], error] {
-	return allRows(dst, r.NextInto, r.Close)
+	return allRows(dst, r.NextInto, r.Clone, r.Close)
 }
 
 // NextInto decodes the next row into dst and reports whether there was one.
@@ -141,6 +141,9 @@ func (s *Session) RunConditionalBatch[X any](ctx context.Context, batch *Batch, 
 	if decoder == nil {
 		// [applied] alone, as cql.CASApplied reads it.
 		decoder = cql.CASRows[X](nil)
+	}
+	if err := batchPagingError(options); err != nil {
+		return CASBatchRows[X]{}, err
 	}
 	core := s.Core()
 	if err := validateBatch(core, batch); err != nil {

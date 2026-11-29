@@ -377,9 +377,9 @@ func TestPaging(t *testing.T) {
 		if err := cursor.Close(); err != nil {
 			t.Fatal(err)
 		}
-		result, progress := cursor.Result(), cursor.Progress()
-		if len(seen) != 5 || result.FetchedRows != 5 || progress.Pages < 3 || result.Attempts < 3 || !progress.OutputStarted {
-			t.Fatal("incomplete live stream", len(seen), result, progress)
+		result := cursor.Result()
+		if len(seen) != 5 || result.FetchedRows != 5 || result.Attempts < 3 || !cursor.OutputStarted() {
+			t.Fatal("incomplete live stream", len(seen), result, cursor.OutputStarted())
 		}
 		if !bytes.Equal(dst.Value, payload) {
 			t.Fatal("output lost after close")
@@ -437,8 +437,8 @@ func TestPaging(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if empty.NextInto(&dst) || empty.Err() != nil || empty.Progress().OutputStarted {
-			t.Fatal("empty result", empty.Err(), empty.Progress())
+		if empty.NextInto(&dst) || empty.Err() != nil || empty.OutputStarted() {
+			t.Fatal("empty result", empty.Err(), empty.OutputStarted())
 		}
 		empty.Close()
 
@@ -510,7 +510,7 @@ func TestPaging(t *testing.T) {
 		}
 		t.Logf("live metadata change: 4 -> %d physical columns, %d delivered rows", changed.Columns().Len(), len(changedSeen))
 
-		t.Logf("public stream protocol=%d compression=%s tls=%v rows=%d pages=%d bytes/row=%d attempts=%d", *flagProto, *flagCompressTest, *flagRunSslTest, result.FetchedRows, progress.Pages, len(payload), result.Attempts)
+		t.Logf("public stream protocol=%d compression=%s tls=%v rows=%d bytes/row=%d attempts=%d", *flagProto, *flagCompressTest, *flagRunSslTest, result.FetchedRows, len(payload), result.Attempts)
 	})
 }
 

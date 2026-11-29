@@ -782,7 +782,7 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	request.routing.Consistency = resolved.InternalProfile.Consistency
 	request.routing.HostID = values.HostID
 	request.routing.ShardID = values.ShardID
-	request.routing.AnyShardFallback = values.AnyShardFallback
+	request.routing.AnyShardFallback = values.AnyShardFallback.Value
 	// SERIAL/LOCAL_SERIAL main consistency is a Paxos read. It is routed and
 	// retried like a conditional statement (strict replica order, no
 	// speculation, no client timestamp), but its result is ordinary rows, so
@@ -846,8 +846,8 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 		rt.requests.Add(1)
 		rt.inflight.Add(1)
 	}
-	request.cqlTrace = values.CQLTrace
-	if sample := resolved.InternalProfile.CQLTraceSampler; sample != nil && !request.cqlTrace {
+	request.cqlTrace = values.CQLTrace.Value
+	if sample := resolved.InternalProfile.CQLTraceSampler; sample != nil && !values.CQLTrace.Set {
 		request.cqlTrace = sampleCQLTrace(rt, logical, sample, request.routing)
 	}
 	if hooks != nil && hooks.Request != nil {
@@ -855,9 +855,7 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	} else {
 		logical.observerCtx = ctx
 	}
-	if values.Timestamp.Set {
-		request.timestamp, request.hasTimestamp = values.Timestamp.Value, true
-	} else if mode := rt.config.Timestamps.Mode(); mode != settings.ServerTimestampMode && request.routing.Kind == cql.OrdinaryStatement && !request.hasCounter {
+	if mode := rt.config.Timestamps.Mode(); mode != settings.ServerTimestampMode && request.routing.Kind == cql.OrdinaryStatement && !request.hasCounter {
 		if mode == settings.DriverTimestampMode {
 			request.timestamp = rt.timestamps.next(started)
 		} else {
@@ -1818,7 +1816,7 @@ func (s *InternalSessionRuntime) newAttempt(w *model.AttemptRequest, conn *trans
 	if !version.QueryKeyspace && request.keyspace != "" && request.keyspace != implCluster.SessionData(s.Core).InternalCfg.Keyspace && !requestQualifiedForKeyspace(request, request.keyspace) {
 		return cqltype.TypeValidation("keyspace", "protocol v4 requires the session keyspace")
 	}
-	if opts.NowInSeconds.Set && !version.NowInSeconds {
+	if opts.Now.Set && !version.NowInSeconds {
 		return cqltype.TypeValidation("now in seconds", "requires protocol v5")
 	}
 	*w = model.AttemptRequest{TabletVersionBlock: request.tabletVersionBlock, Statement: request.statement, Values: request.InternalValues.Framed, ValueCount: len(request.InternalValues.Cells), Consistency: consistency, PageSize: int(request.options.InternalProfile.PageSize), Keyspace: request.keyspace, Trace: request.cqlTrace, Payload: opts.CustomPayload}
@@ -1835,13 +1833,12 @@ func (s *InternalSessionRuntime) newAttempt(w *model.AttemptRequest, conn *trans
 		w.Timestamp = request.timestamp
 		w.DefaultTimestamp = true
 	}
-	if opts.NowInSeconds.Set {
-		w.HasNowInSeconds, w.NowInSeconds = true, opts.NowInSeconds.Value
+	if opts.Now.Set {
+		w.HasNowInSeconds, w.NowInSeconds = true, opts.Now.Value
 	}
 	return nil
 }
 func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *transport.Conn, request *InternalExecutionRequest, state cql.PageState, consistency cql.Consistency) (*transport.InternalResponsePage, error) {
-	opts := &request.options.InternalOptions
 	wireRequest := new(model.AttemptRequest)
 	if err := s.newAttempt(wireRequest, conn, request, state, consistency); err != nil {
 		return nil, err
@@ -1851,7 +1848,7 @@ func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *
 	if err != nil {
 		return nil, err
 	}
-	setPrepared(wireRequest, prepared, conn, opts.IncludeMetadata)
+	setPrepared(wireRequest, prepared, conn)
 	if request.batch != nil {
 		wireRequest.Batch, err = s.prepareBatchAttempt(ctx, conn, request.batch, nil)
 		defer request.batch.releaseAttempt(wireRequest.Batch)
@@ -1893,7 +1890,7 @@ func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *
 				if err != nil {
 					return nil, err
 				}
-				setPrepared(wireRequest, prepared, conn, opts.IncludeMetadata)
+				setPrepared(wireRequest, prepared, conn)
 				continue
 			}
 			if request.batch != nil {

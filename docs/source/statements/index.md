@@ -103,7 +103,7 @@ than rebuilding them per call. A worker's options remain fixed for its lifetime.
 Normal default timestamps already vary per execution. A statement whose
 timestamp comes from application data binds it with a `USING TIMESTAMP ?`
 marker, a parameter like any other, which works with every call, a worker
-included, and costs no compile per request. `execopt.Options.Timestamp` is for an
-occasional request: compile a fresh options value and pass it to a one-shot
-call; a worker rejects it. The same goes for a request-specific payload. Context deadlines
+included, and costs no compile per request; `execopt.Options` has no timestamp
+field. A request-specific payload is compiled into a fresh options value and
+passed to a one-shot call. Context deadlines
 provide request-specific time limits independently of compiled options.

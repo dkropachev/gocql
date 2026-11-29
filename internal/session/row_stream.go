@@ -189,6 +189,16 @@ func (s *RowStream[R]) Info() StreamInfo {
 	info.Result = codec.CloneResult(info.Result)
 	return info
 }
+
+// OutputStarted reports whether a row has been written to caller storage.
+func (s *RowStream[R]) OutputStarted() bool {
+	if s == nil {
+		return false
+	}
+	s.privateStorage.mu.Lock()
+	defer s.privateStorage.mu.Unlock()
+	return s.privateStorage.info.OutputStarted
+}
 func (s *RowStream[R]) Columns() cql.Columns {
 	if s == nil {
 		return cql.Columns{}
@@ -530,7 +540,7 @@ func (s *RowStream[R]) wireRequest(consistency cql.Consistency) (*model.AttemptR
 	if err := rt.newAttempt(w, conn, r, s.state, consistency); err != nil {
 		return nil, err
 	}
-	setPrepared(w, s.privateStorage.prepared, conn, r.options.InternalOptions.IncludeMetadata)
+	setPrepared(w, s.privateStorage.prepared, conn)
 	w.Params = paramsTemplate(r.options, w, conn.InternalVersion)
 	return w, nil
 }

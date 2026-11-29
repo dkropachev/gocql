@@ -95,12 +95,12 @@ func (r *InternalExecutionRequest) InternalPrepared() *InternalPreparedState {
 // setPrepared fills w's statement ID fields from the host's prepared entry.
 // An EXECUTE sends no keyspace: the statement was prepared in its keyspace,
 // and the ID names it.
-func setPrepared(w *model.AttemptRequest, prepared *InternalHostPrepared, conn *transport.Conn, includeMetadata bool) {
+func setPrepared(w *model.AttemptRequest, prepared *InternalHostPrepared, conn *transport.Conn) {
 	if prepared == nil {
 		return
 	}
 	w.Keyspace = ""
 	w.PreparedID = prepared.InternalId
 	w.ResultMetadataID = prepared.InternalMetadataID
-	w.SkipMetadata = !includeMetadata && transport.InternalMetadataIDTracked(conn.InternalTracksResultMetadataID(), prepared.InternalMetadataID)
+	w.SkipMetadata = transport.InternalMetadataIDTracked(conn.InternalTracksResultMetadataID(), prepared.InternalMetadataID)
 }

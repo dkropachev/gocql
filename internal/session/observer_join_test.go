@@ -95,9 +95,9 @@ func TestObserverJoin(t *testing.T) {
 		{"none", CompiledOptions{}, []string{"session request", "session attempt", "session attempt end", "session request end"}},
 		{"compiled", compile(Options{Observer: hooksOf(call)}), joined},
 		{"unbound", testOptions(Options{Observer: hooksOf(call)}), joined},
-		{"NoSessionObserver", compile(Options{Observer: hooksOf(alone), NoSessionObserver: true}), []string{"call request", "call attempt", "call attempt end", "call request end"}},
-		{"NoSessionObserver unbound", testOptions(Options{Observer: hooksOf(alone), NoSessionObserver: true}), []string{"call request", "call attempt", "call attempt end", "call request end"}},
-		{"NoSessionObserver alone", compile(Options{NoSessionObserver: true}), nil},
+		{"NoSessionObserver", compile(Options{Observer: hooksOf(alone), NoSessionObserver: cql.Some(true)}), []string{"call request", "call attempt", "call attempt end", "call request end"}},
+		{"NoSessionObserver unbound", testOptions(Options{Observer: hooksOf(alone), NoSessionObserver: cql.Some(true)}), []string{"call request", "call attempt", "call attempt end", "call request end"}},
+		{"NoSessionObserver alone", compile(Options{NoSessionObserver: cql.Some(true)}), nil},
 	} {
 		b := runtimeQuery(t)
 		if _, err := Exec(context.Background(), s, b, c.options); err != nil {

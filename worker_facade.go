@@ -50,8 +50,8 @@ func (w *Worker[P, R]) One(ctx context.Context, value P, dst *R) (bool, cql.Resu
 // Borrowed fields expire when fn returns. Return StopIteration to stop
 // successfully; any other callback error stops iteration and is returned. There is no execution cursor to close.
 // dst is decoded into for every row and passed to fn, the same pointer each
-// time: copy a row to keep it. A nil dst decodes each row into a new R, which
-// fn may keep. With cql.ReuseBuffers, or a RowInto reset that keeps slices,
+// time: copy a row to keep it. A nil dst decodes each row into a new R with
+// its borrowed fields detached, which fn may keep. With cql.ReuseBuffers, or a RowInto reset that keeps slices,
 // []byte fields reuse their capacity, so a slice kept from one call of fn
 // aliases the next row's data: keep bytes.Clone(row.Field).
 func (w *Worker[P, R]) Each(ctx context.Context, value P, dst *R, fn func(*R) error) (cql.Result, error) {
@@ -69,9 +69,10 @@ func (w *Worker[P, R]) Each(ctx context.Context, value P, dst *R, fn func(*R) er
 //
 // Rows stream page by page; they are not loaded into memory. The yielded row
 // is dst, the same pointer every iteration, so append(rows, *row) keeps a
-// copy while append(ptrs, row) keeps one row many times. With a nil dst, each
-// row is decoded into a new R that the loop may keep. Borrowed fields are
-// valid only until the next iteration either way. An error is yielded once as
+// copy while append(ptrs, row) keeps one row many times; its borrowed fields
+// are valid only until the next iteration. With a nil dst, each row is
+// decoded into a new R with its borrowed fields detached, which the loop may
+// keep. An error is yielded once as
 // (nil, err) and ends the loop. Breaking out of the loop releases the
 // execution. There is no cursor to close and no Result; use Each or Run when
 // the Result matters. dst is decoded into as for Each.

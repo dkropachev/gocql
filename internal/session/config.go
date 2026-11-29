@@ -36,7 +36,7 @@ func (rt *InternalSessionRuntime) setConfig(c settings.Config) {
 // overridesObserver reports whether values change which hooks see an
 // execution, so that it does not call the session's hooks alone.
 func overridesObserver(values *Options) bool {
-	return !values.Observer.IsZero() || values.NoSessionObserver
+	return !values.Observer.IsZero() || values.NoSessionObserver.Value
 }
 
 // executionHooks returns the hooks of an execution with values on rt's
@@ -45,7 +45,7 @@ func overridesObserver(values *Options) bool {
 // with NoSessionObserver. It never returns nil.
 func executionHooks(rt *InternalSessionRuntime, values *Options) *observe.Hooks {
 	hooks := values.Observer
-	if !values.NoSessionObserver {
+	if !values.NoSessionObserver.Value {
 		hooks = observe.Join(rt.config.Observer, values.Observer)
 	}
 	return &hooks

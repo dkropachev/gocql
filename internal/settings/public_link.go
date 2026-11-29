@@ -20,6 +20,12 @@ func InternalProfileFromPublic[P any](p P) Profile {
 	return link.Get[func(P) Profile](link.ProfileToEngine)(p)
 }
 
+// InternalProfileFromBuilder validates a public *config.ProfileBuilder and
+// returns its profile, with errors naming the builder's setters.
+func InternalProfileFromBuilder[B any](b B) (Profile, error) {
+	return link.Get[func(B) (Profile, error)](link.ProfileBuilderToEngine)(b)
+}
+
 // InternalProfileToPublic converts to a public config.Profile.
 func InternalProfileToPublic[P any](p Profile) P {
 	return link.Get[func(Profile) P](link.ProfileFromEngine)(p)

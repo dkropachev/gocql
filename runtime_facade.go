@@ -100,15 +100,3 @@ type PreparedInfo struct {
 	// Generation counts the statement's re-preparations after schema changes.
 	Generation uint64
 }
-
-// StreamProgress reports how far a RowStream has read, beyond its
-// cql.Result: RowStream.Result counts the rows it delivered.
-//
-// The driver fills it; its zero value is a stream that has read nothing.
-type StreamProgress struct {
-	// Pages counts the pages the stream has read.
-	Pages int64
-	// OutputStarted reports that a row has been written to the caller's
-	// storage, so a failed stream may have left a partial row there.
-	OutputStarted bool
-}
