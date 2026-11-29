@@ -151,11 +151,11 @@ func TestDriverConfigReportFromSettings(t *testing.T) {
 			name: "Tuned",
 			// The fields the ConfigBuilder setters WithAuth, WithDialer,
 			// WithConnectTimeout, WithReadStallTimeout, WithWriteStallTimeout,
-			// WithNagle(true), WithTCPKeepalive, WithReceiveBuffer,
-			// WithSendBuffer, WithLinger, WithPool(PerHost),
-			// WithMaxRequestsPerConnection, WithMaxOrphanedStreams, no reconnect
-			// policy (internal settings only), WithMetadataTimeout,
-			// WithSchemaAgreement and WithTimestampGenerator(nil) set, and a default
+			// WithSocket (Nagle on, Keepalive, ReceiveBuffer, SendBuffer,
+			// Linger), WithPool(PerHost), WithLimits (MaxRequestsPerConnection,
+			// MaxOrphanedStreams), no reconnect policy (internal settings
+			// only), WithMetadata (Timeout), WithSchemaChange (Poll,
+			// Timeout) and WithTimestampGenerator(nil) set, and a default
 			// profile with consistency ONE, no serial consistency, 10-row pages,
 			// no timeout, no retry policy and a speculation policy.
 			edit: func(c *settings.Config) {

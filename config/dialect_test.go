@@ -74,8 +74,8 @@ func TestScyllaOnlySettings(t *testing.T) {
 		choose  func(*ConfigBuilder) *ConfigBuilder
 	}{
 		"ClientRoutes": {"WithClientRoutes", func(b *ConfigBuilder) *ConfigBuilder { return b.WithClientRoutes(route) }},
-		"MetadataServerTimeout": {"WithMetadataServerTimeout", func(b *ConfigBuilder) *ConfigBuilder {
-			return b.WithMetadataServerTimeout(time.Second)
+		"MetadataServerTimeout": {"WithMetadata", func(b *ConfigBuilder) *ConfigBuilder {
+			return b.WithMetadata(Metadata{ServerTimeout: cql.Some(time.Second)})
 		}},
 		"ShardAwareSourcePorts": {"WithPool", func(b *ConfigBuilder) *ConfigBuilder {
 			return b.WithPool(PerShard{SourcePorts: PortRange{First: 50000, Last: 60000}})
@@ -96,7 +96,7 @@ func TestScyllaOnlySettings(t *testing.T) {
 		})
 	}
 	// A zero server timeout sends none, so Cassandra accepts it.
-	mustBuildConfig(t, New(CassandraV4, "127.0.0.1").WithMetadataServerTimeout(0))
+	mustBuildConfig(t, New(CassandraV4, "127.0.0.1").WithMetadata(Metadata{ServerTimeout: cql.Some(time.Duration(0))}))
 }
 
 // TestDialectText parses every dialect's name in any case, round-trips it

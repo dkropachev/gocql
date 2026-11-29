@@ -232,7 +232,7 @@ func TestTLSSessionCacheKeyedByHost(t *testing.T) {
 	}
 }
 
-// WithTLSFallback reaches a node that does not speak TLS yet in plaintext,
+// TLS.Fallback reaches a node that does not speak TLS yet in plaintext,
 // until it has once answered TLS; a verification failure never falls back.
 func TestTLSFallback(t *testing.T) {
 	cert, clientTLS := tlsServerCert(t, nil, []net.IP{net.IPv4(127, 0, 0, 1)})

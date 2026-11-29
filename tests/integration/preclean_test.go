@@ -49,8 +49,8 @@ func dropLeftoverKeyspaces() error {
 	defer cancel()
 	cfg, err := createV2Cluster(func(c *config.ConfigBuilder) {
 		c.WithKeyspace("system").
-			WithIgnoreEvents(event.KindSchema, event.KindTopology, event.KindStatus).
-			WithSchemaChangeWait(config.SchemaChangeWaitNone)
+			WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindSchema, event.KindTopology, event.KindStatus}}).
+			WithSchemaChange(config.SchemaChange{Wait: cql.Some(config.SchemaChangeWaitNone)})
 	}).Build()
 	if err != nil {
 		return fmt.Errorf("build config: %w", err)

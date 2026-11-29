@@ -138,7 +138,7 @@ func explainTLSName(err error) error {
 	if _, parseErr := netip.ParseAddr(hostErr.Host); parseErr != nil {
 		return err
 	}
-	return fmt.Errorf("%w (the node was verified by its IP address, as nodes the driver discovers are, while a contact point is verified by the name it is configured with: set tls.Config.ServerName to a name every node's certificate carries, or choose a VerifyName or ChainOnly per node with config.ConfigBuilder.WithTLSIdentity)", err)
+	return fmt.Errorf("%w (the node was verified by its IP address, as nodes the driver discovers are, while a contact point is verified by the name it is configured with: set tls.Config.ServerName to a name every node's certificate carries, or choose a VerifyName or ChainOnly per node with config.TLS.Identity)", err)
 }
 
 // connectionTLS returns the configuration of one connection to target: the
@@ -307,8 +307,8 @@ func InternalApplyV2SocketOptions(c net.Conn, config connectivity.Config, networ
 	if network == "unix" || network == "unixpacket" {
 		return nil
 	}
-	unsupported := func(setting string) error {
-		return &connectivity.UnsupportedSettingError{Setting: setting, Reason: "raw TCP connection wrapper does not expose requested socket controls"}
+	unsupported := func(field string) error {
+		return &connectivity.UnsupportedSettingError{Setting: "WithSocket", Reason: field + ": raw TCP connection wrapper does not expose requested socket controls"}
 	}
 	chosen := func(option connectivity.SocketOptions) bool { return config.ChosenSocketOptions&option != 0 }
 	if noDelay, ok := socketControl[interface{ SetNoDelay(bool) error }](c); ok {
@@ -316,19 +316,19 @@ func InternalApplyV2SocketOptions(c net.Conn, config connectivity.Config, networ
 			return err
 		}
 	} else if chosen(connectivity.SocketNoDelay) {
-		return unsupported("WithNagle")
+		return unsupported("Socket.Nagle")
 	}
 	if keepalive, ok := socketControl[interface{ SetKeepAlive(bool) error }](c); ok {
 		if err := keepalive.SetKeepAlive(config.SocketKeepalive > 0); err != nil {
 			return err
 		}
 	} else if chosen(connectivity.SocketKeepalive) || config.SocketKeepalive > 0 {
-		return unsupported("WithTCPKeepalive")
+		return unsupported("Socket.Keepalive")
 	}
 	if config.SocketKeepalive > 0 {
 		period, ok := socketControl[interface{ SetKeepAlivePeriod(time.Duration) error }](c)
 		if !ok {
-			return unsupported("WithTCPKeepalive")
+			return unsupported("Socket.Keepalive")
 		}
 		if err := period.SetKeepAlivePeriod(config.SocketKeepalive); err != nil {
 			return err
@@ -337,7 +337,7 @@ func InternalApplyV2SocketOptions(c net.Conn, config connectivity.Config, networ
 	if config.ReceiveBuffer > 0 {
 		setter, ok := socketControl[interface{ SetReadBuffer(int) error }](c)
 		if !ok {
-			return unsupported("WithReceiveBuffer")
+			return unsupported("Socket.ReceiveBuffer")
 		}
 		if err := setter.SetReadBuffer(config.ReceiveBuffer); err != nil {
 			return err
@@ -346,7 +346,7 @@ func InternalApplyV2SocketOptions(c net.Conn, config connectivity.Config, networ
 	if config.SendBuffer > 0 {
 		setter, ok := socketControl[interface{ SetWriteBuffer(int) error }](c)
 		if !ok {
-			return unsupported("WithSendBuffer")
+			return unsupported("Socket.SendBuffer")
 		}
 		if err := setter.SetWriteBuffer(config.SendBuffer); err != nil {
 			return err
@@ -355,7 +355,7 @@ func InternalApplyV2SocketOptions(c net.Conn, config connectivity.Config, networ
 	if config.Linger.Set {
 		setter, ok := socketControl[interface{ SetLinger(int) error }](c)
 		if !ok {
-			return unsupported("WithLinger")
+			return unsupported("Socket.Linger")
 		}
 		if err := setter.SetLinger(int(config.Linger.Value / time.Second)); err != nil {
 			return err
@@ -486,6 +486,7 @@ func (d *InternalV2TLSHostDialer) dialWith(ctx context.Context, host *implEndpoi
 				}
 				attempt := target
 				attempt.Address = addr.String()
+				attempt.Kind, attempt.Endpoint = kind, dialedEndpoint(addr, name)
 				attempt.ShardID = cql.Option[uint32]{Value: uint32(shard), Set: true}
 				ip := d.InternalConfig.LocalAddress
 				if !ip.IsValid() {
@@ -516,14 +517,16 @@ func (d *InternalV2TLSHostDialer) dialWith(ctx context.Context, host *implEndpoi
 		if err != nil {
 			return nil, err
 		}
-		target.Address = addr.String()
 		if !implEndpoint.InternalUsableAddrPort(addr) {
 			port := host.Port()
 			if tlsPort != 0 {
 				port = int(tlsPort)
 			}
-			target.Address = net.JoinHostPort(host.ConnectAddress().String(), strconv.Itoa(port))
+			addr = netip.AddrPortFrom(implEndpoint.InternalNetIPAddr(host.ConnectAddress()), uint16(port))
+			name = ""
 		}
+		target.Address = addr.String()
+		target.Kind, target.Endpoint = regularKind, dialedEndpoint(addr, name)
 		tlsName(name)
 		if regularKind == endpoint.PortCQL {
 			// The node's address is its CQL port's translation, which
@@ -564,6 +567,15 @@ func (d *InternalV2TLSHostDialer) dialWith(ctx context.Context, host *implEndpoi
 		return nil
 	}
 	return result, nil
+}
+
+// dialedEndpoint is the endpoint a dial opens: the DNS name the address
+// translator returned for it, else the address dialed.
+func dialedEndpoint(addr netip.AddrPort, name string) endpoint.Address {
+	if name == "" {
+		return endpoint.AddressOf(addr)
+	}
+	return endpoint.Address{Host: name, Port: addr.Port()}
 }
 
 func logicalV2TLSAddress(host *implEndpoint.HostInfo) string {

@@ -170,7 +170,7 @@ func TestMetadata(t *testing.T) {
 		t.Run("ControlReconnect", func(t *testing.T) {
 			t.Parallel()
 
-			cluster := createV2Cluster().WithIgnoreEvents(event.KindTopology, event.KindStatus)
+			cluster := createV2Cluster().WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindTopology, event.KindStatus}})
 
 			sess, err := gocql.Connect(context.Background(), mustBuild(t, cluster))
 			if err != nil {

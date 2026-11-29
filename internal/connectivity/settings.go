@@ -45,7 +45,7 @@ type ProtocolLimits struct {
 }
 
 // DefaultMetadataServerTimeout is the USING TIMEOUT of metadata queries on
-// ScyllaDB when config.WithMetadataServerTimeout is not chosen, for the
+// ScyllaDB when config.Metadata.ServerTimeout is not chosen, for the
 // client timeout client: one second less, so that the server gives up first
 // and answers with its own error, or half of a client timeout of 2s or less.
 // An unbounded client timeout keeps 30s.
@@ -73,9 +73,9 @@ type MetadataIO struct {
 type SocketOptions uint8
 
 const (
-	// SocketNoDelay is set when WithNagle chose TCP_NODELAY.
+	// SocketNoDelay is set when Socket.Nagle is set.
 	SocketNoDelay SocketOptions = 1 << iota
-	// SocketKeepalive is set when WithTCPKeepalive chose TCP keepalive.
+	// SocketKeepalive is set when Socket.Keepalive is set.
 	SocketKeepalive
 )
 

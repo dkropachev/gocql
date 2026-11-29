@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/endpoint"
 	"github.com/scylladb/gocql/v2/internal/connectivity"
 	logging "github.com/scylladb/gocql/v2/internal/logging"
 	"github.com/scylladb/gocql/v2/internal/pool"
@@ -109,7 +110,7 @@ type readWriteTimeoutReport struct {
 //
 // Orphaned is the bound transport.Conn enforces: a connection that accumulates
 // more streams abandoned by cancelled requests is recycled. It is
-// config.WithMaxOrphanedStreams, or transport.InternalDefaultOrphanBudget
+// config.Limits.MaxOrphanedStreams, or transport.InternalDefaultOrphanBudget
 // without a typed configuration, capped below the stream count.
 type requestsReport struct {
 	Orphaned *orphanedReport `json:"orphaned,omitempty"`
@@ -448,7 +449,7 @@ func applyTypedConnectionReport(report *connectionReport, cfg *InternalClusterSe
 }
 
 // buildTypedTLSReport describes the TLS a typed session's dialer applies:
-// config, the configuration Build took from WithTLS or WithTLSSource. Unless
+// config, the configuration Build took from WithTLS. Unless
 // it skips verification, each connection verifies the node's server name or
 // IP address. A config that skips verification but installs its own
 // verification callback may still check the name, so that case is unknown.
@@ -487,17 +488,34 @@ func buildTypedSocketReport(typed *connectivity.Config) socketReport {
 }
 
 // buildTypedReconnectionReport describes config.WithReconnect: nil makes no
-// attempts, the default is an exponential backoff without an attempt limit,
-// and any other policy is custom.
+// attempts, an endpoint.Backoff, the default among them, is an exponential
+// backoff, and any other policy is custom.
 func buildTypedReconnectionReport(policy settings.ReconnectPolicy) any {
-	switch {
-	case isNilPolicy(policy):
+	if isNilPolicy(policy) {
 		return nil
-	case settings.IsDefaultReconnect(policy):
-		return reconnectionExponentialUnlimitedReport{Type: "exponential", BaseMs: settings.DefaultReconnectBase.Milliseconds(), MaxMs: settings.DefaultReconnectMax.Milliseconds()}
+	}
+	var backoff endpoint.Backoff
+	switch p := policy.(type) {
+	case endpoint.Backoff:
+		backoff = p
+	case *endpoint.Backoff:
+		backoff = *p
 	default:
 		return reconnectionCustomReport{Type: "custom", Name: customPolicyName(policy)}
 	}
+	base, maxDelay := backoff.Min, backoff.Max
+	if base == 0 {
+		base = settings.DefaultReconnectBase
+	}
+	if maxDelay == 0 {
+		maxDelay = settings.DefaultReconnectMax
+	}
+	maxDelay = max(maxDelay, base)
+	baseMs, maxMs := max(base.Milliseconds(), 1), max(maxDelay.Milliseconds(), 1)
+	if backoff.MaxAttempts > 0 {
+		return reconnectionExponentialReport{Type: "exponential", BaseMs: baseMs, MaxMs: maxMs, MaxAttempts: backoff.MaxAttempts}
+	}
+	return reconnectionExponentialUnlimitedReport{Type: "exponential", BaseMs: baseMs, MaxMs: maxMs}
 }
 
 // buildConnectionNodePreferenceReport describes the part of the cluster the
@@ -753,7 +771,7 @@ func buildControlPlaneReport(cfg *InternalClusterSettings, typed *connectivity.C
 	}
 	if typed != nil && isScyllaConn {
 		// Conn.InternalExecuteV2System appends USING TIMEOUT from
-		// config.WithMetadataServerTimeout, one second below the metadata
+		// config.Metadata.ServerTimeout, one second below the metadata
 		// client timeout when unset, to every system SELECT on ScyllaDB.
 		server := typed.Metadata.ServerTimeout
 		if !server.Set {

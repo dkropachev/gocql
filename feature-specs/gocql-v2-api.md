@@ -1488,8 +1488,10 @@ func (*ProfileBuilder) MustBuild() Profile // Build that panics on error
 func (*ProfileBuilder) Build() (Profile, error)
 // With* setters: WithConsistency, WithSerialConsistency, WithTimeout,
 // WithPageTimeout, WithPageSize, WithPrefetch, WithRetry, WithRouting,
-// WithSpeculation, WithIdempotent; zero turns WithTimeout off, WithPrefetch(false) turns prefetch off, and
-// NoSerialConsistency clears the serial consistency. A nil WithRetry or
+// WithSpeculation, WithIdempotent; zero turns WithTimeout off and
+// WithPrefetch(false) turns prefetch off. Every request carries a serial
+// consistency, LOCAL_SERIAL by default and for an unset
+// Profile.SerialConsistency. A nil WithRetry or
 // WithRouting, or a nil Retry or Routing field, is the default policy;
 // retry.NeverRetry{} disables retries.
 
@@ -2046,8 +2048,8 @@ type HostSnapshot struct {
 type TokenRange struct { Start, End int64; Replicas []Replica }
 ```
 
-ConfigBuilder.WithMetadataMode selects how much schema a session loads
-(ModeFull by default); topology always loads. WithMetadataKeyspaces limits
+ConfigBuilder.WithMetadata's Metadata.Mode selects how much schema a session
+loads (ModeFull when unset); topology always loads. Metadata.Keyspaces limits
 schema to the named keyspaces.
 
 metadata.Snapshot exposes immutable snapshots, with full existing schema
@@ -2090,9 +2092,9 @@ fresh snapshot. Automatic handling of a successful DDL result additionally
 requires that exact coordinator host identity to report successfully, even if a
 later topology excludes or temporarily loses it; absence cannot count as
 agreement. Manual agreement does not refresh metadata.
-`ConfigBuilder.WithSchemaChangeWait` chooses what a successful DDL waits for:
-`SchemaChangeWaitNone`, `SchemaChangeWaitAgreement`, or
-`SchemaChangeWaitRefresh` (the default), agreement and then a metadata
+`ConfigBuilder.WithSchemaChange`'s `SchemaChange.Wait` chooses what a
+successful DDL waits for: `SchemaChangeWaitNone`, `SchemaChangeWaitAgreement`,
+or `SchemaChangeWaitRefresh` (the default, when unset), agreement and then a metadata
 refresh. Automatic agreement/refresh runs within the original operation context; failure reports
 that the DDL already succeeded and never retries the successful DDL.
 
@@ -2113,16 +2115,24 @@ Package `config` holds the configuration API. A `config.Config` is an
 opaque, immutable value made only by `ConfigBuilder.Build`; users never write a
 `Config` literal or assign its fields. Each builder method sets one setting
 and is named `With*` (`WithPort`, `WithTLS`, `WithConnectTimeout`), except `Build`
-and `Clone`. An on/off setting takes a bool
-(`WithDiscovery(false)`, `WithNagle(true)`), and a size or
-interval whose zero has no other meaning turns its feature off at zero
-(`WithHeartbeat(0, 0)`, `WithMetadataRefresh(0)`, `WithPreparedCacheSize(0)`,
-and on a `ProfileBuilder` `WithTimeout(0)`) or keeps the
-OS's value (`WithReceiveBuffer(0)`, `WithSendBuffer(0)`), so no setting has a
-separate `No*` twin; the one exception clears a setting zero cannot
-(`ProfileBuilder.NoSerialConsistency`). A nil provider or policy restores the
-driver's default in every setter (`WithReconnect(nil)`, `WithRetry(nil)`,
-`WithRouting(nil)`, `WithTLS(nil)`, `WithDialer(nil)`); "off" is an explicit
+and `Clone`. Settings that belong together, with rules that span them, are one
+value per setter, as `WithPool(config.Pool)` and `WithLimits(config.Limits)`
+are: `WithTLS(config.TLS)`, `WithSocket(config.Socket)`,
+`WithMetadata(config.Metadata)`, `WithSchemaChange(config.SchemaChange)` and
+`WithStartup(config.Startup)`. Each call replaces the whole setting, the zero
+value is the default, a zero field keeps its default, and a field whose zero
+is a value of its own is a `cql.Option` (`Metadata.Refresh`,
+`Metadata.ServerTimeout`, `Metadata.Mode`, `SchemaChange.Wait`, and the
+`Socket` options, where a set option is required of a custom dialer's
+connection and an unset one applied best-effort). Cross rules are checked
+within the one value, and the error's `Field` names the setter and its
+message the field. An on/off setting takes a bool (`WithDiscovery(false)`),
+and a size or interval whose zero has no other meaning turns its feature off
+at zero (`WithHeartbeat(0, 0)`, `WithPreparedCacheSize(0)`, and on a
+`ProfileBuilder` `WithTimeout(0)`), so no setting has a separate `No*` twin. A
+nil provider or policy restores the driver's default in every setter
+(`WithReconnect(nil)`, `WithRetry(nil)`, `WithRouting(nil)`,
+`WithDialer(nil)`), as the zero `TLS` restores plaintext; "off" is an explicit
 value (`retry.NeverRetry{}`, a reconnect policy that declines). The exception is
 `WithTimestampGenerator(nil)`, which sends no client timestamp. Settings not
 chosen keep the driver's behavior, and when a setting is chosen again the last
@@ -2132,15 +2142,15 @@ error; a `cql.ValidationError`'s `Field` names the setter to fix and its
 message the limit. Correcting a setting clears the error on the next Build.
 Optional zero durations disable their budget. `Build` parses the contact
 points, rejecting one that holds a comma or whitespace (a list passed as one
-string), calls an auth provider's optional `Validate() error` (`auth.Password`
-rejects credentials with NUL; `Field` "WithAuth"), and asks the reconnect
+string), calls an auth provider's `Validate` when it implements
+`auth.Validator` (`auth.Password` rejects credentials with NUL; `Field`
+"WithAuth"), and asks the reconnect
 policy for `Delay(1)` once, rejecting a negative delay. A setting the server
-or the socket counts in whole units rounds up: `WithLinger` to seconds,
-`WithMetadataServerTimeout` to milliseconds. `WithPort` is also the port of discovered nodes whose metadata reports
+or the socket counts in whole units rounds up: `Socket.Linger` to seconds,
+`Metadata.ServerTimeout` to milliseconds. `WithPort` is also the port of discovered nodes whose metadata reports
 none. Without it, contact points that all name one port make that port the
 default; with it, `Build` rejects contact points that all name one other port,
-unless discovery is off or client routes are set. `WithIgnoreEvents` replaces its complete
-list. `WithDefaultProfile(*ProfileBuilder)` copies a builder and replaces the complete execution profile, which `Build` validates, naming the profile setter in the error's `Field`;
+unless discovery is off or client routes are set. `WithDefaultProfile(*ProfileBuilder)` copies a builder and replaces the complete execution profile, which `Build` validates, naming the profile setter in the error's `Field`;
 `Config.DefaultProfile()` reads a built configuration's profile back, and
 `Profile.Builder()` starts a builder from a profile's values to derive another.
 `Config.Observer()` returns the hooks, as `Session.Observer` does. Slice inputs are copied; Build snapshots
@@ -2158,24 +2168,20 @@ func (Config) Observer() observe.Hooks
 func (Profile) Builder() *ProfileBuilder
 func (*ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder
 func (*ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder
-func (*ConfigBuilder) WithOnlyHost(id cql.UUID) *ConfigBuilder
-func (*ConfigBuilder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *ConfigBuilder
+func (*ConfigBuilder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *ConfigBuilder // one node: keep host.HostID == id
 func (*ConfigBuilder) WithPool(Pool) *ConfigBuilder // PerShard or PerHost; nil: PerShard{}
 func (*ConfigBuilder) WithConnectRetry(endpoint.ReconnectPolicy) *ConfigBuilder // nil: Connect tries once
-func (*ConfigBuilder) WithTLS(*tls.Config) *ConfigBuilder
-func (*ConfigBuilder) WithTLSSource(TLSSource) *ConfigBuilder
-func (*ConfigBuilder) WithTLSIdentity(func(endpoint.DialTarget) endpoint.TLSIdentity) *ConfigBuilder
-func (*ConfigBuilder) WithTLSPort(uint16) *ConfigBuilder        // TLS on its own port (native_transport_port_ssl)
-func (*ConfigBuilder) WithTLSFallback(on bool) *ConfigBuilder   // one-way plaintext fallback while enabling TLS
+func (*ConfigBuilder) WithTLS(TLS) *ConfigBuilder               // zero: plaintext
+func (*ConfigBuilder) WithSocket(Socket) *ConfigBuilder         // zero: the defaults
+func (*ConfigBuilder) WithMetadata(Metadata) *ConfigBuilder     // zero: the defaults
+func (*ConfigBuilder) WithSchemaChange(SchemaChange) *ConfigBuilder // zero: the defaults
+func (*ConfigBuilder) WithStartup(Startup) *ConfigBuilder       // zero: the defaults
 func (*ConfigBuilder) WithClientRoutes(routes ...ClientRoute) *ConfigBuilder // replaces all; none removes
 func (*ConfigBuilder) WithAuth(auth.Provider) *ConfigBuilder
 func (*ConfigBuilder) WithResolver(endpoint.Resolver) *ConfigBuilder
 func (*ConfigBuilder) WithAddressTranslator(endpoint.Translator) *ConfigBuilder
 func (*ConfigBuilder) WithDialer(endpoint.Dialer) *ConfigBuilder
 func (*ConfigBuilder) WithPartitioner(name string, routing.TokenPartitioner) *ConfigBuilder
-func (*ConfigBuilder) WithMetadataMode(metadata.Mode) *ConfigBuilder
-func (*ConfigBuilder) WithReceiveBuffer(bytes int) *ConfigBuilder // 0 keeps the OS's
-func (*ConfigBuilder) WithSendBuffer(bytes int) *ConfigBuilder    // 0 keeps the OS's
 func (*ConfigBuilder) WithReadStallTimeout(time.Duration) *ConfigBuilder  // a socket that delivers nothing; not a request timeout
 func (*ConfigBuilder) WithWriteStallTimeout(time.Duration) *ConfigBuilder // a socket that accepts nothing; not a request timeout
 func (*ConfigBuilder) WithLimits(Limits) *ConfigBuilder // a zero field keeps its default
@@ -2183,7 +2189,33 @@ func (*ConfigBuilder) WithTimestampGenerator(next func() time.Time) *ConfigBuild
 type Limits struct {
     MaxFrameBytes, MaxDecompressedBytes, MaxPagingStateBytes int64 // 256 MiB, 256 MiB, 16 MiB
     MaxMetadataDepth, MaxPagingStates int                         // 64, 65536
+    MaxRequestsPerConnection, MaxOrphanedStreams int              // 32768, 1024
 }
+type TLS struct { // set exactly one of Config and Source, or nothing
+    Config   *tls.Config
+    Source   endpoint.TLSSource
+    Identity func(endpoint.DialTarget) endpoint.TLSIdentity
+    Port     uint16 // TLS on its own port (native_transport_port_ssl)
+    Fallback bool   // one-way plaintext fallback while enabling TLS
+}
+type Socket struct { // a set option is required, an unset one best-effort
+    LocalAddress              netip.Addr
+    Nagle                     cql.Option[bool]          // unset: off
+    Keepalive, Linger         cql.Option[time.Duration] // unset: off, the OS's
+    ReceiveBuffer, SendBuffer int                       // 0: the OS's
+}
+type Metadata struct {
+    Mode                   cql.Option[metadata.Mode] // unset: ModeFull
+    Keyspaces              []string                  // empty: all
+    Refresh, ServerTimeout cql.Option[time.Duration] // unset: 60s, derived from Timeout on ScyllaDB
+    Timeout                time.Duration             // 0: 31s
+    IgnoreEvents           []event.Kind
+}
+type SchemaChange struct {
+    Wait          cql.Option[SchemaChangeWait] // unset: SchemaChangeWaitRefresh
+    Poll, Timeout time.Duration                // 0: 200ms, 60s
+}
+type Startup struct{ ApplicationName, ApplicationVersion, ClientID, CQLVersion string } // CQLVersion "": 3.0.0
 type Pool interface{ /* sealed: PerShard, PerHost */ }
 type PerShard struct {
     Connections    int              // 0: 1
@@ -2201,8 +2233,7 @@ type ClientRoute struct { ConnectionID, Hostname string }
 func Connect(context.Context, config.Config) (*Session, error)
 ```
 
-`Connect` rejects the zero `Config`. `WithOnlyHost` connects only to the node
-with that host ID; it is a host filter and composes with `WithHostFilter`.
+`Connect` rejects the zero `Config`.
 
 Configuration covers autodiscovery, timeouts, pools/shards/source ports,
 DNS/dial hooks, TLS, auth-provider exchanges, LZ4/Snappy, coalescing/socket
@@ -2211,9 +2242,9 @@ configuration reporting, metadata scope/events/agreement,
 profiles/retry/speculation, observers/logger and timestamp generation. The
 native protocol version is not a setting: it comes from the session's dialect. TLS uses Go crypto/tls,
 validates host/CA by default, and never downgrades after a TLS failure unless
-`WithTLSFallback(true)` allows a one-way fallback for nodes that do not speak
+`TLS.Fallback` allows a one-way fallback for nodes that do not speak
 TLS yet: never after a verification failure, never for a node that has
-answered TLS, and not at all once every node has. `WithTLSIdentity` returns
+answered TLS, and not at all once every node has. `TLS.Identity` returns
 each dial's `endpoint.TLSIdentity{ServerName, VerifyName, ChainOnly, Verify}`:
 the SNI, the name the certificate must match, a chain-only check, and a check
 of its own over the `tls.ConnectionState`; a contact point's target has a zero
@@ -2226,8 +2257,8 @@ address. A contact point verified by name therefore says nothing of the
 discovered nodes, which are verified by IP: when no pool opens, `Connect`
 fails with a `cqlerr.ConnectError` (stage "connection pools") carrying each
 pool's error, and a certificate that does not name the IP says to set
-`ServerName` or `WithTLSIdentity`. `ConfigBuilder.WithTLS` copies a
-fixed `*tls.Config`; `WithTLSSource` takes a `TLSSource`
+`ServerName` or `TLS.Identity`. `ConfigBuilder.WithTLS` copies a
+fixed `TLS.Config`; `TLS.Source` takes a `TLSSource`
 (`TLSConfig() *tls.Config`) that the dialer asks for the config of every new
 connection; open connections keep theirs, and a nil result
 fails the dial. Build validates the source's config at that time. `TLSFileSource` (`NewTLSFileSource(base, TLSFiles, interval)`) loads the client
@@ -2305,9 +2336,9 @@ unbounded advertised counts.
 A Unix maintenance target is the single contact point `unix:/absolute/path`;
 a bare absolute path is accepted as a convenience. `Build` turns host discovery
 off unless `WithDiscovery` is set explicitly; explicit discovery, TLS, and an
-explicit `WithLocalAddress` on this transport fail with
+explicit `Socket.LocalAddress` on this transport fail with
 cqlerr.UnsupportedSettingError, whose `Setting` names the setter
-(`WithDiscovery`, `WithTLS`, `WithLocalAddress`), as every
+(`WithDiscovery`, `WithTLS`, `WithSocket`), as every
 UnsupportedSettingError's does, and mixing Unix and TCP contact points fails
 validation. Default shard settings do not target a Unix socket. An
 endpoint.Dialer receives an endpoint.DialTarget with Network `unix` and the
@@ -2326,8 +2357,10 @@ session, err := gocql.Connect(ctx, cfg)
 type DialTarget struct {
     Network, Address string
     LocalAddress netip.AddrPort
+    Endpoint Address // the translated endpoint; its host may be a DNS name
     Host metadata.HostSnapshot
     ShardID cql.Option[uint32]
+    Kind PortKind // zero for a Unix socket
 }
 type Dialer interface { DialContext(context.Context, DialTarget) (net.Conn, error) }
 type DialerFunc func(context.Context, DialTarget) (net.Conn, error)
@@ -2339,7 +2372,7 @@ type Peer struct {
     RPCAddress, BroadcastAddress, ListenAddress, PreferredIP netip.Addr
     Datacenter, Rack string
     HostID cql.UUID
-    Port, TLSPort, ShardAwarePort, ShardAwarePortTLS uint16 // TLSPort: WithTLSPort
+    Port, TLSPort, ShardAwarePort, ShardAwarePortTLS uint16 // TLSPort: config.TLS.Port
 }
 type Translator interface {
     Translate(ctx context.Context, peer Peer, addr netip.AddrPort, kind PortKind) (Address, error)
@@ -2349,6 +2382,11 @@ type PortKind uint8 // PortCQL, PortTLS, PortShardAware, PortShardAwareTLS
 type Address struct { Host string; Port uint16 } // Host: an IP address or a DNS name
 func AddressOf(netip.AddrPort) Address
 func (Address) String() string
+type Backoff struct { // a ReconnectPolicy; the default is {time.Second, 32 * time.Second, 0, true}
+    Min, Max    time.Duration // 0: 1s, 32s
+    MaxAttempts int           // 0: unlimited
+    Jitter      bool          // a delay from half the computed one up to it
+}
 
 // package auth
 const (
@@ -2364,8 +2402,16 @@ type Exchange interface {
     Success(context.Context, cql.Nullable[[]byte]) error
     Close()
 }
+type Validator interface{ Validate() error } // called once by Build
+var ErrNotAllowed error // KindUnauthorized: the server's class is not allowed
 func Password(username, password string, allowed ...string) Provider // none allowed: any authenticator class
+func PasswordFunc(get func(ctx context.Context) (user, password string, err error), allowed ...string) Provider // get per connection
 ```
+
+A `Provider.Start` error that `cqlerr.KindOf` classifies as
+`KindUnauthorized`, such as one wrapping `auth.ErrNotAllowed`, ends
+`WithConnectRetry` at once; any other error is retried as a connection
+failure.
 
 The context-aware endpoint.Dialer contract applies to all new connections.
 DefaultDialer implements the raw target contract; DialerFunc adapts a

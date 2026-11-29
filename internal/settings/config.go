@@ -8,7 +8,6 @@ import (
 	"crypto/tls"
 	"maps"
 	"math"
-	"math/rand/v2"
 	"net"
 	"net/netip"
 	"strconv"
@@ -134,7 +133,7 @@ type TLSSource = endpoint.TLSSource
 func DefaultConfig(contactPoints ...string) Config {
 	profile := InternalDefaultProfile()
 	profile.Routing = DefaultRouting()
-	return Config{ContactPoints: append([]string(nil), contactPoints...), Port: 9042, Protocol: 4, CQLVersion: "3.0.0", ConnectTimeout: 5 * time.Second, DNSTimeout: 5 * time.Second, KeepaliveInterval: 30 * time.Second, KeepaliveTimeout: 30 * time.Second, NoDelay: true, Pool: PoolOptions{ConnectionsPerShard: 1, MaxExcessPerShard: 2, MaxRequestsPerConnection: 32768, MaxOrphanedStreams: 1024, AdvancedShardAwareness: AdvancedShardAwarenessOptions{Enabled: true, SourcePortStart: 49152, SourcePortEnd: 65535}}, Metadata: MetadataOptions{Mode: metadata.ModeFull, InitialDiscovery: true, PeriodicRefresh: 60 * time.Second, RequestTimeout: 31 * time.Second, AgreementTimeout: 60 * time.Second, AgreementPoll: 200 * time.Millisecond, AutomaticAgreement: true, RefreshAfterAgreement: true, TopologyEvents: true, StatusEvents: true, SchemaEvents: true, ClientRouteEvents: true}, Limits: ProtocolLimits{MaxFrameBytes: 256 << 20, MaxDecompressedBytes: 256 << 20, MaxMetadataDepth: 64, MaxPagingStates: 65536, MaxPagingStateBytes: 16 << 20}, PreparedCacheSize: 1000, Partitioners: map[string]routing2.TokenPartitioner{"org.apache.cassandra.dht.Murmur3Partitioner": routing2.Murmur3TokenPartitioner, "Murmur3Partitioner": routing2.Murmur3TokenPartitioner, "com.scylladb.dht.CDCPartitioner": routing2.CDCTokenPartitioner, "CDCPartitioner": routing2.CDCTokenPartitioner}, DefaultProfile: &profile, Identity: IdentityOptions{DriverName: InternalDefaultDriverName, DriverVersion: InternalDefaultDriverVersion}, Reconnect: defaultReconnectPolicy{}, ReportConfiguration: true, Timestamps: DriverTimestamps(), LogRateLimit: logging.DefaultRateLimit}
+	return Config{ContactPoints: append([]string(nil), contactPoints...), Port: 9042, Protocol: 4, CQLVersion: "3.0.0", ConnectTimeout: 5 * time.Second, DNSTimeout: 5 * time.Second, KeepaliveInterval: 30 * time.Second, KeepaliveTimeout: 30 * time.Second, NoDelay: true, Pool: PoolOptions{ConnectionsPerShard: 1, MaxExcessPerShard: 2, MaxRequestsPerConnection: 32768, MaxOrphanedStreams: 1024, AdvancedShardAwareness: AdvancedShardAwarenessOptions{Enabled: true, SourcePortStart: 49152, SourcePortEnd: 65535}}, Metadata: MetadataOptions{Mode: metadata.ModeFull, InitialDiscovery: true, PeriodicRefresh: 60 * time.Second, RequestTimeout: 31 * time.Second, AgreementTimeout: 60 * time.Second, AgreementPoll: 200 * time.Millisecond, AutomaticAgreement: true, RefreshAfterAgreement: true, TopologyEvents: true, StatusEvents: true, SchemaEvents: true, ClientRouteEvents: true}, Limits: ProtocolLimits{MaxFrameBytes: 256 << 20, MaxDecompressedBytes: 256 << 20, MaxMetadataDepth: 64, MaxPagingStates: 65536, MaxPagingStateBytes: 16 << 20}, PreparedCacheSize: 1000, Partitioners: map[string]routing2.TokenPartitioner{"org.apache.cassandra.dht.Murmur3Partitioner": routing2.Murmur3TokenPartitioner, "Murmur3Partitioner": routing2.Murmur3TokenPartitioner, "com.scylladb.dht.CDCPartitioner": routing2.CDCTokenPartitioner, "CDCPartitioner": routing2.CDCTokenPartitioner}, DefaultProfile: &profile, Identity: IdentityOptions{DriverName: InternalDefaultDriverName, DriverVersion: InternalDefaultDriverVersion}, Reconnect: DefaultReconnect(), ReportConfiguration: true, Timestamps: DriverTimestamps(), LogRateLimit: logging.DefaultRateLimit}
 }
 
 // TimestampMode is where client timestamps come from.
@@ -198,7 +197,7 @@ func (config Config) Validate() error {
 		}
 	}
 	if config.Metadata.ServerTimeout.Set && config.Metadata.ServerTimeout.Value > 0 {
-		if err := ScyllaOnly(&config, "WithMetadataServerTimeout"); err != nil {
+		if err := ScyllaOnly(&config, "WithMetadata"); err != nil {
 			return err
 		}
 	}
@@ -214,7 +213,7 @@ func (config Config) Validate() error {
 		}
 	}
 	if config.CQLVersion == "" {
-		return cqltype.TypeValidation("WithCQLVersion", "must not be empty")
+		return cqltype.TypeValidation("WithStartup", "Startup.CQLVersion must not be empty")
 	}
 	for _, d := range []struct {
 		setter string
@@ -226,9 +225,9 @@ func (config Config) Validate() error {
 		{"WithWriteStallTimeout", config.WriteTimeout},
 		{"WithHeartbeat", config.KeepaliveInterval},
 		{"WithHeartbeat", config.KeepaliveTimeout},
-		{"WithTCPKeepalive", config.SocketKeepalive},
-		{"WithMetadataRefresh", config.Metadata.PeriodicRefresh},
-		{"WithMetadataTimeout", config.Metadata.RequestTimeout},
+		{"WithSocket", config.SocketKeepalive},
+		{"WithMetadata", config.Metadata.PeriodicRefresh},
+		{"WithMetadata", config.Metadata.RequestTimeout},
 	} {
 		if d.value < 0 {
 			return cqltype.TypeValidation(d.setter, "must not be negative, got %v", d.value)
@@ -240,7 +239,7 @@ func (config Config) Validate() error {
 	}{
 		{"WithConnectTimeout", config.ConnectTimeout},
 		{"WithDNSTimeout", config.DNSTimeout},
-		{"WithMetadataTimeout", config.Metadata.RequestTimeout},
+		{"WithMetadata", config.Metadata.RequestTimeout},
 	} {
 		if d.value == 0 {
 			return cqltype.TypeValidation(d.setter, "must be positive, got 0")
@@ -286,28 +285,28 @@ func (config Config) Validate() error {
 		}
 	}
 	if config.Linger.Set && (config.Linger.Value < 0 || config.Linger.Value/time.Second > math.MaxInt32) {
-		return cqltype.TypeValidation("WithLinger", "must be from 0 to %d seconds, got %v", math.MaxInt32, config.Linger.Value)
+		return cqltype.TypeValidation("WithSocket", "Socket.Linger must be from 0 to %d seconds, got %v", math.MaxInt32, config.Linger.Value)
 	}
 	if config.ReceiveBuffer < 0 {
-		return cqltype.TypeValidation("WithReceiveBuffer", "must not be negative, got %d", config.ReceiveBuffer)
+		return cqltype.TypeValidation("WithSocket", "Socket.ReceiveBuffer must not be negative, got %d", config.ReceiveBuffer)
 	}
 	if config.SendBuffer < 0 {
-		return cqltype.TypeValidation("WithSendBuffer", "must not be negative, got %d", config.SendBuffer)
+		return cqltype.TypeValidation("WithSocket", "Socket.SendBuffer must not be negative, got %d", config.SendBuffer)
 	}
 	if config.Metadata.AgreementTimeout <= 0 || config.Metadata.AgreementPoll <= 0 {
-		return cqltype.TypeValidation("WithSchemaAgreement", "poll and timeout must be positive")
+		return cqltype.TypeValidation("WithSchemaChange", "SchemaChange.Poll and SchemaChange.Timeout must be positive")
 	}
 	if timeout := config.Metadata.ServerTimeout; timeout.Set && timeout.Value < 0 {
-		return cqltype.TypeValidation("WithMetadataServerTimeout", "must not be negative, got %v", timeout.Value)
+		return cqltype.TypeValidation("WithMetadata", "Metadata.ServerTimeout must not be negative, got %v", timeout.Value)
 	}
 	if timeout := config.Metadata.ServerTimeout; timeout.Set && timeout.Value > 0 && timeout.Value >= config.Metadata.RequestTimeout {
-		return cqltype.TypeValidation("WithMetadataServerTimeout", "must be below WithMetadataTimeout (%v), so the server gives up first, got %v", config.Metadata.RequestTimeout, timeout.Value)
+		return cqltype.TypeValidation("WithMetadata", "Metadata.ServerTimeout must be below Metadata.Timeout (%v), so the server gives up first, got %v", config.Metadata.RequestTimeout, timeout.Value)
 	}
 	if config.Metadata.Mode > metadata.ModeFull {
-		return cqltype.TypeValidation("WithMetadataMode", "unknown mode %d", config.Metadata.Mode)
+		return cqltype.TypeValidation("WithMetadata", "Metadata.Mode is unknown, %d", config.Metadata.Mode)
 	}
 	if config.Metadata.Mode == metadata.ModeNone && len(config.Metadata.Keyspaces) > 0 {
-		return cqltype.TypeValidation("WithMetadataKeyspaces", "has no effect under metadata.ModeNone, which loads no schema")
+		return cqltype.TypeValidation("WithMetadata", "Metadata.Keyspaces has no effect under metadata.ModeNone, which loads no schema")
 	}
 	if routes := config.ClientRoutes; routes != nil {
 		if len(routes.ConnectionIDs) == 0 {
@@ -335,7 +334,7 @@ func (config Config) Validate() error {
 	keys := make(map[string]bool, len(config.Metadata.Keyspaces))
 	for _, keyspace := range config.Metadata.Keyspaces {
 		if keyspace == "" || keys[keyspace] {
-			return cqltype.TypeValidation("WithMetadataKeyspaces", "empty or repeated keyspace %q", keyspace)
+			return cqltype.TypeValidation("WithMetadata", "Metadata.Keyspaces holds an empty or repeated keyspace %q", keyspace)
 		}
 		keys[keyspace] = true
 	}
@@ -360,9 +359,9 @@ func (config Config) Validate() error {
 	case pool.MaxExcessPerShard < 0:
 		return cqltype.TypeValidation("WithPool", "MaxExcess must not be negative, got %d", pool.MaxExcessPerShard)
 	case pool.MaxRequestsPerConnection <= 0 || pool.MaxRequestsPerConnection > 32768:
-		return cqltype.TypeValidation("WithMaxRequestsPerConnection", "must be 1 to 32768, got %d", pool.MaxRequestsPerConnection)
+		return cqltype.TypeValidation("WithLimits", "MaxRequestsPerConnection must be 0 (the default) or 1 to 32768, got %d", pool.MaxRequestsPerConnection)
 	case pool.MaxOrphanedStreams < 0:
-		return cqltype.TypeValidation("WithMaxOrphanedStreams", "must not be negative, got %d", pool.MaxOrphanedStreams)
+		return cqltype.TypeValidation("WithLimits", "MaxOrphanedStreams must not be negative, got %d", pool.MaxOrphanedStreams)
 	}
 	if sa := pool.AdvancedShardAwareness; sa.Enabled && (sa.SourcePortStart < 1024 || sa.SourcePortStart > sa.SourcePortEnd) {
 		return cqltype.TypeValidation("WithPool", "SourcePorts %d-%d is not a range within 1024-65535", sa.SourcePortStart, sa.SourcePortEnd)
@@ -459,10 +458,12 @@ func (config Config) Snapshot() Config {
 	return config
 }
 
-type defaultReconnectPolicy struct{}
-
-// DefaultReconnect returns the reconnect policy DefaultConfig installs.
-func DefaultReconnect() ReconnectPolicy { return defaultReconnectPolicy{} }
+// DefaultReconnect returns the reconnect policy DefaultConfig installs: a
+// jittered endpoint.Backoff from DefaultReconnectBase to DefaultReconnectMax
+// without an attempt limit.
+func DefaultReconnect() ReconnectPolicy {
+	return endpoint.Backoff{Min: DefaultReconnectBase, Max: DefaultReconnectMax, Jitter: true}
+}
 
 // DefaultRouting returns a new routing policy of the default profile.
 func DefaultRouting() routing.RoutingPolicy {
@@ -502,11 +503,6 @@ const (
 
 // IsDefaultReconnect reports whether p is the policy DefaultConfig installs.
 func IsDefaultReconnect(p ReconnectPolicy) bool {
-	_, ok := p.(defaultReconnectPolicy)
-	return ok
-}
-
-func (defaultReconnectPolicy) Delay(attempt int) (time.Duration, bool) {
-	delay := DefaultReconnectBase << min(max(attempt-1, 0), 5) // up to DefaultReconnectMax
-	return delay/2 + time.Duration(rand.Int64N(int64(delay/2))), true
+	b, ok := p.(endpoint.Backoff)
+	return ok && b == DefaultReconnect()
 }

@@ -83,8 +83,8 @@ func TestEnumStrings(t *testing.T) {
 // TestEventKindZeroRejected checks that the zero event.Kind is not a server
 // event.
 func TestEventKindZeroRejected(t *testing.T) {
-	if _, err := config.New(config.ScyllaV4, "127.0.0.1").WithIgnoreEvents(event.Kind(0)).Build(); err == nil {
-		t.Fatal("WithIgnoreEvents accepted the zero event.Kind")
+	if _, err := config.New(config.ScyllaV4, "127.0.0.1").WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{0}}).Build(); err == nil {
+		t.Fatal("Metadata.IgnoreEvents accepted the zero event.Kind")
 	}
 }
 

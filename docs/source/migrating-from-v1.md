@@ -97,40 +97,41 @@ defer session.Close()
 | limits on frame sizes, metadata depth and paging state (none in v1) | `WithLimits(config.Limits{...})`; a zero field keeps its default |
 | `cluster.NumConns` | `WithPool(config.PerShard{Connections: n})` keeps shard awareness on ScyllaDB; `WithPool(config.PerHost{Connections: n})` keeps n per node |
 | `cluster.MaxExcessShardConnectionsRate` | `WithPool(config.PerShard{MaxExcess: cql.Some(n)})`, a number of connections per shard rather than a rate |
-| `cluster.MaxRequestsPerConn` | `WithMaxRequestsPerConnection(n)` |
+| `cluster.MaxRequestsPerConn` | `WithLimits(config.Limits{MaxRequestsPerConnection: n})` |
 | `cluster.Port` | `WithPort(port)` |
-| `cluster.Authenticator = gocql.PasswordAuthenticator{...}` | `WithAuth(auth.Password(user, password))`; v1's `AllowedAuthenticators` follow the password, `auth.Password(user, password, allowed...)`, with constants such as `auth.PasswordAuthenticator` for the classes, and as in v1 none allows any. Other mechanisms implement `auth.Provider` |
-| `cluster.SslOpts` | `WithTLS(*tls.Config)`; `config.LoadTLSFiles(base, config.TLSFiles{CertFile, KeyFile, CAFile})` reads v1's `CertPath`, `KeyPath` and `CaPath`, and `WithTLSSource` with a source from `config.NewTLSFileSource` reloads them. v1 skipped verification unless `EnableHostVerification` was set; v2 verifies by default: without a `ServerName` each connection checks that the node's certificate names its IP address, so a node certificate without its IP address needs the base's `ServerName` set to a name it carries, or `WithTLSIdentity` returning a `VerifyName` per node, or `ChainOnly` to check the chain alone. `InsecureSkipVerify` reproduces v1's default and is not recommended |
+| `cluster.Authenticator = gocql.PasswordAuthenticator{...}` | `WithAuth(auth.Password(user, password))`; v1's `AllowedAuthenticators` follow the password, `auth.Password(user, password, allowed...)`, with constants such as `auth.PasswordAuthenticator` for the classes, and as in v1 none allows any. A class not allowed fails with an error wrapping `auth.ErrNotAllowed`, which `WithConnectRetry` does not retry. `auth.PasswordFunc(get, allowed...)` asks `get` for the credentials of every connection, for rotating them. Other mechanisms implement `auth.Provider` |
+| `cluster.SslOpts` | `WithTLS(config.TLS{Config: tlsConfig})`; `config.LoadTLSFiles(base, config.TLSFiles{CertFile, KeyFile, CAFile})` reads v1's `CertPath`, `KeyPath` and `CaPath`, and `config.TLS{Source: files}` with a source from `config.NewTLSFileSource` reloads them. v1 skipped verification unless `EnableHostVerification` was set; v2 verifies by default: without a `ServerName` each connection checks that the node's certificate names its IP address, so a node certificate without its IP address needs the base's `ServerName` set to a name it carries, or `TLS.Identity` returning a `VerifyName` per node, or `ChainOnly` to check the chain alone. `InsecureSkipVerify` reproduces v1's default and is not recommended |
 | `cluster.Compressor` | `WithCompression(cql.LZ4Compression)` or `cql.SnappyCompression` |
 | `cluster.PoolConfig.HostSelectionPolicy` | the default policy is token-aware; `WithLocalDatacenter(dc)` and `WithLocalRack(rack)` set its locality, and `routing.NewPolicy(routing.Options{...})` in the profile's `WithRouting` changes the rest; see [load balancing](load-balancing.md) |
 | `cluster.RetryPolicy` | the profile's `WithRetry(policy)`, for example `retry.Safe{MaxAttempts: n}` with n attempts in all; `WithRetry(nil)` is the default, and `retry.NeverRetry{}` disables retries; see [retries](retry-policy.md) |
-| `cluster.ReconnectionPolicy` | `WithReconnect(endpoint.ReconnectPolicy)`, or `endpoint.ReconnectFunc` for a function; its `Delay(attempt)` counts from 1, where v1's `GetInterval(currentRetry)` counted from 0. `WithReconnect(nil)` is the default backoff; a policy whose `Delay` returns false never reconnects |
+| `cluster.ReconnectionPolicy` | `WithReconnect(endpoint.ReconnectPolicy)`, or `endpoint.ReconnectFunc` for a function; its `Delay(attempt)` counts from 1, where v1's `GetInterval(currentRetry)` counted from 0. `WithReconnect(nil)` is the default, `endpoint.Backoff{Min: time.Second, Max: 32 * time.Second, Jitter: true}`; `endpoint.Backoff` with other bounds and `MaxAttempts` replaces v1's `ExponentialReconnectionPolicy`, and a policy whose `Delay` returns false never reconnects |
 | `cluster.ConvictionPolicy` | `WithConviction(endpoint.ConvictionPolicy)`; the default is `endpoint.SimpleConvictionPolicy{}` |
-| `cluster.HostFilter` | `WithHostFilter(func(metadata.HostSnapshot) bool)` |
+| `cluster.HostFilter` | `WithHostFilter(func(metadata.HostSnapshot) bool)`; to connect to one node by host ID, keep `host.HostID == id` |
 | `cluster.AddressTranslator` | `WithAddressTranslator(endpoint.Translator)`; `Translate` is asked for the one endpoint a dial opens, its `endpoint.PortKind` saying which (`PortCQL`, `PortTLS`, `PortShardAware`, `PortShardAwareTLS`), and returns an `endpoint.Address`, `endpoint.AddressOf(addr)` for an address unchanged, whose host may be a DNS name: the driver resolves it once per dial and verifies TLS against it |
 | `cluster.DNSResolver` | `WithResolver(endpoint.Resolver)`; `*net.Resolver` satisfies it |
 | `cluster.Dialer` | `WithDialer(endpoint.Dialer)`; wrap `endpoint.DefaultDialer{}` to keep the default dial |
-| `cluster.SocketKeepalive` | `WithTCPKeepalive(period)` |
+| `cluster.SocketKeepalive` | `WithSocket(config.Socket{Keepalive: cql.Some(period)})`; `Socket` also holds the source address, Nagle's algorithm, linger and buffer sizes |
 | `cluster.DisableShardAwarePort` | `WithPool(config.PerShard{ShardAwarePort: cql.Some(false)})`; `PerShard.SourcePorts` sets the source ports |
 | `cluster.ClientRoutesConfig` | `WithClientRoutes(config.ClientRoute{ConnectionID: id, Hostname: host}, ...)` |
 | `cluster.Logger` | `WithLogger(*slog.Logger)`; `WithLogRateLimit(d)` sets how repeated records are collapsed, zero for none |
 | `cluster.QueryObserver`, `BatchObserver` | `WithObserver(observe.Hooks{...})` |
 | `cluster.DisableInitialHostLookup` (contact points only) | `WithDiscovery(false)` |
 | `cluster.DefaultTimestamp = false` | `WithTimestampGenerator(nil)` |
-| `cluster.CQLVersion` | `WithCQLVersion(version)` |
+| `cluster.CQLVersion` | `WithStartup(config.Startup{CQLVersion: version})` |
 | `cluster.MaxPreparedStmts` | `WithPreparedCacheSize(n)` |
-| `cluster.MaxWaitSchemaAgreement` | `WithSchemaAgreement(poll, timeout)`; `WithSchemaChangeWait` chooses whether a schema change waits for agreement |
-| `cluster.MetadataSchemaRequestTimeout` | `WithMetadataTimeout(d)`; on ScyllaDB `WithMetadataServerTimeout(d)` sets the `USING TIMEOUT` of metadata queries |
-| `cluster.ApplicationInfo` | `WithApplication(name, version)` and `WithClientID(id)` |
-| `cluster.Events.DisableNodeStatusEvents`, `DisableTopologyEvents`, `DisableSchemaEvents` | `WithIgnoreEvents(event.KindStatus, event.KindTopology, event.KindSchema)` |
+| `cluster.MaxWaitSchemaAgreement` | `WithSchemaChange(config.SchemaChange{Timeout: d})`; its `Poll` sets the poll interval and its `Wait` whether a schema change waits for agreement |
+| `cluster.MetadataSchemaRequestTimeout` | `WithMetadata(config.Metadata{Timeout: d})`; on ScyllaDB its `ServerTimeout` sets the `USING TIMEOUT` of metadata queries |
+| `cluster.ApplicationInfo` | `WithStartup(config.Startup{ApplicationName: name, ApplicationVersion: version, ClientID: id})` |
+| `cluster.Events.DisableNodeStatusEvents`, `DisableTopologyEvents`, `DisableSchemaEvents` | `WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindStatus, event.KindTopology, event.KindSchema}})` |
+| `cluster.Consistency` with `SerialConsistency` 0 (no serial consistency) | no equivalent: every request carries a serial consistency, LOCAL_SERIAL unless the profile's `WithSerialConsistency` says SERIAL; statements that are not conditional ignore it |
 | `cluster.DisableDriverConfigReporting` | `WithConfigReport(false)` |
-| `cluster.InitialReconnectionPolicy` | `WithConnectRetry(endpoint.ReconnectPolicy)`; without it `Connect` tries once. It never retries rejected credentials, an invalid request or a `cqlerr.ServerMismatchError` |
+| `cluster.InitialReconnectionPolicy` | `WithConnectRetry(endpoint.ReconnectPolicy)`; without it `Connect` tries once. It never retries rejected credentials, an authenticator class not allowed (`auth.ErrNotAllowed`), an invalid request or a `cqlerr.ServerMismatchError`; `endpoint.Backoff` is a ready-made policy |
 | `cluster.ReconnectInterval` | no equivalent: a down node's pool is reopened under `WithReconnect` |
 | `cluster.WriteCoalesceWaitTime` | no equivalent: a connection's writer sends every request queued while it was busy in one write |
 | `cluster.IgnorePeerAddr` | no equivalent: use `WithAddressTranslator` to dial nodes elsewhere than they advertise |
 | `cluster.MaxRoutingKeyInfo` | no equivalent: routing key information comes from each prepared statement's metadata, cached with it under `WithPreparedCacheSize` |
 | `cluster.DisableSkipMetadata` | no equivalent: the driver decides for each execution whether to ask for result metadata |
-| `cluster.HostDialer` | no equivalent: `WithDialer(endpoint.Dialer)` dials an `endpoint.DialTarget`, and the driver applies TLS (`WithTLS`, `WithTLSSource`, `WithTLSIdentity`) on top |
+| `cluster.HostDialer` | no equivalent: `WithDialer(endpoint.Dialer)` dials an `endpoint.DialTarget`, and the driver applies TLS (`WithTLS`) on top; `DialTarget.Kind` and `DialTarget.Endpoint` name the endpoint dialed and its translated host |
 | `cluster.AuthProvider` | no equivalent: an `auth.Provider` passed to `WithAuth` gets each connection's host in `Start` |
 | `cluster.WarningsHandlerBuilder` | no equivalent: `cql.Result.Warnings()` returns a request's warnings, and `cqlerr.ExecutionError.Result.Warnings()` those of a failed one |
 | `cluster.FrameHeaderObserver`, `cluster.StreamObserver`, `cluster.ConnectObserver` | no equivalent: `WithObserver(observe.Hooks{...})` observes requests and attempts, and `WithLogger` logs connection events |

@@ -4,11 +4,9 @@
 package config
 
 import (
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -16,7 +14,6 @@ import (
 	"github.com/scylladb/gocql/v2/auth"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/endpoint"
-	"github.com/scylladb/gocql/v2/event"
 	implRouting "github.com/scylladb/gocql/v2/internal/routing"
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/metadata"
@@ -47,16 +44,18 @@ type Config struct {
 // A ConfigBuilder is not safe for concurrent use. Start one with New: Build
 // rejects a zero ConfigBuilder with a cql.ValidationError.
 type ConfigBuilder struct {
-	profile          *ProfileBuilder
-	pool             Pool
-	ignoredEvents    []event.Kind
-	routes           []ClientRoute
-	settings         implSettings.Config
-	onlyHost         cql.Option[cql.UUID]
-	discoveryChosen  bool
-	portChosen       bool
-	schemaChangeWait SchemaChangeWait
-	dialect          Dialect
+	profile         *ProfileBuilder
+	pool            Pool
+	startup         Startup
+	tls             TLS
+	routes          []ClientRoute
+	socket          Socket
+	metadata        Metadata
+	settings        implSettings.Config
+	schemaChange    SchemaChange
+	discoveryChosen bool
+	portChosen      bool
+	dialect         Dialect
 	// started reports that New made the builder.
 	started bool
 }
@@ -66,7 +65,7 @@ type ConfigBuilder struct {
 // path (optionally prefixed with "unix:"); for a socket, no host discovery is
 // filled in unless chosen. Build rejects the zero Dialect.
 func New(dialect Dialect, contactPoints ...string) *ConfigBuilder {
-	return &ConfigBuilder{settings: implSettings.DefaultConfig(contactPoints...), profile: NewProfile(), dialect: dialect, schemaChangeWait: SchemaChangeWaitRefresh, started: true}
+	return &ConfigBuilder{settings: implSettings.DefaultConfig(contactPoints...), profile: NewProfile(), dialect: dialect, started: true}
 }
 
 // Clone returns an independent copy of the builder, so a shared base can be
@@ -81,7 +80,8 @@ func (b *ConfigBuilder) Clone() *ConfigBuilder {
 		profile := *b.profile
 		c.profile = &profile
 	}
-	c.ignoredEvents = slices.Clone(b.ignoredEvents)
+	c.metadata.Keyspaces = slices.Clone(b.metadata.Keyspaces)
+	c.metadata.IgnoreEvents = slices.Clone(b.metadata.IgnoreEvents)
 	c.routes = slices.Clone(b.routes)
 	return &c
 }
@@ -116,7 +116,7 @@ func (b *ConfigBuilder) Build() (Config, error) {
 			settings.Metadata.InitialDiscovery = false
 		}
 	}
-	if v, ok := settings.Auth.(interface{ Validate() error }); ok {
+	if v, ok := settings.Auth.(auth.Validator); ok {
 		if err := v.Validate(); err != nil {
 			if _, ok := errors.AsType[*cql.ValidationError](err); !ok {
 				err = &cql.ValidationError{Field: "WithAuth", Err: err}
@@ -124,58 +124,16 @@ func (b *ConfigBuilder) Build() (Config, error) {
 			return Config{}, err
 		}
 	}
-	if settings.Identity.ApplicationVersion != "" && settings.Identity.ApplicationName == "" {
-		return Config{}, &cql.ValidationError{Field: "WithApplication", Err: errors.New("a version requires a name")}
-	}
-	if settings.TLSSource != nil {
-		settings.TLS = settings.TLSSource.TLSConfig()
-		if settings.TLS == nil {
-			return Config{}, &cql.ValidationError{Field: "WithTLSSource", Err: errors.New("source returned no config")}
-		}
-	}
-	if settings.TLS == nil {
-		for _, set := range []struct {
-			name string
-			on   bool
-		}{{"WithTLSIdentity", settings.TLSIdentity != nil}, {"WithTLSPort", settings.TLSPort != 0}, {"WithTLSFallback", settings.TLSFallback}} {
-			if set.on {
-				return Config{}, &cql.ValidationError{Field: set.name, Err: errors.New("requires WithTLS or WithTLSSource")}
-			}
-		}
-	}
-	if settings.TLSPort != 0 && settings.ClientRoutes != nil {
-		return Config{}, &cql.ValidationError{Field: "WithTLSPort", Err: errors.New("client routes choose their own ports")}
-	}
-	if err := applyPool(&settings, b.pool); err != nil {
-		return Config{}, err
-	}
-	if b.onlyHost.Set {
-		id := b.onlyHost.Value
-		if id.IsZero() {
-			return Config{}, &cql.ValidationError{Field: "WithOnlyHost", Err: errors.New("empty host ID")}
-		}
-		keep := settings.HostFilter
-		settings.HostFilter = func(host metadata.HostSnapshot) bool { return host.HostID == id && (keep == nil || keep(host)) }
-	}
-	switch b.schemaChangeWait {
-	case SchemaChangeWaitNone, SchemaChangeWaitAgreement, SchemaChangeWaitRefresh:
-		settings.Metadata.AutomaticAgreement = b.schemaChangeWait >= SchemaChangeWaitAgreement
-		settings.Metadata.RefreshAfterAgreement = b.schemaChangeWait == SchemaChangeWaitRefresh
-	default:
-		return Config{}, &cql.ValidationError{Field: "WithSchemaChangeWait", Err: fmt.Errorf("%v is not SchemaChangeWaitNone, SchemaChangeWaitAgreement or SchemaChangeWaitRefresh", b.schemaChangeWait)}
-	}
-	for _, kind := range b.ignoredEvents {
-		switch kind {
-		case event.KindTopology:
-			settings.Metadata.TopologyEvents = false
-		case event.KindStatus:
-			settings.Metadata.StatusEvents = false
-		case event.KindSchema:
-			settings.Metadata.SchemaEvents = false
-		case event.KindClientRoute:
-			settings.Metadata.ClientRouteEvents = false
-		default:
-			return Config{}, &cql.ValidationError{Field: "WithIgnoreEvents", Err: fmt.Errorf("%v is not a server event", kind)}
+	for _, apply := range []func(*implSettings.Config) error{
+		func(s *implSettings.Config) error { return applyStartup(s, b.startup) },
+		func(s *implSettings.Config) error { return applyTLS(s, b.tls) },
+		func(s *implSettings.Config) error { return applySocket(s, b.socket) },
+		func(s *implSettings.Config) error { return applyPool(s, b.pool) },
+		func(s *implSettings.Config) error { return applyMetadata(s, b.metadata) },
+		func(s *implSettings.Config) error { return applySchemaChange(s, b.schemaChange) },
+	} {
+		if err := apply(&settings); err != nil {
+			return Config{}, err
 		}
 	}
 	if err := settings.Validate(); err != nil {
@@ -222,68 +180,23 @@ func (b *ConfigBuilder) WithAuth(provider auth.Provider) *ConfigBuilder {
 	return b
 }
 
-// WithTLS encrypts every connection with a copy of config, taken now. Unless
-// config skips verification or names a server, each connection verifies the
-// node's IP address; WithTLSIdentity changes the names per node. A nil config selects plaintext. It replaces
-// WithTLSSource. Default plaintext.
-func (b *ConfigBuilder) WithTLS(config *tls.Config) *ConfigBuilder {
-	if config == nil {
-		b.settings.TLSSource = nil
-	} else {
-		b.settings.TLSSource = staticTLS{config: implSettings.InternalCloneV2TLSConfig(config)}
+// WithTLS encrypts connections as tls says: with a fixed tls.Config
+// (TLS.Config, copied now) or with the configuration a source returns on
+// each dial (TLS.Source), each node's identity, port and plaintext fallback
+// chosen in the same value:
+//
+//	b.WithTLS(config.TLS{Config: &tls.Config{RootCAs: pool}})
+//
+// Each call replaces the whole setting, and the zero TLS selects plaintext.
+// Build rejects a TLS that sets both Config and Source, or sets another
+// field without either, and the field that is wrong is named in the
+// cql.ValidationError's message, its Field being "WithTLS". Default
+// plaintext.
+func (b *ConfigBuilder) WithTLS(tls TLS) *ConfigBuilder {
+	if tls.Config != nil {
+		tls.Config = implSettings.InternalCloneV2TLSConfig(tls.Config)
 	}
-	return b
-}
-
-// WithTLSSource encrypts every connection with the configuration source
-// returns when the connection is dialed, for one that changes while the
-// session runs: NewTLSFileSource or your own endpoint.TLSSource. Build validates the
-// configuration source returns at that time. Verification is as for WithTLS.
-// A nil source selects plaintext. It replaces WithTLS.
-func (b *ConfigBuilder) WithTLSSource(source endpoint.TLSSource) *ConfigBuilder {
-	b.settings.TLSSource = source
-	return b
-}
-
-// WithTLSIdentity sets the function that chooses each TLS connection's
-// identity: the SNI it sends, the name the node's certificate must match, a
-// chain-only check, and a check of its own. The driver calls it once per
-// dial, with the target being dialed, on the dialing goroutine, so it must
-// not block. Target.Host.HostID is zero for a contact point dialed before the
-// driver has learned the node's identity: return an identity that needs only
-// its address then. The certificates, CAs and cipher settings stay those of
-// the session's single TLS configuration. It requires WithTLS or
-// WithTLSSource. Nil restores the defaults, which WithTLS describes.
-func (b *ConfigBuilder) WithTLSIdentity(identity func(target endpoint.DialTarget) endpoint.TLSIdentity) *ConfigBuilder {
-	b.settings.TLSIdentity = identity
-	return b
-}
-
-// WithTLSPort dials TLS connections on port of every node instead of its CQL
-// port: ScyllaDB's and Cassandra's native_transport_port_ssl, which serves
-// TLS beside the plaintext port. The address translator is asked for it as
-// endpoint.PortTLS. Shard-aware TLS connections keep the port each node
-// advertises. It requires WithTLS or WithTLSSource; client routes choose
-// their own ports and reject it. Zero, the default, dials the CQL port.
-func (b *ConfigBuilder) WithTLSPort(port uint16) *ConfigBuilder {
-	b.settings.TLSPort = port
-	return b
-}
-
-// WithTLSFallback(true) lets a session reach a cluster while TLS is being
-// enabled on it, node by node. Each dial tries TLS first, on WithTLSPort's
-// port when set. When the node does not speak TLS there (it answers with
-// something other than TLS, closes the connection during the handshake, or
-// refuses the TLS port), the dial falls back to plaintext on the CQL port.
-// A certificate that fails verification never falls back. The fallback is
-// one-way: once a node has answered TLS it is never dialed in plaintext
-// again, and once every node of the cluster has, the session stops falling
-// back at all. Plaintext connections opened earlier stay until they close.
-// An attacker on the network can still downgrade a node that has not yet
-// answered TLS, so turn it off once the rollout is done. It requires WithTLS
-// or WithTLSSource. Default false: a TLS session never dials in plaintext.
-func (b *ConfigBuilder) WithTLSFallback(on bool) *ConfigBuilder {
-	b.settings.TLSFallback = on
+	b.tls = tls
 	return b
 }
 
@@ -293,18 +206,13 @@ func (b *ConfigBuilder) WithCompression(compression cql.Compression) *ConfigBuil
 	return b
 }
 
-// WithCQLVersion sets the CQL version sent in STARTUP. Default "3.0.0".
-func (b *ConfigBuilder) WithCQLVersion(version string) *ConfigBuilder {
-	b.settings.CQLVersion = version
-	return b
-}
-
 // WithLimits caps what the session accepts from servers and keeps for paging.
 // A zero field keeps the driver's default for that limit; Build rejects a
 // negative one, or one above its maximum. Each call replaces the complete
 // limits setting. Default the zero Limits.
 func (b *ConfigBuilder) WithLimits(limits Limits) *ConfigBuilder {
-	defaults := implSettings.DefaultConfig().Limits
+	all := implSettings.DefaultConfig()
+	defaults := all.Limits
 	pick := func(set, def int64) int64 {
 		if set == 0 {
 			return def
@@ -318,6 +226,8 @@ func (b *ConfigBuilder) WithLimits(limits Limits) *ConfigBuilder {
 		MaxPagingStates:      int(pick(int64(limits.MaxPagingStates), int64(defaults.MaxPagingStates))),
 		MaxPagingStateBytes:  pick(limits.MaxPagingStateBytes, defaults.MaxPagingStateBytes),
 	}
+	b.settings.Pool.MaxRequestsPerConnection = int(pick(int64(limits.MaxRequestsPerConnection), int64(all.Pool.MaxRequestsPerConnection)))
+	b.settings.Pool.MaxOrphanedStreams = int(pick(int64(limits.MaxOrphanedStreams), int64(all.Pool.MaxOrphanedStreams)))
 	return b
 }
 
@@ -327,12 +237,11 @@ func (b *ConfigBuilder) WithLimits(limits Limits) *ConfigBuilder {
 //
 // The other connection settings still apply to a custom dialer. The dial
 // context carries the WithConnectTimeout deadline. The source address chosen
-// by WithLocalAddress or advanced shard awareness is in
+// by Socket.LocalAddress or advanced shard awareness is in
 // endpoint.DialTarget.LocalAddress, and a connection from another source is
-// rejected. WithNagle, WithTCPKeepalive, WithReceiveBuffer, WithSendBuffer
-// and WithLinger are set on the returned TCP connection afterwards; a wrapper
-// that hides those controls fails the connection with a
-// cqlerr.UnsupportedSettingError. A custom dialer may wrap
+// rejected. The other WithSocket options are set on the returned TCP
+// connection afterwards; a wrapper that hides the control of an option that
+// is set fails the connection with a cqlerr.UnsupportedSettingError. A custom dialer may wrap
 // endpoint.DefaultDialer.
 func (b *ConfigBuilder) WithDialer(dialer endpoint.Dialer) *ConfigBuilder {
 	b.settings.Dialer = dialer
@@ -347,9 +256,16 @@ func (b *ConfigBuilder) WithResolver(resolver endpoint.Resolver) *ConfigBuilder 
 	return b
 }
 
-// WithLocalAddress sets the source address of every connection. Default any.
-func (b *ConfigBuilder) WithLocalAddress(address netip.Addr) *ConfigBuilder {
-	b.settings.LocalAddress = address
+// WithSocket sets the TCP socket options of every connection: its source
+// address, Nagle's algorithm, keepalive, linger and buffer sizes. An option
+// left unset keeps its default best-effort, and one that is set is required
+// of a WithDialer connection; see Socket. Each call replaces the whole
+// setting, and the zero Socket restores the defaults: any source address,
+// TCP_NODELAY, no keepalive, and the OS's linger and buffers. Build rejects a
+// negative field, and the field that is wrong is named in the
+// cql.ValidationError's message, its Field being "WithSocket".
+func (b *ConfigBuilder) WithSocket(socket Socket) *ConfigBuilder {
+	b.socket = socket
 	return b
 }
 
@@ -363,53 +279,6 @@ func (b *ConfigBuilder) WithConnectTimeout(d time.Duration) *ConfigBuilder {
 // WithDNSTimeout bounds one name lookup; Build rejects zero. Default 5s.
 func (b *ConfigBuilder) WithDNSTimeout(d time.Duration) *ConfigBuilder {
 	b.settings.DNSTimeout = d
-	return b
-}
-
-// WithNagle turns Nagle's algorithm on or off. Off sets TCP_NODELAY. Default
-// off.
-//
-// The default is applied best-effort: a connection from WithDialer that does
-// not expose SetNoDelay, directly or through an Unwrap() net.Conn method,
-// keeps the OS's setting. Once this setter is called, such a connection
-// fails to open with an UnsupportedSettingError.
-func (b *ConfigBuilder) WithNagle(on bool) *ConfigBuilder {
-	b.settings.NoDelay = !on
-	b.settings.ChosenSocketOptions |= implSettings.SocketNoDelay
-	return b
-}
-
-// WithTCPKeepalive enables TCP keepalive probes with period; zero turns them
-// off. Default off.
-//
-// The default is applied best-effort, as for WithNagle: a connection that
-// does not expose SetKeepAlive keeps the OS's setting unless this setter was
-// called.
-func (b *ConfigBuilder) WithTCPKeepalive(period time.Duration) *ConfigBuilder {
-	b.settings.SocketKeepalive = period
-	b.settings.ChosenSocketOptions |= implSettings.SocketKeepalive
-	return b
-}
-
-// WithReceiveBuffer sets SO_RCVBUF in bytes; zero keeps the OS's. Default
-// the OS's.
-func (b *ConfigBuilder) WithReceiveBuffer(bytes int) *ConfigBuilder {
-	b.settings.ReceiveBuffer = bytes
-	return b
-}
-
-// WithSendBuffer sets SO_SNDBUF in bytes; zero keeps the OS's. Default the
-// OS's.
-func (b *ConfigBuilder) WithSendBuffer(bytes int) *ConfigBuilder {
-	b.settings.SendBuffer = bytes
-	return b
-}
-
-// WithLinger sets SO_LINGER, which counts whole seconds: a fraction of a
-// second rounds up, so WithLinger(1500*time.Millisecond) lingers for 2s.
-// WithLinger(0) resets connections on close. Default the OS's.
-func (b *ConfigBuilder) WithLinger(d time.Duration) *ConfigBuilder {
-	b.settings.Linger = cql.Some(implSettings.CeilDuration(d, time.Second))
 	return b
 }
 
@@ -453,20 +322,6 @@ func (b *ConfigBuilder) WithPool(pool Pool) *ConfigBuilder {
 	return b
 }
 
-// WithMaxRequestsPerConnection caps in-flight requests per connection, at most
-// 32768. Default 32768.
-func (b *ConfigBuilder) WithMaxRequestsPerConnection(n int) *ConfigBuilder {
-	b.settings.Pool.MaxRequestsPerConnection = n
-	return b
-}
-
-// WithMaxOrphanedStreams caps streams abandoned by cancelled requests before a
-// connection is recycled; zero recycles it on the first. Default 1024.
-func (b *ConfigBuilder) WithMaxOrphanedStreams(n int) *ConfigBuilder {
-	b.settings.Pool.MaxOrphanedStreams = n
-	return b
-}
-
 // WithDiscovery chooses whether the session discovers and connects to the
 // cluster's nodes (true) or connects only to the contact points (false).
 // Default true, except for a Unix socket, where it is false unless chosen.
@@ -499,18 +354,15 @@ func (b *ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder {
 	return b
 }
 
-// WithHostFilter skips nodes for which keep returns false. Default all nodes.
+// WithHostFilter skips nodes for which keep returns false. To connect to
+// one node only, by its host ID as Session.Metadata reports it, keep that
+// node; the contact points still serve discovery:
+//
+//	b.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.HostID == id })
+//
+// Default all nodes.
 func (b *ConfigBuilder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *ConfigBuilder {
 	b.settings.HostFilter = keep
-	return b
-}
-
-// WithOnlyHost connects only to the node with host ID id, as reported by
-// Session.Metadata. It composes with WithHostFilter: a node is used when it
-// is id and the filter keeps it. The contact points still serve discovery.
-// Build rejects an empty id. Default all nodes.
-func (b *ConfigBuilder) WithOnlyHost(id cql.UUID) *ConfigBuilder {
-	b.onlyHost = cql.Some(id)
 	return b
 }
 
@@ -543,7 +395,8 @@ func (b *ConfigBuilder) WithClientRoutes(routes ...ClientRoute) *ConfigBuilder {
 //
 //	endpoint.ReconnectFunc(func(int) (time.Duration, bool) { return 0, false })
 //
-// Default jittered backoff from 1s to 32s.
+// Default endpoint.Backoff{Min: time.Second, Max: 32 * time.Second, Jitter:
+// true}: jittered backoff from 1s to 32s, without an attempt limit.
 func (b *ConfigBuilder) WithReconnect(policy endpoint.ReconnectPolicy) *ConfigBuilder {
 	if policy == nil {
 		policy = implSettings.DefaultReconnect()
@@ -557,8 +410,11 @@ func (b *ConfigBuilder) WithReconnect(policy endpoint.ReconnectPolicy) *ConfigBu
 // contact point failed: after the nth failed round, Connect waits
 // policy.Delay(n) and tries again, until Delay declines or Connect's context
 // ends. A failure no retry can fix ends Connect at once: rejected
-// credentials (cqlerr.KindUnauthorized), an invalid request or protocol
-// violation (cqlerr.KindInvalid, cqlerr.KindProtocol), and a
+// credentials, or an authenticator class auth.Password does not allow
+// (cqlerr.KindUnauthorized), an invalid request or protocol
+// violation (cqlerr.KindInvalid, cqlerr.KindProtocol), a closed session
+// (cqlerr.KindClosed), a canceled or expired context (cqlerr.KindCanceled),
+// including an auth.Provider's own context.DeadlineExceeded, and a
 // cqlerr.ServerMismatchError. A negative delay gives up, as false does. nil, the
 // default, tries once; WithReconnect, which reopens the connections of a
 // session that is running, does not apply to Connect.
@@ -576,19 +432,30 @@ func (b *ConfigBuilder) WithConviction(policy endpoint.ConvictionPolicy) *Config
 	return b
 }
 
-// WithMetadataMode selects how much schema metadata is loaded. Default
-// metadata.ModeFull. Loading less costs routing: the metadata.Mode values say
-// what each mode keeps.
-func (b *ConfigBuilder) WithMetadataMode(mode metadata.Mode) *ConfigBuilder {
-	b.settings.Metadata.Mode = mode
+// WithMetadata chooses what cluster metadata the session loads and how: the
+// schema mode and keyspaces, the periodic refresh, the request timeouts and
+// the server events it ignores; see Metadata. Each call replaces the whole
+// setting, and the zero Metadata restores the defaults: metadata.ModeFull
+// for every keyspace, refreshed every 60s, 31s per request, every event.
+// Build rejects a value it cannot use, and the field that is wrong is named
+// in the cql.ValidationError's message, its Field being "WithMetadata".
+// Discovery is WithDiscovery's.
+func (b *ConfigBuilder) WithMetadata(metadata Metadata) *ConfigBuilder {
+	metadata.Keyspaces = slices.Clone(metadata.Keyspaces)
+	metadata.IgnoreEvents = slices.Clone(metadata.IgnoreEvents)
+	b.metadata = metadata
 	return b
 }
 
-// WithMetadataKeyspaces limits schema metadata to keyspaces. Build rejects it
-// under metadata.ModeNone, which loads no schema. Connect logs a warning when
-// the session keyspace (WithKeyspace) is not among them. Default all.
-func (b *ConfigBuilder) WithMetadataKeyspaces(keyspaces ...string) *ConfigBuilder {
-	b.settings.Metadata.Keyspaces = append([]string(nil), keyspaces...)
+// WithSchemaChange chooses what a statement that changes the schema waits
+// for before it returns, and how schema agreement is polled; see
+// SchemaChange. Each call replaces the whole setting, and the zero
+// SchemaChange restores the defaults: SchemaChangeWaitRefresh, polling every
+// 200ms for up to 60s. Build rejects a value it cannot use, and the field that
+// is wrong is named in the cql.ValidationError's message, its Field being
+// "WithSchemaChange".
+func (b *ConfigBuilder) WithSchemaChange(change SchemaChange) *ConfigBuilder {
+	b.schemaChange = change
 	return b
 }
 
@@ -603,64 +470,6 @@ func (b *ConfigBuilder) WithPartitioner(name string, partitioner routing.TokenPa
 		b.settings.Partitioners = make(map[string]routing.TokenPartitioner)
 	}
 	b.settings.Partitioners[name] = partitioner
-	return b
-}
-
-// WithMetadataRefresh reloads metadata every interval. Zero turns periodic
-// reloads off; events and schema agreement still refresh it. Default 60s.
-func (b *ConfigBuilder) WithMetadataRefresh(interval time.Duration) *ConfigBuilder {
-	b.settings.Metadata.PeriodicRefresh = interval
-	return b
-}
-
-// WithMetadataTimeout bounds one metadata request; Build rejects zero.
-// Default 31s: one second above the 30s USING TIMEOUT that
-// WithMetadataServerTimeout derives from it by default, so that on ScyllaDB
-// a slow metadata query ends with the server's own error, which names the
-// cause, before the driver gives up on it.
-func (b *ConfigBuilder) WithMetadataTimeout(d time.Duration) *ConfigBuilder {
-	b.settings.Metadata.RequestTimeout = d
-	return b
-}
-
-// WithMetadataServerTimeout asks ScyllaDB to bound metadata queries with USING
-// TIMEOUT, which counts whole milliseconds: a fraction of a millisecond
-// rounds up. Zero sends none. It must be below
-// WithMetadataTimeout, so that the server gives up first and answers with its
-// own error; Build rejects it otherwise. Cassandra has no USING TIMEOUT, so
-// Build with a Cassandra dialect fails on a positive value with a
-// cqlerr.UnsupportedSettingError. Default one second below WithMetadataTimeout
-// (half of it at 2s or less) on ScyllaDB, none on Cassandra.
-func (b *ConfigBuilder) WithMetadataServerTimeout(d time.Duration) *ConfigBuilder {
-	b.settings.Metadata.ServerTimeout = cql.Some(implSettings.CeilDuration(d, time.Millisecond))
-	return b
-}
-
-// WithIgnoreEvents stops listening for the given server events:
-// event.KindTopology, event.KindStatus, event.KindSchema or
-// event.KindClientRoute. Each call replaces the complete ignored-event list;
-// no arguments restores all events. Default none ignored.
-func (b *ConfigBuilder) WithIgnoreEvents(kinds ...event.Kind) *ConfigBuilder {
-	b.ignoredEvents = append([]event.Kind(nil), kinds...)
-	return b
-}
-
-// WithSchemaAgreement polls every poll, for up to timeout, for nodes to agree
-// on the schema. The period comes first, as in WithHeartbeat. Default 200ms
-// and 60s.
-func (b *ConfigBuilder) WithSchemaAgreement(poll, timeout time.Duration) *ConfigBuilder {
-	b.settings.Metadata.AgreementTimeout = timeout
-	b.settings.Metadata.AgreementPoll = poll
-	return b
-}
-
-// WithSchemaChangeWait chooses what a statement that changes the schema
-// waits for before it returns: nothing, schema agreement among the nodes
-// (WithSchemaAgreement bounds the wait), or agreement and then a reload of
-// the changed keyspace's metadata, so Session.Metadata shows the change.
-// Build rejects a value it does not define. Default SchemaChangeWaitRefresh.
-func (b *ConfigBuilder) WithSchemaChangeWait(wait SchemaChangeWait) *ConfigBuilder {
-	b.schemaChangeWait = wait
 	return b
 }
 
@@ -716,18 +525,14 @@ func (b *ConfigBuilder) WithTimestampGenerator(next func() time.Time) *ConfigBui
 	return b
 }
 
-// WithApplication reports the application's name and version in STARTUP.
-// Build rejects a version without a name; empty name and version report
-// neither.
-func (b *ConfigBuilder) WithApplication(name, version string) *ConfigBuilder {
-	b.settings.Identity.ApplicationName = name
-	b.settings.Identity.ApplicationVersion = version
-	return b
-}
-
-// WithClientID reports id in STARTUP. Default none.
-func (b *ConfigBuilder) WithClientID(id string) *ConfigBuilder {
-	b.settings.Identity.ClientID = id
+// WithStartup sets what each connection reports in STARTUP: the
+// application's name and version, a client ID and the CQL version; see
+// Startup. Each call replaces the whole setting, and the zero Startup
+// restores the defaults: no application or client ID, CQL "3.0.0". Build
+// rejects an application version without a name, with a cql.ValidationError
+// whose Field is "WithStartup".
+func (b *ConfigBuilder) WithStartup(startup Startup) *ConfigBuilder {
+	b.startup = startup
 	return b
 }
 
@@ -800,7 +605,12 @@ func (c Config) String() string {
 	fmt.Fprintf(&w, " address translator=%t client routes=%d", s.AddressTranslator != nil, clientRouteCount(s.ClientRoutes))
 	fmt.Fprintf(&w, " connect timeout=%v dns timeout=%v read stall timeout=%v write stall timeout=%v", s.ConnectTimeout, s.DNSTimeout, s.ReadTimeout, s.WriteTimeout)
 	fmt.Fprintf(&w, " heartbeat=%v/%v metadata timeout=%v", s.KeepaliveInterval, s.KeepaliveTimeout, s.Metadata.RequestTimeout)
-	fmt.Fprintf(&w, " connections per shard=%d per host=%d advanced shard awareness=%t", s.Pool.ConnectionsPerShard, s.Pool.ConnectionsPerHost, s.Pool.AdvancedShardAwareness.Enabled)
+	if p := s.Pool; p.ConnectionsPerHost > 0 {
+		fmt.Fprintf(&w, " pool=PerHost{Connections:%d}", p.ConnectionsPerHost)
+	} else {
+		sa := p.AdvancedShardAwareness
+		fmt.Fprintf(&w, " pool=PerShard{Connections:%d MaxExcess:%d SourcePorts:%d-%d ShardAwarePort:%t}", p.ConnectionsPerShard, p.MaxExcessPerShard, sa.SourcePortStart, sa.SourcePortEnd, sa.Enabled)
+	}
 	fmt.Fprintf(&w, " discovery=%t metadata=%v prepared cache=%d", s.Metadata.InitialDiscovery, s.Metadata.Mode, s.PreparedCacheSize)
 	if p := s.DefaultProfile; p != nil {
 		fmt.Fprintf(&w, " consistency=%v timeout=%v page size=%d", p.Consistency, p.Timeout, p.PageSize)
@@ -900,17 +710,11 @@ func (p *ProfileBuilder) WithConsistency(c cql.Consistency) *ProfileBuilder {
 }
 
 // WithSerialConsistency sets the serial consistency of conditional statements:
-// SERIAL or LOCAL_SERIAL. It replaces NoSerialConsistency. Default
-// LOCAL_SERIAL.
+// SERIAL or LOCAL_SERIAL. Default LOCAL_SERIAL. Every request carries one:
+// v1's option to send none is gone, since a conditional statement needs one
+// and other statements ignore it.
 func (p *ProfileBuilder) WithSerialConsistency(c cql.Consistency) *ProfileBuilder {
 	p.profile.SerialConsistency = cql.Some(c)
-	return p
-}
-
-// NoSerialConsistency sends no serial consistency. It replaces
-// WithSerialConsistency.
-func (p *ProfileBuilder) NoSerialConsistency() *ProfileBuilder {
-	p.profile.SerialConsistency = cql.Option[cql.Consistency]{}
 	return p
 }
 

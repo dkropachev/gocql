@@ -144,7 +144,7 @@ func (s *Core) initV2Peripheral(config settings.Config) error {
 		s.logger().Warn("the cluster has more than one datacenter and the session has no local one, so requests go to every datacenter and LOCAL_* consistency is local to whichever coordinator serves them; set config.ConfigBuilder.WithLocalDatacenter", "datacenters", dcs)
 	}
 	if keyspaceExcluded(config) {
-		s.logger().Warn("the session keyspace is not among the metadata keyspaces, so its schema and replication are not loaded and its tables are not routed to their replicas; add it to config.ConfigBuilder.WithMetadataKeyspaces", "keyspace", config.Keyspace, "metadata_keyspaces", config.Metadata.Keyspaces)
+		s.logger().Warn("the session keyspace is not among the metadata keyspaces, so its schema and replication are not loaded and its tables are not routed to their replicas; add it to config.Metadata.Keyspaces", "keyspace", config.Keyspace, "metadata_keyspaces", config.Metadata.Keyspaces)
 	}
 	if config.Metadata.PeriodicRefresh > 0 {
 		s.Peripheral().periodicOnce.Do(func() {

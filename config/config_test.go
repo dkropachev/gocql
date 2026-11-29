@@ -108,7 +108,7 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("BuildValidatesFinalSettings", func(t *testing.T) {
-		b := New(ScyllaV4, "h").WithPort(0).WithMaxRequestsPerConnection(-1)
+		b := New(ScyllaV4, "h").WithPort(0).WithLimits(Limits{MaxRequestsPerConnection: -1})
 		if _, err := b.Build(); err == nil {
 			t.Fatal("Build accepted an invalid port")
 		} else if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithPort" || !strings.Contains(err.Error(), "1 to 65535") {
@@ -118,19 +118,27 @@ func TestConfigBuilder(t *testing.T) {
 		if _, err := b.Build(); err == nil {
 			t.Fatal("correcting the port hid the invalid pool size")
 		}
-		b.WithMaxRequestsPerConnection(2)
+		b.WithLimits(Limits{MaxRequestsPerConnection: 2})
 		mustBuildConfig(t, b)
 	})
 
 	t.Run("ApplicationVersionRequiresName", func(t *testing.T) {
-		b := New(ScyllaV4, "h").WithApplication("", "1.0.0")
+		b := New(ScyllaV4, "h").WithStartup(Startup{ApplicationVersion: "1.0.0"})
 		if _, err := b.Build(); err == nil {
 			t.Fatal("Build accepted an application version without a name")
-		} else if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithApplication" {
-			t.Fatalf("Build = %v, want a WithApplication ValidationError", err)
+		} else if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithStartup" || !strings.Contains(err.Error(), "Startup.ApplicationVersion") {
+			t.Fatalf("Build = %v, want a WithStartup ValidationError naming the field", err)
 		}
-		mustBuildConfig(t, b.WithApplication("app", "1.0.0"))
-		mustBuildConfig(t, b.WithApplication("", ""))
+		c := mustBuildConfig(t, b.WithStartup(Startup{ApplicationName: "app", ApplicationVersion: "1.0.0", ClientID: "c1", CQLVersion: "3.4.0"})).settings
+		if c.Identity.ApplicationName != "app" || c.Identity.ApplicationVersion != "1.0.0" || c.Identity.ClientID != "c1" || c.CQLVersion != "3.4.0" {
+			t.Fatalf("Startup did not reach the settings: %+v %q", c.Identity, c.CQLVersion)
+		}
+		// Each call replaces the whole setting: the zero Startup restores
+		// the defaults.
+		c = mustBuildConfig(t, b.WithStartup(Startup{})).settings
+		if c.Identity.ApplicationName != "" || c.Identity.ClientID != "" || c.CQLVersion != "3.0.0" {
+			t.Fatalf("the zero Startup kept earlier choices: %+v %q", c.Identity, c.CQLVersion)
+		}
 	})
 
 	t.Run("LogRateLimit", func(t *testing.T) {
@@ -203,7 +211,7 @@ func TestConfigBuilder(t *testing.T) {
 		c := mustBuildConfig(t, New(ScyllaV4, "h").
 			WithHeartbeat(time.Second, time.Second).WithHeartbeat(0, 0).
 			WithPool(PerHost{Connections: 4}).WithPool(PerShard{Connections: 2, ShardAwarePort: cql.Some(false)}).
-			WithMetadataRefresh(time.Second).WithMetadataRefresh(0).
+			WithMetadata(Metadata{Refresh: cql.Some(time.Second)}).WithMetadata(Metadata{Refresh: cql.Some(time.Duration(0))}).
 			WithPreparedCacheSize(10).WithPreparedCacheSize(0).
 			WithTimestampGenerator(func() time.Time { return time.UnixMicro(1) }).WithTimestampGenerator(nil)).settings
 		if c.KeepaliveInterval != 0 || c.Pool.ConnectionsPerHost != 0 || c.Pool.ConnectionsPerShard != 2 || c.Pool.AdvancedShardAwareness.Enabled ||
@@ -225,6 +233,20 @@ func TestConfigBuilder(t *testing.T) {
 		}
 	})
 
+	t.Run("HostFilter", func(t *testing.T) {
+		id := cql.UUID{1}
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHostFilter(func(h metadata.HostSnapshot) bool { return h.HostID == id })).settings
+		if c.HostFilter == nil {
+			t.Fatal("WithHostFilter did not set the filter")
+		}
+		if !c.HostFilter(metadata.HostSnapshot{HostID: id}) || c.HostFilter(metadata.HostSnapshot{HostID: cql.UUID{2}}) {
+			t.Fatal("the filter does not keep only the chosen host")
+		}
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHostFilter(nil)).settings; c.HostFilter != nil {
+			t.Fatal("WithHostFilter(nil) did not restore all nodes")
+		}
+	})
+
 	// DocumentedDefaults pins the default each setter's doc names, so a
 	// changed default fails here until its doc is updated too.
 	t.Run("DocumentedDefaults", func(t *testing.T) {
@@ -234,9 +256,9 @@ func TestConfigBuilder(t *testing.T) {
 			"WithPort 9042":                             c.Port == 9042,
 			"WithKeyspace none":                         c.Keyspace == "",
 			"WithAuth none":                             c.Auth == nil,
-			"WithTLS plaintext":                         c.TLS == nil && c.TLSSource == nil,
+			"WithTLS plaintext":                         c.TLS == nil && c.TLSSource == nil && c.TLSPort == 0 && !c.TLSFallback,
 			"WithCompression none":                      c.Compression == cql.NoCompression,
-			"WithCQLVersion 3.0.0":                      c.CQLVersion == "3.0.0",
+			"WithStartup CQLVersion 3.0.0":              c.CQLVersion == "3.0.0",
 			"WithLimits MaxFrameBytes 256 MiB":          c.Limits.MaxFrameBytes == 256<<20,
 			"WithLimits MaxDecompressedBytes 256 MiB":   c.Limits.MaxDecompressedBytes == 256<<20,
 			"WithLimits MaxMetadataDepth 64":            c.Limits.MaxMetadataDepth == 64,
@@ -244,56 +266,56 @@ func TestConfigBuilder(t *testing.T) {
 			"WithLimits MaxPagingStateBytes 16 MiB":     c.Limits.MaxPagingStateBytes == 16<<20,
 			"WithDialer net.Dialer":                     c.Dialer == nil,
 			"WithResolver net.DefaultResolver":          c.DNSResolver == nil,
-			"WithLocalAddress any":                      !c.LocalAddress.IsValid(),
+			"WithSocket LocalAddress any":               !c.LocalAddress.IsValid(),
 			"WithConnectTimeout 5s":                     c.ConnectTimeout == 5*time.Second,
 			"WithDNSTimeout 5s":                         c.DNSTimeout == 5*time.Second,
-			"WithNagle off":                             c.NoDelay,
-			"WithTCPKeepalive off":                      c.SocketKeepalive == 0,
-			"WithReceiveBuffer the OS's":                c.ReceiveBuffer == 0,
-			"WithSendBuffer the OS's":                   c.SendBuffer == 0,
-			"WithLinger the OS's":                       !c.Linger.Set,
+			"WithSocket Nagle off best-effort":          c.NoDelay && c.ChosenSocketOptions == 0,
+			"WithSocket Keepalive off":                  c.SocketKeepalive == 0,
+			"WithSocket ReceiveBuffer the OS's":         c.ReceiveBuffer == 0,
+			"WithSocket SendBuffer the OS's":            c.SendBuffer == 0,
+			"WithSocket Linger the OS's":                !c.Linger.Set,
 			"WithReadStallTimeout none":                 c.ReadTimeout == 0,
 			"WithWriteStallTimeout none":                c.WriteTimeout == 0,
 			"WithHeartbeat 30s and 30s":                 c.KeepaliveInterval == 30*time.Second && c.KeepaliveTimeout == 30*time.Second,
 			"WithPool PerShard 1":                       c.Pool.ConnectionsPerShard == 1 && c.Pool.ConnectionsPerHost == 0,
 			"WithPool PerShard MaxExcess 2":             c.Pool.MaxExcessPerShard == 2,
-			"WithMaxRequestsPerConnection 32768":        c.Pool.MaxRequestsPerConnection == 32768,
-			"WithMaxOrphanedStreams 1024":               c.Pool.MaxOrphanedStreams == 1024,
+			"WithLimits MaxRequestsPerConnection 32768": c.Pool.MaxRequestsPerConnection == 32768,
+			"WithLimits MaxOrphanedStreams 1024":        c.Pool.MaxOrphanedStreams == 1024,
 			"WithPool PerShard ShardAwarePort true":     c.Pool.AdvancedShardAwareness.Enabled,
 			"WithPool PerShard SourcePorts 49152-65535": c.Pool.AdvancedShardAwareness.SourcePortStart == 49152 && c.Pool.AdvancedShardAwareness.SourcePortEnd == 65535,
 			"WithDiscovery true":                        c.Metadata.InitialDiscovery,
 			"WithHostFilter all nodes":                  c.HostFilter == nil,
 			"WithAddressTranslator identity":            c.AddressTranslator == nil,
 			"WithClientRoutes none":                     c.ClientRoutes == nil,
-			"WithReconnect jittered backoff":            implSettings.IsDefaultReconnect(c.Reconnect),
+			"WithReconnect jittered backoff":            c.Reconnect == endpoint.Backoff{Min: time.Second, Max: 32 * time.Second, Jitter: true},
 			"WithConviction SimpleConvictionPolicy":     c.Conviction == nil,
-			"WithMetadataMode ModeFull":                 c.Metadata.Mode == metadata.ModeFull,
-			"WithMetadataKeyspaces all":                 len(c.Metadata.Keyspaces) == 0,
+			"WithMetadata Mode ModeFull":                c.Metadata.Mode == metadata.ModeFull,
+			"WithMetadata Keyspaces all":                len(c.Metadata.Keyspaces) == 0,
 			"WithPartitioner built-ins only":            len(c.Partitioners) == 4,
-			"WithMetadataRefresh 60s":                   c.Metadata.PeriodicRefresh == 60*time.Second,
-			"WithMetadataTimeout 31s":                   c.Metadata.RequestTimeout == 31*time.Second,
-			"WithMetadataServerTimeout not chosen (30s on ScyllaDB, none on Cassandra)": !c.Metadata.ServerTimeout.Set,
-			"WithIgnoreEvents none ignored":                                             c.Metadata.TopologyEvents && c.Metadata.StatusEvents && c.Metadata.SchemaEvents && c.Metadata.ClientRouteEvents,
-			"WithSchemaAgreement 200ms and 60s":                                         c.Metadata.AgreementTimeout == 60*time.Second && c.Metadata.AgreementPoll == 200*time.Millisecond,
-			"WithSchemaChangeWait refresh":                                              c.Metadata.AutomaticAgreement && c.Metadata.RefreshAfterAgreement,
-			"WithPreparedCacheSize 1000":                                                c.PreparedCacheSize == 1000,
-			"WithTimestampGenerator driver stamps":                                      c.Timestamps.Mode() == implSettings.DriverTimestampMode,
-			"WithApplication none":                                                      c.Identity.ApplicationName == "" && c.Identity.ApplicationVersion == "",
-			"WithClientID none":                                                         c.Identity.ClientID == "",
-			"WithLogger slog.Default":                                                   c.Logger == nil,
-			"WithLogRateLimit 10s":                                                      c.LogRateLimit == 10*time.Second,
-			"WithObserver none":                                                         c.Observer.IsZero(),
-			"WithConfigReport true":                                                     c.ReportConfiguration,
-			"WithErrorStatementText off":                                                c.ErrorStatementBytes == 0,
-			"Profile WithConsistency LOCAL_QUORUM":                                      p.Consistency == cql.LocalQuorum,
-			"Profile WithSerialConsistency LOCAL_SERIAL":                                p.SerialConsistency == cql.Some(cql.LocalSerial),
-			"Profile WithTimeout 30s":                                                   p.Timeout == 30*time.Second,
-			"Profile WithPageTimeout none":                                              p.PageTimeout == 0,
-			"Profile WithPageSize 5000":                                                 p.PageSize == 5000,
-			"Profile WithPrefetch one":                                                  p.Prefetch == 1,
-			"Profile WithRetry retry.Safe{MaxAttempts: 3}":                              p.Retry == retry.Safe{MaxAttempts: 3},
-			"Profile WithRouting token-aware with shuffling":                            p.Routing != nil,
-			"Profile WithSpeculation none":                                              p.Speculation == nil,
+			"WithMetadata Refresh 60s":                  c.Metadata.PeriodicRefresh == 60*time.Second,
+			"WithMetadata Timeout 31s":                  c.Metadata.RequestTimeout == 31*time.Second,
+			"WithMetadata ServerTimeout not chosen (30s on ScyllaDB, none on Cassandra)": !c.Metadata.ServerTimeout.Set,
+			"WithMetadata IgnoreEvents none ignored":                                     c.Metadata.TopologyEvents && c.Metadata.StatusEvents && c.Metadata.SchemaEvents && c.Metadata.ClientRouteEvents,
+			"WithSchemaChange Poll 200ms and Timeout 60s":                                c.Metadata.AgreementTimeout == 60*time.Second && c.Metadata.AgreementPoll == 200*time.Millisecond,
+			"WithSchemaChange Wait refresh":                                              c.Metadata.AutomaticAgreement && c.Metadata.RefreshAfterAgreement,
+			"WithPreparedCacheSize 1000":                                                 c.PreparedCacheSize == 1000,
+			"WithTimestampGenerator driver stamps":                                       c.Timestamps.Mode() == implSettings.DriverTimestampMode,
+			"WithStartup no application":                                                 c.Identity.ApplicationName == "" && c.Identity.ApplicationVersion == "",
+			"WithStartup no ClientID":                                                    c.Identity.ClientID == "",
+			"WithLogger slog.Default":                                                    c.Logger == nil,
+			"WithLogRateLimit 10s":                                                       c.LogRateLimit == 10*time.Second,
+			"WithObserver none":                                                          c.Observer.IsZero(),
+			"WithConfigReport true":                                                      c.ReportConfiguration,
+			"WithErrorStatementText off":                                                 c.ErrorStatementBytes == 0,
+			"Profile WithConsistency LOCAL_QUORUM":                                       p.Consistency == cql.LocalQuorum,
+			"Profile WithSerialConsistency LOCAL_SERIAL":                                 p.SerialConsistency == cql.Some(cql.LocalSerial),
+			"Profile WithTimeout 30s":                                                    p.Timeout == 30*time.Second,
+			"Profile WithPageTimeout none":                                               p.PageTimeout == 0,
+			"Profile WithPageSize 5000":                                                  p.PageSize == 5000,
+			"Profile WithPrefetch one":                                                   p.Prefetch == 1,
+			"Profile WithRetry retry.Safe{MaxAttempts: 3}":                               p.Retry == retry.Safe{MaxAttempts: 3},
+			"Profile WithRouting token-aware with shuffling":                             p.Routing != nil,
+			"Profile WithSpeculation none":                                               p.Speculation == nil,
 		} {
 			if !ok {
 				t.Errorf("%s: the built default differs from the documented one", name)
@@ -302,13 +324,19 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("ProfileExclusiveOptionsReplace", func(t *testing.T) {
-		p := codecTestMust(NewProfile().NoSerialConsistency().WithSerialConsistency(cql.Serial).WithTimeout(0).WithTimeout(time.Second).WithPrefetch(false).WithPrefetch(true).Build())
+		p := codecTestMust(NewProfile().WithSerialConsistency(cql.LocalSerial).WithSerialConsistency(cql.Serial).WithTimeout(0).WithTimeout(time.Second).WithPrefetch(false).WithPrefetch(true).Build())
 		if p.SerialConsistency != cql.Some(cql.Serial) || p.Timeout != time.Second || !p.Prefetch {
 			t.Fatalf("a later call did not replace an earlier one: %+v", p)
 		}
-		p = codecTestMust(NewProfile().WithSerialConsistency(cql.Serial).NoSerialConsistency().WithTimeout(time.Second).WithTimeout(0).WithPrefetch(true).WithPrefetch(false).Build())
-		if p.SerialConsistency.Set || p.Timeout != 0 || p.Prefetch {
+		p = codecTestMust(NewProfile().WithSerialConsistency(cql.Serial).WithTimeout(time.Second).WithTimeout(0).WithPrefetch(true).WithPrefetch(false).Build())
+		if p.Timeout != 0 || p.Prefetch {
 			t.Fatalf("a later clearing call did not replace an earlier one: %+v", p)
+		}
+		// An unset SerialConsistency on a built Profile is the default,
+		// LOCAL_SERIAL: there is no way to send none.
+		p.SerialConsistency = cql.Option[cql.Consistency]{}
+		if got := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultProfile(p.Builder())).settings.DefaultProfile.SerialConsistency; got != cql.Some(cql.LocalSerial) {
+			t.Fatalf("unset SerialConsistency = %v, want LOCAL_SERIAL", got)
 		}
 	})
 
@@ -344,13 +372,12 @@ func TestConfigBuilder(t *testing.T) {
 	t.Run("CorrectionsAndResets", func(t *testing.T) {
 		b := New(ScyllaV4).WithContactPoints("h").
 			WithHeartbeat(-time.Second, -time.Second).WithHeartbeat(0, 0).
-			WithIgnoreEvents(event.KindOverflow).WithIgnoreEvents(event.KindStatus).
-			WithTLSSource(staticTLS{}).WithTLS(nil).
+			WithMetadata(Metadata{IgnoreEvents: []event.Kind{event.KindOverflow}, Keyspaces: []string{""}}).WithMetadata(Metadata{IgnoreEvents: []event.Kind{event.KindStatus}}).
+			WithTLS(TLS{Source: staticTLS{}}).WithTLS(TLS{}).
 			WithClientRoutes(ClientRoute{ConnectionID: "c1", Hostname: "a"}).WithClientRoutes().
-			WithMetadataKeyspaces("").WithMetadataKeyspaces().
 			WithDiscovery(false).WithDiscovery(true).
 			WithConfigReport(false).WithConfigReport(true).
-			WithSchemaChangeWait(SchemaChangeWaitNone).WithSchemaChangeWait(SchemaChangeWaitRefresh).
+			WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWaitNone)}).WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWaitRefresh)}).
 			WithDefaultProfile(NewProfile().WithPageSize(0).WithPageSize(42).WithPrefetch(false).WithPrefetch(true))
 		c := mustBuildConfig(t, b).settings
 		if c.TLS != nil || c.ClientRoutes != nil || !c.Metadata.InitialDiscovery || !c.ReportConfiguration ||
@@ -358,7 +385,7 @@ func TestConfigBuilder(t *testing.T) {
 			!c.Metadata.SchemaEvents || c.Metadata.StatusEvents || c.DefaultProfile.PageSize != 42 || c.DefaultProfile.Prefetch != 1 {
 			t.Fatalf("later settings did not replace previous choices: %+v", c)
 		}
-		b.WithIgnoreEvents().WithDefaultProfile(NewProfile())
+		b.WithMetadata(Metadata{}).WithDefaultProfile(NewProfile())
 		reset := mustBuildConfig(t, b).settings
 		if !reset.Metadata.StatusEvents || reset.DefaultProfile.PageSize != 5000 {
 			t.Fatal("reset did not restore defaults")
@@ -371,7 +398,7 @@ func TestConfigBuilder(t *testing.T) {
 
 	t.Run("TLSCopiedOnSet", func(t *testing.T) {
 		config := &tls.Config{ServerName: "before"}
-		b := New(ScyllaV4, "h").WithTLS(config)
+		b := New(ScyllaV4, "h").WithTLS(TLS{Config: config})
 		config.ServerName = "after"
 		if got := mustBuildConfig(t, b).settings.TLS.ServerName; got != "before" {
 			t.Fatalf("ServerName = %q, want the value at WithTLS()", got)
@@ -380,29 +407,34 @@ func TestConfigBuilder(t *testing.T) {
 
 	t.Run("TLS", func(t *testing.T) {
 		source := staticTLS{config: &tls.Config{ServerName: "node"}}
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithTLS(&tls.Config{ServerName: "first"}).WithTLSSource(source)).settings
-		if c.TLSSource != source || c.TLS == nil || c.TLS.ServerName != "node" {
-			t.Fatal("the last WithTLSSource did not win or its config was not validated")
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithTLS(TLS{Config: &tls.Config{ServerName: "first"}, Port: 9142}).WithTLS(TLS{Source: source})).settings
+		if c.TLSSource != source || c.TLS == nil || c.TLS.ServerName != "node" || c.TLSPort != 0 {
+			t.Fatal("the last WithTLS did not replace the whole setting or its source's config was not validated")
 		}
-		c = mustBuildConfig(t, New(ScyllaV4, "h").WithTLSSource(source).WithTLS(&tls.Config{ServerName: "last"})).settings
+		c = mustBuildConfig(t, New(ScyllaV4, "h").WithTLS(TLS{Source: source}).WithTLS(TLS{Config: &tls.Config{ServerName: "last"}})).settings
 		if c.TLS == nil || c.TLS.ServerName != "last" {
-			t.Fatal("WithTLS did not replace WithTLSSource")
+			t.Fatal("TLS.Config did not replace TLS.Source")
 		}
-		c = mustBuildConfig(t, New(ScyllaV4, "h").WithTLS(&tls.Config{}).WithTLSPort(9142).WithTLSFallback(true).
-			WithTLSIdentity(func(endpoint.DialTarget) endpoint.TLSIdentity { return endpoint.TLSIdentity{ChainOnly: true} })).settings
+		c = mustBuildConfig(t, New(ScyllaV4, "h").WithTLS(TLS{Config: &tls.Config{}, Port: 9142, Fallback: true,
+			Identity: func(endpoint.DialTarget) endpoint.TLSIdentity { return endpoint.TLSIdentity{ChainOnly: true} }})).settings
 		if conn := c.Connectivity(); conn.TLSPort != 9142 || !conn.TLSFallback || conn.TLSIdentity == nil || !conn.TLSIdentity(endpoint.DialTarget{}).ChainOnly {
 			t.Fatal("TLS identity, port and fallback did not reach the connectivity settings")
+		}
+		c = mustBuildConfig(t, New(ScyllaV4, "h").WithTLS(TLS{Config: &tls.Config{}, Port: 9142}).WithTLS(TLS{})).settings
+		if c.TLS != nil || c.TLSSource != nil || c.TLSPort != 0 {
+			t.Fatal("the zero TLS did not turn TLS off")
 		}
 		for name, tc := range map[string]struct {
 			b    *ConfigBuilder
 			want string
 		}{
-			"NoConfig":             {New(ScyllaV4, "h").WithTLSSource(staticTLS{}), "returned no config"},
-			"UnixSocket":           {New(ScyllaV4, "/var/lib/scylla/cql.m").WithTLSSource(source), "WithTLS"},
-			"IdentityWithoutTLS":   {New(ScyllaV4, "h").WithTLSIdentity(func(endpoint.DialTarget) endpoint.TLSIdentity { return endpoint.TLSIdentity{} }), "WithTLSIdentity"},
-			"PortWithoutTLS":       {New(ScyllaV4, "h").WithTLSPort(9142), "WithTLSPort"},
-			"FallbackWithoutTLS":   {New(ScyllaV4, "h").WithTLSFallback(true), "WithTLSFallback"},
-			"PortWithClientRoutes": {New(ScyllaV4, "h").WithTLS(&tls.Config{}).WithTLSPort(9142).WithClientRoutes(ClientRoute{ConnectionID: "c1", Hostname: "a"}), "client routes"},
+			"NoConfig":             {New(ScyllaV4, "h").WithTLS(TLS{Source: staticTLS{}}), "returned no config"},
+			"ConfigAndSource":      {New(ScyllaV4, "h").WithTLS(TLS{Config: &tls.Config{}, Source: source}), "not both"},
+			"UnixSocket":           {New(ScyllaV4, "/var/lib/scylla/cql.m").WithTLS(TLS{Source: source}), "WithTLS"},
+			"IdentityWithoutTLS":   {New(ScyllaV4, "h").WithTLS(TLS{Identity: func(endpoint.DialTarget) endpoint.TLSIdentity { return endpoint.TLSIdentity{} }}), "TLS.Identity requires"},
+			"PortWithoutTLS":       {New(ScyllaV4, "h").WithTLS(TLS{Port: 9142}), "TLS.Port requires"},
+			"FallbackWithoutTLS":   {New(ScyllaV4, "h").WithTLS(TLS{Fallback: true}), "TLS.Fallback requires"},
+			"PortWithClientRoutes": {New(ScyllaV4, "h").WithTLS(TLS{Config: &tls.Config{}, Port: 9142}).WithClientRoutes(ClientRoute{ConnectionID: "c1", Hostname: "a"}), "client routes"},
 		} {
 			t.Run(name, func(t *testing.T) {
 				if _, err := tc.b.Build(); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -417,7 +449,7 @@ func TestConfigBuilder(t *testing.T) {
 		if c.Metadata.InitialDiscovery {
 			t.Fatal("a Unix socket kept host discovery")
 		}
-		if _, err := New(ScyllaV4, "/var/lib/scylla/cql.m").WithTLS(&tls.Config{}).Build(); err == nil {
+		if _, err := New(ScyllaV4, "/var/lib/scylla/cql.m").WithTLS(TLS{Config: &tls.Config{}}).Build(); err == nil {
 			t.Fatal("TLS on a Unix socket was accepted")
 		}
 	})
@@ -491,12 +523,11 @@ func TestConfigBuilder(t *testing.T) {
 			b     *ConfigBuilder
 			field string
 		}{
-			"MetadataKeyspacesModeNone": {New(ScyllaV4, "h").WithMetadataMode(metadata.ModeNone).WithMetadataKeyspaces("ks"), "WithMetadataKeyspaces"},
+			"MetadataKeyspacesModeNone": {New(ScyllaV4, "h").WithMetadata(Metadata{Mode: cql.Some(metadata.ModeNone), Keyspaces: []string{"ks"}}), "WithMetadata"},
 			"ZeroConnectTimeout":        {New(ScyllaV4, "h").WithConnectTimeout(0), "WithConnectTimeout"},
 			"ZeroDNSTimeout":            {New(ScyllaV4, "h").WithDNSTimeout(0), "WithDNSTimeout"},
-			"ZeroMetadataTimeout":       {New(ScyllaV4, "h").WithMetadataTimeout(0), "WithMetadataTimeout"},
-			"ServerTimeoutAtClient":     {New(ScyllaV4, "h").WithMetadataTimeout(10 * time.Second).WithMetadataServerTimeout(10 * time.Second), "WithMetadataServerTimeout"},
-			"ServerTimeoutAboveDefault": {New(ScyllaV4, "h").WithMetadataServerTimeout(time.Minute), "WithMetadataServerTimeout"},
+			"ServerTimeoutAtClient":     {New(ScyllaV4, "h").WithMetadata(Metadata{Timeout: 10 * time.Second, ServerTimeout: cql.Some(10 * time.Second)}), "WithMetadata"},
+			"ServerTimeoutAboveDefault": {New(ScyllaV4, "h").WithMetadata(Metadata{ServerTimeout: cql.Some(time.Minute)}), "WithMetadata"},
 		} {
 			t.Run(name, func(t *testing.T) {
 				_, err := tc.b.Build()
@@ -506,27 +537,11 @@ func TestConfigBuilder(t *testing.T) {
 			})
 		}
 		// Accepted: a server timeout below the client's.
-		mustBuildConfig(t, New(ScyllaV4, "h").WithMetadataTimeout(10*time.Second).WithMetadataServerTimeout(9*time.Second))
-		mustBuildConfig(t, New(ScyllaV4, "h").WithMetadataMode(metadata.ModeKeyspaces).WithMetadataKeyspaces("ks"))
-	})
-
-	t.Run("OnlyHost", func(t *testing.T) {
-		id := cql.MustParseUUID("00112233-4455-4677-8899-aabbccddeeff")
-		other := cql.MustParseUUID("10112233-4455-4677-8899-aabbccddeeff")
-		keep := mustBuildConfig(t, New(ScyllaV4, "h").WithOnlyHost(id)).settings.HostFilter
-		if keep == nil || !keep(metadata.HostSnapshot{HostID: id}) || keep(metadata.HostSnapshot{HostID: other}) {
-			t.Fatal("WithOnlyHost did not keep exactly its host")
-		}
-		keep = mustBuildConfig(t, New(ScyllaV4, "h").WithOnlyHost(id).
-			WithHostFilter(func(h metadata.HostSnapshot) bool { return h.Datacenter == "dc1" })).settings.HostFilter
-		if !keep(metadata.HostSnapshot{HostID: id, Datacenter: "dc1"}) || keep(metadata.HostSnapshot{HostID: id, Datacenter: "dc2"}) ||
-			keep(metadata.HostSnapshot{HostID: other, Datacenter: "dc1"}) {
-			t.Fatal("WithOnlyHost and WithHostFilter must both pass")
-		}
-		if _, err := New(ScyllaV4, "h").WithOnlyHost(cql.UUID{}).Build(); err == nil {
-			t.Fatal("Build accepted an empty host ID")
-		} else if _, ok := errors.AsType[*cql.ValidationError](err); !ok {
-			t.Fatalf("Build = %v, want a ValidationError", err)
+		mustBuildConfig(t, New(ScyllaV4, "h").WithMetadata(Metadata{Timeout: 10 * time.Second, ServerTimeout: cql.Some(9 * time.Second)}))
+		mustBuildConfig(t, New(ScyllaV4, "h").WithMetadata(Metadata{Mode: cql.Some(metadata.ModeKeyspaces), Keyspaces: []string{"ks"}}))
+		// A zero Timeout is the default, 31s, not a rejected zero.
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithMetadata(Metadata{Mode: cql.Some(metadata.ModeNone)})).settings; c.Metadata.RequestTimeout != 31*time.Second || c.Metadata.Mode != metadata.ModeNone {
+			t.Fatalf("metadata = %+v", c.Metadata)
 		}
 	})
 
@@ -561,9 +576,14 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("BuildSnapshotsBuilder", func(t *testing.T) {
-		b := New(ScyllaV4, "h").WithMetadataKeyspaces("a")
+		keyspaces := []string{"a"}
+		b := New(ScyllaV4, "h").WithMetadata(Metadata{Keyspaces: keyspaces})
+		keyspaces[0] = "changed"
 		first := mustBuildConfig(t, b)
-		b.WithMetadataKeyspaces("b", "c").WithPartitioner("X", routing.Murmur3TokenPartitioner)
+		if first.settings.Metadata.Keyspaces[0] != "a" {
+			t.Fatal("WithMetadata did not copy its keyspaces")
+		}
+		b.WithMetadata(Metadata{Keyspaces: []string{"b", "c"}}).WithPartitioner("X", routing.Murmur3TokenPartitioner)
 		second := mustBuildConfig(t, b)
 		if len(first.settings.Metadata.Keyspaces) != 1 || first.settings.Partitioners["X"] != nil {
 			t.Fatal("changing the builder changed an already built Config")
@@ -655,32 +675,33 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("IgnoreEvents", func(t *testing.T) {
-		m := mustBuildConfig(t, New(ScyllaV4, "h").WithIgnoreEvents(event.KindSchema, event.KindStatus)).settings.Metadata
+		m := mustBuildConfig(t, New(ScyllaV4, "h").WithMetadata(Metadata{IgnoreEvents: []event.Kind{event.KindSchema, event.KindStatus}})).settings.Metadata
 		if m.SchemaEvents || m.StatusEvents || !m.TopologyEvents || !m.ClientRouteEvents {
 			t.Fatalf("events = %+v", m)
 		}
-		if _, err := New(ScyllaV4, "h").WithIgnoreEvents(event.KindOverflow).Build(); err == nil {
-			t.Fatal("IgnoreEvents accepted a client-side event")
+		if _, err := New(ScyllaV4, "h").WithMetadata(Metadata{IgnoreEvents: []event.Kind{event.KindOverflow}}).Build(); err == nil || !strings.Contains(err.Error(), "Metadata.IgnoreEvents") {
+			t.Fatalf("IgnoreEvents of a client-side event = %v, want an error naming Metadata.IgnoreEvents", err)
 		}
 	})
 
 	t.Run("DisableMethods", func(t *testing.T) {
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(0, 0).WithMetadataRefresh(0).WithPreparedCacheSize(0).WithTimestampGenerator(nil).
-			WithConfigReport(false).WithDiscovery(false).WithSchemaChangeWait(SchemaChangeWaitNone).WithPool(PerShard{ShardAwarePort: cql.Some(false)}).WithNagle(true)).settings
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(0, 0).WithMetadata(Metadata{Refresh: cql.Some(time.Duration(0))}).WithPreparedCacheSize(0).WithTimestampGenerator(nil).
+			WithConfigReport(false).WithDiscovery(false).WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWaitNone)}).WithPool(PerShard{ShardAwarePort: cql.Some(false)}).WithSocket(Socket{Nagle: cql.Some(true)})).settings
 		if c.KeepaliveInterval != 0 || c.Metadata.PeriodicRefresh != 0 || c.PreparedCacheSize != 0 || c.Timestamps.Mode() != implSettings.ServerTimestampMode ||
 			c.ReportConfiguration || c.Metadata.InitialDiscovery || c.Metadata.AutomaticAgreement || c.Metadata.RefreshAfterAgreement || c.Pool.AdvancedShardAwareness.Enabled || c.NoDelay {
 			t.Fatalf("a disabling setting left its feature on: %+v", c)
 		}
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithNagle(true).WithNagle(false)).settings; !c.NoDelay {
-			t.Fatal("WithNagle(false) did not set TCP_NODELAY")
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{Nagle: cql.Some(true)}).WithSocket(Socket{Nagle: cql.Some(false)})).settings; !c.NoDelay || c.ChosenSocketOptions != implSettings.SocketNoDelay {
+			t.Fatal("Socket.Nagle false did not require TCP_NODELAY")
 		}
 	})
 
 	t.Run("StringShowsConnectionSettings", func(t *testing.T) {
-		s := mustBuildConfig(t, New(ScyllaV4, "h").WithTLS(&tls.Config{}).WithTLSPort(9142).WithTLSFallback(true).
+		s := mustBuildConfig(t, New(ScyllaV4, "h").WithTLS(TLS{Config: &tls.Config{}, Port: 9142, Fallback: true}).
 			WithReadStallTimeout(3*time.Second).WithWriteStallTimeout(4*time.Second).WithAddressTranslator(secretTranslator("x"))).String()
 		for _, want := range []string{"tls=true tls port=9142 tls fallback=true", "address translator=true client routes=0",
-			"connect timeout=5s dns timeout=5s read stall timeout=3s write stall timeout=4s", "heartbeat=30s/30s metadata timeout=31s"} {
+			"connect timeout=5s dns timeout=5s read stall timeout=3s write stall timeout=4s", "heartbeat=30s/30s metadata timeout=31s",
+			"pool=PerShard{Connections:1 MaxExcess:2 SourcePorts:49152-65535 ShardAwarePort:true}"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("String() = %q, want it to contain %q", s, want)
 			}
@@ -688,6 +709,10 @@ func TestConfigBuilder(t *testing.T) {
 		s = mustBuildConfig(t, New(ScyllaV4, "h").WithClientRoutes(ClientRoute{ConnectionID: "a"}, ClientRoute{ConnectionID: "b"})).String()
 		if !strings.Contains(s, "address translator=false client routes=2") {
 			t.Errorf("String() = %q, want two client routes", s)
+		}
+		s = mustBuildConfig(t, New(ScyllaV4, "h").WithPool(PerHost{Connections: 3})).String()
+		if !strings.Contains(s, "pool=PerHost{Connections:3}") || strings.Contains(s, "per shard") {
+			t.Errorf("String() = %q, want pool=PerHost{Connections:3}", s)
 		}
 	})
 
@@ -700,10 +725,10 @@ func TestConfigBuilder(t *testing.T) {
 		tlsConfig := &tls.Config{ServerName: "secret-server-name", Certificates: []tls.Certificate{{Certificate: [][]byte{[]byte("secret-cert-bytes")}, PrivateKey: "secret-key"}}}
 		dialer := secretDialer{token: "secret-dialer-token"}
 		for name, b := range map[string]*ConfigBuilder{
-			"TLS":       New(ScyllaV4, "h").WithTLS(tlsConfig),
-			"TLSSource": New(ScyllaV4, "h").WithTLSSource(staticTLS{config: tlsConfig}),
-			"Everything": New(ScyllaV4, "h").WithAuth(auth.Password("secret-user", "secret-password")).WithTLS(tlsConfig).WithDialer(dialer).
-				WithClientRoutes(ClientRoute{ConnectionID: "secret-route-id", Hostname: "secret-proxy"}).WithApplication("app", "1"),
+			"TLS":       New(ScyllaV4, "h").WithTLS(TLS{Config: tlsConfig}),
+			"TLSSource": New(ScyllaV4, "h").WithTLS(TLS{Source: staticTLS{config: tlsConfig}}),
+			"Everything": New(ScyllaV4, "h").WithAuth(auth.Password("secret-user", "secret-password")).WithTLS(TLS{Config: tlsConfig}).WithDialer(dialer).
+				WithClientRoutes(ClientRoute{ConnectionID: "secret-route-id", Hostname: "secret-proxy"}).WithStartup(Startup{ApplicationName: "app", ApplicationVersion: "1"}),
 			"Translator": New(ScyllaV4, "h").WithDialer(dialer).WithAddressTranslator(secretTranslator("secret-translator")),
 		} {
 			t.Run(name, func(t *testing.T) {
@@ -728,29 +753,23 @@ func TestConfigBuilder(t *testing.T) {
 	t.Run("SettersStoreValues", func(t *testing.T) {
 		addr := netip.MustParseAddr("192.0.2.7")
 		c := mustBuildConfig(t, New(ScyllaV4, "h").
-			WithLimits(Limits{MaxFrameBytes: 1 << 20, MaxDecompressedBytes: 2 << 20, MaxMetadataDepth: 32, MaxPagingStates: 100, MaxPagingStateBytes: 4096}).
-			WithLocalAddress(addr).
-			WithDNSTimeout(3*time.Second).
-			WithTCPKeepalive(15*time.Second).
-			WithReceiveBuffer(1024).
-			WithSendBuffer(2048).
-			WithLinger(2*time.Second).
-			WithMaxRequestsPerConnection(128).
-			WithMaxOrphanedStreams(0)).settings
+			WithLimits(Limits{MaxFrameBytes: 1 << 20, MaxDecompressedBytes: 2 << 20, MaxMetadataDepth: 32, MaxPagingStates: 100, MaxPagingStateBytes: 4096, MaxRequestsPerConnection: 128, MaxOrphanedStreams: 3}).
+			WithSocket(Socket{LocalAddress: addr, Keepalive: cql.Some(15 * time.Second), ReceiveBuffer: 1024, SendBuffer: 2048, Linger: cql.Some(2 * time.Second)}).
+			WithDNSTimeout(3*time.Second)).settings
 		for name, ok := range map[string]bool{
 			"WithLimits MaxFrameBytes":        c.Limits.MaxFrameBytes == 1<<20,
 			"WithLimits MaxDecompressedBytes": c.Limits.MaxDecompressedBytes == 2<<20,
 			"WithLimits MaxMetadataDepth":     c.Limits.MaxMetadataDepth == 32,
 			"WithLimits MaxPagingStates":      c.Limits.MaxPagingStates == 100,
 			"WithLimits MaxPagingStateBytes":  c.Limits.MaxPagingStateBytes == 4096,
-			"WithLocalAddress":                c.LocalAddress == addr,
+			"WithSocket LocalAddress":         c.LocalAddress == addr,
 			"WithDNSTimeout":                  c.DNSTimeout == 3*time.Second,
-			"WithTCPKeepalive":                c.SocketKeepalive == 15*time.Second,
-			"WithReceiveBuffer":               c.ReceiveBuffer == 1024,
-			"WithSendBuffer":                  c.SendBuffer == 2048,
-			"WithLinger":                      c.Linger == cql.Some(2*time.Second),
-			"WithMaxRequestsPerConnection":    c.Pool.MaxRequestsPerConnection == 128,
-			"WithMaxOrphanedStreams":          c.Pool.MaxOrphanedStreams == 0,
+			"WithSocket Keepalive":            c.SocketKeepalive == 15*time.Second && c.ChosenSocketOptions == implSettings.SocketKeepalive,
+			"WithSocket ReceiveBuffer":        c.ReceiveBuffer == 1024,
+			"WithSocket SendBuffer":           c.SendBuffer == 2048,
+			"WithSocket Linger":               c.Linger == cql.Some(2*time.Second),
+			"WithLimits MaxRequests":          c.Pool.MaxRequestsPerConnection == 128,
+			"WithLimits MaxOrphanedStreams":   c.Pool.MaxOrphanedStreams == 3,
 		} {
 			if !ok {
 				t.Errorf("%s: the built configuration does not carry the chosen value", name)
@@ -762,13 +781,20 @@ func TestConfigBuilder(t *testing.T) {
 		if want := (implSettings.ProtocolLimits{MaxFrameBytes: 256 << 20, MaxDecompressedBytes: 256 << 20, MaxMetadataDepth: 8, MaxPagingStates: 65536, MaxPagingStateBytes: 16 << 20}); c.Limits != want {
 			t.Errorf("WithLimits with zero fields = %+v, want %+v", c.Limits, want)
 		}
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithLinger(0)).settings; c.Linger != cql.Some(time.Duration(0)) {
-			t.Errorf("WithLinger(0) = %+v, want a chosen zero linger", c.Linger)
+		if c.Pool.MaxRequestsPerConnection != 32768 || c.Pool.MaxOrphanedStreams != 1024 {
+			t.Errorf("WithLimits with zero per-connection fields = %d, %d; want the defaults", c.Pool.MaxRequestsPerConnection, c.Pool.MaxOrphanedStreams)
+		}
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{Linger: cql.Some(time.Duration(0))})).settings; c.Linger != cql.Some(time.Duration(0)) {
+			t.Errorf("Socket.Linger zero = %+v, want a chosen zero linger", c.Linger)
+		}
+		// Each WithSocket replaces the whole setting.
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{Keepalive: cql.Some(time.Second), ReceiveBuffer: 9}).WithSocket(Socket{})).settings; c.SocketKeepalive != 0 || c.ReceiveBuffer != 0 || c.ChosenSocketOptions != 0 {
+			t.Errorf("the zero Socket kept earlier choices: %+v", c)
 		}
 		// Units the server or the socket count in round up.
-		c = mustBuildConfig(t, New(ScyllaV4, "h").WithLinger(1500*time.Millisecond).WithMetadataServerTimeout(1500*time.Microsecond)).settings
+		c = mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{Linger: cql.Some(1500 * time.Millisecond)}).WithMetadata(Metadata{ServerTimeout: cql.Some(1500 * time.Microsecond)})).settings
 		if c.Linger != cql.Some(2*time.Second) || c.Metadata.ServerTimeout != cql.Some(2*time.Millisecond) {
-			t.Errorf("WithLinger(1.5s), WithMetadataServerTimeout(1.5ms) = %v, %v; want 2s and 2ms", c.Linger, c.Metadata.ServerTimeout)
+			t.Errorf("Socket.Linger 1.5s, Metadata.ServerTimeout 1.5ms = %v, %v; want 2s and 2ms", c.Linger, c.Metadata.ServerTimeout)
 		}
 		retryPolicy := endpoint.ReconnectFunc(func(int) (time.Duration, bool) { return 0, false })
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithConnectRetry(retryPolicy)).settings; c.ConnectRetry == nil {
@@ -797,11 +823,14 @@ func TestConfigBuilder(t *testing.T) {
 			"MaxPagingStateBytesNegative":      {New(ScyllaV4, "h").WithLimits(Limits{MaxPagingStateBytes: -1}), "WithLimits", "MaxPagingStateBytes must not be negative"},
 			"DNSTimeoutNegative":               {New(ScyllaV4, "h").WithDNSTimeout(-time.Second), "WithDNSTimeout", "negative"},
 			"ConnectTimeoutNegative":           {New(ScyllaV4, "h").WithConnectTimeout(-time.Second), "WithConnectTimeout", "negative"},
-			"TCPKeepaliveNegative":             {New(ScyllaV4, "h").WithTCPKeepalive(-time.Second), "WithTCPKeepalive", "negative"},
-			"ReceiveBufferNegative":            {New(ScyllaV4, "h").WithReceiveBuffer(-1), "WithReceiveBuffer", "negative"},
-			"SendBufferNegative":               {New(ScyllaV4, "h").WithSendBuffer(-1), "WithSendBuffer", "negative"},
-			"LingerNegative":                   {New(ScyllaV4, "h").WithLinger(-time.Second), "WithLinger", "from 0 to"},
-			"ServerTimeoutNegative":            {New(ScyllaV4, "h").WithMetadataServerTimeout(-time.Millisecond), "WithMetadataServerTimeout", "negative"},
+			"TCPKeepaliveNegative":             {New(ScyllaV4, "h").WithSocket(Socket{Keepalive: cql.Some(-time.Second)}), "WithSocket", "Socket.Keepalive must not be negative"},
+			"ReceiveBufferNegative":            {New(ScyllaV4, "h").WithSocket(Socket{ReceiveBuffer: -1}), "WithSocket", "Socket.ReceiveBuffer must not be negative"},
+			"SendBufferNegative":               {New(ScyllaV4, "h").WithSocket(Socket{SendBuffer: -1}), "WithSocket", "Socket.SendBuffer must not be negative"},
+			"LingerNegative":                   {New(ScyllaV4, "h").WithSocket(Socket{Linger: cql.Some(-time.Second)}), "WithSocket", "Socket.Linger must be from 0 to"},
+			"ServerTimeoutNegative":            {New(ScyllaV4, "h").WithMetadata(Metadata{ServerTimeout: cql.Some(-time.Millisecond)}), "WithMetadata", "Metadata.ServerTimeout must not be negative"},
+			"MetadataRefreshNegative":          {New(ScyllaV4, "h").WithMetadata(Metadata{Refresh: cql.Some(-time.Second)}), "WithMetadata", "Metadata.Refresh"},
+			"MetadataTimeoutNegative":          {New(ScyllaV4, "h").WithMetadata(Metadata{Timeout: -time.Second}), "WithMetadata", "Metadata.Timeout"},
+			"MetadataModeUnknown":              {New(ScyllaV4, "h").WithMetadata(Metadata{Mode: cql.Some(metadata.Mode(9))}), "WithMetadata", "Metadata.Mode"},
 			"ContactPointsCommaSeparated":      {New(ScyllaV4, "h1,h2"), "WithContactPoints", "own argument"},
 			"ContactPointWithSpace":            {New(ScyllaV4).WithContactPoints("h1 "), "WithContactPoints", "whitespace"},
 			"PasswordWithNUL":                  {New(ScyllaV4, "h").WithAuth(auth.Password("user\x00", "pass")), "WithAuth", "NUL"},
@@ -809,12 +838,15 @@ func TestConfigBuilder(t *testing.T) {
 			"ConnectionsPerShardNegative":      {New(ScyllaV4, "h").WithPool(PerShard{Connections: -1}), "WithPool", "PerShard.Connections"},
 			"ConnectionsPerHostNegative":       {New(ScyllaV4, "h").WithPool(PerHost{Connections: -1}), "WithPool", "PerHost.Connections"},
 			"MaxExcessPerShardNegative":        {New(ScyllaV4, "h").WithPool(PerShard{MaxExcess: cql.Some(-1)}), "WithPool", "PerShard.MaxExcess"},
-			"MaxRequestsPerConnectionZero":     {New(ScyllaV4, "h").WithMaxRequestsPerConnection(0), "WithMaxRequestsPerConnection", "1 to 32768"},
-			"MaxRequestsPerConnectionOver32Ki": {New(ScyllaV4, "h").WithMaxRequestsPerConnection(32769), "WithMaxRequestsPerConnection", "1 to 32768"},
-			"MaxOrphanedStreamsNegative":       {New(ScyllaV4, "h").WithMaxOrphanedStreams(-1), "WithMaxOrphanedStreams", "negative"},
+			"MaxRequestsPerConnectionNegative": {New(ScyllaV4, "h").WithLimits(Limits{MaxRequestsPerConnection: -1}), "WithLimits", "MaxRequestsPerConnection must be 0 (the default) or 1 to 32768"},
+			"MaxRequestsPerConnectionOver32Ki": {New(ScyllaV4, "h").WithLimits(Limits{MaxRequestsPerConnection: 32769}), "WithLimits", "MaxRequestsPerConnection must be 0 (the default) or 1 to 32768"},
+			"MaxOrphanedStreamsNegative":       {New(ScyllaV4, "h").WithLimits(Limits{MaxOrphanedStreams: -1}), "WithLimits", "MaxOrphanedStreams must not be negative"},
 			"PreparedCacheSizeNegative":        {New(ScyllaV4, "h").WithPreparedCacheSize(-1), "WithPreparedCacheSize", "negative"},
-			"MetadataKeyspacesRepeated":        {New(ScyllaV4, "h").WithMetadataKeyspaces("ks", "ks"), "WithMetadataKeyspaces", "repeated"},
-			"SchemaAgreementZero":              {New(ScyllaV4, "h").WithSchemaAgreement(0, time.Second), "WithSchemaAgreement", "positive"},
+			"MetadataKeyspacesRepeated":        {New(ScyllaV4, "h").WithMetadata(Metadata{Keyspaces: []string{"ks", "ks"}}), "WithMetadata", "Metadata.Keyspaces holds an empty or repeated"},
+			"SchemaChangePollNegative":         {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Poll: -time.Second}), "WithSchemaChange", "SchemaChange.Poll"},
+			"SchemaChangeTimeoutNegative":      {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Timeout: -time.Second}), "WithSchemaChange", "SchemaChange.Timeout"},
+			"StartupVersionWithoutName":        {New(ScyllaV4, "h").WithStartup(Startup{ApplicationVersion: "1"}), "WithStartup", "requires Startup.ApplicationName"},
+			"TLSConfigAndSource":               {New(ScyllaV4, "h").WithTLS(TLS{Config: &tls.Config{}, Source: staticTLS{config: &tls.Config{}}}), "WithTLS", "not both"},
 			"HeartbeatWithoutTimeout":          {New(ScyllaV4, "h").WithHeartbeat(time.Second, 0), "WithHeartbeat", "positive"},
 			"ProfilePageSize":                  {New(ScyllaV4, "h").WithDefaultProfile(editedProfile(func(p *Profile) { p.PageSize = -1 }).Builder()), "WithPageSize", "positive"},
 			"ProfileTimeout":                   {New(ScyllaV4, "h").WithDefaultProfile(editedProfile(func(p *Profile) { p.Timeout = -1 }).Builder()), "WithTimeout", "negative"},
@@ -829,7 +861,7 @@ func TestConfigBuilder(t *testing.T) {
 				}
 			})
 		}
-		mustBuildConfig(t, New(ScyllaV4, "h").WithLimits(Limits{MaxFrameBytes: 1<<31 - 1, MaxDecompressedBytes: 1<<31 - 1, MaxMetadataDepth: 128}).WithMaxRequestsPerConnection(32768))
+		mustBuildConfig(t, New(ScyllaV4, "h").WithLimits(Limits{MaxFrameBytes: 1<<31 - 1, MaxDecompressedBytes: 1<<31 - 1, MaxMetadataDepth: 128, MaxRequestsPerConnection: 32768}))
 	})
 
 	// NilRestoresDefault checks that a nil policy means the driver's default
@@ -995,11 +1027,11 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("ProfileBuild", func(t *testing.T) {
-		p, err := NewProfile().WithConsistency(cql.One).NoSerialConsistency().WithPrefetch(false).Build()
+		p, err := NewProfile().WithConsistency(cql.One).WithSerialConsistency(cql.Serial).WithPrefetch(false).Build()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.Consistency != cql.One || p.SerialConsistency.Set || p.Prefetch || p.Routing == nil {
+		if p.Consistency != cql.One || p.SerialConsistency != cql.Some(cql.Serial) || p.Prefetch || p.Routing == nil {
 			t.Fatalf("profile = %+v", p)
 		}
 		if _, err := NewProfile().WithSerialConsistency(cql.Quorum).Build(); err == nil {
@@ -1053,11 +1085,11 @@ func codecTestMust[T any](v T, err error) T {
 // clone nor the base sees the other's later settings, slices and maps
 // included.
 func TestConfigBuilderClone(t *testing.T) {
-	base := New(ScyllaV4, "a", "b").WithKeyspace("ks").WithMetadataKeyspaces("ks").
-		WithIgnoreEvents(event.KindStatus).WithClientRoutes(ClientRoute{ConnectionID: "c1"}).
+	base := New(ScyllaV4, "a", "b").WithKeyspace("ks").WithMetadata(Metadata{Keyspaces: []string{"ks"}, IgnoreEvents: []event.Kind{event.KindStatus}}).
+		WithClientRoutes(ClientRoute{ConnectionID: "c1"}).
 		WithDefaultProfile(NewProfile().WithPageSize(7))
-	clone := base.Clone().WithKeyspace("other").WithContactPoints("c").WithMetadataKeyspaces("other").
-		WithIgnoreEvents().WithClientRoutes(ClientRoute{ConnectionID: "c2"}).
+	clone := base.Clone().WithKeyspace("other").WithContactPoints("c").WithMetadata(Metadata{Keyspaces: []string{"other"}}).
+		WithClientRoutes(ClientRoute{ConnectionID: "c2"}).
 		WithPartitioner("custom", routing.Murmur3TokenPartitioner)
 	base.WithPartitioner("base", routing.Murmur3TokenPartitioner)
 	b, c := mustBuildConfig(t, base).settings, mustBuildConfig(t, clone).settings
@@ -1122,14 +1154,24 @@ func TestSchemaChangeWait(t *testing.T) {
 		{SchemaChangeWaitAgreement, "agreement", true, false},
 		{SchemaChangeWaitRefresh, "refresh", true, true},
 	} {
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithSchemaChangeWait(tc.wait)).settings
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Wait: cql.Some(tc.wait)})).settings
 		if c.Metadata.AutomaticAgreement != tc.agree || c.Metadata.RefreshAfterAgreement != tc.refreshes || tc.wait.String() != tc.name {
 			t.Fatalf("%v: agreement %v, refresh %v", tc.wait, c.Metadata.AutomaticAgreement, c.Metadata.RefreshAfterAgreement)
 		}
 	}
-	_, err := New(ScyllaV4, "h").WithSchemaChangeWait(SchemaChangeWait(3)).Build()
-	if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithSchemaChangeWait" || !strings.Contains(err.Error(), "SchemaChangeWait(3)") {
-		t.Fatalf("Build = %v, want a WithSchemaChangeWait ValidationError", err)
+	_, err := New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWait(3))}).Build()
+	if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithSchemaChange" || !strings.Contains(err.Error(), "SchemaChangeWait(3)") {
+		t.Fatalf("Build = %v, want a WithSchemaChange ValidationError", err)
+	}
+	// Poll and Timeout reach the settings; zero keeps the defaults, and an
+	// unset Wait is SchemaChangeWaitRefresh.
+	c := mustBuildConfig(t, New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Poll: time.Second, Timeout: time.Minute * 2})).settings
+	if c.Metadata.AgreementPoll != time.Second || c.Metadata.AgreementTimeout != 2*time.Minute || !c.Metadata.RefreshAfterAgreement {
+		t.Fatalf("schema change = %+v", c.Metadata)
+	}
+	c = mustBuildConfig(t, New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Poll: time.Second}).WithSchemaChange(SchemaChange{})).settings
+	if c.Metadata.AgreementPoll != 200*time.Millisecond || c.Metadata.AgreementTimeout != time.Minute {
+		t.Fatalf("the zero SchemaChange kept earlier choices: %+v", c.Metadata)
 	}
 }
 
@@ -1138,9 +1180,9 @@ func TestSchemaChangeWait(t *testing.T) {
 // setter to drop.
 func TestUnixSocketSettingErrors(t *testing.T) {
 	for setter, b := range map[string]*ConfigBuilder{
-		"WithDiscovery":    New(ScyllaV4, "unix:/var/lib/scylla/cql.m").WithDiscovery(true),
-		"WithTLS":          New(ScyllaV4, "unix:/var/lib/scylla/cql.m").WithTLS(&tls.Config{ServerName: "node"}),
-		"WithLocalAddress": New(ScyllaV4, "unix:/var/lib/scylla/cql.m").WithLocalAddress(netip.MustParseAddr("127.0.0.1")),
+		"WithDiscovery": New(ScyllaV4, "unix:/var/lib/scylla/cql.m").WithDiscovery(true),
+		"WithTLS":       New(ScyllaV4, "unix:/var/lib/scylla/cql.m").WithTLS(TLS{Config: &tls.Config{ServerName: "node"}}),
+		"WithSocket":    New(ScyllaV4, "unix:/var/lib/scylla/cql.m").WithSocket(Socket{LocalAddress: netip.MustParseAddr("127.0.0.1")}),
 	} {
 		_, err := b.Build()
 		if unsupported, ok := errors.AsType[*cqlerr.UnsupportedSettingError](err); !ok || unsupported.Setting != setter {

@@ -349,7 +349,9 @@ func TestRouting(t *testing.T) {
 		// Integration test of the routing key calculation
 		t.Run("Computed", func(t *testing.T) {
 			t.Parallel()
-			session := createV2Session(t, func(c *config.ConfigBuilder) { c.WithIgnoreEvents(event.KindSchema) })
+			session := createV2Session(t, func(c *config.ConfigBuilder) {
+				c.WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindSchema}})
+			})
 			defer session.Close()
 			single, composite := testTableName(t, "single"), testTableName(t, "composite")
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(first_id int,second_id int,PRIMARY KEY(first_id,second_id))", single))

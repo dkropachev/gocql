@@ -68,7 +68,7 @@ when the server reports it, is a documented no-op on the other dialect.
 | Feature | Supported by | On another dialect | Where |
 |---|---|---|---|
 | `config.ConfigBuilder.WithClientRoutes` | ScyllaV4 | `ConfigBuilder.Build` fails | `settings.Config.Validate` |
-| `config.ConfigBuilder.WithMetadataServerTimeout`, positive (`USING TIMEOUT`) | ScyllaV4 | `ConfigBuilder.Build` fails; zero is accepted | `settings.Config.Validate`; `internal/transport/metadata_execution.go` still rejects it per query for a `ServerAny` session |
+| `config.Metadata.ServerTimeout`, positive (`USING TIMEOUT`) | ScyllaV4 | `ConfigBuilder.Build` fails; zero is accepted | `settings.Config.Validate`; `internal/transport/metadata_execution.go` still rejects it per query for a `ServerAny` session |
 | `execopt.Options.ShardID` | ScyllaV4 | `Session.CompileOptions` fails; options compiled for another session fail on execution | `checkDialectOptions` in `NewCompiledOptions` and `admit` (`internal/session`) |
 | `execopt.Options.Now` | CassandraV5 | As `ShardID` | As `ShardID` |
 | `execopt.Options.Keyspace` / `execopt.PrepareOptions.Keyspace` other than the session's | CassandraV5 | Fails each attempt or the PREPARE before it is sent, unless the statement names its keyspace (`ValidationError`) | `newAttempt` and `prepareTyped` (`internal/session/execute.go`) |

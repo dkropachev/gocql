@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
@@ -29,17 +30,47 @@ const (
 // Provider authenticates connections, starting an Exchange for each.
 // Connections open concurrently, so Start must be safe for concurrent use.
 //
-// A Provider that can tell its settings are wrong before any connection,
-// such as credentials that cannot be sent, may have a Validate() error
-// method: config.ConfigBuilder.Build calls it once and fails with its error,
-// as a cql.ValidationError whose Field is "WithAuth" unless the error is a
-// cql.ValidationError already. Password has one.
+// A Provider that can tell its settings are wrong before any connection may
+// implement Validator.
 type Provider interface {
 	// Start begins the exchange for a connection to host, whose server named
 	// its authenticator class in authenticator, and returns the exchange and
 	// the initial response, null when there is none.
+	//
+	// An error fails the connection. One that cqlerr.KindOf classifies as
+	// cqlerr.KindUnauthorized, such as one that wraps ErrNotAllowed, also
+	// ends config.ConfigBuilder.WithConnectRetry's retries at once, since
+	// trying again cannot help, as does one it classifies as
+	// cqlerr.KindInvalid, cqlerr.KindProtocol, cqlerr.KindClosed or
+	// cqlerr.KindCanceled. A credential fetch that fails on its own deadline
+	// with context.DeadlineExceeded is KindCanceled, so it ends the retries
+	// too. Any other error is retried as a connection failure.
 	Start(ctx context.Context, host metadata.HostSnapshot, authenticator string) (Exchange, cql.Nullable[[]byte], error)
 }
+
+// Validator is implemented by a Provider that can tell its settings are
+// wrong before any connection, such as credentials that cannot be sent.
+// config.ConfigBuilder.Build calls Validate once and fails with its error, as
+// a cql.ValidationError whose Field is "WithAuth" unless the error is a
+// cql.ValidationError already. Password implements it.
+type Validator interface {
+	// Validate reports why the provider cannot authenticate, or nil.
+	Validate() error
+}
+
+// ErrNotAllowed is wrapped by the error Password and PasswordFunc return when
+// the server asks for an authenticator class they do not allow, so the
+// credentials are not sent. cqlerr.KindOf classifies it as
+// cqlerr.KindUnauthorized, so it ends config.ConfigBuilder.WithConnectRetry's
+// retries. A Provider of its own may wrap it for the same effect.
+var ErrNotAllowed error = notAllowedError{}
+
+type notAllowedError struct{}
+
+func (notAllowedError) Error() string { return "gocql: authenticator not allowed" }
+
+// Kind returns cqlerr.KindUnauthorized.
+func (notAllowedError) Kind() cqlerr.Kind { return cqlerr.KindUnauthorized }
 
 // Exchange is one connection's authentication. The driver calls it from one
 // goroutine at a time, in the order of the server's messages.

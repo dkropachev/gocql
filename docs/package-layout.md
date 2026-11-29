@@ -273,7 +273,7 @@ documented methods.
 - **Contains:** how nodes are addressed, dialed and kept connected:
   `Dialer`, `Resolver`, `Translator` and their adapters, `DefaultDialer`,
   `DialTarget`, `Peer`, `TLSSource`, and the reconnect and conviction
-  policies.
+  policies, with `Backoff`, the default reconnect policy's type.
 - **Must not contain:** pool management or shard selection logic.
 - **Future:** proxy and private-link dialers, shard-aware port fallback
   policy (#123).
@@ -300,8 +300,9 @@ documented methods.
 
 ### `auth` (layer 1)
 
-- **Contains:** `Provider`, `Exchange`, and built-in mechanisms that need only
-  the standard library (`Password`).
+- **Contains:** `Provider`, `Exchange`, `Validator`, `ErrNotAllowed`, and
+  built-in mechanisms that need only the standard library (`Password`,
+  `PasswordFunc`).
 - **Future:** SASL mechanisms. AWS SigV4, Kerberos or LDAP live in `contrib/`
   modules when they need a third-party dependency.
 

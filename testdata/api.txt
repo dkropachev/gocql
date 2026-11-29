@@ -117,16 +117,20 @@ package gocql
 		gocql.Worker method (*T) Wait(ctx context.Context) error
 
 package auth
+	var auth.ErrNotAllowed error
 	type auth.Exchange interface
 		auth.Exchange method Challenge(context.Context, cql.Nullable[[]byte]) (cql.Nullable[[]byte], error)
 		auth.Exchange method Close()
 		auth.Exchange method Success(context.Context, cql.Nullable[[]byte]) error
 	func auth.Password(username string, password string, allowed ...string) auth.Provider
 	const auth.PasswordAuthenticator untyped string = "org.apache.cassandra.auth.PasswordAuthenticator"
+	func auth.PasswordFunc(get func(ctx context.Context) (user string, password string, err error), allowed ...string) auth.Provider
 	type auth.Provider interface
 		auth.Provider method Start(ctx context.Context, host metadata.HostSnapshot, authenticator string) (auth.Exchange, cql.Nullable[[]byte], error)
 	const auth.ScyllaSaslauthdAuthenticator untyped string = "com.scylladb.auth.SaslauthdAuthenticator"
 	const auth.ScyllaTransitionalAuthenticator untyped string = "com.scylladb.auth.TransitionalAuthenticator"
+	type auth.Validator interface
+		auth.Validator method Validate() error
 
 package config
 	const config.CassandraV4 config.Dialect = 2
@@ -142,10 +146,7 @@ package config
 		config.ConfigBuilder method (*T) Build() (config.Config, error)
 		config.ConfigBuilder method (*T) Clone() *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithAddressTranslator(translator endpoint.Translator) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithApplication(name string, version string) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithAuth(provider auth.Provider) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithCQLVersion(version string) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithClientID(id string) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithClientRoutes(routes ...config.ClientRoute) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithCompression(compression cql.Compression) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithConfigReport(on bool) *config.ConfigBuilder
@@ -160,42 +161,25 @@ package config
 		config.ConfigBuilder method (*T) WithErrorStatementText(maxBytes int) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithHeartbeat(interval time.Duration, timeout time.Duration) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithHostFilter(keep func(metadata.HostSnapshot) bool) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithIgnoreEvents(kinds ...event.Kind) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithKeyspace(name string) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithLimits(limits config.Limits) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithLinger(d time.Duration) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithLocalAddress(address net/netip.Addr) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithLocalDatacenter(dc string) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithLocalRack(rack string) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithLogRateLimit(window time.Duration) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithLogger(logger *log/slog.Logger) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithMaxOrphanedStreams(n int) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithMaxRequestsPerConnection(n int) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithMetadataKeyspaces(keyspaces ...string) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithMetadataMode(mode metadata.Mode) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithMetadataRefresh(interval time.Duration) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithMetadataServerTimeout(d time.Duration) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithMetadataTimeout(d time.Duration) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithNagle(on bool) *config.ConfigBuilder
+		config.ConfigBuilder method (*T) WithMetadata(metadata config.Metadata) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithObserver(hooks observe.Hooks) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithOnlyHost(id cql.UUID) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithPartitioner(name string, partitioner routing.TokenPartitioner) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithPool(pool config.Pool) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithPort(port uint16) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithPreparedCacheSize(n int) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithReadStallTimeout(d time.Duration) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithReceiveBuffer(bytes int) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithReconnect(policy endpoint.ReconnectPolicy) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithResolver(resolver endpoint.Resolver) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithSchemaAgreement(poll time.Duration, timeout time.Duration) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithSchemaChangeWait(wait config.SchemaChangeWait) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithSendBuffer(bytes int) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithTCPKeepalive(period time.Duration) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithTLS(config *crypto/tls.Config) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithTLSFallback(on bool) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithTLSIdentity(identity func(target endpoint.DialTarget) endpoint.TLSIdentity) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithTLSPort(port uint16) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithTLSSource(source endpoint.TLSSource) *config.ConfigBuilder
+		config.ConfigBuilder method (*T) WithSchemaChange(change config.SchemaChange) *config.ConfigBuilder
+		config.ConfigBuilder method (*T) WithSocket(socket config.Socket) *config.ConfigBuilder
+		config.ConfigBuilder method (*T) WithStartup(startup config.Startup) *config.ConfigBuilder
+		config.ConfigBuilder method (*T) WithTLS(tls config.TLS) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithTimestampGenerator(next func() time.Time) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithWriteStallTimeout(d time.Duration) *config.ConfigBuilder
 	type config.Dialect uint8
@@ -208,7 +192,16 @@ package config
 		config.Limits field MaxPagingStateBytes int64
 		config.Limits field MaxMetadataDepth int
 		config.Limits field MaxPagingStates int
+		config.Limits field MaxRequestsPerConnection int
+		config.Limits field MaxOrphanedStreams int
 	func config.LoadTLSFiles(base *crypto/tls.Config, files config.TLSFiles) (*crypto/tls.Config, error)
+	type config.Metadata struct
+		config.Metadata field Keyspaces []string
+		config.Metadata field IgnoreEvents []event.Kind
+		config.Metadata field Refresh cql.Option[time.Duration]
+		config.Metadata field ServerTimeout cql.Option[time.Duration]
+		config.Metadata field Timeout time.Duration
+		config.Metadata field Mode cql.Option[metadata.Mode]
 	func config.New(dialect config.Dialect, contactPoints ...string) *config.ConfigBuilder
 	func config.NewProfile() *config.ProfileBuilder
 	func config.NewTLSFileSource(base *crypto/tls.Config, files config.TLSFiles, interval time.Duration) (*config.TLSFileSource, error)
@@ -240,7 +233,6 @@ package config
 	type config.ProfileBuilder struct
 		config.ProfileBuilder method (*T) Build() (config.Profile, error)
 		config.ProfileBuilder method (*T) MustBuild() config.Profile
-		config.ProfileBuilder method (*T) NoSerialConsistency() *config.ProfileBuilder
 		config.ProfileBuilder method (*T) WithCQLTraceSampler(sample func(routing.Info) bool) *config.ProfileBuilder
 		config.ProfileBuilder method (*T) WithConsistency(c cql.Consistency) *config.ProfileBuilder
 		config.ProfileBuilder method (*T) WithIdempotent(on bool) *config.ProfileBuilder
@@ -252,12 +244,34 @@ package config
 		config.ProfileBuilder method (*T) WithSerialConsistency(c cql.Consistency) *config.ProfileBuilder
 		config.ProfileBuilder method (*T) WithSpeculation(policy retry.SpeculationPolicy) *config.ProfileBuilder
 		config.ProfileBuilder method (*T) WithTimeout(d time.Duration) *config.ProfileBuilder
+	type config.SchemaChange struct
+		config.SchemaChange field Wait cql.Option[config.SchemaChangeWait]
+		config.SchemaChange field Poll time.Duration
+		config.SchemaChange field Timeout time.Duration
 	type config.SchemaChangeWait uint8
 		config.SchemaChangeWait method (T) String() string
 	const config.SchemaChangeWaitAgreement config.SchemaChangeWait = 1
 	const config.SchemaChangeWaitNone config.SchemaChangeWait = 0
 	const config.SchemaChangeWaitRefresh config.SchemaChangeWait = 2
 	const config.ScyllaV4 config.Dialect = 1
+	type config.Socket struct
+		config.Socket field LocalAddress net/netip.Addr
+		config.Socket field Nagle cql.Option[bool]
+		config.Socket field Keepalive cql.Option[time.Duration]
+		config.Socket field Linger cql.Option[time.Duration]
+		config.Socket field ReceiveBuffer int
+		config.Socket field SendBuffer int
+	type config.Startup struct
+		config.Startup field ApplicationName string
+		config.Startup field ApplicationVersion string
+		config.Startup field ClientID string
+		config.Startup field CQLVersion string
+	type config.TLS struct
+		config.TLS field Config *crypto/tls.Config
+		config.TLS field Source endpoint.TLSSource
+		config.TLS field Identity func(target endpoint.DialTarget) endpoint.TLSIdentity
+		config.TLS field Port uint16
+		config.TLS field Fallback bool
 	type config.TLSFileSource struct
 		config.TLSFileSource method (*T) Err() error
 		config.TLSFileSource method (*T) Reload() error
@@ -1250,6 +1264,12 @@ package endpoint
 		endpoint.Address field Port uint16
 		endpoint.Address method (T) String() string
 	func endpoint.AddressOf(addr net/netip.AddrPort) endpoint.Address
+	type endpoint.Backoff struct
+		endpoint.Backoff field Min time.Duration
+		endpoint.Backoff field Max time.Duration
+		endpoint.Backoff field MaxAttempts int
+		endpoint.Backoff field Jitter bool
+		endpoint.Backoff method (T) Delay(attempt int) (time.Duration, bool)
 	const endpoint.ConvictionControl endpoint.ConvictionSource = 1
 	type endpoint.ConvictionEvent struct
 		endpoint.ConvictionEvent field Err error
@@ -1268,8 +1288,10 @@ package endpoint
 		endpoint.DialTarget field LocalAddress net/netip.AddrPort
 		endpoint.DialTarget field Network string
 		endpoint.DialTarget field Address string
+		endpoint.DialTarget field Endpoint endpoint.Address
 		endpoint.DialTarget field Host metadata.HostSnapshot
 		endpoint.DialTarget field ShardID cql.Option[uint32]
+		endpoint.DialTarget field Kind endpoint.PortKind
 	type endpoint.Dialer interface
 		endpoint.Dialer method DialContext(context.Context, endpoint.DialTarget) (net.Conn, error)
 	type endpoint.DialerFunc func(context.Context, endpoint.DialTarget) (net.Conn, error)

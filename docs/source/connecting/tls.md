@@ -1,15 +1,19 @@
 # TLS
 
-For a fixed configuration, pass `config.ConfigBuilder.WithTLS` a
+`config.ConfigBuilder.WithTLS` takes a `config.TLS`, which holds every TLS
+setting: the configuration, as a fixed `Config` or a `Source` that can change,
+and the per-node `Identity`, `Port` and `Fallback` described below. Set exactly
+one of `Config` and `Source`; the zero `TLS` is plaintext, and each call
+replaces the whole setting. For a fixed configuration, set `Config` to a
 `crypto/tls.Config` with trusted `RootCAs`, optional client certificates and a
-minimum TLS version; it copies it:
+minimum TLS version; `WithTLS` copies it:
 
 <!-- snippet
 var roots *x509.CertPool
 -->
 ```go
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
-	WithTLS(&tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}).
+	WithTLS(config.TLS{Config: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}}).
 	Build()
 ```
 
@@ -22,7 +26,7 @@ tlsConfig, err := config.LoadTLSFiles(&tls.Config{MinVersion: tls.VersionTLS13},
 	KeyFile:  "/etc/scylla-client/tls.key",
 	CAFile:   "/etc/scylla-client/ca.crt",
 })
-cfg, err := config.New(config.ScyllaV4, "10.0.0.1").WithTLS(tlsConfig).Build()
+cfg, err := config.New(config.ScyllaV4, "10.0.0.1").WithTLS(config.TLS{Config: tlsConfig}).Build()
 ```
 
 Standard verification remains enabled: unless the config sets `ServerName` or
@@ -38,11 +42,11 @@ against that IP address. With certificates that name only DNS names, the
 contact point passes and every discovered node fails, the contact node's own
 pool included, so `Connect` fails with a `cqlerr.ConnectError` for the
 "connection pools" stage. Each host's error is an `x509.HostnameError` that
-says to set `ServerName` or use `WithTLSIdentity`. Choose one:
+says to set `ServerName` or use `TLS.Identity`. Choose one:
 
 - Set the `tls.Config`'s `ServerName` to a name every node's certificate
   carries, such as a wildcard's.
-- Return a `VerifyName` per node from `WithTLSIdentity` (see below), or
+- Return a `VerifyName` per node from `TLS.Identity` (see below), or
   `ChainOnly` with a check of your own.
 - Translate each node to a DNS name its certificate carries with
   `WithAddressTranslator`: a host name an `endpoint.Address` returns is
@@ -50,17 +54,18 @@ says to set `ServerName` or use `WithTLSIdentity`. Choose one:
   verifies, so return names for the shard-aware `endpoint.PortKind`s too.
 
 The address translator's name, like a contact point's, replaces only the
-default: a `ServerName` in the config or an identity from `WithTLSIdentity`
+default: a `ServerName` in the config or an identity from `TLS.Identity`
 takes precedence.
 Use `ClientSessionCache` for ticket resumption; the driver keys it by node,
 so nodes that share an SNI never resume each other's sessions. TLS failure
-never downgrades to plaintext unless `WithTLSFallback` allows it (see below).
+never downgrades to plaintext unless `TLS.Fallback` allows it (see below).
 
 ## Per-node identity
 
 Certificates, CAs and cipher settings never vary by node, but the names a
-handshake uses can. `WithTLSIdentity` takes a function the driver calls on
-every dial with the `endpoint.DialTarget`, and returns the
+handshake uses can. `TLS.Identity` is a function the driver calls on every
+dial with the `endpoint.DialTarget`, which names the node, the endpoint kind
+and the translated endpoint dialed, and that returns the
 `endpoint.TLSIdentity` of that connection:
 
 - `ServerName` is the SNI sent, such as the name an SNI proxy routes by.
@@ -83,15 +88,17 @@ var roots *x509.CertPool
 -->
 ```go
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
-	WithTLS(&tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}).
-	WithTLSIdentity(func(target endpoint.DialTarget) endpoint.TLSIdentity {
-		if target.Host.HostID.IsZero() {
-			return endpoint.TLSIdentity{ChainOnly: true} // a contact point
-		}
-		return endpoint.TLSIdentity{
-			ServerName: target.Host.HostID.String() + ".nodes.example.com",
-			VerifyName: "*.nodes.example.com",
-		}
+	WithTLS(config.TLS{
+		Config: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13},
+		Identity: func(target endpoint.DialTarget) endpoint.TLSIdentity {
+			if target.Host.HostID.IsZero() {
+				return endpoint.TLSIdentity{ChainOnly: true} // a contact point
+			}
+			return endpoint.TLSIdentity{
+				ServerName: target.Host.HostID.String() + ".nodes.example.com",
+				VerifyName: "*.nodes.example.com",
+			}
+		},
 	}).
 	Build()
 ```
@@ -99,10 +106,10 @@ cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
 ## Enabling TLS on a running cluster
 
 Nodes switch to TLS one at a time, so for a while some answer only
-plaintext. `WithTLSPort` dials TLS on a port of its own on every node, the
+plaintext. `TLS.Port` dials TLS on a port of its own on every node, the
 `native_transport_port_ssl` that serves TLS beside the plaintext port;
 shard-aware TLS connections keep the port each node advertises.
-`WithTLSFallback(true)` makes each dial try TLS first and, when the node does
+`TLS.Fallback` makes each dial try TLS first and, when the node does
 not speak TLS there (it answers something other than TLS, closes the
 connection during the handshake, or refuses the TLS port), dial plaintext on
 its CQL port. A certificate that fails verification never falls back.
@@ -115,9 +122,7 @@ turn the fallback off once the rollout is done.
 
 ```go
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
-	WithTLS(&tls.Config{MinVersion: tls.VersionTLS13}).
-	WithTLSPort(9142).
-	WithTLSFallback(true).
+	WithTLS(config.TLS{Config: &tls.Config{MinVersion: tls.VersionTLS13}, Port: 9142, Fallback: true}).
 	Build()
 ```
 
@@ -128,7 +133,7 @@ the standalone streaming command has an explicit `-tls-uri` example.
 
 ## Changing TLS while sessions run
 
-`WithTLSSource` takes an `endpoint.TLSSource` instead. The driver calls its
+`TLS.Source` takes an `endpoint.TLSSource` in place of `TLS.Config`. The driver calls its
 `TLSConfig` method on every dial and uses the result for
 that connection: reconnects, pool refills, new shards and the control
 connection all pick up the current config. Connections that are already open
@@ -145,7 +150,7 @@ files, err := config.NewTLSFileSource(&tls.Config{MinVersion: tls.VersionTLS13},
 	KeyFile:  "/etc/scylla-client/tls.key",
 	CAFile:   "/etc/scylla-client/ca.crt",
 }, time.Minute)
-cfg, err := config.New(config.ScyllaV4, "10.0.0.1").WithTLSSource(files).Build()
+cfg, err := config.New(config.ScyllaV4, "10.0.0.1").WithTLS(config.TLS{Source: files}).Build()
 ```
 
 The files replace `Certificates` and `RootCAs` of the base config, or of TLS
@@ -177,7 +182,7 @@ func (r *rotatingTLS) TLSConfig() *tls.Config { return r.current.Load() }
 
 source := &rotatingTLS{}
 source.current.Store(initial)
-cfg, err := config.New(config.ScyllaV4, "10.0.0.1").WithTLSSource(source).Build()
+cfg, err := config.New(config.ScyllaV4, "10.0.0.1").WithTLS(config.TLS{Source: source}).Build()
 // later: new dials use the new config
 source.current.Store(next)
 ```

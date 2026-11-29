@@ -14,6 +14,7 @@ import (
 
 	"github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
+	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
@@ -23,7 +24,7 @@ import (
 func TestKeyspaceToCQLTablets(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	cfg := createV2Cluster(func(b *config.ConfigBuilder) { b.WithMetadataMode(metadata.ModeKeyspaces) })
+	cfg := createV2Cluster(func(b *config.ConfigBuilder) { b.WithMetadata(config.Metadata{Mode: cql.Some(metadata.ModeKeyspaces)}) })
 	s, err := gocql.Connect(ctx, mustBuild(t, cfg))
 	if err != nil {
 		t.Fatal(err)

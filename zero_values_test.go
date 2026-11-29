@@ -140,8 +140,8 @@ func TestZeroValuesRejected(t *testing.T) {
 		t.Error("zero TLSFileSource returned a TLS configuration")
 	}
 	requireValidation(t, "zero TLSFileSource.Reload", source.Reload())
-	_, err = config.New(config.ScyllaV4, "127.0.0.1").WithTLSSource(&source).Build()
-	requireValidation(t, "WithTLSSource(zero TLSFileSource)", err)
+	_, err = config.New(config.ScyllaV4, "127.0.0.1").WithTLS(config.TLS{Source: &source}).Build()
+	requireValidation(t, "WithTLS(zero TLSFileSource)", err)
 
 	var session gocql.Session
 	if !session.Closed() || session.Dialect() != 0 || session.Metadata() != nil || !session.ID().IsZero() {

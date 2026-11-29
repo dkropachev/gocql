@@ -67,7 +67,7 @@ func TestPool(t *testing.T) {
 						WithReconnect(noReconnect{}).
 						WithConviction(policy).
 						WithHeartbeat(0, 0).
-						WithMetadataRefresh(0)
+						WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))})
 				})
 				cfg.WithDialer(endpoint.DialerFunc(func(ctx context.Context, target endpoint.DialTarget) (net.Conn, error) {
 					if dials.Add(1) > 1 {
@@ -305,7 +305,7 @@ func TestPool(t *testing.T) {
 						tlsCalls.Add(1)
 						return nil
 					}
-					cfg.WithTLS(fixtureTLSConfig(base))
+					cfg.WithTLS(config.TLS{Config: fixtureTLSConfig(base)})
 				}
 				s := createV2SessionFromConfig(cfg, t, false)
 				defer s.Close()

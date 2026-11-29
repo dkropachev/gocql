@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
@@ -67,14 +68,14 @@ func TestPasswordExchange(t *testing.T) {
 	if _, _, err := Password("us\x00er", "pass").Start(ctx, metadata.HostSnapshot{}, ""); err == nil {
 		t.Fatal("Start accepted credentials containing NUL")
 	}
-	validator, ok := Password("user", "pa\x00ss").(interface{ Validate() error })
+	validator, ok := Password("user", "pa\x00ss").(Validator)
 	if !ok {
 		t.Fatal("Password has no Validate method")
 	}
 	if v, ok := errors.AsType[*cql.ValidationError](validator.Validate()); !ok || v.Field != "WithAuth" {
 		t.Fatalf("Validate = %v, want a WithAuth ValidationError", validator.Validate())
 	}
-	if err := Password("user", "pass").(interface{ Validate() error }).Validate(); err != nil {
+	if err := Password("user", "pass").(Validator).Validate(); err != nil {
 		t.Fatalf("Validate of valid credentials = %v", err)
 	}
 }
@@ -99,5 +100,94 @@ func TestPasswordAllowedAuthenticators(t *testing.T) {
 	}
 	if _, _, err := Password("user", "pass").Start(ctx, metadata.HostSnapshot{}, "com.example.Other"); err != nil {
 		t.Fatalf("Start without allowed classes = %v, want any class accepted", err)
+	}
+}
+
+// TestNotAllowedEndsConnectRetry checks that an authenticator class the
+// allowlist rejects fails with an error wrapping ErrNotAllowed, classified
+// KindUnauthorized, also inside a ConnectError, so WithConnectRetry stops.
+func TestNotAllowedEndsConnectRetry(t *testing.T) {
+	ctx := context.Background()
+	for name, p := range map[string]Provider{
+		"Password":     Password("user", "pass", PasswordAuthenticator),
+		"PasswordFunc": PasswordFunc(func(context.Context) (string, string, error) { return "user", "pass", nil }, PasswordAuthenticator),
+	} {
+		_, _, err := p.Start(ctx, metadata.HostSnapshot{}, "com.example.Other")
+		if !errors.Is(err, ErrNotAllowed) {
+			t.Fatalf("%s: Start = %v, want an error wrapping ErrNotAllowed", name, err)
+		}
+		if k := cqlerr.KindOf(err); k != cqlerr.KindUnauthorized {
+			t.Fatalf("%s: KindOf = %v, want KindUnauthorized", name, k)
+		}
+		connect := &cqlerr.ConnectError{Stage: "control", Hosts: []cqlerr.HostError{{Address: "h:9042", Err: err}}}
+		if k := cqlerr.KindOf(connect); k != cqlerr.KindUnauthorized {
+			t.Fatalf("%s: KindOf(ConnectError) = %v, want KindUnauthorized", name, k)
+		}
+	}
+}
+
+// TestPasswordFunc asks for the credentials once per Start, sends them as
+// Password does, and reports their errors.
+func TestPasswordFunc(t *testing.T) {
+	ctx := context.Background()
+	calls := 0
+	p := PasswordFunc(func(context.Context) (string, string, error) {
+		calls++
+		return "user", "pass" + strconv.Itoa(calls), nil
+	})
+	for i, want := range []string{"\x00user\x00pass1", "\x00user\x00pass2"} {
+		_, response, err := p.Start(ctx, metadata.HostSnapshot{}, PasswordAuthenticator)
+		if err != nil || !response.Valid || string(response.Value) != want {
+			t.Fatalf("Start %d = %q, %v; want %q", i, response.Value, err, want)
+		}
+	}
+	if s := fmt.Sprintf("%v %#v", p, p); strings.Contains(s, "pass") {
+		t.Fatalf("PasswordFunc printed its credentials: %s", s)
+	}
+	// Not allowed: the function is not asked.
+	if _, _, err := PasswordFunc(func(context.Context) (string, string, error) {
+		t.Fatal("asked for credentials for a class not allowed")
+		return "", "", nil
+	}, PasswordAuthenticator).Start(ctx, metadata.HostSnapshot{}, "other"); !errors.Is(err, ErrNotAllowed) {
+		t.Fatalf("Start = %v, want ErrNotAllowed", err)
+	}
+	cause := errors.New("vault down")
+	if _, _, err := PasswordFunc(func(context.Context) (string, string, error) { return "", "", cause }).Start(ctx, metadata.HostSnapshot{}, ""); !errors.Is(err, cause) {
+		t.Fatalf("Start = %v, want the function's error", err)
+	}
+	if _, _, err := PasswordFunc(func(context.Context) (string, string, error) { return "u\x00", "p", nil }).Start(ctx, metadata.HostSnapshot{}, ""); err == nil {
+		t.Fatal("Start accepted credentials containing NUL")
+	}
+	if v, ok := PasswordFunc(nil).(Validator); !ok || v.Validate() == nil {
+		t.Fatal("PasswordFunc(nil) passed validation")
+	}
+	if _, _, err := PasswordFunc(nil).Start(ctx, metadata.HostSnapshot{}, ""); err == nil {
+		t.Fatal("PasswordFunc(nil).Start succeeded")
+	}
+	if err := p.(Validator).Validate(); err != nil {
+		t.Fatalf("Validate = %v", err)
+	}
+}
+
+func TestPasswordFuncPrinting(t *testing.T) {
+	called := false
+	p := PasswordFunc(func(context.Context) (string, string, error) {
+		called = true
+		return "cassandra", "secret", nil
+	})
+	want := "auth.PasswordFunc(<func>)"
+	if got := fmt.Sprint(p); got != want {
+		t.Fatalf("String: got %q, want %q", got, want)
+	}
+	if got := fmt.Sprintf("%#v", p); got != want {
+		t.Fatalf("GoString: got %q, want %q", got, want)
+	}
+	var out bytes.Buffer
+	slog.New(slog.NewTextHandler(&out, nil)).Info("auth", "provider", p)
+	if !strings.Contains(out.String(), want) {
+		t.Fatalf("LogValue was not used:\n%s", out.String())
+	}
+	if called {
+		t.Fatal("printing called the credentials function")
 	}
 }

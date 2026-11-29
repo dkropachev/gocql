@@ -78,7 +78,7 @@ func benchConfig(d endpoint.Dialer) config.Config {
 	c, err := config.New(benchDialect, address).
 		WithAuth(auth.Password("cassandra", "cassandra")).
 		WithHeartbeat(0, 0).
-		WithMetadataRefresh(0).
+		WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))}).
 		WithConfigReport(false).
 		WithPool(config.PerHost{Connections: 1}).
 		WithDiscovery(false).

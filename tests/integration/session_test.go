@@ -61,6 +61,7 @@ import (
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	clustertestkit "github.com/scylladb/gocql/v2/internal/testkit/cluster"
 	"github.com/scylladb/gocql/v2/internal/wire"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/retry"
 	"github.com/scylladb/gocql/v2/routing"
@@ -189,7 +190,7 @@ func withSessionCache(cache tls.ClientSessionCache, verify func(tls.ConnectionSt
 		base := fixtureClientTLS()
 		base.ClientSessionCache = cache
 		base.VerifyConnection = verify
-		b.WithTLS(fixtureTLSConfig(base))
+		b.WithTLS(config.TLS{Config: fixtureTLSConfig(base)})
 	}
 }
 
@@ -239,7 +240,7 @@ func TestSession(t *testing.T) {
 		// retained delivered pages, and a late lease cannot repopulate the closed cache.
 		t.Run("PageCacheOwnership", func(t *testing.T) {
 			cfg := mustBuild(t, createV2Cluster(func(c *config.ConfigBuilder) {
-				c.WithPool(config.PerHost{Connections: 1}).WithHeartbeat(0, 0).WithMetadataRefresh(0)
+				c.WithPool(config.PerHost{Connections: 1}).WithHeartbeat(0, 0).WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))})
 			}))
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
@@ -684,7 +685,7 @@ func TestSession(t *testing.T) {
 						{
 							name: "MetadataSchemaRequestTimeout",
 							getCluster: func() config.Config {
-								return mustBuild(t, createV2Cluster().WithMetadataTimeout(lowTimeout))
+								return mustBuild(t, createV2Cluster().WithMetadata(config.Metadata{Timeout: lowTimeout}))
 							},
 							connect:                    Pass,
 							regularQuery:               Pass,
@@ -724,7 +725,7 @@ func TestSession(t *testing.T) {
 								return mustBuild(t, editDefaultProfile(createV2ClusterWithout(fixtureTimeout), func(p *config.ProfileBuilder) { p.WithTimeout(lowTimeout) }).
 									WithReadStallTimeout(lowTimeout).
 									WithWriteStallTimeout(lowTimeout).
-									WithMetadataTimeout(lowTimeout))
+									WithMetadata(config.Metadata{Timeout: lowTimeout}))
 							},
 							connect:                    Pass,
 							regularQuery:               Fail,
@@ -877,13 +878,13 @@ func TestSession(t *testing.T) {
 			// TLS, so this starts from config.New rather than createV2Cluster and
 			// copies only the fixture's settings that apply to the socket.
 			c := config.New(testDialect, "unix:"+socketFiles[0]).
-				WithCQLVersion(*flagCQL).
-				WithSchemaAgreement(200*time.Millisecond, 2*time.Minute).
+				WithStartup(config.Startup{CQLVersion: *flagCQL}).
+				WithSchemaChange(config.SchemaChange{Poll: 200 * time.Millisecond, Timeout: 2 * time.Minute}).
 				WithDefaultProfile(config.NewProfile().WithConsistency(cql.Quorum).WithTimeout(*flagTimeout).WithRetry(retry.Safe{MaxAttempts: max(1, *flagRetry+1)})).
 				WithPool(config.PerHost{Connections: 1}).
 				WithDiscovery(false).
 				WithReconnect(unixSocketNoReconnect{}).
-				WithIgnoreEvents(event.KindStatus, event.KindTopology, event.KindSchema).
+				WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindStatus, event.KindTopology, event.KindSchema}}).
 				WithConnectTimeout(connectTimeout).
 				WithDialer(endpoint.DialerFunc(func(ctx context.Context, target endpoint.DialTarget) (net.Conn, error) {
 					return (&net.Dialer{Timeout: connectTimeout}).DialContext(ctx, target.Network, target.Address)
@@ -930,7 +931,7 @@ func TestSession(t *testing.T) {
 		require.NotEmpty(t, hosts)
 		hostID := hosts[0].HostID
 		require.NoError(t, discovery.Close())
-		session, err := gocql.Connect(ctx, mustBuild(t, builder.WithOnlyHost(hostID)))
+		session, err := gocql.Connect(ctx, mustBuild(t, builder.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.HostID == hostID })))
 		require.NoError(t, err)
 		defer session.Close()
 		var now cql.TimeUUID
@@ -996,7 +997,7 @@ func TestSession(t *testing.T) {
 			if !roots.AppendCertsFromPEM(ca) {
 				t.Fatal("invalid root CA")
 			}
-			cfg.WithTLS(&tls.Config{RootCAs: roots, Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12, InsecureSkipVerify: true, VerifyConnection: func(state tls.ConnectionState) error {
+			cfg.WithTLS(config.TLS{Config: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12, InsecureSkipVerify: true, VerifyConnection: func(state tls.ConnectionState) error {
 				if len(state.PeerCertificates) == 0 {
 					return fmt.Errorf("missing fixture server certificate")
 				}
@@ -1013,7 +1014,7 @@ func TestSession(t *testing.T) {
 					}
 				}
 				return fmt.Errorf("unexpected fixture server identity")
-			}})
+			}}})
 			// The existing fixture identifies nodes with a verified SPIFFE URI rather than IP SANs.
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -1181,13 +1182,8 @@ func TestSession(t *testing.T) {
 				t.Run(tcase.testName, func(t *testing.T) {
 					// Unset identity fields leave the setters uncalled; the
 					// builder rejects an empty name or client id.
-					cluster := createV2Cluster()
-					if tcase.name != "" || tcase.version != "" {
-						cluster = cluster.WithApplication(tcase.name, tcase.version)
-					}
-					if tcase.clientID != "" {
-						cluster = cluster.WithClientID(tcase.clientID)
-					}
+					cluster := createV2Cluster().WithStartup(config.Startup{ApplicationName: tcase.name, ApplicationVersion: tcase.version,
+						ClientID: tcase.clientID, CQLVersion: *flagCQL})
 					if tcase.name == "" && tcase.version != "" {
 						if _, err := cluster.Build(); err == nil {
 							t.Fatal("application version without a name accepted")
@@ -1254,7 +1250,7 @@ func TestSession(t *testing.T) {
 			t.Parallel()
 
 			const agreementTimeout = 2 * time.Minute
-			cluster := createV2ClusterWithout(fixtureAgreement).WithSchemaAgreement(200*time.Millisecond, agreementTimeout)
+			cluster := createV2ClusterWithout(fixtureAgreement).WithSchemaChange(config.SchemaChange{Poll: 200 * time.Millisecond, Timeout: agreementTimeout})
 			s, err := gocql.Connect(context.Background(), mustBuild(t, cluster))
 			if err != nil {
 				t.Fatalf("failed to connect to the cluster: %s", err)
