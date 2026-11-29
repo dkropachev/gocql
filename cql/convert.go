@@ -132,7 +132,7 @@ func (c convertDecoder[A, B]) Decode(r ValueReader) (A, error) {
 	if decoder == nil {
 		decoder = c.base
 	}
-	v, e := decoder.Decode(r)
+	v, e := decodeCell(decoder, r)
 	if e != nil {
 		return zero, e
 	}

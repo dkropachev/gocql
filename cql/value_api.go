@@ -138,3 +138,33 @@ func DecodeValue[T any](decoder Decoder[T], value EncodedValue) (T, error) {
 	}
 	return compiled.Decode(newValueReader(value.typ, state, bytesChain(value.body), bytesLease(value.body)))
 }
+
+// ValueAs decodes the dynamic value v with dec, as a column of v's type
+// would decode: ValueAs(v, StringCodec) reads a text Value as a string, and
+// ValueAs(v, MustCodecOf[[]int32]()) a list. A NULL v goes to dec under the
+// NullDecoder rule, so a non-nullable decoder fails with ErrNull. It fails
+// for an untyped Value, such as NullValue(), and with ErrReleased for a
+// decoded value whose response was released. The result does not borrow v.
+func ValueAs[T any](v Value, dec Decoder[T]) (T, error) {
+	var zero T
+	encoded, err := EncodeValue(v.Type(), DynamicCodec, v)
+	if err != nil {
+		return zero, err
+	}
+	return DecodeValue(dec, encoded)
+}
+
+// ValueOf encodes v with enc as a value of type t and returns it as a
+// dynamic Value, such as ValueOf(TextType, StringCodec, "a") or a list from
+// a []int32 with MustCodecOf. The Value owns its bytes: it does not borrow
+// v. A value enc encodes as NULL is a NULL Value of t.
+func ValueOf[T any](t DataType, enc Encoder[T], v T) (Value, error) {
+	encoded, err := EncodeValue(t, enc, v)
+	if err != nil {
+		return Value{}, err
+	}
+	if encoded.state == CellUnset {
+		return Value{}, typeValidation("value", "unset is not a value")
+	}
+	return DecodeValue(DynamicCodec, encoded)
+}

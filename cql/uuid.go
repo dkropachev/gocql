@@ -29,7 +29,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -285,28 +284,9 @@ func (u UUID) Version() int {
 	return int(u[6] & 0xF0 >> 4)
 }
 
-// MarshalJSON encodes u as its string form, quoted.
-func (u UUID) MarshalJSON() ([]byte, error) {
-	return []byte(`"` + u.String() + `"`), nil
-}
-
-// UnmarshalJSON decodes the quoted string form of a UUID.
-func (u *UUID) UnmarshalJSON(data []byte) error {
-	str := strings.Trim(string(data), `"`)
-	if len(str) > 36 {
-		return fmt.Errorf("invalid JSON UUID %s", str)
-	}
-
-	parsed, err := ParseUUID(str)
-	if err == nil {
-		copy(u[:], parsed[:])
-	}
-
-	return err
-}
-
 // MarshalText implements encoding.TextMarshaler with the canonical string
-// form. Its error is always nil.
+// form, which encoding/json quotes; a JSON null leaves the UUID unchanged.
+// Its error is always nil.
 func (u UUID) MarshalText() ([]byte, error) {
 	return []byte(u.String()), nil
 }

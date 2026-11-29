@@ -43,7 +43,7 @@ func (c scalarCodec[T]) decodeColumnInto(r *RowReader, dst *T) error {
 // required width whose length prefix ends inside the cursor's head span. It
 // consumes nothing until all hold; any other cell goes to scalarColumnSlow,
 // which reproduces every error and cursor position. A zero DataType has kind
-// KindCustom, which no scalar codec uses, so the kind check also covers
+// KindInvalid, which no scalar codec uses, so the kind check also covers
 // ValidateDataType.
 func (r *RowReader) scalarColumn(kind, alternative Kind, compiled bool, width int64) (int64, error) {
 	if r != nil && r.cursor != nil {

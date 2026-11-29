@@ -355,7 +355,7 @@ package cql
 	const cql.CodecStageStreamDecode cql.CodecStage = "stream decode"
 	func cql.Column[R, V any](name string, codec cql.Decoder[V], field func(*R) *V) cql.OutputField[R]
 	func cql.ColumnAt[R, V any](index int, codec cql.Decoder[V], field func(*R) *V) cql.OutputField[R]
-	func cql.ColumnOf[T any]() cql.RowDecoder[T]
+	func cql.ColumnOf[T any](opts ...cql.StructOption) cql.RowDecoder[T]
 	type cql.ColumnSpec struct
 		cql.ColumnSpec field Type cql.DataType
 		cql.ColumnSpec field Keyspace string
@@ -394,7 +394,9 @@ package cql
 	func cql.ConvertRows[A, B any](codec cql.RowDecoder[A], mapValue func(A) (B, error), cloneValue func(B) B) cql.RowDecoder[B]
 	const cql.CounterBatch cql.BatchKind = 2
 	var cql.CounterType cql.DataType
+	func cql.CustomType(class string) cql.DataType
 	type cql.DataType struct
+		cql.DataType method (T) CustomClass() (string, bool)
 		cql.DataType method (T) Dimension() (uint16, bool)
 		cql.DataType method (T) Element() (cql.DataType, bool)
 		cql.DataType method (T) Equal(other cql.DataType) bool
@@ -481,6 +483,7 @@ package cql
 	func cql.IgnoreColumn[R any](name string) cql.OutputField[R]
 	func cql.IgnoreUnknownFields() cql.StructOption
 	var cql.InetCodec cql.Codec[net/netip.Addr]
+	var cql.InetIPCodec cql.Codec[net.IP]
 	var cql.InetType cql.DataType
 	func cql.InetValue(a net/netip.Addr) cql.Value
 	type cql.InputField[P any] interface (sealed)
@@ -506,6 +509,7 @@ package cql
 	const cql.KindFloat cql.Kind = 8
 	const cql.KindInet cql.Kind = 16
 	const cql.KindInt cql.Kind = 9
+	const cql.KindInvalid cql.Kind = 65535
 	const cql.KindList cql.Kind = 32
 	const cql.KindMap cql.Kind = 33
 	const cql.KindSet cql.Kind = 34
@@ -563,6 +567,8 @@ package cql
 	var cql.NoParams cql.ParamEncoder[cql.EmptyParams]
 	func cql.NonNull[T any](v T) cql.Nullable[T]
 	func cql.NullAsZero() cql.StructOption
+	type cql.NullDecoder[T any] interface
+		cql.NullDecoder method DecodeNull(cql.DataType) (T, error)
 	func cql.NullValue() cql.Value
 	type cql.Nullable[T any] struct
 		cql.Nullable field Value T
@@ -595,7 +601,7 @@ package cql
 	func cql.ParamAt[P, V any](index int, codec cql.Encoder[V], get func(P) V) cql.InputField[P]
 	type cql.ParamEncoder[P any] interface
 		cql.ParamEncoder method Compile(cql.Columns) (cql.CompiledParams[P], error)
-	func cql.ParamOf[T any]() cql.ParamEncoder[T]
+	func cql.ParamOf[T any](opts ...cql.StructOption) cql.ParamEncoder[T]
 	type cql.ParamWriter struct
 		cql.ParamWriter method (*T) WriteParam[T any](encoder cql.Encoder[T], value T) error
 	func cql.Params[P any](fields ...cql.InputField[P]) cql.ParamEncoder[P]
@@ -644,6 +650,7 @@ package cql
 	type cql.RowReader struct
 		cql.RowReader method (*T) ReadColumn[T any](decoder cql.Decoder[T]) (T, error)
 		cql.RowReader method (*T) SkipColumn() error
+	func cql.ScalarCodec[T any](kinds []cql.Kind, encode func(*cql.ValueWriter, T) error, decode func(b []byte) (T, error)) cql.Codec[T]
 	func cql.ScalarType(kind cql.Kind) (cql.DataType, error)
 	func cql.Select[P, R any](text string, params cql.ParamEncoder[P], rows cql.RowDecoder[R]) cql.Statement[P, R]
 	const cql.Serial cql.Consistency = 8
@@ -703,6 +710,7 @@ package cql
 	var cql.StreamFloat64 cql.StreamDecoder[float64]
 	func cql.StreamIgnoreColumn[R any](name string) cql.StreamOutputField[R]
 	var cql.StreamInet cql.StreamDecoder[net/netip.Addr]
+	var cql.StreamInetIP cql.StreamDecoder[net.IP]
 	var cql.StreamInt16 cql.StreamDecoder[int16]
 	var cql.StreamInt32 cql.StreamDecoder[int32]
 	var cql.StreamInt64 cql.StreamDecoder[int64]
@@ -767,6 +775,7 @@ package cql
 		cql.Text method (T) Clone() cql.Text
 		cql.Text method (T) Copy() (string, error)
 		cql.Text method (T) Format(f fmt.State, verb rune)
+	func cql.TextMarshalerCodec[T any, PT interface{*T; encoding.TextMarshaler; encoding.TextUnmarshaler}]() cql.Codec[T]
 	var cql.TextType cql.DataType
 	func cql.TextValue(s string) cql.Value
 	var cql.TextViewCodec cql.Codec[cql.Text]
@@ -782,13 +791,11 @@ package cql
 		cql.TimeUUID method (T) Bytes() []byte
 		cql.TimeUUID method (T) Clock() uint16
 		cql.TimeUUID method (T) IsZero() bool
-		cql.TimeUUID method (T) MarshalJSON() ([]byte, error)
 		cql.TimeUUID method (T) MarshalText() ([]byte, error)
 		cql.TimeUUID method (T) Node() [6]byte
 		cql.TimeUUID method (T) String() string
+		cql.TimeUUID method (T) Ticks() int64
 		cql.TimeUUID method (T) Time() time.Time
-		cql.TimeUUID method (T) Timestamp() int64
-		cql.TimeUUID method (*T) UnmarshalJSON(data []byte) error
 		cql.TimeUUID method (*T) UnmarshalText(data []byte) error
 		cql.TimeUUID method (T) Variant() int
 		cql.TimeUUID method (T) Version() int
@@ -829,10 +836,8 @@ package cql
 	type cql.UUID [16]byte
 		cql.UUID method (T) Bytes() []byte
 		cql.UUID method (T) IsZero() bool
-		cql.UUID method (T) MarshalJSON() ([]byte, error)
 		cql.UUID method (T) MarshalText() ([]byte, error)
 		cql.UUID method (T) String() string
-		cql.UUID method (*T) UnmarshalJSON(data []byte) error
 		cql.UUID method (*T) UnmarshalText(data []byte) error
 		cql.UUID method (T) Variant() int
 		cql.UUID method (T) Version() int
@@ -863,6 +868,7 @@ package cql
 		cql.Value method (T) Float64() (float64, error)
 		cql.Value method (T) Inet() (net/netip.Addr, error)
 		cql.Value method (T) Int64() (int64, error)
+		cql.Value method (T) IsNull() bool
 		cql.Value method (T) Len() int
 		cql.Value method (T) State() cql.CellState
 		cql.Value method (T) String() string
@@ -874,8 +880,10 @@ package cql
 		cql.Value method (T) Type() cql.DataType
 		cql.Value method (T) UUID() (cql.UUID, error)
 		cql.Value method (T) Varint() (cql.Varint, error)
+	func cql.ValueAs[T any](v cql.Value, dec cql.Decoder[T]) (T, error)
 	type cql.ValueCursor struct
 		cql.ValueCursor method (*T) Child(typ cql.DataType) (cql.ValueReader, error)
+		cql.ValueCursor method (*T) Read(p []byte) (int, error)
 		cql.ValueCursor method (*T) Remaining() int64
 		cql.ValueCursor method (*T) RequireEnd() error
 		cql.ValueCursor method (*T) Take(n int64) (cql.Bytes, error)
@@ -889,6 +897,7 @@ package cql
 	type cql.ValueField struct
 		cql.ValueField field Name string
 		cql.ValueField field Value cql.Value
+	func cql.ValueOf[T any](t cql.DataType, enc cql.Encoder[T], v T) (cql.Value, error)
 	type cql.ValueReader struct
 		cql.ValueReader method (T) Bytes() cql.Bytes
 		cql.ValueReader method (T) Cursor() *cql.ValueCursor

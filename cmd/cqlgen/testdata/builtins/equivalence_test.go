@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"net"
 	"net/netip"
 	"reflect"
 	"strings"
@@ -122,7 +123,7 @@ func candidates(t *testing.T, field reflect.Type, top bool) []cql.DataType {
 func isLeaf(t reflect.Type) bool {
 	switch t.Kind() {
 	case reflect.Slice:
-		return t == reflect.TypeFor[[]byte]()
+		return t == reflect.TypeFor[[]byte]() || t == reflect.TypeFor[net.IP]()
 	case reflect.Map, reflect.Pointer:
 		return t == reflect.TypeFor[*big.Int]()
 	case reflect.Array:
@@ -161,6 +162,9 @@ func fill(v reflect.Value) {
 	switch v.Type() {
 	case reflect.TypeFor[netip.Addr]():
 		v.Set(reflect.ValueOf(netip.MustParseAddr("10.0.0.1")))
+		return
+	case reflect.TypeFor[net.IP]():
+		v.Set(reflect.ValueOf(net.IP{10, 0, 0, 1}))
 		return
 	case reflect.TypeFor[cql.TimeUUID]():
 		v.Set(reflect.ValueOf(cql.TimeUUIDFromTime(time.Unix(1, 0))))

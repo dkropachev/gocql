@@ -169,7 +169,7 @@ func (r *RowReader) ReadColumn[T any](decoder Decoder[T]) (T, error) {
 	if err != nil {
 		return zero, err
 	}
-	result, err := decoder.Decode(value)
+	result, err := decodeCell(decoder, value)
 	if err != nil {
 		column, _ := r.columns.At(r.index - 1)
 		return zero, columnError(CodecStageDecode, r.index-1, column.Name, err)
@@ -992,7 +992,9 @@ func compileValueDecoder[T any](decoder Decoder[T], typ DataType) (Decoder[T], e
 	if err := decoder.CheckType(typ); err != nil {
 		return nil, err
 	}
-	return decoder, nil
+	// Only this package's decoders implement compiledValueDecoder, and they
+	// handle a NULL cell themselves; any other decoder gets the NULL rule.
+	return checkNulls(decoder), nil
 }
 func compileValueEncoder[T any](encoder Encoder[T], typ DataType) (Encoder[T], error) {
 	perfCompile()
@@ -1020,10 +1022,14 @@ func decodeValueInto[T any](decoder Decoder[T], reader ValueReader, dst *T) erro
 	if dst == nil {
 		return typeValidation("destination", "nil value destination")
 	}
+	// A NULL cell reaches only this package's DecodeInto; decodeCell
+	// applies the NULL rule to any other decoder.
 	if direct, ok := decoder.(valueIntoDecoder[T]); ok {
-		return direct.DecodeInto(reader, dst)
+		if _, builtin := decoder.(compiledValueDecoder[T]); builtin || reader.state != CellNull {
+			return direct.DecodeInto(reader, dst)
+		}
 	}
-	value, err := decoder.Decode(reader)
+	value, err := decodeCell(decoder, reader)
 	if err == nil {
 		*dst = value
 	}

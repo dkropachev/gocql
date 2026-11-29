@@ -310,8 +310,8 @@ func MustTupleCodecOf[T any](...StructOption) Codec[T]
 func PairCodec[A, B any](Codec[A], Codec[B]) Codec[Pair[A, B]] // tuple<a, b>
 func CodecOf[T any](...StructOption) (Codec[T], error) // a field's derived codec; WithCodec only
 func MustCodecOf[T any](...StructOption) Codec[T]
-func ParamOf[T any]() ParamEncoder[T]   // OneParam(derived); errors at Compile
-func ColumnOf[T any]() RowDecoder[T]    // OneColumn(derived); errors at Compile
+func ParamOf[T any](...StructOption) ParamEncoder[T] // OneParam(derived); errors at Compile
+func ColumnOf[T any](...StructOption) RowDecoder[T]  // OneColumn(derived); errors at Compile
 func WithCodec[V any](Codec[V]) StructOption
 func WithEncoder[V any](Encoder[V]) StructOption
 func ReuseBuffers() StructOption
@@ -415,23 +415,33 @@ var Float64Codec Codec[float64]
 var DateCodec Codec[Date]
 var TimeOfDayCodec Codec[TimeOfDay]
 var TimestampCodec Codec[Timestamp]
-var TimestampTimeCodec Codec[time.Time] // UTC on decode; millisecond instant on encode
+var TimestampTimeCodec Codec[time.Time] // timestamp: UTC, millisecond instant; date: midnight UTC only
 var DurationCodec Codec[Duration]
 var UUIDCodec Codec[UUID]                     // uuid and timeuuid; version 1 checked into timeuuid
 var TimeUUIDCodec Codec[TimeUUID]
 var InetCodec Codec[netip.Addr]
+var InetIPCodec Codec[net.IP]           // inet; nil is NULL; the net.IP field default
 var VarintCodec Codec[Varint]            // decodes an owned Varint
 var VarintViewCodec Codec[Bytes]         // varint body as a borrowed view
 var VarintBigIntCodec Codec[*big.Int]    // varint; nil is NULL
 var DecimalCodec Codec[Decimal]
 var StringCodec Codec[string]                 // text and ascii; decodes an owned copy
-var ByteSliceCodec Codec[[]byte]               // blob; borrows input, decodes an owned copy
+var ByteSliceCodec Codec[[]byte]               // blob or custom; nil is NULL, []byte{} empty; decodes an owned copy
 var TextViewCodec Codec[Text]                     // text and ascii; borrowed view
 var BytesViewCodec Codec[Bytes]
 func ConvertCodec[A, B any](Codec[B], func(A) (B, error), func(B) (A, error)) Codec[A]
 func ConvertEncoder[A, B any](Encoder[B], func(A) (B, error)) Encoder[A]
 func ConvertDecoder[A, B any](Decoder[B], func(B) (A, error)) Decoder[A]
-var TimeDurationCodec Codec[time.Duration] // duration without months or days
+var TimeDurationCodec Codec[time.Duration] // duration without months or days; time in [0, 24h)
+func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode func([]byte) (T, error)) Codec[T]
+func TextMarshalerCodec[T any, PT interface{ *T; encoding.TextMarshaler; encoding.TextUnmarshaler }]() Codec[T]
+type NullDecoder[T any] interface{ DecodeNull(DataType) (T, error) } // opts a Decoder in to NULL
+func ValueAs[T any](Value, Decoder[T]) (T, error)
+func ValueOf[T any](DataType, Encoder[T], T) (Value, error)
+func (v Value) IsNull() bool
+func (c *ValueCursor) Read([]byte) (int, error) // io.Reader
+func CustomType(class string) DataType
+func (t DataType) CustomClass() (string, bool)
 func ParseDate(string) (Date, error)
 func ParseTimeOfDay(string) (TimeOfDay, error)
 func ParseTimestamp(string) (Timestamp, error)
@@ -475,19 +485,28 @@ func TimeUUIDFromUUID(UUID) (TimeUUID, error)
 `TimeUUID` is distinct from `UUID`. `NewTimeUUID`, `TimeUUIDFromTime`,
 `MinTimeUUID`, `MaxTimeUUID` and `TimeUUIDWith` return `TimeUUID`;
 `RandomUUID()` returns a version 4 `UUID` and no error, since crypto/rand does
-not fail. TimeUUID provides canonical string/JSON/text and
-UUID timestamp/time/byte helpers. ParseTimeUUID and TimeUUIDFromUUID validate
+not fail. TimeUUID provides canonical string and MarshalText/UnmarshalText
+(which encoding/json uses; there is no MarshalJSON) and UUID
+Ticks/Time/byte helpers. ParseTimeUUID and TimeUUIDFromUUID validate
 version 1; codecs and checked unmarshaling do likewise. The zero value is not
-an encodable timeuuid; Nullable represents NULL.
+an encodable timeuuid, but it text-marshals as the nil UUID, which
+unmarshals back to it; Nullable represents NULL.
 VectorType has Kind KindVector, a driver-defined kind that is not a native
-protocol type ID, plus Dimension. The zero DataType has Kind KindCustom;
-ScalarType(KindCustom) rejects an incomplete custom descriptor.
+protocol type ID, plus Dimension. The zero DataType has Kind KindInvalid,
+also driver-defined. CustomType(class) is a KindCustom type whose values are
+opaque bytes, which ByteSliceCodec, BytesViewCodec and DynamicCodec read;
+result metadata maps the classes of native types and vectors specially and
+any other class to CustomType. ScalarType(KindCustom) fails.
+
+A plan never calls the Decode of a decoder outside package cql with a NULL
+cell: it fails with ErrNull, or calls DecodeNull when the decoder implements
+NullDecoder. The driver's null-aware codecs implement NullDecoder.
 
 A counter is a bigint the server only adds to: Int64Codec, StreamInt64 and
 BigIntValue accept it, and there is no separate counter Go type.
 
-Nil `[]byte` passed to ByteSliceCodec is present empty blob. Null is always
-explicit; nil collections likewise encode a zero count. Nonnullable scalar and vector decoders
+Nil `[]byte` passed to ByteSliceCodec is NULL and `[]byte{}` an empty blob;
+NULL decodes to nil. Nil collections encode a zero count. Nonnullable scalar and vector decoders
 reject null with an error matching `ErrNull`, buffered, streaming and in a
 Value accessor alike. List/set/map decoders, buffered and streaming, interpret NULL as
 empty while preserving destination capacity; Nullable preserves null independently

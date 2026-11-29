@@ -25,6 +25,7 @@
 package cql
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -91,17 +92,17 @@ func TestUUID(t *testing.T) {
 					}
 				}
 
-				json, err := uuid.MarshalJSON()
+				encoded, err := json.Marshal(uuid)
 				if err != nil {
 					t.Errorf("MarshalJSON #%d: %v", i, err)
 				}
 				expectedJson := `"` + strings.ToLower(testsUUID[i].input) + `"`
-				if string(json) != expectedJson {
-					t.Errorf("MarshalJSON #%d: expected %v got %v", i, expectedJson, string(json))
+				if string(encoded) != expectedJson {
+					t.Errorf("MarshalJSON #%d: expected %v got %v", i, expectedJson, string(encoded))
 				}
 
 				var unmarshaled UUID
-				err = unmarshaled.UnmarshalJSON(json)
+				err = json.Unmarshal(encoded, &unmarshaled)
 				if err != nil {
 					t.Errorf("UnmarshalJSON #%d: %v", i, err)
 				}
@@ -165,7 +166,7 @@ func TestUUID(t *testing.T) {
 				t.Fatalf("expected the zero node, got %v", node)
 			}
 
-			if stamp := TimeUUID(uuid).Timestamp(); stamp != 0 {
+			if stamp := TimeUUID(uuid).Ticks(); stamp != 0 {
 				t.Fatalf("expceted 0, got %v", stamp)
 			}
 			zeroT := time.Time{}
@@ -201,7 +202,7 @@ func TestUUID(t *testing.T) {
 		if got, want := uuid.Version(), 1; got != want {
 			t.Errorf("wrong version. Expected %v got %v", want, got)
 		}
-		if got := uuid.Timestamp(); got != int64(ts) {
+		if got := uuid.Ticks(); got != int64(ts) {
 			t.Errorf("wrong timestamp. Expected %v got %v", ts, got)
 		}
 		if got := uuid.Clock(); got != clockSeq {
@@ -244,7 +245,7 @@ func TestUUID(t *testing.T) {
 				node = n
 			}
 
-			ts := TimeUUID(uuid).Timestamp()
+			ts := TimeUUID(uuid).Ticks()
 			if ts < timestamp {
 				t.Errorf("timestamps must grow: timestamp=%v ts=%v", timestamp, ts)
 			}
@@ -257,17 +258,17 @@ func TestUUID(t *testing.T) {
 
 		var withHyphens, withoutHypens, tooLong UUID
 
-		withHyphens.UnmarshalJSON([]byte(`"486f3a88-775b-11e3-ae07-d231feb1dc81"`))
+		_ = json.Unmarshal([]byte(`"486f3a88-775b-11e3-ae07-d231feb1dc81"`), &withHyphens)
 		if TimeUUID(withHyphens).Time().Truncate(time.Second) != time.Date(2014, 1, 7, 5, 19, 29, 0, time.UTC) {
 			t.Errorf("Expected date of 1/7/2014 at 5:19:29, got %v", TimeUUID(withHyphens).Time())
 		}
 
-		withoutHypens.UnmarshalJSON([]byte(`"486f3a88775b11e3ae07d231feb1dc81"`))
+		_ = json.Unmarshal([]byte(`"486f3a88775b11e3ae07d231feb1dc81"`), &withoutHypens)
 		if TimeUUID(withoutHypens).Time().Truncate(time.Second) != time.Date(2014, 1, 7, 5, 19, 29, 0, time.UTC) {
 			t.Errorf("Expected date of 1/7/2014 at 5:19:29, got %v", TimeUUID(withoutHypens).Time())
 		}
 
-		err := tooLong.UnmarshalJSON([]byte(`"486f3a88-775b-11e3-ae07-d231feb1dc81486f3a88"`))
+		err := json.Unmarshal([]byte(`"486f3a88-775b-11e3-ae07-d231feb1dc81486f3a88"`), &tooLong)
 		if err == nil {
 			t.Errorf("no error for invalid JSON UUID")
 		}

@@ -8,10 +8,15 @@ import (
 )
 
 // ByteSliceCodec encodes a []byte and decodes a blob into caller-owned
-// storage, the []byte counterpart of StringCodec. RowInto and ReuseBuffers
-// preserve a seeded slice when its capacity is sufficient. The decoded bytes
-// survive response release, including One returning. Use BytesViewCodec to decode
-// without copying.
+// storage, the []byte counterpart of StringCodec. A nil slice encodes NULL
+// and a non-nil empty one, such as []byte{}, an empty blob; NULL decodes to
+// nil and an empty blob to a non-nil empty slice, so the two round-trip.
+// A list, set, vector or map element cannot be NULL, so there a nil slice
+// encodes an empty blob; a tuple or UDT field keeps nil as NULL.
+// RowInto and ReuseBuffers preserve a seeded slice when its capacity is
+// sufficient. The decoded bytes survive response release, including One
+// returning. Use BytesViewCodec to decode without copying. It also reads
+// and writes a custom type (see CustomType) as its opaque bytes.
 var ByteSliceCodec Codec[[]byte] = byteSliceCodec{}
 
 type byteSliceCodec struct{ compiled bool }
@@ -19,20 +24,30 @@ type byteSliceCodec struct{ compiled bool }
 func (byteSliceCodec) CheckType(t DataType) error {
 	perfCheckType()
 
-	if t.Kind() != KindBlob {
-		return fmt.Errorf("gocql: blob codec cannot use %s", t.Kind())
+	return checkBlobType(t)
+}
+
+// checkBlobType accepts a blob or a custom type, which the bytes codecs
+// read as opaque bytes.
+func checkBlobType(t DataType) error {
+	if k := t.Kind(); k != KindBlob && k != KindCustom {
+		return fmt.Errorf("gocql: blob codec cannot use %s", k)
 	}
 	return nil
 }
+
 func (c byteSliceCodec) Encode(w *ValueWriter, v []byte) error {
 	if e := c.typeGuard(w.Type()); e != nil {
 		return e
+	}
+	if v == nil && !w.element {
+		return w.Null()
 	}
 	return w.BorrowBytes(v)
 }
 func (c byteSliceCodec) typeGuard(t DataType) error {
 	if c.compiled {
-		return checkScalarType(t, KindBlob, 0)
+		return checkBlobType(t)
 	}
 	return c.CheckType(t)
 }
@@ -52,32 +67,65 @@ func (c byteSliceCodec) DecodeInto(r ValueReader, dst *[]byte) error {
 	if dst == nil {
 		return typeValidation("destination", "nil blob destination")
 	}
-	if err := checkScalarType(r.Type(), KindBlob, 0); err != nil {
+	if err := checkBlobType(r.Type()); err != nil {
 		return err
+	}
+	if r.err == nil && r.state == CellNull {
+		if err := checkBytesAlive(r.Bytes()); err != nil {
+			return err
+		}
+		*dst = nil
+		return nil
 	}
 	if err := requirePresent(r); err != nil {
 		return err
 	}
 	n := int(r.body.Len())
-	if cap(*dst) < n {
-		*dst = make([]byte, n)
-	} else {
-		*dst = (*dst)[:n]
-	}
+	sizeBlob(dst, n)
 	_, err := r.body.CopyTo(*dst)
 	return err
 }
+
+// sizeBlob sets *dst to n bytes, in its own storage when it has the
+// capacity. An empty blob is a non-nil empty slice, which nil, NULL,
+// does not equal.
+func sizeBlob(dst *[]byte, n int) {
+	switch {
+	case cap(*dst) < n:
+		*dst = make([]byte, n)
+	case *dst == nil:
+		*dst = []byte{}
+	default:
+		*dst = (*dst)[:n]
+	}
+}
 func (byteSliceCodec) decodeColumnInto(r *RowReader, dst *[]byte) error {
+	if column, ok := r.columns.At(r.index); ok && column.Type.Kind() == KindCustom {
+		value, err := r.nextValue()
+		if err != nil {
+			return err
+		}
+		return byteSliceCodec{}.DecodeInto(value, dst)
+	}
 	n, err := r.scalarColumn(KindBlob, 0, true, 0)
 	if err != nil {
+		// scalarColumnSlow returns the bare nullCellError, and moved past
+		// the NULL cell; errors.As would allocate per cell.
+		if _, ok := err.(nullCellError); ok { //nolint:errorlint // bare value; hot path
+			*dst = nil
+			return nil
+		}
 		return err
 	}
-	if cap(*dst) < int(n) {
-		*dst = make([]byte, int(n))
-	} else {
-		*dst = (*dst)[:int(n)]
-	}
+	sizeBlob(dst, int(n))
 	_, err = r.cursor.Read(*dst)
 	return err
 }
-func (byteSliceCodec) Clone(value []byte) []byte { return append([]byte(nil), value...) }
+
+// Clone copies value, keeping nil apart from a non-nil empty slice.
+func (byteSliceCodec) Clone(value []byte) []byte {
+	if value == nil {
+		return nil
+	}
+	return append([]byte{}, value...)
+}

@@ -17,6 +17,13 @@ type Codec[T any] interface {
 // storage; the driver calls it to detach a row a caller keeps, so a custom
 // decoder must implement it even when its values never borrow, by returning
 // the value as it is.
+//
+// A plan does not pass a NULL cell to the Decode of a decoder defined
+// outside this package: it fails with an error matching ErrNull without
+// calling it, unless the decoder implements NullDecoder, whose DecodeNull
+// it calls instead. Wrap a decoder in NullableDecoder or PointerCodec to
+// read NULL as a value; ScalarCodec and TextMarshalerCodec build the common
+// scalar decoders.
 type Decoder[T any] interface {
 	// CheckType returns an error unless the decoder can decode values of the
 	// type. The driver calls it when it compiles a plan, before any Decode.

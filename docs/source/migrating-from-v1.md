@@ -248,8 +248,11 @@ column named in one word (`createdat`).
 
 | gocqlx | v2 |
 | --- | --- |
-| a `time.Time` field | the same; `cql.TimestampTimeCodec` maps it by default, truncating to the millisecond as v1 did, and rejecting the zero `time.Time`, which v1 wrote as the year 1: bind a `cql.Nullable[time.Time]` or nil `*time.Time` for NULL |
-| a `time.Duration` field | a CQL duration (`cql.TimeDurationCodec`), where v1 wrote a bigint; map a bigint column to an `int64` field |
+| a `time.Time` field | the same; `cql.TimestampTimeCodec` maps it by default, truncating to the millisecond as v1 did, and rejecting the zero `time.Time`, which v1 wrote as the year 1: bind a `cql.Nullable[time.Time]` or nil `*time.Time` for NULL. A date column decodes as midnight UTC, as in v1, and encodes only a time at midnight UTC |
+| a `time.Duration` field | a CQL duration (`cql.TimeDurationCodec`), where v1 wrote a bigint; map a bigint column to an `int64` field. A time column maps the time since midnight, as in v1 |
+| a `net.IP` field | the same: an inet column (`cql.InetIPCodec`), nil for NULL |
+| a `[]byte` field | the same: nil binds NULL and `[]byte{}` an empty blob (`cql.ByteSliceCodec`); NULL decodes to nil |
+| a `cql.Option[T]` field | not a column type: use `*T` or `cql.Nullable[T]` |
 | a `*T` field for a nullable column | the same: nil is NULL (`cql.PointerCodec`); `cql.Nullable[T]` also works |
 | a `[]T` field for a list, set or vector | the same; the column's kind picks the codec |
 | a named type, such as `type Status string` | the same: it maps like its underlying type, also as `[]Status`, `*Status`, `cql.Nullable[Status]` or a map key or value |
@@ -315,9 +318,15 @@ prepared metadata. See [batches](statements/batches.md) and
 | --- | --- |
 | `gocql.UUID`, `gocql.ParseUUID` | `cql.UUID`, `cql.ParseUUID` |
 | `gocql.TimeUUID()`, `gocql.UUIDFromTime` | `cql.NewTimeUUID()`, `cql.TimeUUIDFromTime` (type `cql.TimeUUID`) |
-| `gocql.UUID.Time`, `Timestamp`, `Clock`, `Node` | the same methods on `cql.TimeUUID`, with `Clock` returning `uint16` and `Node` `[6]byte`; convert a `cql.UUID` with `cql.TimeUUIDFromUUID`, which checks it is version 1 |
+| `gocql.UUID.Time`, `Clock`, `Node` | the same methods on `cql.TimeUUID`, with `Clock` returning `uint16` and `Node` `[6]byte`; convert a `cql.UUID` with `cql.TimeUUIDFromUUID`, which checks it is version 1 |
+| `gocql.UUID.Timestamp` | `cql.TimeUUID.Ticks`, the 100-nanosecond intervals since 1582 |
+| `gocql.UUID.MarshalJSON`, `UnmarshalJSON` | `MarshalText`/`UnmarshalText`, which `encoding/json` calls: a UUID is the same quoted string, and JSON null leaves the value unchanged; a zero `cql.TimeUUID` marshals as the nil UUID |
+| `[]byte` for a blob | the same: nil binds NULL and `[]byte{}` an empty blob, and NULL decodes to nil (`cql.ByteSliceCodec`) |
+| `net.IP` for an inet | the same, with `cql.InetIPCodec`; `netip.Addr` with `cql.InetCodec` does not allocate |
+| a `gocql.Unmarshaler` that reads NULL as a zero value | a `cql.Decoder` never sees NULL unless it implements `cql.NullDecoder`; otherwise the decode fails with `cql.ErrNull` |
+| a custom (class name) column type | `cql.CustomType(class)`; read it as bytes with `cql.ByteSliceCodec`, `cql.BytesViewCodec` or `cql.DynamicCodec` |
 | `gocql.Consistency` constants (`gocql.Quorum`, ...) | `cql.Consistency` constants (`cql.Quorum`, ...); `cql.ParseConsistency` |
-| `gocql.Marshaler`, `gocql.Unmarshaler` | `cql.ConvertCodec` for a type that converts to a built-in one; otherwise `cql.Encoder[T]`, `cql.Decoder[T]`, `cql.Codec[T]`; see [custom codecs](custom-codecs.md) |
+| `gocql.Marshaler`, `gocql.Unmarshaler` | `cql.ConvertCodec` for a type that converts to a built-in one, `cql.TextMarshalerCodec` for one with `MarshalText`, `cql.ScalarCodec` for another scalar; otherwise `cql.Encoder[T]`, `cql.Decoder[T]`, `cql.Codec[T]`; see [custom codecs](custom-codecs.md) |
 | `gocql.UnsetValue` | `cql.BindUnset[T]()`, a `nilunset` field tag, `cql.NilAsUnset()`, or `cql.UnsetValue()` for dynamic values; see [data types](data-types.md) |
 | `gocql.Marshal(info, v)`, `gocql.Unmarshal(info, data, &v)` | `cql.EncodeValue(typ, cql.MustCodecOf[T](), v)` and `cql.DecodeValue(cql.MustCodecOf[T](), encoded)`: `CodecOf` derives the codec a struct field of type T maps with |
 | `gocql.UUIDFromBytes` for a timeuuid | `cql.TimeUUIDFromBytes`, which checks it is version 1 |

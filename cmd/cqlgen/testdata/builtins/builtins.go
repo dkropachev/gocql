@@ -7,6 +7,7 @@ package builtins
 
 import (
 	"math/big"
+	"net"
 	"net/netip"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 var (
 	_ big.Int
+	_ net.IP
 	_ netip.Addr
 	_ time.Time
 )
@@ -150,71 +152,78 @@ type Buffered struct {
 	F127 []netip.Addr                `cql:"b127,codec=SetCodec"`         // cql.SetCodec(cql.InetCodec)
 	F128 []netip.Addr                `cql:"b128,codec=VectorCodec"`      // cql.VectorCodec(cql.InetCodec)
 	F129 *netip.Addr                 `cql:"b129"`                        // cql.PointerCodec(cql.InetCodec)
-	F130 cql.Varint                  `cql:"b130"`                        // cql.VarintCodec
-	F131 cql.Nullable[cql.Varint]    `cql:"b131"`                        // cql.NullableDecoder(cql.VarintCodec)
-	F132 []cql.Varint                `cql:"b132"`                        // cql.SliceCodec(cql.VarintCodec)
-	F133 []cql.Varint                `cql:"b133,codec=ListCodec"`        // cql.ListCodec(cql.VarintCodec)
-	F134 []cql.Varint                `cql:"b134,codec=SetCodec"`         // cql.SetCodec(cql.VarintCodec)
-	F135 []cql.Varint                `cql:"b135,codec=VectorCodec"`      // cql.VectorCodec(cql.VarintCodec)
-	F136 *cql.Varint                 `cql:"b136"`                        // cql.PointerCodec(cql.VarintCodec)
-	F137 *big.Int                    `cql:"b137"`                        // cql.VarintBigIntCodec
-	F138 cql.Nullable[*big.Int]      `cql:"b138"`                        // cql.NullableDecoder(cql.VarintBigIntCodec)
-	F139 []*big.Int                  `cql:"b139"`                        // cql.SliceCodec(cql.VarintBigIntCodec)
-	F140 []*big.Int                  `cql:"b140,codec=ListCodec"`        // cql.ListCodec(cql.VarintBigIntCodec)
-	F141 []*big.Int                  `cql:"b141,codec=SetCodec"`         // cql.SetCodec(cql.VarintBigIntCodec)
-	F142 []*big.Int                  `cql:"b142,codec=VectorCodec"`      // cql.VectorCodec(cql.VarintBigIntCodec)
-	F143 cql.Decimal                 `cql:"b143"`                        // cql.DecimalCodec
-	F144 cql.Nullable[cql.Decimal]   `cql:"b144"`                        // cql.NullableDecoder(cql.DecimalCodec)
-	F145 []cql.Decimal               `cql:"b145"`                        // cql.SliceCodec(cql.DecimalCodec)
-	F146 []cql.Decimal               `cql:"b146,codec=ListCodec"`        // cql.ListCodec(cql.DecimalCodec)
-	F147 []cql.Decimal               `cql:"b147,codec=SetCodec"`         // cql.SetCodec(cql.DecimalCodec)
-	F148 []cql.Decimal               `cql:"b148,codec=VectorCodec"`      // cql.VectorCodec(cql.DecimalCodec)
-	F149 *cql.Decimal                `cql:"b149"`                        // cql.PointerCodec(cql.DecimalCodec)
-	F150 cql.Date                    `cql:"b150"`                        // cql.DateCodec
-	F151 cql.Nullable[cql.Date]      `cql:"b151"`                        // cql.NullableDecoder(cql.DateCodec)
-	F152 []cql.Date                  `cql:"b152"`                        // cql.SliceCodec(cql.DateCodec)
-	F153 []cql.Date                  `cql:"b153,codec=ListCodec"`        // cql.ListCodec(cql.DateCodec)
-	F154 []cql.Date                  `cql:"b154,codec=SetCodec"`         // cql.SetCodec(cql.DateCodec)
-	F155 []cql.Date                  `cql:"b155,codec=VectorCodec"`      // cql.VectorCodec(cql.DateCodec)
-	F156 *cql.Date                   `cql:"b156"`                        // cql.PointerCodec(cql.DateCodec)
-	F157 cql.TimeOfDay               `cql:"b157"`                        // cql.TimeOfDayCodec
-	F158 cql.Nullable[cql.TimeOfDay] `cql:"b158"`                        // cql.NullableDecoder(cql.TimeOfDayCodec)
-	F159 []cql.TimeOfDay             `cql:"b159"`                        // cql.SliceCodec(cql.TimeOfDayCodec)
-	F160 []cql.TimeOfDay             `cql:"b160,codec=ListCodec"`        // cql.ListCodec(cql.TimeOfDayCodec)
-	F161 []cql.TimeOfDay             `cql:"b161,codec=SetCodec"`         // cql.SetCodec(cql.TimeOfDayCodec)
-	F162 []cql.TimeOfDay             `cql:"b162,codec=VectorCodec"`      // cql.VectorCodec(cql.TimeOfDayCodec)
-	F163 *cql.TimeOfDay              `cql:"b163"`                        // cql.PointerCodec(cql.TimeOfDayCodec)
-	F164 cql.Timestamp               `cql:"b164"`                        // cql.TimestampCodec
-	F165 cql.Nullable[cql.Timestamp] `cql:"b165"`                        // cql.NullableDecoder(cql.TimestampCodec)
-	F166 []cql.Timestamp             `cql:"b166"`                        // cql.SliceCodec(cql.TimestampCodec)
-	F167 []cql.Timestamp             `cql:"b167,codec=ListCodec"`        // cql.ListCodec(cql.TimestampCodec)
-	F168 []cql.Timestamp             `cql:"b168,codec=SetCodec"`         // cql.SetCodec(cql.TimestampCodec)
-	F169 []cql.Timestamp             `cql:"b169,codec=VectorCodec"`      // cql.VectorCodec(cql.TimestampCodec)
-	F170 *cql.Timestamp              `cql:"b170"`                        // cql.PointerCodec(cql.TimestampCodec)
-	F171 cql.Duration                `cql:"b171"`                        // cql.DurationCodec
-	F172 cql.Nullable[cql.Duration]  `cql:"b172"`                        // cql.NullableDecoder(cql.DurationCodec)
-	F173 []cql.Duration              `cql:"b173"`                        // cql.SliceCodec(cql.DurationCodec)
-	F174 []cql.Duration              `cql:"b174,codec=ListCodec"`        // cql.ListCodec(cql.DurationCodec)
-	F175 []cql.Duration              `cql:"b175,codec=SetCodec"`         // cql.SetCodec(cql.DurationCodec)
-	F176 []cql.Duration              `cql:"b176,codec=VectorCodec"`      // cql.VectorCodec(cql.DurationCodec)
-	F177 *cql.Duration               `cql:"b177"`                        // cql.PointerCodec(cql.DurationCodec)
-	F178 time.Time                   `cql:"b178"`                        // cql.TimestampTimeCodec
-	F179 cql.Nullable[time.Time]     `cql:"b179"`                        // cql.NullableDecoder(cql.TimestampTimeCodec)
-	F180 []time.Time                 `cql:"b180"`                        // cql.SliceCodec(cql.TimestampTimeCodec)
-	F181 []time.Time                 `cql:"b181,codec=ListCodec"`        // cql.ListCodec(cql.TimestampTimeCodec)
-	F182 []time.Time                 `cql:"b182,codec=SetCodec"`         // cql.SetCodec(cql.TimestampTimeCodec)
-	F183 []time.Time                 `cql:"b183,codec=VectorCodec"`      // cql.VectorCodec(cql.TimestampTimeCodec)
-	F184 *time.Time                  `cql:"b184"`                        // cql.PointerCodec(cql.TimestampTimeCodec)
-	F185 map[string]time.Time        `cql:"b185"`                        // cql.MapCodec(cql.StringCodec, cql.TimestampTimeCodec)
-	F186 time.Duration               `cql:"b186"`                        // cql.TimeDurationCodec
-	F187 cql.Nullable[time.Duration] `cql:"b187"`                        // cql.NullableDecoder(cql.TimeDurationCodec)
-	F188 []time.Duration             `cql:"b188"`                        // cql.SliceCodec(cql.TimeDurationCodec)
-	F189 []time.Duration             `cql:"b189,codec=ListCodec"`        // cql.ListCodec(cql.TimeDurationCodec)
-	F190 []time.Duration             `cql:"b190,codec=SetCodec"`         // cql.SetCodec(cql.TimeDurationCodec)
-	F191 []time.Duration             `cql:"b191,codec=VectorCodec"`      // cql.VectorCodec(cql.TimeDurationCodec)
-	F192 *time.Duration              `cql:"b192"`                        // cql.PointerCodec(cql.TimeDurationCodec)
-	F193 map[string]time.Duration    `cql:"b193"`                        // cql.MapCodec(cql.StringCodec, cql.TimeDurationCodec)
-	F194 [16]byte                    `cql:"b194"`                        // cql.UUIDCodec
+	F130 net.IP                      `cql:"b130"`                        // cql.InetIPCodec
+	F131 cql.Nullable[net.IP]        `cql:"b131"`                        // cql.NullableDecoder(cql.InetIPCodec)
+	F132 []net.IP                    `cql:"b132"`                        // cql.SliceCodec(cql.InetIPCodec)
+	F133 []net.IP                    `cql:"b133,codec=ListCodec"`        // cql.ListCodec(cql.InetIPCodec)
+	F134 []net.IP                    `cql:"b134,codec=SetCodec"`         // cql.SetCodec(cql.InetIPCodec)
+	F135 []net.IP                    `cql:"b135,codec=VectorCodec"`      // cql.VectorCodec(cql.InetIPCodec)
+	F136 *net.IP                     `cql:"b136"`                        // cql.PointerCodec(cql.InetIPCodec)
+	F137 cql.Varint                  `cql:"b137"`                        // cql.VarintCodec
+	F138 cql.Nullable[cql.Varint]    `cql:"b138"`                        // cql.NullableDecoder(cql.VarintCodec)
+	F139 []cql.Varint                `cql:"b139"`                        // cql.SliceCodec(cql.VarintCodec)
+	F140 []cql.Varint                `cql:"b140,codec=ListCodec"`        // cql.ListCodec(cql.VarintCodec)
+	F141 []cql.Varint                `cql:"b141,codec=SetCodec"`         // cql.SetCodec(cql.VarintCodec)
+	F142 []cql.Varint                `cql:"b142,codec=VectorCodec"`      // cql.VectorCodec(cql.VarintCodec)
+	F143 *cql.Varint                 `cql:"b143"`                        // cql.PointerCodec(cql.VarintCodec)
+	F144 *big.Int                    `cql:"b144"`                        // cql.VarintBigIntCodec
+	F145 cql.Nullable[*big.Int]      `cql:"b145"`                        // cql.NullableDecoder(cql.VarintBigIntCodec)
+	F146 []*big.Int                  `cql:"b146"`                        // cql.SliceCodec(cql.VarintBigIntCodec)
+	F147 []*big.Int                  `cql:"b147,codec=ListCodec"`        // cql.ListCodec(cql.VarintBigIntCodec)
+	F148 []*big.Int                  `cql:"b148,codec=SetCodec"`         // cql.SetCodec(cql.VarintBigIntCodec)
+	F149 []*big.Int                  `cql:"b149,codec=VectorCodec"`      // cql.VectorCodec(cql.VarintBigIntCodec)
+	F150 cql.Decimal                 `cql:"b150"`                        // cql.DecimalCodec
+	F151 cql.Nullable[cql.Decimal]   `cql:"b151"`                        // cql.NullableDecoder(cql.DecimalCodec)
+	F152 []cql.Decimal               `cql:"b152"`                        // cql.SliceCodec(cql.DecimalCodec)
+	F153 []cql.Decimal               `cql:"b153,codec=ListCodec"`        // cql.ListCodec(cql.DecimalCodec)
+	F154 []cql.Decimal               `cql:"b154,codec=SetCodec"`         // cql.SetCodec(cql.DecimalCodec)
+	F155 []cql.Decimal               `cql:"b155,codec=VectorCodec"`      // cql.VectorCodec(cql.DecimalCodec)
+	F156 *cql.Decimal                `cql:"b156"`                        // cql.PointerCodec(cql.DecimalCodec)
+	F157 cql.Date                    `cql:"b157"`                        // cql.DateCodec
+	F158 cql.Nullable[cql.Date]      `cql:"b158"`                        // cql.NullableDecoder(cql.DateCodec)
+	F159 []cql.Date                  `cql:"b159"`                        // cql.SliceCodec(cql.DateCodec)
+	F160 []cql.Date                  `cql:"b160,codec=ListCodec"`        // cql.ListCodec(cql.DateCodec)
+	F161 []cql.Date                  `cql:"b161,codec=SetCodec"`         // cql.SetCodec(cql.DateCodec)
+	F162 []cql.Date                  `cql:"b162,codec=VectorCodec"`      // cql.VectorCodec(cql.DateCodec)
+	F163 *cql.Date                   `cql:"b163"`                        // cql.PointerCodec(cql.DateCodec)
+	F164 cql.TimeOfDay               `cql:"b164"`                        // cql.TimeOfDayCodec
+	F165 cql.Nullable[cql.TimeOfDay] `cql:"b165"`                        // cql.NullableDecoder(cql.TimeOfDayCodec)
+	F166 []cql.TimeOfDay             `cql:"b166"`                        // cql.SliceCodec(cql.TimeOfDayCodec)
+	F167 []cql.TimeOfDay             `cql:"b167,codec=ListCodec"`        // cql.ListCodec(cql.TimeOfDayCodec)
+	F168 []cql.TimeOfDay             `cql:"b168,codec=SetCodec"`         // cql.SetCodec(cql.TimeOfDayCodec)
+	F169 []cql.TimeOfDay             `cql:"b169,codec=VectorCodec"`      // cql.VectorCodec(cql.TimeOfDayCodec)
+	F170 *cql.TimeOfDay              `cql:"b170"`                        // cql.PointerCodec(cql.TimeOfDayCodec)
+	F171 cql.Timestamp               `cql:"b171"`                        // cql.TimestampCodec
+	F172 cql.Nullable[cql.Timestamp] `cql:"b172"`                        // cql.NullableDecoder(cql.TimestampCodec)
+	F173 []cql.Timestamp             `cql:"b173"`                        // cql.SliceCodec(cql.TimestampCodec)
+	F174 []cql.Timestamp             `cql:"b174,codec=ListCodec"`        // cql.ListCodec(cql.TimestampCodec)
+	F175 []cql.Timestamp             `cql:"b175,codec=SetCodec"`         // cql.SetCodec(cql.TimestampCodec)
+	F176 []cql.Timestamp             `cql:"b176,codec=VectorCodec"`      // cql.VectorCodec(cql.TimestampCodec)
+	F177 *cql.Timestamp              `cql:"b177"`                        // cql.PointerCodec(cql.TimestampCodec)
+	F178 cql.Duration                `cql:"b178"`                        // cql.DurationCodec
+	F179 cql.Nullable[cql.Duration]  `cql:"b179"`                        // cql.NullableDecoder(cql.DurationCodec)
+	F180 []cql.Duration              `cql:"b180"`                        // cql.SliceCodec(cql.DurationCodec)
+	F181 []cql.Duration              `cql:"b181,codec=ListCodec"`        // cql.ListCodec(cql.DurationCodec)
+	F182 []cql.Duration              `cql:"b182,codec=SetCodec"`         // cql.SetCodec(cql.DurationCodec)
+	F183 []cql.Duration              `cql:"b183,codec=VectorCodec"`      // cql.VectorCodec(cql.DurationCodec)
+	F184 *cql.Duration               `cql:"b184"`                        // cql.PointerCodec(cql.DurationCodec)
+	F185 time.Time                   `cql:"b185"`                        // cql.TimestampTimeCodec
+	F186 cql.Nullable[time.Time]     `cql:"b186"`                        // cql.NullableDecoder(cql.TimestampTimeCodec)
+	F187 []time.Time                 `cql:"b187"`                        // cql.SliceCodec(cql.TimestampTimeCodec)
+	F188 []time.Time                 `cql:"b188,codec=ListCodec"`        // cql.ListCodec(cql.TimestampTimeCodec)
+	F189 []time.Time                 `cql:"b189,codec=SetCodec"`         // cql.SetCodec(cql.TimestampTimeCodec)
+	F190 []time.Time                 `cql:"b190,codec=VectorCodec"`      // cql.VectorCodec(cql.TimestampTimeCodec)
+	F191 *time.Time                  `cql:"b191"`                        // cql.PointerCodec(cql.TimestampTimeCodec)
+	F192 map[string]time.Time        `cql:"b192"`                        // cql.MapCodec(cql.StringCodec, cql.TimestampTimeCodec)
+	F193 time.Duration               `cql:"b193"`                        // cql.TimeDurationCodec
+	F194 cql.Nullable[time.Duration] `cql:"b194"`                        // cql.NullableDecoder(cql.TimeDurationCodec)
+	F195 []time.Duration             `cql:"b195"`                        // cql.SliceCodec(cql.TimeDurationCodec)
+	F196 []time.Duration             `cql:"b196,codec=ListCodec"`        // cql.ListCodec(cql.TimeDurationCodec)
+	F197 []time.Duration             `cql:"b197,codec=SetCodec"`         // cql.SetCodec(cql.TimeDurationCodec)
+	F198 []time.Duration             `cql:"b198,codec=VectorCodec"`      // cql.VectorCodec(cql.TimeDurationCodec)
+	F199 *time.Duration              `cql:"b199"`                        // cql.PointerCodec(cql.TimeDurationCodec)
+	F200 map[string]time.Duration    `cql:"b200"`                        // cql.MapCodec(cql.StringCodec, cql.TimeDurationCodec)
+	F201 [16]byte                    `cql:"b201"`                        // cql.UUIDCodec
 }
 
 type Bound struct {
@@ -233,15 +242,16 @@ type Bound struct {
 	F012 cql.BindValue[cql.UUID]      `cql:"p012"` // cql.BindEncoder(cql.UUIDCodec)
 	F013 cql.BindValue[cql.TimeUUID]  `cql:"p013"` // cql.BindEncoder(cql.TimeUUIDCodec)
 	F014 cql.BindValue[netip.Addr]    `cql:"p014"` // cql.BindEncoder(cql.InetCodec)
-	F015 cql.BindValue[cql.Varint]    `cql:"p015"` // cql.BindEncoder(cql.VarintCodec)
-	F016 cql.BindValue[*big.Int]      `cql:"p016"` // cql.BindEncoder(cql.VarintBigIntCodec)
-	F017 cql.BindValue[cql.Decimal]   `cql:"p017"` // cql.BindEncoder(cql.DecimalCodec)
-	F018 cql.BindValue[cql.Date]      `cql:"p018"` // cql.BindEncoder(cql.DateCodec)
-	F019 cql.BindValue[cql.TimeOfDay] `cql:"p019"` // cql.BindEncoder(cql.TimeOfDayCodec)
-	F020 cql.BindValue[cql.Timestamp] `cql:"p020"` // cql.BindEncoder(cql.TimestampCodec)
-	F021 cql.BindValue[cql.Duration]  `cql:"p021"` // cql.BindEncoder(cql.DurationCodec)
-	F022 cql.BindValue[time.Time]     `cql:"p022"` // cql.BindEncoder(cql.TimestampTimeCodec)
-	F023 cql.BindValue[time.Duration] `cql:"p023"` // cql.BindEncoder(cql.TimeDurationCodec)
+	F015 cql.BindValue[net.IP]        `cql:"p015"` // cql.BindEncoder(cql.InetIPCodec)
+	F016 cql.BindValue[cql.Varint]    `cql:"p016"` // cql.BindEncoder(cql.VarintCodec)
+	F017 cql.BindValue[*big.Int]      `cql:"p017"` // cql.BindEncoder(cql.VarintBigIntCodec)
+	F018 cql.BindValue[cql.Decimal]   `cql:"p018"` // cql.BindEncoder(cql.DecimalCodec)
+	F019 cql.BindValue[cql.Date]      `cql:"p019"` // cql.BindEncoder(cql.DateCodec)
+	F020 cql.BindValue[cql.TimeOfDay] `cql:"p020"` // cql.BindEncoder(cql.TimeOfDayCodec)
+	F021 cql.BindValue[cql.Timestamp] `cql:"p021"` // cql.BindEncoder(cql.TimestampCodec)
+	F022 cql.BindValue[cql.Duration]  `cql:"p022"` // cql.BindEncoder(cql.DurationCodec)
+	F023 cql.BindValue[time.Time]     `cql:"p023"` // cql.BindEncoder(cql.TimestampTimeCodec)
+	F024 cql.BindValue[time.Duration] `cql:"p024"` // cql.BindEncoder(cql.TimeDurationCodec)
 }
 
 type Streamed struct {
@@ -327,66 +337,72 @@ type Streamed struct {
 	F079 []netip.Addr                   `cql:"s079,stream=List"`   // cql.StreamList(cql.StreamInet)
 	F080 []netip.Addr                   `cql:"s080,stream=Set"`    // cql.StreamSet(cql.StreamInet)
 	F081 []netip.Addr                   `cql:"s081,stream=Vector"` // cql.StreamVector(cql.StreamInet)
-	F082 cql.DecimalParts               `cql:"s082"`               // cql.StreamDecimalParts
-	F083 cql.Nullable[cql.DecimalParts] `cql:"s083"`               // cql.StreamNullable(cql.StreamDecimalParts)
-	F084 []cql.DecimalParts             `cql:"s084"`               // cql.StreamSlice(cql.StreamDecimalParts)
-	F085 []cql.DecimalParts             `cql:"s085,stream=List"`   // cql.StreamList(cql.StreamDecimalParts)
-	F086 []cql.DecimalParts             `cql:"s086,stream=Set"`    // cql.StreamSet(cql.StreamDecimalParts)
-	F087 []cql.DecimalParts             `cql:"s087,stream=Vector"` // cql.StreamVector(cql.StreamDecimalParts)
-	F088 cql.Date                       `cql:"s088"`               // cql.StreamDate
-	F089 cql.Nullable[cql.Date]         `cql:"s089"`               // cql.StreamNullable(cql.StreamDate)
-	F090 *cql.Date                      `cql:"s090"`               // cql.StreamPointer(cql.StreamDate)
-	F091 []cql.Date                     `cql:"s091"`               // cql.StreamSlice(cql.StreamDate)
-	F092 []cql.Date                     `cql:"s092,stream=List"`   // cql.StreamList(cql.StreamDate)
-	F093 []cql.Date                     `cql:"s093,stream=Set"`    // cql.StreamSet(cql.StreamDate)
-	F094 []cql.Date                     `cql:"s094,stream=Vector"` // cql.StreamVector(cql.StreamDate)
-	F095 cql.TimeOfDay                  `cql:"s095"`               // cql.StreamTimeOfDay
-	F096 cql.Nullable[cql.TimeOfDay]    `cql:"s096"`               // cql.StreamNullable(cql.StreamTimeOfDay)
-	F097 *cql.TimeOfDay                 `cql:"s097"`               // cql.StreamPointer(cql.StreamTimeOfDay)
-	F098 []cql.TimeOfDay                `cql:"s098"`               // cql.StreamSlice(cql.StreamTimeOfDay)
-	F099 []cql.TimeOfDay                `cql:"s099,stream=List"`   // cql.StreamList(cql.StreamTimeOfDay)
-	F100 []cql.TimeOfDay                `cql:"s100,stream=Set"`    // cql.StreamSet(cql.StreamTimeOfDay)
-	F101 []cql.TimeOfDay                `cql:"s101,stream=Vector"` // cql.StreamVector(cql.StreamTimeOfDay)
-	F102 cql.Timestamp                  `cql:"s102"`               // cql.StreamTimestamp
-	F103 cql.Nullable[cql.Timestamp]    `cql:"s103"`               // cql.StreamNullable(cql.StreamTimestamp)
-	F104 *cql.Timestamp                 `cql:"s104"`               // cql.StreamPointer(cql.StreamTimestamp)
-	F105 []cql.Timestamp                `cql:"s105"`               // cql.StreamSlice(cql.StreamTimestamp)
-	F106 []cql.Timestamp                `cql:"s106,stream=List"`   // cql.StreamList(cql.StreamTimestamp)
-	F107 []cql.Timestamp                `cql:"s107,stream=Set"`    // cql.StreamSet(cql.StreamTimestamp)
-	F108 []cql.Timestamp                `cql:"s108,stream=Vector"` // cql.StreamVector(cql.StreamTimestamp)
-	F109 cql.Duration                   `cql:"s109"`               // cql.StreamDuration
-	F110 cql.Nullable[cql.Duration]     `cql:"s110"`               // cql.StreamNullable(cql.StreamDuration)
-	F111 *cql.Duration                  `cql:"s111"`               // cql.StreamPointer(cql.StreamDuration)
-	F112 []cql.Duration                 `cql:"s112"`               // cql.StreamSlice(cql.StreamDuration)
-	F113 []cql.Duration                 `cql:"s113,stream=List"`   // cql.StreamList(cql.StreamDuration)
-	F114 []cql.Duration                 `cql:"s114,stream=Set"`    // cql.StreamSet(cql.StreamDuration)
-	F115 []cql.Duration                 `cql:"s115,stream=Vector"` // cql.StreamVector(cql.StreamDuration)
-	F116 string                         `cql:"s116"`               // cql.StreamString
-	F117 cql.Nullable[string]           `cql:"s117"`               // cql.StreamNullable(cql.StreamString)
-	F118 *string                        `cql:"s118"`               // cql.StreamPointer(cql.StreamString)
-	F119 []string                       `cql:"s119"`               // cql.StreamSlice(cql.StreamString)
-	F120 []string                       `cql:"s120,stream=List"`   // cql.StreamList(cql.StreamString)
-	F121 []string                       `cql:"s121,stream=Set"`    // cql.StreamSet(cql.StreamString)
-	F122 []string                       `cql:"s122,stream=Vector"` // cql.StreamVector(cql.StreamString)
-	F123 time.Time                      `cql:"s123"`               // cql.StreamTimestampTime
-	F124 cql.Nullable[time.Time]        `cql:"s124"`               // cql.StreamNullable(cql.StreamTimestampTime)
-	F125 *time.Time                     `cql:"s125"`               // cql.StreamPointer(cql.StreamTimestampTime)
-	F126 []time.Time                    `cql:"s126"`               // cql.StreamSlice(cql.StreamTimestampTime)
-	F127 []time.Time                    `cql:"s127,stream=List"`   // cql.StreamList(cql.StreamTimestampTime)
-	F128 []time.Time                    `cql:"s128,stream=Set"`    // cql.StreamSet(cql.StreamTimestampTime)
-	F129 []time.Time                    `cql:"s129,stream=Vector"` // cql.StreamVector(cql.StreamTimestampTime)
-	F130 time.Duration                  `cql:"s130"`               // cql.StreamTimeDuration
-	F131 cql.Nullable[time.Duration]    `cql:"s131"`               // cql.StreamNullable(cql.StreamTimeDuration)
-	F132 *time.Duration                 `cql:"s132"`               // cql.StreamPointer(cql.StreamTimeDuration)
-	F133 []time.Duration                `cql:"s133"`               // cql.StreamSlice(cql.StreamTimeDuration)
-	F134 []time.Duration                `cql:"s134,stream=List"`   // cql.StreamList(cql.StreamTimeDuration)
-	F135 []time.Duration                `cql:"s135,stream=Set"`    // cql.StreamSet(cql.StreamTimeDuration)
-	F136 []time.Duration                `cql:"s136,stream=Vector"` // cql.StreamVector(cql.StreamTimeDuration)
-	F137 cql.Decimal                    `cql:"s137"`               // cql.StreamDecimal
-	F138 cql.Nullable[cql.Decimal]      `cql:"s138"`               // cql.StreamNullable(cql.StreamDecimal)
-	F139 *cql.Decimal                   `cql:"s139"`               // cql.StreamPointer(cql.StreamDecimal)
-	F140 []cql.Decimal                  `cql:"s140"`               // cql.StreamSlice(cql.StreamDecimal)
-	F141 []cql.Decimal                  `cql:"s141,stream=List"`   // cql.StreamList(cql.StreamDecimal)
-	F142 []cql.Decimal                  `cql:"s142,stream=Set"`    // cql.StreamSet(cql.StreamDecimal)
-	F143 []cql.Decimal                  `cql:"s143,stream=Vector"` // cql.StreamVector(cql.StreamDecimal)
+	F082 net.IP                         `cql:"s082"`               // cql.StreamInetIP
+	F083 cql.Nullable[net.IP]           `cql:"s083"`               // cql.StreamNullable(cql.StreamInetIP)
+	F084 []net.IP                       `cql:"s084"`               // cql.StreamSlice(cql.StreamInetIP)
+	F085 []net.IP                       `cql:"s085,stream=List"`   // cql.StreamList(cql.StreamInetIP)
+	F086 []net.IP                       `cql:"s086,stream=Set"`    // cql.StreamSet(cql.StreamInetIP)
+	F087 []net.IP                       `cql:"s087,stream=Vector"` // cql.StreamVector(cql.StreamInetIP)
+	F088 cql.DecimalParts               `cql:"s088"`               // cql.StreamDecimalParts
+	F089 cql.Nullable[cql.DecimalParts] `cql:"s089"`               // cql.StreamNullable(cql.StreamDecimalParts)
+	F090 []cql.DecimalParts             `cql:"s090"`               // cql.StreamSlice(cql.StreamDecimalParts)
+	F091 []cql.DecimalParts             `cql:"s091,stream=List"`   // cql.StreamList(cql.StreamDecimalParts)
+	F092 []cql.DecimalParts             `cql:"s092,stream=Set"`    // cql.StreamSet(cql.StreamDecimalParts)
+	F093 []cql.DecimalParts             `cql:"s093,stream=Vector"` // cql.StreamVector(cql.StreamDecimalParts)
+	F094 cql.Date                       `cql:"s094"`               // cql.StreamDate
+	F095 cql.Nullable[cql.Date]         `cql:"s095"`               // cql.StreamNullable(cql.StreamDate)
+	F096 *cql.Date                      `cql:"s096"`               // cql.StreamPointer(cql.StreamDate)
+	F097 []cql.Date                     `cql:"s097"`               // cql.StreamSlice(cql.StreamDate)
+	F098 []cql.Date                     `cql:"s098,stream=List"`   // cql.StreamList(cql.StreamDate)
+	F099 []cql.Date                     `cql:"s099,stream=Set"`    // cql.StreamSet(cql.StreamDate)
+	F100 []cql.Date                     `cql:"s100,stream=Vector"` // cql.StreamVector(cql.StreamDate)
+	F101 cql.TimeOfDay                  `cql:"s101"`               // cql.StreamTimeOfDay
+	F102 cql.Nullable[cql.TimeOfDay]    `cql:"s102"`               // cql.StreamNullable(cql.StreamTimeOfDay)
+	F103 *cql.TimeOfDay                 `cql:"s103"`               // cql.StreamPointer(cql.StreamTimeOfDay)
+	F104 []cql.TimeOfDay                `cql:"s104"`               // cql.StreamSlice(cql.StreamTimeOfDay)
+	F105 []cql.TimeOfDay                `cql:"s105,stream=List"`   // cql.StreamList(cql.StreamTimeOfDay)
+	F106 []cql.TimeOfDay                `cql:"s106,stream=Set"`    // cql.StreamSet(cql.StreamTimeOfDay)
+	F107 []cql.TimeOfDay                `cql:"s107,stream=Vector"` // cql.StreamVector(cql.StreamTimeOfDay)
+	F108 cql.Timestamp                  `cql:"s108"`               // cql.StreamTimestamp
+	F109 cql.Nullable[cql.Timestamp]    `cql:"s109"`               // cql.StreamNullable(cql.StreamTimestamp)
+	F110 *cql.Timestamp                 `cql:"s110"`               // cql.StreamPointer(cql.StreamTimestamp)
+	F111 []cql.Timestamp                `cql:"s111"`               // cql.StreamSlice(cql.StreamTimestamp)
+	F112 []cql.Timestamp                `cql:"s112,stream=List"`   // cql.StreamList(cql.StreamTimestamp)
+	F113 []cql.Timestamp                `cql:"s113,stream=Set"`    // cql.StreamSet(cql.StreamTimestamp)
+	F114 []cql.Timestamp                `cql:"s114,stream=Vector"` // cql.StreamVector(cql.StreamTimestamp)
+	F115 cql.Duration                   `cql:"s115"`               // cql.StreamDuration
+	F116 cql.Nullable[cql.Duration]     `cql:"s116"`               // cql.StreamNullable(cql.StreamDuration)
+	F117 *cql.Duration                  `cql:"s117"`               // cql.StreamPointer(cql.StreamDuration)
+	F118 []cql.Duration                 `cql:"s118"`               // cql.StreamSlice(cql.StreamDuration)
+	F119 []cql.Duration                 `cql:"s119,stream=List"`   // cql.StreamList(cql.StreamDuration)
+	F120 []cql.Duration                 `cql:"s120,stream=Set"`    // cql.StreamSet(cql.StreamDuration)
+	F121 []cql.Duration                 `cql:"s121,stream=Vector"` // cql.StreamVector(cql.StreamDuration)
+	F122 string                         `cql:"s122"`               // cql.StreamString
+	F123 cql.Nullable[string]           `cql:"s123"`               // cql.StreamNullable(cql.StreamString)
+	F124 *string                        `cql:"s124"`               // cql.StreamPointer(cql.StreamString)
+	F125 []string                       `cql:"s125"`               // cql.StreamSlice(cql.StreamString)
+	F126 []string                       `cql:"s126,stream=List"`   // cql.StreamList(cql.StreamString)
+	F127 []string                       `cql:"s127,stream=Set"`    // cql.StreamSet(cql.StreamString)
+	F128 []string                       `cql:"s128,stream=Vector"` // cql.StreamVector(cql.StreamString)
+	F129 time.Time                      `cql:"s129"`               // cql.StreamTimestampTime
+	F130 cql.Nullable[time.Time]        `cql:"s130"`               // cql.StreamNullable(cql.StreamTimestampTime)
+	F131 *time.Time                     `cql:"s131"`               // cql.StreamPointer(cql.StreamTimestampTime)
+	F132 []time.Time                    `cql:"s132"`               // cql.StreamSlice(cql.StreamTimestampTime)
+	F133 []time.Time                    `cql:"s133,stream=List"`   // cql.StreamList(cql.StreamTimestampTime)
+	F134 []time.Time                    `cql:"s134,stream=Set"`    // cql.StreamSet(cql.StreamTimestampTime)
+	F135 []time.Time                    `cql:"s135,stream=Vector"` // cql.StreamVector(cql.StreamTimestampTime)
+	F136 time.Duration                  `cql:"s136"`               // cql.StreamTimeDuration
+	F137 cql.Nullable[time.Duration]    `cql:"s137"`               // cql.StreamNullable(cql.StreamTimeDuration)
+	F138 *time.Duration                 `cql:"s138"`               // cql.StreamPointer(cql.StreamTimeDuration)
+	F139 []time.Duration                `cql:"s139"`               // cql.StreamSlice(cql.StreamTimeDuration)
+	F140 []time.Duration                `cql:"s140,stream=List"`   // cql.StreamList(cql.StreamTimeDuration)
+	F141 []time.Duration                `cql:"s141,stream=Set"`    // cql.StreamSet(cql.StreamTimeDuration)
+	F142 []time.Duration                `cql:"s142,stream=Vector"` // cql.StreamVector(cql.StreamTimeDuration)
+	F143 cql.Decimal                    `cql:"s143"`               // cql.StreamDecimal
+	F144 cql.Nullable[cql.Decimal]      `cql:"s144"`               // cql.StreamNullable(cql.StreamDecimal)
+	F145 *cql.Decimal                   `cql:"s145"`               // cql.StreamPointer(cql.StreamDecimal)
+	F146 []cql.Decimal                  `cql:"s146"`               // cql.StreamSlice(cql.StreamDecimal)
+	F147 []cql.Decimal                  `cql:"s147,stream=List"`   // cql.StreamList(cql.StreamDecimal)
+	F148 []cql.Decimal                  `cql:"s148,stream=Set"`    // cql.StreamSet(cql.StreamDecimal)
+	F149 []cql.Decimal                  `cql:"s149,stream=Vector"` // cql.StreamVector(cql.StreamDecimal)
 }

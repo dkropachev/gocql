@@ -64,8 +64,11 @@ func TestTimeUUIDValueAPI(t *testing.T) {
 
 func TestTimeUUIDCheckedInput(t *testing.T) {
 	valid := cql.NewTimeUUID()
+	if _, err := cql.ParseTimeUUID("00000000-0000-0000-0000-000000000000"); err == nil {
+		t.Fatal("parsed the nil UUID as a timeuuid")
+	}
 	for _, text := range []string{
-		"malformed", "00000000-0000-0000-0000-000000000000",
+		"malformed",
 		"00112233-4455-4677-8899-aabbccddeeff", "00112233-4455-6677-8899-aabbccddeeff", "00112233-4455-7677-8899-aabbccddeeff",
 	} {
 		if _, err := cql.ParseTimeUUID(text); err == nil {
@@ -94,7 +97,19 @@ func TestTimeUUIDCheckedInput(t *testing.T) {
 	if zero.String() != "00000000-0000-0000-0000-000000000000" {
 		t.Fatal("zero diagnostic formatting changed")
 	}
-	for _, invalid := range []cql.TimeUUID{zero, cql.TimeUUID(cql.RandomUUID())} {
+	// The zero TimeUUID, an unset field, round-trips as the nil UUID.
+	text, err := zero.MarshalText()
+	if err != nil || string(text) != "00000000-0000-0000-0000-000000000000" {
+		t.Fatalf("zero MarshalText = %s, %v", text, err)
+	}
+	back := valid
+	if err := back.UnmarshalText(text); err != nil || !back.IsZero() {
+		t.Fatalf("nil UUID UnmarshalText = %v, %v", back, err)
+	}
+	if data, err := json.Marshal(zero); err != nil || string(data) != `"00000000-0000-0000-0000-000000000000"` {
+		t.Fatalf("zero JSON = %s, %v", data, err)
+	}
+	for _, invalid := range []cql.TimeUUID{cql.TimeUUID(cql.RandomUUID())} {
 		if data, err := json.Marshal(invalid); err == nil {
 			t.Fatalf("serialized non-v1 timeuuid to JSON: %s", data)
 		}
@@ -108,7 +123,6 @@ func TestTimeUUIDJSONRequiresString(t *testing.T) {
 	valid := cql.MustParseTimeUUID("00112233-4455-1677-8899-aabbccddeeff")
 	for _, input := range []string{
 		"12345678901212345678901234567890",
-		"null",
 		"[]",
 		`["00112233-4455-1677-8899-aabbccddeeff"]`,
 		`{"id":"00112233-4455-1677-8899-aabbccddeeff"}`,
@@ -118,7 +132,20 @@ func TestTimeUUIDJSONRequiresString(t *testing.T) {
 			t.Fatalf("non-string JSON changed receiver: input=%s dst=%v err=%v", input, dst, err)
 		}
 	}
-	var dst cql.TimeUUID
+	// JSON null leaves the receiver as it is, as for any TextUnmarshaler.
+	dst := valid
+	if err := json.Unmarshal([]byte("null"), &dst); err != nil || dst != valid {
+		t.Fatalf("JSON null: %v, %v", dst, err)
+	}
+	var nullable struct{ ID *cql.TimeUUID }
+	if err := json.Unmarshal([]byte(`{"ID":null}`), &nullable); err != nil || nullable.ID != nil {
+		t.Fatalf("JSON null pointer: %v, %v", nullable.ID, err)
+	}
+	var plain struct{ ID cql.UUID }
+	if err := json.Unmarshal([]byte(`{"ID":null}`), &plain); err != nil || !plain.ID.IsZero() {
+		t.Fatalf("UUID JSON null: %v, %v", plain.ID, err)
+	}
+	dst = cql.TimeUUID{}
 	escaped := []byte(`"\u0030` + valid.String()[1:] + `"`)
 	if err := json.Unmarshal(escaped, &dst); err != nil || dst != valid {
 		t.Fatalf("escaped UUID string rejected: %v, %v", dst, err)

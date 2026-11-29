@@ -76,6 +76,10 @@ func (v Value) Type() DataType { return v.typ }
 // State returns the value's cell state.
 func (v Value) State() CellState { return v.state }
 
+// IsNull reports whether the value is a NULL, typed or not, as State() ==
+// CellNull does.
+func (v Value) IsNull() bool { return v.state == CellNull }
+
 var dynamicScalarTypes = func() [KindDuration + 1]DataType {
 	var result [KindDuration + 1]DataType
 	for kind := KindASCII; kind <= KindDuration; kind++ {
@@ -310,7 +314,8 @@ func (v Value) Text() (string, error) {
 	return text.Copy()
 }
 
-// Bytes returns a present blob as a newly allocated slice, which stays
+// Bytes returns a present blob, or the opaque bytes of a custom type, as a
+// newly allocated slice, which stays
 // valid after the response is released. It fails with ErrReleased for a
 // decoded value whose response was released. BytesView returns the bytes
 // without copying.
@@ -322,10 +327,10 @@ func (v Value) Bytes() ([]byte, error) {
 	return b.Copy()
 }
 
-// BytesView returns a present blob. A decoded Bytes borrows the response; see
-// Clone.
+// BytesView returns a present blob, or the opaque bytes of a custom type. A
+// decoded Bytes borrows the response; see Clone.
 func (v Value) BytesView() (Bytes, error) {
-	if err := v.require(KindBlob); err != nil {
+	if err := v.require(KindBlob, KindCustom); err != nil {
 		return Bytes{}, err
 	}
 	return v.bytes, nil
@@ -502,6 +507,10 @@ func checkedTypeHeight(t DataType, depth int, heights map[*dataTypeDescriptor]in
 		err = child(d.Element)
 		if err == nil {
 			_, err = vectorFixedWidth(t)
+		}
+	case KindCustom:
+		if d.Name == "" {
+			err = typeValidation("type", "custom type without a class")
 		}
 	default:
 		err = validateScalarKind(d.Kind)
@@ -872,7 +881,7 @@ func encodeDynamicChecked(w *ValueWriter, v Value) error {
 			}
 		}
 		return w.borrowView(v.bytes)
-	case KindBlob:
+	case KindBlob, KindCustom:
 		return encodeDynamicScalar(w, BytesViewCodec, v.bytes)
 	case KindUUID:
 		return encodeDynamicScalar(w, UUIDCodec, v.uuid)
@@ -962,7 +971,7 @@ func decodeDynamicWithPlan(r ValueReader, shape *streamValidationPlan) (Value, e
 		return decodeDynamicScalar(r, Float64Codec, DoubleValue)
 	case KindText, KindASCII:
 		return decodeDynamicScalar(r, TextViewCodec, func(t Text) Value { return Value{bytes: t.Bytes(), encoded: true} })
-	case KindBlob:
+	case KindBlob, KindCustom:
 		return decodeDynamicScalar(r, BytesViewCodec, func(b Bytes) Value { return Value{bytes: b} })
 	case KindUUID:
 		return decodeDynamicScalar(r, UUIDCodec, UUIDValue)

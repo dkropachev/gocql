@@ -237,6 +237,7 @@ func (c sequenceEncoder[T]) Encode(w *ValueWriter, values []T) error {
 }
 func writeCollectionElement[T any](w *ValueWriter, typ DataType, encoder Encoder[T], value T) error {
 	return w.Child(typ, func(child *ValueWriter) error {
+		child.element = true
 		if err := encoder.Encode(child, value); err != nil {
 			return err
 		}
@@ -581,7 +582,7 @@ func writeVectorElement[T any](w *ValueWriter, typ DataType, width int64, encode
 	}
 	if width > 0 {
 		start := w.builder.Len()
-		child := &ValueWriter{builder: w.builder, typ: typ, mark: w.builder.Mark(), start: start - 4, ownBorrowed: w.ownBorrowed}
+		child := &ValueWriter{builder: w.builder, typ: typ, mark: w.builder.Mark(), start: start - 4, ownBorrowed: w.ownBorrowed, element: true}
 		if err := encoder.Encode(child, value); err != nil {
 			abortValueWriter(child)
 			return w.fail(err)
@@ -600,6 +601,7 @@ func writeVectorElement[T any](w *ValueWriter, typ DataType, width int64, encode
 	builder := wire.NewBuilder(64)
 	child := newValueWriter(builder, typ, false)
 	child.ownBorrowed = w.ownBorrowed
+	child.element = true
 	if err := encoder.Encode(child, value); err != nil {
 		abortValueWriter(child)
 		return w.fail(err)

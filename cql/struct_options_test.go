@@ -59,8 +59,8 @@ func TestTimestampTimeCodec(t *testing.T) {
 	if err := plan.Encode(newParamWriter(wire.NewBuilder(8), one, false), time.Date(400_000_000, 1, 1, 0, 0, 0, 0, time.UTC)); err == nil {
 		t.Fatal("encoded a time outside the millisecond range")
 	}
-	if err := TimestampTimeCodec.CheckType(rowTestType(t, KindDate)); err == nil {
-		t.Fatal("TimestampTimeCodec accepted a date column")
+	if err := TimestampTimeCodec.CheckType(rowTestType(t, KindTime)); err == nil {
+		t.Fatal("TimestampTimeCodec accepted a time column")
 	}
 }
 
