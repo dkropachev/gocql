@@ -120,6 +120,10 @@ func (v2MetadataStrings) Decode(r cql.ValueReader) ([]string, error) {
 }
 func (v2MetadataStrings) Clone(v []string) []string { return append([]string(nil), v...) }
 
+// DecodeNull reads a NULL list or set as empty, as the list and set
+// decoders it wraps do.
+func (v2MetadataStrings) DecodeNull(cql.DataType) ([]string, error) { return []string{}, nil }
+
 func (v2MetadataStringMap) CheckType(t cql.DataType) error {
 	return cql.MapEntriesDecoder[cql.Text, cql.Text](cql.TextViewCodec, cql.TextViewCodec).CheckType(t)
 }
@@ -145,6 +149,11 @@ func (v2MetadataStringMap) Decode(r cql.ValueReader) (map[string]string, error) 
 }
 func (v2MetadataStringMap) Clone(v map[string]string) map[string]string { return maps.Clone(v) }
 
+// DecodeNull reads a NULL map as empty, as the map decoder it wraps does.
+func (v2MetadataStringMap) DecodeNull(cql.DataType) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 func (v2MetadataExtensions) CheckType(t cql.DataType) error {
 	return cql.MapEntriesDecoder[cql.Text, cql.Bytes](cql.TextViewCodec, cql.BytesViewCodec).CheckType(t)
 }
@@ -167,6 +176,11 @@ func (v2MetadataExtensions) Decode(r cql.ValueReader) (map[string][]byte, error)
 		}
 	}
 	return out, nil
+}
+
+// DecodeNull reads a NULL map as empty, as the map decoder it wraps does.
+func (v2MetadataExtensions) DecodeNull(cql.DataType) (map[string][]byte, error) {
+	return map[string][]byte{}, nil
 }
 func (v2MetadataExtensions) Clone(v map[string][]byte) map[string][]byte {
 	return cloneV2Extensions(v)
