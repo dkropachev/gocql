@@ -56,7 +56,7 @@ func TestStrongConsistency(t *testing.T) {
 	}
 	for ks, want := range map[string]metadata.ConsistencyMode{global: metadata.ConsistencyGlobal, eventual: ""} {
 		meta, ok := s.Metadata().Keyspace(ks)
-		if !ok || !meta.TabletBased || meta.ConsistencyMode != want {
+		if !ok || !meta.Replication.TabletBased || meta.ConsistencyMode != want {
 			t.Fatalf("keyspace %s: %+v; want a tablet keyspace with ConsistencyMode %q", ks, meta, want)
 		}
 	}

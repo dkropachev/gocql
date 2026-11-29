@@ -3,7 +3,6 @@
 package metadata
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"text/template"
+	"time"
 	"unicode"
 )
 
@@ -333,7 +333,7 @@ var tableCQLTemplate = template.Must(template.New("table").
 	Parse(`
 CREATE TABLE {{ ident .KeyspaceName }}.{{ ident .Tm.Name }} (
     {{ tableColumnToCQL .Tm }}
-) WITH {{ tablePropertiesToCQL .Tm.ClusteringColumns .Tm.Options .Tm.Extensions }};
+) WITH {{ tablePropertiesToCQL .Tm.ClusteringColumns .Tm.Options }};
 `))
 
 func (ks *Keyspace) tableToCQL(w io.Writer, kn string, tm *Table) error {
@@ -378,10 +378,10 @@ func keyspaceMetadataFunctionToCQL(ks *Keyspace, w io.Writer, keyspaceName strin
 
 var viewTemplate = template.Must(template.New("views").
 	Funcs(map[string]any{
-		"ident":                cqlHelpers.ident,
-		"zip":                  cqlHelpers.zip,
-		"partitionKeyString":   cqlHelpers.partitionKeyString,
-		"tablePropertiesToCQL": cqlHelpers.tablePropertiesToCQL,
+		"ident":               cqlHelpers.ident,
+		"zip":                 cqlHelpers.zip,
+		"partitionKeyString":  cqlHelpers.partitionKeyString,
+		"viewPropertiesToCQL": cqlHelpers.viewPropertiesToCQL,
 	}).
 	Parse(`
 CREATE MATERIALIZED VIEW {{ ident .vm.Keyspace }}.{{ ident .vm.Name }} AS
@@ -394,7 +394,7 @@ CREATE MATERIALIZED VIEW {{ ident .vm.Keyspace }}.{{ ident .vm.Name }} AS
     FROM {{ ident .vm.Keyspace }}.{{ ident .vm.BaseTable }}
     WHERE {{ .vm.WhereClause }}
     PRIMARY KEY ({{ partitionKeyString .vm.PartitionKey .vm.ClusteringColumns }})
-    WITH {{ tablePropertiesToCQL .vm.ClusteringColumns .vm.Options .vm.Extensions }};
+    WITH {{ viewPropertiesToCQL .vm }};
 `))
 
 func keyspaceMetadataViewToCQL(ks *Keyspace, w io.Writer, vm *View) error {
@@ -509,7 +509,7 @@ var keyspaceCQLTemplate = template.Must(template.New("keyspace").
 	// Single-line, always-explicit durable_writes to match what DESCRIBE KEYSPACE
 	// returns from Cassandra/Scylla, so this fallback stays consistent with the
 	// server-echoed DESCRIBE output in ToCQL.
-	Parse(`CREATE KEYSPACE {{ ident .Name }} WITH replication = {'class': {{ escape ( fixStrategy .StrategyClass) }}{{ range $key, $value := .StrategyOptions }}, {{ escape $key }}: {{ escape $value }}{{ end }}} AND durable_writes = {{ .DurableWrites }}{{ tablets . }};
+	Parse(`CREATE KEYSPACE {{ ident .Name }} WITH replication = {'class': {{ escape ( fixStrategy .Replication.Class) }}{{ range $key, $value := .Replication.Options }}, {{ escape $key }}: {{ escape $value }}{{ end }}} AND durable_writes = {{ .DurableWrites }}{{ tablets . }};
 `))
 
 func keyspaceMetadataKeyspaceToCQL(ks *Keyspace, w io.Writer) error {
@@ -619,9 +619,9 @@ func (h toCQLHelpers) stripFrozen(v string) string {
 // it always, and a vnode keyspace whenever the server takes the option.
 func (h toCQLHelpers) tablets(ks *Keyspace) string {
 	switch {
-	case ks.TabletBased && ks.InitialTablets > 0:
-		return " AND tablets = {'initial': " + strconv.Itoa(ks.InitialTablets) + "}"
-	case ks.TabletBased:
+	case ks.Replication.TabletBased && ks.Replication.InitialTablets > 0:
+		return " AND tablets = {'initial': " + strconv.Itoa(ks.Replication.InitialTablets) + "}"
+	case ks.Replication.TabletBased:
 		return " AND tablets = {'enabled': true}"
 	case ks.state.TabletsOption:
 		return " AND tablets = {'enabled': false}"
@@ -718,24 +718,6 @@ func (h toCQLHelpers) cqlMapLiteral(m map[string]string) string {
 	return "{" + strings.Join(pairs, ", ") + "}"
 }
 
-// encryptionOptionsToCQL renders decoded encryption options as a CQL map
-// literal. The string values go through escapeString, so a quote in one
-// doubles rather than closing the literal; secret_key_strength stays a bare
-// number, which is the form this has always emitted.
-//
-// Marshalling to JSON and rewriting its quotes, which is what this used to do,
-// cannot be made correct: JSON writes an embedded double quote as \" and
-// leaves a single quote alone, so one reaches CQL as a backslash escape the
-// grammar does not have and the other closes the string it sits in.
-func (h toCQLHelpers) encryptionOptionsToCQL(e *scyllaEncryptionOptions) string {
-	return "{" + strings.Join([]string{
-		"'cipher_algorithm': " + h.escapeString(e.CipherAlgorithm),
-		"'key_provider': " + h.escapeString(e.KeyProvider),
-		"'secret_key_file': " + h.escapeString(e.SecretKeyFile),
-		"'secret_key_strength': " + strconv.Itoa(e.SecretKeyStrength),
-	}, ", ") + "}"
-}
-
 // tableOptionsToCQL renders each option as a finished CQL value. Nothing may
 // be applied to the result afterwards: escapeString quotes a string and
 // doubles the quotes inside it, and any later pass over that output reopens
@@ -747,10 +729,10 @@ func (h toCQLHelpers) tableOptionsToCQL(ops TableOptions) []string {
 		"bloom_filter_fp_chance":      fmt.Sprint(ops.BloomFilterFPChance),
 		"comment":                     h.escapeString(ops.Comment),
 		"crc_check_chance":            fmt.Sprint(ops.CRCCheckChance),
-		"default_time_to_live":        fmt.Sprint(ops.DefaultTimeToLive),
-		"gc_grace_seconds":            fmt.Sprint(ops.GCGraceSeconds),
+		"default_time_to_live":        strconv.FormatInt(int64(ops.DefaultTTL/time.Second), 10),
+		"gc_grace_seconds":            strconv.FormatInt(int64(ops.GCGrace/time.Second), 10),
 		"max_index_interval":          fmt.Sprint(ops.MaxIndexInterval),
-		"memtable_flush_period_in_ms": fmt.Sprint(ops.MemtableFlushPeriodInMS),
+		"memtable_flush_period_in_ms": strconv.FormatInt(ops.MemtableFlushPeriod.Milliseconds(), 10),
 		"min_index_interval":          fmt.Sprint(ops.MinIndexInterval),
 		"speculative_retry":           h.escapeString(ops.SpeculativeRetry),
 		"caching":                     h.cqlMapLiteral(ops.Caching),
@@ -767,6 +749,24 @@ func (h toCQLHelpers) tableOptionsToCQL(ops TableOptions) []string {
 		opts["in_memory"] = strconv.FormatBool(ops.InMemory)
 	}
 
+	// ScyllaDB's extension options are written when the schema states them.
+	if ops.TombstoneGC != nil {
+		opts["tombstone_gc"] = h.cqlMapLiteral(ops.TombstoneGC)
+	}
+	if ops.PerPartitionRateLimit != nil {
+		opts["per_partition_rate_limit"] = h.cqlMapLiteral(ops.PerPartitionRateLimit)
+	}
+	if ops.PaxosGrace.Set {
+		opts["paxos_grace_seconds"] = strconv.FormatInt(int64(ops.PaxosGrace.Value/time.Second), 10)
+	}
+	// Other holds finished CQL literals; a named option wins over an entry
+	// of the same name.
+	for key, literal := range ops.Other {
+		if _, ok := opts[key]; !ok {
+			opts[key] = literal
+		}
+	}
+
 	out := make([]string, 0, len(opts))
 	for key, opt := range opts {
 		out = append(out, fmt.Sprintf("%s = %s", key, opt))
@@ -776,34 +776,26 @@ func (h toCQLHelpers) tableOptionsToCQL(ops TableOptions) []string {
 	return out
 }
 
-func (h toCQLHelpers) tableExtensionsToCQL(extensions map[string][]byte) ([]string, error) {
-	// Values are rendered CQL, not Go values.
-	exts := map[string]string{}
-
-	if raw, ok := extensions["scylla_encryption_options"]; ok {
-		encOpts := &scyllaEncryptionOptions{}
-		if err := encOpts.UnmarshalBinary(raw); err != nil {
-			return nil, err
-		}
-
-		exts["scylla_encryption_options"] = h.encryptionOptionsToCQL(encOpts)
-	}
-
-	out := make([]string, 0, len(exts))
-	for key, ext := range exts {
-		out = append(out, fmt.Sprintf("%s = %s", key, ext))
-	}
-
-	sort.Strings(out)
-	return out, nil
+// tablePropertiesToCQL renders the WITH clause of a table: the clustering
+// order, then the options. Table.Extensions is not read: the options the
+// driver reads from extensions are in opts.
+func (h toCQLHelpers) tablePropertiesToCQL(cks []*Column, opts TableOptions) string {
+	return h.properties(cks, h.tableOptionsToCQL(opts))
 }
 
-func (h toCQLHelpers) tablePropertiesToCQL(cks []*Column, opts TableOptions,
-	extensions map[string][]byte) (string, error) {
-	var sb strings.Builder
+// viewPropertiesToCQL renders the WITH clause of a materialized view: as
+// tablePropertiesToCQL, with ScyllaDB's synchronous_updates when set.
+func (h toCQLHelpers) viewPropertiesToCQL(vm *View) string {
+	opts := h.tableOptionsToCQL(vm.Options)
+	if vm.SynchronousUpdates.Set {
+		opts = append(opts, "synchronous_updates = "+strconv.FormatBool(vm.SynchronousUpdates.Value))
+		sort.Strings(opts)
+	}
+	return h.properties(vm.ClusteringColumns, opts)
+}
 
+func (h toCQLHelpers) properties(cks []*Column, opts []string) string {
 	var properties []string
-
 	if len(cks) > 0 {
 		var inner []string
 		for _, col := range cks {
@@ -815,17 +807,8 @@ func (h toCQLHelpers) tablePropertiesToCQL(cks []*Column, opts TableOptions,
 		}
 		properties = append(properties, fmt.Sprintf("CLUSTERING ORDER BY (%s)", strings.Join(inner, ", ")))
 	}
-
-	properties = append(properties, h.tableOptionsToCQL(opts)...)
-
-	exts, err := h.tableExtensionsToCQL(extensions)
-	if err != nil {
-		return "", err
-	}
-	properties = append(properties, exts...)
-
-	sb.WriteString(strings.Join(properties, "\n    AND "))
-	return sb.String(), nil
+	properties = append(properties, opts...)
+	return strings.Join(properties, "\n    AND ")
 }
 
 func (h toCQLHelpers) tableColumnToCQL(tm *Table) string {
@@ -881,97 +864,4 @@ func (h toCQLHelpers) partitionKeyString(pks, cks []*Column) string {
 	}
 
 	return sb.String()
-}
-
-type scyllaEncryptionOptions struct {
-	CipherAlgorithm   string `json:"cipher_algorithm"`
-	KeyProvider       string `json:"key_provider"`
-	SecretKeyFile     string `json:"secret_key_file"`
-	SecretKeyStrength int    `json:"secret_key_strength"`
-}
-
-// UnmarshalBinary deserializes blob into scyllaEncryptionOptions.
-// Format:
-//   - 4 bytes - size of KV map
-//     Size times:
-//   - 4 bytes - length of key
-//   - len_of_key bytes - key
-//   - 4 bytes - length of value
-//   - len_of_value bytes - value
-//
-// Every read is bounds-checked. The blob is whatever the server stored in the
-// table extension, and a short or truncated one used to panic here; the only
-// caller is a template func, so it surfaced as an opaque render error, not a
-// crash. The entry count is checked too -- an oversized one asks make() for an
-// allocation no recover can absorb.
-func (enc *scyllaEncryptionOptions) UnmarshalBinary(data []byte) error {
-	off := 0
-
-	take := func(n int) ([]byte, error) {
-		// n is derived from a length field, so on a 32-bit build a length
-		// past MaxInt32 arrives here negative.
-		if n < 0 || len(data)-off < n {
-			return nil, fmt.Errorf("gocql: truncated scylla_encryption_options: "+
-				"want %d bytes at offset %d, have %d", n, off, len(data)-off)
-		}
-		b := data[off : off+n]
-		off += n
-		return b, nil
-	}
-	takeUint32 := func() (uint32, error) {
-		b, err := take(4)
-		if err != nil {
-			return 0, err
-		}
-		return binary.LittleEndian.Uint32(b), nil
-	}
-
-	size, err := takeUint32()
-	if err != nil {
-		return err
-	}
-	// An entry is two length fields plus their payloads, so it cannot be
-	// shorter than 8 bytes. Checking that before sizing the map keeps a
-	// corrupt count from asking for an enormous allocation.
-	if maxEntries := uint64(len(data)-off) / 8; uint64(size) > maxEntries {
-		return fmt.Errorf("gocql: corrupt scylla_encryption_options: "+
-			"claims %d entries, only %d fit in the remaining %d bytes", size, maxEntries, len(data)-off)
-	}
-
-	m := make(map[string]string, size)
-
-	for i := uint32(0); i < size; i++ {
-		keyLen, err := takeUint32()
-		if err != nil {
-			return err
-		}
-		key, err := take(int(keyLen))
-		if err != nil {
-			return err
-		}
-
-		valueLen, err := takeUint32()
-		if err != nil {
-			return err
-		}
-		value, err := take(int(valueLen))
-		if err != nil {
-			return err
-		}
-
-		m[string(key)] = string(value)
-	}
-
-	enc.CipherAlgorithm = m["cipher_algorithm"]
-	enc.KeyProvider = m["key_provider"]
-	enc.SecretKeyFile = m["secret_key_file"]
-	if secretKeyStrength, ok := m["secret_key_strength"]; ok {
-		sks, err := strconv.Atoi(secretKeyStrength)
-		if err != nil {
-			return err
-		}
-		enc.SecretKeyStrength = sks
-	}
-
-	return nil
 }

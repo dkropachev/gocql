@@ -66,8 +66,8 @@ func TestKeyspaceToCQLTablets(t *testing.T) {
 				if !ok {
 					t.Fatal(stage, "keyspace not in metadata")
 				}
-				if ks.TabletBased != tc.tablets {
-					t.Fatalf("%s: TabletBased %v, want %v", stage, ks.TabletBased, tc.tablets)
+				if ks.Replication.TabletBased != tc.tablets {
+					t.Fatalf("%s: TabletBased %v, want %v", stage, ks.Replication.TabletBased, tc.tablets)
 				}
 				stmt, err := ks.ToCQL()
 				if err != nil {

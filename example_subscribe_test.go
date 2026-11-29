@@ -81,27 +81,24 @@ func ExampleSession_Subscribe_nodeDown() {
 		log.Fatal(err)
 	}
 	defer sub.Close()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case e, open := <-sub.Events():
-			if !open {
-				return
+	// All ends when ctx ends or the subscription closes, as it does when the
+	// session shuts down; Err tells which.
+	for e := range sub.All(ctx) {
+		if e.Kind != event.KindPool {
+			// An Overflow event: read the hosts' state from the metadata.
+			for _, h := range session.Metadata().Hosts() {
+				fmt.Println(h.HostID, h.Datacenter, "up:", h.Up)
 			}
-			if e.Kind != event.KindPool {
-				// An Overflow event: read the hosts' state from the metadata.
-				for _, h := range session.Metadata().Hosts() {
-					fmt.Println(h.HostID, h.Datacenter, "up:", h.Up)
-				}
-				continue
-			}
-			host, ok := session.Metadata().Host(e.HostID)
-			if !ok {
-				fmt.Println(e)
-				continue
-			}
-			fmt.Println(e.Change, host.Address, host.Datacenter, host.Rack)
+			continue
 		}
+		host, ok := session.Metadata().Host(e.HostID)
+		if !ok {
+			fmt.Println(e)
+			continue
+		}
+		fmt.Println(e.Change, host.Address, host.Datacenter, host.Rack)
+	}
+	if err := sub.Err(); err != nil {
+		fmt.Println("session closed:", err)
 	}
 }

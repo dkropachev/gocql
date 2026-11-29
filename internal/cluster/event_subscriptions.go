@@ -33,7 +33,7 @@ type Subscription struct {
 	privateStorage SubscriptionStorage
 }
 
-var newPublicSubscription = link.Get[func(<-chan event.Event, func()) *event.Subscription](link.NewSubscription)
+var newPublicSubscription = link.Get[func(<-chan event.Event, func(), func() error) *event.Subscription](link.NewSubscription)
 
 // Public returns the event.Subscription handle of s.
 func (s *Subscription) Public() *event.Subscription {
@@ -49,13 +49,19 @@ func (s *Subscription) Events() <-chan event.Event {
 	}
 	return s.privateStorage.events
 }
-func (s *Subscription) Close() {
+func (s *Subscription) Close() { s.closeWith(nil) }
+
+// closeWith closes s, recording err as the reason when s is still open:
+// cqlerr.ErrClosed when the session shuts down, nil for the subscription's
+// own Close.
+func (s *Subscription) closeWith(err error) {
 	if s == nil {
 		return
 	}
 	s.privateStorage.mu.Lock()
 	if !s.privateStorage.closed {
 		s.privateStorage.closed = true
+		s.privateStorage.err = err
 		close(s.privateStorage.events)
 	}
 	s.privateStorage.mu.Unlock()
@@ -65,22 +71,32 @@ func (s *Subscription) Close() {
 		s.privateStorage.parent.InternalMu.Unlock()
 	}
 }
+
+// Err returns why s closed: cqlerr.ErrClosed when the session shut down, and
+// nil while it is open or after its own Close.
+func (s *Subscription) Err() error {
+	if s == nil {
+		return nil
+	}
+	s.privateStorage.mu.Lock()
+	defer s.privateStorage.mu.Unlock()
+	return s.privateStorage.err
+}
+
 func (s *Subscription) accepts(e event.Event) bool {
 	if e.Kind == event.KindOverflow {
 		return true
 	}
-	if s.privateStorage.filter.Keyspace != "" && e.Keyspace != s.privateStorage.filter.Keyspace {
+	// Keyspace narrows Schema events only: other kinds have no keyspace.
+	if e.Kind == event.KindSchema && s.privateStorage.filter.Keyspace != "" && e.Keyspace != s.privateStorage.filter.Keyspace {
 		return false
 	}
-	if len(s.privateStorage.filter.Kinds) == 0 {
-		return true
-	}
-	for _, kind := range s.privateStorage.filter.Kinds {
-		if kind == e.Kind {
-			return true
-		}
-	}
-	return false
+	return s.acceptsKind(e.Kind)
+}
+
+// acceptsKind reports whether the filter's Kinds take kind.
+func (s *Subscription) acceptsKind(kind event.Kind) bool {
+	return len(s.privateStorage.filter.Kinds) == 0 || slices.Contains(s.privateStorage.filter.Kinds, kind)
 }
 func InternalSubscriptionPublish(s *Subscription, e event.Event) {
 	s.privateStorage.mu.Lock()
@@ -144,7 +160,7 @@ func (s *Core) Subscribe(filter event.Filter) (*Subscription, error) {
 		opaqueStorageValue.privateStorage.events = make(chan event.Event, filter.Capacity)
 		opaqueStorageValue.privateStorage.filter = filter
 		opaqueStorageValue.privateStorage.parent = p
-		opaqueStorageValue.public = newPublicSubscription(opaqueStorageValue.privateStorage.events, opaqueStorageValue.Close)
+		opaqueStorageValue.public = newPublicSubscription(opaqueStorageValue.privateStorage.events, opaqueStorageValue.Close, opaqueStorageValue.Err)
 		return opaqueStorageValue
 	}()
 	p.InternalSubscribers[sub] = struct{}{}
@@ -168,7 +184,7 @@ func (s *Core) CloseV2Peripheral() {
 	}
 	p.InternalMu.Unlock()
 	for _, sub := range subs {
-		sub.Close()
+		sub.closeWith(cqlerr.ErrClosed)
 	}
 }
 func eventV2Address(host net.IP, port int) netip.AddrPort {
@@ -364,6 +380,17 @@ func eventHostID(addr netip.AddrPort, snapshots ...*routing.MetadataSnapshot) cq
 }
 
 func (s *Core) PublishV2LocalEvent(event event.Event) {
+	s.publishV2LocalEvent(event, false)
+}
+
+// publishV2SchemaResync delivers the ChangePublicationResync that follows
+// Incomplete Schema events, only to the subscriptions that take Schema
+// events, which are the ones that received them.
+func (s *Core) publishV2SchemaResync() {
+	s.publishV2LocalEvent(event.Event{Kind: event.KindOverflow, Generation: s.Metadata().Generation(), Change: event.ChangePublicationResync}, true)
+}
+
+func (s *Core) publishV2LocalEvent(e event.Event, schemaOnly bool) {
 	p := s.Peripheral()
 	if p == nil {
 		return
@@ -375,7 +402,10 @@ func (s *Core) PublishV2LocalEvent(event event.Event) {
 	}
 	p.InternalMu.Unlock()
 	for _, sub := range subs {
-		InternalSubscriptionPublish(sub, event)
+		if schemaOnly && !sub.acceptsKind(event.KindSchema) {
+			continue
+		}
+		InternalSubscriptionPublish(sub, e)
 		sub.privateStorage.mu.Lock()
 		closed := sub.privateStorage.closed
 		sub.privateStorage.mu.Unlock()

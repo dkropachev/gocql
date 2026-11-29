@@ -46,7 +46,7 @@ func hostRoutingSession(b testing.TB, tablets bool) *Core {
 		root, _ := implRouting.InternalUpdateTabletRange(nil, testHint(b, -1<<63+1, 1<<63-1, cql.Option[uint64]{Value: 1, Set: true}, hTarget(1, 1), hTarget(2, 2), hTarget(3, 3)))
 		routing.SnapshotData(m).InternalPlacements = routing.SnapshotData(m).InternalPlacements.Put(k, routing.InternalIndexTabletPlacement(implRouting.InternalTabletPlacement{InternalIdentity: "identity-1", InternalRanges: root}))
 	} else {
-		routing.SnapshotData(m).InternalKeyspaces["ks"].TabletBased = false
+		routing.SnapshotData(m).InternalKeyspaces["ks"].Replication.TabletBased = false
 		routing.SnapshotData(m).InternalPlacements = nil
 	}
 	SessionData(s).InternalLogger = logging.Nop()

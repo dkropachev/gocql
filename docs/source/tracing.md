@@ -202,8 +202,9 @@ streams, executions in flight and the connections the pools hold.
 `Canceled` and `Timeouts` break two kinds out of `Errors`; they repeat what
 `ErrorsByKind` (or `ErrorsOf`) counts for `cqlerr.KindCanceled` and
 `cqlerr.KindTimeout`, so do not add them to it. `Session.HostMetrics`
-appends a `metrics.Host` per host the session has a pool for: its attempts,
-failed attempts and timeouts, connections and requests in flight. Pass it
+appends a `metrics.Host` per host the session has a pool for: its address,
+datacenter and rack, its attempts, failed attempts and timeouts,
+connections and requests in flight. Pass it
 the slice of the previous call, `hosts = session.HostMetrics(hosts[:0])`, to
 poll without allocating.
 
@@ -213,9 +214,11 @@ the application spends reading rows stays out of them. They are meant for
 decisions that follow the cluster's current latency, such as a speculation
 delay, not for charts. To export latency, count it per request from a
 `Request` hook into a histogram of your metrics library, as
-`observe.Example_prometheus` does with a Prometheus `HistogramVec`; a
-request that returns rows ends when its rows are closed, so its latency
-includes the reading:
+`observe.Example_prometheus` does with a Prometheus `HistogramVec`. A
+request that returns rows ends when its rows are closed, so `Finished`
+minus `Started` includes the time spent reading them; `RequestEvent.Waited`
+sums each page's latency as the percentiles measure it, and leaves the
+reading out:
 
 <!-- snippet
 // latency is a Prometheus HistogramVec.
@@ -225,13 +228,13 @@ var latency interface {
 -->
 ```go
 hooks := observe.Hooks{
-	Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+	Request: func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
 		return ctx, func(e observe.RequestEvent) {
 			outcome := "ok"
 			if e.Err != nil {
 				outcome = cqlerr.KindOf(e.Err).String()
 			}
-			latency.WithLabelValues(outcome).Observe(e.Finished.Sub(start.Started).Seconds())
+			latency.WithLabelValues(outcome).Observe(e.Waited.Seconds())
 		}
 	},
 }

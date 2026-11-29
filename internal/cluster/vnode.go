@@ -38,13 +38,13 @@ func InternalBuildV2VnodeRanges(ring *InternalTokenRing, ks *metadata2.Keyspace)
 	}
 	// factor is the keyspace's replication factor in dc, capped at the
 	// hosts there are to place replicas on.
-	nts := strings.HasSuffix(ks.StrategyClass, "NetworkTopologyStrategy")
+	nts := strings.HasSuffix(ks.Replication.Class, "NetworkTopologyStrategy")
 	factor := func(dc string, cap int) (int, error) {
-		n, ok := ks.ReplicationFactor(dc)
+		n, ok := ks.Replication.Factor(dc)
 		if !ok {
-			value := ks.StrategyOptions["replication_factor"]
+			value := ks.Replication.Options["replication_factor"]
 			if nts {
-				value = ks.StrategyOptions[dc]
+				value = ks.Replication.Options[dc]
 			}
 			return 0, cqltype.TypeValidation("replication factor", "invalid value %q", value)
 		}
@@ -55,7 +55,7 @@ func InternalBuildV2VnodeRanges(ring *InternalTokenRing, ks *metadata2.Keyspace)
 	var err error
 	switch {
 	case nts:
-		for dc := range ks.StrategyOptions {
+		for dc := range ks.Replication.Options {
 			if dc == "class" {
 				continue
 			}
@@ -64,12 +64,12 @@ func InternalBuildV2VnodeRanges(ring *InternalTokenRing, ks *metadata2.Keyspace)
 				return nil, err
 			}
 		}
-	case strings.HasSuffix(ks.StrategyClass, "SimpleStrategy"):
+	case strings.HasSuffix(ks.Replication.Class, "SimpleStrategy"):
 		rf, err = factor("", len(hosts))
 		if err != nil {
 			return nil, err
 		}
-	case strings.HasSuffix(ks.StrategyClass, "EverywhereStrategy"):
+	case strings.HasSuffix(ks.Replication.Class, "EverywhereStrategy"):
 		rf = len(hosts)
 	}
 	// want is the number of replicas each token gets: the walk stops once it
@@ -204,12 +204,12 @@ func (c *vnodeRangeCache) build(ring *InternalTokenRing, keyspaces map[string]*m
 // replicationKey identifies the placement a keyspace's replication gives.
 func replicationKey(ks *metadata2.Keyspace) string {
 	var b strings.Builder
-	b.WriteString(ks.StrategyClass)
-	for _, k := range slices.Sorted(maps.Keys(ks.StrategyOptions)) {
+	b.WriteString(ks.Replication.Class)
+	for _, k := range slices.Sorted(maps.Keys(ks.Replication.Options)) {
 		b.WriteByte(0)
 		b.WriteString(k)
 		b.WriteByte(0)
-		b.WriteString(ks.StrategyOptions[k])
+		b.WriteString(ks.Replication.Options[k])
 	}
 	return b.String()
 }

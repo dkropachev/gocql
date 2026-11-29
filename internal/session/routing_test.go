@@ -62,7 +62,7 @@ func testSession(t testing.TB) *cluster.Core {
 	implCluster.SessionData(s).InternalMetadataDescriber = s.NewMetadataDescriber()
 	m := v2TestMetadata()
 	routing.SnapshotData(m).InternalKeyspaces["ks"].Tables["table"].ID = cql.UUID{1}
-	routing.SnapshotData(m).InternalKeyspaces["ks"].TabletBased = true
+	routing.SnapshotData(m).InternalKeyspaces["ks"].Replication.TabletBased = true
 	implCluster.MetadataData(implCluster.SessionData(s).InternalMetadataDescriber.InternalMetadata).InternalKeyspaceMetadata.InternalSet("ks", routing.SnapshotData(m).InternalKeyspaces["ks"])
 	p := s.Peripheral()
 	p.InternalFeedbackOnce.Do(func() {})

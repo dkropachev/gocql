@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
 )
@@ -19,9 +20,6 @@ import (
 //
 // The driver fills it; its zero value is empty.
 type Keyspace struct {
-	// StrategyOptions holds the replication options other than the class,
-	// such as replication factors by datacenter.
-	StrategyOptions map[string]string
 	// Tables holds the keyspace's tables by name.
 	Tables map[string]*Table
 	// Functions holds the user-defined functions by signature: the name
@@ -45,17 +43,12 @@ type Keyspace struct {
 	// tablet leaders.
 	ConsistencyMode ConsistencyMode
 	// Name is the keyspace's name.
-	Name string
-	// StrategyClass is the replication strategy class, such as
-	// "org.apache.cassandra.locator.NetworkTopologyStrategy".
-	StrategyClass string
-	state         keyspaceState
-	// InitialTablets is the tablet count a tablet keyspace was created with.
-	// Zero lets the server choose.
-	InitialTablets int
-	// TabletBased reports a ScyllaDB keyspace that distributes its data in
-	// tablets rather than vnodes.
-	TabletBased bool
+	Name  string
+	state keyspaceState
+	// Replication is how the keyspace places its replicas: its strategy
+	// class and options, and its tablets. Replication.Factor reads a
+	// datacenter's replication factor.
+	Replication Replication
 	// DurableWrites reports whether writes go through the commit log.
 	DurableWrites bool
 }
@@ -168,6 +161,22 @@ type TableOptions struct {
 	// CDC holds ScyllaDB's change data capture options; it is empty on
 	// Cassandra.
 	CDC map[string]string
+	// TombstoneGC holds ScyllaDB's tombstone_gc options, such as
+	// {"mode": "repair"}, and is nil when the schema does not state them, as
+	// on Cassandra. ScyllaDB stores them in the tombstone_gc schema
+	// extension, which Table.Extensions also holds as raw bytes.
+	TombstoneGC map[string]string
+	// PerPartitionRateLimit holds ScyllaDB's per_partition_rate_limit
+	// options, such as {"max_writes_per_second": "100"}, and is nil when the
+	// table has none. ScyllaDB stores them in the per_partition_rate_limit
+	// schema extension.
+	PerPartitionRateLimit map[string]string
+	// Other holds the table options the driver does not name, by option
+	// name, each as the CQL literal ToCQL writes after "name = ", such as
+	// ScyllaDB's scylla_encryption_options as a map literal. The loader
+	// fills it from the schema extensions whose format it knows; an
+	// extension it cannot read stays only in Table.Extensions.
+	Other map[string]string
 	// SpeculativeRetry is the server-side speculative retry setting, such as
 	// "99.0PERCENTILE".
 	SpeculativeRetry string
@@ -179,13 +188,24 @@ type TableOptions struct {
 	// Version is ScyllaDB's schema version UUID of the table; it is the zero
 	// UUID on Cassandra.
 	Version cql.UUID
-	// GCGraceSeconds is how long tombstones are kept, in seconds.
-	GCGraceSeconds int
+	// PaxosGrace is how long ScyllaDB keeps the Paxos state of lightweight
+	// transactions, the paxos_grace_seconds option, and is unset when the
+	// schema does not state it, as on Cassandra. ToCQL writes it in whole
+	// seconds.
+	PaxosGrace cql.Option[time.Duration]
+	// GCGrace is how long tombstones are kept, the gc_grace_seconds option.
+	// ToCQL writes it in whole seconds.
+	GCGrace time.Duration
+	// MemtableFlushPeriod is the forced memtable flush period, the
+	// memtable_flush_period_in_ms option; zero disables it. ToCQL writes it
+	// in whole milliseconds.
+	MemtableFlushPeriod time.Duration
+	// DefaultTTL is the default time to live of written data, the
+	// default_time_to_live option; zero means none. ToCQL writes it in whole
+	// seconds.
+	DefaultTTL time.Duration
 	// MaxIndexInterval is the maximum gap between partition index samples.
 	MaxIndexInterval int
-	// MemtableFlushPeriodInMS is the forced memtable flush period, in
-	// milliseconds; zero disables it.
-	MemtableFlushPeriodInMS int
 	// MinIndexInterval is the minimum gap between partition index samples.
 	MinIndexInterval int
 	// ReadRepairChance is the read repair probability, on servers that still
@@ -193,9 +213,6 @@ type TableOptions struct {
 	ReadRepairChance float64
 	// BloomFilterFPChance is the bloom filter's false positive probability.
 	BloomFilterFPChance float64
-	// DefaultTimeToLive is the default TTL of written data, in seconds; zero
-	// means none.
-	DefaultTimeToLive int
 	// DCLocalReadRepairChance is the datacenter-local read repair
 	// probability, on servers that still have the option.
 	DCLocalReadRepairChance float64
@@ -207,38 +224,38 @@ type TableOptions struct {
 	InMemory bool
 }
 
-// Equal reports whether t and other hold equal options. Two nil options are
-// equal, and nil never equals non-nil.
+// Equal reports whether t and other hold equal options, Version included.
+// Two nil options are equal, and nil never equals non-nil.
 func (t *TableOptions) Equal(other *TableOptions) bool {
 	if t == nil || other == nil {
 		return t == other // Both must be nil to be equal
 	}
+	return t.Version == other.Version && t.sameOptions(other)
+}
 
-	if t.BloomFilterFPChance != other.BloomFilterFPChance ||
-		t.Comment != other.Comment ||
-		t.CRCCheckChance != other.CRCCheckChance ||
-		t.DCLocalReadRepairChance != other.DCLocalReadRepairChance ||
-		t.DefaultTimeToLive != other.DefaultTimeToLive ||
-		t.GCGraceSeconds != other.GCGraceSeconds ||
-		t.MaxIndexInterval != other.MaxIndexInterval ||
-		t.MemtableFlushPeriodInMS != other.MemtableFlushPeriodInMS ||
-		t.MinIndexInterval != other.MinIndexInterval ||
-		t.ReadRepairChance != other.ReadRepairChance ||
-		t.SpeculativeRetry != other.SpeculativeRetry ||
-		t.InMemory != other.InMemory ||
-		t.Partitioner != other.Partitioner ||
-		t.Version != other.Version {
-		return false
-	}
-
-	if !compareStringMaps(t.Caching, other.Caching) ||
-		!compareStringMaps(t.Compaction, other.Compaction) ||
-		!compareStringMaps(t.Compression, other.Compression) ||
-		!compareStringMaps(t.CDC, other.CDC) {
-		return false
-	}
-
-	return true
+// sameOptions compares the options other than Version.
+func (t *TableOptions) sameOptions(other *TableOptions) bool {
+	return t.BloomFilterFPChance == other.BloomFilterFPChance &&
+		t.Comment == other.Comment &&
+		t.CRCCheckChance == other.CRCCheckChance &&
+		t.DCLocalReadRepairChance == other.DCLocalReadRepairChance &&
+		t.DefaultTTL == other.DefaultTTL &&
+		t.GCGrace == other.GCGrace &&
+		t.MaxIndexInterval == other.MaxIndexInterval &&
+		t.MemtableFlushPeriod == other.MemtableFlushPeriod &&
+		t.MinIndexInterval == other.MinIndexInterval &&
+		t.ReadRepairChance == other.ReadRepairChance &&
+		t.SpeculativeRetry == other.SpeculativeRetry &&
+		t.InMemory == other.InMemory &&
+		t.Partitioner == other.Partitioner &&
+		t.PaxosGrace == other.PaxosGrace &&
+		compareStringMaps(t.Caching, other.Caching) &&
+		compareStringMaps(t.Compaction, other.Compaction) &&
+		compareStringMaps(t.Compression, other.Compression) &&
+		compareStringMaps(t.CDC, other.CDC) &&
+		maps.Equal(t.TombstoneGC, other.TombstoneGC) && (t.TombstoneGC == nil) == (other.TombstoneGC == nil) &&
+		maps.Equal(t.PerPartitionRateLimit, other.PerPartitionRateLimit) && (t.PerPartitionRateLimit == nil) == (other.PerPartitionRateLimit == nil) &&
+		compareStringMaps(t.Other, other.Other)
 }
 
 // View is the schema of a materialized view.
@@ -269,6 +286,10 @@ type View struct {
 	ID cql.UUID
 	// BaseTableID is the UUID of the table the view selects from.
 	BaseTableID cql.UUID
+	// SynchronousUpdates is ScyllaDB's synchronous_updates option, unset
+	// when the schema does not state it, as on Cassandra. ScyllaDB stores it
+	// as a tag of the scylla_tags schema extension.
+	SynchronousUpdates cql.Option[bool]
 	// IncludeAllColumns reports a view that selects every column of the base
 	// table.
 	IncludeAllColumns bool
@@ -449,47 +470,40 @@ func (k IndexTargetKind) String() string {
 	}
 }
 
-// Equal reports whether t and other have the same ID, keyspace, name,
-// columns, options, flags and extensions. Two nil tables are equal, and nil
+// Equal reports whether t and other are the same table at the same schema
+// version: it compares identity, the ID and Options.Version, as well as the
+// keyspace, name, columns, options, flags and extensions. A table dropped and
+// created again with the same columns has another ID, so it is not Equal;
+// SameSchema compares the structure alone. Two nil tables are equal, and nil
 // never equals non-nil.
 func (t *Table) Equal(other *Table) bool {
 	if t == nil || other == nil {
 		return t == other
 	}
+	return t.ID == other.ID && t.Options.Version == other.Options.Version && t.sameSchema(other)
+}
 
-	if t.ID != other.ID || t.Keyspace != other.Keyspace || t.Name != other.Name {
-		return false
+// SameSchema reports whether t and other describe the same table structure:
+// keyspace, name, columns, options, flags and extensions. Unlike Equal, it
+// ignores the ID and Options.Version, which differ between clusters and when
+// a table is created again, so it tells whether a table matches an expected
+// schema. Two nil tables are the same, and nil never matches non-nil.
+func (t *Table) SameSchema(other *Table) bool {
+	if t == nil || other == nil {
+		return t == other
 	}
+	return t.sameSchema(other)
+}
 
-	if len(t.PartitionKey) != len(other.PartitionKey) || !compareColumnSlices(t.PartitionKey, other.PartitionKey) {
-		return false
-	}
-
-	if len(t.ClusteringColumns) != len(other.ClusteringColumns) || !compareColumnSlices(t.ClusteringColumns, other.ClusteringColumns) {
-		return false
-	}
-
-	if len(t.Columns) != len(other.Columns) || !compareColumnsMap(t.Columns, other.Columns) {
-		return false
-	}
-
-	if len(t.OrderedColumns) != len(other.OrderedColumns) || !compareColumnSlices(t.OrderedColumns, other.OrderedColumns) {
-		return false
-	}
-
-	if !t.Options.Equal(&other.Options) {
-		return false
-	}
-
-	if len(t.Flags) != len(other.Flags) || !compareStringSlices(t.Flags, other.Flags) {
-		return false
-	}
-
-	if !maps.EqualFunc(t.Extensions, other.Extensions, bytes.Equal) {
-		return false
-	}
-
-	return true
+func (t *Table) sameSchema(other *Table) bool {
+	return t.Keyspace == other.Keyspace && t.Name == other.Name &&
+		len(t.PartitionKey) == len(other.PartitionKey) && compareColumnSlices(t.PartitionKey, other.PartitionKey) &&
+		len(t.ClusteringColumns) == len(other.ClusteringColumns) && compareColumnSlices(t.ClusteringColumns, other.ClusteringColumns) &&
+		len(t.Columns) == len(other.Columns) && compareColumnsMap(t.Columns, other.Columns) &&
+		len(t.OrderedColumns) == len(other.OrderedColumns) && compareColumnSlices(t.OrderedColumns, other.OrderedColumns) &&
+		t.Options.sameOptions(&other.Options) &&
+		len(t.Flags) == len(other.Flags) && compareStringSlices(t.Flags, other.Flags) &&
+		maps.EqualFunc(t.Extensions, other.Extensions, bytes.Equal)
 }
 
 func compareColumnSlices(a, b []*Column) bool {

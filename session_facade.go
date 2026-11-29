@@ -316,7 +316,8 @@ func (s *Session) AwaitSchemaAgreement(ctx context.Context) error {
 // Close stops new work, cancels in-flight requests and joins connections,
 // writers and callbacks. It is idempotent. Retained output page leases remain
 // valid. Rows, CASBatchRows, Page and RowStream handles left open report
-// cqlerr.ErrClosed; close them as usual. Workers and StreamWorkers stop
+// cqlerr.ErrClosed; close them as usual. Event subscriptions close: their
+// Events channels close and their Err reports cqlerr.ErrClosed. Workers and StreamWorkers stop
 // with the session: their later calls return cqlerr.ErrClosed, and closing
 // them afterwards does nothing more. Prepared statements have no Close.
 //
@@ -405,6 +406,11 @@ func (s *Session) RefreshMetadata(ctx context.Context) (*metadata.Snapshot, erro
 // without a second event. When the queue overflows, the queued events are
 // discarded and one KindOverflow event takes their place; the subscription
 // stays open, and reading Session.Metadata again catches up.
+//
+// The subscription's Events channel closes when the subscription is closed
+// and when the session shuts down; event.Subscription.Err then reports
+// cqlerr.ErrClosed for a shutdown. Subscribe on a closed session fails with
+// cqlerr.ErrClosed.
 func (s *Session) Subscribe(filter event.Filter) (*event.Subscription, error) {
 	sub, err := s.internal().Subscribe(filter)
 	return sub.Public(), err

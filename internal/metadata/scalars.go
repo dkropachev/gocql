@@ -6,6 +6,7 @@ package metadata
 import (
 	"maps"
 	"strings"
+	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
@@ -42,6 +43,17 @@ func (InternalV2MetadataInt) Decode(r cql.ValueReader) (int, error) {
 	return int(v), e
 }
 func (InternalV2MetadataInt) Clone(v int) int { return v }
+
+// v2MetadataDuration reads an int column that counts unit, such as
+// gc_grace_seconds, as a time.Duration.
+type v2MetadataDuration struct{ unit time.Duration }
+
+func (v2MetadataDuration) CheckType(t cql.DataType) error { return cql.Int32Codec.CheckType(t) }
+func (d v2MetadataDuration) Decode(r cql.ValueReader) (time.Duration, error) {
+	v, e := cql.Int32Codec.Decode(r)
+	return time.Duration(v) * d.unit, e
+}
+func (v2MetadataDuration) Clone(v time.Duration) time.Duration { return v }
 
 func (v2MetadataKind) CheckType(t cql.DataType) error {
 	return (InternalV2MetadataText{}).CheckType(t)

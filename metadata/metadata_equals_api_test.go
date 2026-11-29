@@ -258,7 +258,7 @@ func TestMetadataEqualsAPI(t *testing.T) {
 				{name: "flags", mutate: func(m *metadata.Table) { m.Flags = []string{"dense"} }},
 				{
 					name:   "options",
-					mutate: func(m *metadata.Table) { m.Options.GCGraceSeconds = 0 },
+					mutate: func(m *metadata.Table) { m.Options.GCGrace = 0 },
 				},
 				{
 					name:   "extension value",

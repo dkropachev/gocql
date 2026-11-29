@@ -113,11 +113,24 @@ type RequestEvent struct {
 	// Err is the request's error, or nil when it succeeded.
 	Err error
 	// Finished is when the request ended: when its last page arrived or
-	// its rows were closed, or when it failed.
+	// its rows were closed, or when it failed. Finished minus
+	// RequestStart.Started includes the time the application spent reading
+	// rows between pages; Waited leaves it out.
 	Finished time.Time
 	// Result describes the execution, also when it failed.
 	Result cql.Result
+	// Waited is how long the request waited for the cluster: the sum, over
+	// its pages, of the time from sending the page's first attempt to the
+	// response that served it, retries and speculative attempts included,
+	// as metrics.Snapshot's latency percentiles measure each page. A page
+	// that failed counts until it failed, also when it was prefetched while
+	// the application read the previous page. It leaves out the time the
+	// application spent reading rows, so it is the latency to chart for a
+	// paged request.
+	Waited time.Duration
 	// Pages is how many pages the request fetched, the failed one included:
 	// one for a statement whose result fits a page or that returns no rows.
+	// It is an int, as per-request counts are; the session-wide
+	// metrics.Snapshot.Pages is a cumulative uint64 counter.
 	Pages int
 }

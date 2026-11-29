@@ -429,7 +429,7 @@ func routingRanges(m *MetadataSnapshot, keyspace, table string) ([]Span, bool, e
 	if err == nil || !errors.Is(err, cqlerr.ErrNoTable) {
 		return ranges, tablet, err
 	}
-	if ks := SnapshotData(m).InternalKeyspaces[keyspace]; ks == nil || ks.TabletBased {
+	if ks := SnapshotData(m).InternalKeyspaces[keyspace]; ks == nil || ks.Replication.TabletBased {
 		return nil, false, err
 	}
 	return SnapshotData(m).InternalRanges[keyspace], false, nil
@@ -538,7 +538,7 @@ type InternalTabletFeedbackStamp struct {
 }
 
 func InternalClonePlacementSnapshot(m *MetadataSnapshot) *MetadataSnapshot {
-	return NewMetadataSnapshot(SnapshotState{InternalGeneration: SnapshotData(m).InternalGeneration + 1, InternalHosts: SnapshotData(m).InternalHosts, InternalHostTokens: SnapshotData(m).InternalHostTokens, InternalHostIndex: SnapshotData(m).InternalHostIndex, InternalKeyspaces: SnapshotData(m).InternalKeyspaces, InternalSchemaSources: SnapshotData(m).InternalSchemaSources, InternalRanges: SnapshotData(m).InternalRanges, InternalTablets: SnapshotData(m).InternalTablets, InternalPartitioner: SnapshotData(m).InternalPartitioner, InternalPartitioners: SnapshotData(m).InternalPartitioners, InternalDiagnostics: SnapshotData(m).InternalDiagnostics, InternalPlacements: SnapshotData(m).InternalPlacements, InternalPlacementEpoch: SnapshotData(m).InternalPlacementEpoch, InternalPlacementSignal: SnapshotData(m).InternalPlacementSignal})
+	return NewMetadataSnapshot(SnapshotState{InternalGeneration: SnapshotData(m).InternalGeneration + 1, InternalHosts: SnapshotData(m).InternalHosts, InternalHostTokens: SnapshotData(m).InternalHostTokens, InternalHostIndex: SnapshotData(m).InternalHostIndex, InternalKeyspaces: SnapshotData(m).InternalKeyspaces, InternalSchemaSources: SnapshotData(m).InternalSchemaSources, InternalRanges: SnapshotData(m).InternalRanges, InternalTablets: SnapshotData(m).InternalTablets, InternalPartitioner: SnapshotData(m).InternalPartitioner, InternalPartitioners: SnapshotData(m).InternalPartitioners, InternalDiagnostics: SnapshotData(m).InternalDiagnostics, InternalPlacements: SnapshotData(m).InternalPlacements, InternalPlacementEpoch: SnapshotData(m).InternalPlacementEpoch, InternalPlacementSignal: SnapshotData(m).InternalPlacementSignal, InternalMode: SnapshotData(m).InternalMode})
 }
 
 // Schema/topology refresh is a cold path. It reconciles object identities and
@@ -561,7 +561,7 @@ func InternalReconcileTabletPlacement(old, current *MetadataSnapshot) *tabletPla
 		previousKS := SnapshotData(old).InternalKeyspaces[k.InternalKeyspace]
 		currentKS := SnapshotData(current).InternalKeyspaces[k.InternalKeyspace]
 		if previousKS != nil && currentKS != nil {
-			if previousKS.StrategyClass != currentKS.StrategyClass || !maps.Equal(previousKS.StrategyOptions, currentKS.StrategyOptions) || previousKS.ConsistencyMode != currentKS.ConsistencyMode {
+			if previousKS.Replication.Class != currentKS.Replication.Class || !maps.Equal(previousKS.Replication.Options, currentKS.Replication.Options) || previousKS.ConsistencyMode != currentKS.ConsistencyMode {
 				ranges = nil
 			}
 			if a, b := previousKS.Tables[k.InternalTable], currentKS.Tables[k.InternalTable]; a != nil && b != nil && !a.Equal(b) {
@@ -602,7 +602,7 @@ func InternalReconcileTabletPlacement(old, current *MetadataSnapshot) *tabletPla
 		root = root.Put(k, t)
 	}
 	for name, ks := range SnapshotData(current).InternalKeyspaces {
-		if ks.TabletBased {
+		if ks.Replication.TabletBased {
 			for table := range ks.Tables {
 				k := InternalMetadataTable{InternalKeyspace: name, InternalTable: table}
 				if root.Get(k) == nil {

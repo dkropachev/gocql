@@ -18,10 +18,12 @@ package metadata
 
 import (
 	"math"
-	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/scylladb/gocql/v2/cql"
 )
 
 func TestToCQLHelpers(t *testing.T) {
@@ -320,102 +322,59 @@ func TestToCQLHelpers(t *testing.T) {
 			})
 		}
 	})
-	t.Run("TableExtensionsToCQL", func(t *testing.T) {
+	t.Run("ScyllaOptionsToCQL", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("Renders", func(t *testing.T) {
-			t.Parallel()
-
-			blob, err := os.ReadFile("testdata/recreate/scylla_encryption_options.bin")
-			if err != nil {
-				t.Fatal(err)
+		ops := TableOptions{
+			TombstoneGC:           map[string]string{"mode": "timeout", "propagation_delay_in_seconds": "3600"},
+			PerPartitionRateLimit: map[string]string{"max_writes_per_second": "100"},
+			PaxosGrace:            cql.Option[time.Duration]{Value: 864000 * time.Second, Set: true},
+			Other:                 map[string]string{"scylla_encryption_options": "{'cipher_algorithm': 'AES', 'secret_key_strength': 128}", "comment": "'forged'"},
+			GCGrace:               10 * 24 * time.Hour,
+			DefaultTTL:            90 * time.Second,
+			MemtableFlushPeriod:   1500 * time.Millisecond,
+			Comment:               "real",
+		}
+		got := cqlHelpers.tableOptionsToCQL(ops)
+		for _, want := range []string{
+			"tombstone_gc = {'mode': 'timeout', 'propagation_delay_in_seconds': '3600'}",
+			"per_partition_rate_limit = {'max_writes_per_second': '100'}",
+			"paxos_grace_seconds = 864000",
+			"scylla_encryption_options = {'cipher_algorithm': 'AES', 'secret_key_strength': 128}",
+			"gc_grace_seconds = 864000",
+			"default_time_to_live = 90",
+			"memtable_flush_period_in_ms = 1500",
+			// A named option wins over an Other entry of the same name.
+			"comment = 'real'",
+		} {
+			if !slices.Contains(got, want) {
+				t.Errorf("missing option %q\n--- got ---\n%s", want, strings.Join(got, "\n"))
 			}
+		}
+		if !slices.IsSorted(got) {
+			t.Errorf("options are not sorted: %q", got)
+		}
 
-			t.Run("encryption options are decoded and rendered as CQL", func(t *testing.T) {
-				t.Parallel()
+		none := cqlHelpers.tableOptionsToCQL(TableOptions{})
+		for _, absent := range []string{"tombstone_gc", "per_partition_rate_limit", "paxos_grace_seconds", "scylla_encryption_options"} {
+			if slices.ContainsFunc(none, func(s string) bool { return strings.HasPrefix(s, absent+" = ") }) {
+				t.Errorf("%s written for options that do not state it: %q", absent, none)
+			}
+		}
+		// An unset PaxosGrace is not written; a set zero is.
+		zero := cqlHelpers.tableOptionsToCQL(TableOptions{PaxosGrace: cql.Option[time.Duration]{Set: true}})
+		if !slices.Contains(zero, "paxos_grace_seconds = 0") {
+			t.Errorf("set zero paxos_grace_seconds missing: %q", zero)
+		}
 
-				got, err := cqlHelpers.tableExtensionsToCQL(map[string][]byte{"scylla_encryption_options": blob})
-				if err != nil {
-					t.Fatalf("tableExtensionsToCQL: %v", err)
-				}
-				if len(got) != 1 {
-					t.Fatalf("got %d properties, want 1: %q", len(got), got)
-				}
-				if !strings.HasPrefix(got[0], "scylla_encryption_options = ") {
-					t.Errorf("unexpected property: %q", got[0])
-				}
-				// CQL quotes strings with ', so a surviving double quote is JSON that
-				// was never converted and will not parse.
-				if strings.Contains(got[0], `"`) {
-					t.Errorf("double quotes survived into CQL: %s", got[0])
-				}
-			})
-
-			t.Run("a quote in an option value cannot escape its string", func(t *testing.T) {
-				t.Parallel()
-
-				for _, tc := range []struct {
-					name   string
-					cipher string
-					want   string
-				}{
-					// A single quote doubles. It used to pass straight through
-					// json.Marshal and close the string it was inside, which is the
-					// same injection as the table comment one function over.
-					{"a single quote", "it's", `'cipher_algorithm': 'it''s'`},
-					// A double quote is data. json.Marshal wrote it as \" and the
-					// quote rewrite turned that into \', a backslash escape CQL does
-					// not have.
-					{"a double quote", `a"b`, `'cipher_algorithm': 'a"b'`},
-					{"both", `a"b it's`, `'cipher_algorithm': 'a"b it''s'`},
-				} {
-					t.Run(tc.name, func(t *testing.T) {
-						t.Parallel()
-
-						got := cqlHelpers.encryptionOptionsToCQL(&scyllaEncryptionOptions{CipherAlgorithm: tc.cipher})
-						if !strings.Contains(got, tc.want) {
-							t.Errorf("encryptionOptionsToCQL = %s, want it to contain %s", got, tc.want)
-						}
-						if strings.Contains(got, `\'`) {
-							t.Errorf("emitted a backslash escape, which CQL does not have: %s", got)
-						}
-					})
-				}
-			})
-
-			t.Run("secret_key_strength stays a bare number", func(t *testing.T) {
-				t.Parallel()
-
-				got := cqlHelpers.encryptionOptionsToCQL(&scyllaEncryptionOptions{SecretKeyStrength: 128})
-				if !strings.Contains(got, `'secret_key_strength': 128`) {
-					t.Errorf("encryptionOptionsToCQL = %s, want an unquoted strength", got)
-				}
-			})
-
-			t.Run("unknown extensions are dropped", func(t *testing.T) {
-				t.Parallel()
-
-				got, err := cqlHelpers.tableExtensionsToCQL(map[string][]byte{"something_else": []byte("x")})
-				if err != nil {
-					t.Fatalf("tableExtensionsToCQL: %v", err)
-				}
-				if len(got) != 0 {
-					t.Errorf("unknown extension rendered as %q", got)
-				}
-			})
-
-			t.Run("no extensions yields no properties", func(t *testing.T) {
-				t.Parallel()
-
-				got, err := cqlHelpers.tableExtensionsToCQL(nil)
-				if err != nil {
-					t.Fatalf("tableExtensionsToCQL: %v", err)
-				}
-				if len(got) != 0 {
-					t.Errorf("got %q, want none", got)
-				}
-			})
-		})
+		view := &View{Options: TableOptions{Comment: "v"}, SynchronousUpdates: cql.Option[bool]{Value: true, Set: true}}
+		if props := cqlHelpers.viewPropertiesToCQL(view); !strings.Contains(props, "synchronous_updates = true") {
+			t.Errorf("synchronous_updates missing\n--- got ---\n%s", props)
+		}
+		view.SynchronousUpdates = cql.Option[bool]{}
+		if props := cqlHelpers.viewPropertiesToCQL(view); strings.Contains(props, "synchronous_updates") {
+			t.Errorf("unset synchronous_updates written\n--- got ---\n%s", props)
+		}
 	})
 	t.Run("TableOptionsToCQL", func(t *testing.T) {
 		t.Parallel()
@@ -528,21 +487,18 @@ func TestToCQLHelpers(t *testing.T) {
 		t.Parallel()
 
 		opts := TableOptions{
-			Comment:        "hi",
-			GCGraceSeconds: 864000,
-			Caching:        map[string]string{"keys": "ALL"},
-			Compaction:     map[string]string{"class": "SizeTieredCompactionStrategy"},
-			Compression:    map[string]string{"sstable_compression": "LZ4Compressor"},
+			Comment:     "hi",
+			GCGrace:     864000 * time.Second,
+			Caching:     map[string]string{"keys": "ALL"},
+			Compaction:  map[string]string{"class": "SizeTieredCompactionStrategy"},
+			Compression: map[string]string{"sstable_compression": "LZ4Compressor"},
 		}
 
 		t.Run("clustering order leads the property list", func(t *testing.T) {
 			t.Parallel()
 
 			cks := []*Column{{Name: "c", ClusteringOrder: ColumnOrderDesc}}
-			got, err := cqlHelpers.tablePropertiesToCQL(cks, opts, nil)
-			if err != nil {
-				t.Fatalf("tablePropertiesToCQL: %v", err)
-			}
+			got := cqlHelpers.tablePropertiesToCQL(cks, opts)
 			if !strings.HasPrefix(got, "CLUSTERING ORDER BY (c DESC)") {
 				t.Errorf("clustering order is not first\n--- got ---\n%s", got)
 			}
@@ -556,10 +512,7 @@ func TestToCQLHelpers(t *testing.T) {
 		t.Run("no clustering columns means no order clause", func(t *testing.T) {
 			t.Parallel()
 
-			got, err := cqlHelpers.tablePropertiesToCQL(nil, opts, nil)
-			if err != nil {
-				t.Fatalf("tablePropertiesToCQL: %v", err)
-			}
+			got := cqlHelpers.tablePropertiesToCQL(nil, opts)
 			if strings.Contains(got, "CLUSTERING ORDER") {
 				t.Errorf("emitted a clustering order for a table with none\n--- got ---\n%s", got)
 			}

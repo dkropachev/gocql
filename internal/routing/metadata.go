@@ -66,7 +66,77 @@ func (m *MetadataSnapshot) Replication(name string) (metadata.Replication, bool)
 	if ks == nil {
 		return metadata.Replication{}, false
 	}
-	return metadata.Replication{Class: ks.StrategyClass, Options: maps.Clone(ks.StrategyOptions), TabletBased: ks.TabletBased}, true
+	r := ks.Replication
+	r.Options = maps.Clone(r.Options)
+	return r, true
+}
+
+// Mode returns the metadata mode the snapshot was built under.
+func (m *MetadataSnapshot) Mode() metadata.Mode {
+	if m == nil {
+		return metadata.ModeNone
+	}
+	return SnapshotData(m).InternalMode
+}
+
+// SchemaLoaded reports whether the snapshot holds the schema in keyspace:
+// the mode is ModeFull and the snapshot holds the keyspace.
+func (m *MetadataSnapshot) SchemaLoaded(keyspace string) bool {
+	if m == nil || SnapshotData(m).InternalMode != metadata.ModeFull {
+		return false
+	}
+	_, ok := SnapshotData(m).InternalKeyspaces[keyspace]
+	return ok
+}
+
+// ViewNames returns the names of the materialized views of keyspace, sorted.
+func (m *MetadataSnapshot) ViewNames(keyspace string) []string {
+	if m == nil {
+		return nil
+	}
+	ks := SnapshotData(m).InternalKeyspaces[keyspace]
+	if ks == nil || len(ks.Views) == 0 {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(ks.Views))
+}
+
+// TableIndexes returns copies of the secondary indexes of keyspace.table,
+// sorted by name.
+func (m *MetadataSnapshot) TableIndexes(keyspace, table string) []*metadata.Index {
+	if m == nil {
+		return nil
+	}
+	ks := SnapshotData(m).InternalKeyspaces[keyspace]
+	if ks == nil {
+		return nil
+	}
+	var out []*metadata.Index
+	for _, name := range slices.Sorted(maps.Keys(ks.Indexes)) {
+		if ix := ks.Indexes[name]; ix != nil && ix.Table == table {
+			out = append(out, implMetadata.InternalCloneV2Index(ix))
+		}
+	}
+	return out
+}
+
+// TableViews returns copies of the materialized views of keyspace whose
+// base table is table, sorted by name.
+func (m *MetadataSnapshot) TableViews(keyspace, table string) []*metadata.View {
+	if m == nil {
+		return nil
+	}
+	ks := SnapshotData(m).InternalKeyspaces[keyspace]
+	if ks == nil {
+		return nil
+	}
+	var out []*metadata.View
+	for _, name := range slices.Sorted(maps.Keys(ks.Views)) {
+		if v := ks.Views[name]; v != nil && v.BaseTable == table {
+			out = append(out, implMetadata.InternalCloneV2View(v))
+		}
+	}
+	return out
 }
 
 // Index returns a copy of the secondary index keyspace.name.
@@ -383,6 +453,8 @@ type SnapshotState struct {
 	InternalDiagnostics    []error
 	InternalPlacementEpoch uint64
 	InternalGeneration     uint64
+	// InternalMode is the metadata mode the snapshot was built under.
+	InternalMode metadata.Mode
 }
 
 type HostSnapshot = metadata.HostSnapshot

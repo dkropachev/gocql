@@ -29,3 +29,16 @@ func TestEventString(t *testing.T) {
 		}
 	}
 }
+
+// TestZeroSubscription checks that a nil or zero Subscription is closed:
+// All ends at once and Err is nil.
+func TestZeroSubscription(t *testing.T) {
+	for _, sub := range []*event.Subscription{nil, {}} {
+		for range sub.All(t.Context()) {
+			t.Fatal("a closed subscription yielded an event")
+		}
+		if err := sub.Err(); err != nil {
+			t.Fatalf("Err = %v, want nil", err)
+		}
+	}
+}

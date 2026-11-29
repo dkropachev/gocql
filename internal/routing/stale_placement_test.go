@@ -35,7 +35,7 @@ func staleTabletSnapshot(signal *atomic.Uint64) *MetadataSnapshot {
 	return NewMetadataSnapshot(SnapshotState{
 		InternalHosts:           hosts,
 		InternalHostIndex:       InternalBuildRoutingHostIndex(hosts),
-		InternalKeyspaces:       map[string]*metadata.Keyspace{"ks": {Name: "ks", TabletBased: true, Tables: map[string]*metadata.Table{"t": {Name: "t"}}}},
+		InternalKeyspaces:       map[string]*metadata.Keyspace{"ks": {Name: "ks", Replication: metadata.Replication{TabletBased: true}, Tables: map[string]*metadata.Table{"t": {Name: "t"}}}},
 		InternalTablets:         map[InternalMetadataTable][]Span{k: nil},
 		InternalPlacements:      placements,
 		InternalPlacementEpoch:  signal.Load(),
@@ -122,7 +122,7 @@ func TestTokenRangesComplete(t *testing.T) {
 		{"tail", []Span{{Start: math.MinInt64, End: 0}}, false},
 	} {
 		m := NewMetadataSnapshot(SnapshotState{
-			InternalKeyspaces: map[string]*metadata.Keyspace{"ks": {Name: "ks", TabletBased: true, Tables: map[string]*metadata.Table{"t": {Name: "t"}}}},
+			InternalKeyspaces: map[string]*metadata.Keyspace{"ks": {Name: "ks", Replication: metadata.Replication{TabletBased: true}, Tables: map[string]*metadata.Table{"t": {Name: "t"}}}},
 			InternalTablets:   map[InternalMetadataTable][]Span{{InternalKeyspace: "ks", InternalTable: "t"}: c.tablets},
 		})
 		if _, complete, err := m.TokenRanges("ks", "t"); err != nil || complete != c.want {

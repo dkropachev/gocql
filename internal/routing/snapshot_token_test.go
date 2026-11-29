@@ -138,8 +138,8 @@ func TestSnapshotToken(t *testing.T) {
 		if _, err := m.Replicas("ks", "missing", 0); err != nil {
 			t.Errorf("Replicas of a vnode table not loaded: %v", err)
 		}
-		SnapshotData(m).InternalKeyspaces["ks"].TabletBased = true
-		defer func() { SnapshotData(m).InternalKeyspaces["ks"].TabletBased = false }()
+		SnapshotData(m).InternalKeyspaces["ks"].Replication.TabletBased = true
+		defer func() { SnapshotData(m).InternalKeyspaces["ks"].Replication.TabletBased = false }()
 		if _, err := m.Replicas("ks", "missing", 0); !errors.Is(err, cqlerr.ErrNoTable) || !strings.Contains(err.Error(), "not loaded") {
 			t.Errorf("Replicas of a tablet table not loaded: %v", err)
 		}

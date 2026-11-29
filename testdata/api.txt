@@ -1389,7 +1389,9 @@ package event
 	const event.ObjectType event.ObjectKind = "TYPE"
 	const event.ObjectView event.ObjectKind = "VIEW"
 	type event.Subscription struct
+		event.Subscription method (*T) All(ctx context.Context) iter.Seq[event.Event]
 		event.Subscription method (*T) Close()
+		event.Subscription method (*T) Err() error
 		event.Subscription method (*T) Events() <-chan event.Event
 
 package execopt
@@ -1505,7 +1507,6 @@ package metadata
 	const metadata.IndexTargetUnknown metadata.IndexTargetKind = 0
 	const metadata.IndexTargetValues metadata.IndexTargetKind = 3
 	type metadata.Keyspace struct
-		metadata.Keyspace field StrategyOptions map[string]string
 		metadata.Keyspace field Tables map[string]*metadata.Table
 		metadata.Keyspace field Functions map[string]*metadata.Function
 		metadata.Keyspace field Aggregates map[string]*metadata.Aggregate
@@ -1514,16 +1515,14 @@ package metadata
 		metadata.Keyspace field Views map[string]*metadata.View
 		metadata.Keyspace field ConsistencyMode metadata.ConsistencyMode
 		metadata.Keyspace field Name string
-		metadata.Keyspace field StrategyClass string
-		metadata.Keyspace field InitialTablets int
-		metadata.Keyspace field TabletBased bool
+		metadata.Keyspace field Replication metadata.Replication
 		metadata.Keyspace field DurableWrites bool
 		metadata.Keyspace method (*T) Aggregate(name string, args ...string) (*metadata.Aggregate, bool)
 		metadata.Keyspace method (*T) AggregatesNamed(name string) []*metadata.Aggregate
 		metadata.Keyspace method (*T) Equal(other *metadata.Keyspace) bool
 		metadata.Keyspace method (*T) Function(name string, args ...string) (*metadata.Function, bool)
 		metadata.Keyspace method (*T) FunctionsNamed(name string) []*metadata.Function
-		metadata.Keyspace method (*T) ReplicationFactor(dc string) (int, bool)
+		metadata.Keyspace method (*T) SameSchema(other *metadata.Keyspace) bool
 		metadata.Keyspace method (*T) ServerCQL() string
 		metadata.Keyspace method (*T) ToCQL() (string, error)
 	type metadata.Mode uint8
@@ -1539,6 +1538,7 @@ package metadata
 	type metadata.Replication struct
 		metadata.Replication field Options map[string]string
 		metadata.Replication field Class string
+		metadata.Replication field InitialTablets int
 		metadata.Replication field TabletBased bool
 		metadata.Replication method (T) Factor(dc string) (int, bool)
 	type metadata.Route struct
@@ -1560,15 +1560,20 @@ package metadata
 		metadata.Snapshot method (*T) Index(keyspace string, name string) (*metadata.Index, bool)
 		metadata.Snapshot method (*T) Keyspace(name string) (*metadata.Keyspace, bool)
 		metadata.Snapshot method (*T) KeyspaceNames() []string
+		metadata.Snapshot method (*T) Mode() metadata.Mode
 		metadata.Snapshot method (*T) PartitionReplicas(keyspace string, table string, key ...cql.Value) ([]metadata.Replica, error)
 		metadata.Snapshot method (*T) Replicas(keyspace string, table string, token int64) ([]metadata.Replica, error)
 		metadata.Snapshot method (*T) Replication(keyspace string) (metadata.Replication, bool)
+		metadata.Snapshot method (*T) SchemaLoaded(keyspace string) bool
 		metadata.Snapshot method (*T) Table(keyspace string, name string) (*metadata.Table, bool)
+		metadata.Snapshot method (*T) TableIndexes(keyspace string, table string) []*metadata.Index
 		metadata.Snapshot method (*T) TableNames(keyspace string) []string
+		metadata.Snapshot method (*T) TableViews(keyspace string, table string) []*metadata.View
 		metadata.Snapshot method (*T) Token(keyspace string, table string, key ...cql.Value) (int64, error)
 		metadata.Snapshot method (*T) TokenRanges(keyspace string, table string) (ranges []metadata.TokenRange, complete bool, err error)
 		metadata.Snapshot method (*T) Type(keyspace string, name string) (*metadata.Type, bool)
 		metadata.Snapshot method (*T) View(keyspace string, name string) (*metadata.View, bool)
+		metadata.Snapshot method (*T) ViewNames(keyspace string) []string
 	type metadata.Table struct
 		metadata.Table field Columns map[string]*metadata.Column
 		metadata.Table field Extensions map[string][]byte
@@ -1581,22 +1586,27 @@ package metadata
 		metadata.Table field Options metadata.TableOptions
 		metadata.Table field ID cql.UUID
 		metadata.Table method (*T) Equal(other *metadata.Table) bool
+		metadata.Table method (*T) SameSchema(other *metadata.Table) bool
 	type metadata.TableOptions struct
 		metadata.TableOptions field Caching map[string]string
 		metadata.TableOptions field Compaction map[string]string
 		metadata.TableOptions field Compression map[string]string
 		metadata.TableOptions field CDC map[string]string
+		metadata.TableOptions field TombstoneGC map[string]string
+		metadata.TableOptions field PerPartitionRateLimit map[string]string
+		metadata.TableOptions field Other map[string]string
 		metadata.TableOptions field SpeculativeRetry string
 		metadata.TableOptions field Comment string
 		metadata.TableOptions field Partitioner string
 		metadata.TableOptions field Version cql.UUID
-		metadata.TableOptions field GCGraceSeconds int
+		metadata.TableOptions field PaxosGrace cql.Option[time.Duration]
+		metadata.TableOptions field GCGrace time.Duration
+		metadata.TableOptions field MemtableFlushPeriod time.Duration
+		metadata.TableOptions field DefaultTTL time.Duration
 		metadata.TableOptions field MaxIndexInterval int
-		metadata.TableOptions field MemtableFlushPeriodInMS int
 		metadata.TableOptions field MinIndexInterval int
 		metadata.TableOptions field ReadRepairChance float64
 		metadata.TableOptions field BloomFilterFPChance float64
-		metadata.TableOptions field DefaultTimeToLive int
 		metadata.TableOptions field DCLocalReadRepairChance float64
 		metadata.TableOptions field CRCCheckChance float64
 		metadata.TableOptions field InMemory bool
@@ -1628,12 +1638,17 @@ package metadata
 		metadata.View field Options metadata.TableOptions
 		metadata.View field ID cql.UUID
 		metadata.View field BaseTableID cql.UUID
+		metadata.View field SynchronousUpdates cql.Option[bool]
 		metadata.View field IncludeAllColumns bool
 		metadata.View method (*T) Equal(other *metadata.View) bool
+		metadata.View method (*T) SameSchema(other *metadata.View) bool
 
 package metrics
 	type metrics.Host struct
 		metrics.Host field Address string
+		metrics.Host field Datacenter string
+		metrics.Host field Rack string
+		metrics.Host field AddrPort net/netip.AddrPort
 		metrics.Host field HostID cql.UUID
 		metrics.Host field Attempts uint64
 		metrics.Host field Errors uint64
@@ -1675,6 +1690,7 @@ package observe
 		observe.RequestEvent field Err error
 		observe.RequestEvent field Finished time.Time
 		observe.RequestEvent field Result cql.Result
+		observe.RequestEvent field Waited time.Duration
 		observe.RequestEvent field Pages int
 	type observe.RequestStart struct
 		observe.RequestStart field Started time.Time

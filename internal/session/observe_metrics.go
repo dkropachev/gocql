@@ -58,12 +58,18 @@ func (rt *InternalSessionRuntime) countRetry(request *InternalExecutionRequest) 
 }
 
 // recordPage records latency, from sending a page's first attempt to the
-// response that served it, in the session's latency percentiles. Failed
-// pages are not recorded: a burst of timeouts would otherwise pin the
-// percentiles at the timeout, and a speculation policy reading them would
-// wait that long before speculating.
+// response that served it, in the session's latency percentiles and in the
+// request's observe.RequestEvent.Waited. Failed pages are not recorded in
+// the percentiles: a burst of timeouts would otherwise pin them at the
+// timeout, and a speculation policy reading them would wait that long
+// before speculating.
 func (rt *InternalSessionRuntime) recordPage(request *InternalExecutionRequest, latency time.Duration) {
-	if l := request.InternalLogical; l != nil && !l.untracked {
+	l := request.InternalLogical
+	if l == nil {
+		return
+	}
+	l.waited.Add(int64(latency))
+	if !l.untracked {
 		rt.RecordV2Latency(l.id, latency)
 	}
 }

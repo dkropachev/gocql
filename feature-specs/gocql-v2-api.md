@@ -1688,7 +1688,8 @@ type RequestEvent struct { // what ran is in the RequestStart
     Err error
     Result Result
     Finished time.Time
-    Pages int
+    Waited time.Duration // sum of each page's send-to-response time, the failed page to the end; no row reading
+    Pages int // per-request counts are int; metrics' cumulative counters uint64
 }
 // Join calls every argument's hooks in order, field by field. A pool
 // connecting or a host marked down is an event.KindPool event, not a hook.
@@ -1954,7 +1955,13 @@ func (e Event) String() string // "schema UPDATED TABLE app.events gen=42"
 // A server DOWN status event makes the session mark the host down: a Pool
 // event with ChangePoolDown precedes the Status event. KindPool also reports
 // hosts the session marks down or up from their connections.
-func (s *Subscription) Events() <-chan Event
+// Filter.Keyspace narrows Schema events only; other kinds follow Kinds.
+// A queue overflow's ChangeResync goes to every subscription; the
+// ChangePublicationResync after Incomplete Schema events only to those that
+// take KindSchema.
+func (s *Subscription) Events() <-chan Event // closes on Close and on session shutdown
+func (s *Subscription) All(ctx context.Context) iter.Seq[Event] // ends with ctx or the subscription
+func (s *Subscription) Err() error // cqlerr.ErrClosed after session shutdown, nil after Close
 func (s *Subscription) Close()
 
 // package metadata
@@ -1964,6 +1971,11 @@ func (m *Snapshot) Host(cql.UUID) (HostSnapshot, bool)
 func (m *Snapshot) HostTokens(cql.UUID) ([]int64, bool) // sorted vnode tokens
 func (m *Snapshot) KeyspaceNames() []string // sorted names
 func (m *Snapshot) TableNames(keyspace string) []string // sorted names, no views
+func (m *Snapshot) ViewNames(keyspace string) []string // sorted names, no tables or index views
+func (m *Snapshot) TableIndexes(keyspace, table string) []*Index // sorted by name, copies only them
+func (m *Snapshot) TableViews(keyspace, table string) []*View // sorted by name, copies only them
+func (m *Snapshot) Mode() Mode
+func (m *Snapshot) SchemaLoaded(keyspace string) bool // ModeFull and the keyspace held: a failed lookup means absent
 func (m *Snapshot) Keyspace(string) (*Keyspace, bool)
 func (m *Snapshot) Replication(keyspace string) (Replication, bool) // without the schema
 func (m *Snapshot) Index(keyspace, name string) (*Index, bool)
@@ -1985,9 +1997,8 @@ func (m *Snapshot) Generation() uint64
 type Replica struct { Host HostSnapshot; ShardID cql.Option[uint32] } // placement
 func (r Replica) Target() Target
 type Target struct { HostID cql.UUID; ShardID cql.Option[uint32]; AnyShardFallback bool } // pinning
-type Replication struct { Options map[string]string; Class string; TabletBased bool }
+type Replication struct { Options map[string]string; Class string; InitialTablets int; TabletBased bool } // Keyspace.Replication
 func (r Replication) Factor(dc string) (int, bool) // NTS, Simple (any dc), Local; not Everywhere
-func (ks *Keyspace) ReplicationFactor(dc string) (int, bool)
 type Route struct { /* unexported host route and shard */ }
 func (r Route) HostID() cql.UUID
 func (r Route) Target() Target
@@ -2007,7 +2018,12 @@ func (r Route) WithShardID(shard cql.Option[uint32]) Route
 // Keyspace.Function(name, args...), FunctionsNamed(name), Aggregate and
 // AggregatesNamed look them up. Aggregate.FinalFunc and StateFunc are
 // cql.Option[Function], unset when absent or not found. Keyspace, Table,
-// View, Index, Type, Function, Column and TableOptions have Equal.
+// View, Index, Type, Function, Column and TableOptions have Equal, which
+// compares IDs and schema versions; Keyspace, Table and View have SameSchema,
+// which ignores them. TableOptions.GCGrace, MemtableFlushPeriod, DefaultTTL
+// and PaxosGrace are time.Duration; TombstoneGC, PerPartitionRateLimit and
+// Other (CQL literal text) hold ScyllaDB's extension options, and
+// View.SynchronousUpdates its synchronous_updates.
 // Keyspace.ToCQL builds statements from the metadata; Keyspace.ServerCQL is
 // the server's DESCRIBE output, when it gave one.
 type Mode /* ModeNone, ModeKeyspaces, ModeFull (default) */
@@ -2029,6 +2045,8 @@ func (Snapshot) ErrorsOf(cqlerr.Kind) uint64
 type Host struct {
     HostID cql.UUID
     Address string
+    Datacenter, Rack string
+    AddrPort netip.AddrPort
     Attempts, Errors, Timeouts uint64 // per-pool atomic counters
     Connections, InFlight int
 }

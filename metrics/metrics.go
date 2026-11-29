@@ -19,6 +19,7 @@
 package metrics
 
 import (
+	"net/netip"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -42,7 +43,9 @@ type Snapshot struct {
 	// Requests counts executions started, Pages the pages they fetched, the
 	// first included, and Attempts the attempts they sent to nodes,
 	// including retries and speculative attempts. An execution refused
-	// because the session is closing is not counted.
+	// because the session is closing is not counted. Cumulative counters
+	// are uint64; per-request counts, such as observe.RequestEvent.Pages,
+	// are int.
 	Requests, Pages, Attempts uint64
 	// Errors counts executions that ended with an error. Canceled and
 	// Timeouts break two kinds out of them, and repeat counts ErrorsByKind
@@ -103,6 +106,13 @@ func (s Snapshot) ErrorsOf(kind cqlerr.Kind) uint64 { return s.ErrorsByKind[kind
 type Host struct {
 	// Address is the host:port the session connects to.
 	Address string
+	// Datacenter and Rack are the host's, as the cluster reports them and
+	// metadata.HostSnapshot and routing.Info name them.
+	Datacenter, Rack string
+	// AddrPort is Address as an IP address and port, as
+	// routing.AttemptStart.AddrPort carries it, and the zero AddrPort when
+	// the address is not an IP.
+	AddrPort netip.AddrPort
 	// HostID is the host's ID.
 	HostID cql.UUID
 	// Attempts counts the attempts sent to the host, retries and

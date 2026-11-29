@@ -87,7 +87,7 @@ func TestRoutingCacheInvalidatesOnSnapshotChange(t *testing.T) {
 	// A tablet keyspace's table needs its own placement.
 	tablets := vnodeCacheSnapshot(1, 2, 3)
 	SnapshotData(tablets).InternalKeyspaces["ks"].Tables = nil
-	SnapshotData(tablets).InternalKeyspaces["ks"].TabletBased = true
+	SnapshotData(tablets).InternalKeyspaces["ks"].Replication.TabletBased = true
 	if got := cachedReplicas(tablets, &c); got != nil {
 		t.Fatalf("tablet keyspace without the table: replicas %v", got)
 	}

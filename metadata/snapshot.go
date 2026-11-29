@@ -21,6 +21,10 @@ import (
 // types, as system_schema stores them: an unquoted CQL identifier is folded
 // to lower case, a quoted one keeps its case. Name converts a CQL identifier
 // to its internal name.
+//
+// A schema lookup that reports false cannot by itself tell an object that
+// does not exist from one the snapshot does not load: Mode and
+// SchemaLoaded tell them apart.
 type Snapshot struct{ src snapshotSource }
 
 // snapshotSource is the session's snapshot behind a Snapshot.
@@ -29,8 +33,13 @@ type snapshotSource interface {
 	Hosts() []HostSnapshot
 	Host(id cql.UUID) (HostSnapshot, bool)
 	HostTokens(id cql.UUID) ([]int64, bool)
+	Mode() Mode
+	SchemaLoaded(keyspace string) bool
 	KeyspaceNames() []string
 	TableNames(keyspace string) []string
+	ViewNames(keyspace string) []string
+	TableIndexes(keyspace, table string) []*Index
+	TableViews(keyspace, table string) []*View
 	Keyspace(name string) (*Keyspace, bool)
 	Replication(keyspace string) (Replication, bool)
 	Index(keyspace, name string) (*Index, bool)
@@ -94,6 +103,34 @@ func (s *Snapshot) HostTokens(id cql.UUID) ([]int64, bool) {
 	return s.src.HostTokens(id)
 }
 
+// Mode returns how much schema the snapshot holds: the session's
+// config.Metadata.Mode. Under ModeNone it holds no keyspace,
+// under ModeKeyspaces keyspaces without what is in them, and under ModeFull
+// keyspaces with their tables, views, types, functions, aggregates and
+// indexes. config.Metadata.Keyspaces limits ModeKeyspaces
+// and ModeFull to the keyspaces it names.
+func (s *Snapshot) Mode() Mode {
+	if s.empty() {
+		return ModeNone
+	}
+	return s.src.Mode()
+}
+
+// SchemaLoaded reports whether the snapshot holds the schema in keyspace:
+// its tables, views, types, functions, aggregates and indexes. It is true
+// when Mode is ModeFull and the snapshot holds the keyspace, so that a lookup
+// of an object in it that reports false means the object did not exist when
+// the snapshot was taken. It is false for a keyspace the snapshot does not
+// hold, whether it does not exist or is outside
+// config.Metadata.Keyspaces, and for every keyspace under
+// ModeNone and ModeKeyspaces.
+func (s *Snapshot) SchemaLoaded(keyspace string) bool {
+	if s.empty() {
+		return false
+	}
+	return s.src.SchemaLoaded(keyspace)
+}
+
 // KeyspaceNames returns the names of the keyspaces whose schema the snapshot
 // holds, sorted. Which keyspaces those are depends on Mode.
 func (s *Snapshot) KeyspaceNames() []string {
@@ -113,9 +150,45 @@ func (s *Snapshot) TableNames(keyspace string) []string {
 	return s.src.TableNames(keyspace)
 }
 
+// ViewNames returns the names of the materialized views of keyspace that the
+// snapshot holds, sorted, without copying their schema. It lists no tables
+// and no view that backs a secondary index, and returns nil for a keyspace
+// the snapshot does not hold.
+func (s *Snapshot) ViewNames(keyspace string) []string {
+	if s.empty() {
+		return nil
+	}
+	return s.src.ViewNames(keyspace)
+}
+
+// TableIndexes returns the secondary indexes of keyspace.table, sorted by
+// name, copying only them: each with its BackingView, as Index returns it.
+// It returns nil for a table without indexes or that the snapshot does not
+// hold; SchemaLoaded tells which.
+func (s *Snapshot) TableIndexes(keyspace, table string) []*Index {
+	if s.empty() {
+		return nil
+	}
+	return s.src.TableIndexes(keyspace, table)
+}
+
+// TableViews returns the materialized views whose base table is
+// keyspace.table, sorted by name, copying only them, as View returns each.
+// It lists no view that backs a secondary index, which TableIndexes returns
+// with its index, and returns nil for a table without views or that the
+// snapshot does not hold; SchemaLoaded tells which.
+func (s *Snapshot) TableViews(keyspace, table string) []*View {
+	if s.empty() {
+		return nil
+	}
+	return s.src.TableViews(keyspace, table)
+}
+
 // Keyspace returns the schema of the named keyspace, as far as Mode loads it.
 // It copies the whole keyspace; Table copies one table, and Replication only
-// the keyspace's replication.
+// the keyspace's replication. It reports false under ModeNone, for a
+// keyspace outside config.Metadata.Keyspaces, and for one
+// that does not exist: Mode tells the first apart.
 func (s *Snapshot) Keyspace(name string) (*Keyspace, bool) {
 	if s.empty() {
 		return nil, false
@@ -134,7 +207,9 @@ func (s *Snapshot) Replication(keyspace string) (Replication, bool) {
 }
 
 // Table returns the schema of keyspace.name, a table (not a materialized
-// view), as far as Mode loads it.
+// view), as far as Mode loads it. When it reports false, SchemaLoaded(keyspace)
+// tells a table that does not exist (true) from one whose keyspace's schema
+// the snapshot does not hold (false).
 func (s *Snapshot) Table(keyspace, name string) (*Table, bool) {
 	if s.empty() {
 		return nil, false
@@ -144,7 +219,8 @@ func (s *Snapshot) Table(keyspace, name string) (*Table, bool) {
 
 // View returns the schema of the materialized view keyspace.name, as far as
 // Mode loads it. A view that backs a secondary index is not a View; see
-// Keyspace.Indexes.
+// Keyspace.Indexes. When it reports false, SchemaLoaded(keyspace) tells a
+// view that does not exist (true) from one not loaded (false).
 func (s *Snapshot) View(keyspace, name string) (*View, bool) {
 	if s.empty() {
 		return nil, false
@@ -153,6 +229,8 @@ func (s *Snapshot) View(keyspace, name string) (*View, bool) {
 }
 
 // Type returns the user-defined type keyspace.name, as far as Mode loads it.
+// When it reports false, SchemaLoaded(keyspace) tells a type that does not
+// exist (true) from one not loaded (false).
 func (s *Snapshot) Type(keyspace, name string) (*Type, bool) {
 	if s.empty() {
 		return nil, false
@@ -162,7 +240,9 @@ func (s *Snapshot) Type(keyspace, name string) (*Type, bool) {
 
 // Index returns the secondary index keyspace.name, as far as Mode loads it,
 // without copying the rest of the keyspace. Index.Table names the table it
-// indexes; Keyspace.Indexes holds every index of a keyspace.
+// indexes; Keyspace.Indexes holds every index of a keyspace, and TableIndexes
+// those of a table. When it reports false, SchemaLoaded(keyspace) tells an
+// index that does not exist (true) from one not loaded (false).
 func (s *Snapshot) Index(keyspace, name string) (*Index, bool) {
 	if s.empty() {
 		return nil, false

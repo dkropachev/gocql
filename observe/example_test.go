@@ -57,20 +57,20 @@ type observer interface{ Observe(float64) }
 // Hooks that record each request's latency in a histogram labeled with how
 // it ended, and count attempts by host, for an exporter such as Prometheus.
 // The driver imports no metrics library; the hooks only call one. A request
-// that returns rows ends when its rows are closed, so its latency includes
-// the time the application spent reading them; the attempts' latencies are
-// the cluster's alone.
+// that returns rows ends when its rows are closed, so Finished minus Started
+// includes the time the application spent reading them; the hook charts
+// Waited, the time the request waited for the cluster, which leaves it out.
 func Example_prometheus() {
 	var histogramFor func(outcome string) observer      // latency.WithLabelValues
 	var attemptsOn func(host string) interface{ Inc() } // attempts.WithLabelValues
 	hooks := observe.Hooks{
-		Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+		Request: func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
 			return ctx, func(e observe.RequestEvent) {
 				outcome := "ok"
 				if e.Err != nil {
 					outcome = cqlerr.KindOf(e.Err).String()
 				}
-				histogramFor(outcome).Observe(e.Finished.Sub(start.Started).Seconds())
+				histogramFor(outcome).Observe(e.Waited.Seconds())
 			}
 		},
 		Attempt: func(_ context.Context, start routing.AttemptStart) func(routing.AttemptEvent) {

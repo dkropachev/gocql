@@ -168,6 +168,9 @@ func (p *InternalPolicyConnPool) AppendHostMetrics(dst []metrics.Host) []metrics
 	for i, pool := range pools {
 		h := &dst[start+i]
 		h.Address = pool.InternalHost.ConnectAddressAndPort()
+		h.AddrPort = pool.InternalHost.ConnectAddrPort()
+		h.Datacenter = pool.InternalHost.DataCenter()
+		h.Rack = pool.InternalHost.Rack()
 		h.Attempts = pool.InternalCounters.Attempts.Load()
 		h.Errors = pool.InternalCounters.Errors.Load()
 		h.Timeouts = pool.InternalCounters.Timeouts.Load()

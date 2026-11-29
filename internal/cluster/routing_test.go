@@ -38,7 +38,7 @@ func testSession(t testing.TB) *Core {
 	SessionData(s).InternalMetadataDescriber = s.NewMetadataDescriber()
 	m := v2TestMetadata()
 	routing.SnapshotData(m).InternalKeyspaces["ks"].Tables["table"].ID = cql.UUID{1}
-	routing.SnapshotData(m).InternalKeyspaces["ks"].TabletBased = true
+	routing.SnapshotData(m).InternalKeyspaces["ks"].Replication.TabletBased = true
 	MetadataData(SessionData(s).InternalMetadataDescriber.InternalMetadata).InternalKeyspaceMetadata.InternalSet("ks", routing.SnapshotData(m).InternalKeyspaces["ks"])
 	p := s.Peripheral()
 	p.InternalFeedbackOnce.Do(func() {})
