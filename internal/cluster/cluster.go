@@ -341,7 +341,7 @@ func InternalNewClusterSettings(hosts ...string) *InternalClusterSettings {
 		WriteTimeout:                  11 * time.Second,
 		MaxExcessShardConnectionsRate: 2,
 		NumConns:                      2,
-		Consistency:                   cql.Quorum,
+		Consistency:                   cql.ConsistencyQuorum,
 		MaxPreparedStmts:              defaultMaxPreparedStmts,
 		MaxRoutingKeyInfo:             1000,
 		PageSize:                      5000,

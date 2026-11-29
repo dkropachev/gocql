@@ -149,7 +149,7 @@ func TestExecution(t *testing.T) {
 							c.InternalInitFramerCache()
 							for _, batch := range []bool{false, true} {
 								for attempt := 0; attempt < 4; attempt++ {
-									request := &model.AttemptRequest{Statement: statement.CQL, Values: canonical.Framed, ValueCount: 1, Consistency: implCql.One}
+									request := &model.AttemptRequest{Statement: statement.CQL, Values: canonical.Framed, ValueCount: 1, Consistency: implCql.ConsistencyOne}
 									if batch {
 										request.Batch = &model.TypedBatchRequest{Kind: implCql.LoggedBatch, Items: []model.TypedBatchItem{{Statement: statement.CQL, Values: canonical.Framed, ValueCount: 1}, {Statement: statement.CQL, Values: canonical.Framed, ValueCount: 1}}}
 									}
@@ -763,7 +763,7 @@ func TestExecution(t *testing.T) {
 				consistency implCql.Option[implCql.Consistency]
 			}{
 				{name: "Conditional", kind: implCql.ConditionalStatement},
-				{name: "SerialRead", kind: implCql.OrdinaryStatement, consistency: implCql.Some(implCql.Serial)},
+				{name: "SerialRead", kind: implCql.OrdinaryStatement, consistency: implCql.Some(implCql.ConsistencySerial)},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					s, conns, peers := runtimeTestSession(t, 2)

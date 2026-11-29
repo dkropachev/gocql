@@ -1602,7 +1602,7 @@ type UseKeyspaceFrame struct{ Statement string }
 func (w *UseKeyspaceFrame) BuildFrame(f *Framer, streamID int) error {
 	f.WriteHeader(f.Flags, frm.OpQuery, streamID)
 	f.WriteLongString(w.Statement)
-	f.WriteConsistency(cql.One)
+	f.WriteConsistency(cql.ConsistencyOne)
 	if VersionFor(f.Proto).WideFlags {
 		f.WriteUint(0)
 	} else {

@@ -53,8 +53,8 @@ and leaves nothing to close, or, to read its rows, with
 members are all known not to be conditional.
 The ordinary `execopt.Options` carries regular and serial consistency; profile defaults
 apply when an explicit override is absent. `execopt.Options.SerialConsistency` is a
-`cql.Option[cql.Consistency]`: unset keeps the profile's, and `cql.Some(cql.Serial)` or
-`cql.Some(cql.LocalSerial)` sends SERIAL or LOCAL_SERIAL; another level is rejected
+`cql.Option[cql.Consistency]`: unset keeps the profile's, and `cql.Some(cql.ConsistencySerial)` or
+`cql.Some(cql.ConsistencyLocalSerial)` sends SERIAL or LOCAL_SERIAL; another level is rejected
 with a `cql.ValidationError` when the options are compiled. A profile whose
 `SerialConsistency` is unset sends none, and the server applies its default. Inspect every returned row and close
 the result rows even when the condition was not applied.

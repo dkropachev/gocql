@@ -423,7 +423,7 @@ func (p *InternalRoutingPolicy) Pick(info routing2.Info, m *MetadataSnapshot) (R
 	if m == nil || info.HostID.Set || o.FixedReplicaOrder || o.NoTokenAware || !info.Token.Set || info.Keyspace == "" || info.Table == "" {
 		return Route{}, false
 	}
-	if info.StatementKind != cql.OrdinaryStatement || info.Consistency == cql.Serial || info.Consistency == cql.LocalSerial {
+	if info.StatementKind != cql.OrdinaryStatement || info.Consistency == cql.ConsistencySerial || info.Consistency == cql.ConsistencyLocalSerial {
 		return Route{}, false
 	}
 	if d := p.InternalDecisions.Load(); d != nil && len(d.InternalSlow) > 0 {
@@ -450,7 +450,7 @@ const smallReplicas = 16
 // routing applies to info.
 func (p *InternalRoutingPolicy) leader(info routing2.Info, m *MetadataSnapshot, lookup *InternalTabletLookup) cql.Option[Target] {
 	o := &p.InternalOptions
-	if o.NoLeaderAware || o.NoTokenAware || !info.Token.Set || info.Consistency == cql.One || info.Consistency == cql.LocalOne {
+	if o.NoLeaderAware || o.NoTokenAware || !info.Token.Set || info.Consistency == cql.ConsistencyOne || info.Consistency == cql.ConsistencyLocalOne {
 		return cql.Option[Target]{}
 	}
 	if ks := SnapshotData(m).InternalKeyspaces[info.Keyspace]; ks == nil || ks.ConsistencyMode != metadata.ConsistencyGlobal {
@@ -528,7 +528,7 @@ func (p *InternalRoutingPolicy) planWith(info routing2.Info, m *MetadataSnapshot
 	if !o.NoTokenAware && info.Token.Set && info.Keyspace != "" && info.Table != "" {
 		plan.replicas, _ = m.lookupReplicas(lookup, info.Keyspace, info.Table, info.Token.Value)
 	}
-	plan.conditional = info.StatementKind != cql.OrdinaryStatement || info.Consistency == cql.Serial || info.Consistency == cql.LocalSerial
+	plan.conditional = info.StatementKind != cql.OrdinaryStatement || info.Consistency == cql.ConsistencySerial || info.Consistency == cql.ConsistencyLocalSerial
 	plan.remote = o.AllowRemote && (o.RemoteForLocalConsistency || !localConsistency(info.Consistency))
 	if !o.NoLeaderAware {
 		plan.leader = p.leader(info, m, lookup)
@@ -732,7 +732,7 @@ func (p *InternalLazyRoutingPlan) InternalPenalty(t Target) bool {
 // localConsistency reports a LOCAL_* consistency, which the coordinator's
 // datacenter alone satisfies.
 func localConsistency(c cql.Consistency) bool {
-	return c == cql.LocalOne || c == cql.LocalQuorum || c == cql.LocalSerial
+	return c == cql.ConsistencyLocalOne || c == cql.ConsistencyLocalQuorum || c == cql.ConsistencyLocalSerial
 }
 
 // remoteFull reports whether the plan already routed to as many hosts of

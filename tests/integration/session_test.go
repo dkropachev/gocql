@@ -360,7 +360,7 @@ func TestSession(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
 			// The default profile already prefetches one page.
-			profile, err := config.NewProfile().WithConsistency(cql.All).WithPageSize(100).Build()
+			profile, err := config.NewProfile().WithConsistency(cql.ConsistencyAll).WithPageSize(100).Build()
 			require.NoError(t, err)
 			// Session setters are replaced by atomic profile snapshots. Fractional
 			// prefetch became a bounded count of zero or one physical page.
@@ -375,7 +375,7 @@ func TestSession(t *testing.T) {
 			defer session.Close()
 			resolved, err := resolveOptions(session, execopt.Options{CQLTrace: cql.Some(true)})
 			require.NoError(t, err)
-			require.Equal(t, cql.All, resolved.InternalProfile.Consistency)
+			require.Equal(t, cql.ConsistencyAll, resolved.InternalProfile.Consistency)
 			require.Equal(t, int32(100), resolved.InternalProfile.PageSize)
 			require.Equal(t, 1, resolved.InternalProfile.Prefetch)
 			require.True(t, resolved.InternalOptions.CQLTrace.Value)
@@ -880,7 +880,7 @@ func TestSession(t *testing.T) {
 			c := config.New(testDialect, "unix:"+socketFiles[0]).
 				WithStartup(config.Startup{CQLVersion: *flagCQL}).
 				WithSchemaChange(config.SchemaChange{Poll: 200 * time.Millisecond, Timeout: 2 * time.Minute}).
-				WithDefaultProfile(config.NewProfile().WithConsistency(cql.Quorum).WithTimeout(*flagTimeout).WithRetry(retry.Safe{MaxAttempts: max(1, *flagRetry+1)})).
+				WithDefaultProfile(config.NewProfile().WithConsistency(cql.ConsistencyQuorum).WithTimeout(*flagTimeout).WithRetry(retry.Safe{MaxAttempts: max(1, *flagRetry+1)})).
 				WithPool(config.PerHost{Connections: 1}).
 				WithDiscovery(false).
 				WithReconnect(unixSocketNoReconnect{}).
@@ -971,7 +971,7 @@ func TestSession(t *testing.T) {
 		// The smoke cluster speaks the dialect the suite is built for.
 		cfg := config.New(testDialect, strings.Split(v2SmokeOption("cluster", "127.0.20.1,127.0.20.2,127.0.20.3"), ",")...).
 			WithConfigReport(false).
-			WithDefaultProfile(config.NewProfile().WithTimeout(30 * time.Second).WithConsistency(cql.LocalQuorum))
+			WithDefaultProfile(config.NewProfile().WithTimeout(30 * time.Second).WithConsistency(cql.ConsistencyLocalQuorum))
 		switch v2SmokeOption("compressor", "no-compression") {
 		case "lz4":
 			cfg.WithCompression(cql.LZ4Compression)

@@ -809,7 +809,7 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	// retried like a conditional statement (strict replica order, no
 	// speculation, no client timestamp), but its result is ordinary rows, so
 	// the none column's up-front conditional rejection does not apply.
-	if resolved.InternalProfile.Consistency == cql.Serial || resolved.InternalProfile.Consistency == cql.LocalSerial {
+	if resolved.InternalProfile.Consistency == cql.ConsistencySerial || resolved.InternalProfile.Consistency == cql.ConsistencyLocalSerial {
 		// Errors and retry policies see the statement's own kind: an
 		// outcome-unknown SERIAL read applied nothing.
 		request.serialRead, request.ownKind = true, request.routing.StatementKind
@@ -1164,7 +1164,7 @@ func (rt *InternalSessionRuntime) execColumns(request *InternalExecutionRequest,
 	}
 	var scratch InternalResolvedOptions
 	switch options.resolve(rt, &scratch).InternalProfile.Consistency {
-	case cql.Serial, cql.LocalSerial:
+	case cql.ConsistencySerial, cql.ConsistencyLocalSerial:
 		return nil
 	}
 	err := notSent(cqltype.TypeValidation("Exec", "the statement returns result columns; read them with One, Each, All or Run"))

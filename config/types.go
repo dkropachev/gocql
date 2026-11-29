@@ -70,7 +70,7 @@ type Profile struct {
 // Builder returns a ProfileBuilder that starts from p's values, so a profile
 // can be derived from another, such as Config.DefaultProfile:
 //
-//	reads := cfg.DefaultProfile().Builder().WithConsistency(cql.One).MustBuild()
+//	reads := cfg.DefaultProfile().Builder().WithConsistency(cql.ConsistencyOne).MustBuild()
 //
 // Changes to the builder do not reach p. Build rejects a builder derived
 // from a Profile that ProfileBuilder.Build did not make, such as a literal
@@ -152,7 +152,7 @@ func internalProfile(p Profile) implSettings.Profile {
 		SerialConsistency: p.SerialConsistency, Consistency: p.Consistency, Idempotent: p.Idempotent,
 		CQLTraceSampler: p.CQLTraceSampler}
 	if !v.SerialConsistency.Set {
-		v.SerialConsistency = cql.Some(cql.LocalSerial)
+		v.SerialConsistency = cql.Some(cql.ConsistencyLocalSerial)
 	}
 	v.InternalSetPageSize(p.PageSize)
 	if v.Retry == nil {

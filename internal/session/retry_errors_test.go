@@ -143,7 +143,7 @@ func TestRetryAttemptDescribesFailure(t *testing.T) {
 // retry policy and in its ExecutionError, so ConditionalUnknown does not
 // call a failed read an LWT that may have applied.
 func TestSerialReadReportsOrdinaryKind(t *testing.T) {
-	for _, consistency := range []cql.Consistency{cql.Serial, cql.LocalSerial} {
+	for _, consistency := range []cql.Consistency{cql.ConsistencySerial, cql.ConsistencyLocalSerial} {
 		t.Run(consistency.String(), func(t *testing.T) {
 			var mu sync.Mutex
 			var seen []retry.Attempt

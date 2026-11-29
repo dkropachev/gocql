@@ -57,7 +57,7 @@ func checkSystemSchema(control InternalControlConnection) (bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	page, err := backend.InternalQueryV2System(ctx, &model.AttemptRequest{Statement: "SELECT * FROM system_schema.keyspaces", Consistency: cql.One, PageSize: 1, Timeout: timeout})
+	page, err := backend.InternalQueryV2System(ctx, &model.AttemptRequest{Statement: "SELECT * FROM system_schema.keyspaces", Consistency: cql.ConsistencyOne, PageSize: 1, Timeout: timeout})
 	if page != nil && page.Owner != nil {
 		defer page.Owner.Release()
 	}

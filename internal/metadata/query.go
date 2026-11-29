@@ -53,7 +53,7 @@ func ReadRows[P, R any](ctx context.Context, version byte, timeout time.Duration
 	if err != nil {
 		return nil, err
 	}
-	req := &model.AttemptRequest{Statement: query.CQL, Values: values.Framed, ValueCount: len(values.Cells), Consistency: cql.One, PageSize: 1000, Timeout: timeout}
+	req := &model.AttemptRequest{Statement: query.CQL, Values: values.Framed, ValueCount: len(values.Cells), Consistency: cql.ConsistencyOne, PageSize: 1000, Timeout: timeout}
 	var rows []R
 	var history paging.InternalPagingHistory
 	for {

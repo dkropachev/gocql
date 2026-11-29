@@ -382,7 +382,7 @@ func gridUpdate(kind cql.StatementKind) cql.Statement[int32, cql.EmptyRow] {
 // gridOptions are the options every grid call runs with, so the requests
 // show whether each row applies them the same way. Prefetch is off so that
 // the requests a call sends do not depend on timing.
-var gridOptions = execopt.Options{Consistency: cql.Some(cql.Three), PageSize: 2, Prefetch: cql.Some(false)}
+var gridOptions = execopt.Options{Consistency: cql.Some(cql.ConsistencyThree), PageSize: 2, Prefetch: cql.Some(false)}
 
 // gridPages answers the first page with a and b and a page state, and the
 // page resumed from that state with c.
@@ -752,7 +752,7 @@ func TestExecutionGridBehavior(t *testing.T) {
 					t.Errorf("%s: rows %q, error %q, %d requests; want %q, %q, %d", m.name, got.rows, got.errMatch, len(got.sent), c.rows, c.err, c.sent)
 				}
 				for _, r := range got.sent {
-					if r.consistency != cql.Three || r.pageSize != 2 || r.key != gridKey {
+					if r.consistency != cql.ConsistencyThree || r.pageSize != 2 || r.key != gridKey {
 						t.Errorf("%s: request %+v does not carry the options and value", m.name, r)
 					}
 				}

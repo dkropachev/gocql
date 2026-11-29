@@ -390,7 +390,7 @@ func TestDriverConfigReport(t *testing.T) {
 			}
 
 			cfg.PageSize = 1000
-			cfg.SerialConsistency = cql.LocalSerial
+			cfg.SerialConsistency = cql.ConsistencyLocalSerial
 			cfg.Timeout = 3 * time.Second
 			got = buildQueryDefaultsReport(&cfg)
 			if got.Page == nil || got.Page.Size != 1000 {
@@ -413,9 +413,9 @@ func TestDriverConfigReport(t *testing.T) {
 				want string
 			}{
 				{0, ""},
-				{cql.Serial, "SERIAL"},
-				{cql.LocalSerial, "LOCAL_SERIAL"},
-				{cql.Quorum, ""},
+				{cql.ConsistencySerial, "SERIAL"},
+				{cql.ConsistencyLocalSerial, "LOCAL_SERIAL"},
+				{cql.ConsistencyQuorum, ""},
 			} {
 				cfg := *InternalNewClusterSettings("127.0.0.1")
 				cfg.SerialConsistency = tt.cons
@@ -620,7 +620,7 @@ func TestDriverConfigReport(t *testing.T) {
 	// omitted rather than emitted as a token no consumer can interpret.
 	t.Run("ConsistencyName", func(t *testing.T) {
 		for _, c := range []cql.Consistency{
-			cql.Any, cql.One, cql.Two, cql.Three, cql.Quorum, cql.All, cql.LocalQuorum, cql.EachQuorum, cql.LocalOne, cql.Serial, cql.LocalSerial,
+			cql.ConsistencyAny, cql.ConsistencyOne, cql.ConsistencyTwo, cql.ConsistencyThree, cql.ConsistencyQuorum, cql.ConsistencyAll, cql.ConsistencyLocalQuorum, cql.ConsistencyEachQuorum, cql.ConsistencyLocalOne, cql.ConsistencySerial, cql.ConsistencyLocalSerial,
 		} {
 			if got := consistencyName(c); got != c.String() {
 				t.Errorf("consistencyName(%v) = %q, want %q", c, got, c.String())

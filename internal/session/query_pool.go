@@ -403,7 +403,7 @@ func fillOptionRouting(info *routing2.Info, rt *InternalSessionRuntime, resolved
 	info.HostID = values.HostID
 	info.ShardID = values.ShardID
 	info.AnyShardFallback = values.AnyShardFallback.Value
-	if info.Consistency == cql.Serial || info.Consistency == cql.LocalSerial {
+	if info.Consistency == cql.ConsistencySerial || info.Consistency == cql.ConsistencyLocalSerial {
 		info.StatementKind = cql.ConditionalStatement
 	}
 	return nil

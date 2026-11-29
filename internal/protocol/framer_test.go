@@ -583,7 +583,7 @@ func TestFramer(t *testing.T) {
 					req := fixtureQueryFrame{
 						statement: strings.Repeat("SELECT * FROM system.local ", 32),
 						params: fixtureQueryParams{
-							consistency: cql.Quorum,
+							consistency: cql.ConsistencyQuorum,
 							keyspace:    "gocql_test",
 						},
 					}
@@ -744,7 +744,7 @@ func TestFramer(t *testing.T) {
 					req := fixtureQueryFrame{
 						statement: "SELECT * FROM system.local",
 						params: fixtureQueryParams{
-							consistency: cql.Quorum,
+							consistency: cql.ConsistencyQuorum,
 							keyspace:    "gocql_test",
 						},
 					}

@@ -132,7 +132,7 @@ func FuzzV2ExclusiveIncrementalFraming(f *testing.F) {
 		defer r.InternalClose(false)
 		r.InternalLimits.MaxMetadataBytes = 2048
 		r.InternalMetadataBudget.SetLimit(2048)
-		response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT", Consistency: cql.One})
+		response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT", Consistency: cql.ConsistencyOne})
 		if err != nil {
 			if response != nil {
 				response.InternalReleaseMetadata()
@@ -253,7 +253,7 @@ func BenchmarkStreamTransport(b *testing.B) {
 					r := memoryReservation(mode.version, mode.compressor, source)
 					defer r.InternalClose(true)
 					dst := make([]byte, 0, size)
-					request := &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One}
+					request := &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne}
 					var plan cql.CompiledStreamRow[[]byte]
 					run := func() {
 						source.source.Reset(encoded)
@@ -324,7 +324,7 @@ func BenchmarkStreamTransport(b *testing.B) {
 				dst := make([]byte, 0, 1)
 				run := func() {
 					source.source.Reset(encoded)
-					response, err := r.InternalExchange(ctx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+					response, err := r.InternalExchange(ctx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -408,7 +408,7 @@ func BenchmarkStreamTransport(b *testing.B) {
 				plain.end = plain.start + uintptr(size)
 				var plan cql.CompiledStreamRow[[]byte]
 				run := func() {
-					response, err := r.InternalExchange(ctx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+					response, err := r.InternalExchange(ctx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 					if err != nil {
 						b.Fatal(err)
 					}

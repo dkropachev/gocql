@@ -32,7 +32,7 @@ func TestPreparedRouting(t *testing.T) {
 		t.Fatalf("Routing = %+v, want ks.tbl, ordinary, no host pin", info)
 	}
 	host := cql.UUID{15: 1}
-	options, err := f.s.CompileOptions(execopt.Options{Consistency: cql.Some(cql.LocalOne), HostID: cql.Some(host)})
+	options, err := f.s.CompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyLocalOne), HostID: cql.Some(host)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,10 +40,10 @@ func TestPreparedRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Consistency != cql.LocalOne || info.HostID != cql.Some(host) {
+	if info.Consistency != cql.ConsistencyLocalOne || info.HostID != cql.Some(host) {
 		t.Fatalf("Routing with options = %+v, want LOCAL_ONE pinned to %s", info, host)
 	}
-	serial, err := f.s.CompileOptions(execopt.Options{Consistency: cql.Some(cql.Serial)})
+	serial, err := f.s.CompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencySerial)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestApplyBatch(t *testing.T) {
 	body := casAppliedBody(false)
 	answer.Store(&body)
 	conditional := cql.Write("UPDATE ks.tbl SET v = 1 WHERE k = 0 IF EXISTS", cql.NoParams)
-	applied, result, err := s.UnpreparedApply(ctx, conditional, cql.EmptyParams{}, s.MustCompileOptions(execopt.Options{SerialConsistency: cql.Some(cql.Serial)}))
+	applied, result, err := s.UnpreparedApply(ctx, conditional, cql.EmptyParams{}, s.MustCompileOptions(execopt.Options{SerialConsistency: cql.Some(cql.ConsistencySerial)}))
 	if err != nil || applied || result.Attempts != 1 {
 		t.Fatalf("UnpreparedApply = %v, %+v, %v; want not applied after one attempt", applied, result, err)
 	}
@@ -349,8 +349,8 @@ func isValidationField(err error, field string) bool {
 // share p's preparation and pool, and a Worker of a view takes its defaults.
 func TestPreparedWith(t *testing.T) {
 	f := newLifetimeFixture(t)
-	quorum := f.s.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.Quorum), PageSize: 7})
-	one := f.s.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.One)})
+	quorum := f.s.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7})
+	one := f.s.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
 	view := f.p.With(quorum)
 	var dst []byte
 	sent := func(what string, want cql.Consistency, wantPageSize int32, call func() error) {
@@ -364,43 +364,43 @@ func TestPreparedWith(t *testing.T) {
 			t.Fatalf("%s sent %+v, want %v with page size %d", what, requests, want, wantPageSize)
 		}
 	}
-	sent("view.One", cql.Quorum, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst); return err })
+	sent("view.One", cql.ConsistencyQuorum, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst); return err })
 	// The call's consistency wins; the view's page size stays.
-	sent("view.One with options", cql.One, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, one); return err })
-	sent("view.One with options again", cql.One, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, one); return err })
-	sent("view.One with zero options", cql.Quorum, 7, func() error {
+	sent("view.One with options", cql.ConsistencyOne, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, one); return err })
+	sent("view.One with options again", cql.ConsistencyOne, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, one); return err })
+	sent("view.One with zero options", cql.ConsistencyQuorum, 7, func() error {
 		_, _, err := view.One(f.ctx, gridKey, &dst, execopt.CompiledOptions{})
 		return err
 	})
 	// Options that set neither field keep both of the view's.
 	timeout := f.s.MustCompileOptions(execopt.Options{Timeout: cql.Some(time.Minute)})
-	sent("view.One with a timeout", cql.Quorum, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, timeout); return err })
-	sent("p.One", cql.LocalQuorum, 5000, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst); return err })
-	sent("p.One with options", cql.One, 5000, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst, one); return err })
-	sent("view.Each", cql.Quorum, 7, func() error {
+	sent("view.One with a timeout", cql.ConsistencyQuorum, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, timeout); return err })
+	sent("p.One", cql.ConsistencyLocalQuorum, 5000, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst); return err })
+	sent("p.One with options", cql.ConsistencyOne, 5000, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst, one); return err })
+	sent("view.Each", cql.ConsistencyQuorum, 7, func() error {
 		_, err := view.Each(f.ctx, gridKey, &dst, func(*[]byte) error { return nil })
 		return err
 	})
 	// With on a view lays its options over the view's defaults, so the
 	// view's page size stays; With on p replaces them whole.
-	sent("view.With(one).Run", cql.One, 7, func() error {
+	sent("view.With(one).Run", cql.ConsistencyOne, 7, func() error {
 		rows, err := view.With(one).Run(f.ctx, gridKey)
 		if err != nil {
 			return err
 		}
 		return rows.Close()
 	})
-	sent("p.With(one).Run", cql.One, 5000, func() error {
+	sent("p.With(one).Run", cql.ConsistencyOne, 5000, func() error {
 		rows, err := f.p.With(one).Run(f.ctx, gridKey)
 		if err != nil {
 			return err
 		}
 		return rows.Close()
 	})
-	if info, err := view.Routing(gridKey); err != nil || info.Consistency != cql.Quorum {
+	if info, err := view.Routing(gridKey); err != nil || info.Consistency != cql.ConsistencyQuorum {
 		t.Fatalf("view.Routing = %+v, %v; want QUORUM", info, err)
 	}
-	if info, err := view.Routing(gridKey, one); err != nil || info.Consistency != cql.One {
+	if info, err := view.Routing(gridKey, one); err != nil || info.Consistency != cql.ConsistencyOne {
 		t.Fatalf("view.Routing with options = %+v, %v; want ONE", info, err)
 	}
 	if view.Info().Generation != f.p.Info().Generation || view.Columns().Len() != 1 {
@@ -418,7 +418,7 @@ func TestPreparedWith(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer w.Close()
-	sent("view.Worker().One", cql.Quorum, 7, func() error { _, _, err := w.One(f.ctx, gridKey, &dst); return err })
+	sent("view.Worker().One", cql.ConsistencyQuorum, 7, func() error { _, _, err := w.One(f.ctx, gridKey, &dst); return err })
 
 	// With on a view whose combination the options do not allow makes a
 	// view whose calls and Worker fail before sending.
@@ -451,11 +451,11 @@ func TestPreparedWith(t *testing.T) {
 	// The view's own Idempotent makes it eligible, and a view that turns
 	// speculation off is not checked.
 	speculate.Idempotent = cql.Some(true)
-	sent("speculating idempotent view.One", cql.LocalQuorum, 5000, func() error {
+	sent("speculating idempotent view.One", cql.ConsistencyLocalQuorum, 5000, func() error {
 		_, _, err := f.p.With(f.s.MustCompileOptions(speculate)).One(f.ctx, gridKey, &dst)
 		return err
 	})
-	sent("NoSpeculation view.One", cql.LocalQuorum, 5000, func() error {
+	sent("NoSpeculation view.One", cql.ConsistencyLocalQuorum, 5000, func() error {
 		_, _, err := f.p.With(f.s.MustCompileOptions(execopt.Options{Speculation: retry.NoSpeculation{}})).One(f.ctx, gridKey, &dst)
 		return err
 	})
@@ -474,14 +474,14 @@ func TestUnpreparedCommand(t *testing.T) {
 	defer func() { _ = s.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	result, err := s.UnpreparedCommand(ctx, "TRUNCATE ks.tbl", s.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.All)}))
+	result, err := s.UnpreparedCommand(ctx, "TRUNCATE ks.tbl", s.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyAll)}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.Attempts != 1 {
 		t.Fatalf("Result = %+v, want one attempt", result)
 	}
-	if sent := srv.sent(); len(sent) != 1 || sent[0].consistency != cql.All || sent[0].batch {
+	if sent := srv.sent(); len(sent) != 1 || sent[0].consistency != cql.ConsistencyAll || sent[0].batch {
 		t.Fatalf("sent %+v, want one QUERY at ALL", sent)
 	}
 	if _, err := s.UnpreparedCommand(ctx, "TRUNCATE ks.tbl", execopt.CompiledOptions{}, execopt.CompiledOptions{}); !errors.As(err, new(*cql.ValidationError)) {

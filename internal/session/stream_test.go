@@ -1580,7 +1580,7 @@ func TestStream(t *testing.T) {
 									done <- err
 								}()
 							}
-							response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT generated", Consistency: cql.One})
+							response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT generated", Consistency: cql.ConsistencyOne})
 							if err != nil {
 								t.Fatal(err)
 							}

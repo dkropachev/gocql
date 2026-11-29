@@ -219,7 +219,7 @@ func TestRoutingPolicy(t *testing.T) {
 			r, _ := implRouting.InternalUpdateTabletRange(nil, h)
 			routing.SnapshotData(m).InternalPlacements = routing.SnapshotData(m).InternalPlacements.Put(implRouting.InternalMetadataTable{InternalKeyspace: "ks", InternalTable: "table"}, implRouting.InternalTabletPlacement{InternalRanges: r})
 			leader := codecTestMust(implRouting.NewRoutingPolicy(routing2.Options{FixedReplicaOrder: true}))
-			first, _ := implRouting.InternalNextTarget(implRouting.NewPlan(leader, routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true, Value: 1}, Consistency: cql.Quorum}, m))
+			first, _ := implRouting.InternalNextTarget(implRouting.NewPlan(leader, routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true, Value: 1}, Consistency: cql.ConsistencyQuorum}, m))
 			if first.HostID[15] != 2 {
 				t.Fatal("missing follower hid resolved leader")
 			}

@@ -96,7 +96,7 @@ func TestTypedConn(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan error, 1)
 			go func() {
-				_, err := c.InternalExecuteTyped(ctx, &model.AttemptRequest{Statement: "INSERT INTO ks.tbl(value) VALUES(?)", Values: values, ValueCount: 1, Consistency: cql.One, Lease: owner})
+				_, err := c.InternalExecuteTyped(ctx, &model.AttemptRequest{Statement: "INSERT INTO ks.tbl(value) VALUES(?)", Values: values, ValueCount: 1, Consistency: cql.ConsistencyOne, Lease: owner})
 				done <- err
 			}()
 			<-entered
@@ -138,7 +138,7 @@ func TestTypedConn(t *testing.T) {
 				server.Write(frame[:len(frame)-7])
 				close(entered)
 			}()
-			response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+			response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -172,7 +172,7 @@ func TestTypedConn(t *testing.T) {
 				stream := typedTestReadRequest(t, c, server)
 				writeResponse(t, c, server, stream, typedTestRowsBody(bytes.Repeat([]byte("value"), 30000)))
 			}()
-			response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+			response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -236,7 +236,7 @@ func TestTypedConn(t *testing.T) {
 							}
 						}
 					}()
-					_, err = r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+					_, err = r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 					if err == nil || !c.Closed() {
 						consumer.InternalMu.Unlock()
 						t.Fatal("control overflow remained reusable", err)
@@ -357,7 +357,7 @@ func TestTypedConn(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+			response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -397,7 +397,7 @@ func TestTypedConn(t *testing.T) {
 						stream := typedTestReadRequest(t, c, server)
 						writeResponse(t, c, server, stream, typedTestRowsBody(payload))
 					}()
-					response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value FROM ks.tbl", Consistency: cql.One})
+					response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value FROM ks.tbl", Consistency: cql.ConsistencyOne})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -428,7 +428,7 @@ func TestTypedConn(t *testing.T) {
 						stream := typedTestReadRequest(t, c, server)
 						writeResponse(t, c, server, stream, typedTestRowsBody([]byte("shared")))
 					}()
-					page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+					page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -466,7 +466,7 @@ func TestTypedConn(t *testing.T) {
 						stream := typedTestReadRequest(t, c, server)
 						writeResponse(t, c, server, stream, typedTestRowsBody(payload))
 					}()
-					response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+					response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -506,7 +506,7 @@ func TestTypedConn(t *testing.T) {
 						packet := codecTestMust(segment.EncodeSpans(typedTestChain(t, result, control), true, false))
 						server.Write(typedTestBytes(t, packet))
 					}()
-					response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+					response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -546,7 +546,7 @@ func TestTypedConn(t *testing.T) {
 			}()
 			done := make(chan error)
 			go func() {
-				_, err := c.InternalExecuteTyped(requestCtx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+				_, err := c.InternalExecuteTyped(requestCtx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 				done <- err
 			}()
 			<-requested
@@ -601,7 +601,7 @@ func TestTypedConn(t *testing.T) {
 				ctx, cancel := context.WithCancel(context.Background())
 				done := make(chan error)
 				go func() {
-					_, err := c.InternalExecuteTyped(ctx, &model.AttemptRequest{Statement: "SELECT", Consistency: cql.One})
+					_, err := c.InternalExecuteTyped(ctx, &model.AttemptRequest{Statement: "SELECT", Consistency: cql.ConsistencyOne})
 					done <- err
 				}()
 				select {
@@ -634,7 +634,7 @@ func TestTypedConn(t *testing.T) {
 				}
 			}()
 			pageCtx, cancelPage := context.WithCancel(r.InternalCtx)
-			first, err := r.InternalExchange(pageCtx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+			first, err := r.InternalExchange(pageCtx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -651,7 +651,7 @@ func TestTypedConn(t *testing.T) {
 			cancelPage()
 			secondCtx, cancelSecond := context.WithCancel(r.InternalCtx)
 			defer cancelSecond()
-			second, err := r.InternalExchange(secondCtx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+			second, err := r.InternalExchange(secondCtx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 			if err != nil {
 				t.Fatal("old page context canceled new page", err)
 			}
@@ -670,7 +670,7 @@ func TestTypedConn(t *testing.T) {
 				t.Fatal(err)
 			}
 			r.InternalCancelIOGeneration(oldGeneration, context.Canceled)
-			page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+			page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 			if err != nil {
 				t.Fatal("delayed callback reached shared reuse", err)
 			}
@@ -694,7 +694,7 @@ func TestTypedConn(t *testing.T) {
 				server.Read(b[:])
 			}()
 			pageCtx, cancelPage := context.WithCancel(r.InternalCtx)
-			response, err := r.InternalExchange(pageCtx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+			response, err := r.InternalExchange(pageCtx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -864,7 +864,7 @@ func TestTypedConn(t *testing.T) {
 				owner := wire.NewLease(values, func() { released.Store(true) })
 				result := make(chan error, 1)
 				go func() {
-					page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "INSERT INTO ks.tbl(value) VALUES(?)", Values: values, ValueCount: 1, Consistency: cql.One, Lease: owner})
+					page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "INSERT INTO ks.tbl(value) VALUES(?)", Values: values, ValueCount: 1, Consistency: cql.ConsistencyOne, Lease: owner})
 					if page != nil {
 						page.Owner.Release()
 					}

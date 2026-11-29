@@ -220,17 +220,17 @@ func TestQuery(t *testing.T) {
 		t.Parallel()
 
 		names := map[fmt.Stringer]string{
-			cql.Any:         "ANY",
-			cql.One:         "ONE",
-			cql.Two:         "TWO",
-			cql.Three:       "THREE",
-			cql.Quorum:      "QUORUM",
-			cql.All:         "ALL",
-			cql.LocalQuorum: "LOCAL_QUORUM",
-			cql.EachQuorum:  "EACH_QUORUM",
-			cql.Serial:      "SERIAL",
-			cql.LocalSerial: "LOCAL_SERIAL",
-			cql.LocalOne:    "LOCAL_ONE",
+			cql.ConsistencyAny:         "ANY",
+			cql.ConsistencyOne:         "ONE",
+			cql.ConsistencyTwo:         "TWO",
+			cql.ConsistencyThree:       "THREE",
+			cql.ConsistencyQuorum:      "QUORUM",
+			cql.ConsistencyAll:         "ALL",
+			cql.ConsistencyLocalQuorum: "LOCAL_QUORUM",
+			cql.ConsistencyEachQuorum:  "EACH_QUORUM",
+			cql.ConsistencySerial:      "SERIAL",
+			cql.ConsistencyLocalSerial: "LOCAL_SERIAL",
+			cql.ConsistencyLocalOne:    "LOCAL_ONE",
 		}
 
 		for k, v := range names {
@@ -258,7 +258,7 @@ func TestQuery(t *testing.T) {
 			}
 
 			customPayload := []cql.PayloadEntry{{Key: "a", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes([]byte{10, 20})}}, {Key: "b", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes([]byte{20, 30})}}}
-			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.One, Set: true}, CustomPayload: customPayload}
+			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}, CustomPayload: customPayload}
 
 			// Prepared SELECT retains the EXECUTE custom-payload path.
 			selectStatement := cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT id FROM %s where id = ?", table), Params: cql.DynamicParams, Rows: cql.DynamicRows}
@@ -315,7 +315,7 @@ func TestQuery(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, customPayload := range values {
-				page, err := prepared.RunPage(context.Background(), []cql.Value{cql.IntValue(42)}, cql.StartPage(), 0, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.One, Set: true}, CustomPayload: customPayload}))
+				page, err := prepared.RunPage(context.Background(), []cql.Value{cql.IntValue(42)}, cql.StartPage(), 0, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}, CustomPayload: customPayload}))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -421,27 +421,27 @@ func TestQuery(t *testing.T) {
 			require.Zero(t, zero.AttemptLatency)
 			retryPolicy := sessionTestRetry{action: retry.Next, maxAttempts: 3}
 			observer := new(sessionTestObserver)
-			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.All, Set: true}, SerialConsistency: cql.Some(cql.LocalSerial), PageSize: 10, Prefetch: cql.Some(true), Retry: retryPolicy, CQLTrace: cql.Some(true), Observer: hooksOf(observer)}
+			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyAll, Set: true}, SerialConsistency: cql.Some(cql.ConsistencyLocalSerial), PageSize: 10, Prefetch: cql.Some(true), Retry: retryPolicy, CQLTrace: cql.Some(true), Observer: hooksOf(observer)}
 			resolved, err := resolveOptions(session, options)
 			require.NoError(t, err)
-			require.Equal(t, cql.All, resolved.InternalProfile.Consistency)
-			require.Equal(t, cql.LocalSerial, resolved.InternalProfile.SerialConsistency.Value)
+			require.Equal(t, cql.ConsistencyAll, resolved.InternalProfile.Consistency)
+			require.Equal(t, cql.ConsistencyLocalSerial, resolved.InternalProfile.SerialConsistency.Value)
 			require.Equal(t, int32(10), resolved.InternalProfile.PageSize)
 			require.Equal(t, 1, resolved.InternalProfile.Prefetch)
 			require.Equal(t, retryPolicy, resolved.InternalProfile.Retry)
 			serialValues := options
-			serialValues.Consistency.Value = cql.LocalSerial
+			serialValues.Consistency.Value = cql.ConsistencyLocalSerial
 			serialRead := serialValues
 			resolvedSerial, err := resolveOptions(session, serialRead)
 			require.NoError(t, err)
-			require.Equal(t, cql.LocalSerial, resolvedSerial.InternalProfile.Consistency)
+			require.Equal(t, cql.ConsistencyLocalSerial, resolvedSerial.InternalProfile.Consistency)
 
 			for _, id := range []int32{1, 2, 1} {
 				result, err := prepared.Exec(ctx, id, bindOptions(session, options))
 				require.NoError(t, err)
 				require.Equal(t, 1, result.Attempts)
 				require.Greater(t, result.AttemptLatency, time.Duration(0))
-				require.Equal(t, cql.All, result.AchievedConsistency)
+				require.Equal(t, cql.ConsistencyAll, result.AchievedConsistency)
 				require.NotEmpty(t, result.CQLTraces())
 			}
 			requests, attempts := observer.snapshot()
@@ -606,7 +606,7 @@ func TestQuery(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					observer := &cassandraObserver{}
 					insert := cql.Write("INSERT INTO "+fixtureKeyspace("")+".not_existing_table(event_id,time,args) VALUES(4,now(),'test')", cql.NoParams)
-					_, err := session.UnpreparedExec(context.Background(), insert, cql.EmptyParams{}, bindOptions(session, execopt.Options{Idempotent: cql.Some(tc.idempotent), Retry: cassandraRetry{}, Consistency: cql.Option[cql.Consistency]{Value: cql.All, Set: true}, Observer: hooksOf(observer)}))
+					_, err := session.UnpreparedExec(context.Background(), insert, cql.EmptyParams{}, bindOptions(session, execopt.Options{Idempotent: cql.Some(tc.idempotent), Retry: cassandraRetry{}, Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyAll, Set: true}, Observer: hooksOf(observer)}))
 					require.Error(t, err)
 					events, attempts := observer.snapshot()
 					require.Len(t, attempts, tc.attempts)

@@ -43,7 +43,7 @@ func TestTypedConn(t *testing.T) {
 			for _, compressor := range []protocol.Compressor{lz4.LZ4Compressor{}, wirecompress.SnappyCompressor{}} {
 				c := &transport.Conn{InternalVersion: 4, InternalCompressor: compressor}
 				c.InternalInitFramerCache()
-				request := &model.AttemptRequest{Statement: "INSERT INTO tbl (v) VALUES (?)", Values: values, ValueCount: 1, Consistency: cql.One}
+				request := &model.AttemptRequest{Statement: "INSERT INTO tbl (v) VALUES (?)", Values: values, ValueCount: 1, Consistency: cql.ConsistencyOne}
 				packet, err := c.InternalBuildTypedRequest(request, 8)
 				if err != nil {
 					t.Fatal(err)
@@ -79,14 +79,14 @@ func TestTypedConn(t *testing.T) {
 					t.Run(string(rune('0'+proto))+kind, func(t *testing.T) {
 						c := &transport.Conn{InternalVersion: proto}
 						c.InternalInitFramerCache()
-						r := &model.AttemptRequest{Statement: "INSERT INTO ks.tbl (v) VALUES (?)", Consistency: cql.Quorum, SerialConsistency: cql.LocalSerial, Timestamp: 123456, DefaultTimestamp: true}
+						r := &model.AttemptRequest{Statement: "INSERT INTO ks.tbl (v) VALUES (?)", Consistency: cql.ConsistencyQuorum, SerialConsistency: cql.ConsistencyLocalSerial, Timestamp: 123456, DefaultTimestamp: true}
 						if proto >= 5 {
 							r.Keyspace = "ks"
 							r.HasNowInSeconds, r.NowInSeconds = true, 123
 						}
 						f := c.InternalGetWriteFramer()
 						defer c.InternalReleaseWriteFramer(f)
-						params := fixtureQueryParams{consistency: cql.Quorum, serialConsistency: cql.LocalSerial, defaultTimestamp: true, defaultTimestampValue: 123456, keyspace: r.Keyspace}
+						params := fixtureQueryParams{consistency: cql.ConsistencyQuorum, serialConsistency: cql.ConsistencyLocalSerial, defaultTimestamp: true, defaultTimestampValue: 123456, keyspace: r.Keyspace}
 						if r.HasNowInSeconds {
 							now := int(r.NowInSeconds)
 							params.nowInSeconds = &now
@@ -107,7 +107,7 @@ func TestTypedConn(t *testing.T) {
 							err = fixtureWriteExecute(f, 23, r.PreparedID, r.ResultMetadataID, &params, &empty)
 						case "batch":
 							r.Batch = &model.TypedBatchRequest{Kind: cql.LoggedBatch, Items: []model.TypedBatchItem{{Statement: r.Statement, Values: values, ValueCount: 1}, {PreparedID: []byte{1, 2}, Values: values, ValueCount: 1}}}
-							err = (&fixtureBatchFrame{typ: cql.LoggedBatch, statements: []fixtureBatchStatement{{statement: r.Statement, values: []fixtureQueryValue{{value: payload}}}, {preparedID: []byte{1, 2}, values: []fixtureQueryValue{{value: payload}}}}, consistency: cql.Quorum, serialConsistency: cql.LocalSerial, defaultTimestamp: true, defaultTimestampValue: 123456, keyspace: r.Keyspace, nowInSeconds: params.nowInSeconds}).BuildFrame(f, 23)
+							err = (&fixtureBatchFrame{typ: cql.LoggedBatch, statements: []fixtureBatchStatement{{statement: r.Statement, values: []fixtureQueryValue{{value: payload}}}, {preparedID: []byte{1, 2}, values: []fixtureQueryValue{{value: payload}}}}, consistency: cql.ConsistencyQuorum, serialConsistency: cql.ConsistencyLocalSerial, defaultTimestamp: true, defaultTimestampValue: 123456, keyspace: r.Keyspace, nowInSeconds: params.nowInSeconds}).BuildFrame(f, 23)
 						}
 						if err != nil {
 							t.Fatal(err)
@@ -145,7 +145,7 @@ func TestTypedConn(t *testing.T) {
 			for _, proto := range []byte{4, 5} {
 				c := &transport.Conn{InternalVersion: proto}
 				c.InternalInitFramerCache()
-				request := &model.AttemptRequest{Statement: "INSERT INTO ks.tbl (value) VALUES (?)", Values: values, ValueCount: 1, Consistency: cql.Quorum, SerialConsistency: cql.LocalSerial, PageSize: 83, PagingState: []byte{1, 2, 3}, Timestamp: 78321, DefaultTimestamp: true, Trace: true}
+				request := &model.AttemptRequest{Statement: "INSERT INTO ks.tbl (value) VALUES (?)", Values: values, ValueCount: 1, Consistency: cql.ConsistencyQuorum, SerialConsistency: cql.ConsistencyLocalSerial, PageSize: 83, PagingState: []byte{1, 2, 3}, Timestamp: 78321, DefaultTimestamp: true, Trace: true}
 				if proto == 5 {
 					request.Keyspace = "ks"
 					request.HasNowInSeconds, request.NowInSeconds = true, 321
@@ -156,7 +156,7 @@ func TestTypedConn(t *testing.T) {
 				}
 				f := c.InternalGetWriteFramer()
 				f.Trace()
-				params := fixtureQueryParams{values: []fixtureQueryValue{{value: payload}}, consistency: cql.Quorum, serialConsistency: cql.LocalSerial, pageSize: 83, pagingState: request.PagingState, defaultTimestamp: true, defaultTimestampValue: 78321, keyspace: request.Keyspace}
+				params := fixtureQueryParams{values: []fixtureQueryValue{{value: payload}}, consistency: cql.ConsistencyQuorum, serialConsistency: cql.ConsistencyLocalSerial, pageSize: 83, pagingState: request.PagingState, defaultTimestamp: true, defaultTimestampValue: 78321, keyspace: request.Keyspace}
 				if request.HasNowInSeconds {
 					now := int(request.NowInSeconds)
 					params.nowInSeconds = &now
@@ -225,7 +225,7 @@ func TestTypedConn(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			out := make(chan error, 1)
 			go func() {
-				_, err := c.InternalExecuteTyped(ctx, &model.AttemptRequest{Statement: "SELECT value FROM ks.tbl", Consistency: cql.One})
+				_, err := c.InternalExecuteTyped(ctx, &model.AttemptRequest{Statement: "SELECT value FROM ks.tbl", Consistency: cql.ConsistencyOne})
 				out <- err
 			}()
 			stream := typedTestReadRequest(t, c, server)
@@ -259,7 +259,7 @@ func TestTypedConn(t *testing.T) {
 			released := make(chan struct{})
 			owner := wire.NewLease(values, func() { close(released) })
 			go func() {
-				_, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "INSERT INTO ks.tbl (value) VALUES (?)", Values: values, ValueCount: 1, Lease: owner, Consistency: cql.One})
+				_, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "INSERT INTO ks.tbl (value) VALUES (?)", Values: values, ValueCount: 1, Lease: owner, Consistency: cql.ConsistencyOne})
 				out <- err
 			}()
 			deadline := time.Now().Add(time.Second)
@@ -347,7 +347,7 @@ func TestTypedConn(t *testing.T) {
 									offset += n
 								}
 							}()
-							page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value FROM ks.tbl", Consistency: cql.One, Timeout: 5 * time.Second})
+							page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value FROM ks.tbl", Consistency: cql.ConsistencyOne, Timeout: 5 * time.Second})
 							if err != nil {
 								t.Fatal(err)
 							}
@@ -405,7 +405,7 @@ func TestTypedConn(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value FROM ks.tbl", Consistency: cql.One, Timeout: time.Second})
+			page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value FROM ks.tbl", Consistency: cql.ConsistencyOne, Timeout: time.Second})
 			if unprepared, ok := errors.AsType[*cqlerr.UnpreparedError](err); !ok || !bytes.Equal(unprepared.StatementID, []byte{1, 2}) {
 				t.Fatalf("wrong error %v", err)
 			}
@@ -429,7 +429,7 @@ func TestTypedConn(t *testing.T) {
 			go c.InternalServe(c.InternalCtx)
 			out := make(chan error, 1)
 			go func() {
-				_, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value FROM ks.tbl", Consistency: cql.One})
+				_, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value FROM ks.tbl", Consistency: cql.ConsistencyOne})
 				out <- err
 			}()
 			typedTestReadRequest(t, c, server)
@@ -484,7 +484,7 @@ func TestTypedConn(t *testing.T) {
 	t.Run("ProtocolLimits", func(t *testing.T) {
 		t.Run("request", func(t *testing.T) {
 			c := &transport.Conn{InternalVersion: 4, InternalCfg: &transport.ConnConfig{TypedLimits: ProtocolLimits{MaxFrameBytes: 8}}}
-			if _, err := c.InternalBuildTypedRequest(&model.AttemptRequest{Statement: "SELECT value FROM table", Consistency: cql.One}, 1); !errors.Is(err, cqlerr.ErrFrameTooBig) {
+			if _, err := c.InternalBuildTypedRequest(&model.AttemptRequest{Statement: "SELECT value FROM table", Consistency: cql.ConsistencyOne}, 1); !errors.Is(err, cqlerr.ErrFrameTooBig) {
 				t.Fatalf("got %v", err)
 			}
 		})
@@ -522,7 +522,7 @@ func TestTypedConn(t *testing.T) {
 				response[1] = frm.FlagCompress
 				server.Write(response)
 			}()
-			page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "q", Consistency: cql.One, Timeout: time.Second})
+			page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "q", Consistency: cql.ConsistencyOne, Timeout: time.Second})
 			if page != nil {
 				page.Owner.Release()
 			}
@@ -550,7 +550,7 @@ func TestTypedConn(t *testing.T) {
 			out := make(chan result, 2)
 			for i := 0; i < 2; i++ {
 				go func() {
-					page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value FROM ks.tbl", Consistency: cql.One, Timeout: time.Second})
+					page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value FROM ks.tbl", Consistency: cql.ConsistencyOne, Timeout: time.Second})
 					out <- result{page, err}
 				}()
 			}

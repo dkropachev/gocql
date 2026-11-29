@@ -189,7 +189,7 @@ func (c *Cluster) holds(t Table) bool {
 // Request returns the routing.Info of an ordinary, not conditional, request
 // for the partition of token in keyspace's table: StatementKind is
 // cql.OrdinaryStatement, so a built-in policy routes it with its usual plan.
-// Its Consistency is zero, cql.Any; set it to test a LOCAL_* consistency.
+// Its Consistency is zero, cql.ConsistencyAny; set it to test a LOCAL_* consistency.
 func Request(keyspace, table string, token int64) routing.Info {
 	return routing.Info{Keyspace: keyspace, Table: table, Token: cql.Some(token), StatementKind: cql.OrdinaryStatement}
 }

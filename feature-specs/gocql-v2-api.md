@@ -1467,7 +1467,7 @@ func (CompiledOptions) Values() Options          // a copy, to derive other opti
 type Options struct {
     Profile *config.ProfileBuilder                // replaces the session profile whole; validated and copied when compiled
     Consistency cql.Option[cql.Consistency]
-    SerialConsistency cql.Option[cql.Consistency] // cql.Serial or cql.LocalSerial; unset inherits
+    SerialConsistency cql.Option[cql.Consistency] // cql.ConsistencySerial or cql.ConsistencyLocalSerial; unset inherits
     Timeout cql.Option[time.Duration]             // replaces the profile timeout; Some(0): no limit
     PageTimeout cql.Option[time.Duration]         // replaces the profile page timeout; Some(0): no limit
     PageSize int                                  // 0 inherits; cql.Unpaged: whole result; above it rejected

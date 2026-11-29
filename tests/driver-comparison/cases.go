@@ -391,7 +391,7 @@ func (c *v2Case) lwt(id, n int) (op, error) {
 			return nil, fmt.Errorf("lwt key %d missing; run -mode prepare -scenario lwt", keys[j])
 		}
 	}
-	o, err := c.a.options(execopt.Options{SerialConsistency: cql.Some(cql.LocalSerial)})
+	o, err := c.a.options(execopt.Options{SerialConsistency: cql.Some(cql.ConsistencyLocalSerial)})
 	if err != nil {
 		return nil, err
 	}

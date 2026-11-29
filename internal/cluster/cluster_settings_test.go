@@ -58,7 +58,7 @@ func TestClusterSettings(t *testing.T) {
 			tests.AssertEqual(t, "cluster config timeout", 11*time.Second, cfg.Timeout)
 			tests.AssertEqual(t, "cluster config port", 0, cfg.Port)
 			tests.AssertEqual(t, "cluster config num-conns", 2, cfg.NumConns)
-			tests.AssertEqual(t, "cluster config consistency", cql.Quorum, cfg.Consistency)
+			tests.AssertEqual(t, "cluster config consistency", cql.ConsistencyQuorum, cfg.Consistency)
 			tests.AssertEqual(t, "cluster config max prepared statements", defaultMaxPreparedStmts, cfg.MaxPreparedStmts)
 			tests.AssertEqual(t, "cluster config max routing key info", 1000, cfg.MaxRoutingKeyInfo)
 			tests.AssertEqual(t, "cluster config page-size", 5000, cfg.PageSize)
@@ -115,7 +115,7 @@ func TestClusterSettings(t *testing.T) {
 		t.Run("AcceptsBoundaryValues", func(t *testing.T) {
 			t.Parallel()
 
-			for _, serial := range []cql.Consistency{cql.Serial, cql.LocalSerial} {
+			for _, serial := range []cql.Consistency{cql.ConsistencySerial, cql.ConsistencyLocalSerial} {
 				cfg := InternalNewClusterSettings("10.0.0.1")
 				cfg.Logger = logging.Nop()
 				cfg.SerialConsistency = serial
@@ -280,7 +280,7 @@ func TestClusterSettings(t *testing.T) {
 				{"NegativeMetadataSchemaRequestTimeout", func(c *InternalClusterSettings) { c.MetadataSchemaRequestTimeout = -time.Second }, "MetadataSchemaRequestTimeout"},
 				{"NegativeWriteCoalesceWaitTime", func(c *InternalClusterSettings) { c.WriteCoalesceWaitTime = -time.Second }, "WriteCoalesceWaitTime"},
 				{"NegativeMaxWaitSchemaAgreement", func(c *InternalClusterSettings) { c.MaxWaitSchemaAgreement = -time.Second }, "MaxWaitSchemaAgreement"},
-				{"NonSerialSerialConsistency", func(c *InternalClusterSettings) { c.SerialConsistency = cql.Quorum }, "SERIAL or LOCAL_SERIAL"},
+				{"NonSerialSerialConsistency", func(c *InternalClusterSettings) { c.SerialConsistency = cql.ConsistencyQuorum }, "SERIAL or LOCAL_SERIAL"},
 				{"NilDNSResolver", func(c *InternalClusterSettings) { c.DNSResolver = nil }, "invalid DNSResolver"},
 				{"NegativeMaxExcessShardConnectionsRate", func(c *InternalClusterSettings) { c.MaxExcessShardConnectionsRate = -1 }, "MaxExcessShardConnectionsRate"},
 				{"ClientRoutesWithAddressTranslator", func(c *InternalClusterSettings) {

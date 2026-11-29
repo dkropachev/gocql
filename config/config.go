@@ -477,7 +477,7 @@ func (b *ConfigBuilder) WithPartitioner(name string, partitioner routing.TokenPa
 // that pass no Profile with the ones profile has chosen so far:
 //
 //	config.New(config.ScyllaV4, "10.0.0.1").
-//		WithDefaultProfile(config.NewProfile().WithConsistency(cql.One))
+//		WithDefaultProfile(config.NewProfile().WithConsistency(cql.ConsistencyOne))
 //
 // The builder is copied now, so later calls on it do not reach this
 // configuration; policy objects stay shared. Build validates the profile as

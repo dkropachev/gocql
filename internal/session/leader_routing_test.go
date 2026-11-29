@@ -41,8 +41,8 @@ func leaderTestMetadata(t *testing.T, mode metadata.ConsistencyMode, versioned b
 // comes first for writes and strongly consistent reads of a globally
 // consistent keyspace, ahead of the nearer replica 1, and nowhere else.
 func TestLeaderAwarePlanOrder(t *testing.T) {
-	strong := []cql.Consistency{cql.Any, cql.Two, cql.Three, cql.Quorum, cql.All, cql.LocalQuorum, cql.EachQuorum, cql.Serial, cql.LocalSerial}
-	weak := []cql.Consistency{cql.One, cql.LocalOne}
+	strong := []cql.Consistency{cql.ConsistencyAny, cql.ConsistencyTwo, cql.ConsistencyThree, cql.ConsistencyQuorum, cql.ConsistencyAll, cql.ConsistencyLocalQuorum, cql.ConsistencyEachQuorum, cql.ConsistencySerial, cql.ConsistencyLocalSerial}
+	weak := []cql.Consistency{cql.ConsistencyOne, cql.ConsistencyLocalOne}
 	local := routing2.Options{Datacenter: "a", Rack: "r1"}
 	info := func(c cql.Consistency) routing2.Info {
 		return routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 50, Set: true}, Consistency: c, StatementKind: cql.OrdinaryStatement}
@@ -61,7 +61,7 @@ func TestLeaderAwarePlanOrder(t *testing.T) {
 	}
 	tests := []test{
 		{name: "GlobalStrong", options: local, mode: "global", versioned: true, replicas: []byte{2, 1, 3}, consistency: strong, first: 2},
-		{name: "GlobalConditional", options: local, mode: "global", versioned: true, replicas: []byte{2, 1, 3}, consistency: []cql.Consistency{cql.Quorum}, conditional: true, first: 2},
+		{name: "GlobalConditional", options: local, mode: "global", versioned: true, replicas: []byte{2, 1, 3}, consistency: []cql.Consistency{cql.ConsistencyQuorum}, conditional: true, first: 2},
 		{name: "GlobalWeakRead", options: local, mode: "global", versioned: true, replicas: []byte{2, 1, 3}, consistency: weak, first: 1},
 		{name: "Eventual", options: local, mode: "", versioned: true, replicas: []byte{2, 1, 3}, consistency: strong, first: 1},
 		{name: "TabletWithoutVersion", options: local, mode: "global", versioned: false, replicas: []byte{2, 1, 3}, consistency: strong, first: 1},

@@ -93,11 +93,11 @@ func driverConfigCases() []struct {
 		},
 		{
 			name: "serial default consistency",
-			cfg:  func(c *InternalClusterSettings) { c.Consistency = cql.LocalSerial },
+			cfg:  func(c *InternalClusterSettings) { c.Consistency = cql.ConsistencyLocalSerial },
 		},
 		{
 			name: "serial consistency set",
-			cfg:  func(c *InternalClusterSettings) { c.SerialConsistency = cql.LocalSerial },
+			cfg:  func(c *InternalClusterSettings) { c.SerialConsistency = cql.ConsistencyLocalSerial },
 		},
 		{
 			name: "no reconnection policy",

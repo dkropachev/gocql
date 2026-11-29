@@ -37,7 +37,7 @@ func compactFixture(n int) (*MetadataSnapshot, routing.Info) {
 		InternalKeyspaces: map[string]*metadata2.Keyspace{"ks": {Tables: map[string]*metadata2.Table{"table": {Name: "table"}}}},
 		InternalRanges:    map[string][]Span{"ks": {{Replicas: replicas}}},
 	})
-	return m, routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true}, Consistency: cql.Quorum, StatementKind: cql.OrdinaryStatement}
+	return m, routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true}, Consistency: cql.ConsistencyQuorum, StatementKind: cql.OrdinaryStatement}
 }
 
 func compactDrain(t *testing.T, plan QueryPlan, limit int) []Target {
@@ -90,7 +90,7 @@ func TestCompactPermutation(t *testing.T) {
 		t.Run("BoundariesAndOrder", func(t *testing.T) {
 			for _, n := range []int{0, 1, 2, 3, 15, 16, 17, 255, 256, 257, 300} {
 				for _, seed := range []uint64{0, 1, ^uint64(0)} {
-					for _, consistency := range []cql.Consistency{cql.Quorum, cql.Serial, cql.LocalSerial} {
+					for _, consistency := range []cql.Consistency{cql.ConsistencyQuorum, cql.ConsistencySerial, cql.ConsistencyLocalSerial} {
 						t.Run(fmt.Sprintf("replicas%d/seed%d/consistency%d", n, seed, consistency), func(t *testing.T) {
 							m, info := compactFixture(n)
 							info.Consistency = consistency
@@ -104,7 +104,7 @@ func TestCompactPermutation(t *testing.T) {
 							if len(got) != len(SnapshotData(m).InternalHosts) {
 								t.Fatal("host traversal incomplete", len(got))
 							}
-							wantOrder := originalPermutation(n, seed, consistency == cql.Serial || consistency == cql.LocalSerial)
+							wantOrder := originalPermutation(n, seed, consistency == cql.ConsistencySerial || consistency == cql.ConsistencyLocalSerial)
 							for i, index := range wantOrder {
 								// A replica's route may fall back to any shard, which
 								// the snapshot's replicas do not say.

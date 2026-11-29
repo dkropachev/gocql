@@ -53,7 +53,7 @@ func TestEnumStrings(t *testing.T) {
 		{config.Dialect(0), "Dialect(0)"},
 		{config.SchemaChangeWaitAgreement, "agreement"},
 		{config.SchemaChangeWait(9), "SchemaChangeWait(9)"},
-		{cql.LocalQuorum, "LOCAL_QUORUM"},
+		{cql.ConsistencyLocalQuorum, "LOCAL_QUORUM"},
 		{cql.Consistency(66), "Consistency(66)"},
 		{cql.KindUDT, "udt"},
 		{cql.KindBigInt, "bigint"},

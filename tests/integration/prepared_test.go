@@ -155,14 +155,14 @@ func TestPrepared(t *testing.T) {
 			if err := v2CreateTable(ctx, session, fmt.Sprintf(`CREATE TABLE %s.%s (pk int, ck int, v int, PRIMARY KEY (pk, ck))`, keyspace, table)); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := v2SchemaRoutingExec(ctx, session, fmt.Sprintf(`INSERT INTO %s.%s(pk, ck, v) VALUES (?, ?, ?)`, keyspace, table), execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.One, Set: true}}, cql.IntValue(1), cql.IntValue(2), cql.IntValue(3)); err != nil {
+			if _, err := v2SchemaRoutingExec(ctx, session, fmt.Sprintf(`INSERT INTO %s.%s(pk, ck, v) VALUES (?, ?, ?)`, keyspace, table), execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}}, cql.IntValue(1), cql.IntValue(2), cql.IntValue(3)); err != nil {
 				t.Fatal(err)
 			}
 			prepared, err := session.Prepare(ctx, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf(`SELECT pk FROM %s.%s WHERE pk = ? LIMIT 1`, keyspace, table), Params: cql.DynamicParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			rows, err := prepared.Run(ctx, []cql.Value{cql.IntValue(1)}, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.One, Set: true}}))
+			rows, err := prepared.Run(ctx, []cql.Value{cql.IntValue(1)}, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}}))
 			if err != nil {
 				t.Fatal(err)
 			}

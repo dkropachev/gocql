@@ -50,7 +50,7 @@ func connect(hosts []string) (adapter, error) {
 	builder := config.New(config.ScyllaV4, hosts...).
 		WithPool(config.PerShard{Connections: 1, MaxExcess: cql.Some(0)}).
 		WithDefaultProfile(config.NewProfile().
-			WithConsistency(cql.LocalQuorum).
+			WithConsistency(cql.ConsistencyLocalQuorum).
 			WithTimeout(10 * time.Second).
 			WithPageTimeout(10 * time.Second).
 			WithPageSize(32).

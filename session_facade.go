@@ -102,7 +102,7 @@ func (s *Session) CompileOptions(options execopt.Options) (execopt.CompiledOptio
 // written from constants and compiled once at setup, such as the defaults
 // of a Prepared.With view:
 //
-//	quorum := session.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.Quorum)})
+//	quorum := session.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum)})
 func (s *Session) MustCompileOptions(options execopt.Options) execopt.CompiledOptions {
 	o, err := s.CompileOptions(options)
 	if err != nil {
@@ -344,7 +344,7 @@ func (s *Session) Observer() observe.Hooks { return s.internal().Observer() }
 // from. Derive a per-call profile, for execopt.Options.Profile, from it, so
 // that the settings it does not change stay the session's:
 //
-//	reads := session.DefaultProfile().Builder().WithConsistency(cql.One)
+//	reads := session.DefaultProfile().Builder().WithConsistency(cql.ConsistencyOne)
 //	options, err := session.CompileOptions(execopt.Options{Profile: reads})
 //
 // config.NewProfile, by contrast, starts from the driver's defaults. A zero

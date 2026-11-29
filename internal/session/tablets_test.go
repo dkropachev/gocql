@@ -206,7 +206,7 @@ func TestTablets(t *testing.T) {
 				for _, kind := range []string{"query", "execute", "batch", "prepare"} {
 					c := &transport.Conn{InternalVersion: proto}
 					c.InternalInitFramerCache()
-					r := &implModel.AttemptRequest{Statement: "SELECT * FROM ks.table", Consistency: cql.One, TabletVersionBlock: 0xa7}
+					r := &implModel.AttemptRequest{Statement: "SELECT * FROM ks.table", Consistency: cql.ConsistencyOne, TabletVersionBlock: 0xa7}
 					switch kind {
 					case "execute":
 						r.PreparedID = []byte{1}
@@ -392,7 +392,7 @@ func TestTablets(t *testing.T) {
 				routing.SnapshotData(m).InternalPlacements = routing.SnapshotData(m).InternalPlacements.Put(k, implRouting.InternalTabletPlacement{InternalRanges: r})
 			}
 			set(hTarget(3, 1), hTarget(2, 2), hTarget(1, 3))
-			info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.LocalQuorum, StatementKind: cql.ConditionalStatement}
+			info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.ConsistencyLocalQuorum, StatementKind: cql.ConditionalStatement}
 			policy := codecTestMust(implRouting.NewRoutingPolicy(routing2.Options{Datacenter: "a", Rack: "r1", AllowRemote: true, RemoteForLocalConsistency: true}))
 			for i := 0; i < 10; i++ {
 				plan := implRouting.NewPlan(policy, info, m)
@@ -410,8 +410,8 @@ func TestTablets(t *testing.T) {
 				want    byte
 				restore func()
 			}{
-				{"one", func() { info.Consistency = cql.One }, 1, func() { info.Consistency = cql.LocalQuorum }},
-				{"local-one", func() { info.Consistency = cql.LocalOne }, 1, func() { info.Consistency = cql.LocalQuorum }},
+				{"one", func() { info.Consistency = cql.ConsistencyOne }, 1, func() { info.Consistency = cql.ConsistencyLocalQuorum }},
+				{"local-one", func() { info.Consistency = cql.ConsistencyLocalOne }, 1, func() { info.Consistency = cql.ConsistencyLocalQuorum }},
 				{"unknown-original-leader", func() { set(hTarget(99, 1), hTarget(2, 2), hTarget(1, 3)) }, 1, func() { set(hTarget(3, 1), hTarget(2, 2), hTarget(1, 3)) }},
 				{"disconnected-leader", func() { routing.SnapshotData(m).InternalHosts[2].Connected = false }, 1, func() { routing.SnapshotData(m).InternalHosts[2].Connected = true }},
 				{"disabled-leader", func() { routing.SnapshotData(m).InternalHosts[2].Enabled = false }, 1, func() { routing.SnapshotData(m).InternalHosts[2].Enabled = true }},

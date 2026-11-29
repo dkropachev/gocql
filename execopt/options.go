@@ -73,7 +73,7 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	Consistency cql.Option[cql.Consistency]
 	// SerialConsistency, when set, replaces the profile's
 	// config.Profile.SerialConsistency, the serial consistency of conditional
-	// statements; unset keeps it. It must be cql.Serial or cql.LocalSerial:
+	// statements; unset keeps it. It must be cql.ConsistencySerial or cql.ConsistencyLocalSerial:
 	// another level is rejected with a cql.ValidationError.
 	SerialConsistency cql.Option[cql.Consistency]
 	// Timeout, when set, replaces the profile's Timeout: it bounds the whole

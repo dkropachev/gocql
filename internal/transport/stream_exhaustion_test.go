@@ -38,7 +38,7 @@ func TestStreamExhaustion(t *testing.T) {
 	execute := func(ctx context.Context) <-chan result {
 		done := make(chan result, 1)
 		go func() {
-			page, err := c.InternalExecuteTyped(ctx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+			page, err := c.InternalExecuteTyped(ctx, &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 			var r result
 			r.err = err
 			if page != nil {
@@ -174,7 +174,7 @@ func TestHeartbeatOnExhaustedStreams(t *testing.T) {
 					return
 				default:
 				}
-				page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+				page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 				if page != nil {
 					page.Owner.Release()
 				}
@@ -198,7 +198,7 @@ func TestHeartbeatOnExhaustedStreams(t *testing.T) {
 		done := make(chan error, 1)
 		go func() {
 			// No timeout: this call never becomes an orphan.
-			page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+			page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 			if page != nil {
 				page.Owner.Release()
 			}

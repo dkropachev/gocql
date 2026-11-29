@@ -59,7 +59,7 @@ func TestReceiveTypedCallParseFailureClearsDest(t *testing.T) {
 	dest := new(InternalResponsePage)
 	done := make(chan error, 1)
 	go func() {
-		page, err := c.InternalExecuteTypedInto(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One}, dest)
+		page, err := c.InternalExecuteTypedInto(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne}, dest)
 		if page != nil {
 			t.Error("page returned for failed parse")
 		}
@@ -98,7 +98,7 @@ func TestLateResponseAfterCancelDoesNotDelayOthers(t *testing.T) {
 		ctxA, cancelA := context.WithCancel(context.Background())
 		aErr := make(chan error, 1)
 		go func() {
-			page, err := c.InternalExecuteTyped(ctxA, &model.AttemptRequest{Statement: "SELECT a", Consistency: cql.One})
+			page, err := c.InternalExecuteTyped(ctxA, &model.AttemptRequest{Statement: "SELECT a", Consistency: cql.ConsistencyOne})
 			if page != nil {
 				page.Owner.Release()
 			}
@@ -119,7 +119,7 @@ func TestLateResponseAfterCancelDoesNotDelayOthers(t *testing.T) {
 		}
 		bDone := make(chan error, 1)
 		go func() {
-			page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT b", Consistency: cql.One})
+			page, err := c.InternalExecuteTyped(context.Background(), &model.AttemptRequest{Statement: "SELECT b", Consistency: cql.ConsistencyOne})
 			if err == nil {
 				page.Owner.Release()
 			}

@@ -93,7 +93,7 @@ func TestStreamTransport(t *testing.T) {
 					runtime.ReadMemStats(&idle)
 					r := memoryReservation(5, comp, memory)
 					defer r.InternalClose(false)
-					response, e := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+					response, e := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 					if e != nil {
 						t.Fatal(e)
 					}
@@ -142,7 +142,7 @@ func TestStreamTransport(t *testing.T) {
 				dst := make([]byte, 0, size)
 				source.start = uintptr(unsafe.Pointer(&dst[:cap(dst)][0]))
 				source.end = source.start + uintptr(size)
-				response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.One})
+				response, err := r.InternalExchange(context.Background(), &model.AttemptRequest{Statement: "SELECT value", Consistency: cql.ConsistencyOne})
 				if err != nil {
 					t.Fatal(err)
 				}

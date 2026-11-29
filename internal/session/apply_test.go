@@ -125,7 +125,7 @@ func TestExecRejectsResultColumns(t *testing.T) {
 		"Prepared.Exec": func() error { _, err := p.Exec(ctx, 1, CompiledOptions{}); return err },
 		"Query.Exec":    func() error { _, err := q.Exec(ctx, 1); return err },
 		"Exec at QUORUM": func() error {
-			_, err := p.Exec(ctx, 1, testOptions(Options{Consistency: cql.Some(cql.Quorum)}))
+			_, err := p.Exec(ctx, 1, testOptions(Options{Consistency: cql.Some(cql.ConsistencyQuorum)}))
 			return err
 		},
 	} {
