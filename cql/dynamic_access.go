@@ -121,7 +121,7 @@ func (v Value) format(b *strings.Builder) {
 		b.WriteString(strconv.FormatFloat(math.Float64frombits(v.bits), 'g', -1, 64))
 	case KindText, KindASCII:
 		quoted(textView(v.bytes).string())
-	case KindBlob:
+	case KindBlob, KindCustom:
 		b.WriteString("0x")
 		b.WriteString(hex.EncodeToString(v.bytes.ownedBytes()))
 	case KindUUID, KindTimeUUID:

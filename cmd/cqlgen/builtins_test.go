@@ -83,6 +83,7 @@ package builtins
 
 import (
 	"math/big"
+	"net"
 	"net/netip"
 	"time"
 
@@ -91,6 +92,7 @@ import (
 
 var (
 	_ big.Int
+	_ net.IP
 	_ netip.Addr
 	_ time.Time
 )

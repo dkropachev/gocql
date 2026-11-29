@@ -274,7 +274,11 @@ var (
 	StreamTextBytes StreamDecoder[[]byte] = streamBytesCodec{kind: KindText}
 
 	// StreamByteSlice decodes blob into a []byte, within the destination's capacity
-	// as for StreamTextBytes.
+	// as for StreamTextBytes. NULL decodes to an empty slice that keeps its
+	// capacity, so a later row can reuse it; unlike ByteSliceCodec, NULL and
+	// an empty blob then read the same. To tell them apart, decode with
+	// StreamNullable(StreamByteSlice), a Nullable[[]byte] field in StreamRowOf,
+	// or StreamEncoded, whose StreamCell carries the cell state.
 	StreamByteSlice StreamDecoder[[]byte] = streamBytesCodec{kind: KindBlob}
 
 	// StreamVarintBytes decodes varint into a []byte holding the big-endian
@@ -307,6 +311,16 @@ func (p streamBytesPlan) Reset(dst *[]byte) {
 func (p streamBytesPlan) DecodeInto(r *StreamValueReader, dst *[]byte) error {
 	if dst == nil {
 		return r.fail(typeValidation("destination", "nil byte destination"))
+	}
+	if r.state == CellNull && p.typ.Kind() == KindBlob {
+		if err := r.check(); err != nil {
+			return err
+		}
+		if !r.matches(p.typ) {
+			return r.fail(typeValidation("type", "compiled byte metadata changed"))
+		}
+		*dst = (*dst)[:0]
+		return r.RequireEnd()
 	}
 	if err := r.present(); err != nil {
 		return err

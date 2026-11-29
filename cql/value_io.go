@@ -24,6 +24,8 @@ type ValueWriter struct {
 	state                       CellState
 	allowUnset, wrote, finished bool
 	ownBorrowed                 bool
+	// element marks a collection or vector element, which cannot be NULL.
+	element bool
 }
 
 func newValueWriter(builder *wire.Builder, typ DataType, allowUnset bool) *ValueWriter {
@@ -415,6 +417,17 @@ func (c *ValueCursor) Uint64() (uint64, error) {
 	}
 	v, err := c.cursor.Uint64()
 	return v, c.failure(err)
+}
+
+// Read copies up to len(p) of the remaining bytes into p and advances past
+// them, so a ValueCursor is an io.Reader, such as for binary.Read or a
+// decompressor. It returns io.EOF once no bytes remain, and the cursor's
+// sticky error, such as ErrReleased, before reading.
+func (c *ValueCursor) Read(p []byte) (int, error) {
+	if err := c.check(); err != nil {
+		return 0, err
+	}
+	return c.cursor.Read(p)
 }
 
 // Take returns the next n bytes as a view with the lifetime of the cell, and

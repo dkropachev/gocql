@@ -162,6 +162,7 @@ var leafTypes = sync.OnceValue(func() []leafType {
 		leaf(UUIDCodec, "cql.UUID", "UUIDCodec"),
 		leaf(TimeUUIDCodec, "cql.TimeUUID", "TimeUUIDCodec"),
 		leaf(InetCodec, "netip.Addr", "InetCodec"),
+		leaf(InetIPCodec, "net.IP", "InetIPCodec"),
 		leaf(VarintCodec, "cql.Varint", "VarintCodec"),
 		leaf(VarintBigIntCodec, "*big.Int", "VarintBigIntCodec"),
 		leaf(DecimalCodec, "cql.Decimal", "DecimalCodec"),
@@ -196,6 +197,7 @@ var (
 	nullableName = reflect.TypeFor[Nullable[int]]()
 	bindName     = reflect.TypeFor[BindValue[int]]()
 	pairName     = reflect.TypeFor[Pair[int, int]]()
+	optionName   = reflect.TypeFor[Option[int]]()
 )
 
 // genericOf reports whether t instantiates the generic type that example
@@ -453,6 +455,9 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 			return derived{codec: pairR{a: a.codec, b: b.codec, second: t.Field(1).Offset}, decodes: a.decodes && b.decodes}, nil
 		}
 	}
+	if genericOf(t, optionName) {
+		return derived{}, fmt.Errorf("no codec for type %s: cql.Option is a settings type, not a column type; use a pointer or cql.Nullable for a nullable column", t)
+	}
 	return derived{}, fmt.Errorf("no codec for type %s; give it a CQLCodec method, pass cql.WithCodec, or use a supported type", t)
 }
 
@@ -528,11 +533,20 @@ type reflectR struct {
 	codec         any
 	typ           reflect.Type
 	enc, dec, cln reflect.Value
+	// null is the codec's DecodeNull method (see NullDecoder), or the zero
+	// Value when it has none and a NULL cell fails with ErrNull.
+	null reflect.Value
 }
 
 func reflectDerived(t reflect.Type, codec any) derived {
 	v := reflect.ValueOf(codec)
 	c := reflectR{codec: codec, enc: v.MethodByName("Encode"), dec: v.MethodByName("Decode"), cln: v.MethodByName("Clone"), typ: t}
+	if m := v.MethodByName("DecodeNull"); m.IsValid() {
+		ft := m.Type()
+		if ft.NumIn() == 1 && ft.In(0) == reflect.TypeFor[DataType]() && ft.NumOut() == 2 && ft.Out(0) == t && ft.Out(1) == reflect.TypeFor[error]() {
+			c.null = m
+		}
+	}
 	return derived{codec: c, decodes: true}
 }
 
@@ -549,7 +563,20 @@ func (c reflectR) encode(w *ValueWriter, p unsafe.Pointer) error {
 	return err
 }
 func (c reflectR) decode(r ValueReader, p unsafe.Pointer) error {
-	out := c.dec.Call([]reflect.Value{reflect.ValueOf(r)})
+	method, arg := c.dec, reflect.ValueOf(r)
+	if r.state == CellNull {
+		if r.err != nil {
+			return r.err
+		}
+		if !r.lease.IsZero() && !r.lease.Alive() {
+			return ErrReleased
+		}
+		if !c.null.IsValid() {
+			return nullCellError{kind: r.typ.Kind()}
+		}
+		method, arg = c.null, reflect.ValueOf(r.typ)
+	}
+	out := method.Call([]reflect.Value{arg})
 	if err, _ := out[1].Interface().(error); err != nil {
 		return err
 	}

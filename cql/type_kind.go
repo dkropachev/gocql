@@ -8,8 +8,9 @@ import (
 )
 
 // Kind is the kind of a CQL data type, as the native protocol numbers it, so
-// the zero Kind is KindCustom. KindVector is the driver's own: the protocol
-// sends a vector as a custom type. CQL's text and varchar are one type, so
+// the zero Kind is KindCustom. KindVector and KindInvalid are the driver's
+// own: the protocol sends a vector as a custom type, and KindInvalid is the
+// kind of the invalid zero DataType. CQL's text and varchar are one type, so
 // both are KindText: the protocol's text ID 0x000A and the schema names text
 // and varchar all decode to it. Later releases may add values, so a switch
 // over them needs a default case.
@@ -47,6 +48,10 @@ const (
 	// KindVector is the kind of a vector<element, dimension>. It is not a
 	// native protocol type ID.
 	KindVector Kind = 0x0100
+
+	// KindInvalid is the kind of the invalid zero DataType. It is not a
+	// native protocol type ID, and no valid type has it.
+	KindInvalid Kind = 0xFFFF
 )
 
 // String returns the kind's CQL name, such as "bigint", or Kind(n) for a
@@ -107,6 +112,8 @@ func (t Kind) String() string {
 		return "udt"
 	case KindVector:
 		return "vector"
+	case KindInvalid:
+		return "invalid"
 	default:
 		return fmt.Sprintf("Kind(%d)", int(t))
 	}

@@ -4,7 +4,6 @@
 package cql
 
 import (
-	"encoding/json"
 	"errors"
 	"time"
 )
@@ -81,9 +80,10 @@ func (u TimeUUID) Clock() uint16 {
 	return uint16(u[8]&0x3F)<<8 | uint16(u[9])
 }
 
-// Timestamp returns the 100-nanosecond intervals since 15 October 1582 the
-// UUID records, or zero if u is not version 1.
-func (u TimeUUID) Timestamp() int64 {
+// Ticks returns the 100-nanosecond intervals since 15 October 1582 the
+// UUID records, or zero if u is not version 1. Time returns them as a
+// time.Time.
+func (u TimeUUID) Ticks() int64 {
 	if u.Version() != 1 {
 		return 0
 	}
@@ -99,47 +99,33 @@ func (u TimeUUID) Time() time.Time {
 	if u.Version() != 1 {
 		return time.Time{}
 	}
-	t := u.Timestamp()
+	t := u.Ticks()
 	sec := t / 1e7
 	nsec := (t % 1e7) * 100
 	return time.Unix(sec+timeBase, nsec).UTC()
 }
 
-// MarshalJSON uses the same canonical string representation as UUID, after
-// checking version 1. String supports zero for diagnostics; serialization and
-// CQL binding reject zero and other non-v1 values.
-func (u TimeUUID) MarshalJSON() ([]byte, error) {
-	if _, err := TimeUUIDFromUUID(UUID(u)); err != nil {
-		return nil, err
-	}
-	return UUID(u).MarshalJSON()
-}
-
-// UnmarshalJSON accepts a UUID string only when it has version 1. On error the
-// receiver is unchanged.
-func (u *TimeUUID) UnmarshalJSON(data []byte) error {
-	var text string
-	if err := json.Unmarshal(data, &text); err != nil {
-		return err
-	}
-	value, err := ParseTimeUUID(text)
-	if err != nil {
-		return err
-	}
-	*u = value
-	return nil
-}
-
-// MarshalText writes the canonical UUID string after checking version 1.
+// MarshalText writes the canonical UUID string after checking version 1,
+// which encoding/json quotes. The zero TimeUUID, an unset field, writes the
+// nil UUID, which UnmarshalText reads back; any other UUID that is not
+// version 1 fails, as binding it does.
 func (u TimeUUID) MarshalText() ([]byte, error) {
-	if _, err := TimeUUIDFromUUID(UUID(u)); err != nil {
-		return nil, err
+	if u != (TimeUUID{}) {
+		if _, err := TimeUUIDFromUUID(UUID(u)); err != nil {
+			return nil, err
+		}
 	}
 	return UUID(u).MarshalText()
 }
 
-// UnmarshalText accepts a version 1 UUID, leaving the receiver unchanged on error.
+// UnmarshalText accepts a version 1 UUID, or the nil UUID as the zero
+// TimeUUID, leaving the receiver unchanged on error. A JSON null leaves the
+// receiver unchanged, as encoding/json does for any TextUnmarshaler.
 func (u *TimeUUID) UnmarshalText(data []byte) error {
+	if parsed, err := ParseUUID(string(data)); err == nil && parsed == (UUID{}) {
+		*u = TimeUUID{}
+		return nil
+	}
 	value, err := ParseTimeUUID(string(data))
 	if err != nil {
 		return err

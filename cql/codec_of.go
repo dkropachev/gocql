@@ -36,10 +36,11 @@ func MustCodecOf[T any](opts ...StructOption) Codec[T] {
 }
 
 // ParamOf binds one parameter of type T with the codec CodecOf derives for
-// it, as OneParam does with an explicit encoder; a BindValue is accepted. A
-// type the rules do not map fails when the statement is prepared or bound.
-func ParamOf[T any]() ParamEncoder[T] {
-	d, err := deriveValue[T](nil)
+// it with opts, as OneParam does with an explicit encoder; a BindValue is
+// accepted. A type the rules do not map, or an option CodecOf rejects, fails
+// when the statement is prepared or bound.
+func ParamOf[T any](opts ...StructOption) ParamEncoder[T] {
+	d, err := deriveValue[T](opts)
 	if err != nil {
 		return OneParam[T](failedCodec[T]{err: err})
 	}
@@ -47,11 +48,11 @@ func ParamOf[T any]() ParamEncoder[T] {
 }
 
 // ColumnOf decodes one result column of type T with the codec CodecOf
-// derives for it, as OneColumn does with an explicit decoder. A type the
-// rules do not map, or one that only binds parameters, fails when the
-// statement is prepared or run.
-func ColumnOf[T any]() RowDecoder[T] {
-	c, err := CodecOf[T]()
+// derives for it with opts, as OneColumn does with an explicit decoder. A
+// type the rules do not map, one that only binds parameters, or an option
+// CodecOf rejects, fails when the statement is prepared or run.
+func ColumnOf[T any](opts ...StructOption) RowDecoder[T] {
+	c, err := CodecOf[T](opts...)
 	if err != nil {
 		return OneColumn[T](failedCodec[T]{err: err})
 	}

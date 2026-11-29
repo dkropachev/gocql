@@ -58,13 +58,16 @@ var TimeOfDayCodec Codec[TimeOfDay] = scalarCodec[TimeOfDay]{kind: KindTime,
 // TimestampCodec maps timestamp to Timestamp.
 var TimestampCodec Codec[Timestamp] = integerCodec[Timestamp](KindTimestamp, 8)
 
-// TimestampTimeCodec maps timestamp to time.Time, the default codec of
-// time.Time struct fields. It decodes a UTC time and encodes the time's
-// instant truncated to the millisecond, rejecting one outside the int64
-// millisecond range. It rejects the zero time.Time, which is almost always
-// a field the application forgot to set rather than the year 1: bind a
-// Nullable[time.Time] or a nil *time.Time for NULL.
-var TimestampTimeCodec Codec[time.Time] = scalarCodec[time.Time]{kind: KindTimestamp,
+// TimestampTimeCodec maps timestamp and date to time.Time, the default
+// codec of time.Time struct fields. For a timestamp it decodes a UTC time
+// and encodes the time's instant truncated to the millisecond, rejecting
+// one outside the int64 millisecond range. For a date it decodes midnight
+// UTC of the day and encodes only a time at midnight UTC, rejecting any
+// other, so that no part of the time is dropped. It rejects the zero
+// time.Time, which is almost always a field the application forgot to set
+// rather than the year 1: bind a Nullable[time.Time] or a nil *time.Time
+// for NULL.
+var TimestampTimeCodec Codec[time.Time] = scalarCodec[time.Time]{kind: KindTimestamp, narrow: narrowDateTime,
 	encode: func(w *ValueWriter, v time.Time) error {
 		if v.IsZero() {
 			return errZeroTime
@@ -90,15 +93,54 @@ var TimestampTimeCodec Codec[time.Time] = scalarCodec[time.Time]{kind: KindTimes
 	},
 }
 
+// narrowDateTime is TimestampTimeCodec for a date column.
+func narrowDateTime(k Kind) (scalarCodec[time.Time], bool) {
+	if k != KindDate {
+		return scalarCodec[time.Time]{}, false
+	}
+	return dateTimeCodec, true
+}
+
+// dateTimeCodec is built once, so narrowing a date does not allocate.
+var dateTimeCodec = newDateTimeCodec()
+
+func newDateTimeCodec() scalarCodec[time.Time] {
+	base := DateCodec.(scalarCodec[Date])
+	return scalarCodec[time.Time]{kind: KindDate,
+		encode: func(w *ValueWriter, v time.Time) error {
+			if v.IsZero() {
+				return errZeroTime
+			}
+			if u := v.UTC(); u.Hour() != 0 || u.Minute() != 0 || u.Second() != 0 || u.Nanosecond() != 0 {
+				return typeValidation("date", "%s is not midnight UTC", v.Format(time.RFC3339Nano))
+			}
+			d, err := DateFromTime(v.UTC())
+			if err != nil {
+				return err
+			}
+			return base.encode(w, d)
+		},
+		decode: func(r ValueReader) (time.Time, error) {
+			d, err := base.decode(r)
+			if err != nil {
+				return time.Time{}, err
+			}
+			return d.Time(), nil
+		},
+	}
+}
+
 // errZeroTime is TimestampTimeCodec's error for the zero time.Time.
 var errZeroTime = errors.New("gocql: zero time.Time; bind a cql.Nullable[time.Time] or a nil *time.Time for NULL")
 
-// TimeDurationCodec maps duration to time.Duration, the default codec of
-// time.Duration struct fields, which therefore map a CQL duration and not a
-// bigint. It encodes the nanoseconds with zero months and days, and rejects
-// decoding a duration with months or days, whose length in time depends on
-// the calendar; decode those into Duration.
-var TimeDurationCodec Codec[time.Duration] = scalarCodec[time.Duration]{kind: KindDuration,
+// TimeDurationCodec maps duration and time to time.Duration, the default
+// codec of time.Duration struct fields, which therefore map a CQL duration
+// and not a bigint. For a duration it encodes the nanoseconds with zero
+// months and days, and rejects decoding a duration with months or days,
+// whose length in time depends on the calendar; decode those into
+// Duration. For a time it maps the time since midnight, rejecting a
+// time.Duration outside [0, 24h).
+var TimeDurationCodec Codec[time.Duration] = scalarCodec[time.Duration]{kind: KindDuration, narrow: narrowTimeOfDayDuration,
 	encode: func(w *ValueWriter, v time.Duration) error {
 		return encodeDuration(w, Duration{Nanoseconds: int64(v)})
 	},
@@ -112,6 +154,29 @@ var TimeDurationCodec Codec[time.Duration] = scalarCodec[time.Duration]{kind: Ki
 		}
 		return time.Duration(d.Nanoseconds), nil
 	},
+}
+
+// narrowTimeOfDayDuration is TimeDurationCodec for a time column.
+func narrowTimeOfDayDuration(k Kind) (scalarCodec[time.Duration], bool) {
+	if k != KindTime {
+		return scalarCodec[time.Duration]{}, false
+	}
+	return timeOfDayDurationCodec, true
+}
+
+// timeOfDayDurationCodec is built once, so narrowing a time does not
+// allocate.
+var timeOfDayDurationCodec = newTimeOfDayDurationCodec()
+
+func newTimeOfDayDurationCodec() scalarCodec[time.Duration] {
+	base := TimeOfDayCodec.(scalarCodec[TimeOfDay])
+	return scalarCodec[time.Duration]{kind: KindTime,
+		encode: func(w *ValueWriter, v time.Duration) error { return base.encode(w, TimeOfDay(v)) },
+		decode: func(r ValueReader) (time.Duration, error) {
+			v, err := base.decode(r)
+			return time.Duration(v), err
+		},
+	}
 }
 
 // DurationCodec maps duration to Duration.

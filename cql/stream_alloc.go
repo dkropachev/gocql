@@ -53,16 +53,24 @@ func (p streamStringPlan) DecodeInto(r *StreamValueReader, dst *string) error {
 	return nil
 }
 
-// StreamTimestampTime decodes timestamp into a UTC time.Time, as
-// TimestampTimeCodec does.
+// StreamTimestampTime decodes timestamp into a UTC time.Time, and date into
+// midnight UTC, as TimestampTimeCodec does.
 var StreamTimestampTime StreamDecoder[time.Time] = streamTimeCodec{}
 
 type streamTimeCodec struct{}
 type streamTimePlan struct {
 	base CompiledStreamValue[Timestamp]
+	date CompiledStreamValue[Date] // for a date column, instead of base
 }
 
 func (streamTimeCodec) Compile(t DataType) (CompiledStreamValue[time.Time], error) {
+	if t.Kind() == KindDate {
+		p, err := StreamDate.Compile(t)
+		if err != nil {
+			return nil, err
+		}
+		return streamTimePlan{date: p}, nil
+	}
 	p, err := StreamTimestamp.Compile(t)
 	if err != nil {
 		return nil, err
@@ -83,6 +91,14 @@ func (p streamTimePlan) DecodeInto(r *StreamValueReader, dst *time.Time) error {
 	if dst == nil {
 		return r.fail(typeValidation("destination", "nil time destination"))
 	}
+	if p.date != nil {
+		var d Date
+		if err := p.date.DecodeInto(r, &d); err != nil {
+			return err
+		}
+		*dst = d.Time()
+		return nil
+	}
 	var ts Timestamp
 	if err := p.base.DecodeInto(r, &ts); err != nil {
 		return err
@@ -91,14 +107,25 @@ func (p streamTimePlan) DecodeInto(r *StreamValueReader, dst *time.Time) error {
 	return nil
 }
 
-// StreamTimeDuration decodes duration into time.Duration, as
-// TimeDurationCodec does, rejecting a duration with months or days.
+// StreamTimeDuration decodes duration into time.Duration, rejecting a
+// duration with months or days, and time into the time since midnight, as
+// TimeDurationCodec does.
 var StreamTimeDuration StreamDecoder[time.Duration] = streamTimeDurationCodec{}
 
 type streamTimeDurationCodec struct{}
-type streamTimeDurationPlan struct{ base CompiledStreamValue[Duration] }
+type streamTimeDurationPlan struct {
+	base CompiledStreamValue[Duration]
+	time CompiledStreamValue[TimeOfDay] // for a time column, instead of base
+}
 
 func (streamTimeDurationCodec) Compile(t DataType) (CompiledStreamValue[time.Duration], error) {
+	if t.Kind() == KindTime {
+		p, err := StreamTimeOfDay.Compile(t)
+		if err != nil {
+			return nil, err
+		}
+		return streamTimeDurationPlan{time: p}, nil
+	}
 	p, err := StreamDuration.Compile(t)
 	if err != nil {
 		return nil, err
@@ -118,6 +145,14 @@ func (streamTimeDurationPlan) Reset(dst *time.Duration) {
 func (p streamTimeDurationPlan) DecodeInto(r *StreamValueReader, dst *time.Duration) error {
 	if dst == nil {
 		return r.fail(typeValidation("destination", "nil duration destination"))
+	}
+	if p.time != nil {
+		var v TimeOfDay
+		if err := p.time.DecodeInto(r, &v); err != nil {
+			return err
+		}
+		*dst = time.Duration(v)
+		return nil
 	}
 	var d Duration
 	if err := p.base.DecodeInto(r, &d); err != nil {

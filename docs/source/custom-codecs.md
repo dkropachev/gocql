@@ -1,14 +1,75 @@
-# Custom codec contracts
+# Custom codecs
 
-Most applications compose `Params`, `Row`, `cql.StreamRowInto`, or their struct-mapping
-counterparts. A type that converts to and from one a built-in codec maps
-needs no codec of its own: `cql.ConvertCodec(cql.Int32Codec, to, from)`
-maps it through `Int32Codec`, where `to` and `from` return an error for a
-value that does not convert, which fails the encode or decode as a
-`CodecError`; `cql.ConvertEncoder` and `cql.ConvertDecoder` convert one
-direction. A type that is a field of struct mappings can carry its codec in
-a `CQLCodec() cql.Codec[T]` method, which the mappings find for `T`, `*T`,
-`[]T` and map values of `T`. Custom implementations use the following public contracts from
+Most applications compose `Params`, `Row`, `cql.StreamRowInto`, or their
+struct-mapping counterparts, and need no codec of their own. When a type
+does need one, pick the smallest tool that fits:
+
+- A type that converts to and from one a built-in codec maps takes
+  `cql.ConvertCodec(cql.Int32Codec, to, from)`, which maps it through
+  `Int32Codec`; `to` and `from` return an error for a value that does not
+  convert, which fails the encode or decode as a `CodecError`.
+  `cql.ConvertEncoder` and `cql.ConvertDecoder` convert one direction.
+- A type with `MarshalText` and `UnmarshalText` maps a text or ascii column
+  with `cql.TextMarshalerCodec[T]()`, which validates the text for the
+  column's kind.
+- Any other scalar takes `cql.ScalarCodec(kinds, encode, decode)`: `encode`
+  writes the cell's body with the `ValueWriter`, and `decode` reads it from
+  a byte slice it owns. The codec checks the column kind, fails on NULL
+  with an error matching `cql.ErrNull`, and clones values as they are.
+
+<!-- snippet: skip -->
+```go
+type Cents int64
+
+var centsCodec = cql.ScalarCodec([]cql.Kind{cql.KindBigInt},
+    func(w *cql.ValueWriter, v Cents) error { return w.Uint64(uint64(v)) },
+    func(b []byte) (Cents, error) {
+        if len(b) != 8 {
+            return 0, fmt.Errorf("bigint needs 8 bytes, got %d", len(b))
+        }
+        return Cents(binary.BigEndian.Uint64(b)), nil
+    })
+
+// Struct mappings, CodecOf and ColumnOf use it for Cents, *Cents,
+// []Cents and map values of Cents.
+func (Cents) CQLCodec() cql.Codec[Cents] { return centsCodec }
+
+type Level int // with MarshalText and UnmarshalText
+
+var levelCodec = cql.TextMarshalerCodec[Level]()
+```
+
+`ExampleScalarCodec` and `ExampleTextMarshalerCodec` in the `cql` package
+run these. A type that is a field of struct mappings carries its codec in a
+`CQLCodec() cql.Codec[T]` method, as above, which the mappings find for `T`,
+`*T`, `[]T` and map values of `T`. Wrap a codec in `cql.NullableCodec` or
+`cql.PointerCodec` for a column that may be NULL.
+
+## NULL
+
+A plan never passes a NULL cell to the `Decode` method of a decoder you
+write. It fails with an error matching `cql.ErrNull` without calling the
+decoder, unless the decoder implements `cql.NullDecoder[T]`:
+
+<!-- snippet: skip -->
+```go
+type NullDecoder[T any] interface {
+    DecodeNull(DataType) (T, error)
+}
+```
+
+Then the plan calls `DecodeNull` with the column's type instead, and uses
+the value it returns. The driver's null-aware codecs implement it:
+`NullableCodec`, `PointerCodec`, the collection codecs (NULL is an empty
+collection), `DynamicCodec` (a NULL `Value`), `ByteSliceCodec` and
+`InetIPCodec` (nil), and the wrappers that ask the codec they wrap. The rule
+holds for struct fields, `OneColumn`, collection elements, `DecodeValue`,
+`RowReader.ReadColumn` and the codecs of `CQLCodec` methods. The check is
+one branch on the cell's state and does not allocate.
+
+## Contracts
+
+To write a codec by hand, implement these public contracts from
 `github.com/scylladb/gocql/v2/cql`; the streaming ones carry a `Stream`
 prefix.
 
@@ -71,7 +132,8 @@ Use `ParamWriter.WriteParam` for each parameter in physical server order and
 `RowReader.ReadColumn` for each buffered result column. `RowReader.SkipColumn` skips an ignored
 column. Scalar encoders write a cell's body using `ValueWriter`; the driver
 owns length framing and rolls back failed encodes. `ValueReader` is a value
-snapshot; its cursors are independent. Width, state and payload validation
+snapshot; its cursors are independent, and a `ValueCursor` is an
+`io.Reader`. Width, state and payload validation
 still runs for each value after metadata compilation.
 
 The driver clears a non-nil destination to the zero `R` before it calls a

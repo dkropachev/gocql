@@ -13,7 +13,8 @@ const maxParsedTypeDepth = 64
 
 // ParseDataType parses a CQL type as a schema or a CREATE TABLE statement
 // writes it, such as "int", "map<text, frozen<list<int>>>",
-// "tuple<int, text>" or "vector<float, 3>". Names are not case-sensitive,
+// "tuple<int, text>", "vector<float, 3>" or a custom type's quoted class,
+// such as "'com.example.MyType'" (see CustomType). Names are not case-sensitive,
 // varchar is text, and frozen<...> sets the frozen annotation. A user-defined
 // type needs its fields, which a name does not give, so ParseDataType
 // rejects one; build it with UDTType or read it from metadata. It fails with
@@ -86,6 +87,10 @@ func (p *typeParser) expect(c byte) bool {
 func (p *typeParser) parse(depth int) (DataType, error) {
 	if depth > maxParsedTypeDepth {
 		return DataType{}, p.fail("nesting deeper than %d", maxParsedTypeDepth)
+	}
+	p.space()
+	if p.offset < len(p.source) && p.source[p.offset] == '\'' {
+		return p.custom()
 	}
 	name := p.name()
 	if name == "" {
@@ -164,4 +169,28 @@ func (p *typeParser) parse(depth int) (DataType, error) {
 	default:
 		return TupleType(params...)
 	}
+}
+
+// custom parses a quoted custom class, in which two quotes stand for one.
+func (p *typeParser) custom() (DataType, error) {
+	p.offset++ // the opening quote
+	var class strings.Builder
+	for p.offset < len(p.source) {
+		c := p.source[p.offset]
+		p.offset++
+		if c != '\'' {
+			class.WriteByte(c)
+			continue
+		}
+		if p.offset < len(p.source) && p.source[p.offset] == '\'' {
+			class.WriteByte(c)
+			p.offset++
+			continue
+		}
+		if class.Len() == 0 {
+			return DataType{}, p.fail("empty custom class")
+		}
+		return CustomType(class.String()), nil
+	}
+	return DataType{}, p.fail("unterminated custom class")
 }

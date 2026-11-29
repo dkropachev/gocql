@@ -90,6 +90,9 @@ func compileStreamValidationMemo(t DataType, depth int, memo map[*dataTypeDescri
 				return nil, err
 			}
 		}
+	case KindCustom:
+		// A custom type's value is opaque bytes of any length.
+		p.scalar, err = compileStreamScalarValidation(t)
 	default:
 		err = validateScalarKind(t.Kind())
 		if err == nil {
@@ -137,7 +140,7 @@ func (p *streamValidationPlan) skip(r *StreamValueReader, allowNull bool) error 
 		return nil
 	}
 	switch p.typ.Kind() {
-	case KindBlob, KindVarint, KindDecimal:
+	case KindBlob, KindCustom, KindVarint, KindDecimal:
 		minimum := int64(0)
 		if p.typ.Kind() == KindVarint {
 			minimum = 1
@@ -334,7 +337,7 @@ func compileStreamScalarValidation(t DataType) (func(*StreamValueReader) error, 
 	case KindInet:
 		return streamScalarValidation(t, StreamInet)
 	// Variable-byte types have specialized incremental validation in skip.
-	case KindBlob, KindVarint, KindDecimal, KindText, KindASCII:
+	case KindBlob, KindCustom, KindVarint, KindDecimal, KindText, KindASCII:
 		return nil, nil
 	default:
 		return nil, typeValidation("type", "unsupported scalar validation %s", t)

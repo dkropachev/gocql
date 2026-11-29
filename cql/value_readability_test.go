@@ -162,7 +162,7 @@ func TestValueString(t *testing.T) {
 		if got := test.value.String(); got != test.want {
 			t.Errorf("got %q, want %q", got, test.want)
 		}
-		if test.value.State() != CellPresent || test.value.Type().Kind() < KindList {
+		if test.value.State() != CellPresent || test.value.Type().Kind() < KindList || test.value.Type().Kind() == KindInvalid {
 			continue
 		}
 		// A decoded aggregate prints as the one it was encoded from.
@@ -337,7 +337,7 @@ func TestTypeVector(t *testing.T) {
 	if vector.Kind() != KindVector || KindVector.String() != "vector" || vector.String() != "vector<float,3>" {
 		t.Fatal(vector.Kind(), vector)
 	}
-	if (DataType{}).Kind() != KindCustom {
+	if (DataType{}).Kind() != KindInvalid {
 		t.Fatal("zero DataType kind")
 	}
 }

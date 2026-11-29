@@ -7,14 +7,22 @@ predeclared scalars such as `TextType` and `IntType` need no error check.
 it; a user-defined type needs its fields, so it is built with `UDTType` or
 read from metadata.
 Text and varchar are one CQL type, `KindText`: a column declared either way
-has that kind.
+has that kind. `CustomType("com.example.MyType")` is a custom type of a
+server-side class, kind `KindCustom`, whose values are opaque bytes:
+`ByteSliceCodec`, `BytesViewCodec` and `DynamicCodec` read and write them,
+`DataType.CustomClass` returns the class, `String` quotes it and
+`ParseDataType` parses it quoted. Result metadata maps the classes of native
+types, such as `DurationType`, and vectors to those types, and any other
+class to a custom type. The invalid zero `DataType` has kind `KindInvalid`.
 `UDTNameOf` derives the `UDTName` option of a UDT `DataType`.
 `Encoder[T]`/`Decoder[T]` compile typed value plans; `ParamEncoder[P]` and
 `RowDecoder[R]` compose statement plans. `Params(Param(...))` and
 `Row(Column(...))` map struct fields explicitly. `CodecOf[T]()` returns the
 codec a struct field of type T derives, such as `[]int32` or
-`map[string]Address`, and `ParamOf[T]()` and `ColumnOf[T]()` bind or decode
-one value with it, as `OneParam` and `OneColumn` do with an explicit codec.
+`map[string]Address`, and `ParamOf[T](opts...)` and `ColumnOf[T](opts...)`
+bind or decode one value with it, taking the options `CodecOf` takes, as
+`OneParam` and `OneColumn` do with an explicit codec. `ValueOf(t, enc, v)`
+and `ValueAs(v, dec)` convert between a typed value and a dynamic `Value`.
 
 Native scalars have explicit codecs such as Int32Codec, Int64Codec, BoolCodec, UUIDCodec,
 TimestampCodec and DurationCodec. `Int64Codec` also reads and writes a counter
@@ -25,11 +33,20 @@ column fails with a `CodecError` for a value outside its range.
 `Float64Codec` likewise decodes float, and encodes into it rounding to the
 nearest float32, failing beyond float32's range. A non-nullable destination,
 such as an `int64` field, fails on NULL with an error matching `cql.ErrNull`;
-use `Nullable[T]` (or `cql.NonNull(v)` to build a present one) for a column
+use `Nullable[T]` or `*T` (or `cql.NonNull(v)` to build a present one) for a column
 that may be NULL, or `cql.NullAsZero()` or a `nullzero` tag to read NULL as
 the zero value. `StringCodec` and `ByteSliceCodec` encode a Go string and []byte and decode
 an owned copy; TextViewCodec and BytesViewCodec decode a borrowed Text and Bytes
-without copying. The text codecs, `StreamTextBytes` included, map both text and
+without copying. `ByteSliceCodec` encodes a nil `[]byte` as NULL and
+`[]byte{}` as an empty blob, and decodes NULL to nil and an empty blob to a
+non-nil empty slice. A list, set, vector or map element cannot be NULL, so
+there a nil `[]byte` encodes an empty blob; a tuple or UDT field keeps it
+NULL. In a stream, `cql.StreamByteSlice` reads a NULL blob as an empty slice
+that keeps its capacity, the same as an empty blob; streaming code that must
+tell them apart uses `cql.StreamNullable(cql.StreamByteSlice)` (a
+`Nullable[[]byte]` field in `cql.StreamRowOf`) or `cql.StreamEncoded`, whose
+`StreamCell` carries the cell state. `InetIPCodec` maps inet to `net.IP`, nil for NULL;
+`InetCodec` maps it to `netip.Addr`. The text codecs, `StreamTextBytes` included, map both text and
 ascii, and check a value is valid UTF-8 for text and ASCII for ascii.
 `UUIDCodec` maps uuid and timeuuid; it rejects encoding a UUID that is not
 version 1 into a timeuuid. Collection decoders eagerly produce slices whose payload elements may borrow pages;
@@ -57,7 +74,7 @@ of the typed codecs: an integer binds any integer type and a float either
 float type, checking the range when it is encoded; text and ascii bind each
 other, validated for the marker's kind; and a UDT value binds its UDT after
 `ALTER TYPE ADD`, the added fields as NULL. `Bytes` copies a blob and
-`BytesView` borrows it. `String` prints a `Value`,
+`BytesView` borrows it. `IsNull` reports a NULL `Value`, typed or not. `String` prints a `Value`,
 and `Varint`, `Decimal`, `Date`, `TimeOfDay`, `Timestamp` and `Duration`
 print, in a CQL literal form; their `MarshalText` and `UnmarshalText` use
 that form, so `encoding/json` writes a date as `"2026-01-02"`. `VarintFromInt64`
@@ -92,12 +109,16 @@ declared dimension and reject NULL without a nullable wrapper.
 `TimeUUID` is distinct from `UUID`, so struct mappings choose the appropriate
 codec automatically. `NewTimeUUID`, `TimeUUIDFromTime`, `MinTimeUUID`,
 `MaxTimeUUID`, and `TimeUUIDWith` return `TimeUUID`; `RandomUUID` returns a
-version 4 `UUID`. Both support canonical string, JSON and text formatting;
-only `TimeUUID` has the version 1 accessors `Time`, `Timestamp`, `Clock` and
-`Node`. `ParseTimeUUID` and `TimeUUIDFromUUID` validate version 1; use
+version 4 `UUID`. Both support canonical string formatting and
+`MarshalText`/`UnmarshalText`, which `encoding/json` uses, so a JSON null
+leaves either unchanged and a `*UUID` nil; only `TimeUUID` has the version 1
+accessors `Time`, `Ticks` (the 100-nanosecond intervals since 1582), `Clock`
+and `Node`. `ParseTimeUUID` and `TimeUUIDFromUUID` validate version 1; use
 `TimeUUIDFromUUID` to read the timestamp of a `UUID`, and `cql.UUID(id)` to
-store a `TimeUUID` in a regular UUID column. The zero value can be formatted with `String`, but checked JSON/text
-serialization and CQL binding require version 1; use `Nullable` for NULL.
+store a `TimeUUID` in a regular UUID column. The zero `TimeUUID`, an unset
+field, marshals as the nil UUID, which unmarshals back to it; any other
+non-version-1 UUID fails to marshal, and CQL binding requires version 1; use
+`Nullable` or a pointer for NULL.
 
 Struct mappings (`ParamsOf`, `RowOf`, `cql.StreamRowOf`, `UDTCodecOf`) name
 a field's column by its `cql:"name"` tag or, untagged, by its name in
@@ -105,12 +126,15 @@ snake_case as gocqlx does: `CreatedAt` maps `created_at` and `UserID`
 `user_id`. A field's codec is derived from its Go type, recursively. A leaf
 type has a built-in codec: the Go scalars, `string`, `[]byte`, `cql.Text`
 and `cql.Bytes` (borrowed views, `TextViewCodec` and `BytesViewCodec`), the
-cql scalar types, `netip.Addr`, `*big.Int`, `time.Time` (a timestamp with
-`TimestampTimeCodec`, which decodes a UTC time, encodes the instant truncated
-to the millisecond, and rejects the zero `time.Time`, almost always a field
-left unset; bind a `Nullable[time.Time]` or nil `*time.Time` for NULL) and
-`time.Duration` (a CQL duration with `TimeDurationCodec`, never a bigint;
-decoding a duration with months or days fails). An `int` field maps a bigint
+cql scalar types, `netip.Addr`, `net.IP` (an inet with `InetIPCodec`, nil
+for NULL, not a blob), `*big.Int`, `time.Time` (a timestamp or a date with
+`TimestampTimeCodec`, which decodes a UTC time, or midnight UTC of a date,
+encodes the instant truncated to the millisecond, or into a date only a time
+at midnight UTC, and rejects the zero `time.Time`, almost always a field left
+unset; bind a `Nullable[time.Time]` or nil `*time.Time` for NULL) and
+`time.Duration` (a CQL duration with `TimeDurationCodec`, never a bigint,
+decoding a duration with months or days failing, or a time, the time since
+midnight, 0 to 24h). An `int` field maps a bigint
 with `IntCodec`. A named type defined from a predeclared one, such as `type
 Status string`, maps like it, and any array of 16 bytes maps a uuid or
 timeuuid like `UUID`. A type with a `CQLCodec() cql.Codec[T]` method, as
@@ -131,6 +155,10 @@ build one and `Get` reads it; its zero value binds UNSET, so a struct of
 map field binds NULL, or an empty collection, unless its tag has `nilunset`
 (`cql:"name,nilunset"`) or the mapping has `cql.NilAsUnset()`: then it binds
 UNSET, which leaves the column unchanged.
+
+`cql.Option` is a settings and result type, not a column type: a struct
+mapping rejects an `Option` field. Use `*V` or `Nullable[V]` for a nullable
+column, and `BindValue[V]` for a parameter that may be left unset.
 
 A field that cannot hold NULL fails to decode a NULL cell with an error
 matching `cql.ErrNull`, unless its tag has `nullzero` or the mapping has

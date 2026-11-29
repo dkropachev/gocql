@@ -71,13 +71,16 @@ func scalarTypeError(kind, got Kind) error {
 func (c scalarCodec[T]) CheckType(t DataType) error {
 	perfCheckType()
 
-	err := checkScalarType(t, c.kind, c.alternative)
-	if err != nil {
-		if _, ok := c.narrowed(t); ok {
-			return nil
-		}
+	// A narrower kind is checked before building the mismatch error, which
+	// allocates.
+	k := t.Kind()
+	if k == c.kind || c.alternative != 0 && k == c.alternative {
+		return nil
 	}
-	return err
+	if _, ok := c.narrowed(t); ok {
+		return nil
+	}
+	return scalarTypeError(c.kind, k)
 }
 
 func (c scalarCodec[T]) Encode(w *ValueWriter, v T) error {
@@ -456,13 +459,9 @@ var (
 
 	// BytesViewCodec maps blob to Bytes. A decoded Bytes borrows the response, and
 	// encoding borrows the Bytes as ValueWriter.BorrowBytes does; Clone
-	// detaches it.
-	BytesViewCodec Codec[Bytes] = scalarCodec[Bytes]{kind: KindBlob,
-		decodeRow: blobColumn,
-		encode:    func(w *ValueWriter, v Bytes) error { return w.borrowView(v) },
-		decode:    func(r ValueReader) (Bytes, error) { return r.Bytes(), nil },
-		clone:     func(v Bytes) Bytes { return v.Clone() },
-	}
+	// detaches it. It also reads and writes a custom type (see CustomType)
+	// as its opaque bytes.
+	BytesViewCodec Codec[Bytes] = bytesViewCodec(KindBlob)
 )
 
 func encodeBool(w *ValueWriter, v bool) error {
@@ -953,7 +952,7 @@ func (c emptyCodec[T]) Decode(r ValueReader) (MaybeEmpty[T], error) {
 	if decoder == nil {
 		decoder = c.base
 	}
-	v, e := decoder.Decode(r)
+	v, e := decodeCell(decoder, r)
 	if e != nil {
 		return MaybeEmpty[T]{}, e
 	}
@@ -1088,6 +1087,29 @@ func (c scalarCodec[T]) compileValueEncoder(t DataType) (Encoder[T], error) {
 	return c, nil
 }
 
+// narrowCustomBytes is BytesViewCodec for a custom type.
+func narrowCustomBytes(k Kind) (scalarCodec[Bytes], bool) {
+	if k != KindCustom {
+		return scalarCodec[Bytes]{}, false
+	}
+	return bytesViewCodec(KindCustom), true
+}
+
+// bytesViewCodec is BytesViewCodec for kind: a blob, which widens to a
+// custom type, or a custom type.
+func bytesViewCodec(kind Kind) scalarCodec[Bytes] {
+	c := scalarCodec[Bytes]{kind: kind,
+		decodeRow: blobColumn,
+		encode:    func(w *ValueWriter, v Bytes) error { return w.borrowView(v) },
+		decode:    func(r ValueReader) (Bytes, error) { return r.Bytes(), nil },
+		clone:     func(v Bytes) Bytes { return v.Clone() },
+	}
+	if kind == KindBlob {
+		c.narrow = narrowCustomBytes
+	}
+	return c
+}
+
 // narrowFloat is Float64Codec for a float column.
 func narrowFloat(k Kind) (scalarCodec[float64], bool) {
 	if k != KindFloat {
@@ -1182,10 +1204,16 @@ func (c emptyCodec[T]) typeGuard(t DataType) error {
 }
 
 func (c scalarCodec[T]) decodeCompiled(r ValueReader) (T, error) {
+	if n, ok := c.narrowed(r.Type()); ok {
+		c = n
+	}
 	c.compiled = true
 	return c.Decode(r)
 }
 func (c scalarCodec[T]) encodeCompiled(w *ValueWriter, v T) error {
+	if n, ok := c.narrowed(w.Type()); ok {
+		c = n
+	}
 	c.compiled = true
 	return c.Encode(w, v)
 }

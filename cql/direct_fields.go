@@ -285,6 +285,10 @@ func (op *paramOp[P]) encodeDirect(w *ParamWriter, value P) error {
 			return op.field.encode(w, value)
 		}
 		b := directGet[[]byte](op, &value)
+		if b == nil {
+			// The codec writes the NULL a nil slice binds.
+			return op.field.encode(w, value)
+		}
 		if err := op.writeBody(w, b, ""); err != nil {
 			return err
 		}

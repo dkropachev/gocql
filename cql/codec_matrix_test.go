@@ -288,7 +288,10 @@ func TestCodecMatrix(t *testing.T) {
 	blob := matrixOf("blob/Bytes", cql.KindBlob, cql.BytesViewCodec, cql.KindText, cql.BorrowBytes([]byte{1, 2, 3}))
 	blob.emptyDecodes, blob.noEmptyCodec, blob.equal = true, true, bytesEq
 	byteSlice := matrixOf("blob/[]byte", cql.KindBlob, cql.ByteSliceCodec, cql.KindText, []byte{1, 2, 3})
-	byteSlice.emptyDecodes, byteSlice.noEmptyCodec = true, true
+	// NULL decodes to nil and an empty blob to []byte{}; the matrix compares
+	// contents, and TestByteSliceNull checks the two apart.
+	byteSlice.emptyDecodes, byteSlice.noEmptyCodec, byteSlice.nullDecodes = true, true, true
+	byteSlice.equal = func(a, b []byte) bool { return string(a) == string(b) }
 	varint := matrixOf("varint/Varint", cql.KindVarint, cql.VarintCodec, cql.KindBigInt, cql.VarintFromBigInt(big.NewInt(0)), cql.VarintFromBigInt(big.NewInt(-1)), bigVarint)
 	varint.equal = varintEq
 	decimal := matrixOf("decimal/Decimal", cql.KindDecimal, cql.DecimalCodec, cql.KindDouble,

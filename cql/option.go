@@ -7,7 +7,12 @@ package cql
 // In a setting, such as an execopt.Options field, it tells an explicit zero
 // apart from the inherited default: the zero Option inherits, Some(v)
 // applies v. In a result, such as cqlerr.AttemptFailure.ShardID, an unset Option means
-// the value is not known. Nullable is the type for a CQL NULL.
+// the value is not known.
+//
+// Option is a settings and result type, not a column type: a struct
+// mapping does not map an Option field, and CodecOf has no codec for one.
+// For a nullable column use a *T, which is nil for NULL, or Nullable[T];
+// for a parameter that may be left unset use BindValue[T].
 type Option[T any] struct {
 	// Value is the value when Set is true.
 	Value T
@@ -15,5 +20,6 @@ type Option[T any] struct {
 	Set bool
 }
 
-// Some returns an Option set to v.
+// Some returns an Option set to v, for a setting or a result; a nullable
+// column value is a *T or a Nullable[T] (see Option).
 func Some[T any](v T) Option[T] { return Option[T]{Value: v, Set: true} }

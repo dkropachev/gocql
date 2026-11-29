@@ -183,12 +183,34 @@ func NewColumns(columns ...ColumnSpec) Columns {
 }
 
 // Kind returns the type's kind. A vector is KindVector; the invalid zero
-// DataType is KindCustom.
+// DataType is KindInvalid.
 func (t DataType) Kind() Kind {
 	if t.descriptor == nil {
-		return KindCustom
+		return KindInvalid
 	}
 	return t.descriptor.Kind
+}
+
+// CustomType returns the custom type of a server-side class, such as
+// "com.example.MyType", which the server sends as opaque bytes:
+// ByteSliceCodec, BytesViewCodec and DynamicCodec read and write it. It does
+// not map the classes of native types, as result metadata does for
+// "org.apache.cassandra.db.marshal.DurationType" and vectors; an empty class
+// returns the invalid zero DataType.
+func CustomType(class string) DataType {
+	if class == "" {
+		return DataType{}
+	}
+	return DataType{descriptor: &dataTypeDescriptor{Kind: KindCustom, Name: class}}
+}
+
+// CustomClass returns the class name of a custom type, and false for any
+// other type.
+func (t DataType) CustomClass() (string, bool) {
+	if t.descriptor == nil || t.descriptor.Kind != KindCustom {
+		return "", false
+	}
+	return t.descriptor.Name, true
 }
 
 // Frozen reports whether the type is annotated frozen. See FrozenKnown.
@@ -397,8 +419,9 @@ func (t DataType) fingerprint() string {
 	return b.String()
 }
 
-// String returns the type in CQL syntax, such as "map<text,int>" or
-// "frozen<ks.address>", or "<invalid>" for the zero DataType.
+// String returns the type in CQL syntax, such as "map<text,int>",
+// "frozen<ks.address>" or, for a custom type, its quoted class, or
+// "<invalid>" for the zero DataType.
 func (t DataType) String() string {
 	if t.descriptor == nil {
 		return "<invalid>"
@@ -420,6 +443,8 @@ func (t DataType) String() string {
 		s = d.Keyspace + "." + d.Name
 	case KindVector:
 		s = fmt.Sprintf("vector<%s,%d>", d.Element, d.Dimension)
+	case KindCustom:
+		s = "'" + strings.ReplaceAll(d.Name, "'", "''") + "'"
 	default:
 		s = d.Kind.String()
 	}

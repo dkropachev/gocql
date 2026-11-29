@@ -189,6 +189,9 @@ func (c serializationMapCodec[K, V]) Decode(r cql.ValueReader) (map[K]V, error) 
 	}
 	return out, nil
 }
+func (c serializationMapCodec[K, V]) DecodeNull(cql.DataType) (map[K]V, error) {
+	return map[K]V{}, nil
+}
 func (c serializationMapCodec[K, V]) Clone(v map[K]V) map[K]V {
 	if v == nil {
 		return nil
@@ -654,6 +657,9 @@ func (serializationRawDecoder) Decode(r cql.ValueReader) (cql.EncodedValue, erro
 	return cql.NewEncodedValue(r.Type(), r.State(), body)
 }
 func (serializationRawDecoder) Clone(v cql.EncodedValue) cql.EncodedValue { return v.Clone() }
+func (serializationRawDecoder) DecodeNull(t cql.DataType) (cql.EncodedValue, error) {
+	return cql.NewEncodedValue(t, cql.CellNull, nil)
+}
 
 // The shared typed session intentionally preserves its keyspace. Names include
 // a process nonce so repeated runs remain isolated from previous run data/schema.

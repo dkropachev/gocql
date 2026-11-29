@@ -59,7 +59,8 @@ canonical string/JSON/text formatting and timestamp extraction. Use
 a `cql.Text` view of the response without copying. `Params`/`Row` compose typed struct mappings, while `cql.DynamicRows` and
 `cql.DynamicParams` support metadata-driven applications. Custom codecs compile
 against immutable `DataType`/`Columns` metadata; execution does not infer codecs
-from arbitrary Go values. See [custom codec contracts](docs/source/custom-codecs.md).
+from arbitrary Go values; `cql.ScalarCodec` and `cql.TextMarshalerCodec` build a
+scalar codec from two functions or a type's text form. See [custom codecs](docs/source/custom-codecs.md).
 
 ## Ownership and streaming
 

@@ -1005,6 +1005,7 @@ func erasedStreamBuiltins() []erasedStreamBuiltin {
 	add(streamBuiltin(StreamUUID, "cql.UUID", "UUID", "UUID", true)...)
 	add(streamBuiltin(StreamTimeUUID, "cql.TimeUUID", "TimeUUID", "TimeUUID", true)...)
 	add(streamBuiltin(StreamInet, "netip.Addr", "Inet", "Inet", true)...)
+	add(streamBuiltin(StreamInetIP, "net.IP", "InetIP", "InetIP", true)...)
 	add(streamBuiltin(StreamDecimalParts, "cql.DecimalParts", "DecimalParts", "Decimal", true, "DecimalParts")...)
 	add(streamBuiltin(StreamDate, "cql.Date", "Date", "Date", true)...)
 	add(streamBuiltin(StreamTimeOfDay, "cql.TimeOfDay", "TimeOfDay", "Time", true, "TimeOfDay")...)

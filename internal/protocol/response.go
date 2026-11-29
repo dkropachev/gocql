@@ -367,7 +367,12 @@ func (p *TypedParser) dataType(depth int) cql.DataType {
 			}
 			result, err = cql.VectorType(element, uint16(dim))
 		} else {
-			err = fmt.Errorf("gocql: unsupported custom protocol type %q", name)
+			// Any other class is an application type whose values are
+			// opaque bytes.
+			result = cql.CustomType(name)
+			if name == "" {
+				err = fmt.Errorf("gocql: custom protocol type with an empty class")
+			}
 		}
 	default:
 		result, err = cql.ScalarType(kind)

@@ -52,18 +52,17 @@ func Example_dynamicColumns() {
 	}
 	// The result columns are known once the statement is prepared.
 	columns := p.Columns()
-	for i := range columns.Len() {
-		column, _ := columns.At(i)
+	for _, column := range columns.All() {
 		fmt.Println(column.Name, column.Type.Kind())
 	}
 	var row cql.DynamicRow
 	_, err = p.Each(ctx, cql.EmptyParams{}, &row, func(row *cql.DynamicRow) error {
-		for i := range columns.Len() {
+		for i := range columns.All() {
 			value, err := row.At(i)
 			if err != nil {
 				return err
 			}
-			if value.State() == cql.CellNull {
+			if value.IsNull() {
 				fmt.Print("null ")
 				continue
 			}

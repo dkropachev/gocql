@@ -127,8 +127,12 @@ func FuzzV2ScalarUTF8(f *testing.F) {
 func TestScalar(t *testing.T) {
 	t.Run("ByteSliceCodec", func(t *testing.T) {
 		frame, err := scalarEncode(t, ByteSliceCodec, KindBlob, []byte(nil))
+		if err != nil || !bytes.Equal(frame, []byte{255, 255, 255, 255}) {
+			t.Fatalf("nil blob should be NULL: %x %v", frame, err)
+		}
+		frame, err = scalarEncode(t, ByteSliceCodec, KindBlob, []byte{})
 		if err != nil || !bytes.Equal(frame, []byte{0, 0, 0, 0}) {
-			t.Fatalf("nil blob should be present empty: %x %v", frame, err)
+			t.Fatalf("[]byte{} should be present empty: %x %v", frame, err)
 		}
 		empty, err := BytesViewCodec.Decode(ScalarReader(t, KindBlob, CellPresent))
 		if err != nil || empty.Len() != 0 {
