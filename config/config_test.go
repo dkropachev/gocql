@@ -233,6 +233,20 @@ func TestConfigBuilder(t *testing.T) {
 		}
 	})
 
+	t.Run("HostFilter", func(t *testing.T) {
+		id := cql.UUID{1}
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHostFilter(func(h metadata.HostSnapshot) bool { return h.HostID == id })).settings
+		if c.HostFilter == nil {
+			t.Fatal("WithHostFilter did not set the filter")
+		}
+		if !c.HostFilter(metadata.HostSnapshot{HostID: id}) || c.HostFilter(metadata.HostSnapshot{HostID: cql.UUID{2}}) {
+			t.Fatal("the filter does not keep only the chosen host")
+		}
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHostFilter(nil)).settings; c.HostFilter != nil {
+			t.Fatal("WithHostFilter(nil) did not restore all nodes")
+		}
+	})
+
 	// DocumentedDefaults pins the default each setter's doc names, so a
 	// changed default fails here until its doc is updated too.
 	t.Run("DocumentedDefaults", func(t *testing.T) {

@@ -168,3 +168,26 @@ func TestPasswordFunc(t *testing.T) {
 		t.Fatalf("Validate = %v", err)
 	}
 }
+
+func TestPasswordFuncPrinting(t *testing.T) {
+	called := false
+	p := PasswordFunc(func(context.Context) (string, string, error) {
+		called = true
+		return "cassandra", "secret", nil
+	})
+	want := "auth.PasswordFunc(<func>)"
+	if got := fmt.Sprint(p); got != want {
+		t.Fatalf("String: got %q, want %q", got, want)
+	}
+	if got := fmt.Sprintf("%#v", p); got != want {
+		t.Fatalf("GoString: got %q, want %q", got, want)
+	}
+	var out bytes.Buffer
+	slog.New(slog.NewTextHandler(&out, nil)).Info("auth", "provider", p)
+	if !strings.Contains(out.String(), want) {
+		t.Fatalf("LogValue was not used:\n%s", out.String())
+	}
+	if called {
+		t.Fatal("printing called the credentials function")
+	}
+}
