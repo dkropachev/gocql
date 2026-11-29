@@ -8,7 +8,7 @@ import "crypto/tls"
 // TLSIdentity is the identity one connection's TLS handshake sends and
 // checks, over the session's single TLS configuration: the certificates,
 // CAs and cipher settings never vary by node, only the names. Return one
-// from the function given to config.ConfigBuilder.WithTLSIdentity.
+// from the function set as config.TLS.Identity.
 //
 // The zero TLSIdentity keeps the defaults: the SNI and the name the
 // certificate must match are the tls.Config's ServerName when it names one,

@@ -3,9 +3,9 @@
 `config.ConfigBuilder.WithClientRoutes` takes one `config.ClientRoute` per
 client connection ID; a non-empty `Hostname` is dialed instead of the address
 the cluster publishes for it. Each call replaces the whole setting, and
-`WithClientRoutes()` with no routes removes it. With TLS configured (`WithTLS`
-or `WithTLSSource`) routed connections dial each route's `tls_port`, otherwise
-its `port`. `Build` rejects an empty or repeated connection ID and client
+`WithClientRoutes()` with no routes removes it. With TLS configured
+(`WithTLS`) routed connections dial each route's `tls_port`, otherwise its
+`port`. `Build` rejects an empty or repeated connection ID and client
 routes together with `WithAddressTranslator`, and `Build` with a Cassandra
 dialect fails with `*cqlerr.UnsupportedSettingError`.
 
@@ -14,7 +14,7 @@ var tlsConfig *tls.Config
 -->
 ```go
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
-	WithTLS(tlsConfig).
+	WithTLS(config.TLS{Config: tlsConfig}).
 	WithClientRoutes(
 		config.ClientRoute{ConnectionID: "conn-a"},
 		config.ClientRoute{ConnectionID: "conn-b", Hostname: "b.proxy.example.com"},

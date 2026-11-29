@@ -195,7 +195,7 @@ func TestTLSVerification(t *testing.T) {
 
 // A node whose certificate names only its DNS name fails a dial that verifies
 // its IP address, as discovered nodes are verified, with an error that says
-// to set ServerName or WithTLSIdentity; a name that fails gets no such hint.
+// to set ServerName or TLS.Identity; a name that fails gets no such hint.
 // A DNS name the address translator returned is verified instead of the IP.
 func TestTLSNameOfDiscoveredNodes(t *testing.T) {
 	cert, clientTLS := tlsServerCert(t, []string{"node1.test"}, nil)
@@ -226,14 +226,14 @@ func TestTLSNameOfDiscoveredNodes(t *testing.T) {
 	t.Run("ByIP", func(t *testing.T) {
 		_, err := dialTLS(t, tlsTestHost(t, serve(t).Addr(), ""), clientTLS)
 		var hostnameErr x509.HostnameError
-		if !errors.As(err, &hostnameErr) || !strings.Contains(err.Error(), "ServerName") || !strings.Contains(err.Error(), "WithTLSIdentity") {
-			t.Fatalf("dial by IP = %v, want an x509.HostnameError naming ServerName and WithTLSIdentity", err)
+		if !errors.As(err, &hostnameErr) || !strings.Contains(err.Error(), "ServerName") || !strings.Contains(err.Error(), "TLS.Identity") {
+			t.Fatalf("dial by IP = %v, want an x509.HostnameError naming ServerName and TLS.Identity", err)
 		}
 	})
 	t.Run("ByOtherName", func(t *testing.T) {
 		_, err := dialTLS(t, tlsTestHost(t, serve(t).Addr(), "node2.test"), clientTLS)
 		var hostnameErr x509.HostnameError
-		if !errors.As(err, &hostnameErr) || strings.Contains(err.Error(), "WithTLSIdentity") {
+		if !errors.As(err, &hostnameErr) || strings.Contains(err.Error(), "TLS.Identity") {
 			t.Fatalf("dial by another name = %v, want an x509.HostnameError without the IP hint", err)
 		}
 	})

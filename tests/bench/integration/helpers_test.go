@@ -405,10 +405,10 @@ func createV2ClusterWithout(skip fixtureParts, opts ...func(*config.ConfigBuilde
 func newFixtureConfig(hosts []string, skip fixtureParts, opts ...func(*config.ConfigBuilder)) *config.ConfigBuilder {
 	b := config.New(testDialect, hosts...)
 	if skip&fixtureProtocol == 0 {
-		b.WithCQLVersion(*flagCQL)
+		b.WithStartup(config.Startup{CQLVersion: *flagCQL})
 	}
 	if skip&fixtureAgreement == 0 {
-		b.WithSchemaAgreement(200*time.Millisecond, 2*time.Minute)
+		b.WithSchemaChange(config.SchemaChange{Poll: 200 * time.Millisecond, Timeout: 2 * time.Minute})
 	}
 	profile := config.NewProfile()
 	fixtureProfileExcept(profile, skip)
@@ -435,7 +435,7 @@ func newFixtureConfig(hosts []string, skip fixtureParts, opts ...func(*config.Co
 			b.WithPort(9142)
 		}
 		if skip&fixtureTLS == 0 {
-			b.WithTLS(fixtureTLSConfig(fixtureClientTLS()))
+			b.WithTLS(config.TLS{Config: fixtureTLSConfig(fixtureClientTLS())})
 		}
 	}
 	for _, opt := range opts {

@@ -66,22 +66,44 @@ code that serves several dialects takes a plain `*gocql.Session`.
 `Dialect` names none, and `Build` rejects it.
 
 Zero turns a feature off where zero has no other meaning: `WithHeartbeat(0, 0)`
-sends no heartbeats, `WithMetadataRefresh(0)` stops periodic metadata reloads,
-`WithPreparedCacheSize(0)` caches no prepared statements and
+sends no heartbeats, `WithPreparedCacheSize(0)` caches no prepared statements and
 `WithErrorStatementText(0)`, the default, leaves the statement out of request
-errors ([errors](../errors.md)). On/off settings take a bool: `WithNagle`,
-`WithDiscovery` and `WithConfigReport`. `WithSchemaChangeWait` chooses
-what a schema change waits for before it returns: `config.SchemaChangeWaitNone`,
-`SchemaChangeWaitAgreement` among the nodes, or, the default,
-`SchemaChangeWaitRefresh`, agreement and then a metadata reload. `WithReceiveBuffer(0)` and
-`WithSendBuffer(0)` keep the OS's buffer sizes.
+errors ([errors](../errors.md)). On/off settings take a bool: `WithDiscovery`
+and `WithConfigReport`.
+
+Related settings are grouped into one value per setter, as `WithPool` and
+`WithLimits` are: `WithTLS(config.TLS{...})`, `WithSocket(config.Socket{...})`,
+`WithMetadata(config.Metadata{...})`, `WithSchemaChange(config.SchemaChange{...})`
+and `WithStartup(config.Startup{...})`. Each call replaces the whole setting,
+the zero value is the default, and a field left zero or unset keeps its
+default. Where zero would be a value of its own, the field is a `cql.Option`:
+`Metadata{Refresh: cql.Some(time.Duration(0))}` stops periodic metadata
+reloads, `Metadata{Mode: cql.Some(metadata.ModeNone)}` loads no schema, and
+`Socket{Nagle: cql.Some(true)}` turns Nagle's algorithm on. A set `Socket`
+option is required of a custom dialer's connection, an unset one is applied
+best-effort. `SchemaChange.Wait` chooses what a schema change waits for before
+it returns: `config.SchemaChangeWaitNone`, `SchemaChangeWaitAgreement` among
+the nodes, or, the default, `SchemaChangeWaitRefresh`, agreement and then a
+metadata reload. A `cql.ValidationError` from one of these names the setter in
+its `Field` and the field, such as `Socket.Linger`, in its message.
+
+```go
+cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
+	WithTLS(config.TLS{Config: &tls.Config{MinVersion: tls.VersionTLS13}, Port: 9142}).
+	WithSocket(config.Socket{Keepalive: cql.Some(30 * time.Second)}).
+	WithMetadata(config.Metadata{Keyspaces: []string{"app"}}).
+	WithStartup(config.Startup{ApplicationName: "billing", ApplicationVersion: "1.4.0"}).
+	Build()
+```
+
 `ProfileBuilder.WithPrefetch(false)` disables prefetch and `WithPrefetch(true)` restores it.
 Zero optional timeouts disable their budget. A nil provider or policy restores
-the driver's default: `WithTLS(nil)` is plaintext, `WithReconnect(nil)` the
-default backoff, `ProfileBuilder.WithRetry(nil)` `retry.Safe{MaxAttempts: 3}`
+the driver's default: `WithReconnect(nil)` the default backoff,
+`endpoint.Backoff{Min: time.Second, Max: 32 * time.Second, Jitter: true}`, `ProfileBuilder.WithRetry(nil)` `retry.Safe{MaxAttempts: 3}`
 and `WithRouting(nil)` the default routing policy. Turning a policy off takes
 an explicit value: `retry.NeverRetry{}`, or a reconnect policy (`endpoint.ReconnectFunc` adapts a function) whose `Delay` returns
-false. The one exception is `WithTimestampGenerator(nil)`, which sends no
+false. `endpoint.Backoff` is a ready-made exponential policy, with an attempt
+limit (`MaxAttempts`) and jitter, for `WithReconnect` and `WithConnectRetry`. The one exception is `WithTimestampGenerator(nil)`, which sends no
 client timestamp so the server assigns one. `WithDefaultProfile(builder)`
 copies a `ProfileBuilder` and replaces the complete profile with it; the
 configuration's `Build` validates it, and a `cql.ValidationError` names the
@@ -98,15 +120,15 @@ reads := cfg.DefaultProfile().Builder().WithConsistency(cql.One).MustBuild()
 ```
 
 `Config.Observer` returns the hooks `WithObserver` chose, which
-`Session.Observer` also returns. `WithIgnoreEvents` replaces the complete ignored-event
-list; calling it without arguments restores all events.
+`Session.Observer` also returns. `Metadata.IgnoreEvents` lists the server
+events the session does not listen for; empty listens for all.
 
 `WithContactPoints` replaces the contact points. Slice arguments are copied,
 and `Build` snapshots the finished configuration. `Build` reports an invalid
 value with a `*cql.ValidationError` whose `Field` names the setter to fix and
 whose message gives the limit, such as `gocql: invalid
-WithMaxRequestsPerConnection: must be 1 to 32768, got 0`. `WithTLS` copies its input
-when called. Callbacks and provider objects remain shared and must support
+WithLimits: MaxRequestsPerConnection must be 0 (the default) or 1 to 32768, got
+40000`. `WithTLS` copies its `TLS.Config` when called. Callbacks and provider objects remain shared and must support
 concurrent use.
 
 `WithPool` sizes the pool. `config.PerShard{Connections: n}` keeps n
@@ -121,9 +143,10 @@ connection take another shard's connection.
 
 `WithConnectRetry(policy)` retries `Connect` when no contact point answers,
 waiting `policy.Delay(n)` after the nth failed round, until `Delay` declines or
-`Connect`'s context ends; rejected credentials, an invalid request and a
+`Connect`'s context ends; rejected credentials, an authenticator class
+`auth.Password` does not allow (`auth.ErrNotAllowed`), an invalid request and a
 `cqlerr.ServerMismatchError` end it at once. Without it `Connect` tries once.
-`WithLinger` and `WithMetadataServerTimeout` round a fraction of their unit, a
+`Socket.Linger` and `Metadata.ServerTimeout` round a fraction of their unit, a
 second and a millisecond, up.
 
 An explicit incremental stream occupies one configured connection through
@@ -133,7 +156,9 @@ Queries copy parameters during admission; the next execution waits within its
 context for the preceding execution to drain.
 
 `endpoint.Dialer` receives a typed `endpoint.DialTarget` and customizes host
-setup. Hooks honor context cancellation and the selected endpoint/source.
+setup. Besides the network address to dial, the target names the endpoint
+dialed (`Kind`, an `endpoint.PortKind`) and the address translator's answer for
+it (`Endpoint`, whose host may be a DNS name). Hooks honor context cancellation and the selected endpoint/source.
 `endpoint.Resolver`, `endpoint.Translator`, `HostFilter` and `ReconnectPolicy` are
 independent extension points. Synchronous callbacks must be prompt and must
 not reenter blocking Close/Wait.
@@ -151,7 +176,7 @@ datacenter, rack, advertised addresses and ports), the endpoint to dial as a
 `netip.AddrPort` and its `endpoint.PortKind`: only the endpoint that attempt
 opens, a ScyllaDB shard-aware port (`PortShardAware`, `PortShardAwareTLS`)
 when the connection picks its shard by port, else the CQL port (`PortCQL`) or
-the `WithTLSPort` port (`PortTLS`). It returns the `endpoint.Address` to dial,
+the `TLS.Port` port (`PortTLS`). It returns the `endpoint.Address` to dial,
 a host and a port, or `endpoint.AddressOf(addr)` for the input unchanged. A
 host that is a DNS name, such as a load balancer's, is resolved once per
 attempt through `WithResolver` within `WithDNSTimeout`, as client route host
@@ -162,9 +187,17 @@ attempt like a dial error, except for a shard-aware port, whose attempt falls
 back to the CQL or TLS port.
 `endpoint.TranslatorFunc` adapts a function.
 
-`WithOnlyHost(id)` restricts a session to the node with that host ID, for
-example one taken from `session.Metadata().Hosts()`. It composes with
-`WithHostFilter`: a node is used only when both accept it.
+To restrict a session to the node with one host ID, for example one taken
+from `session.Metadata().Hosts()`, keep only that node with `WithHostFilter`;
+the contact points still serve discovery:
+
+<!-- snippet
+var b *config.ConfigBuilder
+var id cql.UUID
+-->
+```go
+b.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.HostID == id })
+```
 
 ```{toctree}
 :maxdepth: 1

@@ -12,7 +12,7 @@ This describes the final parked harness. Earlier smoke/preflight binaries differ
 
 A paged partition is one operation; rows/s = ops/s ×128 and blob MiB/s = ops/s ×0.5. Payloads and key sequences are deterministic. Both adapters feed the same owned row consumer and perform full SHA-256, key/row ID, length and row-count checks inside operations. Immutable borrowed v2 input is closed/drained; buffered borrowed output is copied before consumption. Legacy blob decoding copies to preallocated caller storage. No map/reflection row mapping or unsafe borrowing.
 
-RF=3/datacenter1, LOCAL_QUORUM, v4, plaintext, no compression, retries, speculation or prefetch. Zero write coalescing; serial consistency unset. One data connection per shard plus one control connection. Final metadata is refreshed before v2 preparation and token/key routing is checked. Packet captures prove representative equivalence, not every packet of timed traffic.
+RF=3/datacenter1, LOCAL_QUORUM, v4, plaintext, no compression, retries, speculation or prefetch. Zero write coalescing; both sides send LOCAL_SERIAL serial consistency. One data connection per shard plus one control connection. Final metadata is refreshed before v2 preparation and token/key routing is checked. Packet captures prove representative equivalence, not every packet of timed traffic.
 
 ## Measurement protocol
 

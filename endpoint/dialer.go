@@ -28,11 +28,19 @@ type DialTarget struct {
 	// Network and Address are the network and address to dial, as for
 	// net.Dialer.DialContext.
 	Network, Address string
+	// Endpoint is the endpoint Address dials, as the address translator
+	// returned it: its host is the DNS name the translator named, which
+	// Address holds resolved, or else the IP address dialed. It is the zero
+	// Address for a Unix socket.
+	Endpoint Address
 	// Host is the host the connection is for.
 	Host metadata.HostSnapshot
 	// ShardID is the shard a shard-aware port connection targets, and is
 	// unset otherwise.
 	ShardID cql.Option[uint32]
+	// Kind is which of the node's endpoints is dialed: PortCQL, PortTLS,
+	// PortShardAware or PortShardAwareTLS. It is zero for a Unix socket.
+	Kind PortKind
 }
 
 // Dialer opens the raw connections of a session; TLS is applied afterward.
@@ -68,7 +76,7 @@ func (DefaultDialer) DialContext(ctx context.Context, target DialTarget) (net.Co
 	n := net.Dialer{KeepAlive: -1}
 	if target.LocalAddress.IsValid() {
 		if target.Network != "tcp" && target.Network != "tcp4" && target.Network != "tcp6" {
-			return nil, &cql.ValidationError{Field: "WithLocalAddress", Err: errors.New("source selection requires TCP")}
+			return nil, &cql.ValidationError{Field: "WithSocket", Err: errors.New("source selection requires TCP")}
 		}
 		n.LocalAddr = net.TCPAddrFromAddrPort(target.LocalAddress)
 	}

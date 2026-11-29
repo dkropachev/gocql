@@ -39,6 +39,7 @@ func connect(hosts []string) (adapter, error) {
 	c := g.NewCluster(hosts...)
 	c.ProtoVersion = 4
 	c.Consistency = g.LocalQuorum
+	c.SerialConsistency = g.LocalSerial // matches v2's default
 	c.NumConns = 1
 	c.MaxExcessShardConnectionsRate = 0
 	c.Timeout = 10 * time.Second

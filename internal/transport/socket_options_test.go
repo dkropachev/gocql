@@ -6,6 +6,7 @@ package transport
 import (
 	"errors"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,7 +66,7 @@ func TestSocketOptionsOnWrappedConnections(t *testing.T) {
 		for _, tc := range []struct {
 			option  connectivity.SocketOptions
 			setting string
-		}{{connectivity.SocketNoDelay, "WithNagle"}, {connectivity.SocketKeepalive, "WithTCPKeepalive"}} {
+		}{{connectivity.SocketNoDelay, "Socket.Nagle"}, {connectivity.SocketKeepalive, "Socket.Keepalive"}} {
 			a, b := net.Pipe()
 			config := defaults
 			config.ChosenSocketOptions = tc.option
@@ -73,7 +74,7 @@ func TestSocketOptionsOnWrappedConnections(t *testing.T) {
 			a.Close()
 			b.Close()
 			var unsupported *connectivity.UnsupportedSettingError
-			if !errors.As(err, &unsupported) || unsupported.Setting != tc.setting {
+			if !errors.As(err, &unsupported) || unsupported.Setting != "WithSocket" || !strings.Contains(unsupported.Reason, tc.setting) {
 				t.Fatalf("chosen %s on a wrapper without controls: %v", tc.setting, err)
 			}
 		}

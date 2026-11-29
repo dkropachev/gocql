@@ -51,7 +51,6 @@ func connect(hosts []string) (adapter, error) {
 		WithPool(config.PerShard{Connections: 1, MaxExcess: cql.Some(0)}).
 		WithDefaultProfile(config.NewProfile().
 			WithConsistency(cql.LocalQuorum).
-			NoSerialConsistency().
 			WithTimeout(10 * time.Second).
 			WithPageTimeout(10 * time.Second).
 			WithPageSize(32).
@@ -59,9 +58,9 @@ func connect(hosts []string) (adapter, error) {
 			WithRetry(retry.Safe{MaxAttempts: 1}).
 			WithRouting(policy)) // no speculation: the default
 	if *metadataRefresh > 0 {
-		builder.WithMetadataRefresh(*metadataRefresh)
+		builder.WithMetadata(config.Metadata{Refresh: cql.Some(*metadataRefresh)})
 	} else {
-		builder.WithMetadataRefresh(0)
+		builder.WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))})
 	}
 	c, e := builder.Build()
 	if e != nil {

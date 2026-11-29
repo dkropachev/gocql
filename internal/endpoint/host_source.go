@@ -145,7 +145,7 @@ func (c InternalCassVersion) String() string {
 type InternalTranslatedAddresses struct {
 	CQL netip.AddrPort
 	// CQLTLS is the address of the node's TLS port, set when the session
-	// dials TLS on a port of its own (WithTLSPort).
+	// dials TLS on a port of its own (config.TLS.Port).
 	CQLTLS        netip.AddrPort
 	ShardAware    netip.AddrPort
 	ShardAwareTLS netip.AddrPort

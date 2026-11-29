@@ -174,7 +174,9 @@ correcting a setting and building again clears that error. Nil optional
 providers remove overrides, and zero optional timeouts disable them.
 
 `Connect` snapshots validated configuration before starting workers. Configure
-TLS with `crypto/tls`, authentication with `auth.Password` or an `auth.Provider`, and
+TLS with a `config.TLS` holding a `crypto/tls` config, authentication with
+`auth.Password`, `auth.PasswordFunc` for rotating credentials, or an
+`auth.Provider`, and
 routing/retry/speculation through `WithDefaultProfile` or a per-execution
 `*config.Profile`, built with `config.NewProfile` (a `config.Profile` literal is
 rejected).

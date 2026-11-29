@@ -89,8 +89,8 @@ func TestTLSNameOfDiscoveredNode(t *testing.T) {
 		if !errors.As(err, &connectErr) || !errors.Is(err, cqlerr.ErrNoConnectionsStarted) || !errors.As(err, &hostnameErr) {
 			t.Fatalf("Connect = %v, want a cqlerr.ConnectError wrapping an x509.HostnameError", err)
 		}
-		if msg := err.Error(); !strings.Contains(msg, "ServerName") || !strings.Contains(msg, "WithTLSIdentity") {
-			t.Fatalf("Connect = %v, want it to name ServerName and WithTLSIdentity", err)
+		if msg := err.Error(); !strings.Contains(msg, "ServerName") || !strings.Contains(msg, "TLS.Identity") {
+			t.Fatalf("Connect = %v, want it to name ServerName and TLS.Identity", err)
 		}
 	})
 	t.Run("TranslatedName", func(t *testing.T) {

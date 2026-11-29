@@ -114,10 +114,10 @@ func UnixContact(config Config) (string, error) {
 			return "", &UnsupportedSettingError{Setting: "WithDiscovery", Reason: "a Unix socket contact point reaches one node, so it discovers none"}
 		}
 		if config.TLS != nil {
-			return "", &UnsupportedSettingError{Setting: "WithTLS", Reason: "a Unix maintenance socket carries plaintext native protocol, so neither WithTLS nor WithTLSSource applies"}
+			return "", &UnsupportedSettingError{Setting: "WithTLS", Reason: "a Unix maintenance socket carries plaintext native protocol, so WithTLS does not apply"}
 		}
 		if config.LocalAddress.IsValid() {
-			return "", &UnsupportedSettingError{Setting: "WithLocalAddress", Reason: "a source address requires TCP, not a Unix socket"}
+			return "", &UnsupportedSettingError{Setting: "WithSocket", Reason: "Socket.LocalAddress, a source address, requires TCP, not a Unix socket"}
 		}
 	}
 	return path, nil

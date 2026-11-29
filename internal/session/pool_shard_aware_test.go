@@ -308,6 +308,47 @@ func TestShardAwarePool(t *testing.T) {
 		}
 	})
 
+	t.Run("DialTargetNamesEndpoint", func(t *testing.T) {
+		// Every dial target names the kind of endpoint it opens and the
+		// translator's answer for it, a DNS name here, which Address holds
+		// resolved.
+		n := newFakeNode(t, testShards, nil, shardAwarePort)
+		n.rpc = net.IPv4(127, 0, 0, 2)
+		var mu sync.Mutex
+		var targets []endpoint.DialTarget
+		s := connect(t, n, func(c *settings.Config) {
+			c.ContactPoints = []string{fmt.Sprintf("127.0.0.2:%d", n.port(regularPort))}
+			c.DNSResolver = staticResolver{"node.test": netip.MustParseAddr("127.0.0.1")}
+			c.AddressTranslator = endpoint.TranslatorFunc(func(_ context.Context, _ endpoint.Peer, addr netip.AddrPort, _ endpoint.PortKind) (endpoint.Address, error) {
+				return endpoint.Address{Host: "node.test", Port: addr.Port()}, nil
+			})
+			c.DialHost = func(ctx context.Context, target endpoint.DialTarget) (net.Conn, error) {
+				mu.Lock()
+				targets = append(targets, target)
+				mu.Unlock()
+				return endpoint.DefaultDialer{}.DialContext(ctx, target)
+			}
+		})
+		waitFull(t, s, n)
+		mu.Lock()
+		defer mu.Unlock()
+		kinds := map[endpoint.PortKind]bool{}
+		for _, target := range targets {
+			kinds[target.Kind] = true
+			want := endpoint.PortCQL
+			if target.ShardID.Set {
+				want = endpoint.PortShardAware
+			}
+			_, port, _ := net.SplitHostPort(target.Address)
+			if target.Kind != want || target.Endpoint.Host != "node.test" || fmt.Sprint(target.Endpoint.Port) != port {
+				t.Errorf("target %+v: want kind %v and endpoint node.test on the dialed port", target, want)
+			}
+		}
+		if !kinds[endpoint.PortCQL] || !kinds[endpoint.PortShardAware] {
+			t.Errorf("dialed kinds %v, want the CQL and the shard-aware port", kinds)
+		}
+	})
+
 	t.Run("ShardAwareTranslationFails", func(t *testing.T) {
 		// A translator that fails for the shard-aware port does not fail the
 		// dial: the pool fills through the regular port, which translates.
@@ -405,4 +446,14 @@ func testTLS(t *testing.T) (server, client *tls.Config) {
 	roots.AddCert(cert)
 	return &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}},
 		&tls.Config{RootCAs: roots, ServerName: "127.0.0.1"}
+}
+
+// staticResolver resolves the names it holds to their address.
+type staticResolver map[string]netip.Addr
+
+func (r staticResolver) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, error) {
+	if addr, ok := r[host]; ok {
+		return []netip.Addr{addr}, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
 }

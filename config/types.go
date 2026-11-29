@@ -19,8 +19,8 @@ import (
 // Profile supplies reusable execution defaults. Build one with NewProfile and
 // ProfileBuilder.Build. A Profile written as a literal, such as
 // config.Profile{PageSize: 1000}, would leave every other field zero instead of
-// the driver's default (consistency ANY, no retries, no timeout, no prefetch,
-// no serial consistency), so ConfigBuilder.WithDefaultProfile, gocql's query
+// the driver's default (consistency ANY, no retries, no timeout, no
+// prefetch), so ConfigBuilder.WithDefaultProfile, gocql's query
 // constructors and gocql.Session.CompileOptions reject it with a validation error.
 // A built Profile may be copied and its fields changed: the copy stays built.
 // Config and query construction snapshot its fields; policy objects stay shared.
@@ -47,7 +47,8 @@ type Profile struct {
 	// the whole result in one response.
 	PageSize int
 	// SerialConsistency is the serial consistency of conditional statements,
-	// SERIAL or LOCAL_SERIAL; unset sends none.
+	// SERIAL or LOCAL_SERIAL; unset is the default, LOCAL_SERIAL. Every
+	// request carries one.
 	SerialConsistency cql.Option[cql.Consistency]
 	// Consistency is the consistency level.
 	Consistency cql.Consistency
@@ -97,13 +98,19 @@ type Limits struct {
 	MaxMetadataDepth int
 	// MaxPagingStates caps the paging states a session keeps. Default 65536.
 	MaxPagingStates int
+	// MaxRequestsPerConnection caps the requests in flight on one
+	// connection, at most 32768. Default 32768.
+	MaxRequestsPerConnection int
+	// MaxOrphanedStreams caps the streams of one connection that cancelled
+	// requests abandoned before the connection is recycled. Default 1024.
+	MaxOrphanedStreams int
 }
 
 // SchemaChangeWait is what a statement that changes the schema waits for
-// before it returns, as ConfigBuilder.WithSchemaChangeWait chooses. The zero
-// SchemaChangeWait is SchemaChangeWaitNone; the default is
-// SchemaChangeWaitRefresh. Later releases may add values, so a switch over
-// them needs a default case.
+// before it returns, as SchemaChange.Wait chooses. The zero
+// SchemaChangeWait is SchemaChangeWaitNone; the default, an unset
+// SchemaChange.Wait, is SchemaChangeWaitRefresh. Later releases may add
+// values, so a switch over them needs a default case.
 type SchemaChangeWait uint8
 
 const (
@@ -144,6 +151,9 @@ func internalProfile(p Profile) implSettings.Profile {
 		Timeout: p.Timeout, PageTimeout: p.PageTimeout, Prefetch: prefetchPages(p.Prefetch),
 		SerialConsistency: p.SerialConsistency, Consistency: p.Consistency, Idempotent: p.Idempotent,
 		CQLTraceSampler: p.CQLTraceSampler}
+	if !v.SerialConsistency.Set {
+		v.SerialConsistency = cql.Some(cql.LocalSerial)
+	}
 	v.InternalSetPageSize(p.PageSize)
 	if v.Retry == nil {
 		v.Retry = defaultRetry

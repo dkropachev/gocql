@@ -44,7 +44,7 @@ func TestFixture(t *testing.T) {
 		cfg := createV2ClusterWithout(fixtureTLS, func(c *config.ConfigBuilder) {
 			noCertificate := fixtureClientTLS()
 			noCertificate.Certificates = nil
-			c.WithTLS(fixtureTLSConfig(noCertificate))
+			c.WithTLS(config.TLS{Config: fixtureTLSConfig(noCertificate)})
 		})
 		rejected, err := gocql.Connect(context.Background(), mustBuild(t, cfg))
 		if err == nil {

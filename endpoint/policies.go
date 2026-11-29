@@ -6,6 +6,7 @@ package endpoint
 import (
 	"crypto/tls"
 	"fmt"
+	"math/rand/v2"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -42,13 +43,73 @@ type ReconnectFunc func(attempt int) (time.Duration, bool)
 // Delay calls f.
 func (f ReconnectFunc) Delay(attempt int) (time.Duration, bool) { return f(attempt) }
 
+// Backoff is an exponential ReconnectPolicy: attempt n waits Min doubled n-1
+// times, capped at Max, for config.ConfigBuilder.WithReconnect and
+// WithConnectRetry. The default reconnect policy is
+//
+//	endpoint.Backoff{Min: time.Second, Max: 32 * time.Second, Jitter: true}
+//
+// A zero Min is 1s and a zero Max is 32s, so the zero Backoff is that policy
+// without jitter; a Max below Min waits Min every time. A negative Min is a
+// negative delay, which gives up, and which WithReconnect's Build rejects.
+type Backoff struct {
+	// Min is the delay before the first attempt. Zero is 1s.
+	Min time.Duration
+	// Max caps the delay. Zero is 32s.
+	Max time.Duration
+	// MaxAttempts, when positive, gives up after that many attempts: Delay
+	// returns false for a later one. Zero or less never gives up.
+	MaxAttempts int
+	// Jitter waits a random delay from half the computed one up to it, so
+	// that clients reconnecting together spread out.
+	Jitter bool
+}
+
+// Delay returns the wait before the attempt-th attempt, 1-based, and false
+// past MaxAttempts.
+func (b Backoff) Delay(attempt int) (time.Duration, bool) {
+	if b.MaxAttempts > 0 && attempt > b.MaxAttempts {
+		return 0, false
+	}
+	lo, hi := b.bounds()
+	if lo < 0 {
+		return lo, true
+	}
+	hi = max(hi, lo)
+	delay := lo
+	for n := 1; n < attempt && delay < hi; n++ {
+		if delay > hi/2 {
+			delay = hi
+			break
+		}
+		delay *= 2
+	}
+	delay = min(delay, hi)
+	if b.Jitter && delay > 1 {
+		delay = delay/2 + rand.N(delay-delay/2)
+	}
+	return delay, true
+}
+
+// bounds returns Min and Max with their defaults filled in.
+func (b Backoff) bounds() (minDelay, maxDelay time.Duration) {
+	minDelay, maxDelay = b.Min, b.Max
+	if minDelay == 0 {
+		minDelay = time.Second
+	}
+	if maxDelay == 0 {
+		maxDelay = 32 * time.Second
+	}
+	return minDelay, maxDelay
+}
+
 // TLSSource supplies the TLS configuration of each new connection, so the
 // configuration can change while sessions run. The driver calls TLSConfig on
 // every dial, from many goroutines, and copies the result; it must be fast and
 // must not return nil. Connections already open keep the configuration they
-// were dialed with. Pass a source to config.ConfigBuilder.WithTLSSource;
-// config.TLSFileSource is a ready-made one. Use config.ConfigBuilder.WithTLS
-// for a fixed configuration.
+// were dialed with. Pass a source as config.TLS.Source to
+// config.ConfigBuilder.WithTLS; config.TLSFileSource is a ready-made one. Use
+// config.TLS.Config for a fixed configuration.
 type TLSSource interface {
 	// TLSConfig returns the configuration for the next connection. It is
 	// called on every dial, from many goroutines; the result is copied and

@@ -423,7 +423,7 @@ func TestLoadTLSFiles(t *testing.T) {
 	if c, err := LoadTLSFiles(nil, TLSFiles{CAFile: pki.CAFile}); err != nil || c.MinVersion != tls.VersionTLS12 || c.RootCAs == nil {
 		t.Fatalf("CA-only files without a base = %v, %v; want a TLS 1.2+ config", c, err)
 	}
-	mustBuildConfig(t, New(ScyllaV4, "h").WithTLS(c))
+	mustBuildConfig(t, New(ScyllaV4, "h").WithTLS(TLS{Config: c}))
 	for name, files := range map[string]TLSFiles{
 		"Empty":          {},
 		"CertWithoutKey": {CertFile: pki.CertFile},

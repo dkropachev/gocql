@@ -21,7 +21,7 @@ type Translator interface {
 	// the connection setup.
 	//
 	// The driver calls it on every dial, for the one endpoint that dial
-	// opens: the CQL port, the TLS port (WithTLSPort), or a shard-aware port
+	// opens: the CQL port, the TLS port (config.TLS.Port), or a shard-aware port
 	// when the connection picks its shard by port. An error fails the dial of
 	// a CQL or TLS port like a dial error; an error for a shard-aware port
 	// makes the dial fall back to the node's CQL or TLS port, as a refused
@@ -42,9 +42,9 @@ type PortKind uint8
 
 const (
 	// PortCQL is the node's CQL port, Peer.Port, dialed in plaintext or,
-	// without WithTLSPort, over TLS.
+	// without config.TLS.Port, over TLS.
 	PortCQL PortKind = iota + 1
-	// PortTLS is the session's TLS port (WithTLSPort), Peer.TLSPort.
+	// PortTLS is the session's TLS port (config.TLS.Port), Peer.TLSPort.
 	PortTLS
 	// PortShardAware is the node's plaintext ScyllaDB shard-aware port,
 	// Peer.ShardAwarePort.
@@ -114,7 +114,7 @@ type Peer struct {
 	// HostID is the node's host ID, or the zero UUID when not yet known.
 	HostID cql.UUID
 	// Port is the node's CQL port. TLSPort is the port TLS connections dial
-	// (WithTLSPort), zero when the session sets none. ShardAwarePort and
+	// (config.TLS.Port), zero when the session sets none. ShardAwarePort and
 	// ShardAwarePortTLS are the node's ScyllaDB shard-aware ports, zero when
 	// not advertised. Translate's PortKind says which one it is asked for.
 	Port, TLSPort, ShardAwarePort, ShardAwarePortTLS uint16

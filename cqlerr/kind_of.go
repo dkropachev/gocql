@@ -42,6 +42,10 @@ const (
 
 func rankOf(k Kind) rank {
 	switch k {
+	case KindUnauthorized:
+		// A provider's refusal to authenticate, such as auth.ErrNotAllowed,
+		// ranks as the server's rejection of the credentials would.
+		return rankServer
 	case KindClosed:
 		return rankClosed
 	case KindInvalid:

@@ -18,12 +18,12 @@ type Kind uint8
 
 const (
 	// KindUnknown is the zero Kind. No delivered event has it, and a
-	// subscription filter or config.WithIgnoreEvents rejects it.
+	// subscription filter or config.Metadata.IgnoreEvents rejects it.
 	KindUnknown Kind = iota
 	// KindTopology reports a node joining or leaving the cluster.
 	KindTopology
 	// KindStatus reports a node going up or down, as the server reports it.
-	// The session acts on it, unless config.WithIgnoreEvents takes status
+	// The session acts on it, unless config.Metadata.IgnoreEvents takes status
 	// events: on DOWN it marks the host down and drops its pool, which it
 	// reports first, as a KindPool event with ChangePoolDown; on UP it
 	// reconnects the pool, and reports ChangePoolUp once a connection opens.
@@ -45,7 +45,7 @@ const (
 	// (ChangePoolUp) or the session marking the host down (ChangePoolDown),
 	// whether a Status event or the host's own connections made it do so.
 	// It is how to watch whether the session can reach a host. The driver
-	// raises it, not the server, so config.WithIgnoreEvents does not take
+	// raises it, not the server, so config.Metadata.IgnoreEvents does not take
 	// it.
 	KindPool
 	// KindOverflow reports that events were lost: the subscription's queue

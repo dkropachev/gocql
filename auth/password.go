@@ -30,7 +30,8 @@ type passwordAuth struct {
 // sends them to any server that asks, as v1's PasswordAuthenticator did with
 // no AllowedAuthenticators. Classes are compared exactly. Credentials that
 // contain NUL cannot be sent, and config.ConfigBuilder.Build rejects them
-// through Validate.
+// through Validate. A server that names a class allowed does not list
+// fails the connection with an error that wraps ErrNotAllowed.
 func Password(username, password string, allowed ...string) Provider {
 	return passwordAuth{username: username, password: password, allowed: slices.Clone(allowed)}
 }
@@ -50,25 +51,98 @@ func (p passwordAuth) LogValue() slog.Value { return slog.StringValue(p.String()
 // Validate rejects a username or password that contains NUL, which the
 // PLAIN response cannot carry, with a cql.ValidationError for "WithAuth".
 func (p passwordAuth) Validate() error {
-	if strings.ContainsRune(p.username, 0) || strings.ContainsRune(p.password, 0) {
-		return &cql.ValidationError{Field: "WithAuth", Err: errors.New("auth.Password credentials contain NUL")}
+	return validPlain(p.username, p.password, "auth.Password")
+}
+
+func (p passwordAuth) Start(ctx context.Context, _ metadata.HostSnapshot, authenticator string) (Exchange, cql.Nullable[[]byte], error) {
+	return startPlain(ctx, authenticator, p.allowed, "auth.Password", p.username, p.password)
+}
+
+type passwordFuncAuth struct {
+	credentials func(ctx context.Context) (user, password string, err error)
+	allowed     []string
+}
+
+// PasswordFunc authenticates as Password does, with the username and
+// password get returns, so that credentials can rotate while the session
+// runs. The driver calls get once for every connection it authenticates,
+// after the server has named an authenticator class that allowed lets
+// through, with the connection's setup context, from many goroutines at
+// once: it must be safe for concurrent use and honour ctx. Connections
+// already open keep the credentials they authenticated with. An error from
+// get fails the connection, wrapped; credentials that contain NUL fail it
+// with a cql.ValidationError. allowed works as for Password. Build rejects
+// a nil get.
+func PasswordFunc(get func(ctx context.Context) (user, password string, err error), allowed ...string) Provider {
+	return passwordFuncAuth{credentials: get, allowed: slices.Clone(allowed)}
+}
+
+// String names the provider without calling its function.
+func (p passwordFuncAuth) String() string { return "auth.PasswordFunc(<func>)" }
+
+// GoString is String, for %#v.
+func (p passwordFuncAuth) GoString() string { return p.String() }
+
+// LogValue is String, for log/slog.
+func (p passwordFuncAuth) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+// Validate rejects a nil function with a cql.ValidationError for "WithAuth".
+func (p passwordFuncAuth) Validate() error {
+	if p.credentials == nil {
+		return &cql.ValidationError{Field: "WithAuth", Err: errors.New("auth.PasswordFunc has a nil function")}
 	}
 	return nil
 }
 
-func (p passwordAuth) Start(ctx context.Context, _ metadata.HostSnapshot, authenticator string) (Exchange, cql.Nullable[[]byte], error) {
+func (p passwordFuncAuth) Start(ctx context.Context, _ metadata.HostSnapshot, authenticator string) (Exchange, cql.Nullable[[]byte], error) {
 	if err := ctx.Err(); err != nil {
 		return nil, cql.Nullable[[]byte]{}, err
 	}
-	if len(p.allowed) > 0 && !slices.Contains(p.allowed, authenticator) {
-		return nil, cql.Nullable[[]byte]{}, fmt.Errorf("gocql: the server's authenticator %q is not one auth.Password allows, %q", authenticator, p.allowed)
+	if err := checkAllowed(authenticator, p.allowed, "auth.PasswordFunc"); err != nil {
+		return nil, cql.Nullable[[]byte]{}, err
 	}
 	if err := p.Validate(); err != nil {
 		return nil, cql.Nullable[[]byte]{}, err
 	}
-	response := make([]byte, len(p.username)+len(p.password)+2)
-	copy(response[1:], p.username)
-	copy(response[len(p.username)+2:], p.password)
+	username, password, err := p.credentials(ctx)
+	if err != nil {
+		return nil, cql.Nullable[[]byte]{}, fmt.Errorf("gocql: auth.PasswordFunc: %w", err)
+	}
+	return startPlain(ctx, authenticator, nil, "auth.PasswordFunc", username, password)
+}
+
+// checkAllowed fails with an error wrapping ErrNotAllowed when allowed names
+// classes and authenticator is not one of them.
+func checkAllowed(authenticator string, allowed []string, provider string) error {
+	if len(allowed) > 0 && !slices.Contains(allowed, authenticator) {
+		return fmt.Errorf("%w: the server's authenticator %q is not one %s allows, %q", ErrNotAllowed, authenticator, provider, allowed)
+	}
+	return nil
+}
+
+// validPlain rejects credentials the PLAIN response cannot carry.
+func validPlain(username, password, provider string) error {
+	if strings.ContainsRune(username, 0) || strings.ContainsRune(password, 0) {
+		return &cql.ValidationError{Field: "WithAuth", Err: errors.New(provider + " credentials contain NUL")}
+	}
+	return nil
+}
+
+// startPlain checks the authenticator class and the credentials, and starts
+// a PLAIN exchange whose initial response carries them.
+func startPlain(ctx context.Context, authenticator string, allowed []string, provider, username, password string) (Exchange, cql.Nullable[[]byte], error) {
+	if err := ctx.Err(); err != nil {
+		return nil, cql.Nullable[[]byte]{}, err
+	}
+	if err := checkAllowed(authenticator, allowed, provider); err != nil {
+		return nil, cql.Nullable[[]byte]{}, err
+	}
+	if err := validPlain(username, password, provider); err != nil {
+		return nil, cql.Nullable[[]byte]{}, err
+	}
+	response := make([]byte, len(username)+len(password)+2)
+	copy(response[1:], username)
+	copy(response[len(username)+2:], password)
 	return &passwordExchange{}, cql.Nullable[[]byte]{Value: response, Valid: true}, nil
 }
 

@@ -56,7 +56,7 @@ func run() (resultErr error) {
 	builder := config.New(d, strings.Split(*hosts, ",")...).
 		WithPool(config.PerHost{Connections: 1}).
 		WithHeartbeat(0, 0).
-		WithMetadataRefresh(0)
+		WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))})
 	if *password == "" {
 		*password = os.Getenv("GOCQL_PASSWORD")
 	}
@@ -70,12 +70,12 @@ func run() (resultErr error) {
 		if err != nil {
 			return err
 		}
-		builder.WithTLS(tlsConfig)
+		tlsSetting := config.TLS{Config: tlsConfig}
 		if *uri != "" {
 			// The driver verifies the certificate chain against the CA; the
 			// node is identified by a URI in its certificate, not a name.
 			want := *uri
-			builder.WithTLSIdentity(func(endpoint.DialTarget) endpoint.TLSIdentity {
+			tlsSetting.Identity = func(endpoint.DialTarget) endpoint.TLSIdentity {
 				return endpoint.TLSIdentity{ChainOnly: true, Verify: func(state tls.ConnectionState) error {
 					for _, id := range state.PeerCertificates[0].URIs {
 						if id.String() == want {
@@ -84,8 +84,9 @@ func run() (resultErr error) {
 					}
 					return fmt.Errorf("missing expected TLS URI %q", want)
 				}}
-			})
+			}
 		}
+		builder.WithTLS(tlsSetting)
 	}
 	cfg, err := builder.Build()
 	if err != nil {

@@ -296,7 +296,7 @@ func (s *Session) ID() cql.UUID { return s.internal().ID() }
 
 // AwaitSchemaAgreement waits until every host the host filter accepts
 // reports the same schema version, bounded by ctx and the configured schema
-// agreement timeout (config.ConfigBuilder.WithSchemaAgreement,
+// agreement timeout (config.SchemaChange.Timeout,
 // default one minute). A host the filter accepts counts even while it is
 // down or has no open connection: it cannot report a version, so the wait
 // lasts until it comes back or the timeout ends. Exclude a host that is

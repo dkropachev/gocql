@@ -182,11 +182,11 @@ the server's warnings: they gather every attempt's and page's, while
 ## Schema agreement
 
 `Session.AwaitSchemaAgreement`, and a schema change statement that waits for
-agreement (the default; see `config.ConfigBuilder.WithSchemaChangeWait`),
+agreement (the default; see `config.SchemaChange.Wait`),
 fail with a `*cqlerr.SchemaAgreementError`. `Versions` holds the schema
 version each host reported in the last check and `Unreachable` the hosts it
 could not read; `Err` is why: `cqlerr.ErrRequestTimeout` (`KindTimeout`)
-when the agreement timeout of `WithSchemaAgreement` ran out, the caller's
+when the agreement timeout, `config.SchemaChange.Timeout`, ran out, the caller's
 context error, a `*cqlerr.NoHostsError`, or a check's or the metadata
 refresh's error. A host the host filter accepts counts while it is down, so
 one that does not come back holds agreement until the timeout. For a schema

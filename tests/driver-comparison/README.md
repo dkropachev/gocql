@@ -38,7 +38,7 @@ V2 loads full table metadata with RefreshMetadata before preparing typed stateme
 closes every query. Buffered NextInto copies borrowed Bytes to the
 same owned row shape; streaming uses seeded destinations. No row mapping or
 unsafe borrowing is used. Reads consume all rows before returning; writes await
-acknowledgement. Page size is 32 with prefetch disabled. Write coalescing is zero in both drivers; serial consistency is unset for these ordinary statements. Wire probes verify identical representative parameters, including metadata flags. A 128-row read uses five requests: four data pages and a terminal empty page.
+acknowledgement. Page size is 32 with prefetch disabled. Write coalescing is zero in both drivers; both drivers send LOCAL_SERIAL serial consistency on these ordinary statements. Wire probes verify identical representative parameters, including metadata flags. A 128-row read uses five requests: four data pages and a terminal empty page.
 
 Workloads are point SELECT / acknowledged upsert of a 1 KiB blob over 100,000
 keys, and partition SELECT of 128 × 4 KiB rows over 1,024 partitions. Each complete

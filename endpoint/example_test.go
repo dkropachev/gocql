@@ -83,7 +83,7 @@ func ExampleAddress() {
 		return endpoint.Address{Host: peer.HostID.String() + ".nodes.example.com", Port: addr.Port()}, nil
 	})
 	cfg, err := config.New(config.ScyllaV4, "db.example.com:9042").
-		WithTLS(&tls.Config{MinVersion: tls.VersionTLS13}).
+		WithTLS(config.TLS{Config: &tls.Config{MinVersion: tls.VersionTLS13}}).
 		WithAddressTranslator(translator).
 		Build()
 	if err != nil {

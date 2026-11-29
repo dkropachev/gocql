@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
 	"github.com/scylladb/gocql/v2/cql"
+	publicEndpoint "github.com/scylladb/gocql/v2/endpoint"
 	"github.com/scylladb/gocql/v2/internal/connectivity"
 	"github.com/scylladb/gocql/v2/internal/endpoint"
 	frm "github.com/scylladb/gocql/v2/internal/frame"
@@ -33,6 +35,31 @@ import (
 )
 
 func TestDriverConfigReport(t *testing.T) {
+	t.Run("TypedReconnectionBackoff", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			policy settings.ReconnectPolicy
+			want   any
+		}{
+			"Default":        {settings.DefaultReconnect(), reconnectionExponentialUnlimitedReport{Type: "exponential", BaseMs: 1000, MaxMs: 32000}},
+			"ZeroBackoff":    {publicEndpoint.Backoff{}, reconnectionExponentialUnlimitedReport{Type: "exponential", BaseMs: 1000, MaxMs: 32000}},
+			"WithAttempts":   {&publicEndpoint.Backoff{Min: 100 * time.Millisecond, Max: 5 * time.Second, MaxAttempts: 4}, reconnectionExponentialReport{Type: "exponential", BaseMs: 100, MaxMs: 5000, MaxAttempts: 4}},
+			"MaxBelowMin":    {publicEndpoint.Backoff{Min: 2 * time.Second, Max: time.Second}, reconnectionExponentialUnlimitedReport{Type: "exponential", BaseMs: 2000, MaxMs: 2000}},
+			"CustomFunction": {publicEndpoint.ReconnectFunc(func(int) (time.Duration, bool) { return 0, false }), nil},
+		} {
+			t.Run(name, func(t *testing.T) {
+				got := buildTypedReconnectionReport(tc.policy)
+				if tc.want == nil {
+					if _, ok := got.(reconnectionCustomReport); !ok {
+						t.Fatalf("report = %#v, want a custom report", got)
+					}
+					return
+				}
+				if !reflect.DeepEqual(got, tc.want) {
+					t.Fatalf("report = %#v, want %#v", got, tc.want)
+				}
+			})
+		}
+	})
 	t.Run("BuildConnectionReport", func(t *testing.T) {
 		// TestDriverConfigReport/BuildConnectionReport/NodePreference pins connection.node-preference to
 		// the only thing that narrows pool membership: HostFilter. Session.init drops

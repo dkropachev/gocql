@@ -37,6 +37,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/scylladb/gocql/v2/auth"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	endpoint2 "github.com/scylladb/gocql/v2/endpoint"
@@ -393,6 +394,9 @@ func TestSession(t *testing.T) {
 			&cqlerr.ConnectError{Hosts: []cqlerr.HostError{{Err: cqlerr.NewOtherServerError(cqlerr.CodeBadCredentials, "bad password")}}}: false,
 			fmt.Errorf("connect: %w", &cqlerr.ServerMismatchError{}):                                                                      false,
 			&cqlerr.ConnectError{Hosts: []cqlerr.HostError{{Err: &cql.ValidationError{Field: "WithAuth"}}}}:                               false,
+			// An authenticator class auth.Password does not allow cannot
+			// change by retrying.
+			&cqlerr.ConnectError{Hosts: []cqlerr.HostError{{Err: fmt.Errorf("auth: %w", auth.ErrNotAllowed)}}}: false,
 		} {
 			if got := connectRetryable(err); got != want {
 				t.Errorf("connectRetryable(%v) = %v, want %v", err, got, want)

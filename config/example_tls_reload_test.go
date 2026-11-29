@@ -26,7 +26,7 @@ func ExampleNewTLSFileSource() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	cfg, err := config.New(config.ScyllaV4, "192.168.1.1", "192.168.1.2").WithTLSSource(files).Build()
+	cfg, err := config.New(config.ScyllaV4, "192.168.1.1", "192.168.1.2").WithTLS(config.TLS{Source: files}).Build()
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -46,10 +46,10 @@ type rotatingTLS struct{ current atomic.Pointer[tls.Config] }
 func (r *rotatingTLS) TLSConfig() *tls.Config { return r.current.Load() }
 
 // Replace the whole TLS configuration of running sessions.
-func ExampleConfigBuilder_WithTLSSource() {
+func ExampleConfigBuilder_WithTLS_source() {
 	source := &rotatingTLS{}
 	source.current.Store(&tls.Config{MinVersion: tls.VersionTLS13})
-	cfg, err := config.New(config.ScyllaV4, "192.168.1.1").WithTLSSource(source).Build()
+	cfg, err := config.New(config.ScyllaV4, "192.168.1.1").WithTLS(config.TLS{Source: source}).Build()
 	if err != nil {
 		log.Fatal(err)
 	}
