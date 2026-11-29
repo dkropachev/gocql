@@ -295,6 +295,16 @@ func (p PageState) MarshalText() ([]byte, error) {
 	return base64.RawURLEncoding.AppendEncode(nil, b), nil
 }
 
+// Cursor returns the state as an opaque string, the MarshalText form, which
+// ParsePageState reads back: the start state is the empty string, and a
+// complete state round-trips as complete, so a client that sends it back
+// gets an empty, complete page from RunPage. The cursor carries the server's
+// token: authenticate or encrypt it before an untrusted client sees it.
+func (p PageState) Cursor() string {
+	text, _ := p.MarshalText()
+	return string(text)
+}
+
 // UnmarshalText decodes a state MarshalText encoded. Empty text is the start
 // state, so a request without a cursor starts paging, and "AA", the start
 // state of earlier releases, still decodes to it. Any other input is

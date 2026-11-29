@@ -7,8 +7,8 @@ package cql
 // the zero PageState.
 func StartPage() PageState { return PageState{} }
 
-// ParsePageState decodes a cursor PageState.MarshalText encoded, start and
-// completion included. Empty text is the start state, so a request without a
+// ParsePageState decodes a cursor PageState.Cursor or MarshalText encoded,
+// start and completion included. Empty text is the start state, so a request without a
 // cursor starts paging. Any other input it cannot decode is rejected with a
 // ValidationError. The cursor carries the server's paging state: verify it
 // before parsing one an untrusted client sent (see PageState).

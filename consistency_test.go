@@ -4,6 +4,7 @@
 package gocql
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -30,6 +31,16 @@ func TestConsistency(t *testing.T) {
 				}
 			}
 		})
+		// An undefined level fails to marshal, as an undefined Compression
+		// does, rather than writing text UnmarshalText rejects.
+		t.Run("Undefined", func(t *testing.T) {
+			t.Parallel()
+
+			var verr *cql.ValidationError
+			if text, err := cql.Consistency(0x42).MarshalText(); !errors.As(err, &verr) || verr.Field != "consistency" {
+				t.Fatalf("Consistency(0x42).MarshalText() = %q, %v; want a ValidationError for consistency", text, err)
+			}
+		})
 	})
 
 	t.Run("ParseConsistency", func(t *testing.T) {
@@ -38,8 +49,9 @@ func TestConsistency(t *testing.T) {
 			t.Parallel()
 
 			for _, in := range []string{"", "bogus", " one", "LOCAL QUORUM"} {
-				if _, err := cql.ParseConsistency(in); err == nil {
-					t.Fatalf("ParseConsistency(%q) returned no error", in)
+				var verr *cql.ValidationError
+				if _, err := cql.ParseConsistency(in); !errors.As(err, &verr) || verr.Field != "consistency" {
+					t.Fatalf("ParseConsistency(%q) error = %v, want a ValidationError for consistency", in, err)
 				}
 
 				func() {

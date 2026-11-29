@@ -5,6 +5,7 @@ package cql
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 )
 
@@ -30,11 +31,13 @@ func TestCompressionText(t *testing.T) {
 		}
 	}
 	for _, s := range []string{"", "zstd", "Compression(3)"} {
-		if c, err := ParseCompression(s); err == nil {
-			t.Fatalf("ParseCompression(%q) = %v, want an error", s, c)
+		var verr *ValidationError
+		if c, err := ParseCompression(s); !errors.As(err, &verr) || verr.Field != "compression" {
+			t.Fatalf("ParseCompression(%q) = %v, %v; want a ValidationError for compression", s, c, err)
 		}
 	}
-	if _, err := Compression(3).MarshalText(); err == nil {
-		t.Fatal("an undefined Compression marshaled")
+	var verr *ValidationError
+	if _, err := Compression(3).MarshalText(); !errors.As(err, &verr) || verr.Field != "compression" {
+		t.Fatalf("an undefined Compression marshaled with error %v, want a ValidationError", err)
 	}
 }

@@ -161,8 +161,11 @@ func TestPaging(t *testing.T) {
 			if c.Validate() == nil {
 				t.Fatal("negative byte budget")
 			}
-			if _, err := RunPage[cql.EmptyRow](nil, nil, nil, cqltype.CompletePageState(), 0, CompiledOptions{}); !errors.Is(err, cqlerr.ErrPagingComplete) {
-				t.Fatal("complete admitted", err)
+			// A complete state has nothing left to read: RunPage returns an
+			// empty, complete page without touching the session or binding.
+			page, err := RunPage[cql.EmptyRow](nil, nil, nil, cqltype.CompletePageState(), 0, CompiledOptions{})
+			if err != nil || !page.State().Complete() || page.NextInto(new(cql.EmptyRow)) || page.Close() != nil {
+				t.Fatal("complete state did not return an empty complete page", err)
 			}
 		})
 	})

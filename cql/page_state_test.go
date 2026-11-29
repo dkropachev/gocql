@@ -48,6 +48,30 @@ func TestPageState(t *testing.T) {
 		}
 	})
 
+	// TestPageState/Cursor checks that ParsePageState reads back every
+	// state's Cursor, completion included, and that the start state's cursor
+	// is empty.
+	t.Run("Cursor", func(t *testing.T) {
+		if c := startPage().Cursor(); c != "" {
+			t.Fatalf("start cursor = %q, want empty", c)
+		}
+		for name, state := range map[string]PageState{
+			"start":    startPage(),
+			"empty":    pageStateFromToken(nil),
+			"token":    pageStateFromToken([]byte{0, 1, 2, 0xff}),
+			"complete": completePageState(),
+		} {
+			got, err := ParsePageState(state.Cursor())
+			if err != nil || got.kind != state.kind || string(stateToken(got)) != string(stateToken(state)) {
+				t.Fatalf("%s: ParsePageState(%q) = %+v, %v", name, state.Cursor(), got, err)
+			}
+			text, _ := state.MarshalText()
+			if string(text) != state.Cursor() {
+				t.Fatalf("%s: Cursor %q differs from MarshalText %q", name, state.Cursor(), text)
+			}
+		}
+	})
+
 	// TestPageState/Marshal checks that the binary and text encodings round
 	// trip every state, the empty continuation included, and reject other
 	// input.

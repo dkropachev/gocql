@@ -35,9 +35,10 @@ import (
 )
 
 // Example_paging fetches a table two rows at a time. Each RunPage call sends
-// one request; the page's State resumes the next call, here through the text
-// cursor a web API could hand to its client once it authenticates it (see
-// cql.PageState). An empty cursor decodes to the start state.
+// one request; the page's State resumes the next call, here through the
+// Cursor string a web API could hand to its client once it authenticates it
+// (see cql.PageState). An empty cursor decodes to the start state, and a
+// complete one makes RunPage return an empty, complete page without a request.
 func Example_paging() {
 	ctx := context.Background()
 	cfg, err := config.New(config.ScyllaV4, "localhost:9042").Build()
@@ -53,9 +54,9 @@ func Example_paging() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	var cursor []byte // empty: the first page
+	cursor := "" // empty: the first page
 	for {
-		state, err := cql.ParsePageState(string(cursor))
+		state, err := cql.ParsePageState(cursor)
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -73,8 +74,6 @@ func Example_paging() {
 		if page.State().Complete() {
 			break
 		}
-		if cursor, err = page.State().MarshalText(); err != nil {
-			log.Fatal(err)
-		}
+		cursor = page.State().Cursor()
 	}
 }

@@ -963,10 +963,15 @@ func (rt *InternalSessionRuntime) newRowsFromResponse[R any](runctx context.Cont
 
 // RunPage executes one page of b, resuming from state. A pageSize of zero uses
 // the page size options resolve to; cqltype.Unpaged requests the whole result
-// in one response; any other positive value is this page's size.
+// in one response; any other positive value is this page's size. A complete
+// state returns an empty page, also complete, without sending a request.
 func RunPage[R any](ctx context.Context, s *implCluster.Core, b *Bound[R], state cql.PageState, pageSize int32, options CompiledOptions) (*Page[R], error) {
 	return runtimeOf(s).runSinglePage(ctx, b, state, pageSize, options)
 }
+
+// completedPage returns the empty page RunPage returns for a complete state:
+// it has no rows, no columns and a complete State, and holds nothing.
+func completedPage[R any]() *Page[R] { return new(Page[R]) }
 
 // runSinglePage executes one page of b; see RunPage.
 func (rt *InternalSessionRuntime) runSinglePage[R any](ctx context.Context, b *Bound[R], state cql.PageState, pageSize int32, options CompiledOptions) (*Page[R], error) {
@@ -980,7 +985,7 @@ func (rt *InternalSessionRuntime) runSinglePage[R any](ctx context.Context, b *B
 
 func (rt *InternalSessionRuntime) runSinglePageOnce[R any](ctx context.Context, b *Bound[R], state cql.PageState, pageSize int32, options CompiledOptions) (*Page[R], error) {
 	if state.Complete() {
-		return nil, notSent(cqlerr.ErrPagingComplete)
+		return completedPage[R](), nil
 	}
 	// The token may come from an untrusted client; one larger than the
 	// session keeps for its own executions is refused before it is sent.

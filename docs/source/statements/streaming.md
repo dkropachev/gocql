@@ -1,7 +1,9 @@
 # Streaming into caller storage
 
 `session.PrepareStream(ctx, cql.NewStreamStatement(text, params, decoder))`
-prepares directly for caller-storage decoding. Its immutable
+prepares directly for caller-storage decoding. A stream reads rows, so
+`NewStreamStatement` marks it idempotent, as `cql.Select` does; call
+`WithIdempotent(false)` on one whose CQL changes something. Its immutable
 `PreparedStream` handle can be shared; `prepared.Worker()` creates
 a `StreamWorker` for one goroutine. Streaming is always prepared; `Rows` supplies the
 streaming decoder. The worker's `Run(ctx, parameters)` method returns a cursor; `NextInto(&row)` decodes

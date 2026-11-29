@@ -590,6 +590,7 @@ package cql
 	type cql.OutputField[R any] interface (sealed)
 	type cql.PageState struct
 		cql.PageState method (T) Complete() bool
+		cql.PageState method (T) Cursor() string
 		cql.PageState method (T) MarshalBinary() ([]byte, error)
 		cql.PageState method (T) MarshalText() ([]byte, error)
 		cql.PageState method (T) More() bool
@@ -1018,7 +1019,6 @@ package cqlerr
 	var cqlerr.ErrNoKeyspace error
 	var cqlerr.ErrNoStreams error
 	var cqlerr.ErrNoTable error
-	var cqlerr.ErrPagingComplete error
 	var cqlerr.ErrPagingNoProgress error
 	var cqlerr.ErrPagingStateLimit error
 	var cqlerr.ErrReadHeaderTimeout error

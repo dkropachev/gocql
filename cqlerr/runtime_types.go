@@ -16,9 +16,6 @@ var (
 	// ErrPagingStateLimit reports a paging state over the size limit, or a
 	// paging history that grew past its limits.
 	ErrPagingStateLimit = errors.New("gocql: paging state history limit exceeded")
-	// ErrPagingComplete reports an attempt to resume paging from the last
-	// page of a result. Nothing was sent.
-	ErrPagingComplete = errors.New("gocql: completed page cannot be resumed")
 	// ErrPagingNoProgress reports that the server returned a paging state
 	// the query had already seen, so paging would loop.
 	ErrPagingNoProgress = errors.New("gocql: paging made no progress")

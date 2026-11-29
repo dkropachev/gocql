@@ -112,14 +112,17 @@ func (c Consistency) IsSerial() bool {
 }
 
 // MarshalText implements encoding.TextMarshaler with the level's String
-// form. Its error is always nil.
+// form, and returns a ValidationError for a value String does not name.
 func (c Consistency) MarshalText() (text []byte, err error) {
+	if c > ConsistencyLocalOne {
+		return nil, typeValidation("consistency", "undefined level %d", uint16(c))
+	}
 	return []byte(c.String()), nil
 }
 
 // UnmarshalText implements encoding.TextUnmarshaler. It accepts the protocol
-// names String returns for the defined levels, in any case, and returns an
-// error for any other text.
+// names String returns for the defined levels, in any case, and returns a
+// ValidationError whose Field is "consistency" for any other text.
 func (c *Consistency) UnmarshalText(text []byte) error {
 	switch strings.ToUpper(string(text)) {
 	case "ANY":
@@ -145,13 +148,14 @@ func (c *Consistency) UnmarshalText(text []byte) error {
 	case "LOCAL_ONE":
 		*c = ConsistencyLocalOne
 	default:
-		return fmt.Errorf("invalid consistency %q", string(text))
+		return typeValidation("consistency", "unknown level %q", string(text))
 	}
 	return nil
 }
 
 // ParseConsistency parses a consistency name, such as "local_quorum",
-// ignoring case. It is Consistency.UnmarshalText for a string.
+// ignoring case. It is Consistency.UnmarshalText for a string, so it rejects
+// an unknown name with a ValidationError.
 func ParseConsistency(s string) (Consistency, error) {
 	var consistency Consistency
 	err := consistency.UnmarshalText([]byte(s))

@@ -51,7 +51,7 @@ func unsent(err error) bool {
 	}
 	switch err {
 	case ErrNoConnections, ErrBusy, ErrConditionalExec, //nolint:errorlint // one node of a tree walkErrors walks
-		ErrNoStreams, ErrNoConnectionsStarted, ErrUseStmt, ErrPagingComplete,
+		ErrNoStreams, ErrNoConnectionsStarted, ErrUseStmt,
 		context.Canceled, context.DeadlineExceeded, ErrRequestTimeout:
 		return true
 	}

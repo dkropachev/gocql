@@ -1141,9 +1141,10 @@ completion. State remains available after page closure. The raw server token
 is not exported, because it alone cannot tell start from completion; the
 MarshalBinary/MarshalText forms and ParsePageState carry the whole state. The
 zero PageState and StartPage() mean start; use More/Complete to distinguish
-the others. A continuation with zero token bytes still has More()==true. Complete is
-output-only: passing it to RunPage returns cqlerr.ErrPagingComplete before
-admission/I/O. The page size cql.Unpaged (math.MaxInt32) resolves to
+the others. A continuation with zero token bytes still has More()==true.
+PageState.Cursor() is the MarshalText form as a string; ParsePageState reads
+it back, completion included. Passing a complete state to RunPage returns an
+empty page whose State is complete, before admission/I/O. The page size cql.Unpaged (math.MaxInt32) resolves to
 a request without a page size and rejects an explicit nonzero prefetch. Exec of a
 prepared statement whose PREPARE metadata has result columns fails before sending,
 except at SERIAL or LOCAL_SERIAL; otherwise Exec drains and
@@ -2344,7 +2345,7 @@ last check's version per host and unreachable hosts, and the cause, which is
 conditions are sentinels tested with `errors.Is`: among them `ErrBusy`,
 `ErrClosed`, `ErrStaleRows`, `ErrNoKeyspace`,
 `ErrNoTable`, `ErrNoCurrentRow`, `ErrRequestTimeout`, `ErrNoConnections`,
-`ErrConditionalExec`, `ErrPagingNoProgress`, `ErrPagingComplete` and
+`ErrConditionalExec`, `ErrPagingNoProgress` and
 `ErrPagingStateLimit`; a released borrowed view reports `cql.ErrReleased`,
 which package `cql` defines. Typed driver errors include `ValidationError`,
 `UnsupportedSettingError`, `CodecError` (column/index/nested path and stage),

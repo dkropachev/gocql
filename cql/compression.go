@@ -41,17 +41,17 @@ func (c Compression) String() string {
 }
 
 // MarshalText implements encoding.TextMarshaler with the name String
-// returns, and returns an error for a value String does not name.
+// returns, and returns a ValidationError for a value String does not name.
 func (c Compression) MarshalText() ([]byte, error) {
 	if c > SnappyCompression {
-		return nil, fmt.Errorf("invalid compression %v", c)
+		return nil, typeValidation("compression", "undefined algorithm %d", uint8(c))
 	}
 	return []byte(c.String()), nil
 }
 
 // UnmarshalText implements encoding.TextUnmarshaler. It accepts the names
-// String returns, "none", "lz4" and "snappy", in any case, and returns an
-// error for any other text.
+// String returns, "none", "lz4" and "snappy", in any case, and returns a
+// ValidationError whose Field is "compression" for any other text.
 func (c *Compression) UnmarshalText(text []byte) error {
 	switch strings.ToLower(string(text)) {
 	case "none":
@@ -61,13 +61,14 @@ func (c *Compression) UnmarshalText(text []byte) error {
 	case "snappy":
 		*c = SnappyCompression
 	default:
-		return fmt.Errorf("invalid compression %q; want none, lz4 or snappy", string(text))
+		return typeValidation("compression", "unknown algorithm %q; want none, lz4 or snappy", string(text))
 	}
 	return nil
 }
 
 // ParseCompression parses a compression name, such as "lz4", ignoring
-// case. It is Compression.UnmarshalText for a string.
+// case. It is Compression.UnmarshalText for a string, so it rejects an
+// unknown name with a ValidationError.
 func ParseCompression(s string) (Compression, error) {
 	var c Compression
 	err := c.UnmarshalText([]byte(s))

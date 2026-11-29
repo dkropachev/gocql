@@ -287,12 +287,12 @@ for user, err := range page.All(nil) { // closes the page when the loop ends
 	}
 	// use user
 }
-next := page.State()
-cursor, err := next.MarshalText() // the opaque cursor to hand out
+cursor := page.State().Cursor() // the opaque cursor to hand out
 ```
 
 `cql.ParsePageState(cursor)` restores the state, start and completion
-included, an empty cursor being the start. v1's raw `PageState()` bytes have
+included, an empty cursor being the start; `RunPage` with a complete state
+returns an empty, complete page without sending a request. v1's raw `PageState()` bytes have
 no v2 equivalent: they cannot tell the start from completion. The cursor carries server state: authenticate or encrypt it before giving
 it to an untrusted client. See [paging](statements/paging.md).
 

@@ -525,7 +525,9 @@ func (p *Prepared[P, R]) Run(ctx context.Context, value P, options CompiledOptio
 // RunPage binds value and executes one page of the statement, resuming from
 // state, as Query.RunPage does with pageSize. The page holds one of the
 // statement's pooled queries until it is closed, as Run's rows do. Options are
-// as for Exec. RunPage is safe for concurrent use; each Page is not.
+// as for Exec. A complete state returns an empty, complete page without
+// taking a pooled query or sending a request, after the same closed-session
+// and context checks as any other call. RunPage is safe for concurrent use; each Page is not.
 func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int32, options CompiledOptions) (*Page[R], error) {
 	pool, err := p.pool()
 	if err == nil {
@@ -533,6 +535,20 @@ func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageSta
 	}
 	if err != nil {
 		return nil, err
+	}
+	if state.Complete() {
+		// Nothing is left to read, so no pooled query is taken, but the
+		// context and the closed pool are checked as for any other call.
+		if ctx == nil {
+			return nil, notSent(cqltype.TypeValidation("context", "nil context"))
+		}
+		if err := transport.ContextError(ctx); err != nil {
+			return nil, notSent(err)
+		}
+		if pool.base.closed.Load() {
+			return nil, notSent(cqlerr.ErrClosed)
+		}
+		return completedPage[R](), nil
 	}
 	return pool.runPage(ctx, value, state, pageSize, options)
 }

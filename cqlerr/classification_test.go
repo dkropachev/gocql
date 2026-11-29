@@ -29,7 +29,6 @@ var sentinels = map[string]struct {
 	"ErrNoCurrentRow":                 {ErrNoCurrentRow, "gocql: no current row"},
 	"ErrNoStreams":                    {ErrNoStreams, "gocql: no streams available on connection"},
 	"ErrNoTable":                      {ErrNoTable, "gocql: table not found or not set"},
-	"ErrPagingComplete":               {ErrPagingComplete, "gocql: completed page cannot be resumed"},
 	"ErrPagingNoProgress":             {ErrPagingNoProgress, "gocql: paging made no progress"},
 	"ErrPagingStateLimit":             {ErrPagingStateLimit, "gocql: paging state history limit exceeded"},
 	"ErrRequestTimeout":               {ErrRequestTimeout, "gocql: request timeout exceeded"},

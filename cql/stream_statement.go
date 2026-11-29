@@ -20,15 +20,17 @@ type StreamStatement[P, R any] struct {
 	// CQL is the statement's text.
 	CQL string
 	// Idempotent marks the statement safe to run more than once, as
-	// Statement.Idempotent does.
+	// Statement.Idempotent does. NewStreamStatement sets it; a literal
+	// leaves it false.
 	Idempotent bool
 }
 
 // NewStreamStatement returns a streaming statement of text with params and
-// rows, its type arguments inferred from them. It is not Idempotent; use
-// WithIdempotent.
+// rows, its type arguments inferred from them. A stream reads rows, so, as
+// Select's, the statement is Idempotent; WithIdempotent(false) clears it for
+// one whose CQL changes something, such as a conditional write.
 func NewStreamStatement[P, R any](text string, params ParamEncoder[P], rows StreamRowDecoder[R]) StreamStatement[P, R] {
-	return StreamStatement[P, R]{CQL: text, Params: params, Rows: rows}
+	return StreamStatement[P, R]{CQL: text, Params: params, Rows: rows, Idempotent: true}
 }
 
 // WithIdempotent returns a copy of s with Idempotent set to idempotent.

@@ -37,10 +37,12 @@ func TestStatementConstructors(t *testing.T) {
 		t.Errorf("WithBindMarkers = %+v, original %+v", m, w)
 	}
 	stream := NewStreamStatement("SELECT v FROM t WHERE k=?", params, StreamOneColumn(StreamInt32))
-	if stream.CQL != "SELECT v FROM t WHERE k=?" || stream.Params == nil || stream.Rows == nil || stream.Idempotent {
+	// A stream reads rows, so NewStreamStatement marks it idempotent, as
+	// Select does.
+	if stream.CQL != "SELECT v FROM t WHERE k=?" || stream.Params == nil || stream.Rows == nil || !stream.Idempotent {
 		t.Errorf("NewStreamStatement = %+v", stream)
 	}
-	if i := stream.WithIdempotent(true); !i.Idempotent || stream.Idempotent {
+	if i := stream.WithIdempotent(false); i.Idempotent || !stream.Idempotent {
 		t.Errorf("StreamStatement.WithIdempotent = %+v", i)
 	}
 	if _, err := NoParams.Compile(Columns{}); err != nil {

@@ -5,21 +5,25 @@ package gocql
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 )
 
 // TestPageStateResumesOnAnotherSession checks that a page state,
 // carried as a text cursor the way an application would hand it to a client and
 // back, resumes the same statement on another session: the second session
-// sends the token unchanged and returns the next page.
+// sends the token unchanged and returns the next page. The last page's
+// cursor, sent back once more, returns an empty, complete page and sends
+// nothing.
 func TestPageStateResumesOnAnotherSession(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	run := func(state cql.PageState) (string, cql.PageState, []gridRequest) {
+	run := func(state cql.PageState, worker bool) (string, cql.PageState, []gridRequest) {
 		t.Helper()
 		s, _, peers := runtimeTestSession(t, 1)
 		srv := newGridServer(t, peers[0], gridPages(t))
@@ -29,7 +33,17 @@ func TestPageStateResumesOnAnotherSession(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		page, err := p.RunPage(ctx, gridKey, state, 2)
+		var page *Page[[]byte]
+		if worker {
+			w, werr := p.Worker()
+			if werr != nil {
+				t.Fatal(werr)
+			}
+			defer w.Close()
+			page, err = w.RunPage(ctx, gridKey, state, 2)
+		} else {
+			page, err = p.RunPage(ctx, gridKey, state, 2)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,24 +58,99 @@ func TestPageStateResumesOnAnotherSession(t *testing.T) {
 		}
 		return rows, page.State(), srv.sent()
 	}
-	rows, state, _ := run(cql.StartPage())
+	rows, state, _ := run(cql.StartPage(), false)
 	if rows != "ab" || !state.More() {
 		t.Fatalf("first page %q, more %v", rows, state.More())
 	}
 	token := cqltype.PageToken(state)
-	cursor, err := state.MarshalText()
+	resumed, err := cql.ParsePageState(state.Cursor())
 	if err != nil {
 		t.Fatal(err)
 	}
-	resumed, err := cql.ParsePageState(string(cursor))
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows, state, sent := run(resumed)
+	rows, state, sent := run(resumed, false)
 	if rows != "c" || !state.Complete() {
 		t.Fatalf("resumed page %q, complete %v", rows, state.Complete())
 	}
 	if len(sent) != 1 || sent[0].pageState != string(token) {
 		t.Fatalf("second session sent %+v, want page state %q", sent, token)
 	}
+	done, err := cql.ParsePageState(state.Cursor())
+	if err != nil || !done.Complete() {
+		t.Fatalf("complete cursor %q parsed to %+v, %v", state.Cursor(), done, err)
+	}
+	for _, worker := range []bool{false, true} {
+		rows, state, sent = run(done, worker)
+		if rows != "" || !state.Complete() || len(sent) != 0 {
+			t.Fatalf("complete state (worker %v) returned rows %q, complete %v, sent %+v; want an empty complete page and no request", worker, rows, state.Complete(), sent)
+		}
+	}
+}
+
+// TestCompletePageStateChecks checks that RunPage with a complete state,
+// which sends nothing, still refuses a closed worker or session, a worker
+// with an open handle, and a nil or cancelled context.
+func TestCompletePageStateChecks(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var done cql.PageState
+	if err := done.UnmarshalBinary([]byte{2}); err != nil || !done.Complete() {
+		t.Fatalf("complete state %+v, %v", done, err)
+	}
+	cancelled, cancelNow := context.WithCancel(ctx)
+	cancelNow()
+	s, _, peers := runtimeTestSession(t, 1)
+	srv := newGridServer(t, peers[0], gridPages(t))
+	defer srv.stop(t, peers[0])
+	defer func() { _ = s.Close() }()
+	p, err := s.Prepare(ctx, gridSelect())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := p.Worker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	check := func(name string, page *Page[[]byte], err, want error) {
+		t.Helper()
+		if !errors.Is(err, want) || page != nil {
+			t.Errorf("%s: RunPage returned %v, %v; want %v", name, page, err, want)
+		}
+	}
+
+	page, err := w.RunPage(cancelled, gridKey, done, 2)
+	check("Worker, cancelled ctx", page, err, context.Canceled)
+	page, err = p.RunPage(cancelled, gridKey, done, 2)
+	check("Prepared, cancelled ctx", page, err, context.Canceled)
+	var nilCtx context.Context
+	if page, err = w.RunPage(nilCtx, gridKey, done, 2); err == nil || page != nil {
+		t.Errorf("Worker, nil ctx: RunPage returned %v, %v; want an error", page, err)
+	}
+	if page, err = p.RunPage(nilCtx, gridKey, done, 2); err == nil || page != nil {
+		t.Errorf("Prepared, nil ctx: RunPage returned %v, %v; want an error", page, err)
+	}
+
+	rows, err := w.Run(ctx, gridKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err = w.RunPage(ctx, gridKey, done, 2)
+	check("Worker, open Rows", page, err, cqlerr.ErrBusy)
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	page, err = w.RunPage(ctx, gridKey, done, 2)
+	if err != nil || !page.State().Complete() {
+		t.Fatalf("Worker after Rows.Close: RunPage returned %v, %v; want a complete page", page, err)
+	}
+	page.Close()
+
+	w.Close()
+	page, err = w.RunPage(ctx, gridKey, done, 2)
+	check("Worker, closed", page, err, cqlerr.ErrClosed)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	page, err = p.RunPage(ctx, gridKey, done, 2)
+	check("Prepared, closed session", page, err, cqlerr.ErrClosed)
 }

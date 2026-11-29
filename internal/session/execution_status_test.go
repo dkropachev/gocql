@@ -14,7 +14,6 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/internal/binding"
-	"github.com/scylladb/gocql/v2/internal/cqltype"
 	frm "github.com/scylladb/gocql/v2/internal/frame"
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/retry"
@@ -279,13 +278,6 @@ func TestExecutionStatusRefused(t *testing.T) {
 			_, err := RunPage(ctx, s, bound, cql.StartPage(), -1, CompiledOptions{})
 			return err
 		}, nil},
-		{"CompletedPage", func(t *testing.T) error {
-			s, _, _ := runtimeTestSession(t, 1)
-			bound := runtimeQuery(t)
-			defer bound.Close()
-			_, err := RunPage(ctx, s, bound, cqltype.CompletePageState(), 0, CompiledOptions{})
-			return err
-		}, cqlerr.ErrPagingComplete},
 		{"EmptyBatch", func(t *testing.T) error {
 			s, _, _ := runtimeTestSession(t, 1)
 			_, err := InternalWrapSession(s).ExecBatch(ctx, &Batch{}, CompiledOptions{})
