@@ -131,7 +131,7 @@ func withoutHost(tiers [][]byte, host byte) [][]byte {
 // drops it from the plan and changes nothing else, and with host 1 measured
 // slow by latency-aware routing, which moves it after every other host.
 func TestPolicyOptions(t *testing.T) {
-	vnode := routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some[int64](1), Kind: cql.OrdinaryStatement, Consistency: cql.Quorum}
+	vnode := routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some[int64](1), StatementKind: cql.OrdinaryStatement, Consistency: cql.Quorum}
 	tablet := vnode
 	tablet.Table, tablet.Token = "tt", cql.Some[int64](50)
 	outside := tablet
@@ -194,8 +194,8 @@ func TestPolicyOptions(t *testing.T) {
 						// Host 1 is measured first; the faster host 2 then
 						// publishes the decision that host 1 is slow.
 						start := time.Now()
-						policy.Learn(routing.AttemptEvent{Target: metadata.Target{HostID: cql.UUID{15: 1}}, Started: start, Latency: time.Second})
-						policy.Learn(routing.AttemptEvent{Target: metadata.Target{HostID: cql.UUID{15: 2}}, Started: start, Latency: time.Millisecond})
+						policy.Learn(routing.AttemptEvent{AttemptStart: routing.AttemptStart{Target: metadata.Target{HostID: cql.UUID{15: 1}}, Started: start}, Latency: time.Second})
+						policy.Learn(routing.AttemptEvent{AttemptStart: routing.AttemptStart{Target: metadata.Target{HostID: cql.UUID{15: 2}}, Started: start}, Latency: time.Millisecond})
 					}
 					for range 20 {
 						if hosts := policyHosts(policy, test.info, m); !inTiers(hosts, variant.tiers) {
@@ -265,13 +265,13 @@ func TestPolicyOptions(t *testing.T) {
 		if err := policy.Validate(m.Public()); err != nil {
 			t.Fatal(err)
 		}
-		if hosts := policyHosts(policy, routing.Info{Kind: cql.OrdinaryStatement}, m); !inTiers(hosts, [][]byte{{1, 4}, {2}}) {
+		if hosts := policyHosts(policy, routing.Info{StatementKind: cql.OrdinaryStatement}, m); !inTiers(hosts, [][]byte{{1, 4}, {2}}) {
 			t.Fatalf("plan %v, want rack r1 of the session's datacenter a, then the rest of a", hosts)
 		}
 	})
 
 	t.Run("LocalConsistencyStaysLocal", func(t *testing.T) {
-		local := routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some[int64](1), Kind: cql.OrdinaryStatement, Consistency: cql.LocalQuorum}
+		local := routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some[int64](1), StatementKind: cql.OrdinaryStatement, Consistency: cql.LocalQuorum}
 		policy := routing.NewPolicy(routing.Options{Datacenter: "a", AllowRemote: true, FixedReplicaOrder: true, NoLeaderAware: true})
 		m := optionsSnapshot(t, nil)
 		if hosts := policyHosts(policy, local, m); !inTiers(hosts, [][]byte{{1, 2}, {4}}) {
@@ -311,7 +311,7 @@ func TestPolicyOptions(t *testing.T) {
 // shard of the host after. It ignores the request's token and locality, but
 // not the host filter.
 func TestSingleTarget(t *testing.T) {
-	info := routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some[int64](1), Kind: cql.OrdinaryStatement}
+	info := routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some[int64](1), StatementKind: cql.OrdinaryStatement}
 	shard := func(id byte, shard uint32, strict bool) metadata.Target {
 		target := optionsTarget(id, shard)
 		target.AnyShardFallback = !strict
@@ -378,12 +378,12 @@ func TestTabletMigration(t *testing.T) {
 			}
 			next := implRouting.InternalClonePlacementSnapshot(m)
 			implRouting.SnapshotData(next).InternalPlacements = implRouting.SnapshotData(next).InternalPlacements.Put(tabletTable, placement)
-			at50 := routing.Info{Keyspace: "ks", Table: "tt", Token: cql.Some[int64](50), Kind: cql.OrdinaryStatement}
+			at50 := routing.Info{Keyspace: "ks", Table: "tt", Token: cql.Some[int64](50), StatementKind: cql.OrdinaryStatement}
 			old := m
 			oldFirst := planRoutes(policy, at50, old)[0]
 			m = next
 			for token, want := range step.first {
-				info := routing.Info{Keyspace: "ks", Table: "tt", Token: cql.Some(token), Kind: cql.OrdinaryStatement}
+				info := routing.Info{Keyspace: "ks", Table: "tt", Token: cql.Some(token), StatementKind: cql.OrdinaryStatement}
 				replicas, err := next.Replicas("ks", "tt", token)
 				if want == ([2]int{}) && errors.Is(err, metadata.ErrPlacementUnknown) {
 					continue

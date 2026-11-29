@@ -57,8 +57,19 @@ type Attempt struct {
 	Err error
 	// Keyspace and Table name the statement's table, when known.
 	Keyspace, Table string
-	// Attempt is the 1-based number of the failed attempt.
+	// Attempt is the 1-based number of the failed attempt among the page's
+	// attempts, speculative attempts included.
 	Attempt int
+	// InFlight counts the page's other attempts whose outcome the driver
+	// has not handled yet: still running, or finished but not yet reported.
+	// A policy may stop while InFlight is above zero and let one of them
+	// answer; the driver waits for them before it fails the page.
+	InFlight int
+	// Started counts the page's attempts started so far, speculative ones
+	// and the failed one included, plus the retries a policy scheduled with
+	// a Delay that have not started yet. Attempts can fail out of order, so
+	// Attempt+InFlight does not bound it. Zero means unknown.
+	Started int
 	// Idempotent reports that the request was marked idempotent.
 	Idempotent bool
 	// Consistency is the consistency level the attempt used.
@@ -76,6 +87,10 @@ type Attempt struct {
 	Batch cql.Option[cql.BatchKind]
 	// ExecutionStatus reports what this attempt may have done on the cluster.
 	ExecutionStatus cqlerr.ExecutionStatus
+	// Speculative reports that the failed attempt was a speculative one,
+	// started by the SpeculationPolicy while an earlier attempt of the same
+	// page was still running.
+	Speculative bool
 	// Target is the host, and shard, the failed attempt was sent to, as in
 	// routing.AttemptEvent.Target. It is zero when the attempt failed
 	// before a connection was chosen.

@@ -27,6 +27,7 @@ package cqlerr
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 
 	"github.com/scylladb/gocql/v2/cql"
 )
@@ -652,6 +653,19 @@ type OtherServerError struct {
 // it to build the server errors the policy sees.
 func NewOtherServerError(code ErrorCode, message string) *OtherServerError {
 	return &OtherServerError{serverError: serverError{message: message}, code: code}
+}
+
+// WithServerMessage sets the message and the warnings e reports, as the
+// server's response would, and returns e. Tests of code that reads a server
+// error's Message or Warnings can use it to build one, typed or not:
+//
+//	err := cqlerr.WithServerMessage(&cqlerr.WriteTimeoutError{WriteType: cqlerr.WriteTypeSimple}, "timed out", "slow replica")
+//
+// It changes e in place, so e must not be nil; the driver's errors are
+// pointers. It keeps its own copy of warnings.
+func WithServerMessage[T ServerError](e T, message string, warnings ...string) T {
+	e.setBase(message, slices.Clone(warnings))
+	return e
 }
 
 // Code returns the error's code.

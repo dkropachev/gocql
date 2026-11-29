@@ -63,7 +63,7 @@ func TestLatency(t *testing.T) {
 					if plan.InternalPenalty(Target{HostID: host}) {
 						t.Fatal("abandoned claim did not expire")
 					}
-					policy.Learn(routing.AttemptEvent{Target: Target{HostID: host}, Started: test.now, Latency: time.Millisecond})
+					policy.Learn(routing.AttemptEvent{AttemptStart: routing.AttemptStart{Target: Target{HostID: host}, Started: test.now}, Latency: time.Millisecond})
 					sample.mu.Lock()
 					observed := sample.nextProbe
 					sample.mu.Unlock()
@@ -170,11 +170,11 @@ func TestLatency(t *testing.T) {
 			// Exactly one replica keeps first-target selection deterministic. A healthy
 			// nonreplica must be preferred while another plan owns the retry probe.
 			SnapshotData(snapshot).InternalRanges["ks"][0].Replicas = []metadata.Target{{HostID: slow}}
-			policy.Learn(routing.AttemptEvent{Target: metadata.Target{HostID: healthy}, Started: time.Now().Add(-2 * time.Minute), Latency: time.Millisecond})
-			policy.Learn(routing.AttemptEvent{Target: metadata.Target{HostID: slow}, Started: time.Now().Add(-2 * time.Minute), Latency: 10 * time.Millisecond})
+			policy.Learn(routing.AttemptEvent{AttemptStart: routing.AttemptStart{Target: metadata.Target{HostID: healthy}, Started: time.Now().Add(-2 * time.Minute)}, Latency: time.Millisecond})
+			policy.Learn(routing.AttemptEvent{AttemptStart: routing.AttemptStart{Target: metadata.Target{HostID: slow}, Started: time.Now().Add(-2 * time.Minute)}, Latency: 10 * time.Millisecond})
 			// Publish both real samples; the regular hourly updater is deliberately idle.
 			policy.InternalDecisions.Store(&InternalRoutingDecisions{InternalSlow: map[cql.UUID]time.Time{slow: time.Now().Add(-time.Minute)}})
-			info := routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true}, Kind: cql.OrdinaryStatement}
+			info := routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true}, StatementKind: cql.OrdinaryStatement}
 			// Constructing an abandoned plan must not reserve a probe.
 			_ = NewPlan(policy, info, snapshot)
 			start := make(chan struct{})
@@ -213,7 +213,7 @@ func TestLatency(t *testing.T) {
 			}
 			// A completed probe restarts its retry interval even before the decision
 			// updater publishes again; sharing a policy shares the reservation state.
-			policy.Learn(routing.AttemptEvent{Target: metadata.Target{HostID: slow}, Started: future, Latency: 10 * time.Millisecond})
+			policy.Learn(routing.AttemptEvent{AttemptStart: routing.AttemptStart{Target: metadata.Target{HostID: slow}, Started: future}, Latency: 10 * time.Millisecond})
 			plan := NewPlan(policy, info, snapshot).(*InternalLazyRoutingPlan)
 			plan.InternalNow = future.Add(20 * time.Millisecond)
 			if target, ok := InternalNextTarget(plan); !ok || target.HostID == slow {
@@ -232,7 +232,7 @@ func TestLatency(t *testing.T) {
 				if i == 0 {
 					latency = time.Second
 				}
-				p.Learn(routing.AttemptEvent{Target: metadata.Target{HostID: h.HostID}, Started: time.Now(), Latency: latency})
+				p.Learn(routing.AttemptEvent{AttemptStart: routing.AttemptStart{Target: metadata.Target{HostID: h.HostID}, Started: time.Now()}, Latency: latency})
 			}
 			_ = NewPlan(p, routing.Info{}, m)
 			ids := v2PlanIDs(NewPlan(p, routing.Info{}, m))

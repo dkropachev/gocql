@@ -27,15 +27,23 @@ import (
 //
 // It retries in place a read timeout that had enough replicas but no data,
 // and an idempotent logged batch whose batch log write timed out. It moves an
-// idempotent request on after a coordinator server error. Every
-// other server error stops. Any other failure moves on only for an idempotent
-// request or an attempt whose status is cqlerr.NotExecuted. The caller's
-// cancellation or deadline never retries.
+// idempotent request that is not a possible lightweight transaction
+// (Attempt.StatementKind is cql.OrdinaryStatement) on after a coordinator
+// server error. Every other server error stops. Any other failure moves on
+// only when Attempt.Retryable holds: the error is transient, and the attempt
+// did not execute or the request is idempotent and not a possible
+// lightweight transaction. So a codec error or a closed session stops even
+// for an idempotent request, and a conditional request that may have run
+// stops after a lost connection or ErrTimeoutNoResponse even when marked
+// idempotent. The caller's cancellation or deadline never retries.
 //
 // The zero Safe is ready to use.
 type Safe struct {
-	// MaxAttempts bounds the attempts, the first included; zero or less
-	// means three.
+	// MaxAttempts bounds the page's attempts, the first included; zero or
+	// less means three. Speculative attempts count, as Attempt.Started
+	// does: Safe stops once the attempts started or scheduled reach the
+	// bound, even while some of them are still running. When Started is
+	// zero, it counts Attempt+InFlight.
 	MaxAttempts int
 }
 
@@ -45,7 +53,11 @@ func (p Safe) Decide(a Attempt) Decision {
 	if limit <= 0 {
 		limit = 3
 	}
-	if a.Attempt >= limit || errors.Is(a.Err, context.Canceled) || errors.Is(a.Err, context.DeadlineExceeded) {
+	started := a.Started
+	if started <= 0 {
+		started = a.Attempt + a.InFlight
+	}
+	if started >= limit || errors.Is(a.Err, context.Canceled) || errors.Is(a.Err, context.DeadlineExceeded) {
 		return Decision{}
 	}
 	if _, ok := errors.AsType[*cqlerr.UnavailableError](a.Err); ok {
@@ -70,7 +82,7 @@ func (p Safe) Decide(a Attempt) Decision {
 			}
 			return Decision{Action: Next}
 		}
-		if a.Idempotent && server.Code() == cqlerr.CodeServer {
+		if a.Idempotent && a.StatementKind == cql.OrdinaryStatement && server.Code() == cqlerr.CodeServer {
 			return Decision{Action: Next}
 		}
 		return Decision{}
@@ -84,7 +96,7 @@ func (p Safe) Decide(a Attempt) Decision {
 	if _, ok := errors.AsType[*cql.ProtocolError](a.Err); ok {
 		return Decision{}
 	}
-	if a.Idempotent || a.ExecutionStatus == cqlerr.NotExecuted {
+	if a.Retryable() {
 		return Decision{Action: Next}
 	}
 	return Decision{}

@@ -46,7 +46,7 @@ func TestRequestIdempotence(t *testing.T) {
 			options.InternalProfile.Idempotent = tc.profile
 			options.InternalOptions.Idempotent = tc.option
 			r := InternalExecutionRequest{idempotent: tc.statement, options: options, hasCounter: tc.counter}
-			r.routing.Kind = tc.kind
+			r.routing.StatementKind = tc.kind
 			if got := r.isIdempotent(); got != tc.want {
 				t.Fatalf("isIdempotent() = %v, want %v", got, tc.want)
 			}

@@ -111,7 +111,8 @@ documented methods.
   policies. A later capability is a new optional interface the driver
   detects with a type assertion, never a new method on the existing one.
 - **Function adapters accompany single-method interfaces**, for example
-  `retry.PolicyFunc`, `endpoint.DialerFunc` and `endpoint.TranslatorFunc`.
+  `retry.PolicyFunc`, `routing.PlanFunc`, `endpoint.DialerFunc` and
+  `endpoint.TranslatorFunc`.
 - **Errors.** An error type lives in the lowest public package that
   produces it, as `strconv.NumError` lives in `strconv`. `cql` holds
   `ValidationError` and `CodecError`, which its own functions return;
@@ -251,10 +252,10 @@ documented methods.
   optional `Validator` and `Learner` interfaces of a policy,
   `TokenPartitionerFunc`, `Options`, `LatencyOptions`, `Info`, `PartitionKey`
   `AttemptEvent` (which `Learner.Learn` consumes) and the `AttemptStart` the
-  `observe.Hooks.Attempt` hook takes with it, the built-in policy
+  `observe.Hooks.Attempt` hook takes with it and `AttemptEvent` embeds, the built-in policy
   constructors (`NewPolicy`, `SingleTarget`) and the `*Builtin` they return,
   and the functions a custom policy picks with (`PlanOf`, `HostRoutes`,
-  `ReplicaRoutes`). The built-in policies are the session's: `NewPolicy`
+  `ReplicaRoutes`, and the `PlanFunc` adapter). The built-in policies are the session's: `NewPolicy`
   returns a `*Builtin` that builds the session's policy on first use, and
   invalid options fail the profile's `Build` and the policy's `Validate`.
 - **Must not contain:** pool handles or connection state.

@@ -58,21 +58,37 @@ path, where the first route serves the request:
   A plan returns its routes lazily; `routing.PlanOf(routes...)` makes one
   from routes already in a slice.
 
+A policy with no cheap first route can be a function: `routing.PlanFunc`
+adapts a `func(routing.Info, *metadata.Snapshot) routing.Plan` to `Policy`,
+with a `Pick` that returns false and a `Fallback` that calls the function.
+
+```go
+policy := routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
+	if replicas := routing.ReplicaRoutes(m, info); len(replicas) > 0 {
+		return routing.PlanOf(replicas...)
+	}
+	return routing.PlanOf(routing.HostRoutes(m)...)
+})
+```
+
 A policy may also implement two optional interfaces:
 
 - `routing.Validator`: `Validate` checks the policy against a snapshot. The
   session calls it once per snapshot before routing with the policy; while it
   fails, so do the requests the policy would route, and Connect fails when it
   fails for the default profile's policy.
-- `routing.Learner`: `Learn` receives every attempt's outcome.
+- `routing.Learner`: `Learn` receives every attempt's outcome, a
+  `routing.AttemptEvent`: the `routing.AttemptStart` the attempt began with,
+  embedded, and its error, latency and status.
 
 Package `routing/routingtest` builds snapshots from hosts, schema, token
 ranges and tablets, so a policy can be tested without a cluster;
 `routingtest.Host` makes an up, connected host, `Cluster.Tables` adds
 tables without writing their schema, and `routingtest.Request(ks, table,
-token)` describes an ordinary request: a `routing.Info` whose zero `Kind`,
-`cql.UnknownStatement`, routes as possibly conditional, in replica order
-without `Pick`.
+token)` describes an ordinary request, with `StatementKind` set to
+`cql.OrdinaryStatement`. A `routing.Info` whose `StatementKind` is left at its
+zero value, `cql.UnknownStatement`, routes as possibly conditional, in replica
+order without `Pick`.
 
 A request pinned with `execopt.Options.HostID` goes to that host without
 consulting the policy, so `Pick` and `Fallback` never see the `HostID`,

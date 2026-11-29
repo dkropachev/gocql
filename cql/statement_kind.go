@@ -8,7 +8,7 @@ import "fmt"
 // StatementKind classifies a statement as ordinary or conditional (a
 // lightweight transaction). The driver infers it when the statement is
 // prepared or, unprepared, bound, and reports it as PreparedInfo.Kind,
-// retry.Attempt.StatementKind and routing.Info.Kind; a statement has no kind
+// retry.Attempt.StatementKind and routing.Info.StatementKind; a statement has no kind
 // to declare. The zero StatementKind is UnknownStatement. Later releases may
 // add values, so a switch over them needs a default case.
 type StatementKind uint8

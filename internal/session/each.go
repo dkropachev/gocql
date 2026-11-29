@@ -62,7 +62,7 @@ func (rt *InternalSessionRuntime) each[R any](ctx context.Context, b *Bound[R], 
 	if b == nil {
 		return false, cql.Result{}, notSent(cqltype.TypeValidation("binding", "nil binding"))
 	}
-	if fn == nil && dst == nil && b.privateStorage.InternalRequest.routing.Kind == cql.ConditionalStatement {
+	if fn == nil && dst == nil && b.privateStorage.InternalRequest.routing.StatementKind == cql.ConditionalStatement {
 		return rt.conditionalExists(&b.privateStorage.InternalRequest)
 	}
 	runctx, cancel, request, err := rt.admit(ctx, b, options)

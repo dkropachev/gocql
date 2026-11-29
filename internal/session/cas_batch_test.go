@@ -60,7 +60,7 @@ var casBatchDecoder = cql.CASRows(batchRowA)
 func newCASBatch(t testing.TB, body []byte) (*Session, *Batch) {
 	t.Helper()
 	return newServedBatchOf(t, body, func(s *implCluster.Core, batch *Batch) error {
-		return batch.add(s, cqlText{}, "UPDATE ks.t SET v = 1 WHERE k = 1 IF v = 0", &routing.Info{Kind: cql.ConditionalStatement}, false, model.EncodedValues{})
+		return batch.add(s, cqlText{}, "UPDATE ks.t SET v = 1 WHERE k = 1 IF v = 0", &routing.Info{StatementKind: cql.ConditionalStatement}, false, model.EncodedValues{})
 	})
 }
 

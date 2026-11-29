@@ -45,7 +45,7 @@ func TestLeaderAwarePlanOrder(t *testing.T) {
 	weak := []cql.Consistency{cql.One, cql.LocalOne}
 	local := routing2.Options{Datacenter: "a", Rack: "r1"}
 	info := func(c cql.Consistency) routing2.Info {
-		return routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 50, Set: true}, Consistency: c, Kind: cql.OrdinaryStatement}
+		return routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 50, Set: true}, Consistency: c, StatementKind: cql.OrdinaryStatement}
 	}
 	type test struct {
 		name        string
@@ -83,7 +83,7 @@ func TestLeaderAwarePlanOrder(t *testing.T) {
 			for _, c := range test.consistency {
 				i := info(c)
 				if test.conditional {
-					i.Kind = cql.ConditionalStatement
+					i.StatementKind = cql.ConditionalStatement
 				}
 				// Repeat: shuffled replicas must not move the leader.
 				for range 32 {

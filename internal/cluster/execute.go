@@ -191,7 +191,7 @@ func pickTypedPoolLocked(s *Core, pool *implPool.InternalHostConnPool, target me
 	if shard.Set {
 		if uint64(shard.Value) < uint64(len(picker.InternalConns)) {
 			index = int(shard.Value)
-		} else if implPool.StrictTarget(target) || implPool.PinnedShard(routing) || routing.Kind != cql.OrdinaryStatement {
+		} else if implPool.StrictTarget(target) || implPool.PinnedShard(routing) || routing.StatementKind != cql.OrdinaryStatement {
 			return nil
 		}
 	} else if routing.Token.Set {
@@ -199,12 +199,12 @@ func pickTypedPoolLocked(s *Core, pool *implPool.InternalHostConnPool, target me
 	}
 	if index >= 0 && index < len(picker.InternalConns) && picker.InternalConns[index] != nil {
 		conn := picker.InternalConns[index]
-		if shard.Set || routing.Kind != cql.OrdinaryStatement {
+		if shard.Set || routing.StatementKind != cql.OrdinaryStatement {
 			return conn
 		}
 		return picker.InternalMaybeReplaceWithLessBusyConnection(conn)
 	}
-	if index >= 0 && (implPool.StrictTarget(target) || implPool.PinnedShard(routing) || routing.Kind != cql.OrdinaryStatement) {
+	if index >= 0 && (implPool.StrictTarget(target) || implPool.PinnedShard(routing) || routing.StatementKind != cql.OrdinaryStatement) {
 		return nil
 	}
 	return picker.InternalLeastBusyConn()

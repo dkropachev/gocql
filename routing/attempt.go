@@ -33,10 +33,11 @@ type Info struct {
 	ShardID cql.Option[uint32]
 	// Consistency is the request's consistency level.
 	Consistency cql.Consistency
-	// Kind classifies the statement, or a batch's statements together. Any
-	// Kind but OrdinaryStatement is routed as possibly conditional, and so is
-	// a request with SERIAL or LOCAL_SERIAL consistency.
-	Kind cql.StatementKind
+	// StatementKind classifies the statement, or a batch's statements
+	// together. Any StatementKind but OrdinaryStatement is routed as possibly
+	// conditional, and so is a request with SERIAL or LOCAL_SERIAL
+	// consistency.
+	StatementKind cql.StatementKind
 	// HostID pins the request to a host, when set.
 	HostID cql.Option[cql.UUID]
 	// AnyShardFallback lets a request pinned to ShardID use another shard of
@@ -53,7 +54,8 @@ type AttemptStart struct {
 	// Started is when the attempt was sent.
 	Started time.Time
 	// Address is the host:port of the connection the attempt is sent on, or
-	// the socket path of a Unix socket connection.
+	// the socket path of a Unix socket connection, as in
+	// cqlerr.AttemptFailure.
 	Address string
 	// AddrPort is Address as an IP address and port, as an OpenTelemetry
 	// span's server.address and server.port take it, and is the zero
@@ -61,10 +63,13 @@ type AttemptStart struct {
 	AddrPort netip.AddrPort
 	// RequestID is the ID of the attempt's request.
 	RequestID uint64
-	// Page is the 1-based number of the page the attempt fetches within
-	// its request.
+	// Page is the 1-based number of the page the attempt fetches within its
+	// request: a statement that returns rows over several pages sends each
+	// page's attempts in turn.
 	Page int
-	// Attempt is the 1-based number of the attempt within its page.
+	// Attempt is the 1-based number of the attempt within its page: the
+	// first attempt of every page is 1, and retries and speculative
+	// attempts of that page count on from it.
 	Attempt int
 	// Target is the host, and shard, the attempt was sent to.
 	Target metadata.Target
@@ -74,43 +79,21 @@ type AttemptStart struct {
 	Speculative bool
 }
 
-// AttemptEvent describes how an attempt ended.
+// AttemptEvent describes how an attempt ended: the AttemptStart the attempt
+// began with, and its outcome.
 //
 // The driver fills it; its zero value is empty.
 type AttemptEvent struct {
-	// Started is when the attempt was sent.
-	Started time.Time
 	// Err is the attempt's error, or nil when it succeeded.
 	Err error
-	// Address is the host:port of the connection the attempt was sent on,
-	// or the socket path of a Unix socket connection, as in
-	// cqlerr.AttemptFailure.
-	Address string
-	// AddrPort is Address as an IP address and port, such as an
-	// OpenTelemetry span's server.address and server.port, and is the zero
-	// AddrPort for a Unix socket connection.
-	AddrPort netip.AddrPort
-	// RequestID is the ID of the attempt's request.
-	RequestID uint64
-	// Page is the 1-based number of the page the attempt fetched within its
-	// request: a statement that returns rows over several pages sends each
-	// page's attempts in turn.
-	Page int
-	// Attempt is the 1-based number of the attempt within its page: the
-	// first attempt of every page is 1, and retries and speculative
-	// attempts of that page count on from it.
-	Attempt int
+	AttemptStart
 	// Latency is how long the attempt took, from sending it to its
 	// response or its failure.
 	Latency time.Duration
-	// Target is the host, and shard, the attempt was sent to.
-	Target metadata.Target
 	// CQLTraceID is the CQL trace session the attempt's response named, when
 	// the execution ran with CQL tracing and a response arrived. CQLTrace
 	// returns it as the reference package cqltrace reads.
 	CQLTraceID cql.Option[cql.UUID]
-	// Consistency is the consistency level the attempt used.
-	Consistency cql.Consistency
 	// ExecutionStatus reports what the attempt may have done on the
 	// cluster: cqlerr.Executed when it succeeded, otherwise what
 	// cqlerr.AttemptFailure.ExecutionStatus reports for it.
@@ -119,8 +102,8 @@ type AttemptEvent struct {
 	// caller's context was canceled or its deadline passed, or the driver
 	// canceled the attempt, as when another attempt of the request won.
 	// TimedOut reports one whose error is cqlerr.KindTimeout: the server or
-	// the driver gave up waiting. Speculative reports a speculative attempt.
-	Canceled, TimedOut, Speculative bool
+	// the driver gave up waiting.
+	Canceled, TimedOut bool
 }
 
 // CQLTrace returns the reference to the attempt's CQL trace session, as

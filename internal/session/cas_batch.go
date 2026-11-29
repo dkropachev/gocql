@@ -154,7 +154,7 @@ func (s *Session) RunConditionalBatch[X any](ctx context.Context, batch *Batch, 
 	// A batch known to hold no condition gets a VOID result, which has no
 	// [applied] to report: reject it before sending, as ExecBatch rejects a
 	// conditional one.
-	if batch.routing.Kind == cql.OrdinaryStatement {
+	if batch.routing.StatementKind == cql.OrdinaryStatement {
 		err := notSent(cqltype.TypeValidation("RunConditionalBatch", "batch has no conditional statement; send it with ExecBatch"))
 		runtimeOf(core).describeBatch(err, batch)
 		return CASBatchRows[X]{}, err

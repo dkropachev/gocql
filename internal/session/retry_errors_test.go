@@ -121,7 +121,7 @@ func TestRetryAttemptDescribesFailure(t *testing.T) {
 				t.Fatalf("Decide called %d times", len(seen))
 			}
 			a := seen[0]
-			if a.Target.HostID.IsZero() || a.Attempt != 1 || a.Elapsed <= 0 || a.Context == nil {
+			if a.Target.HostID.IsZero() || a.Attempt != 1 || a.Elapsed <= 0 || a.Context == nil || a.Speculative || a.InFlight != 0 {
 				t.Fatalf("Attempt = %+v", a)
 			}
 			failure, ok := errors.AsType[*cqlerr.ExecutionError](err)

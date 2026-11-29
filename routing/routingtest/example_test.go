@@ -33,9 +33,9 @@ func ExampleNewSnapshot() {
 	// The policy under test never routes to host 1. Filter keeps the
 	// built-in policy's validation and latency tracking.
 	policy := routing.Filter(builtin, func(r metadata.Route) bool { return r.HostID() != hosts[0].HostID })
-	// A routing.Info's Kind defaults to cql.UnknownStatement, which routes
-	// as a conditional request would; Request sets OrdinaryStatement, for
-	// the usual plan.
+	// A routing.Info's StatementKind defaults to cql.UnknownStatement,
+	// which routes as a conditional request would; Request sets
+	// OrdinaryStatement, for the usual plan.
 	info := routingtest.Request("ks", "t", 42)
 	for r := range routing.Routes(policy.Fallback(info, m)) {
 		fmt.Println(r.HostID()[15], r.Datacenter(), r.ShardID().Set)

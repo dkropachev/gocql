@@ -17,7 +17,7 @@ func TestAttemptEventCQLTrace(t *testing.T) {
 		t.Error("an attempt without a trace session has a reference")
 	}
 	id, host := cql.RandomUUID(), cql.RandomUUID()
-	e := routing.AttemptEvent{CQLTraceID: cql.Some(id), Target: metadata.Target{HostID: host}, Page: 2, Attempt: 3, Speculative: true, Err: errors.New("unavailable")}
+	e := routing.AttemptEvent{AttemptStart: routing.AttemptStart{Target: metadata.Target{HostID: host}, Page: 2, Attempt: 3, Speculative: true}, CQLTraceID: cql.Some(id), Err: errors.New("unavailable")}
 	ref, ok := e.CQLTrace()
 	if want := (cql.CQLTraceRef{ID: id, HostID: host, Page: 2, Attempt: 3, Failed: true, Speculative: true}); !ok || ref != want {
 		t.Errorf("CQLTrace = %+v, %v, want %+v", ref, ok, want)
@@ -69,5 +69,24 @@ func TestPlanOf(t *testing.T) {
 	}
 	if _, ok := plan.Next(); ok {
 		t.Fatal("the plan returned a fourth route")
+	}
+}
+
+func TestPlanFunc(t *testing.T) {
+	var got routing.Info
+	plan := routing.PlanOf()
+	var policy routing.Policy = routing.PlanFunc(func(info routing.Info, _ *metadata.Snapshot) routing.Plan {
+		got = info
+		return plan
+	})
+	info := routing.Info{Keyspace: "ks", Table: "t", StatementKind: cql.OrdinaryStatement}
+	if _, ok := policy.Pick(info, nil); ok {
+		t.Error("Pick returned a route")
+	}
+	if got != (routing.Info{}) {
+		t.Error("Pick called the function")
+	}
+	if p := policy.Fallback(info, nil); p != plan || got != info {
+		t.Errorf("Fallback = %v with %+v, want the function's plan for %+v", p, got, info)
 	}
 }

@@ -351,18 +351,18 @@ func TestHostConnPool(t *testing.T) {
 			_ = p.Put(a)
 			_ = p.Put(b)
 			a.InternalSetExclusive(true)
-			if got := p.InternalPickTarget(metadata.Target{ShardID: implCql.Option[uint32]{Value: 0, Set: true}, AnyShardFallback: true}, routing2.Info{Kind: implCql.OrdinaryStatement}); got != b {
+			if got := p.InternalPickTarget(metadata.Target{ShardID: implCql.Option[uint32]{Value: 0, Set: true}, AnyShardFallback: true}, routing2.Info{StatementKind: implCql.OrdinaryStatement}); got != b {
 				t.Fatal("advisory hint could not use free capacity")
 			}
-			if got := p.InternalPickTarget(metadata.Target{ShardID: implCql.Option[uint32]{Value: 0, Set: true}}, routing2.Info{Kind: implCql.OrdinaryStatement}); got != a {
+			if got := p.InternalPickTarget(metadata.Target{ShardID: implCql.Option[uint32]{Value: 0, Set: true}}, routing2.Info{StatementKind: implCql.OrdinaryStatement}); got != a {
 				t.Fatal("strict target relaxed while reserved")
 			}
-			if got := p.InternalPickTarget(metadata.Target{ShardID: implCql.Option[uint32]{Value: math.MaxUint32, Set: true}}, routing2.Info{Kind: implCql.OrdinaryStatement}); got != nil {
+			if got := p.InternalPickTarget(metadata.Target{ShardID: implCql.Option[uint32]{Value: math.MaxUint32, Set: true}}, routing2.Info{StatementKind: implCql.OrdinaryStatement}); got != nil {
 				t.Fatal("invalid strict target relaxed")
 			}
 			// A request pinned to a shard stays on it unless it allows the
 			// fallback, as execopt.Options.AnyShardFallback does.
-			pinned := routing2.Info{Kind: implCql.OrdinaryStatement, ShardID: implCql.Option[uint32]{Value: 9, Set: true}}
+			pinned := routing2.Info{StatementKind: implCql.OrdinaryStatement, ShardID: implCql.Option[uint32]{Value: 9, Set: true}}
 			if got := p.InternalPickTarget(metadata.Target{}, pinned); got != nil {
 				t.Fatal("a pin to a missing shard fell back")
 			}
@@ -390,7 +390,7 @@ func TestHostConnPool(t *testing.T) {
 			p.Put(first)
 			p.Put(second)
 			first.InternalSetExclusive(true)
-			routing := routing2.Info{Token: implCql.Option[int64]{Value: math.MinInt64, Set: true}, Kind: implCql.OrdinaryStatement}
+			routing := routing2.Info{Token: implCql.Option[int64]{Value: math.MinInt64, Set: true}, StatementKind: implCql.OrdinaryStatement}
 			if got := p.InternalPickTarget(metadata.Target{}, routing); got != second {
 				t.Fatal("non-strict selection waited despite idle eligible connection")
 			}

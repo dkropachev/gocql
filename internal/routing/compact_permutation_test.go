@@ -37,7 +37,7 @@ func compactFixture(n int) (*MetadataSnapshot, routing.Info) {
 		InternalKeyspaces: map[string]*metadata2.Keyspace{"ks": {Tables: map[string]*metadata2.Table{"table": {Name: "table"}}}},
 		InternalRanges:    map[string][]Span{"ks": {{Replicas: replicas}}},
 	})
-	return m, routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true}, Consistency: cql.Quorum, Kind: cql.OrdinaryStatement}
+	return m, routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true}, Consistency: cql.Quorum, StatementKind: cql.OrdinaryStatement}
 }
 
 func compactDrain(t *testing.T, plan QueryPlan, limit int) []Target {
@@ -161,7 +161,7 @@ func TestCompactPermutation(t *testing.T) {
 								if slow {
 									policy.InternalDecisions.Store(&InternalRoutingDecisions{InternalSlow: map[cql.UUID]time.Time{hosts[2].HostID: time.Now().Add(time.Hour)}})
 								}
-								info.Kind = cql.ConditionalStatement
+								info.StatementKind = cql.ConditionalStatement
 								got := compactDrain(t, NewPlan(policy, info, m), len(hosts)+n)
 								want := []Target{target(0, 0), target(0, 1), target(1, 1)}
 								if remote && !slow && !leader {

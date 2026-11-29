@@ -165,7 +165,7 @@ func TestHostRoute(t *testing.T) {
 		s := hostRoutingSession(t, false)
 		m := s.Metadata()
 		p := codecTestMust(implRouting.NewRoutingPolicy(routing2.Options{FixedReplicaOrder: true, NoLeaderAware: true})).(*routing.InternalRoutingPolicy)
-		info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 42, Set: true}, Consistency: cql.Quorum, Kind: cql.OrdinaryStatement}
+		info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 42, Set: true}, Consistency: cql.Quorum, StatementKind: cql.OrdinaryStatement}
 		var storage routing.InternalLazyRoutingPlan
 		plan := p.InternalPlanWith(info, m, &storage, nil)
 		first, ok := plan.Next()
@@ -179,7 +179,7 @@ func TestHostRoute(t *testing.T) {
 		if third, ok := plan.Next(); !ok || third.HostID() == first.HostID() {
 			t.Fatal("host routed to again", third, ok)
 		}
-		info.Kind = cql.ConditionalStatement
+		info.StatementKind = cql.ConditionalStatement
 		plan = p.InternalPlanWith(info, m, &storage, nil)
 		first, _ = plan.Next()
 		if second, ok := plan.Next(); !ok || second.HostID() == first.HostID() {

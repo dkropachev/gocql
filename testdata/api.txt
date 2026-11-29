@@ -1189,6 +1189,7 @@ package cqlerr
 		cqlerr.UnsupportedSettingError field Reason string
 		cqlerr.UnsupportedSettingError method (*T) Error() string
 		cqlerr.UnsupportedSettingError method (*T) Kind() cqlerr.Kind
+	func cqlerr.WithServerMessage[T cqlerr.ServerError](e T, message string, warnings ...string) T
 	type cqlerr.WriteFailureError struct
 		cqlerr.WriteFailureError field ErrorMap cqlerr.ErrorMap
 		cqlerr.WriteFailureError field Received int
@@ -1695,11 +1696,14 @@ package retry
 		retry.Attempt field Keyspace string
 		retry.Attempt field Table string
 		retry.Attempt field Attempt int
+		retry.Attempt field InFlight int
+		retry.Attempt field Started int
 		retry.Attempt field Idempotent bool
 		retry.Attempt field Consistency cql.Consistency
 		retry.Attempt field StatementKind cql.StatementKind
 		retry.Attempt field Batch cql.Option[cql.BatchKind]
 		retry.Attempt field ExecutionStatus cqlerr.ExecutionStatus
+		retry.Attempt field Speculative bool
 		retry.Attempt field Target metadata.Target
 		retry.Attempt field Elapsed time.Duration
 		retry.Attempt method (T) Retryable() bool
@@ -1743,21 +1747,22 @@ package retry
 package routing
 	func routing.AppendReplicaRoutes(dst []metadata.Route, snapshot *metadata.Snapshot, info routing.Info) []metadata.Route
 	type routing.AttemptEvent struct
-		routing.AttemptEvent field Started time.Time
 		routing.AttemptEvent field Err error
+		routing.AttemptEvent field AttemptStart routing.AttemptStart
+		routing.AttemptEvent field Started time.Time
 		routing.AttemptEvent field Address string
 		routing.AttemptEvent field AddrPort net/netip.AddrPort
 		routing.AttemptEvent field RequestID uint64
 		routing.AttemptEvent field Page int
 		routing.AttemptEvent field Attempt int
-		routing.AttemptEvent field Latency time.Duration
 		routing.AttemptEvent field Target metadata.Target
-		routing.AttemptEvent field CQLTraceID cql.Option[cql.UUID]
 		routing.AttemptEvent field Consistency cql.Consistency
+		routing.AttemptEvent field Speculative bool
+		routing.AttemptEvent field Latency time.Duration
+		routing.AttemptEvent field CQLTraceID cql.Option[cql.UUID]
 		routing.AttemptEvent field ExecutionStatus cqlerr.ExecutionStatus
 		routing.AttemptEvent field Canceled bool
 		routing.AttemptEvent field TimedOut bool
-		routing.AttemptEvent field Speculative bool
 		routing.AttemptEvent method (T) CQLTrace() (cql.CQLTraceRef, bool)
 	type routing.AttemptStart struct
 		routing.AttemptStart field Started time.Time
@@ -1785,7 +1790,7 @@ package routing
 		routing.Info field Token cql.Option[int64]
 		routing.Info field ShardID cql.Option[uint32]
 		routing.Info field Consistency cql.Consistency
-		routing.Info field Kind cql.StatementKind
+		routing.Info field StatementKind cql.StatementKind
 		routing.Info field HostID cql.Option[cql.UUID]
 		routing.Info field AnyShardFallback bool
 	type routing.LatencyOptions struct
@@ -1815,6 +1820,9 @@ package routing
 		routing.PartitionKey method (T) WriteTo(w io.Writer) (int64, error)
 	type routing.Plan interface
 		routing.Plan method Next() (metadata.Route, bool)
+	type routing.PlanFunc func(routing.Info, *metadata.Snapshot) routing.Plan
+		routing.PlanFunc method (T) Fallback(info routing.Info, snapshot *metadata.Snapshot) routing.Plan
+		routing.PlanFunc method (T) Pick(routing.Info, *metadata.Snapshot) (metadata.Route, bool)
 	func routing.PlanOf(routes ...metadata.Route) routing.Plan
 	type routing.Policy interface
 		routing.Policy method Fallback(routing.Info, *metadata.Snapshot) routing.Plan

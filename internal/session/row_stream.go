@@ -502,7 +502,7 @@ func (s *RowStream[R]) acquire(plan implRouting.QueryPlan) error {
 			s.privateStorage.prepared = prepared
 			// Conditional PREPARE responses may omit result columns. The actual
 			// response supplies and validates their shape before decoding output.
-			knownColumns := prepared.InternalColumns.Len() != 0 || request.routing.Kind == cql.OrdinaryStatement
+			knownColumns := prepared.InternalColumns.Len() != 0 || request.routing.StatementKind == cql.OrdinaryStatement
 			if knownColumns && (s.privateStorage.plan == nil || !s.privateStorage.columns.Equal(prepared.InternalColumns)) {
 				plan, err := s.privateStorage.decoder.Compile(prepared.InternalColumns)
 				if err != nil {
@@ -624,9 +624,10 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			target.ShardID = cql.Option[uint32]{Set: true, Value: uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard)}
 		}
 		started := time.Now()
+		start := routing.AttemptStart{RequestID: request.InternalLogical.id, Page: int(request.page), Attempt: attempt, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Consistency: consistency, Started: started}
 		var end func(routing.AttemptEvent)
 		if request.InternalLogical.observesAttempts() {
-			end = request.InternalLogical.startAttempt(routing.AttemptStart{RequestID: request.InternalLogical.id, Page: int(request.page), Attempt: attempt, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Consistency: consistency, Started: started})
+			end = request.InternalLogical.startAttempt(start)
 		}
 		response, err := s.privateStorage.reservation.InternalExchange(pagectx, wireRequest)
 		wireRequest.Lease.Release()
@@ -634,7 +635,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		if response != nil {
 			traces = response.InternalInfo.CQLTraces()
 		}
-		event := routing.AttemptEvent{RequestID: request.InternalLogical.id, Page: int(request.page), Attempt: attempt, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Consistency: consistency, Started: started, Latency: time.Since(started), Err: err}
+		event := routing.AttemptEvent{AttemptStart: start, Latency: time.Since(started), Err: err}
 		attemptEnded(&event, request.partialBatch())
 		if len(traces) > 0 {
 			event.CQLTraceID = cql.Option[cql.UUID]{Value: traces[len(traces)-1].ID, Set: true}
@@ -748,7 +749,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			rt.countRetry(request)
 			continue
 		}
-		decision := decideRetry(pagectx, request, conn, err, attempt, consistency, attemptStatus, pageStarted)
+		decision := decideRetry(pagectx, request, conn, err, attempt, consistency, attemptStatus, pageStarted, false, 0, attempt)
 		if decision.Action == retry.Stop {
 			return err
 		}

@@ -268,13 +268,13 @@ func TestWorkCountsPerf(t *testing.T) {
 						hint := testHint(t, 0, 100, cql.Option[uint64]{Set: true, Value: 1}, hTarget(1, 0), hTarget(2, 0), hTarget(3, 0))
 						root, _ := updateTabletRange(nil, hint)
 						storage.InternalPlacements = storage.InternalPlacements.Put(metadataTable{InternalKeyspace: "ks", InternalTable: "table"}, tabletPlacement{InternalRanges: root})
-						info := routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true, Value: 1}, Consistency: cql.Quorum, Kind: cql.OrdinaryStatement}
+						info := routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true, Value: 1}, Consistency: cql.Quorum, StatementKind: cql.OrdinaryStatement}
 						opts := routing.Options{Datacenter: "a", Rack: "r1", NoLeaderAware: kind != "leader", FixedReplicaOrder: true}
 						if kind == "pinned" {
 							info.HostID = cql.Option[cql.UUID]{Set: true, Value: storage.InternalHosts[0].HostID}
 						}
 						if kind == "conditional" {
-							info.Kind = cql.ConditionalStatement
+							info.StatementKind = cql.ConditionalStatement
 						}
 						if kind == "leader" {
 							storage.InternalKeyspaces["ks"].ConsistencyMode = "global"
