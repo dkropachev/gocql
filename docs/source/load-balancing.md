@@ -90,6 +90,18 @@ token)` describes an ordinary request, with `StatementKind` set to
 zero value, `cql.UnknownStatement`, routes as possibly conditional, in replica
 order without `Pick`.
 
+`routingtest.Plan(policy, info, m)` returns the routes a session would try,
+in order: it calls `Validate` first and returns its error, then takes the
+route `Pick` gives and the routes of `Fallback` without that one. Test a
+policy through it rather than through `Fallback` alone, so that a wrong
+`Pick` or a failing `Validate` shows. The routes of a routingtest snapshot
+have no pool: `Route.Usable` reports the host's `Up && Connected` from the
+`Cluster`, and `routingtest.SetUsable(m, hostID, usable)` changes it later,
+as a pool does when a host goes down. `Cluster.Partitioners` registers token
+partitioners, as `WithPartitioner` does, and `routingtest.PartitionKey`
+encodes a key, so a custom `routing.TokenPartitioner` can be tested on its
+own.
+
 A request pinned with `execopt.Options.HostID` goes to that host without
 consulting the policy, so `Pick` and `Fallback` never see the `HostID`,
 `ShardID` and `AnyShardFallback` of a `routing.Info` set.
@@ -108,7 +120,9 @@ appends them to a buffer the policy reuses, one per concurrent call, as from
 a `sync.Pool`) and `routing.RouteTo` (one host,
 or one shard of it), and narrows them with `WithShardID` and `ShardOf`.
 `Route.Datacenter` and `Route.Rack` name a route's locality, from the latest
-snapshot that indexed the host. These helpers return routes to every host,
+snapshot that indexed the host. `Snapshot.Locality()` returns the session's
+own datacenter and rack (`WithLocalDatacenter`, `WithLocalRack`), so a
+policy compares routes with them without being given them again. These helpers return routes to every host,
 including hosts the host filter rejects (`Route.Enabled` reports false) and
 hosts that are down (`Route.Usable`, the pool's state now, which can differ
 from the `HostSnapshot.Up` of the snapshot at hand).
@@ -129,6 +143,19 @@ func notDC2() routing.Policy {
 		return r.Datacenter() != "dc2"
 	})
 }
+```
+
+A policy that keeps to the session's own datacenter reads it from the
+snapshot it is given, so it is configured once:
+
+```go
+// local routes to the hosts of the session's local datacenter.
+local := routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
+	dc, _ := m.Locality()
+	return routing.FilterPlan(routing.PlanOf(routing.HostRoutes(m)...), func(r metadata.Route) bool {
+		return r.Datacenter() == dc
+	})
+})
 ```
 
 Built-in routing follows a route to a replica's shard with a route to any shard

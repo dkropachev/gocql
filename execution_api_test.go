@@ -448,6 +448,13 @@ func TestPreparedWith(t *testing.T) {
 	if _, err := futile.Worker(); !errors.As(err, new(*cql.ValidationError)) {
 		t.Fatalf("Worker of the view = %v, want a cql.ValidationError", err)
 	}
+	// A FixedSpeculation without a positive After is refused when compiled.
+	hedge := execopt.Options{Speculation: retry.FixedSpeculation{MaxAttempts: 3}, Idempotent: cql.Some(true)}
+	if _, err := f.s.CompileOptions(hedge); err == nil {
+		t.Fatal("CompileOptions with a zero FixedSpeculation.After succeeded")
+	} else if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "FixedSpeculation.After" {
+		t.Fatalf("CompileOptions with a zero After = %v, want a cql.ValidationError of FixedSpeculation.After", err)
+	}
 	// The view's own Idempotent makes it eligible, and a view that turns
 	// speculation off is not checked.
 	speculate.Idempotent = cql.Some(true)

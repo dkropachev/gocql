@@ -957,6 +957,28 @@ func TestConfigBuilder(t *testing.T) {
 		}
 	})
 
+	// A FixedSpeculation without a positive After would start every
+	// attempt at once; the profile refuses it.
+	t.Run("FixedSpeculationAfter", func(t *testing.T) {
+		for _, policy := range []retry.SpeculationPolicy{
+			retry.FixedSpeculation{MaxAttempts: 3},
+			retry.FixedSpeculation{After: -time.Millisecond},
+			&retry.FixedSpeculation{},
+		} {
+			profile := NewProfile().WithSpeculation(policy)
+			var invalid *cql.ValidationError
+			if err := profile.Validate(); !errors.As(err, &invalid) || invalid.Field != "FixedSpeculation.After" {
+				t.Errorf("ProfileBuilder.Validate with %#v = %v, want a cql.ValidationError of FixedSpeculation.After", policy, err)
+			}
+			if _, err := New(ScyllaV4, "h").WithDefaultProfile(profile).Build(); !errors.As(err, &invalid) || invalid.Field != "FixedSpeculation.After" {
+				t.Errorf("ConfigBuilder.Build with %#v = %v, want a cql.ValidationError of FixedSpeculation.After", policy, err)
+			}
+		}
+		if err := NewProfile().WithSpeculation(retry.FixedSpeculation{After: time.Nanosecond}).Validate(); err != nil {
+			t.Errorf("a positive After: %v", err)
+		}
+	})
+
 	t.Run("ReconnectProbedOnceInBuild", func(t *testing.T) {
 		policy := &countingReconnect{delay: 2 * time.Second, again: true}
 		c := mustBuildConfig(t, New(ScyllaV4, "h").WithReconnect(policy)).settings

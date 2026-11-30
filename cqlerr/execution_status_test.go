@@ -217,3 +217,24 @@ func TestExecutionErrorAttempts(t *testing.T) {
 		}
 	})
 }
+
+// TestExecutionErrorTable checks how Error names the request's keyspace and
+// table when it names no statement.
+func TestExecutionErrorTable(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		keyspace, table, statement, want string
+	}{
+		{"ks", "t", "", "; table ks.t"},
+		{"ks", "", "", "; keyspace ks"},
+		{"", "t", "", "; table t"},
+		{"", "", "", "gocql: request: " + ErrNoConnections.Error()},
+		{"ks", "t", "SELECT 1", `; statement "SELECT 1"`},
+	} {
+		e := NewExecutionError(ErrNoConnections, NotExecuted)
+		e.Keyspace, e.Table, e.Statement = tc.keyspace, tc.table, tc.statement
+		if got := e.Error(); !strings.HasSuffix(got, tc.want) {
+			t.Errorf("%+v: Error() = %q, want suffix %q", tc, got, tc.want)
+		}
+	}
+}

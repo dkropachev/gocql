@@ -18,7 +18,10 @@ does.
 `retry.FixedSpeculation{After: d, MaxAttempts: n}` starts another attempt
 every `d` until `n` attempts have started, as v1's
 `SimpleSpeculativeExecution` did; a `MaxAttempts` of zero means two, one
-speculative attempt.
+speculative attempt. `After` must be positive: a profile or
+`execopt.Options` whose `FixedSpeculation` leaves it zero fails with a
+`cql.ValidationError` (`Field` `"FixedSpeculation.After"`), since it would
+start every attempt at once. Use `time.Nanosecond` to hedge at once.
 `retry.SpeculationPolicyFunc` makes a policy from a function:
 
 ```go

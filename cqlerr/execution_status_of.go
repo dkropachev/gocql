@@ -169,6 +169,14 @@ type ExecutionError struct {
 	// It never holds bound values, but it does hold literals written into
 	// the CQL text.
 	Statement string
+	// Keyspace and Table name the table of the request's statement, as
+	// retry.Attempt.Keyspace and Table do, when the driver knows it: from a
+	// prepared statement's metadata; an unprepared statement may report
+	// only the keyspace it was sent with. A batch reports those of the
+	// member it routes by. Unlike Statement they are set whatever
+	// WithErrorStatementText says, since schema names hold no values;
+	// Error names them only when Statement is empty.
+	Keyspace, Table string
 	// Result holds what the responses carried before the request failed:
 	// warnings, CQL trace IDs and custom payload.
 	Result cql.Result
@@ -193,17 +201,17 @@ type ExecutionError struct {
 // after attempts, whose ExecutionStatus reports status: the error a call
 // returns. Tests of code that handles a call's error, such as a caller's
 // retry loop over Retryable or a check of ConditionalUnknown, can use it;
-// set Statement, Result, BatchSize, Idempotent and StatementKind directly. A
-// retry.Policy never sees one: it reads retry.Attempt, whose Err is the
-// attempt's own error.
+// set Statement, Result, Keyspace, Table, BatchSize, Idempotent and
+// StatementKind directly. A retry.Policy never sees one: it reads
+// retry.Attempt, whose Err is the attempt's own error.
 func NewExecutionError(err error, status ExecutionStatus, attempts ...AttemptFailure) *ExecutionError {
 	return &ExecutionError{Err: err, status: status, Attempts: attempts}
 }
 
 // Error returns Err, prefixed with the last attempt's target when Err is that
 // attempt's failure, followed by the execution status when Err does not
-// already report it, the statement when Statement is set, and at most three
-// earlier attempts.
+// already report it, the statement when Statement is set, else the
+// keyspace and table when set, and at most three earlier attempts.
 func (e *ExecutionError) Error() string {
 	var b strings.Builder
 	b.WriteString("gocql: request: ")
@@ -247,6 +255,7 @@ func (e *ExecutionError) Error() string {
 // `; batch of N statements, first "..."`.
 func (e *ExecutionError) writeStatement(b *strings.Builder) {
 	if e.Statement == "" {
+		e.writeTable(b)
 		return
 	}
 	if e.BatchSize > 0 {
@@ -254,6 +263,19 @@ func (e *ExecutionError) writeStatement(b *strings.Builder) {
 		return
 	}
 	fmt.Fprintf(b, "; statement %q", e.Statement)
+}
+
+// writeTable writes the request's table, `; table ks.t`, or its keyspace,
+// `; keyspace ks`, when known.
+func (e *ExecutionError) writeTable(b *strings.Builder) {
+	switch {
+	case e.Keyspace != "" && e.Table != "":
+		fmt.Fprintf(b, "; table %s.%s", e.Keyspace, e.Table)
+	case e.Table != "":
+		fmt.Fprintf(b, "; table %s", e.Table)
+	case e.Keyspace != "":
+		fmt.Fprintf(b, "; keyspace %s", e.Keyspace)
+	}
 }
 
 // Unwrap returns Err. An earlier attempt's error is in Attempts only, so

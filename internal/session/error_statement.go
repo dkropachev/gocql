@@ -8,8 +8,8 @@ import (
 	"unicode/utf8"
 )
 
-// describeStatement records request's resolved idempotence and statement
-// kind in the ExecutionError in err, and adds its statement when the session reports
+// describeStatement records request's resolved idempotence, statement
+// kind, keyspace and table in the ExecutionError in err, and adds its statement when the session reports
 // statements in errors
 // (ConfigBuilder.WithErrorStatementText): its CQL text cut to the configured
 // limit, and for a batch the statement count with the first statement. Bound
@@ -20,6 +20,7 @@ func (rt *InternalSessionRuntime) describeStatement(err error, request *Internal
 	}
 	if failure, ok := errors.AsType[*ExecutionError](err); ok {
 		failure.StatementKind = request.statementKind()
+		failure.Keyspace, failure.Table = request.routing.Keyspace, request.routing.Table
 		if request.options != nil {
 			// A request refused before its options were resolved keeps
 			// what the resolved request recorded, if anything.

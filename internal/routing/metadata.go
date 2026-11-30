@@ -435,6 +435,16 @@ func (m *MetadataSnapshot) Diagnostics() []error {
 	return append([]error(nil), SnapshotData(m).InternalDiagnostics...)
 }
 
+// Locality returns the session's local datacenter and rack, as its host
+// index records them, empty when unset.
+func (m *MetadataSnapshot) Locality() (datacenter, rack string) {
+	if m == nil || SnapshotData(m).InternalHostIndex == nil {
+		return "", ""
+	}
+	l := SnapshotData(m).InternalHostIndex.local
+	return l.dc, l.rack
+}
+
 type SnapshotState struct {
 	InternalHostIndex       *InternalRoutingHostIndex
 	InternalPlacements      *tabletPlacementTree

@@ -48,3 +48,34 @@ func TestAttemptRetryable(t *testing.T) {
 		}
 	}
 }
+
+// TestRetryableAgreesWithAttempt checks that cqlerr.Retryable, on the error a
+// call returns, and Attempt.Retryable, on the attempt a policy sees, give
+// the same answer for every statement kind, execution status and
+// idempotence: only an idempotent OrdinaryStatement is replayed once it may
+// have executed, and the zero UnknownStatement is treated as possibly
+// conditional.
+func TestRetryableAgreesWithAttempt(t *testing.T) {
+	t.Parallel()
+	timeout := &cqlerr.WriteTimeoutError{WriteType: cqlerr.WriteTypeSimple}
+	kinds := []cql.StatementKind{cql.UnknownStatement, cql.OrdinaryStatement, cql.ConditionalStatement}
+	statuses := []cqlerr.ExecutionStatus{cqlerr.NotExecuted, cqlerr.MaybeExecuted, cqlerr.PartiallyExecuted}
+	for _, kind := range kinds {
+		for _, status := range statuses {
+			for _, idempotent := range []bool{false, true} {
+				want := status == cqlerr.NotExecuted ||
+					idempotent && kind == cql.OrdinaryStatement
+				a := retry.Attempt{Err: timeout, ExecutionStatus: status, Idempotent: idempotent, StatementKind: kind}
+				e := cqlerr.NewExecutionError(timeout, status)
+				e.Idempotent = idempotent
+				e.StatementKind = kind
+				if got := a.Retryable(); got != want {
+					t.Errorf("%v %v idempotent=%t: Attempt.Retryable() = %t, want %t", kind, status, idempotent, got, want)
+				}
+				if got := cqlerr.Retryable(e); got != want {
+					t.Errorf("%v %v idempotent=%t: cqlerr.Retryable = %t, want %t", kind, status, idempotent, got, want)
+				}
+			}
+		}
+	}
+}

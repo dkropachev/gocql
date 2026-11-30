@@ -108,6 +108,9 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 		// Disabled speculation allocates no scheduler or timer.
 		p.Speculation = nil
 	default:
+		if err := settings.SpeculationError(options.Speculation); err != nil {
+			return InternalResolvedOptions{}, err
+		}
 		p.Speculation = options.Speculation
 	}
 	if options.Consistency.Set && !settings.InternalValidConsistency(p.Consistency) {

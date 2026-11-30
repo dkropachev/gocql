@@ -37,9 +37,21 @@ func ExampleNewSnapshot() {
 	// which routes as a conditional request would; Request sets
 	// OrdinaryStatement, for the usual plan.
 	info := routingtest.Request("ks", "t", 42)
-	for r := range routing.Routes(policy.Fallback(info, m)) {
-		fmt.Println(r.HostID()[15], r.Datacenter(), r.ShardID().Set)
+	// Plan validates the policy, then follows Pick and Fallback as a
+	// session does.
+	routes, err := routingtest.Plan(policy, info, m)
+	if err != nil {
+		panic(err)
 	}
+	for _, r := range routes {
+		fmt.Println(r.HostID()[15], r.Datacenter(), r.ShardID().Set, r.Usable())
+	}
+	// A host whose pool lost its connections is still in the snapshot,
+	// but its route is no longer usable.
+	routingtest.SetUsable(m, hosts[1].HostID, false)
+	dc, _ := m.Locality()
+	fmt.Println(dc, routes[0].Usable())
 	// Output:
-	// 2 dc1 false
+	// 2 dc1 false true
+	// dc1 false
 }

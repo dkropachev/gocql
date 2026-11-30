@@ -14,11 +14,17 @@
 // A program that imports it links the engine behind the built-in policies,
 // so a routing.NewPolicy or routing.SingleTarget policy routes over its
 // snapshots as it would in a session, and so do routing.HostRoutes and
-// routing.ReplicaRoutes.
+// routing.ReplicaRoutes. Plan returns the routes a session would try for a
+// request under a policy.
+//
+// A snapshot's routes have no connection pool. Their metadata.Route.Usable
+// reports the HostSnapshot.Up && Connected their host had when the snapshot
+// was built; SetUsable changes it afterwards, as a pool does in a session.
 package routingtest
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -50,9 +56,16 @@ type Cluster struct {
 	// has no replicas.
 	Tablets map[Table][]metadata.TokenRange
 	// LocalDatacenter and LocalRack are the session's locality, as
-	// config.ConfigBuilder.WithLocalDatacenter and WithLocalRack set them. A built-in policy
-	// without a datacenter of its own prefers them.
+	// config.ConfigBuilder.WithLocalDatacenter and WithLocalRack set them,
+	// which metadata.Snapshot.Locality returns. A built-in policy without a
+	// datacenter of its own prefers them.
 	LocalDatacenter, LocalRack string
+	// Partitioners holds token partitioners by partitioner class name, next
+	// to the built-in Murmur3 and CDC ones, as
+	// config.ConfigBuilder.WithPartitioner registers them; a built-in name
+	// is replaced. A table whose Options.Partitioner names one computes its
+	// tokens with it.
+	Partitioners map[string]routing.TokenPartitioner
 	// Hosts lists the cluster's hosts, in the order of metadata.Snapshot.Hosts.
 	Hosts []metadata.HostSnapshot
 	// Generation is the snapshot's generation.
@@ -68,21 +81,23 @@ type Table struct {
 }
 
 // NewSnapshot returns a snapshot of c. Its keyspaces' tables use the
-// Murmur3 partitioner unless their options name the CDC one, and its hosts
-// have no tokens. The snapshot shares c's keyspaces, which the caller must
+// Murmur3 partitioner unless their options name the CDC one or one of
+// c.Partitioners, and its hosts have no tokens. Each route's Usable reports
+// its host's Up && Connected until SetUsable changes it. The snapshot shares c's keyspaces, which the caller must
 // not modify afterwards.
 //
 // It fails with a cql.ValidationError when c is not a cluster a session
 // could see: two hosts with one HostID, a replica whose HostID no host has,
 // two token ranges of a keyspace with one End, a tablet that is empty or
-// overlaps another tablet of its table, or a tablet of a table that neither
-// Keyspaces nor Tables holds.
+// overlaps another tablet of its table, a tablet of a table that neither
+// Keyspaces nor Tables holds, or an empty name or nil partitioner in
+// Partitioners.
 func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
 	hosts := slices.Clone(c.Hosts)
-	index := implRouting.InternalBuildRoutingHostIndex(hosts)
+	index := implRouting.InternalBuildDetachedHostIndex(hosts)
 	index.InternalSetLocal(c.LocalDatacenter, c.LocalRack)
 	state := implRouting.SnapshotState{
 		InternalGeneration:   c.Generation,
@@ -94,6 +109,10 @@ func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 		InternalTablets:      make(map[implRouting.InternalMetadataTable][]implRouting.Span, len(c.Tablets)),
 		InternalPartitioner:  murmur3,
 		InternalPartitioners: partitioners,
+	}
+	if len(c.Partitioners) > 0 {
+		state.InternalPartitioners = maps.Clone(partitioners)
+		maps.Copy(state.InternalPartitioners, c.Partitioners)
 	}
 	if state.InternalKeyspaces == nil {
 		state.InternalKeyspaces = make(map[string]*metadata.Keyspace)
@@ -129,6 +148,11 @@ func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 func (c *Cluster) validate() error {
 	invalid := func(format string, args ...any) error {
 		return &cql.ValidationError{Field: "routingtest cluster", Err: fmt.Errorf(format, args...)}
+	}
+	for name, p := range c.Partitioners {
+		if name == "" || p == nil {
+			return invalid("partitioner %q: empty name or nil partitioner", name)
+		}
 	}
 	hosts := make(map[cql.UUID]bool, len(c.Hosts))
 	for _, h := range c.Hosts {
@@ -195,9 +219,50 @@ func Request(keyspace, table string, token int64) routing.Info {
 }
 
 // Host returns a host of the cluster with id, in datacenter and rack, that
-// is enabled, up and connected, as a host a session routes to is.
+// is enabled, up and connected, as a host a session routes to is: its
+// HostSnapshot fields say so, and a snapshot NewSnapshot builds gives it
+// routes whose Usable is true.
 func Host(id cql.UUID, datacenter, rack string) metadata.HostSnapshot {
 	return metadata.HostSnapshot{HostID: id, Datacenter: datacenter, Rack: rack, Enabled: true, Up: true, Connected: true}
+}
+
+// SetUsable sets what metadata.Route.Usable reports for the routes of the
+// host with id in m, a snapshot NewSnapshot built, as a session's
+// connection pool changes it when the host goes down or loses its
+// connections. The snapshot's HostSnapshot stays as it was, so a test can
+// reproduce a route whose Usable differs from the snapshot's Up and
+// Connected. Every route of the host, from m or taken before the call,
+// reports the new value. It reports false when m has no such host or is
+// not a snapshot NewSnapshot built.
+func SetUsable(m *metadata.Snapshot, id cql.UUID, usable bool) bool {
+	return implRouting.SetDetachedUsable(m, id, usable)
+}
+
+// Plan returns the routes a session would try, in order, for the request
+// info describes under p over m: p's Validate first, when p implements
+// routing.Validator and info pins no host, then the route p.Pick gives,
+// then the routes of p.Fallback without that one. A request that pins a
+// host (info.HostID) follows that host alone, whatever the policy. It
+// returns Validate's error, as the request would fail with.
+func Plan(p routing.Policy, info routing.Info, m *metadata.Snapshot) ([]metadata.Route, error) {
+	if p == nil {
+		return nil, &cql.ValidationError{Field: "policy", Err: errors.New("nil routing.Policy")}
+	}
+	return implRouting.PlanRoutes(p, info, m)
+}
+
+// PartitionKey returns the partition key of components, the encoded values
+// of a table's partition key columns in order, as a session builds it for
+// a request: a single component as its bytes, a composite key as each
+// component's 16-bit length, bytes and a zero byte. A test hands it to a
+// routing.TokenPartitioner. It panics when a component of a composite key
+// exceeds 65535 bytes, which no request can bind.
+func PartitionKey(components ...[]byte) routing.PartitionKey {
+	k, err := implRouting.EncodePartitionKey(components...)
+	if err != nil {
+		panic(err)
+	}
+	return k
 }
 
 const murmur3 = "org.apache.cassandra.dht.Murmur3Partitioner"

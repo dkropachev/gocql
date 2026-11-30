@@ -50,6 +50,7 @@ type snapshotSource interface {
 	Token(keyspace, table string, key ...cql.Value) (int64, error)
 	TokenRanges(keyspace, table string) ([]TokenRange, bool, error)
 	Diagnostics() []error
+	Locality() (datacenter, rack string)
 }
 
 // The engine wraps its snapshots, and unwraps them again, through
@@ -322,6 +323,18 @@ func (s *Snapshot) Diagnostics() []error {
 		return nil
 	}
 	return s.src.Diagnostics()
+}
+
+// Locality returns the session's local datacenter and rack, as
+// config.ConfigBuilder.WithLocalDatacenter and WithLocalRack set them, each
+// empty when unset. A policy that prefers or avoids the local datacenter
+// or rack reads them here instead of being given them again, so the two
+// cannot drift apart; compare them with Route.Datacenter and Route.Rack.
+func (s *Snapshot) Locality() (datacenter, rack string) {
+	if s.empty() {
+		return "", ""
+	}
+	return s.src.Locality()
 }
 
 // ErrPlacementUnknown is the error Snapshot.Replicas and PartitionReplicas
