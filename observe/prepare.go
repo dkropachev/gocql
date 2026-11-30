@@ -39,12 +39,16 @@ type PrepareStart struct {
 	Reprepare bool
 }
 
-// PrepareEvent describes how a PREPARE ended.
+// PrepareEvent describes how a PREPARE ended: the PrepareStart its Prepare
+// hook received, and its outcome, so that a Prepare hook can return one end
+// function built once.
 //
 // The driver fills it; its zero value is empty.
 type PrepareEvent struct {
 	// Err is the PREPARE's error, or nil when it succeeded.
 	Err error
+	// PrepareStart is the PREPARE, as the Prepare hook received it.
+	PrepareStart
 	// Latency is the time from sending the PREPARE to its outcome.
 	Latency time.Duration
 }

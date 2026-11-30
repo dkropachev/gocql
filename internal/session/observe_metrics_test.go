@@ -409,3 +409,41 @@ func TestCQLTraceSampler(t *testing.T) {
 		t.Fatalf("sampler asked %d times (%+v), traced %v", len(asked), asked, traced)
 	}
 }
+
+// TestObserverEventsCarryStartAndLocation checks that a RequestEvent carries
+// the start its hook received, values included, so one end function serves
+// every request, and that an attempt's start and the routing policy's event
+// carry the host's datacenter and rack.
+func TestObserverEventsCarryStartAndLocation(t *testing.T) {
+	s, conns, peers := runtimeTestSession(t, 1)
+	defer s.Close()
+	host := implEndpoint.HostInfoData(conns[0].InternalHost)
+	host.InternalDataCenter = "dc1"
+	host.InternalRack = "r1"
+	void := binary.BigEndian.AppendUint32(nil, 1)
+	go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
+	b := runtimeQuery(t)
+	defer b.Close()
+	var ended observe.RequestEvent
+	var values int
+	var attempt routing2.AttemptStart
+	end := func(e observe.RequestEvent) { ended, values = e, e.Values.Len() }
+	hooks := observe.Hooks{
+		Request: func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+			return ctx, end
+		},
+		Attempt: func(_ context.Context, start routing2.AttemptStart) func(routing2.AttemptEvent) {
+			attempt = start
+			return nil
+		},
+	}
+	if _, err := Exec(context.Background(), s, b, testOptions(Options{Observer: hooks, PageSize: 10})); err != nil {
+		t.Fatal(err)
+	}
+	if ended.ID == 0 || ended.Statement == "" || ended.PageSize != 10 || ended.Pages != 1 || values != 0 {
+		t.Fatalf("RequestEvent %+v with %d values, want its start", ended, values)
+	}
+	if attempt.Datacenter != "dc1" || attempt.Rack != "r1" {
+		t.Fatalf("AttemptStart in %q/%q, want dc1/r1", attempt.Datacenter, attempt.Rack)
+	}
+}

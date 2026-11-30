@@ -62,7 +62,11 @@ type Info struct {
 	RequestSize cql.Option[int32]
 	// ResponseSize is the response size in bytes. ScyllaDB only.
 	ResponseSize cql.Option[int32]
-	// ID is the trace session ID.
+	// Ref names the trace session and the attempt it records, as the
+	// reference Fetch read it with: its page and attempt numbers, its
+	// coordinator, and whether the attempt failed or was speculative.
+	Ref cql.CQLTraceRef
+	// ID is the trace session ID, Ref.ID.
 	ID cql.UUID
 	// Settled reports that Events stopped changing for Fetcher.Settle. It is
 	// false when Settle is negative or ctx ended first: nodes may still have
@@ -101,11 +105,24 @@ func (i Info) Nodes() []netip.Addr {
 	return nodes
 }
 
-// String formats the trace session as cqlsh prints one: a header, then a line
-// per event with its activity, time, source and elapsed microseconds.
+// String formats the trace session as cqlsh prints one: a header, with the
+// page and attempt Ref records and whether the attempt failed or was
+// speculative, then a line per event with its activity, time, source and
+// elapsed microseconds.
 func (i Info) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Tracing session: %s\n", i.ID)
+	fmt.Fprintf(&b, "Tracing session: %s", i.ID)
+	if i.Ref.Page > 0 || i.Ref.Attempt > 0 {
+		fmt.Fprintf(&b, " (page %d, attempt %d", i.Ref.Page, i.Ref.Attempt)
+		if i.Ref.Failed {
+			b.WriteString(", failed")
+		}
+		if i.Ref.Speculative {
+			b.WriteString(", speculative")
+		}
+		b.WriteByte(')')
+	}
+	b.WriteByte('\n')
 	fmt.Fprintf(&b, "coordinator %s, client %s, started %s, duration %s\n", addr(i.Coordinator), addr(i.Client), i.Started.UTC().Format(time.RFC3339Nano), i.Duration)
 	for _, e := range i.Events {
 		fmt.Fprintf(&b, " %s | %s | %s | %d\n", e.Activity, e.ID.Time().UTC().Format("2006-01-02 15:04:05.000000"), addr(e.Source), e.Elapsed.Microseconds())
@@ -161,8 +178,8 @@ func FetchAll(ctx context.Context, s *gocql.Session, refs []cql.CQLTraceRef) ([]
 // FetchAll reads the trace session of every reference in refs, in order, as
 // Fetch reads one: the sessions cql.Result.CQLTraces lists, or a failed
 // execution's cqlerr.ExecutionError.Result.CQLTraces. It returns one Info per
-// reference, also for a session it could not read, which holds only its ID,
-// and the errors of those sessions joined, each naming its session; a
+// reference, also for a session it could not read, which holds only its Ref
+// and ID, and the errors of those sessions joined, each naming its session; a
 // session that fails does not keep the later ones from being read. Once ctx
 // ends, the remaining sessions fail with ErrNotReady; f.MaxWait bounds each
 // session's wait apart.
@@ -177,7 +194,7 @@ func fetchAll(ctx context.Context, refs []cql.CQLTraceRef, fetch func(context.Co
 	for i, ref := range refs {
 		info, err := fetch(ctx, ref)
 		if err != nil {
-			info = Info{ID: ref.ID}
+			info = Info{ID: ref.ID, Ref: ref}
 			errs = append(errs, fmt.Errorf("trace session %s: %w", ref.ID, err))
 		}
 		infos[i] = info
@@ -208,8 +225,9 @@ var compileUntracked = link.Get[func(*gocql.Session, execopt.Options) (execopt.C
 // the session's observe.Hooks and are not counted in its metrics.
 func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRef) (Info, error) {
 	id := ref.ID
+	empty := Info{ID: id, Ref: ref}
 	if s == nil {
-		return Info{ID: id}, &cql.ValidationError{Field: "session", Err: errors.New("nil session")}
+		return empty, &cql.ValidationError{Field: "session", Err: errors.New("nil session")}
 	}
 	consistency := f.Consistency
 	if consistency == cql.ConsistencyAny {
@@ -218,14 +236,14 @@ func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRe
 	base := execopt.Options{Consistency: cql.Some(consistency), Idempotent: cql.Some(true), NoSessionObserver: cql.Some(true)}
 	anywhere, err := compileUntracked(s, base)
 	if err != nil {
-		return Info{ID: id}, err
+		return empty, err
 	}
 	options := anywhere
 	pinned := !ref.HostID.IsZero()
 	if pinned {
 		base.HostID = cql.Some(ref.HostID)
 		if options, err = compileUntracked(s, base); err != nil {
-			return Info{ID: id}, err
+			return empty, err
 		}
 	}
 	// read runs one read with options and, when a read pinned to the
@@ -239,7 +257,7 @@ func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRe
 		return err
 	}
 	statement := sessionStatement(s.Dialect() == config.ScyllaV4)
-	return f.fetch(ctx, id, func(ctx context.Context) (sessionRow, bool, error) {
+	return f.fetch(ctx, ref, func(ctx context.Context) (sessionRow, bool, error) {
 		var row sessionRow
 		var found bool
 		err := read(ctx, func(options execopt.CompiledOptions) error {
@@ -262,8 +280,8 @@ func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRe
 
 // fetch is Fetch reading the session row with readSession and its events
 // with readEvents.
-func (f Fetcher) fetch(ctx context.Context, id cql.UUID, readSession func(context.Context) (sessionRow, bool, error), readEvents func(context.Context) ([]Event, error)) (Info, error) {
-	info := Info{ID: id}
+func (f Fetcher) fetch(ctx context.Context, ref cql.CQLTraceRef, readSession func(context.Context) (sessionRow, bool, error), readEvents func(context.Context) ([]Event, error)) (Info, error) {
+	info := Info{ID: ref.ID, Ref: ref}
 	maxWait := f.MaxWait
 	if maxWait == 0 {
 		maxWait = 10 * time.Second

@@ -86,6 +86,7 @@ package gocql
 		gocql.Session method (*T) Dialect() config.Dialect
 		gocql.Session method (*T) HostMetrics(dst []metrics.Host) []metrics.Host
 		gocql.Session method (*T) ID() cql.UUID
+		gocql.Session method (*T) LoadPlacement(ctx context.Context, keyspace string, table string) (*metadata.Snapshot, error)
 		gocql.Session method (*T) Metadata() *metadata.Snapshot
 		gocql.Session method (*T) Metrics() metrics.Snapshot
 		gocql.Session method (*T) MustCompileOptions(options execopt.Options) execopt.CompiledOptions
@@ -102,6 +103,7 @@ package gocql
 		gocql.Session method (*T) UnpreparedExec[P any](ctx context.Context, statement cql.Statement[P, cql.EmptyRow], value P, options ...execopt.CompiledOptions) (cql.Result, error)
 		gocql.Session method (*T) UnpreparedOne[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error)
 		gocql.Session method (*T) Wait(ctx context.Context) error
+		gocql.Session method (*T) WaitMetadata(ctx context.Context, pred func(*metadata.Snapshot) bool) (*metadata.Snapshot, error)
 	var gocql.StopIteration error
 	type gocql.StreamWorker[P any, R any] struct
 		gocql.StreamWorker method (*T) Close() error
@@ -1287,6 +1289,7 @@ package cqltrace
 		cqltrace.Info field Duration time.Duration
 		cqltrace.Info field RequestSize cql.Option[int32]
 		cqltrace.Info field ResponseSize cql.Option[int32]
+		cqltrace.Info field Ref cql.CQLTraceRef
 		cqltrace.Info field ID cql.UUID
 		cqltrace.Info field Settled bool
 		cqltrace.Info method (T) Nodes() []net/netip.Addr
@@ -1372,6 +1375,7 @@ package endpoint
 
 package event
 	type event.Change string
+	const event.ChangeControlResync event.Change = "CONTROL_RESYNC"
 	const event.ChangeCreated event.Change = "CREATED"
 	const event.ChangeDown event.Change = "DOWN"
 	const event.ChangeDropped event.Change = "DROPPED"
@@ -1475,6 +1479,7 @@ package metadata
 		metadata.Aggregate field ArgumentTypes []string
 		metadata.Aggregate field FinalFunc cql.Option[metadata.Function]
 		metadata.Aggregate field StateFunc cql.Option[metadata.Function]
+		metadata.Aggregate method (*T) ToCQL() (string, error)
 	type metadata.Column struct
 		metadata.Column field Keyspace string
 		metadata.Column field Table string
@@ -1510,8 +1515,11 @@ package metadata
 		metadata.Function field ArgumentNames []string
 		metadata.Function field CalledOnNullInput bool
 		metadata.Function method (*T) Equal(other *metadata.Function) bool
+		metadata.Function method (*T) ToCQL() (string, error)
 	type metadata.HostSnapshot struct
 		metadata.HostSnapshot field Address net/netip.AddrPort
+		metadata.HostSnapshot field RPCAddress net/netip.AddrPort
+		metadata.HostSnapshot field BroadcastAddress net/netip.Addr
 		metadata.HostSnapshot field Datacenter string
 		metadata.HostSnapshot field Rack string
 		metadata.HostSnapshot field ReleaseVersion string
@@ -1532,6 +1540,7 @@ package metadata
 		metadata.Index field Target string
 		metadata.Index field TargetKind metadata.IndexTargetKind
 		metadata.Index method (*T) Equal(other *metadata.Index) bool
+		metadata.Index method (*T) ToCQL() (string, error)
 	type metadata.IndexKind string
 	const metadata.IndexKindComposites metadata.IndexKind = "COMPOSITES"
 	const metadata.IndexKindCustom metadata.IndexKind = "CUSTOM"
@@ -1590,10 +1599,13 @@ package metadata
 		metadata.Route method (T) Usable() bool
 		metadata.Route method (T) WithShardID(shard cql.Option[uint32]) metadata.Route
 	type metadata.Snapshot struct
+		metadata.Snapshot method (*T) Aggregate(keyspace string, name string, args ...string) (*metadata.Aggregate, bool)
 		metadata.Snapshot method (*T) ClusterName() string
 		metadata.Snapshot method (*T) Diagnostics() []error
+		metadata.Snapshot method (*T) Function(keyspace string, name string, args ...string) (*metadata.Function, bool)
 		metadata.Snapshot method (*T) Generation() uint64
 		metadata.Snapshot method (*T) Host(id cql.UUID) (metadata.HostSnapshot, bool)
+		metadata.Snapshot method (*T) HostByAddr(addr net/netip.Addr) (metadata.HostSnapshot, bool)
 		metadata.Snapshot method (*T) HostTokens(id cql.UUID) ([]int64, bool)
 		metadata.Snapshot method (*T) Hosts() []metadata.HostSnapshot
 		metadata.Snapshot method (*T) Index(keyspace string, name string) (*metadata.Index, bool)
@@ -1627,6 +1639,7 @@ package metadata
 		metadata.Table field ID cql.UUID
 		metadata.Table method (*T) Equal(other *metadata.Table) bool
 		metadata.Table method (*T) SameSchema(other *metadata.Table) bool
+		metadata.Table method (*T) ToCQL() (string, error)
 	type metadata.TableOptions struct
 		metadata.TableOptions field Caching map[string]string
 		metadata.TableOptions field Compaction map[string]string
@@ -1665,6 +1678,7 @@ package metadata
 		metadata.Type field FieldNames []string
 		metadata.Type field FieldTypes []string
 		metadata.Type method (*T) Equal(other *metadata.Type) bool
+		metadata.Type method (*T) ToCQL() (string, error)
 	type metadata.View struct
 		metadata.View field Columns map[string]*metadata.Column
 		metadata.View field Extensions map[string][]byte
@@ -1682,6 +1696,7 @@ package metadata
 		metadata.View field IncludeAllColumns bool
 		metadata.View method (*T) Equal(other *metadata.View) bool
 		metadata.View method (*T) SameSchema(other *metadata.View) bool
+		metadata.View method (*T) ToCQL() (string, error)
 
 package metrics
 	type metrics.Host struct
@@ -1733,10 +1748,20 @@ package observe
 		observe.Hooks field Request func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent))
 		observe.Hooks field Attempt func(ctx context.Context, start routing.AttemptStart) func(routing.AttemptEvent)
 		observe.Hooks field Prepare func(ctx context.Context, start observe.PrepareStart) func(observe.PrepareEvent)
+		observe.Hooks field Retry func(ctx context.Context, attempt retry.Attempt, decision retry.Decision)
 		observe.Hooks method (T) IsZero() bool
 	func observe.Join(hooks ...observe.Hooks) observe.Hooks
 	type observe.PrepareEvent struct
 		observe.PrepareEvent field Err error
+		observe.PrepareEvent field PrepareStart observe.PrepareStart
+		observe.PrepareEvent field Started time.Time
+		observe.PrepareEvent field Statement string
+		observe.PrepareEvent field Keyspace string
+		observe.PrepareEvent field Address string
+		observe.PrepareEvent field AddrPort net/netip.AddrPort
+		observe.PrepareEvent field HostID cql.UUID
+		observe.PrepareEvent field SessionID cql.UUID
+		observe.PrepareEvent field Reprepare bool
 		observe.PrepareEvent field Latency time.Duration
 	type observe.PrepareStart struct
 		observe.PrepareStart field Started time.Time
@@ -1751,6 +1776,18 @@ package observe
 		observe.RequestEvent field Err error
 		observe.RequestEvent field Finished time.Time
 		observe.RequestEvent field Result cql.Result
+		observe.RequestEvent field RequestStart observe.RequestStart
+		observe.RequestEvent field Started time.Time
+		observe.RequestEvent field Statement string
+		observe.RequestEvent field BatchStatements []observe.BatchStatement
+		observe.RequestEvent field Values observe.BoundValues
+		observe.RequestEvent field Routing routing.Info
+		observe.RequestEvent field SessionID cql.UUID
+		observe.RequestEvent field ID uint64
+		observe.RequestEvent field PageSize int
+		observe.RequestEvent field CQLTrace bool
+		observe.RequestEvent field Prepared bool
+		observe.RequestEvent field Idempotent bool
 		observe.RequestEvent field Waited time.Duration
 		observe.RequestEvent field Pages int
 	type observe.RequestStart struct
@@ -1774,6 +1811,8 @@ package retry
 		retry.Attempt field Err error
 		retry.Attempt field Keyspace string
 		retry.Attempt field Table string
+		retry.Attempt field Datacenter string
+		retry.Attempt field Rack string
 		retry.Attempt field Attempt int
 		retry.Attempt field InFlight int
 		retry.Attempt field Started int
@@ -1831,6 +1870,8 @@ package routing
 		routing.AttemptEvent field AttemptStart routing.AttemptStart
 		routing.AttemptEvent field Started time.Time
 		routing.AttemptEvent field Address string
+		routing.AttemptEvent field Datacenter string
+		routing.AttemptEvent field Rack string
 		routing.AttemptEvent field AddrPort net/netip.AddrPort
 		routing.AttemptEvent field RequestID uint64
 		routing.AttemptEvent field Page int
@@ -1847,6 +1888,8 @@ package routing
 	type routing.AttemptStart struct
 		routing.AttemptStart field Started time.Time
 		routing.AttemptStart field Address string
+		routing.AttemptStart field Datacenter string
+		routing.AttemptStart field Rack string
 		routing.AttemptStart field AddrPort net/netip.AddrPort
 		routing.AttemptStart field RequestID uint64
 		routing.AttemptStart field Page int

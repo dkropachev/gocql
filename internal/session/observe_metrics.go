@@ -60,9 +60,10 @@ func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, conn *transp
 		rt.reprepares.Add(1)
 	}
 	var end func(observe.PrepareEvent)
+	var start observe.PrepareStart
 	started := time.Now()
 	if hooks := rt.observerHooks; hooks != nil && hooks.Prepare != nil {
-		start := observe.PrepareStart{Started: started, Statement: statement, Keyspace: keyspace, Address: conn.Address(), AddrPort: conn.AddrPort(), HostID: conn.InternalHostID(), SessionID: rt.ID(), Reprepare: reprepare}
+		start = observe.PrepareStart{Started: started, Statement: statement, Keyspace: keyspace, Address: conn.Address(), AddrPort: conn.AddrPort(), HostID: conn.InternalHostID(), SessionID: rt.ID(), Reprepare: reprepare}
 		rt.ObserveSafely(ctx, func() { end = hooks.Prepare(ctx, start) })
 	}
 	return func(err error) {
@@ -70,7 +71,7 @@ func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, conn *transp
 			rt.prepareErrors.Add(1)
 		}
 		if end != nil {
-			event := observe.PrepareEvent{Err: err, Latency: time.Since(started)}
+			event := observe.PrepareEvent{PrepareStart: start, Err: err, Latency: time.Since(started)}
 			rt.ObserveSafely(ctx, func() { end(event) })
 		}
 	}

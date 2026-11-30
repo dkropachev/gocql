@@ -13,6 +13,7 @@ import (
 	"io"
 	"math"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -149,6 +150,22 @@ func hotPathRequest(ctx context.Context, _ observe.RequestStart) (context.Contex
 	return ctx, nil
 }
 
+// hotPathEnded counts the requests hotPathEnd saw end.
+var hotPathEnded atomic.Uint64
+
+// hotPathEnd is an end function built once: the event carries the
+// request's start, so it needs no closure per request.
+var hotPathEnd = func(e observe.RequestEvent) {
+	if e.ID != 0 {
+		hotPathEnded.Add(1)
+	}
+}
+
+// hotPathEnding is a request hook that returns hotPathEnd.
+func hotPathEnding(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+	return ctx, hotPathEnd
+}
+
 // TestHotPathAllocs gates what a warm execution allocates on each hot path of
 // a prepared statement against a fake node: exec, select one and a paged
 // scan, each through Prepared and through a reused Query, and streaming
@@ -195,6 +212,19 @@ func TestHotPathAllocs(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+		ending, err := NewCompiledOptions(session.Core(), Options{Observer: observe.Hooks{Request: hotPathEnding}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := hotPathEnded.Load()
+		gateAllocs(t, "Prepared.Exec with a prebuilt end function", 0, func() {
+			if _, err := p.Exec(ctx, 1, ending); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if hotPathEnded.Load() == before {
+			t.Fatal("the end function saw no request")
+		}
 	})
 
 	t.Run("One", func(t *testing.T) {

@@ -6,6 +6,7 @@ package observe
 import (
 	"context"
 
+	"github.com/scylladb/gocql/v2/retry"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -20,12 +21,17 @@ import (
 // Request, Attempt or Prepare is raised from the end function they return,
 // so every hook still sees its request, attempt or PREPARE end, and the
 // driver logs it as that one ends. That end function is returned even when no hook
-// returned one, for the panic to be raised.
+// returned one, for the panic to be raised. The joined Retry calls every
+// Retry with the same arguments and raises the first panic after the last.
 func Join(hooks ...Hooks) Hooks {
 	var requests []func(context.Context, RequestStart) (context.Context, func(RequestEvent))
 	var attempts []func(context.Context, routing.AttemptStart) func(routing.AttemptEvent)
 	var prepares []func(context.Context, PrepareStart) func(PrepareEvent)
+	var retries []func(context.Context, retry.Attempt, retry.Decision)
 	for _, h := range hooks {
+		if h.Retry != nil {
+			retries = append(retries, h.Retry)
+		}
 		if h.Request != nil {
 			requests = append(requests, h.Request)
 		}
@@ -62,6 +68,19 @@ func Join(hooks ...Hooks) Hooks {
 	default:
 		joined.Prepare = func(ctx context.Context, start PrepareStart) func(PrepareEvent) {
 			return startEach(prepares, ctx, start)
+		}
+	}
+	switch len(retries) {
+	case 0:
+	case 1:
+		joined.Retry = retries[0]
+	default:
+		joined.Retry = func(ctx context.Context, attempt retry.Attempt, decision retry.Decision) {
+			var called hookPanic
+			for _, r := range retries {
+				called.call(func() { r(ctx, attempt, decision) })
+			}
+			called.raise()
 		}
 	}
 	return joined

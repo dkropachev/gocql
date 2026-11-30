@@ -88,24 +88,31 @@ one hook, a function the driver calls:
   can parent one span per attempt. Its `RequestStart` names the statement,
   the session (`SessionID`), the page size and the bound values, and says
   whether the statement is `Prepared` and `Idempotent`; the `RequestEvent`
-  it ends with carries only the outcome: the error, the `Result`, when it
-  `Finished`, how long it `Waited` for the cluster and how many `Pages` it
-  fetched.
+  it ends with embeds that `RequestStart` and adds the outcome: the error,
+  the `Result`, when it `Finished`, how long it `Waited` for the cluster and
+  how many `Pages` it fetched. Since the event carries its start, the hook
+  can return one end function built once instead of a closure per request,
+  and add no allocation to a request.
 - `Attempt` is called for each attempt, retry or speculative attempt. A
   statement that returns rows over several pages sends each page's attempts
   in turn: `Page` numbers the page within the request, and `Attempt` the
   attempt within the page, so every page's first attempt is 1. `Address`
   and `AddrPort` name the connection, the latter as an OpenTelemetry span's
-  `server.address` and `server.port` take it.
+  `server.address` and `server.port` take it, and `Datacenter` and `Rack`
+  the host's location.
 - `Prepare` is called for each PREPARE the session sends: for
   `Session.Prepare`, and again when a request needs the statement prepared
   on a host that has not seen it or no longer knows it
   (`PrepareStart.Reprepare`). A steady stream of re-prepares points at a
   host that keeps losing its prepared statements. Only the session's hooks
-  see PREPAREs.
+  see PREPAREs. The `PrepareEvent` embeds the `PrepareStart`.
+- `Retry` is called after each failed attempt with the `retry.Attempt` the
+  retry policy saw and the decision the driver carries out: the policy's,
+  or `Stop` where the driver refused to replay an attempt that may have
+  executed, or where the execution has no retry policy.
 
-Each returns the function the driver calls when that request, attempt or
-PREPARE finishes. The driver skips a nil hook and the work of filling its event, so
+`Request`, `Attempt` and `Prepare` each return the function the driver calls
+when that request, attempt or PREPARE finishes. The driver skips a nil hook and the work of filling its event, so
 hooks that only need attempts build no request events. Later releases add
 hooks as new fields, so existing `Hooks` keep compiling.
 
@@ -229,7 +236,7 @@ delay, not for charts. To export latency, count it per request from a
 request that returns rows ends when its rows are closed, so `Finished`
 minus `Started` includes the time spent reading them; `RequestEvent.Waited`
 sums each page's latency as the percentiles measure it, and leaves the
-reading out:
+reading out. The end function is built once and shared by every request:
 
 <!-- snippet
 // latency is a Prometheus HistogramVec.
@@ -238,15 +245,16 @@ var latency interface {
 }
 -->
 ```go
+record := func(e observe.RequestEvent) {
+	outcome := "ok"
+	if e.Err != nil {
+		outcome = cqlerr.KindOf(e.Err).String()
+	}
+	latency.WithLabelValues(outcome).Observe(e.Waited.Seconds())
+}
 hooks := observe.Hooks{
 	Request: func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-		return ctx, func(e observe.RequestEvent) {
-			outcome := "ok"
-			if e.Err != nil {
-				outcome = cqlerr.KindOf(e.Err).String()
-			}
-			latency.WithLabelValues(outcome).Observe(e.Waited.Seconds())
-		}
+		return ctx, record
 	},
 }
 ```

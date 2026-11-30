@@ -45,8 +45,8 @@ var gridVerbs = map[string][]string{
 var gridNonExecution = map[string][]string{
 	"Session": {
 		"AwaitSchemaAgreement", "Close", "Closed", "CompileOptions", "DefaultProfile", "Dialect",
-		"HostMetrics", "ID", "Metadata", "Metrics", "MustCompileOptions", "Observer", "Prepare", "PrepareStream",
-		"RefreshMetadata", "Subscribe", "UnpreparedAddToBatch", "UnpreparedApply", "UnpreparedCommand", "Wait",
+		"HostMetrics", "ID", "LoadPlacement", "Metadata", "Metrics", "MustCompileOptions", "Observer", "Prepare", "PrepareStream",
+		"RefreshMetadata", "Subscribe", "UnpreparedAddToBatch", "UnpreparedApply", "UnpreparedCommand", "Wait", "WaitMetadata",
 	},
 	"Worker":   {"Apply", "Close", "Wait"},
 	"Batch":    {"Len", "Reset", "Size"},

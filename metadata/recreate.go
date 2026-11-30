@@ -96,6 +96,63 @@ func (ks *Keyspace) ToCQL() (string, error) {
 	return sb.String(), nil
 }
 
+// objectCQL renders one object's CREATE statement with render, without the
+// blank line Keyspace.ToCQL puts between statements.
+func objectCQL(kind string, nilObject bool, render func(io.Writer) error) (string, error) {
+	if nilObject {
+		return "", fmt.Errorf("metadata: ToCQL of a nil %s", kind)
+	}
+	var sb strings.Builder
+	if err := render(&sb); err != nil {
+		return "", err
+	}
+	return strings.TrimPrefix(sb.String(), "\n"), nil
+}
+
+// ToCQL returns the CREATE TABLE statement that recreates the table, built
+// from the metadata as Keyspace.ToCQL builds it, without the table's
+// indexes and views, which have statements of their own.
+func (t *Table) ToCQL() (string, error) {
+	return objectCQL("table", t == nil, func(w io.Writer) error { return (*Keyspace)(nil).tableToCQL(w, t.Keyspace, t) })
+}
+
+// ToCQL returns the CREATE MATERIALIZED VIEW statement that recreates the
+// view, built from the metadata as Keyspace.ToCQL builds it.
+func (v *View) ToCQL() (string, error) {
+	return objectCQL("view", v == nil, func(w io.Writer) error { return keyspaceMetadataViewToCQL(nil, w, v) })
+}
+
+// ToCQL returns the CREATE INDEX statement that recreates the index, built
+// from the metadata as Keyspace.ToCQL builds it. A custom index
+// (IndexKindCustom) is an error: Keyspace.ToCQL leaves it out.
+func (ix *Index) ToCQL() (string, error) {
+	if ix != nil && ix.Kind == IndexKindCustom {
+		return "", fmt.Errorf("metadata: ToCQL of the custom index %s.%s is not supported", ix.Keyspace, ix.Name)
+	}
+	return objectCQL("index", ix == nil, func(w io.Writer) error { return keyspaceMetadataIndexToCQL(nil, w, ix) })
+}
+
+// ToCQL returns the CREATE TYPE statement that recreates the user-defined
+// type, built from the metadata as Keyspace.ToCQL builds it. A type its
+// fields use must exist first: Keyspace.ToCQL orders them.
+func (t *Type) ToCQL() (string, error) {
+	return objectCQL("type", t == nil, func(w io.Writer) error { return (*Keyspace)(nil).userTypeToCQL(w, t) })
+}
+
+// ToCQL returns the CREATE FUNCTION statement that recreates the
+// user-defined function, built from the metadata as Keyspace.ToCQL builds
+// it.
+func (f *Function) ToCQL() (string, error) {
+	return objectCQL("function", f == nil, func(w io.Writer) error { return keyspaceMetadataFunctionToCQL(nil, w, f.Keyspace, f) })
+}
+
+// ToCQL returns the CREATE AGGREGATE statement that recreates the
+// user-defined aggregate, built from the metadata as Keyspace.ToCQL builds
+// it. Its state and final functions must exist first.
+func (a *Aggregate) ToCQL() (string, error) {
+	return objectCQL("aggregate", a == nil, func(w io.Writer) error { return keyspaceMetadataAggregateToCQL(nil, w, a) })
+}
+
 // cqlTypeRef is one type name appearing in a rendered CQL type, with the three
 // facts needed to tell a user type from a built-in.
 type cqlTypeRef struct {

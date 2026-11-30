@@ -253,6 +253,15 @@ func (s *Session) RefreshMetadata(ctx context.Context) error {
 	return s.core.RefreshMetadata(ctx)
 }
 
+// LoadPlacement reads and publishes the tablets of keyspace.table and
+// returns the snapshot that holds them.
+func (s *Session) LoadPlacement(ctx context.Context, keyspace, table string) (*routing.MetadataSnapshot, error) {
+	if s.Core() == nil {
+		return nil, errZeroSession()
+	}
+	return s.core.LoadPlacement(ctx, keyspace, table)
+}
+
 // Subscribe returns a subscription to the session's events that match
 // filter.
 func (s *Session) Subscribe(filter event.Filter) (*implCluster.Subscription, error) {

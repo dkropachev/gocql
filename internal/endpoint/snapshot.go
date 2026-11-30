@@ -30,6 +30,20 @@ func SnapshotHostTokens(h *HostInfo) (metadata.HostSnapshot, []int64, error) {
 	address, _ := hostInfoConnectAddressLocked(h)
 	addr, _ := netip.AddrFromSlice(address)
 	out := metadata.HostSnapshot{HostID: h.privateStorage.InternalHostId, Address: netip.AddrPortFrom(addr.Unmap(), uint16(h.privateStorage.InternalPort)), Datacenter: h.privateStorage.InternalDataCenter, Rack: h.privateStorage.InternalRack, Up: h.privateStorage.InternalState.Load() == NodeUp, Enabled: true}
+	if t := h.privateStorage.InternalTranslatedAddresses; t != nil && InternalUsableAddrPort(t.CQL) {
+		out.Address = netip.AddrPortFrom(t.CQL.Addr().Unmap(), t.CQL.Port())
+	}
+	rpc, _ := untranslatedConnectAddressLocked(h)
+	if a, ok := netip.AddrFromSlice(rpc); ok && InternalValidIpAddr(rpc) {
+		out.RPCAddress = netip.AddrPortFrom(a.Unmap(), uint16(h.privateStorage.InternalPort))
+	}
+	broadcast := h.privateStorage.InternalBroadcastAddress
+	if !InternalValidIpAddr(broadcast) {
+		broadcast = h.privateStorage.InternalPeer
+	}
+	if a, ok := netip.AddrFromSlice(broadcast); ok && InternalValidIpAddr(broadcast) {
+		out.BroadcastAddress = a.Unmap()
+	}
 	out.ReleaseVersion = h.privateStorage.InternalReleaseVersion
 	if h.privateStorage.InternalSchemaVersion != "" {
 		// An unparsable version is reported as unknown.

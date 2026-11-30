@@ -14,9 +14,21 @@ import (
 //
 // The driver fills it; its zero value is empty.
 type HostSnapshot struct {
-	// Address is the address and port the driver connects to, or the zero
-	// AddrPort for a host reached over a Unix socket.
+	// Address is the address and port the driver connects to, after
+	// config.ConfigBuilder.WithAddressTranslator and client routes, or the
+	// zero AddrPort for a host reached over a Unix socket.
 	Address netip.AddrPort
+	// RPCAddress is the address and port the host advertises for CQL
+	// clients, as system.local and system.peers report them, before any
+	// translation. Topology and status events name a host by this address:
+	// event.Event.Address carries it. It equals Address when nothing
+	// translates the host's address.
+	RPCAddress netip.AddrPort
+	// BroadcastAddress is the address the host advertises to other nodes,
+	// the broadcast_address of system.local or the peer of system.peers.
+	// system_traces records a coordinator and the nodes it reached by this
+	// address. It is the zero Addr when not known.
+	BroadcastAddress netip.Addr
 	// Datacenter and Rack are the host's location, as it advertises it.
 	Datacenter, Rack string
 	// ReleaseVersion is the server version the host reports in the

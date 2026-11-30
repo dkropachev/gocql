@@ -381,6 +381,26 @@ func (c *Conn) InternalKeepOnCancel() {
 // InternalHostID returns the ID of the connection's host without taking the
 // host lock once it is known. A host ID is filled in at most once and never
 // changes afterwards, so the first non-empty value is cached.
+// HostLocation is the datacenter and rack of a connection's host.
+type HostLocation struct{ Datacenter, Rack string }
+
+// InternalLocation returns the datacenter and rack of the connection's
+// host, read once the host reports a datacenter and kept for the
+// connection's life, so that an attempt reads them with one atomic load.
+func (c *Conn) InternalLocation() HostLocation {
+	if l := c.location.Load(); l != nil {
+		return *l
+	}
+	if c.InternalHost == nil {
+		return HostLocation{}
+	}
+	dc, rack := c.InternalHost.DataCenter(), c.InternalHost.Rack()
+	if dc != "" {
+		c.location.Store(&HostLocation{Datacenter: dc, Rack: rack})
+	}
+	return HostLocation{Datacenter: dc, Rack: rack}
+}
+
 func (c *Conn) InternalHostID() cql.UUID {
 	if id := c.hostID.Load(); id != nil {
 		return *id

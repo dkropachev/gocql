@@ -227,7 +227,8 @@ type Conn struct {
 	// typedSettings is published once the framer cache is initialised, when
 	// every input to the native protocol settings is final.
 	typedSettings                             atomic.Pointer[protocol.Settings]
-	hostID                                    atomic.Pointer[cql.UUID] // InternalHost's ID once known
+	hostID                                    atomic.Pointer[cql.UUID]     // InternalHost's ID once known
+	location                                  atomic.Pointer[HostLocation] // InternalHost's datacenter and rack once known
 	stopCloseOnCancel                         func() bool
 	typedWriter                               *submissionWriter
 	eventDone                                 chan struct{}

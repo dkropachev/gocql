@@ -57,6 +57,11 @@ type AttemptStart struct {
 	// the socket path of a Unix socket connection, as in
 	// cqlerr.AttemptFailure.
 	Address string
+	// Datacenter and Rack are the location of the host the attempt was sent
+	// to, as the host advertises it and metadata.HostSnapshot holds it, and
+	// empty when the host has not reported one yet, as a contact point
+	// before discovery has not.
+	Datacenter, Rack string
 	// AddrPort is Address as an IP address and port, as an OpenTelemetry
 	// span's server.address and server.port take it, and is the zero
 	// AddrPort for a Unix socket connection.

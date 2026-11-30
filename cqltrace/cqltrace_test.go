@@ -40,6 +40,13 @@ func TestString(t *testing.T) {
 			t.Fatalf("String() lacks %q:\n%s", want, got)
 		}
 	}
+	if strings.Contains(got, "page") {
+		t.Fatalf("String() of an Info without a Ref names a page:\n%s", got)
+	}
+	info.Ref = cql.CQLTraceRef{ID: info.ID, Page: 2, Attempt: 3, Failed: true, Speculative: true}
+	if got := info.String(); !strings.HasPrefix(got, "Tracing session: "+info.ID.String()+" (page 2, attempt 3, failed, speculative)\n") {
+		t.Fatalf("String() with a Ref:\n%s", got)
+	}
 }
 
 func TestSessionStatementColumns(t *testing.T) {
@@ -233,7 +240,7 @@ func TestFetchReadiness(t *testing.T) {
 	t.Run("PollsUntilReady", func(t *testing.T) {
 		readSession, sessionReads := reader(sessionRead{}, sessionRead{row: notYet, found: true}, sessionRead{row: ready, found: true})
 		readEvents, eventReads := events(0, 2)
-		info, err := fast.fetch(bounded(t), id, readSession, readEvents)
+		info, err := fast.fetch(bounded(t), cql.CQLTraceRef{ID: id}, readSession, readEvents)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -251,7 +258,7 @@ func TestFetchReadiness(t *testing.T) {
 		defer cancel()
 		readSession, _ := reader(sessionRead{row: notYet, found: true})
 		readEvents, _ := events(0)
-		info, err := fast.fetch(ctx, id, readSession, readEvents)
+		info, err := fast.fetch(ctx, cql.CQLTraceRef{ID: id}, readSession, readEvents)
 		if !errors.Is(err, ErrNotReady) || !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("err %v, want ErrNotReady and the context's error", err)
 		}
@@ -267,7 +274,7 @@ func TestFetchReadiness(t *testing.T) {
 		f := fast
 		f.MaxWait = 20 * time.Millisecond
 		start := time.Now()
-		info, err := f.fetch(context.Background(), id, readSession, readEvents)
+		info, err := f.fetch(context.Background(), cql.CQLTraceRef{ID: id}, readSession, readEvents)
 		if !errors.Is(err, ErrNotReady) || !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("err %v, want ErrNotReady and context.DeadlineExceeded", err)
 		}
@@ -281,7 +288,7 @@ func TestFetchReadiness(t *testing.T) {
 		f.MaxWait = -1
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 		defer cancel()
-		if _, err := f.fetch(ctx, id, readSession, readEvents); !errors.Is(err, ErrNotReady) || ctx.Err() == nil {
+		if _, err := f.fetch(ctx, cql.CQLTraceRef{ID: id}, readSession, readEvents); !errors.Is(err, ErrNotReady) || ctx.Err() == nil {
 			t.Fatalf("err %v before ctx ended", err)
 		}
 	})
@@ -293,7 +300,7 @@ func TestFetchReadiness(t *testing.T) {
 			return sessionRow{}, false, context.Canceled
 		}
 		readEvents, _ := events(0)
-		if _, err := fast.fetch(ctx, id, readSession, readEvents); !errors.Is(err, ErrNotReady) || !errors.Is(err, context.Canceled) {
+		if _, err := fast.fetch(ctx, cql.CQLTraceRef{ID: id}, readSession, readEvents); !errors.Is(err, ErrNotReady) || !errors.Is(err, context.Canceled) {
 			t.Fatalf("err %v", err)
 		}
 	})
@@ -302,12 +309,12 @@ func TestFetchReadiness(t *testing.T) {
 		failure := errors.New("read failed")
 		readSession, sessionReads := reader(sessionRead{err: failure})
 		readEvents, _ := events(0)
-		if _, err := fast.fetch(bounded(t), id, readSession, readEvents); err != failure || *sessionReads != 1 {
+		if _, err := fast.fetch(bounded(t), cql.CQLTraceRef{ID: id}, readSession, readEvents); err != failure || *sessionReads != 1 {
 			t.Fatalf("err %v after %d reads", err, *sessionReads)
 		}
 		readSession, _ = reader(sessionRead{row: ready, found: true})
 		readEvents = func(context.Context) ([]Event, error) { return nil, failure }
-		if _, err := fast.fetch(bounded(t), id, readSession, readEvents); err != failure {
+		if _, err := fast.fetch(bounded(t), cql.CQLTraceRef{ID: id}, readSession, readEvents); err != failure {
 			t.Fatalf("event read: err %v", err)
 		}
 	})
@@ -339,6 +346,9 @@ func TestFetchAll(t *testing.T) {
 	}
 	if len(infos) != 3 || infos[0].Command != "QUERY" || infos[1].ID != bad || infos[1].Command != "" || infos[2].Command != "QUERY" {
 		t.Fatalf("infos %+v", infos)
+	}
+	if infos[1].Ref != refs[1] || infos[0].Ref.Attempt != 0 {
+		t.Fatalf("a failed slot's Ref is %+v, want %+v; a read one keeps fetch's", infos[1].Ref, refs[1])
 	}
 	if !errors.Is(err, broken) || !strings.Contains(err.Error(), bad.String()) {
 		t.Fatalf("error %v", err)

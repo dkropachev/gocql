@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/scylladb/gocql/v2/observe"
+	"github.com/scylladb/gocql/v2/retry"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -166,4 +167,48 @@ func recovered(fn func()) (v any) {
 	defer func() { v = recover() }()
 	fn()
 	return nil
+}
+
+// TestJoinRetry checks that the joined Retry calls every Retry, in order,
+// with the same arguments, and raises the first panic after the last.
+func TestJoinRetry(t *testing.T) {
+	var log []string
+	hook := func(name string, panics bool) observe.Hooks {
+		return observe.Hooks{Retry: func(ctx context.Context, a retry.Attempt, d retry.Decision) {
+			log = append(log, fmt.Sprintf("%s %d %v %v", name, a.Attempt, d.Action, ctx.Value(ctxKey("span"))))
+			if panics {
+				panic(name)
+			}
+		}}
+	}
+	if j := observe.Join(hook("a", false)); j.Retry == nil || j.IsZero() {
+		t.Fatal("Join of one Retry lost it")
+	}
+	joined := observe.Join(hook("a", true), observe.Hooks{}, hook("b", true), hook("c", false))
+	ctx := context.WithValue(context.Background(), ctxKey("span"), "s")
+	func() {
+		defer func() {
+			if r := recover(); r != "a" {
+				t.Errorf("joined Retry raised %v, want the first panic", r)
+			}
+		}()
+		joined.Retry(ctx, retry.Attempt{Attempt: 2}, retry.Decision{Action: retry.Next})
+	}()
+	want := []string{"a 2 next s", "b 2 next s", "c 2 next s"}
+	if !slices.Equal(log, want) {
+		t.Fatalf("calls %q, want %q", log, want)
+	}
+}
+
+// TestEventsCarryStart checks that RequestEvent and PrepareEvent embed the
+// start their hook received, so one end function serves every request.
+func TestEventsCarryStart(t *testing.T) {
+	e := observe.RequestEvent{RequestStart: observe.RequestStart{ID: 3, Statement: "SELECT 1"}, Pages: 1}
+	if e.ID != 3 || e.Statement != "SELECT 1" || e.Pages != 1 {
+		t.Fatalf("RequestEvent fields: %+v", e)
+	}
+	p := observe.PrepareEvent{PrepareStart: observe.PrepareStart{Statement: "SELECT 2", Reprepare: true}}
+	if p.Statement != "SELECT 2" || !p.Reprepare {
+		t.Fatalf("PrepareEvent fields: %+v", p)
+	}
 }

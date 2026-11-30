@@ -630,7 +630,8 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			target.ShardID = cql.Option[uint32]{Set: true, Value: uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard)}
 		}
 		started := time.Now()
-		start := routing.AttemptStart{RequestID: request.InternalLogical.id, Page: int(request.page), Attempt: attempt, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Consistency: consistency, Started: started}
+		location := conn.InternalLocation()
+		start := routing.AttemptStart{RequestID: request.InternalLogical.id, Page: int(request.page), Attempt: attempt, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}
 		var end func(routing.AttemptEvent)
 		if request.InternalLogical.observesAttempts() {
 			end = request.InternalLogical.startAttempt(start)

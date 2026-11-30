@@ -5,6 +5,7 @@ package metadata
 
 import (
 	"errors"
+	"net/netip"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/link"
@@ -32,6 +33,7 @@ type snapshotSource interface {
 	Generation() uint64
 	Hosts() []HostSnapshot
 	Host(id cql.UUID) (HostSnapshot, bool)
+	HostByAddr(addr netip.Addr) (HostSnapshot, bool)
 	HostTokens(id cql.UUID) ([]int64, bool)
 	ClusterName() string
 	Mode() Mode
@@ -47,6 +49,8 @@ type snapshotSource interface {
 	Table(keyspace, name string) (*Table, bool)
 	View(keyspace, name string) (*View, bool)
 	Type(keyspace, name string) (*Type, bool)
+	Function(keyspace, name string, args ...string) (*Function, bool)
+	Aggregate(keyspace, name string, args ...string) (*Aggregate, bool)
 	Replicas(keyspace, table string, token int64) ([]Replica, error)
 	Token(keyspace, table string, key ...cql.Value) (int64, error)
 	TokenRanges(keyspace, table string) ([]TokenRange, bool, error)
@@ -90,6 +94,19 @@ func (s *Snapshot) Host(id cql.UUID) (HostSnapshot, bool) {
 		return HostSnapshot{}, false
 	}
 	return s.src.Host(id)
+}
+
+// HostByAddr returns the host at addr: the host whose Address, RPCAddress or
+// BroadcastAddress has that IP, checked in that order across all hosts, so
+// a host the driver connects to at addr wins over one that only advertises
+// it. It takes an address of event.Event, which carries RPCAddress, or of
+// a trace, which records BroadcastAddress. The address is compared without
+// a port and with an IPv4-mapped IPv6 address unmapped.
+func (s *Snapshot) HostByAddr(addr netip.Addr) (HostSnapshot, bool) {
+	if s.empty() || !addr.IsValid() {
+		return HostSnapshot{}, false
+	}
+	return s.src.HostByAddr(addr.Unmap())
 }
 
 // HostTokens returns the vnode tokens of the host with id, sorted, and
@@ -250,6 +267,29 @@ func (s *Snapshot) Type(keyspace, name string) (*Type, bool) {
 	return s.src.Type(keyspace, name)
 }
 
+// Function returns the user-defined function keyspace.name(args), as far as
+// Mode loads it, without copying the rest of the keyspace. args are the
+// argument types as the server writes them, as Keyspace.Function takes
+// them. When it reports false, SchemaLoaded(keyspace) tells a function that
+// does not exist (true) from one not loaded (false).
+func (s *Snapshot) Function(keyspace, name string, args ...string) (*Function, bool) {
+	if s.empty() {
+		return nil, false
+	}
+	return s.src.Function(keyspace, name, args...)
+}
+
+// Aggregate returns the user-defined aggregate keyspace.name(args), as far
+// as Mode loads it, without copying the rest of the keyspace; args are as
+// Function takes them. When it reports false, SchemaLoaded(keyspace) tells
+// an aggregate that does not exist (true) from one not loaded (false).
+func (s *Snapshot) Aggregate(keyspace, name string, args ...string) (*Aggregate, bool) {
+	if s.empty() {
+		return nil, false
+	}
+	return s.src.Aggregate(keyspace, name, args...)
+}
+
 // Index returns the secondary index keyspace.name, as far as Mode loads it,
 // without copying the rest of the keyspace. Index.Table names the table it
 // indexes; Keyspace.Indexes holds every index of a keyspace, and TableIndexes
@@ -317,9 +357,9 @@ func (s *Snapshot) Token(keyspace, table string, key ...cql.Value) (int64, error
 // snapshot has one. A tablet table does only once the snapshot holds every
 // one of its tablets, which the session learns from the responses to its
 // requests, so a tablet table's ranges are often incomplete: a token outside
-// them has no known replicas. A keyspace or table the snapshot does not hold
-// is a cql.ValidationError that wraps cqlerr.ErrNoKeyspace or
-// cqlerr.ErrNoTable.
+// them has no known replicas. gocql.Session.LoadPlacement loads them all.
+// A keyspace or table the snapshot does not hold is a cql.ValidationError
+// that wraps cqlerr.ErrNoKeyspace or cqlerr.ErrNoTable.
 func (s *Snapshot) TokenRanges(keyspace, table string) (ranges []TokenRange, complete bool, err error) {
 	if s.empty() {
 		return nil, false, errNoSnapshot
@@ -353,6 +393,8 @@ func (s *Snapshot) Locality() (datacenter, rack string) {
 // The session learns a table's tablets from the responses to its requests,
 // so a token no request has reached yet, or whose tablet the session forgot,
 // has no known replicas; a later snapshot may have them.
+// gocql.Session.LoadPlacement reads every tablet of a table from the
+// cluster and returns a snapshot that holds them.
 var ErrPlacementUnknown = errors.New("metadata: tablet placement of the token is not known yet")
 
 // errNoSnapshot is the error of a nil or zero Snapshot, which knows no
