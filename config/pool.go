@@ -47,7 +47,9 @@ type PerShard struct {
 	// WithClientRoutes only when every route endpoint forwards to
 	// ScyllaDB's Proxy Protocol v2 shard-aware listener and passes the
 	// client's source port, since NAT rewrites the port and loses the shard.
-	// Cassandra has no shards, so there it has no effect.
+	// Cassandra has no shard-aware port: Build with a Cassandra dialect
+	// fails on a set true with a cqlerr.UnsupportedSettingError, and an
+	// unset or false ShardAwarePort has no effect there.
 	ShardAwarePort cql.Option[bool]
 }
 
@@ -128,6 +130,11 @@ func applyPool(settings *implSettings.Config, pool Pool) error {
 		on := settings.ClientRoutes == nil
 		if p.ShardAwarePort.Set {
 			on = p.ShardAwarePort.Value
+			if on {
+				if err := implSettings.ScyllaOnly(settings, "WithPool"); err != nil {
+					return err
+				}
+			}
 		}
 		ports := p.SourcePorts
 		if ports != (PortRange{}) {

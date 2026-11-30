@@ -164,7 +164,9 @@ turns off), and `config.PerHost{Connections: n}` keeps n per node regardless of
 its shard count; each call replaces the whole setting. `PerHost` turns
 shard-aware connection management off: connections use the regular port
 only, the node picks their shards, and requests for a shard without a
-connection take another shard's connection.
+connection take another shard's connection. Cassandra has no shard-aware port, so `Build` with a Cassandra dialect
+rejects `SourcePorts` and a `ShardAwarePort` set true with a
+`cqlerr.UnsupportedSettingError`.
 
 `WithConnectRetry(policy)` retries `Connect` when no contact point answers,
 waiting `policy.Delay(n)` after the nth failed round, until `Delay` declines or

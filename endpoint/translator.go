@@ -20,6 +20,14 @@ type Translator interface {
 	// peer. Return AddressOf(addr) when no translation applies. ctx bounds
 	// the connection setup.
 	//
+	// addr's IP is the address the node advertises to clients, untranslated:
+	// for a discovered node, the first valid one of its rpc_address,
+	// preferred_ip and broadcast_address (Peer.RPCAddress, PreferredIP and
+	// BroadcastAddress), else the peer column of system.peers; for a contact
+	// point, the address it resolved to, or, once the control connection
+	// reads it from system.local, the address that connection dialed. addr's
+	// port is the endpoint kind names.
+	//
 	// The driver calls it on every dial, for the one endpoint that dial
 	// opens: the CQL port, the TLS port (config.TLS.Port), or a shard-aware port
 	// when the connection picks its shard by port. An error fails the dial of
@@ -40,6 +48,30 @@ type TranslatorFunc func(ctx context.Context, peer Peer, addr netip.AddrPort, ki
 // Translate calls fn.
 func (fn TranslatorFunc) Translate(ctx context.Context, peer Peer, addr netip.AddrPort, kind PortKind) (Address, error) {
 	return fn(ctx, peer, addr, kind)
+}
+
+// MapTranslator returns a Translator that dials the address addrs maps a
+// node's IP to, keeping the port, so every endpoint of the node, CQL, TLS
+// and shard-aware, moves to the mapped address. An IP addrs does not map is
+// dialed unchanged. IPv4-mapped IPv6 keys and values are taken as IPv4. The
+// map is copied, so later changes to addrs do not reach the translator.
+func MapTranslator(addrs map[netip.Addr]netip.Addr) Translator {
+	m := make(map[netip.Addr]netip.Addr, len(addrs))
+	for from, to := range addrs {
+		m[from.Unmap()] = to.Unmap()
+	}
+	return mapTranslator(m)
+}
+
+// mapTranslator is the Translator MapTranslator returns.
+type mapTranslator map[netip.Addr]netip.Addr
+
+// Translate dials the mapped IP of addr, or addr when it is not mapped.
+func (m mapTranslator) Translate(_ context.Context, _ Peer, addr netip.AddrPort, _ PortKind) (Address, error) {
+	if ip, ok := m[addr.Addr().Unmap()]; ok {
+		return AddressOf(netip.AddrPortFrom(ip, addr.Port())), nil
+	}
+	return AddressOf(addr), nil
 }
 
 // PortKind is which of a node's endpoints a Translator is asked for.
