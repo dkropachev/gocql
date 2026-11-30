@@ -1541,6 +1541,7 @@ const (SpeculationNotSkipped SpeculationSkip = iota; SpeculationSkippedCondition
 func (r Result) Warnings() []string
 func (r Result) CQLTraces() []CQLTraceRef
 func (r Result) CustomPayload() []cql.PayloadEntry
+func (r Result) CustomPayloadValue(key string) ([]byte, bool) // latest response's value of key
 
 // CQLTraceRef names a CQL trace session and the attempt it records.
 type CQLTraceRef struct {

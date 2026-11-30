@@ -116,7 +116,9 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// config.ProfileBuilder.WithCQLTraceSampler, for the execution; nil
 	// keeps it. A set CQLTrace still wins over it.
 	CQLTraceSampler func(routing.Info) bool
-	// CustomPayload is copied, including borrowed payload bytes, when compiled.
+	// CustomPayload is the custom payload sent with every request of the
+	// execution. Compiling copies the entries and their values, so the
+	// caller may change or reuse the slice afterwards.
 	CustomPayload []cql.PayloadEntry
 	// HostID sends the request to the host with this host ID when set,
 	// without consulting the profile's routing policy: a pin here takes

@@ -282,6 +282,11 @@ func TestQuery(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertV2CustomPayload(t, customPayload, result.CustomPayload())
+			for _, entry := range customPayload {
+				if value, ok := result.CustomPayloadValue(entry.Key); !ok || !bytes.Equal(value, entry.Value) {
+					t.Fatalf("CustomPayloadValue(%q) = %q, %v; want %q", entry.Key, value, ok, entry.Value)
+				}
+			}
 
 			// Native BATCH retains its independent custom-payload frame path.
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}

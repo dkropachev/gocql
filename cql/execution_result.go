@@ -145,6 +145,23 @@ func (r Result) CustomPayload() []PayloadEntry {
 	return out
 }
 
+// CustomPayloadValue returns the value of the custom payload entry named
+// key that the execution's responses returned last, and true, or nil and
+// false when no response carried key. With several attempts or pages that
+// carry key, it is the latest response's value. The value is a copy the
+// caller may change; nil with true is a null value.
+func (r Result) CustomPayloadValue(key string) ([]byte, bool) {
+	if r.diag == nil {
+		return nil, false
+	}
+	for i := len(r.diag.customPayload) - 1; i >= 0; i-- {
+		if entry := r.diag.customPayload[i]; entry.Key == key {
+			return bytes.Clone(entry.Value), true
+		}
+	}
+	return nil, false
+}
+
 // own replaces r's diagnostics with a private copy before a change; slices are
 // clipped so that appends never write into storage another copy shares.
 func (r *Result) own() *resultDiagnostics {
