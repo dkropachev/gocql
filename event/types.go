@@ -49,9 +49,11 @@ const (
 	// it.
 	KindPool
 	// KindOverflow reports that events were lost: the subscription's queue
-	// overflowed, the session dropped events it could not process in time,
-	// or it failed to publish a metadata change. The subscription stays
-	// open; read Session.Metadata again to catch up.
+	// overflowed (ChangeResync), the session dropped server events it could
+	// not process in time (ChangeControlResync), or it failed to publish a
+	// metadata change or published one an Incomplete event lacked
+	// (ChangePublicationResync). The subscription stays open; read
+	// Session.Metadata again to catch up.
 	KindOverflow
 )
 
@@ -122,6 +124,11 @@ const (
 	// overflowed. Every subscription whose queue overflows receives it,
 	// whatever its Filter.
 	ChangeResync Change = "RESYNC"
+	// ChangeControlResync is an Overflow event sent, to every subscription,
+	// when the session dropped server events it could not process in time.
+	// The session then reloads the topology and the schema on its own, so a
+	// later snapshot catches up.
+	ChangeControlResync Change = "CONTROL_RESYNC"
 	// ChangePublicationResync is an Overflow event sent when the session
 	// fails to publish a metadata change, to every subscription, and when a
 	// schema refresh retried after an Event.Incomplete event published the
@@ -156,8 +163,11 @@ const (
 //
 // The driver fills it; its zero value is empty, of KindUnknown.
 type Event struct {
-	// Address is the node's address for a Topology, Status or Control
-	// event, and the address the driver connects to for a Pool event.
+	// Address is the node's address as the server reports it for a
+	// Topology or Status event, metadata.HostSnapshot.RPCAddress, before any
+	// translation; the address the driver connected to for a Control event;
+	// and the address the driver connects to, HostSnapshot.Address, for a
+	// Pool event. metadata.Snapshot.HostByAddr finds a host by any of them.
 	Address netip.AddrPort
 	// Change is what happened, as the server names it, or as the driver
 	// does for a Control or Overflow event.
@@ -188,11 +198,13 @@ type Event struct {
 	// HostID is the node of a Topology, Status or Pool event, or the new
 	// control host of a Control event, and zero when the driver does not
 	// know the node's ID. A REMOVED_NODE event takes it from the metadata
-	// before the removal. It is the key that correlates an event with
-	// metadata.Snapshot.Host and with other events of the node: a node's
-	// Address can change, and a Pool event's is the address the driver
-	// connects to, which a translator can make differ from the address the
-	// server reports.
+	// before the removal. The driver finds the node of a Topology or Status
+	// event by the address the server reports, so it is set behind an
+	// address translator, client routes or a Unix socket too. It is the key
+	// that correlates an event with metadata.Snapshot.Host and with other
+	// events of the node: a node's Address can change, and a Pool event's is
+	// the address the driver connects to, which a translator can make differ
+	// from the address the server reports.
 	HostID cql.UUID
 	// Kind classifies the event.
 	Kind Kind

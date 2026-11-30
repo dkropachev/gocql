@@ -12,12 +12,16 @@ import (
 	"github.com/scylladb/gocql/v2/internal/link"
 )
 
-// Subscription owns a bounded queue of events. When the queue overflows,
-// the queued events are discarded and one KindOverflow event, whose
-// Generation is the highest discarded one, takes their place; the
-// subscription stays open and keeps delivering. Read Session.Metadata again
-// after an Overflow event to catch up. gocql.Session.Subscribe makes one; a
-// nil or zero Subscription is closed: its Events queue is closed and empty.
+// Subscription owns a bounded queue of events. An event that finds the queue
+// full discards the queued events, and one KindOverflow event, whose
+// Generation is the highest discarded one, takes their place: with
+// ChangeResync, or with the change of the session's own Overflow event when
+// that is what found the queue full. The subscription stays open and keeps
+// delivering. An Overflow event the session raises while the queue has room,
+// such as ChangeControlResync, queues behind the events before it. Read
+// Session.Metadata again after an Overflow event to catch up.
+// gocql.Session.Subscribe makes one; a nil or zero Subscription is closed:
+// its Events queue is closed and empty.
 //
 // The subscription closes on its own Close and when its session shuts
 // down; Err tells which.

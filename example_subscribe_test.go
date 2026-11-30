@@ -13,19 +13,21 @@ import (
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/event"
+	"github.com/scylladb/gocql/v2/metadata"
 )
 
-// A subscriber waits for a schema change: it subscribes before it changes
-// the schema, so that no event falls between the two, and reads the current
-// metadata on each event. The session publishes the metadata of a change
-// before it delivers the change's event, unless the event is Incomplete.
+// A caller waits for a schema change with WaitMetadata, which subscribes
+// before its first check, so that no change falls between the check and the
+// wait, and checks the current metadata again on each event. The session
+// publishes the metadata of a change before it delivers the change's event,
+// unless the event is Incomplete.
 //
 // By default a schema change statement returns only once the metadata shows
 // the change, so there would be nothing to wait for; this session sets
 // SchemaChangeWaitNone, as one that lets schema changes return at once
-// does, and waits for the change's event instead. Code that waits for a
-// change made by another client subscribes the same way.
-func ExampleSession_Subscribe() {
+// does, and waits for the change instead. Code that waits for a change made
+// by another client waits the same way.
+func ExampleSession_WaitMetadata() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cfg, err := config.New(config.ScyllaV4, "localhost:9042").
@@ -40,11 +42,6 @@ func ExampleSession_Subscribe() {
 	}
 	defer session.Close()
 
-	sub, err := session.Subscribe(event.Filter{Keyspace: "app", Kinds: []event.Kind{event.KindSchema}})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer sub.Close()
 	for _, stmt := range []string{
 		"CREATE KEYSPACE IF NOT EXISTS app WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}",
 		"CREATE TABLE IF NOT EXISTS app.events (id int PRIMARY KEY, body text)",
@@ -54,17 +51,15 @@ func ExampleSession_Subscribe() {
 		}
 	}
 
-	for {
-		if table, ok := session.Metadata().Table("app", "events"); ok {
-			fmt.Println(table.Keyspace+"."+table.Name, len(table.Columns), "columns")
-			return
-		}
-		select {
-		case <-ctx.Done():
-			log.Fatal(ctx.Err())
-		case <-sub.Events():
-		}
+	m, err := session.WaitMetadata(ctx, func(m *metadata.Snapshot) bool {
+		_, ok := m.Table("app", "events")
+		return ok
+	})
+	if err != nil {
+		log.Fatal(err)
 	}
+	table, _ := m.Table("app", "events")
+	fmt.Println(table.Keyspace+"."+table.Name, len(table.Columns), "columns")
 }
 
 // A watcher of host reachability subscribes to Pool events: the session

@@ -25,8 +25,9 @@ import (
 // Filter selects the kinds of events a Subscription receives and its queue
 // capacity.
 
-// Subscription owns a bounded queue. Overflow discards queued deltas and
-// queues one KindOverflow event; the subscription stays open.
+// Subscription owns a bounded queue. An event that finds the queue full
+// discards the queued events and queues one KindOverflow event in their
+// place; the subscription stays open.
 type Subscription struct {
 	// public is the handle package event exposes.
 	public         *event.Subscription
@@ -107,12 +108,12 @@ func InternalSubscriptionPublish(s *Subscription, e event.Event) {
 	e.ArgumentTypes = append([]string(nil), e.ArgumentTypes...)
 	e.ConnectionIDs = append([]string(nil), e.ConnectionIDs...)
 	e.HostIDs = append([]cql.UUID(nil), e.HostIDs...)
-	if e.Kind != event.KindOverflow {
-		select {
-		case s.privateStorage.events <- e:
-			return
-		default:
-		}
+	// An Overflow event the session raises, such as a resync, queues as any
+	// other event does while there is room; only a full queue discards.
+	select {
+	case s.privateStorage.events <- e:
+		return
+	default:
 	}
 	highest := e.Generation
 	for {
@@ -147,6 +148,9 @@ func (s *Core) Subscribe(filter event.Filter) (*Subscription, error) {
 		if kind == event.KindUnknown || kind > event.KindOverflow {
 			return nil, cqltype.TypeValidation("event filter", "unknown event kind")
 		}
+		if s.ignoresEvents(kind) {
+			return nil, cqltype.TypeValidation("event filter", "Kinds holds %v, which config.Metadata.IgnoreEvents turned off, so the session receives no such event", kind)
+		}
 	}
 	filter.Kinds = append([]event.Kind(nil), filter.Kinds...)
 	p := s.Peripheral()
@@ -166,6 +170,24 @@ func (s *Core) Subscribe(filter event.Filter) (*Subscription, error) {
 	p.InternalSubscribers[sub] = struct{}{}
 	return sub, nil
 }
+
+// ignoresEvents reports whether config.Metadata.IgnoreEvents turned off the
+// server events of kind, so that the session does not listen for them.
+func (s *Core) ignoresEvents(kind event.Kind) bool {
+	events := &s.privateStorage.InternalCfg.Events
+	switch kind {
+	case event.KindTopology:
+		return events.DisableTopologyEvents
+	case event.KindStatus:
+		return events.DisableNodeStatusEvents
+	case event.KindSchema:
+		return events.DisableSchemaEvents
+	case event.KindClientRoute:
+		return s.privateStorage.InternalCfg.privateStorage.InternalDisableClientRouteEvents
+	}
+	return false
+}
+
 func (s *Core) CloseV2Peripheral() {
 	p := s.Peripheral()
 	if p == nil {
@@ -364,14 +386,25 @@ func (s *Core) publishV2EventMode(source oldevents.Event, invalidate, deliver bo
 }
 
 // eventHostID returns the ID of the host at addr in the first snapshot that
-// has one, or the zero UUID.
+// has one, or the zero UUID. addr is the address the server reports in a
+// topology or status event: the host's untranslated RPC address, which a
+// host's connect address differs from behind an address translator, client
+// routes or a Unix socket. A host matches by its RPC address and port, else
+// by the IP of its RPC or broadcast address.
 func eventHostID(addr netip.AddrPort, snapshots ...*routing.MetadataSnapshot) cql.UUID {
 	for _, m := range snapshots {
 		if m == nil {
 			continue
 		}
-		for _, host := range routing.SnapshotData(m).InternalHosts {
-			if host.Address == addr {
+		hosts := routing.SnapshotData(m).InternalHosts
+		for _, host := range hosts {
+			if host.RPCAddress == addr {
+				return host.HostID
+			}
+		}
+		ip := addr.Addr().Unmap()
+		for _, host := range hosts {
+			if host.RPCAddress.Addr() == ip || host.BroadcastAddress == ip {
 				return host.HostID
 			}
 		}

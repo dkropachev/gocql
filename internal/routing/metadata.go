@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net/netip"
 	"slices"
 	"sync/atomic"
 
@@ -227,6 +228,35 @@ func (m *MetadataSnapshot) Host(id cql.UUID) (HostSnapshot, bool) {
 		return HostSnapshot{}, false
 	}
 	return SnapshotData(m).InternalHosts[i], true
+}
+
+// HostByAddr returns a copy of the host whose Address, RPCAddress or
+// BroadcastAddress is addr, preferring them in that order.
+func (m *MetadataSnapshot) HostByAddr(addr netip.Addr) (HostSnapshot, bool) {
+	if m == nil {
+		return HostSnapshot{}, false
+	}
+	return HostByAddr(SnapshotData(m).InternalHosts, addr)
+}
+
+// HostByAddr returns the host of hosts whose Address, RPCAddress or
+// BroadcastAddress is addr, preferring them in that order.
+func HostByAddr(hosts []HostSnapshot, addr netip.Addr) (HostSnapshot, bool) {
+	if !addr.IsValid() {
+		return HostSnapshot{}, false
+	}
+	for _, get := range [...]func(*HostSnapshot) netip.Addr{
+		func(h *HostSnapshot) netip.Addr { return h.Address.Addr() },
+		func(h *HostSnapshot) netip.Addr { return h.RPCAddress.Addr() },
+		func(h *HostSnapshot) netip.Addr { return h.BroadcastAddress },
+	} {
+		for i := range hosts {
+			if get(&hosts[i]) == addr {
+				return hosts[i], true
+			}
+		}
+	}
+	return HostSnapshot{}, false
 }
 
 // HostTokens returns a copy of the tokens of the host with id.

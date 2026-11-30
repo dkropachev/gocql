@@ -5,10 +5,12 @@ package gocql
 
 import (
 	"context"
+	"errors"
 	"iter"
 
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/event"
 	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
@@ -344,17 +346,100 @@ func (s *Session) RefreshMetadata(ctx context.Context) (*metadata.Snapshot, erro
 	return s.Metadata(), err
 }
 
+// LoadPlacement reads the tablets of keyspace.table, a table or materialized
+// view, from ScyllaDB's system.tablets and publishes them as the table's
+// placement, replacing the tablets the session learned from the responses
+// to its requests, and returns the snapshot that holds them. The session
+// otherwise learns a tablet only once a request reaches a replica that does
+// not own it, so a snapshot's Replicas, PartitionReplicas and TokenRanges
+// fail with metadata.ErrPlacementUnknown, or report incomplete ranges, for a
+// tablet no request has reached; call LoadPlacement before such a lookup.
+// Tablets move afterwards, and the session follows them from responses as
+// usual.
+//
+// It reads every tablet of the table in one query over the control
+// connection, bounded by ctx and the metadata request timeout. A keyspace
+// that does not use tablets, which includes every keyspace on Cassandra, is
+// placed by the snapshot's token ring already: LoadPlacement then returns
+// the current snapshot without a query. A keyspace the snapshot does not
+// hold is a cql.ValidationError that wraps cqlerr.ErrNoKeyspace, and a
+// table of a tablet keyspace it does not hold, as under
+// metadata.ModeKeyspaces, one that wraps cqlerr.ErrNoTable: the session
+// keys a table's tablets by its schema. It returns cqlerr.ErrClosed once
+// the session closes, and the latest snapshot beside any error but a closed
+// session's.
+func (s *Session) LoadPlacement(ctx context.Context, keyspace, table string) (*metadata.Snapshot, error) {
+	m, err := s.internal().LoadPlacement(ctx, keyspace, table)
+	return m.Public(), err
+}
+
+// WaitMetadata returns the first snapshot pred accepts: the current one, or
+// one published after an event. It subscribes to every event before it
+// calls pred on the current snapshot, so no change falls between the check
+// and the wait, and calls pred again on the current snapshot after each
+// event, KindOverflow ones included; pred is not called concurrently. A
+// change the session publishes without an event, such as a tablet learned
+// from a response, is seen at the next event or check: wait on what events
+// report, such as a schema change, a node joining or a pool connecting.
+//
+// It returns ctx's error, with the last snapshot pred rejected, when ctx
+// ends first, and cqlerr.ErrClosed when the session closes. A nil pred is a
+// cql.ValidationError.
+//
+//	snapshot, err := session.WaitMetadata(ctx, func(m *metadata.Snapshot) bool {
+//		_, ok := m.Table("app", "events")
+//		return ok
+//	})
+func (s *Session) WaitMetadata(ctx context.Context, pred func(*metadata.Snapshot) bool) (*metadata.Snapshot, error) {
+	if ctx == nil {
+		return nil, &cql.ValidationError{Field: "context", Err: errors.New("nil context")}
+	}
+	if pred == nil {
+		return nil, &cql.ValidationError{Field: "predicate", Err: errors.New("nil metadata predicate")}
+	}
+	sub, err := s.Subscribe(event.Filter{Capacity: 1})
+	if err != nil {
+		return nil, err
+	}
+	defer sub.Close()
+	for {
+		m := s.Metadata()
+		if pred(m) {
+			return m, nil
+		}
+		select {
+		case <-ctx.Done():
+			return m, ctx.Err()
+		case _, ok := <-sub.Events():
+			if !ok {
+				if err := sub.Err(); err != nil {
+					return m, err
+				}
+				return m, cqlerr.ErrClosed
+			}
+		}
+	}
+}
+
 // Subscribe subscribes to matching session events. Close the subscription when
 // done consuming it.
 //
 // Subscribe before reading Session.Metadata, so that no change falls between
-// the snapshot and the first event. Each event is delivered after the
-// metadata publication that reflects it, so a snapshot whose Generation is at
-// least the event's already holds the change, as far as the session could
-// load it: a schema refresh that failed is retried and published later,
-// without a second event. When the queue overflows, the queued events are
-// discarded and one KindOverflow event takes their place; the subscription
-// stays open, and reading Session.Metadata again catches up.
+// the snapshot and the first event; WaitMetadata does both for a wait on a
+// condition. Each event is delivered after the metadata publication that
+// reflects it, so a snapshot whose Generation is at least the event's
+// already holds the change, unless the event is Incomplete: its schema
+// refresh failed, the session retries it and, once it publishes the schema,
+// delivers a KindOverflow event with event.ChangePublicationResync to the
+// subscriptions that take Schema events. When the queue is full, the queued
+// events are discarded and one KindOverflow event takes their place, with
+// event.ChangeResync unless it is the session's own Overflow event that
+// found the queue full; the subscription stays open, and reading
+// Session.Metadata again catches up.
+//
+// A filter whose Kinds name a kind config.Metadata.IgnoreEvents turned off
+// fails with a cql.ValidationError, since the session never receives such
+// an event.
 //
 // The subscription's Events channel closes when the subscription is closed
 // and when the session shuts down; event.Subscription.Err then reports

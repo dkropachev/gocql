@@ -157,7 +157,7 @@ func newSessionCommonWithRuntime(cfg InternalClusterSettings, typedConfig *implS
 	resync := func() {
 		s.debounceRingRefresh()
 		s.scheduleV2SchemaRetry()
-		s.PublishV2LocalEvent(event.Event{Kind: event.KindOverflow, Generation: s.Metadata().Generation(), Change: "CONTROL_RESYNC"})
+		s.PublishV2LocalEvent(event.Event{Kind: event.KindOverflow, Generation: s.Metadata().Generation(), Change: event.ChangeControlResync})
 	}
 	s.privateStorage.InternalSchemaEvents.InternalResync = resync
 	s.privateStorage.InternalNodeEvents.InternalResync = resync

@@ -6,9 +6,11 @@ package cluster
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/event"
 	oldevents "github.com/scylladb/gocql/v2/internal/events"
@@ -146,4 +148,56 @@ func TestSubscriptionErrAndAll(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("All yielded %v, want the two queued Pool events", got)
 	}
+}
+
+// TestOverflowEventQueuesWithRoom checks that the session's own Overflow
+// event, such as a control resync, queues behind the events before it while
+// the queue has room, and discards them only when the queue is full.
+func TestOverflowEventQueuesWithRoom(t *testing.T) {
+	s := new(Core)
+	defer s.CloseV2Peripheral()
+	sub, err := s.Subscribe(event.Filter{Capacity: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.PublishV2LocalEvent(event.Event{Kind: event.KindPool, Change: event.ChangePoolUp, Generation: 1})
+	s.PublishV2LocalEvent(event.Event{Kind: event.KindOverflow, Change: event.ChangeControlResync, Generation: 2})
+	got := drain(sub)
+	if len(got) != 2 || got[0].Change != event.ChangePoolUp || got[1].Change != event.ChangeControlResync {
+		t.Fatalf("events %v, want the Pool event and then the control resync", got)
+	}
+
+	s.PublishV2LocalEvent(event.Event{Kind: event.KindPool, Change: event.ChangePoolUp, Generation: 3})
+	s.PublishV2LocalEvent(event.Event{Kind: event.KindPool, Change: event.ChangePoolDown, Generation: 4})
+	s.PublishV2LocalEvent(event.Event{Kind: event.KindOverflow, Change: event.ChangeControlResync, Generation: 2})
+	got = drain(sub)
+	if len(got) != 1 || got[0].Change != event.ChangeControlResync || got[0].Generation != 4 {
+		t.Fatalf("full queue: %v, want one control resync of generation 4", got)
+	}
+}
+
+// TestSubscribeRejectsIgnoredKinds checks that a filter naming a kind
+// config.Metadata.IgnoreEvents turned off is a validation error naming
+// IgnoreEvents, while the kinds still received subscribe.
+func TestSubscribeRejectsIgnoredKinds(t *testing.T) {
+	s := new(Core)
+	defer s.CloseV2Peripheral()
+	s.privateStorage.InternalCfg.Events.DisableNodeStatusEvents = true
+	s.privateStorage.InternalCfg.privateStorage.InternalDisableClientRouteEvents = true
+	for _, kind := range []event.Kind{event.KindStatus, event.KindClientRoute} {
+		_, err := s.Subscribe(event.Filter{Kinds: []event.Kind{event.KindSchema, kind}})
+		var v *cql.ValidationError
+		if !errors.As(err, &v) || !strings.Contains(err.Error(), "IgnoreEvents") {
+			t.Errorf("%v: Subscribe error %v, want a ValidationError naming IgnoreEvents", kind, err)
+		}
+	}
+	sub, err := s.Subscribe(event.Filter{Kinds: []event.Kind{event.KindSchema, event.KindTopology, event.KindPool}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub.Close()
+	if sub, err = s.Subscribe(event.Filter{}); err != nil {
+		t.Fatalf("the zero Filter: %v", err)
+	}
+	sub.Close()
 }
