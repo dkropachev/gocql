@@ -113,3 +113,77 @@ func TestGoMapStructMapping(t *testing.T) {
 		t.Fatal("reflection did not map a map of views:", err)
 	}
 }
+
+// TestDirectionalMapAndPointerDecoders calls the methods of MapDecoder,
+// PointerEncoder and PointerDecoder that a compiled plan does not: decoding
+// into existing storage, NULL, Clone and the type check.
+func TestDirectionalMapAndPointerDecoders(t *testing.T) {
+	typ := MapType(TextType, BigIntType)
+	reader := func(v encodedValue) ValueReader {
+		return newValueReader(v.Type(), v.State(), bytesChain(v.Bytes()), bytesLease(v.Bytes()))
+	}
+	t.Run("MapDecoder", func(t *testing.T) {
+		decoder := MapDecoder(Decoder[string](StringCodec), Decoder[int64](Int64Codec))
+		into, ok := decoder.(interface {
+			DecodeInto(ValueReader, *map[string]int64) error
+		})
+		if !ok {
+			t.Fatal("MapDecoder has no DecodeInto")
+		}
+		dst := map[string]int64{"stale": 9}
+		before := reflect.ValueOf(dst).UnsafePointer()
+		encoded := CodecTestMust(encodeValueOwned(typ, MapCodec(StringCodec, Int64Codec), map[string]int64{"fresh": 1}))
+		if err := into.DecodeInto(reader(encoded), &dst); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(dst, map[string]int64{"fresh": 1}) || reflect.ValueOf(dst).UnsafePointer() != before {
+			t.Fatalf("dst %v was not cleared and reused", dst)
+		}
+		null, ok := decoder.(NullDecoder[map[string]int64])
+		if !ok {
+			t.Fatal("MapDecoder is not a NullDecoder")
+		}
+		if m, err := null.DecodeNull(typ); err != nil || m != nil {
+			t.Fatalf("DecodeNull = %v, %v; want a nil map", m, err)
+		}
+		src := map[string]int64{"a": 1}
+		clone := decoder.Clone(src)
+		src["a"] = 2
+		if !reflect.DeepEqual(clone, map[string]int64{"a": 1}) {
+			t.Fatalf("Clone shares the map: %v", clone)
+		}
+		if decoder.Clone(nil) != nil {
+			t.Fatal("Clone of a nil map is not nil")
+		}
+	})
+	t.Run("PointerEncoder", func(t *testing.T) {
+		encoder := PointerEncoder(Encoder[int32](Int32Codec))
+		if err := encoder.CheckType(IntType); err != nil {
+			t.Fatalf("CheckType(int) = %v", err)
+		}
+		if err := encoder.CheckType(TextType); err == nil {
+			t.Fatal("PointerEncoder of an int32 encoder accepted text")
+		}
+		if err := PointerEncoder[int32](nil).CheckType(IntType); err == nil {
+			t.Fatal("PointerEncoder accepted a nil encoder")
+		}
+	})
+	t.Run("PointerDecoder", func(t *testing.T) {
+		decoder := PointerDecoder(Decoder[int32](Int32Codec))
+		null, ok := decoder.(NullDecoder[*int32])
+		if !ok {
+			t.Fatal("PointerDecoder is not a NullDecoder")
+		}
+		if p, err := null.DecodeNull(IntType); err != nil || p != nil {
+			t.Fatalf("DecodeNull = %v, %v; want a nil pointer", p, err)
+		}
+		n := int32(7)
+		clone := decoder.Clone(&n)
+		if clone == nil || clone == &n || *clone != 7 {
+			t.Fatalf("Clone(&7) = %v, want a new pointer to 7", clone)
+		}
+		if decoder.Clone(nil) != nil {
+			t.Fatal("Clone of a nil pointer is not nil")
+		}
+	})
+}
