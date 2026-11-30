@@ -51,14 +51,16 @@ type HostInfoStorage struct {
 	InternalListenAddress        net.IP
 	InternalConnectAddress       net.IP
 	InternalVersion              InternalCassVersion
-	InternalScyllaFeatures       ScyllaHostFeatures
-	InternalLifecycleGeneration  uint64
-	InternalSharderGeneration    uint64
-	InternalTransportGeneration  uint64
-	InternalPort                 int
-	InternalMu                   sync.RWMutex
-	InternalState                NodeStateCell // read without InternalMu; written under it
-	InternalHostId               cql.UUID
+	// InternalReleaseVersion is the release_version text the host reported.
+	InternalReleaseVersion      string
+	InternalScyllaFeatures      ScyllaHostFeatures
+	InternalLifecycleGeneration uint64
+	InternalSharderGeneration   uint64
+	InternalTransportGeneration uint64
+	InternalPort                int
+	InternalMu                  sync.RWMutex
+	InternalState               NodeStateCell // read without InternalMu; written under it
+	InternalHostId              cql.UUID
 }
 
 func HostInfoData(v *HostInfo) *HostInfoStorage { return &v.privateStorage }

@@ -283,6 +283,11 @@ type SchemaChange struct {
 	// Build rejects a value SchemaChangeWait does not define. Unset is
 	// SchemaChangeWaitRefresh.
 	Wait cql.Option[SchemaChangeWait]
+	// Hosts chooses which hosts agreement waits for, here and in
+	// gocql.Session.AwaitSchemaAgreement: the zero value,
+	// SchemaAgreementUpHosts, skips hosts that are down. Build rejects a
+	// value SchemaAgreementHosts does not define.
+	Hosts SchemaAgreementHosts
 	// Poll is how often the driver asks the nodes for their schema version
 	// while it waits for agreement, here and in
 	// gocql.Session.AwaitSchemaAgreement. Zero is 200ms.
@@ -307,6 +312,11 @@ func applySchemaChange(settings *implSettings.Config, s SchemaChange) error {
 	default:
 		return invalid("SchemaChange.Wait is %v, not SchemaChangeWaitNone, SchemaChangeWaitAgreement or SchemaChangeWaitRefresh", wait)
 	}
+	switch s.Hosts {
+	case SchemaAgreementUpHosts, SchemaAgreementAllHosts:
+	default:
+		return invalid("SchemaChange.Hosts is %v, not SchemaAgreementUpHosts or SchemaAgreementAllHosts", s.Hosts)
+	}
 	if s.Poll < 0 {
 		return invalid("SchemaChange.Poll must not be negative, got %v", s.Poll)
 	}
@@ -316,6 +326,7 @@ func applySchemaChange(settings *implSettings.Config, s SchemaChange) error {
 	options := &settings.Metadata
 	options.AutomaticAgreement = wait >= SchemaChangeWaitAgreement
 	options.RefreshAfterAgreement = wait == SchemaChangeWaitRefresh
+	options.AgreementAllHosts = s.Hosts == SchemaAgreementAllHosts
 	options.AgreementPoll, options.AgreementTimeout = defaults.AgreementPoll, defaults.AgreementTimeout
 	if s.Poll > 0 {
 		options.AgreementPoll = s.Poll

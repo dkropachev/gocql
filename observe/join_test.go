@@ -91,6 +91,26 @@ func TestJoin(t *testing.T) {
 		}
 	})
 
+	t.Run("OnlyPrepare", func(t *testing.T) {
+		var log []string
+		prepareHook := func(name string) observe.Hooks {
+			return observe.Hooks{Prepare: func(_ context.Context, start observe.PrepareStart) func(observe.PrepareEvent) {
+				log = append(log, fmt.Sprintf("%s prepare %s reprepare=%v", name, start.Statement, start.Reprepare))
+				return func(e observe.PrepareEvent) { log = append(log, fmt.Sprintf("%s prepare end %v", name, e.Err)) }
+			}}
+		}
+		o := observe.Join(prepareHook("a"), observe.Hooks{}, prepareHook("b"))
+		if o.Request != nil || o.Attempt != nil || o.Prepare == nil || o.IsZero() {
+			t.Fatal("a join of prepare hooks has another hook or no prepare hook")
+		}
+		end := o.Prepare(context.Background(), observe.PrepareStart{Statement: "S", Reprepare: true})
+		end(observe.PrepareEvent{})
+		want := []string{"a prepare S reprepare=true", "b prepare S reprepare=true", "a prepare end <nil>", "b prepare end <nil>"}
+		if !slices.Equal(log, want) {
+			t.Fatalf("calls\n%q\nwant\n%q", log, want)
+		}
+	})
+
 	t.Run("Degenerate", func(t *testing.T) {
 		if !observe.Join().IsZero() || !observe.Join(observe.Hooks{}, observe.Hooks{}).IsZero() {
 			t.Fatal("a join of no hooks has a hook")

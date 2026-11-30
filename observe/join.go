@@ -17,19 +17,23 @@ import (
 // returned, and Attempt gets the context the last one returned. A panic in
 // one hook does not keep the others from being called: Join raises the
 // first panic again once they have been, for the driver to log. A panic in
-// Request or Attempt is raised from the end function they return, so every
-// hook still sees its request or attempt end, and the driver logs it as that
-// request or attempt ends. That end function is returned even when no hook
+// Request, Attempt or Prepare is raised from the end function they return,
+// so every hook still sees its request, attempt or PREPARE end, and the
+// driver logs it as that one ends. That end function is returned even when no hook
 // returned one, for the panic to be raised.
 func Join(hooks ...Hooks) Hooks {
 	var requests []func(context.Context, RequestStart) (context.Context, func(RequestEvent))
 	var attempts []func(context.Context, routing.AttemptStart) func(routing.AttemptEvent)
+	var prepares []func(context.Context, PrepareStart) func(PrepareEvent)
 	for _, h := range hooks {
 		if h.Request != nil {
 			requests = append(requests, h.Request)
 		}
 		if h.Attempt != nil {
 			attempts = append(attempts, h.Attempt)
+		}
+		if h.Prepare != nil {
+			prepares = append(prepares, h.Prepare)
 		}
 	}
 	var joined Hooks
@@ -48,7 +52,16 @@ func Join(hooks ...Hooks) Hooks {
 		joined.Attempt = attempts[0]
 	default:
 		joined.Attempt = func(ctx context.Context, start routing.AttemptStart) func(routing.AttemptEvent) {
-			return startAttempt(attempts, ctx, start)
+			return startEach(attempts, ctx, start)
+		}
+	}
+	switch len(prepares) {
+	case 0:
+	case 1:
+		joined.Prepare = prepares[0]
+	default:
+		joined.Prepare = func(ctx context.Context, start PrepareStart) func(PrepareEvent) {
+			return startEach(prepares, ctx, start)
 		}
 	}
 	return joined
@@ -103,12 +116,14 @@ func startRequest(requests []func(context.Context, RequestStart) (context.Contex
 	}
 }
 
-func startAttempt(attempts []func(context.Context, routing.AttemptStart) func(routing.AttemptEvent), ctx context.Context, start routing.AttemptStart) func(routing.AttemptEvent) {
+// startEach calls each hook with ctx and start and returns a function that
+// calls the end functions they returned, as Join's Attempt and Prepare do.
+func startEach[S, E any](hooks []func(context.Context, S) func(E), ctx context.Context, start S) func(E) {
 	var started hookPanic
-	ends := make([]func(routing.AttemptEvent), 0, len(attempts))
-	for _, a := range attempts {
+	ends := make([]func(E), 0, len(hooks))
+	for _, h := range hooks {
 		started.call(func() {
-			if end := a(ctx, start); end != nil {
+			if end := h(ctx, start); end != nil {
 				ends = append(ends, end)
 			}
 		})
@@ -116,7 +131,7 @@ func startAttempt(attempts []func(context.Context, routing.AttemptStart) func(ro
 	if len(ends) == 0 && !started.set {
 		return nil
 	}
-	return func(e routing.AttemptEvent) {
+	return func(e E) {
 		ended := started
 		for _, end := range ends {
 			ended.call(func() { end(e) })

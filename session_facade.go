@@ -299,18 +299,20 @@ func (s *Session) UnpreparedAddToBatch[P, R any](batch *Batch, statement cql.Sta
 // appears. A zero Session's ID is the zero UUID.
 func (s *Session) ID() cql.UUID { return s.internal().ID() }
 
-// AwaitSchemaAgreement waits until every host the host filter accepts
-// reports the same schema version, bounded by ctx and the configured schema
-// agreement timeout (config.SchemaChange.Timeout,
-// default one minute). A host the filter accepts counts even while it is
-// down or has no open connection: it cannot report a version, so the wait
-// lasts until it comes back or the timeout ends. Exclude a host that is
-// gone for good with the host filter.
+// AwaitSchemaAgreement waits until every host the host filter accepts and
+// the driver considers up reports the same schema version, bounded by ctx
+// and the configured schema agreement timeout (config.SchemaChange.Timeout,
+// default one minute). A host that is down is skipped, unless
+// config.SchemaChange.Hosts is config.SchemaAgreementAllHosts: then it
+// counts, cannot report a version, and the wait lasts until it comes back
+// or the timeout ends. An up host with no open connection always blocks
+// agreement until it reconnects or the timeout ends.
 //
-// A failure is a *cqlerr.SchemaAgreementError: its Versions and Unreachable
-// describe the last check, and its Err is cqlerr.ErrRequestTimeout when the
-// agreement timeout ran out, ctx's error when ctx ended, a
-// *cqlerr.NoHostsError when the filter accepts no host, or a check's error.
+// A failure is a *cqlerr.SchemaAgreementError: its Versions, Unreachable
+// and Skipped describe the last check, and its Err is
+// cqlerr.ErrRequestTimeout when the agreement timeout ran out, ctx's error
+// when ctx ended, a *cqlerr.NoHostsError when no host is left to wait for,
+// or a check's error.
 // A schema change statement waits the same way, unless
 // config.SchemaChangeWaitNone is set, and fails with the same error, its
 // Applied set.
@@ -380,13 +382,17 @@ func (s *Session) DefaultProfile() config.Profile {
 // Metrics returns a copy of the session's counters; see package metrics.
 func (s *Session) Metrics() metrics.Snapshot { return s.internal().Metrics() }
 
-// HostMetrics appends a metrics.Host for each host the session has a
-// connection pool for, in no particular order, to dst and returns the
-// extended slice, as append does, so that a caller polling it can reuse one
-// slice: hosts = session.HostMetrics(hosts[:0]). Each Host is read from
-// counters its pool keeps, without stopping requests; reading the
-// connections and requests in flight takes each pool's lock. Package
-// cqltrace's reads are not counted. A zero Session appends nothing.
+// HostMetrics appends a metrics.Host for each host of the session's
+// metadata, in the order of Metadata().Hosts(), and then for each host the
+// session has a pool for but has not identified yet, such as a contact
+// point, to dst and returns the extended slice, as append does, so that a
+// caller polling it can reuse one slice: hosts =
+// session.HostMetrics(hosts[:0]). A host that is down, or that the host
+// filter rejects, is listed too, with no connections: its Up and Enabled
+// say which. Each Host is read from counters the session keeps per host,
+// without stopping requests; reading the connections and requests in flight
+// takes each pool's lock. Package cqltrace's reads are not counted. A zero
+// Session appends nothing.
 func (s *Session) HostMetrics(dst []metrics.Host) []metrics.Host {
 	return s.internal().HostMetrics(dst)
 }

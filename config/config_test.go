@@ -298,6 +298,7 @@ func TestConfigBuilder(t *testing.T) {
 			"WithMetadata IgnoreEvents none ignored":                                     c.Metadata.TopologyEvents && c.Metadata.StatusEvents && c.Metadata.SchemaEvents && c.Metadata.ClientRouteEvents,
 			"WithSchemaChange Poll 200ms and Timeout 60s":                                c.Metadata.AgreementTimeout == 60*time.Second && c.Metadata.AgreementPoll == 200*time.Millisecond,
 			"WithSchemaChange Wait refresh":                                              c.Metadata.AutomaticAgreement && c.Metadata.RefreshAfterAgreement,
+			"WithSchemaChange Hosts up":                                                  !c.Metadata.AgreementAllHosts,
 			"WithPreparedCacheSize 1000":                                                 c.PreparedCacheSize == 1000,
 			"WithTimestampGenerator driver stamps":                                       c.Timestamps.Mode() == implSettings.DriverTimestampMode,
 			"WithStartup no application":                                                 c.Identity.ApplicationName == "" && c.Identity.ApplicationVersion == "",
@@ -1272,6 +1273,28 @@ func TestSchemaChangeWait(t *testing.T) {
 	c = mustBuildConfig(t, New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Poll: time.Second}).WithSchemaChange(SchemaChange{})).settings
 	if c.Metadata.AgreementPoll != 200*time.Millisecond || c.Metadata.AgreementTimeout != time.Minute {
 		t.Fatalf("the zero SchemaChange kept earlier choices: %+v", c.Metadata)
+	}
+}
+
+// TestSchemaAgreementHosts maps each choice of hosts to the internal
+// switch, and rejects a value it does not define.
+func TestSchemaAgreementHosts(t *testing.T) {
+	for _, tc := range []struct {
+		hosts SchemaAgreementHosts
+		name  string
+		all   bool
+	}{
+		{SchemaAgreementUpHosts, "up", false},
+		{SchemaAgreementAllHosts, "all", true},
+	} {
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Hosts: tc.hosts})).settings
+		if c.Metadata.AgreementAllHosts != tc.all || tc.hosts.String() != tc.name {
+			t.Fatalf("%v: all hosts %v", tc.hosts, c.Metadata.AgreementAllHosts)
+		}
+	}
+	_, err := New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Hosts: SchemaAgreementHosts(2)}).Build()
+	if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithSchemaChange" || !strings.Contains(err.Error(), "SchemaAgreementHosts(2)") {
+		t.Fatalf("Build = %v, want a WithSchemaChange ValidationError", err)
 	}
 }
 

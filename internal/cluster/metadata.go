@@ -316,6 +316,9 @@ func (s *Core) tryPublishV2Metadata() bool {
 		if routing.SnapshotData(m).InternalPartitioner == "" {
 			routing.SnapshotData(m).InternalPartitioner = h.Partitioner()
 		}
+		if routing.SnapshotData(m).InternalClusterName == "" {
+			routing.SnapshotData(m).InternalClusterName = h.ClusterName()
+		}
 		replicaHosts = append(replicaHosts, func() *implEndpoint.HostInfo {
 			opaqueStorageValue := new(implEndpoint.HostInfo)
 			implEndpoint.HostInfoData(opaqueStorageValue).InternalHostId = snapshot.HostID
@@ -629,18 +632,29 @@ func (s *Core) awaitV2SchemaAgreementUsing(ctx context.Context, coordinator *tra
 		if s.Closed() {
 			return cqlerr.ErrClosed
 		}
-		// Retain one immutable scope for this check. A missing/down enabled host
-		// prevents agreement; each retry takes a fresh snapshot.
+		// Retain one immutable scope for this check. A missing enabled host
+		// prevents agreement, and so does a down one under AgreementAllHosts;
+		// otherwise a down host other than the coordinator is skipped. Each
+		// retry takes a fresh snapshot.
 		scope := make(map[cql.UUID][]*transport.Conn)
+		var skipped []cql.UUID
 		for _, h := range routing.SnapshotData(s.Metadata()).InternalHosts {
-			if h.Enabled {
-				scope[h.HostID] = s.v2AgreementConnections(h.HostID)
+			if !h.Enabled {
+				continue
 			}
+			if !h.Up && !options.AgreementAllHosts && (coordinator == nil || h.HostID != required) {
+				skipped = append(skipped, h.HostID)
+				continue
+			}
+			scope[h.HostID] = s.v2AgreementConnections(h.HostID)
 		}
 		if coordinator != nil {
 			scope[required] = append([]*transport.Conn{coordinator}, scope[required]...)
 		}
 		if len(scope) == 0 {
+			if last == nil && len(skipped) > 0 {
+				last = &cqlerr.SchemaAgreementError{Skipped: skipped}
+			}
 			return failure(&cqlerr.NoHostsError{Operation: "schema agreement", Causes: []error{cqlerr.ErrNoConnections}})
 		}
 		type observation struct {
@@ -674,7 +688,7 @@ func (s *Core) awaitV2SchemaAgreementUsing(ctx context.Context, coordinator *tra
 		}
 		workers.Wait()
 		close(results)
-		check := &cqlerr.SchemaAgreementError{Versions: make(map[cql.UUID]cql.UUID, len(scope))}
+		check := &cqlerr.SchemaAgreementError{Versions: make(map[cql.UUID]cql.UUID, len(scope)), Skipped: skipped}
 		versions := make(map[cql.UUID]bool)
 		var terminal error
 		for result := range results {
@@ -1153,15 +1167,16 @@ func (s *Core) StartV2SchemaRetry() {
 // It stays out of line so that TypedGeneration, which every execution calls,
 // inlines into its callers.
 //
-// HostMetrics appends a metrics.Host for each of the session's host pools to
-// dst and returns the extended slice.
+// HostMetrics appends a metrics.Host for each host of the session's
+// metadata, and for each host pool of a host it does not hold yet, to dst
+// and returns the extended slice.
 //
 //go:noinline
 func (s *Core) HostMetrics(dst []metrics.Host) []metrics.Host {
 	if s == nil {
 		return dst
 	}
-	return s.privateStorage.InternalPool.AppendHostMetrics(dst)
+	return s.privateStorage.InternalPool.AppendHostMetrics(dst, routing.SnapshotData(s.Metadata()).InternalHosts)
 }
 
 func sessionTypedSchemaGeneration(s *Core) uint64 {

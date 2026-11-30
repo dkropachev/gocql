@@ -28,7 +28,8 @@ import (
 // concurrently with the page's first attempt and with each other, so their
 // hooks run at the same time. A speculative attempt that loses can start or
 // end after its request has ended, and after the request's end function
-// returned.
+// returned. Prepare's end function may run on another goroutine than
+// Prepare, because concurrent callers share one PREPARE.
 //
 // A panic in a hook, or in a function a hook returns, neither reaches the
 // caller nor stops the request: the driver recovers it and logs it at error
@@ -53,10 +54,19 @@ type Hooks struct {
 	// it to the server-side CQL trace session when the request runs with
 	// CQL tracing.
 	Attempt func(ctx context.Context, start routing.AttemptStart) func(routing.AttemptEvent)
+	// Prepare is called as the session sends a PREPARE to a host: for
+	// Session.Prepare, and again when a request finds the statement not yet
+	// prepared on the host it picked, or the host answers that it no longer
+	// knows it (PrepareStart.Reprepare). ctx is the context of the call that
+	// needed the PREPARE. The function it returns, if not nil, is called
+	// once with the outcome, possibly on another goroutine. Only the
+	// session's hooks (config.ConfigBuilder.WithObserver) see PREPAREs; an
+	// execution's execopt.Options.Observer does not.
+	Prepare func(ctx context.Context, start PrepareStart) func(PrepareEvent)
 }
 
 // IsZero reports whether h has no hook.
-func (h Hooks) IsZero() bool { return h.Request == nil && h.Attempt == nil }
+func (h Hooks) IsZero() bool { return h.Request == nil && h.Attempt == nil && h.Prepare == nil }
 
 // RequestStart describes a request as it is admitted, before its first attempt.
 //
@@ -92,6 +102,15 @@ type RequestStart struct {
 	// CQL trace sessions, by execopt.Options.CQLTrace or by the profile's
 	// config.Profile.CQLTraceSampler.
 	CQLTrace bool
+	// Prepared reports that the request runs a prepared statement, by its
+	// prepared ID; it is false for CQL text sent unprepared and for a
+	// batch.
+	Prepared bool
+	// Idempotent reports that the request may be sent again safely, as the
+	// statement, execopt.Options.Idempotent or the profile decided it. The
+	// retry policy sees it as retry.Attempt.Idempotent, and only such a
+	// request is sent speculatively.
+	Idempotent bool
 }
 
 // BatchStatement is one statement of a batch request.

@@ -108,14 +108,16 @@ type AdvancedShardAwarenessOptions = connectivity.AdvancedShardAwarenessOptions
 type ReconnectPolicy = endpoint.ReconnectPolicy
 type ProtocolLimits = connectivity.ProtocolLimits
 type MetadataOptions struct {
-	Keyspaces                                                     []string
-	ServerTimeout                                                 cql.Option[time.Duration]
-	PeriodicRefresh                                               time.Duration
-	RequestTimeout                                                time.Duration
-	AgreementTimeout, AgreementPoll                               time.Duration
-	Mode                                                          metadata.Mode
-	InitialDiscovery                                              bool
-	AutomaticAgreement, RefreshAfterAgreement                     bool
+	Keyspaces                                 []string
+	ServerTimeout                             cql.Option[time.Duration]
+	PeriodicRefresh                           time.Duration
+	RequestTimeout                            time.Duration
+	AgreementTimeout, AgreementPoll           time.Duration
+	Mode                                      metadata.Mode
+	InitialDiscovery                          bool
+	AutomaticAgreement, RefreshAfterAgreement bool
+	// AgreementAllHosts makes schema agreement wait for down hosts too.
+	AgreementAllHosts                                             bool
 	TopologyEvents, StatusEvents, SchemaEvents, ClientRouteEvents bool
 }
 

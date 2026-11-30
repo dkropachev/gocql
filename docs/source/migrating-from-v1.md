@@ -122,7 +122,7 @@ defer session.Close()
 | `cluster.DefaultTimestamp = false` | `WithTimestampGenerator(nil)` |
 | `cluster.CQLVersion` | `WithStartup(config.Startup{CQLVersion: version})` |
 | `cluster.MaxPreparedStmts` | `WithPreparedCacheSize(n)` |
-| `cluster.MaxWaitSchemaAgreement` | `WithSchemaChange(config.SchemaChange{Timeout: d})`; its `Poll` sets the poll interval and its `Wait` whether a schema change waits for agreement |
+| `cluster.MaxWaitSchemaAgreement` | `WithSchemaChange(config.SchemaChange{Timeout: d})`; its `Poll` sets the poll interval, its `Wait` whether a schema change waits for agreement, and its `Hosts` whether down hosts are waited for (by default they are skipped) |
 | `cluster.MetadataSchemaRequestTimeout` | `WithMetadata(config.Metadata{Timeout: d})`; on ScyllaDB its `ServerTimeout` sets the `USING TIMEOUT` of metadata queries |
 | `cluster.ApplicationInfo` | `WithStartup(config.Startup{ApplicationName: name, ApplicationVersion: version, ClientID: id})` |
 | `cluster.Events.DisableNodeStatusEvents`, `DisableTopologyEvents`, `DisableSchemaEvents` | `WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindStatus, event.KindTopology, event.KindSchema}})` |
@@ -386,6 +386,8 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `gocql.ColumnPartitionKey`, `ColumnClusteringKey`, `ColumnRegular`, `ColumnCompact`, `ColumnStatic` | `metadata.ColumnKindPartitionKey`, `ColumnKindClusteringKey`, `ColumnKindRegular`, `ColumnKindCompact`, `ColumnKindStatic` |
 | `HostInfo.HostID()` | `metadata.HostSnapshot.HostID` |
 | `HostInfo.Tokens()` | `session.Metadata().HostTokens(hostID)`, sorted `int64` tokens |
+| `HostInfo.Version()`, `SchemaVersion()` | `metadata.HostSnapshot.ReleaseVersion`, the `release_version` text, and `SchemaVersion`, a `cql.UUID` |
+| `HostInfo.ClusterName()` | `session.Metadata().ClusterName()` |
 | `ViewMetadata.ReadRepairChance`, `DcLocalReadRepairChance` | `metadata.View.Options.ReadRepairChance`, `DCLocalReadRepairChance` |
 | `ViewMetadata.KeyspaceName`, `ViewName`, `BaseTableName` | `metadata.View.Keyspace`, `Name`, `BaseTable`, as `metadata.Table` names them |
 | `IndexMetadata.KeyspaceName`, `TableName` | `metadata.Index.Keyspace`, `Table` |
@@ -401,9 +403,9 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `gocql.TypeVarchar` and `gocql.TypeText` | `cql.KindText`: text and varchar are one CQL type, and a column of either has that kind, so their types compare `Equal` |
 | `ColumnMetadata.Index` (`ColumnIndexMetadata`) | removed: it described the pre-3.0 schema tables, which v2 does not read; use `metadata.Keyspace.Indexes` |
 | `session.AwaitSchemaAgreement(ctx)` | `session.AwaitSchemaAgreement(ctx)` |
-| `gocql.ObservedQuery`, `QueryObserver` | the `Request` and `Attempt` hooks of `observe.Hooks`; `observe.Join` combines several |
+| `gocql.ObservedQuery`, `QueryObserver` | the `Request` and `Attempt` hooks of `observe.Hooks`, and its `Prepare` hook for PREPAREs; `observe.Join` combines several |
 | `ObservedQuery.Values`, `ObservedBatch.Values` | `observe.RequestStart.Values`, and each `RequestStart.BatchStatements` entry's `Values`: an `observe.BoundValues` view, valid until the request's end function returns, whose `Format` can redact columns |
-| `ObservedQuery.Metrics`, per-host query metrics | `Session.HostMetrics`, which appends a `metrics.Host` per host, with its address, datacenter and rack: attempts, failures, timeouts, connections and requests in flight |
+| `ObservedQuery.Metrics`, per-host query metrics | `Session.HostMetrics`, which appends a `metrics.Host` per host, with its address, datacenter, rack and state: attempts, failures, timeouts, connection attempts and failures, connections and requests in flight |
 | `ObservedQuery.End.Sub(ObservedQuery.Start)` as a latency | `observe.RequestEvent.Waited`, the time the request waited for the cluster, without the time spent reading rows between pages |
 | `gocql.ConnectObserver`, `HostStateNotifier` | `session.Subscribe(event.Filter{...})`: `event.KindPool` reports a host's pool connecting (`ChangePoolUp`) or the host marked down (`ChangePoolDown`), `KindStatus` and `KindTopology` the cluster's own events; a DOWN status event makes the session mark the host down, which a `ChangePoolDown` event reports first |
 

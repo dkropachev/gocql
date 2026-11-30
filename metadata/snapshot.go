@@ -33,6 +33,7 @@ type snapshotSource interface {
 	Hosts() []HostSnapshot
 	Host(id cql.UUID) (HostSnapshot, bool)
 	HostTokens(id cql.UUID) ([]int64, bool)
+	ClusterName() string
 	Mode() Mode
 	SchemaLoaded(keyspace string) bool
 	KeyspaceNames() []string
@@ -102,6 +103,16 @@ func (s *Snapshot) HostTokens(id cql.UUID) ([]int64, bool) {
 		return nil, false
 	}
 	return s.src.HostTokens(id)
+}
+
+// ClusterName returns the name of the cluster, as its nodes report it in
+// the cluster_name column of system.local, or "" when the snapshot knows no
+// host that reported one.
+func (s *Snapshot) ClusterName() string {
+	if s.empty() {
+		return ""
+	}
+	return s.src.ClusterName()
 }
 
 // Mode returns how much schema the snapshot holds: the session's

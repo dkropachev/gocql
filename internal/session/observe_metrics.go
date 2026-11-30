@@ -4,6 +4,7 @@
 package session
 
 import (
+	"context"
 	"encoding/binary"
 	"time"
 
@@ -46,6 +47,31 @@ func (rt *InternalSessionRuntime) countAttemptEnd(request *InternalExecutionRequ
 		c.Errors.Add(1)
 		if cqlerr.KindOf(err) == cqlerr.KindTimeout {
 			c.Timeouts.Add(1)
+		}
+	}
+}
+
+// startPrepare counts a PREPARE of statement in keyspace that is about to
+// be sent on conn, and tells the session's Prepare hook, with ctx. It
+// returns the function to call with the PREPARE's error once it ends.
+func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, conn *transport.Conn, statement, keyspace string, reprepare bool) func(error) {
+	rt.prepares.Add(1)
+	if reprepare {
+		rt.reprepares.Add(1)
+	}
+	var end func(observe.PrepareEvent)
+	started := time.Now()
+	if hooks := rt.observerHooks; hooks != nil && hooks.Prepare != nil {
+		start := observe.PrepareStart{Started: started, Statement: statement, Keyspace: keyspace, Address: conn.Address(), AddrPort: conn.AddrPort(), HostID: conn.InternalHostID(), SessionID: rt.ID(), Reprepare: reprepare}
+		rt.ObserveSafely(ctx, func() { end = hooks.Prepare(ctx, start) })
+	}
+	return func(err error) {
+		if err != nil {
+			rt.prepareErrors.Add(1)
+		}
+		if end != nil {
+			event := observe.PrepareEvent{Err: err, Latency: time.Since(started)}
+			rt.ObserveSafely(ctx, func() { end(event) })
 		}
 	}
 }

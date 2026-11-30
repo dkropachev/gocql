@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"strconv"
 
+	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	"github.com/scylladb/gocql/v2/metadata"
 )
@@ -29,6 +30,11 @@ func SnapshotHostTokens(h *HostInfo) (metadata.HostSnapshot, []int64, error) {
 	address, _ := hostInfoConnectAddressLocked(h)
 	addr, _ := netip.AddrFromSlice(address)
 	out := metadata.HostSnapshot{HostID: h.privateStorage.InternalHostId, Address: netip.AddrPortFrom(addr.Unmap(), uint16(h.privateStorage.InternalPort)), Datacenter: h.privateStorage.InternalDataCenter, Rack: h.privateStorage.InternalRack, Up: h.privateStorage.InternalState.Load() == NodeUp, Enabled: true}
+	out.ReleaseVersion = h.privateStorage.InternalReleaseVersion
+	if h.privateStorage.InternalSchemaVersion != "" {
+		// An unparsable version is reported as unknown.
+		out.SchemaVersion, _ = cql.ParseUUID(h.privateStorage.InternalSchemaVersion)
+	}
 	var tokens []int64
 	var tokenErr error
 	for _, token := range h.privateStorage.InternalTokens {
