@@ -108,7 +108,8 @@ func Example_slowQueries() {
 					log.Printf("trace %s: %v", ref.ID, err)
 					return
 				}
-				log.Printf("slow attempt %d of page %d took %v:\n%s", ref.Attempt, ref.Page, e.Latency, info)
+				// info prints its page and attempt, which info.Ref holds.
+				log.Printf("slow attempt took %v:\n%s", e.Latency, info)
 			}()
 		}
 	}}
