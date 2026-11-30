@@ -13,6 +13,12 @@ import (
 
 // DataType is an immutable, complete CQL type descriptor. Its zero value is
 // invalid: functions that take a DataType reject it with a ValidationError.
+//
+// ListType, SetType, MapType, TupleType and VectorType do not return an
+// error: a type they cannot build, such as a list of the zero DataType, is
+// an invalid DataType of KindInvalid that holds the reason, and every
+// function that takes it, a Value constructor, a codec or a statement,
+// fails with that reason. String prints it as "<invalid: reason>".
 type DataType struct{ descriptor *dataTypeDescriptor }
 type dataTypeDescriptor struct {
 	// err is why a constructor that does not return an error could not
@@ -31,6 +37,14 @@ type dataTypeDescriptor struct {
 // not build: every function that takes it fails with err.
 func failedType(err error) DataType {
 	return DataType{descriptor: &dataTypeDescriptor{Kind: KindInvalid, err: err}}
+}
+
+// checkedType returns t, or the error of an invalid t.
+func checkedType(t DataType) (DataType, error) {
+	if err := validateDataType(t); err != nil {
+		return DataType{}, err
+	}
+	return t, nil
 }
 
 // ColumnSpec identifies one physical column and its complete type.
@@ -112,44 +126,45 @@ func validateScalarKind(kind Kind) error {
 }
 
 // ListType constructs a CQL list type with the supplied element type. It,
-// SetType, MapType and VectorType fail only for a zero DataType (and
-// VectorType for a zero dimension); MustParseDataType builds a type from its
-// CQL text, such as "list<int>", for a package-level variable.
-func ListType(element DataType) (DataType, error) { return collectionDataType(KindList, element) }
+// SetType, MapType, TupleType and VectorType do not fail: an invalid
+// element, a zero dimension or more than 65535 tuple fields make an invalid
+// DataType that reports the reason when it is used (see DataType).
+// MustParseDataType builds a type from its CQL text, such as "list<int>".
+func ListType(element DataType) DataType { return collectionDataType(KindList, element) }
 
 // SetType constructs a CQL set type with the supplied element type.
-func SetType(element DataType) (DataType, error) { return collectionDataType(KindSet, element) }
-func collectionDataType(kind Kind, element DataType) (DataType, error) {
+func SetType(element DataType) DataType { return collectionDataType(KindSet, element) }
+func collectionDataType(kind Kind, element DataType) DataType {
 	if err := validateDataType(element); err != nil {
-		return DataType{}, err
+		return failedType(err)
 	}
-	return DataType{descriptor: &dataTypeDescriptor{Kind: kind, Element: element}}, nil
+	return DataType{descriptor: &dataTypeDescriptor{Kind: kind, Element: element}}
 }
 
 // MapType constructs a CQL Map type from its complete type description.
-func MapType(key, value DataType) (DataType, error) {
+func MapType(key, value DataType) DataType {
 	if err := validateDataType(key); err != nil {
-		return DataType{}, err
+		return failedType(err)
 	}
 	if err := validateDataType(value); err != nil {
-		return DataType{}, err
+		return failedType(err)
 	}
-	return DataType{descriptor: &dataTypeDescriptor{Kind: KindMap, Key: key, Element: value}}, nil
+	return DataType{descriptor: &dataTypeDescriptor{Kind: KindMap, Key: key, Element: value}}
 }
 
 // TupleType constructs a CQL Tuple type from its complete type description.
-func TupleType(fields ...DataType) (DataType, error) {
+func TupleType(fields ...DataType) DataType {
 	if len(fields) > math.MaxUint16 {
-		return DataType{}, typeValidation("fields", "tuple requires 0..65535 fields")
+		return failedType(typeValidation("fields", "tuple requires 0..65535 fields"))
 	}
 	columns := make([]ColumnSpec, len(fields))
 	for i, t := range fields {
 		if err := validateDataType(t); err != nil {
-			return DataType{}, fmt.Errorf("tuple field %d: %w", i, err)
+			return failedType(fmt.Errorf("tuple field %d: %w", i, err))
 		}
 		columns[i].Type = t
 	}
-	return DataType{descriptor: &dataTypeDescriptor{Kind: KindTuple, Fields: Columns{columns: columns}}}, nil
+	return DataType{descriptor: &dataTypeDescriptor{Kind: KindTuple, Fields: Columns{columns: columns}}}
 }
 
 // UDTType constructs a CQL UDT type from its complete type description.
@@ -177,14 +192,14 @@ func UDTType(keyspace, name string, fields ...ColumnSpec) (DataType, error) {
 }
 
 // VectorType constructs a vector type with an element type and fixed nonzero dimension.
-func VectorType(element DataType, dimension uint16) (DataType, error) {
+func VectorType(element DataType, dimension uint16) DataType {
 	if err := validateDataType(element); err != nil {
-		return DataType{}, err
+		return failedType(err)
 	}
 	if dimension == 0 {
-		return DataType{}, typeValidation("dimension", "vector dimension must be positive")
+		return failedType(typeValidation("dimension", "vector dimension must be positive"))
 	}
-	return DataType{descriptor: &dataTypeDescriptor{Kind: KindVector, Element: element, Dimension: dimension}}, nil
+	return DataType{descriptor: &dataTypeDescriptor{Kind: KindVector, Element: element, Dimension: dimension}}
 }
 
 // NewColumns snapshots column specifications into immutable metadata.

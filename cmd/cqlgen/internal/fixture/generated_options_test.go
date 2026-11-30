@@ -108,10 +108,7 @@ func (p offsetStreamIntPlan[T]) DecodeInto(reader *cql.StreamValueReader, dst *T
 }
 
 func TestGeneratedStreamMappingOptions(t *testing.T) {
-	set, err := cql.SetType(cql.IntType)
-	if err != nil {
-		t.Fatal(err)
-	}
+	set := cql.SetType(cql.IntType)
 	cols := cql.NewColumns(cql.ColumnSpec{Name: "id", Type: cql.IntType}, cql.ColumnSpec{Name: "tags", Type: set}, cql.ColumnSpec{Name: "maybe", Type: cql.BigIntType})
 	params := cql.Params(
 		cql.Param("id", cql.Int32Codec, func(v StreamFixture) int32 { return v.ID }),

@@ -17,7 +17,7 @@ func TestDetachRow(t *testing.T) {
 			Owned  []byte
 			Nested []Text
 		}
-		list := CodecTestMust(ListType(TextType))
+		list := ListType(TextType)
 		columns := NewColumns(
 			ColumnSpec{Name: "view", Type: BlobType},
 			ColumnSpec{Name: "owned", Type: BlobType},
@@ -123,8 +123,8 @@ func TestDetachNestedValues(t *testing.T) {
 		Mapping []Entry[Text, Bytes]
 		Record  Pair[Text, Bytes]
 	}
-	mapping := CodecTestMust(MapType(TextType, BlobType))
-	record := CodecTestMust(TupleType(TextType, BlobType))
+	mapping := MapType(TextType, BlobType)
+	record := TupleType(TextType, BlobType)
 	columns := NewColumns(
 		ColumnSpec{Name: "name", Type: TextType},
 		ColumnSpec{Name: "amount", Type: DecimalType},

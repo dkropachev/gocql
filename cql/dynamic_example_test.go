@@ -10,17 +10,11 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 )
 
-// A list<text> value round-trips through DynamicCodec.
+// A list<text> value is built inline and round-trips through ValueOf, which
+// encodes it and decodes it back.
 func ExampleListValue() {
-	list, err := cql.ListValue(cql.TextType, cql.TextValue("a"), cql.TextValue("b"))
-	if err != nil {
-		log.Fatal(err)
-	}
-	encoded, err := cql.EncodeValue(list.Type(), cql.DynamicCodec, list)
-	if err != nil {
-		log.Fatal(err)
-	}
-	decoded, err := cql.DecodeValue(encoded, cql.DynamicCodec)
+	list := cql.ListValue(cql.TextType, cql.TextValue("a"), cql.TextValue("b"))
+	decoded, err := cql.ValueOf(list.Type(), cql.DynamicCodec, list)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -39,4 +33,20 @@ func ExampleListValue() {
 	// ['a', 'b'] 2
 	// a
 	// b
+}
+
+// Any returns a value as plain Go values, such as for a JSON export: a map
+// is a slice of entries, in the order the value holds, a tuple a []any and
+// NULL nil.
+func ExampleValue_Any() {
+	pair := cql.TupleType(cql.IntType, cql.TextType)
+	scores := cql.MapValue(cql.TextType, pair,
+		cql.ValueEntry{Key: cql.TextValue("ann"), Value: cql.TupleValue(pair, cql.IntValue(3), cql.TextValue("a"))},
+		cql.ValueEntry{Key: cql.TextValue("bob"), Value: cql.TupleValue(pair, cql.IntValue(1), cql.NullValue())})
+	v, err := scores.Any()
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("%v\n", v)
+	// Output: [{ann [3 a]} {bob [1 <nil>]}]
 }

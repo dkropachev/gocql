@@ -48,3 +48,15 @@ func CodecTestMust[T any](v T, err error) T {
 	}
 	return v
 }
+
+// buildErr returns the deferred error of a Value or DataType a constructor
+// could not build, or nil.
+func buildErr[T interface{ Value | DataType }](v T) error {
+	switch v := any(v).(type) {
+	case Value:
+		return validateDataType(v.typ)
+	case DataType:
+		return validateDataType(v)
+	}
+	return nil
+}

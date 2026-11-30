@@ -119,7 +119,7 @@ func TestValue(t *testing.T) {
 			if checks != 1 || encodes != 1 {
 				t.Fatalf("encode checks/calls: %d/%d", checks, encodes)
 			}
-			value, err := DecodeValue(encoded, codec)
+			value, err := decodeValue(encoded, codec)
 			if err != nil || string(value) != "value" {
 				t.Fatalf("decode: %q %v", value, err)
 			}
@@ -130,7 +130,7 @@ func TestValue(t *testing.T) {
 			if _, err := encodeValueBorrowed(typ, codec, nil); err == nil || encodes != 1 {
 				t.Fatal("rejected type entered encoder")
 			}
-			if _, err := DecodeValue(encoded, codec); err == nil || decodes != 1 {
+			if _, err := decodeValue(encoded, codec); err == nil || decodes != 1 {
 				t.Fatal("rejected type entered decoder")
 			}
 			codec.reject = false
@@ -144,15 +144,15 @@ func TestValue(t *testing.T) {
 				t.Fatal("nil encoder accepted")
 			}
 			var nilDecoder Decoder[[]byte]
-			if _, err := DecodeValue(encoded, nilDecoder); err == nil {
+			if _, err := decodeValue(encoded, nilDecoder); err == nil {
 				t.Fatal("nil decoder accepted")
 			}
 		})
 		t.Run("WrapperCheckType", func(t *testing.T) {
 			integer, text := FoundationScalar(t, KindInt), FoundationScalar(t, KindText)
-			list := CodecTestMust(ListType(integer))
-			set := CodecTestMust(SetType(integer))
-			vector := CodecTestMust(VectorType(integer, 2))
+			list := ListType(integer)
+			set := SetType(integer)
+			vector := VectorType(integer, 2)
 			for _, test := range []struct {
 				name      string
 				check     func(DataType) error
@@ -162,7 +162,7 @@ func TestValue(t *testing.T) {
 				{"ListEncoder", ListEncoder(Int32Codec).CheckType, list, set},
 				{"SetEncoder", SetEncoder(Int32Codec).CheckType, set, list},
 				{"VectorEncoder", VectorEncoder(Int32Codec).CheckType, vector, list},
-				{"ListEncoderElement", ListEncoder(Int32Codec).CheckType, list, CodecTestMust(ListType(text))},
+				{"ListEncoderElement", ListEncoder(Int32Codec).CheckType, list, ListType(text)},
 			} {
 				t.Run(test.name, func(t *testing.T) {
 					if err := test.check(test.ok); err != nil {
@@ -204,7 +204,7 @@ func TestValue(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			owned, err := EncodeValue(typ, ByteSliceCodec, source)
+			owned, err := encodeValueOwned(typ, ByteSliceCodec, source)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -268,7 +268,7 @@ func TestValue(t *testing.T) {
 			}
 		})
 	})
-	t.Run("EncodedValue", func(t *testing.T) {
+	t.Run("encodedValue", func(t *testing.T) {
 		t.Run("StatesAndLifetime", func(t *testing.T) {
 			blob := FoundationScalar(t, KindBlob)
 			integer := FoundationScalar(t, KindInt)
@@ -288,7 +288,7 @@ func TestValue(t *testing.T) {
 			if empty.State() != CellEmpty || empty.Bytes().Len() != 0 {
 				t.Fatal("explicit empty state lost")
 			}
-			decoded, err := DecodeValue(empty, MaybeEmptyCodec(Int32Codec))
+			decoded, err := decodeValue(empty, MaybeEmptyCodec(Int32Codec))
 			if err != nil || !decoded.Empty {
 				t.Fatalf("empty decode: %+v %v", decoded, err)
 			}
@@ -296,7 +296,7 @@ func TestValue(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := DecodeValue(unset, BytesViewCodec); err == nil {
+			if _, err := decodeValue(unset, BytesViewCodec); err == nil {
 				t.Fatal("unset result accepted")
 			}
 			chain := FoundationChain(t, []byte("leased"))
@@ -307,14 +307,14 @@ func TestValue(t *testing.T) {
 			}
 			detached := leased.Clone()
 			lease.Release()
-			if _, err := DecodeValue(leased, BytesViewCodec); !errors.Is(err, ErrReleased) {
+			if _, err := decodeValue(leased, BytesViewCodec); !errors.Is(err, ErrReleased) {
 				t.Fatalf("decode released: %v", err)
 			}
 			if _, err := newEncodedValue(blob, CellPresent, leased.Bytes()); !errors.Is(err, ErrReleased) {
 				t.Fatalf("construct released: %v", err)
 			}
 			foundationPanicReleased(t, func() { leased.Clone() })
-			if got, err := DecodeValue(detached, BytesViewCodec); err != nil || string(got.ownedBytes()) != "leased" {
+			if got, err := decodeValue(detached, BytesViewCodec); err != nil || string(got.ownedBytes()) != "leased" {
 				t.Fatalf("owned decode: %v", err)
 			}
 		})

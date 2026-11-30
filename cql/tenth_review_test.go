@@ -167,8 +167,8 @@ func TestBytesFormatAndWrite(t *testing.T) {
 	}
 
 	enc := writeEncoder{}
-	encoded := CodecTestMust(EncodeValue(BlobType, Encoder[[]byte](enc), []byte("abc")))
-	value := CodecTestMust(DecodeValue(encoded, DynamicCodec))
+	encoded := CodecTestMust(encodeValueOwned(BlobType, Encoder[[]byte](enc), []byte("abc")))
+	value := CodecTestMust(decodeValue(encoded, DynamicCodec))
 	owned := CodecTestMust(value.Bytes())
 	if string(owned) != "abcabc" {
 		t.Fatalf("Write body = %q", owned)
@@ -197,7 +197,7 @@ func (writeEncoder) Encode(w *ValueWriter, v []byte) error {
 // TestDynamicBindingRules checks that a dynamic value binds a cell by the
 // typed codecs' rules.
 func TestDynamicBindingRules(t *testing.T) {
-	encode := func(typ DataType, v Value) (EncodedValue, error) { return EncodeValue(typ, DynamicCodec, v) }
+	encode := func(typ DataType, v Value) (encodedValue, error) { return encodeValueOwned(typ, DynamicCodec, v) }
 	if _, err := encode(ASCIIType, TextValue("plain")); err != nil {
 		t.Fatalf("text into ascii: %v", err)
 	}
@@ -205,26 +205,26 @@ func TestDynamicBindingRules(t *testing.T) {
 		t.Fatal("non-ASCII text bound ascii")
 	}
 	v := CodecTestMust(encode(BigIntType, IntValue(-7)))
-	if n := CodecTestMust(DecodeValue(v, Int64Codec)); n != -7 {
+	if n := CodecTestMust(decodeValue(v, Int64Codec)); n != -7 {
 		t.Fatalf("int into bigint = %d", n)
 	}
 	if _, err := encode(IntType, BigIntValue(1<<40)); err == nil {
 		t.Fatal("out-of-range bigint bound int")
 	}
 	v = CodecTestMust(encode(SmallIntType, BigIntValue(300)))
-	if n := CodecTestMust(DecodeValue(v, Int16Codec)); n != 300 {
+	if n := CodecTestMust(decodeValue(v, Int16Codec)); n != 300 {
 		t.Fatalf("bigint into smallint = %d", n)
 	}
 	v = CodecTestMust(encode(DoubleType, FloatValue(1.5)))
-	if f := CodecTestMust(DecodeValue(v, Float64Codec)); f != 1.5 {
+	if f := CodecTestMust(decodeValue(v, Float64Codec)); f != 1.5 {
 		t.Fatalf("float into double = %v", f)
 	}
 	if _, err := encode(IntType, TextValue("1")); err == nil || !strings.Contains(err.Error(), "does not bind") {
 		t.Fatalf("text into int: %v", err)
 	}
-	list := CodecTestMust(ListValue(IntType, IntValue(1), IntValue(2)))
-	v = CodecTestMust(encode(CodecTestMust(ListType(BigIntType)), list))
-	if got := CodecTestMust(DecodeValue(v, ListCodec(Int64Codec))); len(got) != 2 || got[1] != 2 {
+	list := ListValue(IntType, IntValue(1), IntValue(2))
+	v = CodecTestMust(encode(ListType(BigIntType), list))
+	if got := CodecTestMust(decodeValue(v, ListCodec(Int64Codec))); len(got) != 2 || got[1] != 2 {
 		t.Fatalf("list<int> into list<bigint> = %v", got)
 	}
 
@@ -232,33 +232,33 @@ func TestDynamicBindingRules(t *testing.T) {
 	// added field as NULL; UDTValue may name a subset of the fields.
 	before := CodecTestMust(UDTType("ks", "addr", ColumnSpec{Name: "street", Type: TextType}))
 	after := CodecTestMust(UDTType("ks", "addr", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
-	old := CodecTestMust(UDTValue(before, ValueField{Name: "street", Value: TextValue("Main")}))
+	old := UDTValue(before, ValueField{Name: "street", Value: TextValue("Main")})
 	v = CodecTestMust(encode(after, old))
-	decoded := CodecTestMust(DecodeValue(v, DynamicCodec))
+	decoded := CodecTestMust(decodeValue(v, DynamicCodec))
 	if zip := CodecTestMust(decoded.Field("zip")); zip.State() != CellNull {
 		t.Fatalf("added field = %v, want NULL", zip)
 	}
-	subset := CodecTestMust(UDTValue(after, ValueField{Name: "zip", Value: IntValue(5)}))
-	decoded = CodecTestMust(DecodeValue(CodecTestMust(encode(after, subset)), DynamicCodec))
+	subset := UDTValue(after, ValueField{Name: "zip", Value: IntValue(5)})
+	decoded = CodecTestMust(decodeValue(CodecTestMust(encode(after, subset)), DynamicCodec))
 	if street := CodecTestMust(decoded.Field("street")); street.State() != CellNull {
 		t.Fatalf("unnamed field = %v, want NULL", street)
 	}
-	if _, err := encode(before, CodecTestMust(UDTValue(after, ValueField{Name: "zip", Value: IntValue(5)}))); err == nil || !strings.Contains(err.Error(), `"zip"`) {
+	if _, err := encode(before, UDTValue(after, ValueField{Name: "zip", Value: IntValue(5)})); err == nil || !strings.Contains(err.Error(), `"zip"`) {
 		t.Fatalf("superset value into narrower UDT: %v", err)
 	}
 	other := CodecTestMust(UDTType("ks", "other", ColumnSpec{Name: "street", Type: TextType}))
 	if _, err := encode(other, old); err == nil {
 		t.Fatal("UDT bound another UDT")
 	}
-	if _, err := UDTValue(after, ValueField{Name: "nope", Value: IntValue(1)}); err == nil {
+	if err := buildErr(UDTValue(after, ValueField{Name: "nope", Value: IntValue(1)})); err == nil {
 		t.Fatal("UDTValue accepted an unknown field")
 	}
 
-	m := CodecTestMust(MapValue(TextType, IntType, ValueEntry{Key: TextValue("k"), Value: IntValue(1)}))
-	if m.Len() != 1 || !m.Type().Equal(CodecTestMust(MapType(TextType, IntType))) {
+	m := MapValue(TextType, IntType, ValueEntry{Key: TextValue("k"), Value: IntValue(1)})
+	if m.Len() != 1 || !m.Type().Equal(MapType(TextType, IntType)) {
 		t.Fatalf("MapValue = %v", m)
 	}
-	tuple := CodecTestMust(TupleValue(CodecTestMust(TupleType(IntType, TextType)), IntValue(1), TextValue("a")))
+	tuple := TupleValue(TupleType(IntType, TextType), IntValue(1), TextValue("a"))
 	if tuple.Len() != 2 {
 		t.Fatalf("TupleValue = %v", tuple)
 	}
@@ -270,20 +270,20 @@ func TestCodecOf(t *testing.T) {
 	if c := MustCodecOf[int32](); fmt.Sprintf("%T", c) != fmt.Sprintf("%T", Int32Codec) {
 		t.Fatalf("CodecOf[int32] = %T, want Int32Codec", c)
 	}
-	list := CodecTestMust(ListType(IntType))
+	list := ListType(IntType)
 	listCodec := MustCodecOf[[]int32]()
-	encoded := CodecTestMust(EncodeValue(list, listCodec, []int32{1, 2, 3}))
-	got := CodecTestMust(DecodeValue(encoded, listCodec))
+	encoded := CodecTestMust(encodeValueOwned(list, listCodec, []int32{1, 2, 3}))
+	got := CodecTestMust(decodeValue(encoded, listCodec))
 	if len(got) != 3 || got[2] != 3 {
 		t.Fatalf("[]int32 round trip = %v", got)
 	}
 	if clone := listCodec.Clone(got); len(clone) != 3 || &clone[0] == &got[0] {
 		t.Fatalf("Clone = %v, want a copy", clone)
 	}
-	mapType := CodecTestMust(MapType(TextType, list))
+	mapType := MapType(TextType, list)
 	mapCodec := MustCodecOf[map[string][]int32]()
-	encoded = CodecTestMust(EncodeValue(mapType, mapCodec, map[string][]int32{"a": {4}}))
-	if m := CodecTestMust(DecodeValue(encoded, mapCodec)); len(m["a"]) != 1 || m["a"][0] != 4 {
+	encoded = CodecTestMust(encodeValueOwned(mapType, mapCodec, map[string][]int32{"a": {4}}))
+	if m := CodecTestMust(decodeValue(encoded, mapCodec)); len(m["a"]) != 1 || m["a"][0] != 4 {
 		t.Fatalf("map round trip = %v", m)
 	}
 	if err := listCodec.CheckType(TextType); err == nil {
@@ -301,8 +301,8 @@ func TestCodecOf(t *testing.T) {
 	type status string
 	statusCodec := ConvertCodec(StringCodec, func(s status) (string, error) { return "s:" + string(s), nil }, func(s string) (status, error) { return status(s), nil })
 	sc := MustCodecOf[[]status](WithCodec(statusCodec))
-	encoded = CodecTestMust(EncodeValue(CodecTestMust(ListType(TextType)), sc, []status{"x"}))
-	if s := CodecTestMust(DecodeValue(encoded, sc)); len(s) != 1 || s[0] != "s:x" {
+	encoded = CodecTestMust(encodeValueOwned(ListType(TextType), sc, []status{"x"}))
+	if s := CodecTestMust(decodeValue(encoded, sc)); len(s) != 1 || s[0] != "s:x" {
 		t.Fatalf("WithCodec element = %v", s)
 	}
 

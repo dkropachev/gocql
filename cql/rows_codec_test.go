@@ -233,7 +233,7 @@ func TestRowsCodec(t *testing.T) {
 				Padding [128]int64
 			}
 			integer, text := FoundationScalar(t, KindInt), FoundationScalar(t, KindText)
-			tuple := CodecTestMust(TupleType(integer, text))
+			tuple := TupleType(integer, text)
 			columns := NewColumns(ColumnSpec{Name: "record", Type: tuple})
 			var dst outer
 			checkAddress := true

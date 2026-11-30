@@ -33,3 +33,19 @@ func DecodeRowForTest[R any](columns Columns, plan CompiledRow[R], chain wire.Ch
 	}
 	return row, err
 }
+
+// EncodedStateForTest returns the cell state enc writes for value.
+func EncodedStateForTest[T any](typ DataType, enc Encoder[T], value T) (CellState, error) {
+	encoded, err := encodeValueOwned(typ, enc, value)
+	return encoded.state, err
+}
+
+// DecodeBodyForTest decodes body, a value of typ in state, with dec.
+func DecodeBodyForTest[T any](typ DataType, state CellState, body []byte, dec Decoder[T]) (T, error) {
+	encoded, err := encodedBody(typ, state, body)
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return decodeValue(encoded, dec)
+}

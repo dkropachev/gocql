@@ -31,6 +31,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	frm "github.com/scylladb/gocql/v2/internal/frame"
 	"github.com/scylladb/gocql/v2/internal/protocol"
+	cqltest "github.com/scylladb/gocql/v2/internal/tests"
 )
 
 // nativeResultFixture contains preframed native cells used by metadata peers.
@@ -43,12 +44,9 @@ type nativeResultFixture struct {
 }
 
 func fixtureBody[T any](typ implCql.DataType, codec implCql.Encoder[T], v T) ([]byte, error) {
-	encoded, err := implCql.EncodeValue(typ, codec, v)
-	if err != nil || encoded.State() == implCql.CellNull {
-		// A nil slice or map encodes NULL, a nil cell.
-		return nil, err
-	}
-	return ownedBytesForTest(encoded.Bytes()), nil
+	// A nil slice or map encodes NULL, a nil cell.
+	body, _, err := cqltest.EncodeValue(typ, codec, v)
+	return body, err
 }
 func encodeFixtureCell(info cqltype.TypeInfo, value any) ([]byte, error) {
 	typ, err := cqltype.DataTypeFromInfo(info)

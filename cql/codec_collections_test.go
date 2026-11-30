@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func containerValue(t testing.TB, typ DataType, body []byte) EncodedValue {
+func containerValue(t testing.TB, typ DataType, body []byte) encodedValue {
 	t.Helper()
 	v, err := newEncodedValue(typ, CellPresent, BorrowBytes(body))
 	if err != nil {
@@ -18,7 +18,7 @@ func containerValue(t testing.TB, typ DataType, body []byte) EncodedValue {
 	}
 	return v
 }
-func containerGolden[T any](t *testing.T, typ DataType, encoder Encoder[T], value T, golden string) EncodedValue {
+func containerGolden[T any](t *testing.T, typ DataType, encoder Encoder[T], value T, golden string) encodedValue {
 	t.Helper()
 	encoded, err := encodeValueBorrowed(typ, encoder, value)
 	if err != nil {

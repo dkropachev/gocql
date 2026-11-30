@@ -28,7 +28,7 @@ func TestCodecPerf(t *testing.T) {
 							typ = TextType
 						}
 						wire.ResetPerfCounters()
-						var encoded EncodedValue
+						var encoded encodedValue
 						var err error
 						if text {
 							encoded, err = encodeValueBorrowed(typ, StringCodec, string(data))
@@ -44,13 +44,13 @@ func TestCodecPerf(t *testing.T) {
 						}
 						var view Bytes
 						if text {
-							v, e := DecodeValue(encoded, TextViewCodec)
+							v, e := decodeValue(encoded, TextViewCodec)
 							if e != nil {
 								t.Fatal(e)
 							}
 							view = v.Bytes()
 						} else {
-							view, err = DecodeValue(encoded, BytesViewCodec)
+							view, err = decodeValue(encoded, BytesViewCodec)
 							if err != nil {
 								t.Fatal(err)
 							}
@@ -83,12 +83,12 @@ func TestCodecPerf(t *testing.T) {
 			}
 			integer := BigIntType
 			wire.ResetPerfCounters()
-			value := CodecTestMust(EncodeValue(integer, Int64Codec, int64(42)))
+			value := CodecTestMust(encodeValueOwned(integer, Int64Codec, int64(42)))
 			c := wire.ReadPerfCounters()
 			if c.ScalarWrites != 2 || c.ScalarBytes != 12 || c.CopyBytes != 0 {
 				t.Fatal(c)
 			}
-			if CodecTestMust(DecodeValue(value, Int64Codec)) != 42 {
+			if CodecTestMust(decodeValue(value, Int64Codec)) != 42 {
 				t.Fatal("scalar")
 			}
 			t.Logf("owned scalar: %+v", c)
@@ -103,7 +103,7 @@ func TestCodecPerf(t *testing.T) {
 		integer := IntType
 		text := TextType
 		blob := BlobType
-		list := CodecTestMust(ListType(integer))
+		list := ListType(integer)
 		type result struct {
 			N        int32
 			Text     Text
@@ -114,7 +114,7 @@ func TestCodecPerf(t *testing.T) {
 			Dynamic  Value
 		}
 		cols := NewColumns(ColumnSpec{Name: "n", Type: integer}, ColumnSpec{Name: "text", Type: text}, ColumnSpec{Name: "blob", Type: blob}, ColumnSpec{Name: "list", Type: list}, ColumnSpec{Name: "nullable", Type: integer}, ColumnSpec{Name: "empty", Type: integer}, ColumnSpec{Name: "dynamic", Type: integer})
-		body := encodeTestParams(t, cols, DynamicParams, []Value{IntValue(3), TextValue("safe-🙂"), BlobValue([]byte("borrowed")), CodecTestMust(ListValue(integer, IntValue(7))), IntValue(4), IntValue(5), IntValue(6)})
+		body := encodeTestParams(t, cols, DynamicParams, []Value{IntValue(3), TextValue("safe-🙂"), BlobValue([]byte("borrowed")), ListValue(integer, IntValue(7)), IntValue(4), IntValue(5), IntValue(6)})
 		decoder := Row(Column("n", Int32Codec, func(r *result) *int32 { return &r.N }), Column("text", TextViewCodec, func(r *result) *Text { return &r.Text }), Column("blob", BytesViewCodec, func(r *result) *Bytes { return &r.Blob }), Column("list", ListDecoder(Int32Codec), func(r *result) *[]int32 { return &r.List }), Column("nullable", NullableDecoder(Int32Codec), func(r *result) *Nullable[int32] { return &r.Nullable }), Column("empty", MaybeEmptyCodec(Int32Codec), func(r *result) *MaybeEmpty[int32] { return &r.Empty }), Column("dynamic", DynamicCodec, func(r *result) *Value { return &r.Dynamic }))
 		plan := CodecTestMust(decoder.Compile(cols))
 		lease := wire.NewLease(body, nil)
@@ -186,14 +186,14 @@ func TestCodecPerf(t *testing.T) {
 		t.Run("LazyReuse", func(t *testing.T) {
 			integer := IntType
 			blob := BlobType
-			tuple := CodecTestMust(TupleType(integer, blob))
-			list := CodecTestMust(ListType(tuple))
+			tuple := TupleType(integer, blob)
+			list := ListType(tuple)
 			cols := NewColumns(ColumnSpec{Name: "list", Type: list})
 			values := make([]Value, 1024)
 			for i := range values {
-				values[i] = CodecTestMust(TupleValue(tuple, IntValue(int32(i)), BlobValue(bytes.Repeat([]byte{'x'}, 4096))))
+				values[i] = TupleValue(tuple, IntValue(int32(i)), BlobValue(bytes.Repeat([]byte{'x'}, 4096)))
 			}
-			sequence := CodecTestMust(ListValue(tuple, values...))
+			sequence := ListValue(tuple, values...)
 			source := dynamicTestRowBody(t, cols, []Value{sequence})
 			plan := CodecTestMust(DynamicRows.Compile(cols))
 			ResetPerfCounters()
@@ -230,22 +230,22 @@ func TestCodecPerf(t *testing.T) {
 		integer := IntType
 		for _, n := range []int{1, 1024} {
 			t.Run(fmt.Sprintf("list%d", n), func(t *testing.T) {
-				sequenceWork(t, CodecTestMust(ListType(integer)), ListEncoder(Int32Codec), ListDecoder(Int32Codec), make([]int32, n))
+				sequenceWork(t, ListType(integer), ListEncoder(Int32Codec), ListDecoder(Int32Codec), make([]int32, n))
 			})
 			t.Run(fmt.Sprintf("vector%d", n), func(t *testing.T) {
-				sequenceWork(t, CodecTestMust(VectorType(integer, uint16(n))), VectorEncoder(Int32Codec), VectorDecoder(Int32Codec), make([]int32, n))
+				sequenceWork(t, VectorType(integer, uint16(n)), VectorEncoder(Int32Codec), VectorDecoder(Int32Codec), make([]int32, n))
 			})
 			t.Run(fmt.Sprintf("tuple%d", n), func(t *testing.T) {
-				tuple := CodecTestMust(TupleType(integer))
-				sequenceWork(t, CodecTestMust(ListType(tuple)), ListEncoder(TupleEncoder(OneParam(Int32Codec))), ListDecoder(TupleDecoder(OneColumn(Int32Codec))), make([]int32, n))
+				tuple := TupleType(integer)
+				sequenceWork(t, ListType(tuple), ListEncoder(TupleEncoder(OneParam(Int32Codec))), ListDecoder(TupleDecoder(OneColumn(Int32Codec))), make([]int32, n))
 			})
 			t.Run(fmt.Sprintf("udt%d", n), func(t *testing.T) {
 				udt := CodecTestMust(UDTType("ks", "record", ColumnSpec{Name: "n", Type: integer}))
 				o := UDTName("ks", "record")
-				sequenceWork(t, CodecTestMust(ListType(udt)), ListEncoder(UDTEncoder(OneParam(Int32Codec), o)), ListDecoder(UDTDecoder(OneColumn(Int32Codec), o)), make([]int32, n))
+				sequenceWork(t, ListType(udt), ListEncoder(UDTEncoder(OneParam(Int32Codec), o)), ListDecoder(UDTDecoder(OneColumn(Int32Codec), o)), make([]int32, n))
 			})
 			t.Run(fmt.Sprintf("map%d", n), func(t *testing.T) {
-				typ := CodecTestMust(MapType(integer, integer))
+				typ := MapType(integer, integer)
 				values := make([]Entry[int32, int32], n)
 				for i := range values {
 					values[i] = Entry[int32, int32]{Key: int32(i), Value: int32(i)}
@@ -274,8 +274,8 @@ func TestCodecPerf(t *testing.T) {
 					typ := BlobType
 					v := BlobValue(make([]byte, 1<<20))
 					for i := 0; i < depth; i++ {
-						v = CodecTestMust(ListValue(typ, v))
-						typ = CodecTestMust(ListType(typ))
+						v = ListValue(typ, v)
+						typ = ListType(typ)
 					}
 					encoded := CodecTestMust(encodeValueBorrowed(typ, DynamicCodec, v))
 					raw := encoded.Bytes().ownedBytes()

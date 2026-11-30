@@ -44,17 +44,17 @@ func TestDataType(t *testing.T) {
 		if udt.Equal(changed) || typeFingerprint(udt) == typeFingerprint(changed) {
 			t.Fatal("UDT names missing from identity")
 		}
-		list, _ := ListType(udt)
-		different, _ := ListType(changed)
+		list := ListType(udt)
+		different := ListType(changed)
 		if list.Equal(different) || typeFingerprint(list) == typeFingerprint(different) {
 			t.Fatal("nested identity lost")
 		}
-		mapType, _ := MapType(integer, list)
+		mapType := MapType(integer, list)
 		k, v, ok := mapType.KeyValue()
 		if !ok || !k.Equal(integer) || !v.Equal(list) {
 			t.Fatal("map children lost")
 		}
-		vector, _ := VectorType(mapType, 17)
+		vector := VectorType(mapType, 17)
 		dimension, ok := vector.Dimension()
 		if !ok || dimension != 17 {
 			t.Fatal("dimension lost")
@@ -74,7 +74,7 @@ func TestDataType(t *testing.T) {
 	t.Run("Constructors", func(t *testing.T) {
 		t.Run("Validation", func(t *testing.T) {
 			integer := FoundationScalar(t, KindInt)
-			cases := []func() (DataType, error){func() (DataType, error) { return ScalarType(KindList) }, func() (DataType, error) { return ScalarType(KindCustom) }, func() (DataType, error) { return ListType(DataType{}) }, func() (DataType, error) { return MapType(integer, DataType{}) }, func() (DataType, error) { return VectorType(integer, 0) }, func() (DataType, error) { return UDTType("", "record") }, func() (DataType, error) {
+			cases := []func() (DataType, error){func() (DataType, error) { return ScalarType(KindList) }, func() (DataType, error) { return ScalarType(KindCustom) }, func() (DataType, error) { return checkedType(ListType(DataType{})) }, func() (DataType, error) { return checkedType(MapType(integer, DataType{})) }, func() (DataType, error) { return checkedType(VectorType(integer, 0)) }, func() (DataType, error) { return UDTType("", "record") }, func() (DataType, error) {
 				return UDTType("ks", "record", ColumnSpec{Name: "x", Type: integer}, ColumnSpec{Name: "x", Type: integer})
 			}}
 			for i, test := range cases {
@@ -164,12 +164,12 @@ func TestTextVarcharOneKind(t *testing.T) {
 		t.Fatalf("KindText.String() = %q", got)
 	}
 	nest := func(text DataType) DataType {
-		list := dataTypeTestMust(ListType(text))
-		set := dataTypeTestMust(SetType(text))
-		m := dataTypeTestMust(MapType(text, list))
-		tuple := dataTypeTestMust(TupleType(text, set))
+		list := ListType(text)
+		set := SetType(text)
+		m := MapType(text, list)
+		tuple := TupleType(text, set)
 		udt := dataTypeTestMust(UDTType("ks", "u", ColumnSpec{Name: "f", Type: tuple}))
-		return dataTypeTestMust(MapType(m, udt))
+		return MapType(m, udt)
 	}
 	if a, b := nest(TextType), nest(legacy); !a.Equal(b) || a.String() != b.String() {
 		t.Fatalf("nested text types differ: %v / %v", a, b)

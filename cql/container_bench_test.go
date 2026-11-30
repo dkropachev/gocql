@@ -19,7 +19,7 @@ func BenchmarkContainer(b *testing.B) {
 		for _, kind := range []string{"list", "set", "vector", "tuple", "udt", "map"} {
 			b.Run(fmt.Sprintf("%s/%d", kind, n), func(b *testing.B) {
 				if kind == "map" {
-					typ := CodecTestMust(MapType(integer, integer))
+					typ := MapType(integer, integer)
 					encoded := CodecTestMust(encodeValueBorrowed(typ, MapEntriesEncoder(Int32Codec, Int32Codec), make([]Entry[int32, int32], n)))
 					dec := CodecTestMust(compileValueDecoder(MapEntriesDecoder(Int32Codec, Int32Codec), typ))
 					reader := valueReaderFromLease(typ, CellPresent, bytesChain(encoded.body), nil)
@@ -35,22 +35,22 @@ func BenchmarkContainer(b *testing.B) {
 					}
 					return
 				}
-				typ := CodecTestMust(ListType(integer))
+				typ := ListType(integer)
 				enc, dec := ListEncoder(Int32Codec), ListDecoder(Int32Codec)
 				switch kind {
 				case "set":
-					typ = CodecTestMust(SetType(integer))
+					typ = SetType(integer)
 					enc, dec = SetEncoder(Int32Codec), SetDecoder(Int32Codec)
 				case "vector":
-					typ = CodecTestMust(VectorType(integer, uint16(n)))
+					typ = VectorType(integer, uint16(n))
 					enc, dec = VectorEncoder(Int32Codec), VectorDecoder(Int32Codec)
 				case "tuple":
-					tuple := CodecTestMust(TupleType(integer))
-					typ = CodecTestMust(ListType(tuple))
+					tuple := TupleType(integer)
+					typ = ListType(tuple)
 					enc, dec = ListEncoder(TupleEncoder(OneParam(Int32Codec))), ListDecoder(TupleDecoder(OneColumn(Int32Codec)))
 				case "udt":
 					udt := CodecTestMust(UDTType("ks", "r", ColumnSpec{Name: "n", Type: integer}))
-					typ = CodecTestMust(ListType(udt))
+					typ = ListType(udt)
 					opts := UDTName("ks", "r")
 					enc, dec = ListEncoder(UDTEncoder(OneParam(Int32Codec), opts)), ListDecoder(UDTDecoder(OneColumn(Int32Codec), opts))
 				}

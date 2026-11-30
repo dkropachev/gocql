@@ -78,8 +78,8 @@ func TestGeneratedCodec(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		list, _ := cql.ListType(udt)
-		byName, _ := cql.MapType(text, udt)
+		list := cql.ListType(udt)
+		byName := cql.MapType(text, udt)
 		cols := cql.NewColumns(
 			cql.ColumnSpec{Name: "id", Type: integer},
 			cql.ColumnSpec{Name: "home", Type: udt},

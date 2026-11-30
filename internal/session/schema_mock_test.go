@@ -124,8 +124,8 @@ func v2SchemaMockEmptyColumns(statement string) (cql.Columns, error) {
 	textType := cql.TextType
 	boolType := cql.BooleanType
 	uuidType := cql.UUIDType
-	listText, _ := cql.ListType(textType)
-	mapText, _ := cql.MapType(textType, textType)
+	listText := cql.ListType(textType)
+	mapText := cql.MapType(textType, textType)
 	textColumn := func(name string) cql.ColumnSpec { return cql.ColumnSpec{Name: name, Type: textType} }
 	switch {
 	case strings.Contains(statement, "FROM system_schema.keyspaces"):

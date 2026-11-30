@@ -35,7 +35,7 @@ func TestCodecOfRecordOptions(t *testing.T) {
 	wide := CodecTestMust(UDTType("ks", "address",
 		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}, ColumnSpec{Name: "city", Type: TextType}))
 	narrow := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}))
-	tuple := CodecTestMust(TupleType(TextType, IntType))
+	tuple := TupleType(TextType, IntType)
 	var verr *ValidationError
 
 	// UDTName names the UDT and rejects a tuple.
@@ -62,8 +62,8 @@ func TestCodecOfRecordOptions(t *testing.T) {
 		t.Fatal("an unknown UDT field was accepted")
 	}
 	ignore := MustCodecOf[thirteenthAddress](IgnoreUnknownFields())
-	v := CodecTestMust(UDTValue(wide, ValueField{Name: "street", Value: TextValue("Main")},
-		ValueField{Name: "zip", Value: IntValue(7)}, ValueField{Name: "city", Value: TextValue("X")}))
+	v := UDTValue(wide, ValueField{Name: "street", Value: TextValue("Main")},
+		ValueField{Name: "zip", Value: IntValue(7)}, ValueField{Name: "city", Value: TextValue("X")})
 	if got := CodecTestMust(ValueAs(v, ignore)); got != (thirteenthAddress{"Main", 7}) {
 		t.Fatalf("IgnoreUnknownFields: %+v", got)
 	}
@@ -77,12 +77,12 @@ func TestCodecOfRecordOptions(t *testing.T) {
 	if err := MustCodecOf[thirteenthAddress](AllowMissingFields()).CheckType(narrow); err != nil {
 		t.Fatal(err)
 	}
-	if err := MustCodecOf[thirteenthAddress](IgnoreUnknownFields()).CheckType(CodecTestMust(TupleType(TextType, IntType, TextType))); err == nil {
+	if err := MustCodecOf[thirteenthAddress](IgnoreUnknownFields()).CheckType(TupleType(TextType, IntType, TextType)); err == nil {
 		t.Fatal("IgnoreUnknownFields relaxed a tuple")
 	}
 
 	// NullAsZero decodes a NULL tuple member as zero.
-	nullZip := CodecTestMust(TupleValue(tuple, TextValue("a"), NullValue()))
+	nullZip := TupleValue(tuple, TextValue("a"), NullValue())
 	if _, err := ValueAs(nullZip, MustCodecOf[thirteenthAddress]()); !errors.Is(err, ErrNull) {
 		t.Fatalf("a NULL tuple member decoded: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestCodecOfRecordOptions(t *testing.T) {
 	}
 
 	// The options reach the struct of a derived form, not nested structs.
-	list := CodecTestMust(ListType(other))
+	list := ListType(other)
 	if err := MustCodecOf[[]thirteenthAddress](UDTName("", "address")).CheckType(list); err == nil {
 		t.Fatal("UDTName skipped a list element")
 	}
@@ -194,5 +194,113 @@ func TestTimestampValueDeferred(t *testing.T) {
 	}
 	if DurationFromTimeDuration(time.Second).Nanoseconds != int64(time.Second) {
 		t.Fatal("DurationFromTimeDuration")
+	}
+}
+
+// TestDeferredConstructors checks that the aggregate Value constructors and
+// the collection DataType constructors report a mismatch when the value or
+// type is used, not when it is built.
+func TestDeferredConstructors(t *testing.T) {
+	udt := CodecTestMust(UDTType("ks", "u", ColumnSpec{Name: "a", Type: IntType}))
+	tuple := TupleType(IntType, TextType)
+	for name, v := range map[string]Value{
+		"list element":    ListValue(IntType, TextValue("x")),
+		"list null":       ListValue(IntType, NullValue()),
+		"set of invalid":  SetValue(DataType{}, IntValue(1)),
+		"short tuple":     TupleValue(tuple, IntValue(1)),
+		"empty vector":    VectorValue(IntType),
+		"map key":         MapValue(IntType, IntType, ValueEntry{Key: TextValue("k"), Value: IntValue(1)}),
+		"unknown field":   UDTValue(udt, ValueField{Name: "b", Value: IntValue(1)}),
+		"empty of a list": EmptyValue(ListType(IntType)),
+		"nested invalid":  ListValue(ListType(IntType), ListValue(IntType, TextValue("x"))),
+	} {
+		var verr *ValidationError
+		if err := buildErr(v); !errors.As(err, &verr) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if v.Type().Kind() != KindInvalid || v.Len() != 0 {
+			t.Fatalf("%s: type %s, len %d", name, v.Type(), v.Len())
+		}
+		if _, err := v.Any(); err == nil {
+			t.Fatalf("%s: Any", name)
+		}
+		if _, err := ValueAs(v, DynamicCodec); err == nil {
+			t.Fatalf("%s: bound", name)
+		}
+		for _, err := range v.Elements() {
+			if err == nil {
+				t.Fatalf("%s: Elements", name)
+			}
+		}
+		if s := v.String(); len(s) < len("<invalid: ") || s[:len("<invalid: ")] != "<invalid: " {
+			t.Fatalf("%s: String %q", name, s)
+		}
+	}
+	for name, typ := range map[string]DataType{
+		"list":   ListType(DataType{}),
+		"set":    SetType(DataType{}),
+		"map":    MapType(IntType, DataType{}),
+		"tuple":  TupleType(IntType, DataType{}),
+		"vector": VectorType(IntType, 0),
+		"nested": ListType(ListType(DataType{})),
+	} {
+		if typ.Kind() != KindInvalid || buildErr(typ) == nil || typ.Equal(typ) {
+			t.Fatalf("%s: %s", name, typ)
+		}
+		if err := Int32Codec.CheckType(typ); err == nil {
+			t.Fatalf("%s: a codec accepted it", name)
+		}
+	}
+	if v := ListValue(IntType, IntValue(1)); buildErr(v) != nil || v.Len() != 1 {
+		t.Fatalf("valid list: %v", v)
+	}
+}
+
+// TestValueAny checks the Go type Any returns for each kind.
+func TestValueAny(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 6_000_000, time.UTC)
+	udt := CodecTestMust(UDTType("ks", "u", ColumnSpec{Name: "a", Type: IntType}, ColumnSpec{Name: "b", Type: TextType}))
+	for _, tc := range []struct {
+		v    Value
+		want any
+	}{
+		{BooleanValue(true), true},
+		{TinyIntValue(-1), int8(-1)},
+		{SmallIntValue(2), int16(2)},
+		{IntValue(3), int32(3)},
+		{BigIntValue(4), int64(4)},
+		{FloatValue(1.5), float32(1.5)},
+		{DoubleValue(2.5), 2.5},
+		{TextValue("t"), "t"},
+		{ASCIIValue("a"), "a"},
+		{BlobValue([]byte{1}), []byte{1}},
+		{UUIDValue(UUID{1}), UUID{1}},
+		{DateValue(1), Date(1)},
+		{TimeOfDayValue(5), TimeOfDay(5)},
+		{TimestampValue(at), at},
+		{DurationValue(Duration{Days: 1}), Duration{Days: 1}},
+		{NullValue(), nil},
+		{ListValue(IntType, IntValue(1), IntValue(2)), []any{int32(1), int32(2)}},
+		{TupleValue(TupleType(IntType, TextType), IntValue(1), NullValue()), []any{int32(1), nil}},
+		{MapValue(BlobType, IntType, ValueEntry{Key: BlobValue([]byte{9}), Value: IntValue(1)}), []Entry[any, any]{{Key: []byte{9}, Value: int32(1)}}},
+		{UDTValue(udt, ValueField{Name: "a", Value: IntValue(1)}), map[string]any{"a": int32(1), "b": nil}},
+	} {
+		got, err := tc.v.Any()
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s: %#v, %v; want %#v", tc.v, got, err, tc.want)
+		}
+		// A decoded value gives the same.
+		if !tc.v.IsNull() {
+			decoded := CodecTestMust(ValueOf(tc.v.Type(), DynamicCodec, tc.v))
+			if got, err := decoded.Any(); err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("decoded %s: %#v, %v", tc.v, got, err)
+			}
+		}
+	}
+	if _, err := (Value{}).Any(); err == nil {
+		t.Fatal("Any of the zero Value")
+	}
+	if got, err := EmptyValue(IntType).Any(); got != nil || err != nil {
+		t.Fatalf("empty: %v %v", got, err)
 	}
 }

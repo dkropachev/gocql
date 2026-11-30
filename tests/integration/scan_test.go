@@ -57,9 +57,9 @@ func TestScan(t *testing.T) {
 			}
 			tx, in := cql.TextType, cql.IntType
 			checkDynamicSerializationCases(t, s, table, []serializationDynamicCase{
-				{"list", "['a','b','c']", serializationMustValue(cql.ListValue(tx, cql.TextValue("a"), cql.TextValue("b"), cql.TextValue("c")))},
-				{"set", "{1,2,3}", serializationMustValue(cql.SetValue(in, cql.IntValue(1), cql.IntValue(2), cql.IntValue(3)))},
-				{"map", "{'key1':1,'key2':2}", serializationMustValue(cql.MapValue(tx, in, cql.ValueEntry{Key: cql.TextValue("key1"), Value: cql.IntValue(1)}, cql.ValueEntry{Key: cql.TextValue("key2"), Value: cql.IntValue(2)}))},
+				{"list", "['a','b','c']", cql.ListValue(tx, cql.TextValue("a"), cql.TextValue("b"), cql.TextValue("c"))},
+				{"set", "{1,2,3}", cql.SetValue(in, cql.IntValue(1), cql.IntValue(2), cql.IntValue(3))},
+				{"map", "{'key1':1,'key2':2}", cql.MapValue(tx, in, cql.ValueEntry{Key: cql.TextValue("key1"), Value: cql.IntValue(1)}, cql.ValueEntry{Key: cql.TextValue("key2"), Value: cql.IntValue(2)})},
 			})
 		})
 		t.Run("Counter", func(t *testing.T) {
@@ -140,8 +140,8 @@ func TestScan(t *testing.T) {
 			if err := truncateTable(t, s, table); err != nil {
 				t.Fatal(err)
 			}
-			typ := serializationMustType(cql.TupleType(cql.IntType, cql.TextType))
-			checkDynamicSerializationCases(t, s, table, []serializationDynamicCase{{"tuple", "(42,'hello')", serializationMustValue(cql.TupleValue(typ, cql.IntValue(42), cql.TextValue("hello")))}})
+			typ := cql.TupleType(cql.IntType, cql.TextType)
+			checkDynamicSerializationCases(t, s, table, []serializationDynamicCase{{"tuple", "(42,'hello')", cql.TupleValue(typ, cql.IntValue(42), cql.TextValue("hello"))}})
 		})
 		t.Run("Vector", func(t *testing.T) {
 			t.Parallel()
@@ -153,7 +153,7 @@ func TestScan(t *testing.T) {
 			if err := truncateTable(t, s, table); err != nil {
 				t.Fatal(err)
 			}
-			checkDynamicSerializationCases(t, s, table, []serializationDynamicCase{{"vector_float", "[1.0,2.5,-3.0]", serializationMustValue(cql.VectorValue(cql.FloatType, cql.FloatValue(1), cql.FloatValue(2.5), cql.FloatValue(-3)))}, {"vector_text", "['hello','world']", serializationMustValue(cql.VectorValue(cql.TextType, cql.TextValue("hello"), cql.TextValue("world")))}})
+			checkDynamicSerializationCases(t, s, table, []serializationDynamicCase{{"vector_float", "[1.0,2.5,-3.0]", cql.VectorValue(cql.FloatType, cql.FloatValue(1), cql.FloatValue(2.5), cql.FloatValue(-3))}, {"vector_text", "['hello','world']", cql.VectorValue(cql.TextType, cql.TextValue("hello"), cql.TextValue("world"))}})
 		})
 	})
 
@@ -274,7 +274,7 @@ func TestScan(t *testing.T) {
 		varcharType := cql.TextType
 		bigInt, ok := new(big.Int).SetString("830169365738487321165427203929228", 10)
 		require.True(t, ok)
-		expected := []cql.ValueField{{Name: "testuuid", Value: cql.TimeUUIDValue(cql.TimeUUID(cql.NewTimeUUID()))}, {Name: "testtimestamp", Value: cql.TimestampValue(time.Now())}, {Name: "testvarchar", Value: cql.TextValue("Test VarChar")}, {Name: "testbigint", Value: cql.BigIntValue(time.Now().Unix())}, {Name: "testblob", Value: cql.BlobValue([]byte("test blob"))}, {Name: "testbool", Value: cql.BooleanValue(true)}, {Name: "testfloat", Value: cql.FloatValue(4.564)}, {Name: "testdouble", Value: cql.DoubleValue(4.815162342)}, {Name: "testint", Value: cql.IntValue(2343)}, {Name: "testdecimal", Value: cql.DecimalValue(cql.Decimal{Unscaled: cql.VarintFromBigInt(big.NewInt(100))})}, {Name: "testlist", Value: cassandraValue(cql.ListValue(textType, cql.TextValue("quux"), cql.TextValue("foo"), cql.TextValue("bar"), cql.TextValue("baz"), cql.TextValue("quux")))}, {Name: "testset", Value: cassandraValue(cql.SetValue(intType, cql.IntValue(1), cql.IntValue(2), cql.IntValue(3), cql.IntValue(4), cql.IntValue(5), cql.IntValue(6), cql.IntValue(7), cql.IntValue(8), cql.IntValue(9)))}, {Name: "testmap", Value: cassandraValue(cql.MapValue(varcharType, varcharType, cql.ValueEntry{Key: cql.TextValue("field1"), Value: cql.TextValue("val1")}, cql.ValueEntry{Key: cql.TextValue("field2"), Value: cql.TextValue("val2")}, cql.ValueEntry{Key: cql.TextValue("field3"), Value: cql.TextValue("val3")}))}, {Name: "testvarint", Value: cql.VarintValue(cql.VarintFromBigInt(bigInt))}, {Name: "testinet", Value: cql.InetValue(netip.MustParseAddr("213.212.2.19"))}}
+		expected := []cql.ValueField{{Name: "testuuid", Value: cql.TimeUUIDValue(cql.TimeUUID(cql.NewTimeUUID()))}, {Name: "testtimestamp", Value: cql.TimestampValue(time.Now())}, {Name: "testvarchar", Value: cql.TextValue("Test VarChar")}, {Name: "testbigint", Value: cql.BigIntValue(time.Now().Unix())}, {Name: "testblob", Value: cql.BlobValue([]byte("test blob"))}, {Name: "testbool", Value: cql.BooleanValue(true)}, {Name: "testfloat", Value: cql.FloatValue(4.564)}, {Name: "testdouble", Value: cql.DoubleValue(4.815162342)}, {Name: "testint", Value: cql.IntValue(2343)}, {Name: "testdecimal", Value: cql.DecimalValue(cql.Decimal{Unscaled: cql.VarintFromBigInt(big.NewInt(100))})}, {Name: "testlist", Value: cql.ListValue(textType, cql.TextValue("quux"), cql.TextValue("foo"), cql.TextValue("bar"), cql.TextValue("baz"), cql.TextValue("quux"))}, {Name: "testset", Value: cql.SetValue(intType, cql.IntValue(1), cql.IntValue(2), cql.IntValue(3), cql.IntValue(4), cql.IntValue(5), cql.IntValue(6), cql.IntValue(7), cql.IntValue(8), cql.IntValue(9))}, {Name: "testmap", Value: cql.MapValue(varcharType, varcharType, cql.ValueEntry{Key: cql.TextValue("field1"), Value: cql.TextValue("val1")}, cql.ValueEntry{Key: cql.TextValue("field2"), Value: cql.TextValue("val2")}, cql.ValueEntry{Key: cql.TextValue("field3"), Value: cql.TextValue("val3")})}, {Name: "testvarint", Value: cql.VarintValue(cql.VarintFromBigInt(bigInt))}, {Name: "testinet", Value: cql.InetValue(netip.MustParseAddr("213.212.2.19"))}}
 		var values []cql.Value
 		for _, field := range expected {
 			values = append(values, field.Value)
@@ -285,9 +285,9 @@ func TestScan(t *testing.T) {
 			require.Equal(t, len(expected), row.Columns().Len())
 			for _, field := range expected {
 				actual := cassandraField(t, row, field.Name)
-				want, err := cql.EncodeValue(actual.Type(), cql.DynamicCodec, field.Value)
+				want, err := serializationEncode(actual.Type(), cql.DynamicCodec, field.Value)
 				require.NoError(t, err, field.Name)
-				got, err := cql.EncodeValue(actual.Type(), cql.DynamicCodec, actual)
+				got, err := serializationEncode(actual.Type(), cql.DynamicCodec, actual)
 				require.NoError(t, err, field.Name)
 				require.Equal(t, want.State(), got.State(), field.Name)
 				require.Equal(t, ownedBytesForTest(want.Bytes()), ownedBytesForTest(got.Bytes()), field.Name)

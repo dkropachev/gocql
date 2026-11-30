@@ -99,7 +99,7 @@ func TestColumnErrorPaths(t *testing.T) {
 		wantColumnError(t, err, "compile", 1, "v")
 	})
 	t.Run("Tuple", func(t *testing.T) {
-		tupleType := mustMatrixType(TupleType(intType, textType))
+		tupleType := TupleType(intType, textType)
 		columns := NewColumns(ColumnSpec{Name: "k", Type: intType}, ColumnSpec{Name: "t", Type: tupleType})
 		// t = (NULL, "x")
 		chain := matrixRaw([]byte{0, 0, 0, 1}, []byte{0xff, 0xff, 0xff, 0xff, 0, 0, 0, 1, 'x'})
@@ -154,7 +154,7 @@ func TestColumnErrorPaths(t *testing.T) {
 	t.Run("DynamicCompile", func(t *testing.T) {
 		deep := intType
 		for range 130 { // past the 128 levels a dynamic type may nest
-			deep = mustMatrixType(ListType(deep))
+			deep = ListType(deep)
 		}
 		columns := NewColumns(ColumnSpec{Name: "a", Type: intType}, ColumnSpec{Name: "b", Type: deep})
 		_, err := DynamicRows.Compile(columns)
@@ -163,7 +163,7 @@ func TestColumnErrorPaths(t *testing.T) {
 		wantColumnError(t, err, "compile", 1, "b")
 	})
 	t.Run("MalformedTupleMember", func(t *testing.T) {
-		tupleType := mustMatrixType(TupleType(intType, textType))
+		tupleType := TupleType(intType, textType)
 		columns := NewColumns(ColumnSpec{Name: "t", Type: tupleType})
 		// t's second member claims 9 bytes but has 1.
 		chain := matrixRaw([]byte{0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 9, 'x'})
@@ -184,7 +184,7 @@ func TestColumnErrorPaths(t *testing.T) {
 		}
 	})
 	t.Run("TrailingTupleBytes", func(t *testing.T) {
-		tupleType := mustMatrixType(TupleType(intType, textType))
+		tupleType := TupleType(intType, textType)
 		columns := NewColumns(ColumnSpec{Name: "t", Type: tupleType})
 		// t = (1, "x") and one byte more.
 		chain := matrixRaw([]byte{0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 1, 'x', 0xaa})
@@ -241,7 +241,7 @@ func matrixRaw(cells ...[]byte) wire.Chain {
 // member when no column encloses it: the message names the member's path,
 // and the member's own error stays reachable through Unwrap.
 func TestMemberError(t *testing.T) {
-	tuple := mustMatrixType(TupleType(matrixType(KindInt), matrixType(KindText)))
+	tuple := TupleType(matrixType(KindInt), matrixType(KindText))
 	decoder := TupleDecoder(PairRows(OneColumn(Int32Codec), OneColumn(TextViewCodec)))
 	for name, test := range map[string]struct {
 		body []byte
@@ -254,7 +254,7 @@ func TestMemberError(t *testing.T) {
 		"TruncatedMember": {[]byte{0, 0, 0, 4, 0, 0, 0, 7, 0, 0, 0, 1}, "gocql: member [1]: ", io.ErrUnexpectedEOF},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := DecodeValue(containerValue(t, tuple, test.body), decoder)
+			_, err := decodeValue(containerValue(t, tuple, test.body), decoder)
 			member, ok := errors.AsType[*memberError](err)
 			if !ok {
 				t.Fatalf("DecodeValue = %T %v, want a member error", err, err)

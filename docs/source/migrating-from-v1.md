@@ -338,7 +338,7 @@ prepared metadata. See [batches](statements/batches.md) and
 | `gocql.Serial`, `gocql.LocalSerial`, `gocql.LocalOne` | `cql.ConsistencySerial`, `cql.ConsistencyLocalSerial`, `cql.ConsistencyLocalOne`; `cql.ParseConsistency` reads a level's name |
 | `gocql.Marshaler`, `gocql.Unmarshaler` | `cql.ConvertCodec` for a type that converts to a built-in one, `cql.TextMarshalerCodec` for one with `MarshalText`, `cql.ScalarCodec` for another scalar; otherwise `cql.Encoder[T]`, `cql.Decoder[T]`, `cql.Codec[T]`; see [custom codecs](custom-codecs.md) |
 | `gocql.UnsetValue` | `cql.BindUnset[T]()`, a `nilunset` field tag, `cql.NilAsUnset()`, or `cql.UnsetValue()` for dynamic values; see [data types](data-types.md) |
-| `gocql.Marshal(info, v)`, `gocql.Unmarshal(info, data, &v)` | `cql.EncodeValue(typ, cql.MustCodecOf[T](), v)` and `cql.DecodeValue(encoded, cql.MustCodecOf[T]())`: `CodecOf` derives the codec a struct field of type T maps with |
+| `gocql.Marshal(info, v)`, `gocql.Unmarshal(info, data, &v)` | `cql.ValueOf(typ, cql.MustCodecOf[T](), v)` and `cql.ValueAs(value, cql.MustCodecOf[T]())`, through a dynamic `cql.Value` rather than bytes: `CodecOf` derives the codec a struct field of type T maps with |
 | `gocql.UUIDFromBytes` for a timeuuid | `cql.TimeUUIDFromBytes`, which checks it is version 1 |
 | `*T` or `gocql.NullX` for NULL | `cql.NullableCodec` or `cql.Nullable[T]`, and `cql.PointerCodec` for a `*T`, which struct mappings also use; `cql.NonNull(v)` builds a present `Nullable` |
 | NULL scanned into a non-pointer, read as the zero value | an error matching `cql.ErrNull`: a column that may be NULL needs a `cql.Nullable[T]` or `*T` field, a `nullzero` tag or `cql.NullAsZero()`; UDT fields still read NULL as the zero value |

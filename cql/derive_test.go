@@ -51,7 +51,7 @@ func TestDerivedFieldTypes(t *testing.T) {
 	integer, text, bigint := rowTestType(t, KindInt), rowTestType(t, KindText), rowTestType(t, KindBigInt)
 	uuid, float := rowTestType(t, KindUUID), rowTestType(t, KindFloat)
 	duration := rowTestType(t, KindDuration)
-	list := func(e DataType) DataType { return CodecTestMust(ListType(e)) }
+	list := func(e DataType) DataType { return ListType(e) }
 	udt := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: text}, ColumnSpec{Name: "zip", Type: integer}))
 
 	type row struct {
@@ -70,15 +70,15 @@ func TestDerivedFieldTypes(t *testing.T) {
 	}
 	columns := NewColumns(
 		ColumnSpec{Name: "nested", Type: list(list(integer))},
-		ColumnSpec{Name: "by_name", Type: CodecTestMust(MapType(text, list(text)))},
-		ColumnSpec{Name: "maybe", Type: CodecTestMust(SetType(text))},
-		ColumnSpec{Name: "pair", Type: CodecTestMust(TupleType(integer, text))},
-		ColumnSpec{Name: "vector", Type: CodecTestMust(VectorType(float, 3))},
+		ColumnSpec{Name: "by_name", Type: MapType(text, list(text))},
+		ColumnSpec{Name: "maybe", Type: SetType(text)},
+		ColumnSpec{Name: "pair", Type: TupleType(integer, text)},
+		ColumnSpec{Name: "vector", Type: VectorType(float, 3)},
 		ColumnSpec{Name: "id", Type: uuid},
 		ColumnSpec{Name: "span", Type: duration},
 		ColumnSpec{Name: "home", Type: udt},
 		ColumnSpec{Name: "previous", Type: list(udt)},
-		ColumnSpec{Name: "by_city", Type: CodecTestMust(MapType(text, udt))},
+		ColumnSpec{Name: "by_city", Type: MapType(text, udt)},
 		ColumnSpec{Name: "balance", Type: bigint},
 		ColumnSpec{Name: "history", Type: list(bigint)},
 	)
@@ -123,8 +123,8 @@ func TestDerivedFieldTypes(t *testing.T) {
 		if _, err := MustRowOf[span]().Compile(cols); err == nil {
 			t.Fatal("a time.Duration field compiled for bigint")
 		}
-		d := CodecTestMust(EncodeValue(duration, DurationCodec, Duration{Days: 1}))
-		if _, err := DecodeValue(d, TimeDurationCodec); err == nil {
+		d := CodecTestMust(encodeValueOwned(duration, DurationCodec, Duration{Days: 1}))
+		if _, err := decodeValue(d, TimeDurationCodec); err == nil {
 			t.Fatal("a duration of a day decoded into time.Duration")
 		}
 	})

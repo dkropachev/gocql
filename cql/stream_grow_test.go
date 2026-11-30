@@ -22,10 +22,7 @@ func TestStreamMaxGrowBytes(t *testing.T) {
 		Payload []byte
 		Pieces  [][]byte
 	}
-	listType, err := ListType(BlobType)
-	if err != nil {
-		t.Fatal(err)
-	}
+	listType := ListType(BlobType)
 	columns := NewColumns(ColumnSpec{Name: "payload", Type: BlobType}, ColumnSpec{Name: "pieces", Type: listType})
 	plan, err := StreamRow(
 		StreamColumn("payload", StreamByteSlice, func(d *download) *[]byte { return &d.Payload }),

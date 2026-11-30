@@ -32,7 +32,7 @@ func TestContainer(t *testing.T) {
 	t.Run("Clone", func(t *testing.T) {
 		t.Run("FragmentAliasingAndLease", func(t *testing.T) {
 			blob := rowTestType(t, KindBlob)
-			list, _ := ListType(blob)
+			list := ListType(blob)
 			payload := []byte("fragmented")
 			encoded, err := encodeValueBorrowed(list, ListEncoder(ByteSliceCodec), [][]byte{payload})
 			if err != nil {
@@ -56,7 +56,7 @@ func TestContainer(t *testing.T) {
 			chain, _ := wire.NewChain(spans...)
 			lease := wire.NewLease(chain, nil)
 			leased, _ := newEncodedValue(list, CellPresent, bytesView(chain, wire.RefOf(lease)))
-			sequence, err := DecodeValue(leased, ListDecoder(BytesViewCodec))
+			sequence, err := decodeValue(leased, ListDecoder(BytesViewCodec))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -79,7 +79,7 @@ func TestContainer(t *testing.T) {
 			if string(clone[0].ownedBytes()) != "fragmented" {
 				t.Fatal("detached clone failed")
 			}
-			owned, err := EncodeValue(list, ListEncoder(ByteSliceCodec), [][]byte{payload})
+			owned, err := encodeValueOwned(list, ListEncoder(ByteSliceCodec), [][]byte{payload})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,14 +91,14 @@ func TestContainer(t *testing.T) {
 	})
 	t.Run("Detach", func(t *testing.T) {
 		text, blob := FoundationScalar(t, KindText), FoundationScalar(t, KindBlob)
-		tuple := CodecTestMust(TupleType(text, blob))
-		list := CodecTestMust(ListType(tuple))
+		tuple := TupleType(text, blob)
+		list := ListType(tuple)
 		encoder := ListEncoder(TupleEncoder(PairParams(OneParam(StringCodec), OneParam(ByteSliceCodec))))
 		encoded := CodecTestMust(encodeValueBorrowed(list, encoder, []Pair[string, []byte]{{"one", []byte("blob")}, {"two", []byte("more")}}))
 		lease := wire.NewLease(bytesChain(encoded.body), nil)
-		borrowed := EncodedValue{typ: list, state: CellPresent, body: bytesView(bytesChain(encoded.body), wire.RefOf(lease))}
+		borrowed := encodedValue{typ: list, state: CellPresent, body: bytesView(bytesChain(encoded.body), wire.RefOf(lease))}
 		decoder := ListDecoder(TupleDecoder(PairRows(OneColumn(TextViewCodec), OneColumn(BytesViewCodec))))
-		seq := CodecTestMust(DecodeValue(borrowed, decoder))
+		seq := CodecTestMust(decodeValue(borrowed, decoder))
 		values := decoder.Clone(seq)
 		dynamic := CodecTestMust(DynamicCodec.Decode(valueReaderFromLease(list, CellPresent, bytesChain(encoded.body), lease)))
 		dynamicValues := dynamicTestDetach(dynamic.Elements(), cloneValue)
@@ -113,7 +113,7 @@ func TestContainer(t *testing.T) {
 		}
 		// Input-side dynamic values borrow caller arrays too; Clone detaches them.
 		payload := []byte("input")
-		value := CodecTestMust(ListValue(blob, BlobValue(payload)))
+		value := ListValue(blob, BlobValue(payload))
 		input := dynamicTestDetach(value.Elements(), cloneValue)
 		payload[0] = 'X'
 		b := CodecTestMust(input[0].BytesView())
@@ -124,7 +124,7 @@ func TestContainer(t *testing.T) {
 	t.Run("Compile", func(t *testing.T) {
 		t.Run("ChecksOnceConcurrently", func(t *testing.T) {
 			var checks atomic.Int64
-			list, _ := ListType(rowTestType(t, KindInt))
+			list := ListType(rowTestType(t, KindInt))
 			columns := NewColumns(ColumnSpec{Name: "items", Type: list})
 			codec := OneColumn(ListDecoder(containerCheckedInt{checks: &checks}))
 			plan, err := codec.Compile(columns)
@@ -159,27 +159,27 @@ func TestContainer(t *testing.T) {
 	})
 	t.Run("Decode", func(t *testing.T) {
 		t.Run("ElementFailureIsEager", func(t *testing.T) {
-			list, _ := ListType(rowTestType(t, KindInt))
+			list := ListType(rowTestType(t, KindInt))
 			// Valid enclosing frames, but the second integer body is too short.
 			body, _ := hex.DecodeString("00000002000000040000000700000003010203")
-			values, err := DecodeValue(containerValue(t, list, body), ListDecoder(Int32Codec))
+			values, err := decodeValue(containerValue(t, list, body), ListDecoder(Int32Codec))
 			if err == nil || values != nil {
 				t.Fatalf("malformed collection exposed partial values: %v, %v", values, err)
 			}
 		})
 		t.Run("StrictEnclosingFraming", func(t *testing.T) {
 			integer := rowTestType(t, KindInt)
-			list, _ := ListType(integer)
-			set, _ := SetType(integer)
-			mapType, _ := MapType(integer, integer)
+			list := ListType(integer)
+			set := SetType(integer)
+			mapType := MapType(integer, integer)
 			for _, test := range []struct {
 				typ      DataType
-				validate func(EncodedValue) error
+				validate func(encodedValue) error
 			}{
-				{list, func(v EncodedValue) error { _, e := DecodeValue(v, ListDecoder(Int32Codec)); return e }},
-				{set, func(v EncodedValue) error { _, e := DecodeValue(v, SetDecoder(Int32Codec)); return e }},
-				{mapType, func(v EncodedValue) error {
-					_, e := DecodeValue(v, MapEntriesDecoder(Int32Codec, Int32Codec))
+				{list, func(v encodedValue) error { _, e := decodeValue(v, ListDecoder(Int32Codec)); return e }},
+				{set, func(v encodedValue) error { _, e := decodeValue(v, SetDecoder(Int32Codec)); return e }},
+				{mapType, func(v encodedValue) error {
+					_, e := decodeValue(v, MapEntriesDecoder(Int32Codec, Int32Codec))
 					return e
 				}},
 			} {
@@ -215,9 +215,9 @@ func TestContainer(t *testing.T) {
 	})
 	t.Run("Golden", func(t *testing.T) {
 		integer := rowTestType(t, KindInt)
-		list, _ := ListType(integer)
-		set, _ := SetType(integer)
-		vector, _ := VectorType(integer, 2)
+		list := ListType(integer)
+		set := SetType(integer)
+		vector := VectorType(integer, 2)
 		for _, test := range []struct {
 			typ    DataType
 			enc    Encoder[[]int32]
@@ -229,7 +229,7 @@ func TestContainer(t *testing.T) {
 			{vector, VectorEncoder(Int32Codec), VectorDecoder(Int32Codec), "00000001ffffffff"},
 		} {
 			encoded := containerGolden(t, test.typ, test.enc, []int32{1, -1}, test.golden)
-			sequence, err := DecodeValue(encoded, test.dec)
+			sequence, err := decodeValue(encoded, test.dec)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -240,9 +240,9 @@ func TestContainer(t *testing.T) {
 		}
 		text := rowTestType(t, KindText)
 		blob := rowTestType(t, KindBlob)
-		mapType, _ := MapType(text, blob)
+		mapType := MapType(text, blob)
 		encoded := containerGolden(t, mapType, MapEntriesEncoder(StringCodec, ByteSliceCodec), []Entry[string, []byte]{{"x", []byte("y")}}, "0000000100000001780000000179")
-		mapping, err := DecodeValue(encoded, MapEntriesDecoder(TextViewCodec, BytesViewCodec))
+		mapping, err := decodeValue(encoded, MapEntriesDecoder(TextViewCodec, BytesViewCodec))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -250,11 +250,11 @@ func TestContainer(t *testing.T) {
 		if len(entries) != 1 || entries[0].Key.string() != "x" || string(entries[0].Value.ownedBytes()) != "y" {
 			t.Fatalf("entries=%v", entries)
 		}
-		tiny, _ := VectorType(rowTestType(t, KindTinyInt), 2)
+		tiny := VectorType(rowTestType(t, KindTinyInt), 2)
 		containerGolden(t, tiny, VectorEncoder(Int8Codec), []int8{1, -1}, "010101ff")
-		texts, _ := VectorType(text, 2)
+		texts := VectorType(text, 2)
 		encoded = containerGolden(t, texts, VectorEncoder(StringCodec), []string{"", "é"}, "0002c3a9")
-		strings, err := DecodeValue(encoded, VectorDecoder(TextViewCodec))
+		strings, err := decodeValue(encoded, VectorDecoder(TextViewCodec))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -262,9 +262,9 @@ func TestContainer(t *testing.T) {
 		if stringsValues[0].string() != "" || stringsValues[1].string() != "é" {
 			t.Fatalf("variable vector: %v", stringsValues)
 		}
-		nested, _ := VectorType(vector, 2)
+		nested := VectorType(vector, 2)
 		encoded = containerGolden(t, nested, VectorEncoder(VectorEncoder(Int32Codec)), [][]int32{{1, 2}, {3, 4}}, "00000001000000020000000300000004")
-		outer, err := DecodeValue(encoded, VectorDecoder(VectorDecoder(Int32Codec)))
+		outer, err := decodeValue(encoded, VectorDecoder(VectorDecoder(Int32Codec)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -279,9 +279,9 @@ func TestContainer(t *testing.T) {
 	t.Run("Vector", func(t *testing.T) {
 		t.Run("StrictDimensionsAndLengths", func(t *testing.T) {
 			integer := rowTestType(t, KindInt)
-			vector, _ := VectorType(integer, 2)
+			vector := VectorType(integer, 2)
 			for _, bad := range [][]byte{nil, {0, 0, 0, 1}, make([]byte, 7), make([]byte, 9)} {
-				if _, err := DecodeValue(containerValue(t, vector, bad), VectorDecoder(NullableDecoder(Int32Codec))); err == nil {
+				if _, err := decodeValue(containerValue(t, vector, bad), VectorDecoder(NullableDecoder(Int32Codec))); err == nil {
 					t.Fatalf("short/surplus vector accepted: %x", bad)
 				}
 			}
@@ -292,14 +292,14 @@ func TestContainer(t *testing.T) {
 				t.Fatal("null vector member encoded")
 			}
 			text := rowTestType(t, KindText)
-			texts, _ := VectorType(text, 1)
+			texts := VectorType(text, 1)
 			for _, bad := range []string{"", "02ff", "8000", "ff0000000000000000", "f080000000", "0000"} {
 				body, _ := hex.DecodeString(bad)
-				if _, err := DecodeValue(containerValue(t, texts, body), VectorDecoder(TextViewCodec)); err == nil {
+				if _, err := decodeValue(containerValue(t, texts, body), VectorDecoder(TextViewCodec)); err == nil {
 					t.Fatalf("bad vint/length accepted: %s", bad)
 				}
 			}
-			empty, err := DecodeValue(containerValue(t, texts, []byte{0}), VectorDecoder(TextViewCodec))
+			empty, err := decodeValue(containerValue(t, texts, []byte{0}), VectorDecoder(TextViewCodec))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -307,14 +307,14 @@ func TestContainer(t *testing.T) {
 			if len(values) != 1 || values[0].string() != "" {
 				t.Fatalf("final zero length must stay present: %v", values)
 			}
-			huge, _ := VectorType(integer, 65535)
-			huge, _ = VectorType(huge, 65535)
+			huge := VectorType(integer, 65535)
+			huge = VectorType(huge, 65535)
 			if err := VectorDecoder(VectorDecoder(Int32Codec)).CheckType(huge); err == nil {
 				t.Fatal("overflowing vector width accepted")
 			}
 		})
 		t.Run("VariablePayloadBorrowingAndOwnedDetach", func(t *testing.T) {
-			vector, _ := VectorType(rowTestType(t, KindBlob), 2)
+			vector := VectorType(rowTestType(t, KindBlob), 2)
 			payload := bytes.Repeat([]byte{'x'}, 128)
 			input := [][]byte{payload, {}}
 			borrowed, err := encodeValueBorrowed(vector, VectorEncoder(ByteSliceCodec), input)
@@ -335,7 +335,7 @@ func TestContainer(t *testing.T) {
 			if !alias {
 				t.Fatal("variable vector encoder gathered its payload")
 			}
-			owned, err := EncodeValue(vector, VectorEncoder(ByteSliceCodec), input)
+			owned, err := encodeValueOwned(vector, VectorEncoder(ByteSliceCodec), input)
 			if err != nil {
 				t.Fatal(err)
 			}

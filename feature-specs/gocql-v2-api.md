@@ -54,12 +54,12 @@ var ASCIIType, BigIntType, BlobType, BooleanType, CounterType, DecimalType,
     DoubleType, FloatType, IntType, TextType, TimestampType, UUIDType,
     VarintType, TimeUUIDType, InetType, DateType, TimeType,
     SmallIntType, TinyIntType, DurationType DataType // predeclared scalars; treat as constants
-func ListType(element DataType) (DataType, error)
-func SetType(element DataType) (DataType, error)
-func MapType(key, value DataType) (DataType, error)
-func TupleType(fields ...DataType) (DataType, error)
+func ListType(element DataType) DataType // an invalid element makes an invalid type
+func SetType(element DataType) DataType
+func MapType(key, value DataType) DataType
+func TupleType(fields ...DataType) DataType
 func UDTType(keyspace, name string, fields ...ColumnSpec) (DataType, error)
-func VectorType(element DataType, dimension uint16) (DataType, error)
+func VectorType(element DataType, dimension uint16) DataType
 func NewColumns(columns ...ColumnSpec) Columns
 func ParseDataType(string) (DataType, error) // "map<text, frozen<list<int>>>"; no UDTs
 func MustParseDataType(string) DataType
@@ -134,7 +134,7 @@ destination pointers or capture per-call mutable state.
 RowDecoder.Clone is required independently of Compile: it recursively detaches
 the logical Go value using its declared field codecs, without needing actual
 server metadata, a prior successful plan, or retained decode state. This makes
-TupleDecoder/UDTDecoder.Clone correct after standalone DecodeValue as well as
+TupleDecoder/UDTDecoder.Clone correct after standalone ValueAs as well as
 normal row execution. The driver detaches a custom plan's rows with the Clone
 of the RowDecoder that compiled it; a plan has no Clone of its own. Row, OneColumn, PairRows,
 ConvertRows, CASRows, DynamicRows and every custom RowDecoder implement the
@@ -183,7 +183,7 @@ func (r *RowReader) SkipColumn() error
 Native cells have three framing states: present, null (-1), and unset (-2).
 CellEmpty is a logical supported-type state over present zero-length wire
 bytes, never a fourth negative sentinel. A decoder sees one shape for it:
-DecodeValue passes an EncodedValue in CellEmpty as CellPresent with an empty body,
+ValueAs passes a Value in CellEmpty as CellPresent with an empty body,
 as a response holds it. Empty() checks type support, writes no
 body, and cannot coexist with payload/Null/Unset writes. Unknown CellState
 values fail validation. Null/Unset cannot follow or precede payload writes in a
@@ -196,14 +196,14 @@ parameter encoding never sends a request.
 
 ## Standalone serialization
 
-Binary fixtures and applications can use the same checked generic codecs without
-opening a session. EncodedValue holds an immutable descriptor, state and
-segmented body. Its constructor validates state/body consistency, not scalar
-semantics; DecodeValue validates type and payload. NewEncodedValue requires zero
-body for Null/Unset/Empty, validates descriptors and rejects unknown states;
-Empty also requires a MaybeEmptyCodec-supported type. Its logical Empty state is
-normalized to CellPresent zero bytes for ValueReader, so the selected decoder
-determines meaning. Wire readers likewise report CellPresent for length zero;
+Applications can use the same checked generic codecs without opening a
+session, through a dynamic Value: ValueOf encodes a typed value with its
+encoder and decodes the bytes into a Value, which owns them, and ValueAs
+encodes a Value and decodes it with a typed decoder. There is no public
+encoded-bytes type (the thirteenth review pass removed EncodedValue,
+NewEncodedValue, EncodeValue and DecodeValue). A Value's logical Empty state
+is normalized to CellPresent zero bytes for ValueReader, so the selected
+decoder determines meaning. Wire readers likewise report CellPresent for length zero;
 text/blob zero bytes always remain ordinary present values. MaybeEmptyCodec
 interprets supported zero-byte bodies as Empty, while ordinary fixed-width
 codecs reject invalid zero widths. Dynamic Value exposes logical Empty only for
@@ -212,24 +212,13 @@ standalone representation or a top-level binding, never in a result decode.
 
 ```go
 // package cql
-type EncodedValue struct { /* private type, state and Bytes */ }
-func NewEncodedValue(DataType, CellState, []byte) (EncodedValue, error) // borrows the body
-func (v EncodedValue) Type() DataType
-func (v EncodedValue) State() CellState
-func (v EncodedValue) Bytes() Bytes
-func (v EncodedValue) Clone() EncodedValue
-func EncodeValue[T any](DataType, Encoder[T], T) (EncodedValue, error) // owned
-func DecodeValue[T any](EncodedValue, Decoder[T]) (T, error)
+func ValueOf[T any](DataType, Encoder[T], T) (Value, error) // owned
+func ValueAs[T any](Value, Decoder[T]) (T, error)
 ```
 
-Borrowed encoded values require caller payload lifetime and immutability while
-any encoded value/decoded view is used; these synchronous helpers start no
-background work. They do not retain source page leases: the caller must retain
-those leases separately. Original received views detect a released owner, but a
-derived standalone encoded span cannot detect that its externally owned source
-was released. Use EncodeValue or Clone to detach. EncodeValue clones
-caller-backed payload once, sharing already-owned scalar encoding. Clone
-detaches bytes explicitly. These functions call the exact
+These synchronous helpers start no background work and do not retain source
+page leases. ValueOf copies caller-backed payload; Clone detaches a decoded
+Value's bytes explicitly. These functions call the exact
 ValueWriter/ValueReader used in request binding and result decoding; no second
 serialization implementation is permitted.
 
@@ -698,12 +687,13 @@ func (v Value) Decimal() (Decimal, error)
 func (v Value) Len() int
 func (v Value) Field(string) (Value, error)     // UDT field
 func (v Value) String() string                  // CQL literal, for logs
+func (v Value) Any() (any, error)               // natural Go type per kind; NULL is nil
 func (v Value) Elements() iter.Seq2[Value, error]
 func (v Value) Entries() iter.Seq2[Entry, error]
 func (v Value) Fields() iter.Seq2[Field, error]
 func Null() Value  // untyped: NULL of whatever type it binds to
 func Unset() Value // untyped UNSET
-func Empty(DataType) (Value, error)
+func Empty(DataType) Value
 func Bool(bool) Value
 func TinyInt(int8) Value
 func SmallInt(int16) Value
@@ -723,12 +713,12 @@ func Timestamp(time.Time) Value                 // range checked at bind
 func Duration(Duration) Value
 func Varint(Varint) Value
 func Decimal(Decimal) Value
-func List(element DataType, values ...Value) (Value, error)
-func Set(element DataType, values ...Value) (Value, error)
-func Map(key, value DataType, entries ...Entry) (Value, error)
-func Tuple(DataType, ...Value) (Value, error)
-func UDT(DataType, ...Field) (Value, error)      // fields in any order; one not named binds NULL
-func Vector(element DataType, values ...Value) (Value, error) // dimension len(values)
+func List(element DataType, values ...Value) Value // a mismatch fails at bind and in accessors
+func Set(element DataType, values ...Value) Value
+func Map(key, value DataType, entries ...Entry) Value
+func Tuple(DataType, ...Value) Value
+func UDT(DataType, ...Field) Value      // fields in any order; one not named binds NULL
+func Vector(element DataType, values ...Value) Value // dimension len(values)
 var Codec cql.Codec[Value]
 var Params cql.ParamEncoder[[]Value]
 var NamedParams cql.ParamEncoder[[]Field]

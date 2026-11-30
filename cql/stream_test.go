@@ -35,7 +35,7 @@ func TestStream(t *testing.T) {
 	t.Run("Collection", func(t *testing.T) {
 		t.Run("EncodedNestedFinalReadIdentity", func(t *testing.T) {
 			blob := FoundationScalar(t, KindBlob)
-			list := CodecTestMust(ListType(blob))
+			list := ListType(blob)
 			payload := bytes.Repeat([]byte{0x72}, 300<<10)
 			data := streamEncodedFixture(t, list, ListEncoder(ByteSliceCodec), [][]byte{payload})
 			dst := StreamCell{Bytes: make([]byte, 0, len(data)-4)}
@@ -67,7 +67,7 @@ func TestStream(t *testing.T) {
 		})
 		t.Run("NestedCapacityAndBacking", func(t *testing.T) {
 			blob := FoundationScalar(t, KindBlob)
-			list := CodecTestMust(ListType(blob))
+			list := ListType(blob)
 			data := streamEncodedFixture(t, list, ListEncoder(ByteSliceCodec), [][]byte{[]byte("one"), []byte("two")})
 			first, second := make([]byte, 8), make([]byte, 8)
 			out := [][]byte{first[:0], second[:0]}
@@ -91,14 +91,14 @@ func TestStream(t *testing.T) {
 			if err := StreamDecodeFixture(t, list, StreamList(StreamByteSlice), data, &missingChild, 1); err == nil {
 				t.Fatal("child capacity grew")
 			}
-			m := CodecTestMust(MapType(blob, list))
+			m := MapType(blob, list)
 			input := []Entry[[]byte, [][]byte]{{Key: []byte("k"), Value: [][]byte{[]byte("one"), []byte("two")}}}
 			mdata := streamEncodedFixture(t, m, MapEntriesEncoder(ByteSliceCodec, ListEncoder(ByteSliceCodec)), input)
 			mapped := []Entry[[]byte, [][]byte]{{Key: make([]byte, 0, 4), Value: [][]byte{first[:0], second[:0]}}}
 			if err := StreamDecodeFixture(t, m, StreamMapEntries(StreamByteSlice, StreamList(StreamByteSlice)), mdata, &mapped, 1); err != nil || string(mapped[0].Key) != "k" || string(mapped[0].Value[1]) != "two" {
 				t.Fatal("map", mapped, err)
 			}
-			set := CodecTestMust(SetType(blob))
+			set := SetType(blob)
 			setData := streamEncodedFixture(t, set, SetEncoder(ByteSliceCodec), [][]byte{[]byte("x")})
 			out = out[:0]
 			if err := StreamDecodeFixture(t, set, StreamSet(StreamByteSlice), setData, &out, 1); err != nil || string(out[0]) != "x" {
@@ -111,7 +111,7 @@ func TestStream(t *testing.T) {
 		t.Run("Vectors", func(t *testing.T) {
 			integer := FoundationScalar(t, KindInt)
 			text := FoundationScalar(t, KindText)
-			fixed := CodecTestMust(VectorType(integer, 3))
+			fixed := VectorType(integer, 3)
 			data := streamEncodedFixture(t, fixed, VectorEncoder(Int32Codec), []int32{1, -2, 3})
 			out := make([]int32, 0, 3)
 			if err := StreamDecodeFixture(t, fixed, StreamVector(StreamInt32), data, &out, 1); err != nil || !reflect.DeepEqual(out, []int32{1, -2, 3}) {
@@ -120,13 +120,13 @@ func TestStream(t *testing.T) {
 			if err := StreamDecodeFixture(t, fixed, StreamVector(StreamInt32), streamCellBytes(data[4:len(data)-1]), &out, 1); err == nil {
 				t.Fatal("short vector accepted")
 			}
-			variable := CodecTestMust(VectorType(text, 2))
+			variable := VectorType(text, 2)
 			vdata := streamEncodedFixture(t, variable, VectorEncoder(StringCodec), []string{"€", ""})
 			vout := [][]byte{make([]byte, 0, 4), make([]byte, 0, 1)}
 			if err := StreamDecodeFixture(t, variable, StreamVector(StreamTextBytes), vdata, &vout, 1); err != nil || string(vout[0]) != "€" || len(vout[1]) != 0 {
 				t.Fatal("variable vector", vout, err)
 			}
-			nested := CodecTestMust(VectorType(fixed, 2))
+			nested := VectorType(fixed, 2)
 			nData := streamEncodedFixture(t, nested, VectorEncoder(VectorEncoder(Int32Codec)), [][]int32{{1, 2, 3}, {4, 5, 6}})
 			nestedOut := [][]int32{make([]int32, 0, 3), make([]int32, 0, 3)}
 			if err := StreamDecodeFixture(t, nested, StreamVector(StreamVector(StreamInt32)), nData, &nestedOut, 1); err != nil || nestedOut[1][2] != 6 {
@@ -164,7 +164,7 @@ func TestStream(t *testing.T) {
 		})
 		t.Run("CustomReusesCompiledChildren", func(t *testing.T) {
 			integer, blob := FoundationScalar(t, KindInt), FoundationScalar(t, KindBlob)
-			tuple := CodecTestMust(TupleType(integer, blob))
+			tuple := TupleType(integer, blob)
 			cols := NewColumns(ColumnSpec{Name: "v", Type: tuple})
 			checks := 0
 			plan := CodecTestMust(StreamOneColumn(customStreamDecoder{&checks}).Compile(cols))
@@ -186,9 +186,9 @@ func TestStream(t *testing.T) {
 		t.Run("NilPlansAreValidationErrors", func(t *testing.T) {
 			integer := FoundationScalar(t, KindInt)
 			cols := NewColumns(ColumnSpec{Name: "v", Type: integer})
-			tuple := CodecTestMust(TupleType(integer))
-			list := CodecTestMust(ListType(integer))
-			m := CodecTestMust(MapType(integer, integer))
+			tuple := TupleType(integer)
+			list := ListType(integer)
+			m := MapType(integer, integer)
 			cases := []func() error{
 				func() error { _, e := StreamOneColumn(nilStreamValue{}).Compile(cols); return e },
 				func() error {
@@ -213,8 +213,8 @@ func TestStream(t *testing.T) {
 		t.Run("SharedTypeDAG", func(t *testing.T) {
 			left, right := FoundationScalar(t, KindInt), FoundationScalar(t, KindInt)
 			for i := 0; i < 64; i++ {
-				left = CodecTestMust(TupleType(left, left))
-				right = CodecTestMust(TupleType(right, right))
+				left = TupleType(left, left)
+				right = TupleType(right, right)
 			}
 			if !left.Equal(right) {
 				t.Fatal("equivalent shared descriptors differ")
@@ -235,7 +235,7 @@ func TestStream(t *testing.T) {
 				t.Fatal("unexpected graph height", nodes)
 			}
 			for i := 64; i < 130; i++ {
-				left = CodecTestMust(TupleType(left, left))
+				left = TupleType(left, left)
 			}
 			if _, err := compileStreamValidation(left, 0); err == nil {
 				t.Fatal("excessive descriptor depth accepted")
@@ -273,7 +273,7 @@ func TestStream(t *testing.T) {
 		})
 		t.Run("NestedMalformedAndIndependentReaders", func(t *testing.T) {
 			boolean := FoundationScalar(t, KindBoolean)
-			list := CodecTestMust(ListType(boolean))
+			list := ListType(boolean)
 			columns := NewColumns(ColumnSpec{Name: "v", Type: list})
 			valid := streamEncodedFixture(t, list, ListEncoder(BoolCodec), []bool{true, false})
 			invalid := append([]byte(nil), valid...)
@@ -364,7 +364,7 @@ func TestStream(t *testing.T) {
 		})
 		t.Run("UsesNewEnvelopeLimits", func(t *testing.T) {
 			integer := FoundationScalar(t, KindInt)
-			list := CodecTestMust(ListType(integer))
+			list := ListType(integer)
 			columns := NewColumns(ColumnSpec{Name: "v", Type: list})
 			data := streamEncodedFixture(t, list, ListEncoder(Int32Codec), []int32{1, 2})
 			prior, _ := streamReaderFixture(t, columns, bytes.NewReader(data), len(data))
@@ -486,7 +486,7 @@ func TestStream(t *testing.T) {
 				Unmapped int
 			}
 			integer, text := FoundationScalar(t, KindInt), FoundationScalar(t, KindText)
-			tuple := CodecTestMust(TupleType(integer, text))
+			tuple := TupleType(integer, text)
 			encoder := TupleEncoder(Params(ParamAt(0, Int32Codec, func(r record) int32 { return r.ID }), ParamAt(1, NullableEncoder(ByteSliceCodec), func(r record) Nullable[[]byte] { return r.Name })))
 			_ = encoder // Text uses a typed string input fixture below.
 			params := TupleEncoder(PairParams(OneParam(Int32Codec), OneParam(NullableEncoder(StringCodec))))
@@ -535,7 +535,7 @@ func TestStream(t *testing.T) {
 			if err := StreamDecodeFixture(t, tuple, StreamEncoded, bad, &encoded, 1); err == nil {
 				t.Fatal("encoded output skipped text validation")
 			}
-			zero := CodecTestMust(TupleType())
+			zero := TupleType()
 			unit := EmptyRow{}
 			empty := streamCellBytes(nil)
 			if err := StreamDecodeFixture(t, zero, StreamTuple(StreamRowInto(func(*EmptyRow) {})), empty, &unit, 1); err != nil {
@@ -552,7 +552,7 @@ func TestStream(t *testing.T) {
 			for _, tc := range []struct {
 				typ  DataType
 				body []byte
-			}{{boolean, []byte{2}}, {text, []byte{0xff}}, {CodecTestMust(ListType(boolean)), []byte{0, 0, 0, 1, 0, 0, 0, 1, 2}}} {
+			}{{boolean, []byte{2}}, {text, []byte{0xff}}, {ListType(boolean), []byte{0, 0, 0, 1, 0, 0, 0, 1, 2}}} {
 				cols := NewColumns(ColumnSpec{Name: "ignored", Type: tc.typ})
 				data := streamCellBytes(tc.body)
 				r, _ := streamReaderFixture(t, cols, &streamChunkSource{data: data, step: 1}, len(data))

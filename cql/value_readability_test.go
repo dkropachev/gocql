@@ -18,11 +18,11 @@ import (
 func TestErrNull(t *testing.T) {
 	null := []byte{0xff, 0xff, 0xff, 0xff}
 	t.Run("Decoder", func(t *testing.T) {
-		_, err := DecodeValue(CodecTestMust(newEncodedValue(BigIntType, CellNull, Bytes{})), Int64Codec)
+		_, err := decodeValue(CodecTestMust(newEncodedValue(BigIntType, CellNull, Bytes{})), Int64Codec)
 		if !errors.Is(err, ErrNull) || err.Error() != "gocql: nonnullable bigint cannot decode cell state null" {
 			t.Fatalf("got %v", err)
 		}
-		if _, err := DecodeValue(CodecTestMust(newEncodedValue(BigIntType, CellNull, Bytes{})), NullableDecoder(Int64Codec)); err != nil {
+		if _, err := decodeValue(CodecTestMust(newEncodedValue(BigIntType, CellNull, Bytes{})), NullableDecoder(Int64Codec)); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -51,28 +51,28 @@ func TestErrNull(t *testing.T) {
 }
 
 func TestCounterIsInt64(t *testing.T) {
-	encoded, err := EncodeValue(CounterType, DynamicCodec, BigIntValue(-5))
+	encoded, err := encodeValueOwned(CounterType, DynamicCodec, BigIntValue(-5))
 	if err != nil {
 		t.Fatal("BigIntValue does not bind a counter:", err)
 	}
-	decoded, err := DecodeValue(encoded, DynamicCodec)
+	decoded, err := decodeValue(encoded, DynamicCodec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n, err := decoded.Int64(); err != nil || n != -5 || decoded.Type().Kind() != KindCounter {
 		t.Fatalf("decoded %v (%s), %v", decoded, decoded.Type(), err)
 	}
-	if n, err := DecodeValue(encoded, Int64Codec); err != nil || n != -5 {
+	if n, err := decodeValue(encoded, Int64Codec); err != nil || n != -5 {
 		t.Fatalf("Int64Codec: %d, %v", n, err)
 	}
 	if _, err := StreamInt64.Compile(CounterType); err != nil {
 		t.Fatal("StreamInt64 rejects counter:", err)
 	}
 	// A bigint binds an int as Int64Codec does, checking the range.
-	if _, err := EncodeValue(IntType, DynamicCodec, BigIntValue(1)); err != nil {
+	if _, err := encodeValueOwned(IntType, DynamicCodec, BigIntValue(1)); err != nil {
 		t.Fatal("BigIntValue does not bind an int:", err)
 	}
-	if _, err := EncodeValue(IntType, DynamicCodec, BigIntValue(1<<40)); err == nil {
+	if _, err := encodeValueOwned(IntType, DynamicCodec, BigIntValue(1<<40)); err == nil {
 		t.Fatal("an out-of-range BigIntValue bound an int")
 	}
 }
@@ -128,7 +128,7 @@ func TestScalarString(t *testing.T) {
 }
 
 func TestValueString(t *testing.T) {
-	tuple := CodecTestMust(TupleType(IntType, TextType))
+	tuple := TupleType(IntType, TextType)
 	udt := CodecTestMust(UDTType("ks", "point", ColumnSpec{Name: "x", Type: IntType}, ColumnSpec{Name: "label", Type: TextType}))
 	uuid := CodecTestMust(ParseUUID("00112233-4455-6677-8899-aabbccddeeff"))
 	for _, test := range []struct {
@@ -138,7 +138,7 @@ func TestValueString(t *testing.T) {
 		{Value{}, "<invalid>"},
 		{NullValue(), "null"},
 		{UnsetValue(), "unset"},
-		{CodecTestMust(EmptyValue(IntType)), "empty"},
+		{EmptyValue(IntType), "empty"},
 		{BooleanValue(true), "true"},
 		{BigIntValue(-7), "-7"},
 		{FloatValue(1.5), "1.5"},
@@ -152,12 +152,12 @@ func TestValueString(t *testing.T) {
 		{TimestampValue(time.UnixMilli(0)), "'1970-01-01T00:00:00.000Z'"},
 		{DurationValue(Duration{Days: 1}), "1d"},
 		{DecimalValue(Decimal{Unscaled: VarintFromBigInt(big.NewInt(15)), Scale: 1}), "1.5"},
-		{CodecTestMust(ListValue(IntType, IntValue(1), IntValue(2))), "[1, 2]"},
-		{CodecTestMust(SetValue(TextType, TextValue("a"))), "{'a'}"},
-		{CodecTestMust(MapValue(TextType, IntType, ValueEntry{Key: TextValue("k"), Value: IntValue(1)})), "{'k': 1}"},
-		{CodecTestMust(TupleValue(tuple, IntValue(1), NullValue())), "(1, null)"},
-		{CodecTestMust(UDTValue(udt, ValueField{Name: "x", Value: IntValue(3)}, ValueField{Name: "label", Value: TextValue("p")})), "{x: 3, label: 'p'}"},
-		{CodecTestMust(VectorValue(FloatType, FloatValue(1), FloatValue(-2))), "[1, -2]"},
+		{ListValue(IntType, IntValue(1), IntValue(2)), "[1, 2]"},
+		{SetValue(TextType, TextValue("a")), "{'a'}"},
+		{MapValue(TextType, IntType, ValueEntry{Key: TextValue("k"), Value: IntValue(1)}), "{'k': 1}"},
+		{TupleValue(tuple, IntValue(1), NullValue()), "(1, null)"},
+		{UDTValue(udt, ValueField{Name: "x", Value: IntValue(3)}, ValueField{Name: "label", Value: TextValue("p")}), "{x: 3, label: 'p'}"},
+		{VectorValue(FloatType, FloatValue(1), FloatValue(-2)), "[1, -2]"},
 	} {
 		if got := test.value.String(); got != test.want {
 			t.Errorf("got %q, want %q", got, test.want)
@@ -166,8 +166,8 @@ func TestValueString(t *testing.T) {
 			continue
 		}
 		// A decoded aggregate prints as the one it was encoded from.
-		encoded := CodecTestMust(EncodeValue(test.value.Type(), DynamicCodec, test.value))
-		if got := CodecTestMust(DecodeValue(encoded, DynamicCodec)).String(); got != test.want {
+		encoded := CodecTestMust(encodeValueOwned(test.value.Type(), DynamicCodec, test.value))
+		if got := CodecTestMust(decodeValue(encoded, DynamicCodec)).String(); got != test.want {
 			t.Errorf("decoded: got %q, want %q", got, test.want)
 		}
 	}
@@ -175,14 +175,14 @@ func TestValueString(t *testing.T) {
 
 func TestValueMembers(t *testing.T) {
 	udt := CodecTestMust(UDTType("ks", "point", ColumnSpec{Name: "x", Type: IntType}, ColumnSpec{Name: "label", Type: TextType}))
-	tuple := CodecTestMust(TupleType(IntType, TextType))
+	tuple := TupleType(IntType, TextType)
 	built := map[string]Value{
-		"list":  CodecTestMust(ListValue(IntType, IntValue(10), IntValue(20), IntValue(30))),
-		"udt":   CodecTestMust(UDTValue(udt, ValueField{Name: "label", Value: TextValue("p")}, ValueField{Name: "x", Value: IntValue(3)})),
-		"tuple": CodecTestMust(TupleValue(tuple, IntValue(1), TextValue("a"))),
+		"list":  ListValue(IntType, IntValue(10), IntValue(20), IntValue(30)),
+		"udt":   UDTValue(udt, ValueField{Name: "label", Value: TextValue("p")}, ValueField{Name: "x", Value: IntValue(3)}),
+		"tuple": TupleValue(tuple, IntValue(1), TextValue("a")),
 	}
 	for name, v := range built {
-		decoded := CodecTestMust(DecodeValue(CodecTestMust(EncodeValue(v.Type(), DynamicCodec, v)), DynamicCodec))
+		decoded := CodecTestMust(decodeValue(CodecTestMust(encodeValueOwned(v.Type(), DynamicCodec, v)), DynamicCodec))
 		for form, v := range map[string]Value{"built": v, "decoded": decoded} {
 			t.Run(name+"/"+form, func(t *testing.T) {
 				switch name {
@@ -244,7 +244,7 @@ func TestValueMembers(t *testing.T) {
 }
 
 func TestValueIteratorAll(t *testing.T) {
-	v := CodecTestMust(ListValue(IntType, IntValue(1), IntValue(2), IntValue(3)))
+	v := ListValue(IntType, IntValue(1), IntValue(2), IntValue(3))
 	var got []int64
 	for e, err := range CodecTestMust(v.iterElements()).All() {
 		if err != nil {
@@ -318,22 +318,22 @@ func TestDecodeValueEmptyShape(t *testing.T) {
 	var seen ValueReader
 	calls := 0
 	empty := CodecTestMust(newEncodedValue(IntType, CellEmpty, Bytes{}))
-	if _, err := DecodeValue(empty, Decoder[int32](capturedRowInt{Decoder: Int32Codec, seen: &seen, calls: &calls})); err == nil {
+	if _, err := decodeValue(empty, Decoder[int32](capturedRowInt{Decoder: Int32Codec, seen: &seen, calls: &calls})); err == nil {
 		t.Fatal("Int32Codec decoded an empty int")
 	}
 	if calls != 1 || seen.State() != CellPresent || seen.Bytes().Len() != 0 {
 		t.Fatalf("decoder saw %v with %d bytes", seen.State(), seen.Bytes().Len())
 	}
-	if v, err := DecodeValue(empty, MaybeEmptyCodec(Int32Codec)); err != nil || !v.Empty {
+	if v, err := decodeValue(empty, MaybeEmptyCodec(Int32Codec)); err != nil || !v.Empty {
 		t.Fatal(v, err)
 	}
-	if v, err := DecodeValue(empty, DynamicCodec); err != nil || v.State() != CellEmpty {
+	if v, err := decodeValue(empty, DynamicCodec); err != nil || v.State() != CellEmpty {
 		t.Fatal(v, err)
 	}
 }
 
 func TestTypeVector(t *testing.T) {
-	vector := CodecTestMust(VectorType(FloatType, 3))
+	vector := VectorType(FloatType, 3)
 	if vector.Kind() != KindVector || KindVector.String() != "vector" || vector.String() != "vector<float,3>" {
 		t.Fatal(vector.Kind(), vector)
 	}
@@ -382,9 +382,9 @@ func valueAt(v Value, index int) (Value, error) {
 // Elements, Entries and Fields range over members, ending with one error
 // for a value of another kind; Str copies text.
 func TestValueRanges(t *testing.T) {
-	m := CodecTestMust(MapValue(TextType, IntType, ValueEntry{Key: TextValue("k"), Value: IntValue(1)}))
-	encoded := CodecTestMust(EncodeValue(m.Type(), DynamicCodec, m))
-	decoded := CodecTestMust(DecodeValue(encoded, DynamicCodec))
+	m := MapValue(TextType, IntType, ValueEntry{Key: TextValue("k"), Value: IntValue(1)})
+	encoded := CodecTestMust(encodeValueOwned(m.Type(), DynamicCodec, m))
+	decoded := CodecTestMust(decodeValue(encoded, DynamicCodec))
 	n := 0
 	for e, err := range decoded.Entries() {
 		if err != nil || CodecTestMust(e.Key.Text()) != "k" {

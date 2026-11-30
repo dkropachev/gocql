@@ -32,17 +32,17 @@ func fuzzType(t *testing.T, sel *[]byte, depth int) DataType {
 	}
 	switch kind - len(scalars) {
 	case 0:
-		return CodecTestMust(ListType(fuzzType(t, sel, depth-1)))
+		return ListType(fuzzType(t, sel, depth-1))
 	case 1:
-		return CodecTestMust(SetType(fuzzType(t, sel, depth-1)))
+		return SetType(fuzzType(t, sel, depth-1))
 	case 2:
-		return CodecTestMust(MapType(fuzzType(t, sel, depth-1), fuzzType(t, sel, depth-1)))
+		return MapType(fuzzType(t, sel, depth-1), fuzzType(t, sel, depth-1))
 	case 3:
 		fields := make([]DataType, 1+int(next())%3)
 		for i := range fields {
 			fields[i] = fuzzType(t, sel, depth-1)
 		}
-		return CodecTestMust(TupleType(fields...))
+		return TupleType(fields...)
 	case 4:
 		fields := make([]ColumnSpec, 1+int(next())%3)
 		for i := range fields {
@@ -50,7 +50,7 @@ func fuzzType(t *testing.T, sel *[]byte, depth int) DataType {
 		}
 		return CodecTestMust(UDTType("ks", "u", fields...))
 	default:
-		return CodecTestMust(VectorType(fuzzType(t, sel, depth-1), uint16(1+next()%4)))
+		return VectorType(fuzzType(t, sel, depth-1), uint16(1+next()%4))
 	}
 }
 
@@ -65,14 +65,14 @@ func fuzzDecoders(t *testing.T) []func(ColumnSpec, wire.Chain, *wire.Lease) {
 	udt := Row(Column("a", Int32Codec, func(p *Pair[int32, string]) *int32 { return &p.First }),
 		Column("b", StringCodec, func(p *Pair[int32, string]) *string { return &p.Second }))
 	return []func(ColumnSpec, wire.Chain, *wire.Lease){
-		fuzzDecoder(CodecTestMust(ListType(intType)), ListCodec(Int32Codec)),
-		fuzzDecoder(CodecTestMust(SetType(textType)), SetCodec(StringCodec)),
-		fuzzDecoder(CodecTestMust(ListType(CodecTestMust(ListType(BlobType)))), ListCodec(ListCodec(BytesViewCodec))),
-		fuzzDecoder(CodecTestMust(MapType(intType, textType)), MapEntriesCodec(Int32Codec, TextViewCodec)),
-		fuzzDecoder(CodecTestMust(MapType(intType, textType)), MapCodec(Int32Codec, StringCodec)),
-		fuzzDecoder(CodecTestMust(VectorType(floatType, 3)), VectorCodec(Float32Codec)),
-		fuzzDecoder(CodecTestMust(VectorType(textType, 2)), VectorCodec(StringCodec)),
-		fuzzDecoder(CodecTestMust(TupleType(intType, textType)), TupleDecoder(pair)),
+		fuzzDecoder(ListType(intType), ListCodec(Int32Codec)),
+		fuzzDecoder(SetType(textType), SetCodec(StringCodec)),
+		fuzzDecoder(ListType(ListType(BlobType)), ListCodec(ListCodec(BytesViewCodec))),
+		fuzzDecoder(MapType(intType, textType), MapEntriesCodec(Int32Codec, TextViewCodec)),
+		fuzzDecoder(MapType(intType, textType), MapCodec(Int32Codec, StringCodec)),
+		fuzzDecoder(VectorType(floatType, 3), VectorCodec(Float32Codec)),
+		fuzzDecoder(VectorType(textType, 2), VectorCodec(StringCodec)),
+		fuzzDecoder(TupleType(intType, textType), TupleDecoder(pair)),
 		fuzzDecoder(udtType, UDTDecoder(udt, udtName, AllowMissingFields())),
 		fuzzDecoder(CodecTestMust(ScalarType(KindVarint)), VarintCodec),
 		fuzzDecoder(CodecTestMust(ScalarType(KindDecimal)), DecimalCodec),
@@ -206,17 +206,17 @@ func TestHostileCollectionFraming(t *testing.T) {
 		"trailing bytes":        cell(u32(1), element, []byte{0}),
 		"no count":              cell([]byte{0, 0}),
 	}
-	listType := CodecTestMust(ListType(IntType))
-	mapType := CodecTestMust(MapType(IntType, IntType))
+	listType := ListType(IntType)
+	mapType := MapType(IntType, IntType)
 	decoders := map[string]func(wire.Chain) error{
 		"ListCodec":       oneColumnError(listType, ListCodec(Int32Codec)),
-		"SetCodec":        oneColumnError(CodecTestMust(SetType(IntType)), SetCodec(Int32Codec)),
+		"SetCodec":        oneColumnError(SetType(IntType), SetCodec(Int32Codec)),
 		"MapEntriesCodec": oneColumnError(mapType, MapEntriesCodec(Int32Codec, Int32Codec)),
 		"MapCodec":        oneColumnError(mapType, MapCodec(Int32Codec, Int32Codec)),
-		"VectorCodec":     oneColumnError(CodecTestMust(VectorType(TextType, 2)), VectorCodec(StringCodec)),
+		"VectorCodec":     oneColumnError(VectorType(TextType, 2), VectorCodec(StringCodec)),
 		"Dynamic list":    oneColumnError(listType, DynamicCodec),
 		"Dynamic map":     oneColumnError(mapType, DynamicCodec),
-		"Dynamic vector":  oneColumnError(CodecTestMust(VectorType(TextType, 2)), DynamicCodec),
+		"Dynamic vector":  oneColumnError(VectorType(TextType, 2), DynamicCodec),
 	}
 	for name, body := range bodies {
 		for decoderName, decode := range decoders {

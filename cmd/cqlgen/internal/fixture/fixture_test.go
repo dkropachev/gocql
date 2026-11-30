@@ -20,22 +20,14 @@ func mapType(t *testing.T) cql.DataType {
 	t.Helper()
 	text := cql.TextType
 	big := cql.BigIntType
-	typ, err := cql.MapType(text, big)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return typ
+	return cql.MapType(text, big)
 }
 
 func columns(t *testing.T) cql.Columns {
 	t.Helper()
-	collection := func(name string, of func(cql.DataType) (cql.DataType, error), kind cql.Kind) cql.ColumnSpec {
+	collection := func(name string, of func(cql.DataType) cql.DataType, kind cql.Kind) cql.ColumnSpec {
 		element, _ := cql.ScalarType(kind)
-		typ, err := of(element)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return cql.ColumnSpec{Name: name, Type: typ}
+		return cql.ColumnSpec{Name: name, Type: of(element)}
 	}
 	spec := func(name string, kind cql.Kind) cql.ColumnSpec {
 		typ, err := cql.ScalarType(kind)
@@ -134,14 +126,8 @@ func streamColumns(t *testing.T) cql.Columns {
 		}
 		return typ
 	}
-	blobs, err := cql.ListType(scalar(cql.KindBlob))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ints, err := cql.SetType(scalar(cql.KindInt))
-	if err != nil {
-		t.Fatal(err)
-	}
+	blobs := cql.ListType(scalar(cql.KindBlob))
+	ints := cql.SetType(scalar(cql.KindInt))
 	return cql.NewColumns(
 		cql.ColumnSpec{Name: "id", Type: scalar(cql.KindInt)},
 		cql.ColumnSpec{Name: "key", Type: scalar(cql.KindUUID)},

@@ -54,8 +54,7 @@ nullable/empty wrappers distinguish null, empty and present values. Unset is
 an explicit binding state and is invalid in results.
 
 Dynamic values (`cql.DynamicParams`, `cql.DynamicRows`, `cql.Value`)
-and `EncodedValue` support metadata-driven
-applications. Scalar constructors such as `cql.TextValue("a")` return a
+support metadata-driven applications. Scalar constructors such as `cql.TextValue("a")` return a
 `Value` with no error, so a parameter list is written inline; an invalid
 payload, such as a `TextValue` that is not UTF-8 or a `TimestampValue` of a
 `time.Time` outside the millisecond range, fails when it is bound.
@@ -69,11 +68,22 @@ text into a string and `TextView` borrows it; `Len` and
 `Field(name)` read a collection's size and a UDT's field, and `Elements`,
 `Entries` and `Fields` return an `iter.Seq2` that ranges over every member,
 ending with an error for a malformed member or a value of another kind.
+`Any` returns a value as the natural Go type of its kind, such as `int32`
+for an int, `time.Time` for a timestamp, `cql.Date` for a date, `[]any` for
+a list, set, vector or tuple, `map[string]any` for a UDT and
+`[]cql.Entry[any, any]` for a map, whose keys may be blobs or collections a Go
+map cannot hold; NULL is nil.
 `ListValue`, `SetValue` and `VectorValue` take the element type and the
 values: `cql.ListValue(cql.TextType, cql.TextValue("a"))`; `MapValue` takes
 the key and value types and the entries, and `TupleValue` and `UDTValue` the
 type and the members. `UDTValue` may name some of the fields, in any order;
-the others bind NULL. A dynamic value binds a marker or member by the rules
+the others bind NULL. These constructors, `EmptyValue`, and `ListType`,
+`SetType`, `MapType`, `TupleType` and `VectorType` return no error either: a
+value or type they cannot build, such as a list of an element of another
+type, is invalid, of `KindInvalid`, and binding it, its accessors and
+`ValueAs` fail with the reason, which `String` prints as
+`<invalid: reason>`. `UDTType` still returns an error for an empty or
+repeated name. A dynamic value binds a marker or member by the rules
 of the typed codecs: an integer binds any integer type and a float either
 float type, checking the range when it is encoded; text and ascii bind each
 other, validated for the marker's kind; and a UDT value binds its UDT after
@@ -93,13 +103,12 @@ from `time.Duration`. `DateFromTime`, which takes the calendar date in the
 time's own location, and `TimestampFromTime` do not fail: a time outside the
 CQL range saturates at its nearest end, where `TimestampTimeCodec` and
 `TimestampValue` reject it. A vector type has kind `KindVector`, the
-driver's own kind: the protocol sends a vector as a custom type. Standalone
-`EncodeValue`, which copies caller payloads, and `DecodeValue` use the same
-codec implementation as execution; `NewEncodedValue` wraps an encoded body,
-borrowing it. A decoder sees an empty value as a response holds
-it, CellPresent with an empty body, including one `DecodeValue` reads from an
-`EncodedValue` in `CellEmpty`. Explicit owned
-conversion/Clone detaches payloads. Custom codecs use checked reader/writer
+driver's own kind: the protocol sends a vector as a custom type. Outside a
+session, `ValueOf(typ, enc, v)` encodes a typed value into a dynamic `Value`
+and `ValueAs(v, dec)` decodes one with a typed decoder, with the codec
+implementation execution uses; a `Value` owns what `ValueOf` encodes. A
+decoder sees an empty value as a response holds it, CellPresent with an empty
+body. Explicit owned conversion/Clone detaches payloads. Custom codecs use checked reader/writer
 interfaces and preserve metadata validation and lifetime rules.
 
 Streaming has separate `cql.StreamDecoder` and `cql.StreamRowDecoder` plans; these

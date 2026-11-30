@@ -21,10 +21,10 @@ func collectionColumns(t testing.TB) Columns {
 	text, blob := rowTestType(t, KindText), rowTestType(t, KindBlob)
 	return NewColumns(
 		ColumnSpec{Name: "id", Type: rowTestType(t, KindBigInt)},
-		ColumnSpec{Name: "names", Type: CodecTestMust(ListType(text))},
-		ColumnSpec{Name: "scores", Type: CodecTestMust(SetType(rowTestType(t, KindInt)))},
-		ColumnSpec{Name: "blobs", Type: CodecTestMust(ListType(blob))},
-		ColumnSpec{Name: "attrs", Type: CodecTestMust(MapType(text, rowTestType(t, KindBigInt)))},
+		ColumnSpec{Name: "names", Type: ListType(text)},
+		ColumnSpec{Name: "scores", Type: SetType(rowTestType(t, KindInt))},
+		ColumnSpec{Name: "blobs", Type: ListType(blob)},
+		ColumnSpec{Name: "attrs", Type: MapType(text, rowTestType(t, KindBigInt))},
 	)
 }
 
@@ -34,7 +34,7 @@ func TestVectorStructMapping(t *testing.T) {
 	type row struct {
 		Values []int32 `cql:"values,codec=VectorCodec,stream=Vector"`
 	}
-	typ := CodecTestMust(VectorType(IntType, 3))
+	typ := VectorType(IntType, 3)
 	columns := NewColumns(ColumnSpec{Name: "values", Type: typ})
 	want := row{Values: []int32{7, 2, -3}}
 	body := encodeTestParams(t, columns, MustParamsOf[row](), want)

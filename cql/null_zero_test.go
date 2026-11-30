@@ -64,15 +64,15 @@ func TestUDTAddedField(t *testing.T) {
 		Age  int32
 		Nick string
 	}
-	written := CodecTestMust(EncodeValue(old, MustCodecOf[before](), before{Name: "ann"}))
+	written := CodecTestMust(encodeValueOwned(old, MustCodecOf[before](), before{Name: "ann"}))
 	// The server sends the value as written, under the grown type.
 	value := CodecTestMust(newEncodedValue(grown, CellPresent, written.Bytes()))
-	got, err := DecodeValue(value, MustCodecOf[person](UDTName("ks", "person")))
+	got, err := decodeValue(value, MustCodecOf[person](UDTName("ks", "person")))
 	if err != nil || got != (person{Name: "ann"}) {
 		t.Fatalf("value predating ALTER TYPE ADD: %+v, %v", got, err)
 	}
 	// A NULL field decodes as zero too, and a pointer field as nil.
-	withNull := CodecTestMust(EncodeValue(grown, MustCodecOf[struct {
+	withNull := CodecTestMust(encodeValueOwned(grown, MustCodecOf[struct {
 		Name string
 		Age  *int32
 		Nick *string
@@ -81,7 +81,7 @@ func TestUDTAddedField(t *testing.T) {
 		Age  *int32
 		Nick *string
 	}{Name: "bob"}))
-	got, err = DecodeValue(withNull, MustCodecOf[person]())
+	got, err = decodeValue(withNull, MustCodecOf[person]())
 	if err != nil || got != (person{Name: "bob"}) {
 		t.Fatalf("NULL UDT fields: %+v, %v", got, err)
 	}
@@ -90,7 +90,7 @@ func TestUDTAddedField(t *testing.T) {
 		Age  *int32
 		Nick *string
 	}
-	ptrs, err := DecodeValue(value, MustCodecOf[pointers]())
+	ptrs, err := decodeValue(value, MustCodecOf[pointers]())
 	if err != nil || ptrs.Age != nil || ptrs.Nick != nil {
 		t.Fatalf("missing fields into pointers: %+v, %v", ptrs, err)
 	}

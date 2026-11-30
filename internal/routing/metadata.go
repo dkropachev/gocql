@@ -401,11 +401,11 @@ func (m *MetadataSnapshot) Token(keyspace, table string, key ...cql.Value) (int6
 		if key[i].State() != cql.CellPresent {
 			return 0, cqltype.TypeValidation("partition key", "column %q must have a value", column.Name)
 		}
-		encoded, err := link.Get[func(cql.DataType, cql.Value) (cql.EncodedValue, error)](link.EncodeDynamicBorrowed)(typ, key[i])
+		body, state, err := link.Get[func(cql.DataType, cql.Value) (cql.Bytes, cql.CellState, error)](link.EncodeDynamicBorrowed)(typ, key[i])
 		if err != nil {
 			return 0, fmt.Errorf("partition key column %q: %w", column.Name, err)
 		}
-		cells[i] = model.EncodedCell{Typ: typ, Body: cqltype.BytesChain(encoded.Bytes()), State: encoded.State()}
+		cells[i] = model.EncodedCell{Typ: typ, Body: cqltype.BytesChain(body), State: state}
 		indexes[i] = i
 	}
 	token, err := InternalComputeRoutingToken(cells, indexes, p)

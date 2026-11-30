@@ -35,25 +35,21 @@ func Example_nulls() {
 	// A Nullable[string] tells NULL from an empty string, as a struct field
 	// of that type does; a string field would fail on NULL with cql.ErrNull.
 	codec := cql.MustCodecOf[cql.Nullable[string]]()
-	null, err := cql.NewEncodedValue(cql.TextType, cql.CellNull, nil)
+	null, err := cql.ValueOf(cql.TextType, codec, cql.Nullable[string]{})
 	if err != nil {
 		log.Fatal(err)
 	}
-	value, err := cql.DecodeValue(null, codec)
+	value, err := cql.ValueAs(null, codec)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(value.Valid)
-	empty, err := cql.NewEncodedValue(cql.TextType, cql.CellPresent, []byte{})
-	if err != nil {
-		log.Fatal(err)
-	}
-	value, err = cql.DecodeValue(empty, codec)
+	fmt.Println(null.IsNull(), value.Valid)
+	value, err = cql.ValueAs(cql.TextValue(""), codec)
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(value.Valid, value.Value == "")
 	// Output:
-	// false
+	// true false
 	// true true
 }

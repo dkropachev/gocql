@@ -25,15 +25,15 @@ func TestIntegerWidening(t *testing.T) {
 		{small, ConvertEncoder(Int16Codec, func(v int64) (int16, error) { return int16(v), nil }), -30000},
 		{integer, ConvertEncoder(Int32Codec, func(v int64) (int32, error) { return int32(v), nil }), -2_000_000_000},
 	} {
-		value := CodecTestMust(EncodeValue(c.typ, c.enc, c.want))
-		if got, err := DecodeValue(value, Int64Codec); err != nil || got != c.want {
+		value := CodecTestMust(encodeValueOwned(c.typ, c.enc, c.want))
+		if got, err := decodeValue(value, Int64Codec); err != nil || got != c.want {
 			t.Fatalf("Int64Codec from %s: %d, %v", c.typ, got, err)
 		}
-		if got, err := DecodeValue(value, IntCodec); err != nil || int64(got) != c.want {
+		if got, err := decodeValue(value, IntCodec); err != nil || int64(got) != c.want {
 			t.Fatalf("IntCodec from %s: %d, %v", c.typ, got, err)
 		}
 	}
-	if got, err := DecodeValue(CodecTestMust(EncodeValue(small, Int16Codec, int16(-5))), Int32Codec); err != nil || got != -5 {
+	if got, err := decodeValue(CodecTestMust(encodeValueOwned(small, Int16Codec, int16(-5))), Int32Codec); err != nil || got != -5 {
 		t.Fatalf("Int32Codec from smallint: %d, %v", got, err)
 	}
 	// A narrower codec still rejects a wider column.
@@ -42,10 +42,10 @@ func TestIntegerWidening(t *testing.T) {
 	}
 
 	// Encoding into a narrower column checks the range.
-	if v, err := EncodeValue(tiny, Int64Codec, int64(127)); err != nil || v.Bytes().Len() != 1 {
+	if v, err := encodeValueOwned(tiny, Int64Codec, int64(127)); err != nil || v.Bytes().Len() != 1 {
 		t.Fatalf("127 into tinyint: %v", err)
 	}
-	if _, err := EncodeValue(tiny, Int64Codec, int64(128)); err == nil {
+	if _, err := encodeValueOwned(tiny, Int64Codec, int64(128)); err == nil {
 		t.Fatal("128 encoded into tinyint")
 	}
 
@@ -65,10 +65,10 @@ func TestIntegerWidening(t *testing.T) {
 	}
 
 	// Float64Codec widens float; encoding checks float32's range.
-	if got, err := DecodeValue(CodecTestMust(EncodeValue(float, Float32Codec, float32(1.5))), Float64Codec); err != nil || got != 1.5 {
+	if got, err := decodeValue(CodecTestMust(encodeValueOwned(float, Float32Codec, float32(1.5))), Float64Codec); err != nil || got != 1.5 {
 		t.Fatalf("Float64Codec from float: %v, %v", got, err)
 	}
-	if _, err := EncodeValue(float, Float64Codec, math.MaxFloat64); err == nil {
+	if _, err := encodeValueOwned(float, Float64Codec, math.MaxFloat64); err == nil {
 		t.Fatal("MaxFloat64 encoded into float")
 	}
 	if err := Float32Codec.CheckType(double); err == nil {

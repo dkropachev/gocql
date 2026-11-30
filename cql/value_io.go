@@ -136,7 +136,7 @@ func (w *ValueWriter) Write(p []byte) (int, error) {
 }
 
 // BorrowBytes appends b to the cell's body without copying it, unless the
-// writer copies borrowed input, as EncodeValue's does. The caller must keep b
+// writer copies borrowed input, as ValueOf's does. The caller must keep b
 // unchanged until the request or encoded value using it is no longer in use.
 func (w *ValueWriter) BorrowBytes(b []byte) error {
 	if err := w.payload(); err != nil {
@@ -149,7 +149,7 @@ func (w *ValueWriter) BorrowBytes(b []byte) error {
 }
 
 // BorrowText appends s to the cell's body without copying it, unless the
-// writer copies borrowed input, as EncodeValue's does.
+// writer copies borrowed input, as ValueOf's does.
 func (w *ValueWriter) BorrowText(s string) error {
 	if err := w.payload(); err != nil {
 		return err

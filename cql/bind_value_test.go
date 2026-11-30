@@ -13,8 +13,8 @@ import (
 // value.
 func TestBindValueZeroUnset(t *testing.T) {
 	encoder := cql.BindEncoder(cql.Encoder[int32](cql.Int32Codec))
-	if v, err := cql.EncodeValue(cql.IntType, encoder, cql.BindValue[int32]{}); err != nil || v.State() != cql.CellUnset {
-		t.Fatalf("zero BindValue encoded as %v, %v; want UNSET", v.State(), err)
+	if state, err := cql.EncodedStateForTest(cql.IntType, encoder, cql.BindValue[int32]{}); err != nil || state != cql.CellUnset {
+		t.Fatalf("zero BindValue encoded as %v, %v; want UNSET", state, err)
 	}
 	type update struct {
 		ID   int32
@@ -24,7 +24,7 @@ func TestBindValueZeroUnset(t *testing.T) {
 	if err != nil || plan == nil {
 		t.Fatal(err)
 	}
-	empty, err := cql.EncodeValue(cql.IntType, cql.MaybeEmptyCodec(cql.Int32Codec), cql.MaybeEmpty[int32]{Empty: true})
+	empty, err := cql.ValueOf(cql.IntType, cql.MaybeEmptyCodec(cql.Int32Codec), cql.MaybeEmpty[int32]{Empty: true})
 	if err != nil || empty.State() != cql.CellEmpty {
 		t.Fatalf("MaybeEmptyCodec: %v, %v", empty.State(), err)
 	}

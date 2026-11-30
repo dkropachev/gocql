@@ -63,7 +63,7 @@ the value it returns. The driver's null-aware codecs implement it:
 `NullableCodec`, `PointerCodec`, the collection codecs (NULL is an empty
 collection), `DynamicCodec` (a NULL `Value`), `ByteSliceCodec` and
 `InetIPCodec` (nil), and the wrappers that ask the codec they wrap. The rule
-holds for struct fields, `OneColumn`, collection elements, `DecodeValue`,
+holds for struct fields, `OneColumn`, collection elements, `ValueAs`,
 `RowReader.ReadColumn` and the codecs of `CQLCodec` methods. The check is
 one branch on the cell's state and does not allocate.
 

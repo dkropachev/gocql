@@ -143,13 +143,9 @@ func defaultTypes(t reflect.Type) []DataType {
 	out := []DataType{typ}
 	if typ.Kind() == KindList {
 		elem, _ := typ.Element()
-		if set, err := SetType(elem); err == nil {
-			out = append(out, set)
-		}
+		out = append(out, SetType(elem))
 		if t.Kind() == reflect.Array && t.Len() > 0 && t.Len() <= 1<<16-1 {
-			if vector, err := VectorType(elem, uint16(t.Len())); err == nil {
-				out = append(out, vector)
-			}
+			out = append(out, VectorType(elem, uint16(t.Len())))
 		}
 	}
 	return out
@@ -187,8 +183,7 @@ func defaultType(t reflect.Type) (DataType, bool) {
 		if !ok {
 			return DataType{}, false
 		}
-		list, err := ListType(elem)
-		return list, err == nil
+		return ListType(elem), true
 	case reflect.Map:
 		key, ok := defaultType(t.Key())
 		if !ok {
@@ -198,8 +193,7 @@ func defaultType(t reflect.Type) (DataType, bool) {
 		if !ok {
 			return DataType{}, false
 		}
-		m, err := MapType(key, value)
-		return m, err == nil
+		return MapType(key, value), true
 	case reflect.Struct:
 		switch {
 		case genericOf(t, nullableName), genericOf(t, bindName):
@@ -213,8 +207,7 @@ func defaultType(t reflect.Type) (DataType, bool) {
 			if !ok {
 				return DataType{}, false
 			}
-			tuple, err := TupleType(a, b)
-			return tuple, err == nil
+			return TupleType(a, b), true
 		}
 	}
 	return DataType{}, false

@@ -312,16 +312,16 @@ func TestScalar(t *testing.T) {
 		}
 		for _, duration := range []Duration{{}, {Months: math.MaxInt32, Days: math.MaxInt32, Nanoseconds: math.MaxInt64}, {Months: math.MinInt32, Days: math.MinInt32, Nanoseconds: math.MinInt64}} {
 			typ := DurationType
-			encoded := CodecTestMust(EncodeValue(typ, DurationCodec, duration))
-			if got := CodecTestMust(DecodeValue(encoded, DurationCodec)); got != duration {
+			encoded := CodecTestMust(encodeValueOwned(typ, DurationCodec, duration))
+			if got := CodecTestMust(decodeValue(encoded, DurationCodec)); got != duration {
 				t.Fatal(got, duration)
 			}
 		}
 		typ := InetType
 		for _, address := range []string{"127.0.0.1", "2001:db8::1"} {
 			v := netip.MustParseAddr(address)
-			encoded := CodecTestMust(EncodeValue(typ, InetCodec, v))
-			if got := CodecTestMust(DecodeValue(encoded, InetCodec)); got != v {
+			encoded := CodecTestMust(encodeValueOwned(typ, InetCodec, v))
+			if got := CodecTestMust(decodeValue(encoded, InetCodec)); got != v {
 				t.Fatal(got, v)
 			}
 		}
@@ -528,16 +528,16 @@ func TestScalar(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			owned, err := EncodeValue(typ, ByteSliceCodec, source)
+			owned, err := encodeValueOwned(typ, ByteSliceCodec, source)
 			if err != nil {
 				t.Fatal(err)
 			}
 			source[0] = 4
-			borrowedBytes, err := DecodeValue(borrowed, BytesViewCodec)
+			borrowedBytes, err := decodeValue(borrowed, BytesViewCodec)
 			if err != nil {
 				t.Fatal(err)
 			}
-			ownedBytes, err := DecodeValue(owned, BytesViewCodec)
+			ownedBytes, err := decodeValue(owned, BytesViewCodec)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -551,11 +551,11 @@ func TestScalar(t *testing.T) {
 			if err != nil || empty.State() != CellEmpty || empty.Bytes().Len() != 0 {
 				t.Fatalf("explicit Empty state lost: %v", err)
 			}
-			decoded, err := DecodeValue(empty, MaybeEmptyCodec(Int32Codec))
+			decoded, err := decodeValue(empty, MaybeEmptyCodec(Int32Codec))
 			if err != nil || !decoded.Empty {
 				t.Fatal("explicit Empty did not decode")
 			}
-			if _, err := DecodeValue(empty, Int32Codec); err == nil {
+			if _, err := decodeValue(empty, Int32Codec); err == nil {
 				t.Fatal("nonempty decoder accepted Empty")
 			}
 			if _, err := newEncodedValue(typ, CellEmpty, Bytes{}); err == nil {
@@ -569,15 +569,12 @@ func TestScalar(t *testing.T) {
 	t.Run("StringCodec", func(t *testing.T) {
 		t.Run("DecodesCollectionElements", func(t *testing.T) {
 			text := TextType
-			typ, err := ListType(text)
+			typ := ListType(text)
+			encoded, err := encodeValueOwned(typ, ListEncoder(StringCodec), []string{"a", "bc"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			encoded, err := EncodeValue(typ, ListEncoder(StringCodec), []string{"a", "bc"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			values, err := DecodeValue(encoded, ListDecoder(StringCodec))
+			values, err := decodeValue(encoded, ListDecoder(StringCodec))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -588,11 +585,11 @@ func TestScalar(t *testing.T) {
 		})
 		t.Run("DecodesOwned", func(t *testing.T) {
 			typ := TextType
-			encoded, err := EncodeValue(typ, StringCodec, "héllo")
+			encoded, err := encodeValueOwned(typ, StringCodec, "héllo")
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := DecodeValue(encoded, StringCodec)
+			got, err := decodeValue(encoded, StringCodec)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -603,10 +600,10 @@ func TestScalar(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := DecodeValue(null, StringCodec); err == nil {
+			if _, err := decodeValue(null, StringCodec); err == nil {
 				t.Fatal("null decoded into a string")
 			}
-			if v, err := DecodeValue(null, NullableCodec(StringCodec)); err != nil || v.Valid {
+			if v, err := decodeValue(null, NullableCodec(StringCodec)); err != nil || v.Valid {
 				t.Fatalf("nullable null = %+v, %v", v, err)
 			}
 		})

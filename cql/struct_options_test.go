@@ -30,8 +30,8 @@ func timeColumns(t *testing.T) Columns {
 		ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)},
 		ColumnSpec{Name: "at", Type: ts},
 		ColumnSpec{Name: "maybe", Type: ts},
-		ColumnSpec{Name: "history", Type: CodecTestMust(ListType(ts))},
-		ColumnSpec{Name: "versions", Type: CodecTestMust(MapType(rowTestType(t, KindText), ts))},
+		ColumnSpec{Name: "history", Type: ListType(ts)},
+		ColumnSpec{Name: "versions", Type: MapType(rowTestType(t, KindText), ts)},
 	)
 }
 
@@ -298,7 +298,7 @@ func TestTupleCodec(t *testing.T) {
 		ID   int32
 		Pair Pair[int32, string]
 	}
-	tuple := CodecTestMust(TupleType(rowTestType(t, KindInt), rowTestType(t, KindText)))
+	tuple := TupleType(rowTestType(t, KindInt), rowTestType(t, KindText))
 	columns := NewColumns(ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)}, ColumnSpec{Name: "pair", Type: tuple})
 	codec := TupleCodec(PairParams(OneParam(Int32Codec), OneParam(StringCodec)), PairRows(OneColumn(Int32Codec), OneColumn(StringCodec)))
 	value := row{ID: 1, Pair: Pair[int32, string]{First: 2, Second: "x"}}
@@ -326,12 +326,12 @@ func TestUDTCodecCollections(t *testing.T) {
 		ByN  map[int]udtAddress
 	}
 	columns := NewColumns(
-		ColumnSpec{Name: "list", Type: CodecTestMust(ListType(address))},
-		ColumnSpec{Name: "set", Type: CodecTestMust(SetType(address.WithFrozen(true)))},
+		ColumnSpec{Name: "list", Type: ListType(address)},
+		ColumnSpec{Name: "set", Type: SetType(address.WithFrozen(true))},
 		ColumnSpec{Name: "ptr", Type: address},
 		ColumnSpec{Name: "none", Type: address},
-		ColumnSpec{Name: "by_id", Type: CodecTestMust(MapType(rowTestType(t, KindInt), address))},
-		ColumnSpec{Name: "by_n", Type: CodecTestMust(MapType(rowTestType(t, KindBigInt), address))},
+		ColumnSpec{Name: "by_id", Type: MapType(rowTestType(t, KindInt), address)},
+		ColumnSpec{Name: "by_n", Type: MapType(rowTestType(t, KindBigInt), address)},
 	)
 	a, b := udtAddress{Street: "a", ZipCode: 1}, udtAddress{Street: "b", ZipCode: 2}
 	value := holder{List: []udtAddress{a, b}, Set: []udtAddress{b}, Ptr: &a, ByID: map[int32]udtAddress{7: b}, ByN: map[int]udtAddress{-1: a}}
@@ -363,27 +363,27 @@ func TestCodecOfTuple(t *testing.T) {
 		Skip  int    `cql:"-"`
 		Tags  []string
 	}
-	typ := CodecTestMust(TupleType(rowTestType(t, KindInt), rowTestType(t, KindText), CodecTestMust(SetType(rowTestType(t, KindText)))))
+	typ := TupleType(rowTestType(t, KindInt), rowTestType(t, KindText), SetType(rowTestType(t, KindText)))
 	codec := MustCodecOf[point]()
-	encoded, err := EncodeValue(typ, codec, point{X: 3, Label: "l", Skip: 9, Tags: []string{"t"}})
+	encoded, err := encodeValueOwned(typ, codec, point{X: 3, Label: "l", Skip: 9, Tags: []string{"t"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := DecodeValue(encoded, codec)
+	got, err := decodeValue(encoded, codec)
 	if err != nil || got.X != 3 || got.Label != "l" || got.Skip != 0 || len(got.Tags) != 1 {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	short := CodecTestMust(TupleType(rowTestType(t, KindInt), rowTestType(t, KindText)))
+	short := TupleType(rowTestType(t, KindInt), rowTestType(t, KindText))
 	if err := codec.CheckType(short); err == nil {
 		t.Fatal("accepted a tuple without a member for every field")
 	}
 
 	pair := PairCodec(Int32Codec, StringCodec)
-	encoded, err = EncodeValue(short, pair, Pair[int32, string]{First: 1, Second: "s"})
+	encoded, err = encodeValueOwned(short, pair, Pair[int32, string]{First: 1, Second: "s"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := DecodeValue(encoded, pair)
+	p, err := decodeValue(encoded, pair)
 	if err != nil || p.First != 1 || p.Second != "s" {
 		t.Fatalf("pair %+v, %v", p, err)
 	}

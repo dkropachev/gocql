@@ -16,7 +16,7 @@ import (
 
 func TestUnsetBinding(t *testing.T) {
 	integer, text := rowTestType(t, KindInt), rowTestType(t, KindText)
-	list := CodecTestMust(ListType(text))
+	list := ListType(text)
 	columns := NewColumns(ColumnSpec{Name: "id", Type: integer}, ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "tags", Type: list})
 	states := func(t *testing.T, params ParamEncoder[unsetRow], value unsetRow) []CellState {
 		t.Helper()
@@ -132,18 +132,18 @@ func TestConvertErrors(t *testing.T) {
 			}
 			return even(v), nil
 		})
-	if _, err := EncodeValue(integer, codec, 3); err == nil || !strings.Contains(err.Error(), "odd") {
+	if _, err := encodeValueOwned(integer, codec, 3); err == nil || !strings.Contains(err.Error(), "odd") {
 		t.Fatalf("encode error: %v", err)
 	}
-	if _, err := DecodeValue(CodecTestMust(EncodeValue(integer, Int32Codec, 5)), codec); err == nil {
+	if _, err := decodeValue(CodecTestMust(encodeValueOwned(integer, Int32Codec, 5)), codec); err == nil {
 		t.Fatal("decode error not returned")
 	}
-	if got, err := DecodeValue(CodecTestMust(EncodeValue(integer, codec, 4)), codec); err != nil || got != 4 {
+	if got, err := decodeValue(CodecTestMust(encodeValueOwned(integer, codec, 4)), codec); err != nil || got != 4 {
 		t.Fatalf("round trip: %v, %v", got, err)
 	}
 	enc := ConvertEncoder(Int32Codec, func(v string) (int32, error) { return int32(len(v)), nil })
 	dec := ConvertDecoder(Int32Codec, func(v int32) (string, error) { return strings.Repeat("x", int(v)), nil })
-	if got, err := DecodeValue(CodecTestMust(EncodeValue(integer, enc, "abc")), dec); err != nil || got != "xxx" {
+	if got, err := decodeValue(CodecTestMust(encodeValueOwned(integer, enc, "abc")), dec); err != nil || got != "xxx" {
 		t.Fatalf("ConvertEncoder/ConvertDecoder: %q, %v", got, err)
 	}
 	if dec.Clone("yy") != "yy" {
@@ -153,11 +153,11 @@ func TestConvertErrors(t *testing.T) {
 
 func TestTimeValues(t *testing.T) {
 	timestamp := rowTestType(t, KindTimestamp)
-	if _, err := EncodeValue(timestamp, TimestampTimeCodec, time.Time{}); !errors.Is(err, errZeroTime) {
+	if _, err := encodeValueOwned(timestamp, TimestampTimeCodec, time.Time{}); !errors.Is(err, errZeroTime) {
 		t.Fatalf("zero time.Time: %v", err)
 	}
 	var unset Nullable[time.Time]
-	if v, err := EncodeValue(timestamp, NullableEncoder(TimestampTimeCodec), unset); err != nil || v.State() != CellNull {
+	if v, err := encodeValueOwned(timestamp, NullableEncoder(TimestampTimeCodec), unset); err != nil || v.State() != CellNull {
 		t.Fatalf("invalid Nullable[time.Time]: %v", err)
 	}
 	// DateFromTime takes the date in the time's own location.
@@ -260,13 +260,13 @@ func TestTextFormat(t *testing.T) {
 func TestUntypedNullValue(t *testing.T) {
 	for _, kind := range []Kind{KindInt, KindText, KindBlob} {
 		typ := rowTestType(t, kind)
-		v, err := EncodeValue(typ, DynamicCodec, NullValue())
+		v, err := encodeValueOwned(typ, DynamicCodec, NullValue())
 		if err != nil || v.State() != CellNull {
 			t.Fatalf("NullValue as %s: %v", typ, err)
 		}
 	}
-	tuple := CodecTestMust(TupleType(rowTestType(t, KindInt), rowTestType(t, KindText)))
-	if _, err := TupleValue(tuple, IntValue(1), NullValue()); err != nil {
+	tuple := TupleType(rowTestType(t, KindInt), rowTestType(t, KindText))
+	if err := buildErr(TupleValue(tuple, IntValue(1), NullValue())); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := NullValue().Int64(); !errors.Is(err, ErrNull) {
@@ -294,7 +294,7 @@ func TestStreamAllocatingDecoders(t *testing.T) {
 	if err := StreamDecodeFixture(t, timestamp, StreamTimestampTime, streamCellBytes([]byte{0, 0, 0, 0, 0, 0, 0x03, 0xe8}), &at, 1); err != nil || !at.Equal(time.UnixMilli(1000)) {
 		t.Fatalf("StreamTimestampTime: %v, %v", at, err)
 	}
-	m := CodecTestMust(MapType(text, rowTestType(t, KindInt)))
+	m := MapType(text, rowTestType(t, KindInt))
 	body := append([]byte{0, 0, 0, 1}, streamCellBytes([]byte("k"))...)
 	body = append(body, streamCellBytes([]byte{0, 0, 0, 5})...)
 	var got map[string]int32

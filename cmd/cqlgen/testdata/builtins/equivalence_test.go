@@ -59,13 +59,6 @@ func candidateTypes(t *testing.T, field reflect.Type) []cql.DataType {
 func candidates(t *testing.T, field reflect.Type, top bool) []cql.DataType {
 	t.Helper()
 	scalars := scalarTypes(t)
-	must := func(typ cql.DataType, err error) cql.DataType {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return typ
-	}
 	generic := func(name string) bool {
 		return field.PkgPath() == reflect.TypeFor[cql.Pair[int, int]]().PkgPath() && strings.HasPrefix(field.Name(), name+"[")
 	}
@@ -80,11 +73,11 @@ func candidates(t *testing.T, field reflect.Type, top bool) []cql.DataType {
 		}
 		var out []cql.DataType
 		for _, e := range elems {
-			out = append(out, must(cql.ListType(e)), must(cql.SetType(e)))
+			out = append(out, cql.ListType(e), cql.SetType(e))
 			if field.Kind() == reflect.Array {
-				out = append(out, must(cql.VectorType(e, uint16(field.Len()))))
+				out = append(out, cql.VectorType(e, uint16(field.Len())))
 			} else {
-				out = append(out, must(cql.VectorType(e, 2)))
+				out = append(out, cql.VectorType(e, 2))
 			}
 		}
 		if top {
@@ -101,7 +94,7 @@ func candidates(t *testing.T, field reflect.Type, top bool) []cql.DataType {
 		}
 		for _, k := range keys {
 			for _, v := range values {
-				out = append(out, must(cql.MapType(k, v)))
+				out = append(out, cql.MapType(k, v))
 			}
 		}
 		return out
@@ -111,7 +104,7 @@ func candidates(t *testing.T, field reflect.Type, top bool) []cql.DataType {
 		var out []cql.DataType
 		for _, a := range candidates(t, field.Field(0).Type, false) {
 			for _, b := range candidates(t, field.Field(1).Type, false) {
-				out = append(out, must(cql.TupleType(a, b)))
+				out = append(out, cql.TupleType(a, b))
 			}
 		}
 		return out

@@ -34,23 +34,23 @@ var centsCodec = cql.ScalarCodec([]cql.Kind{cql.KindBigInt},
 
 // A custom scalar takes two functions. NULL needs a nullable wrapper.
 func ExampleScalarCodec() {
-	encoded, err := cql.EncodeValue(cql.BigIntType, centsCodec, Cents(1999))
+	encoded, err := cql.ValueOf(cql.BigIntType, centsCodec, Cents(1999))
 	if err != nil {
 		log.Fatal(err)
 	}
-	v, err := cql.DecodeValue(encoded, centsCodec)
+	v, err := cql.ValueAs(encoded, centsCodec)
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(v)
 
-	null, err := cql.EncodeValue(cql.BigIntType, cql.PointerCodec(centsCodec), nil)
+	null, err := cql.ValueOf(cql.BigIntType, cql.PointerCodec(centsCodec), nil)
 	if err != nil {
 		log.Fatal(err)
 	}
-	_, err = cql.DecodeValue(null, centsCodec)
+	_, err = cql.ValueAs(null, centsCodec)
 	fmt.Println(errors.Is(err, cql.ErrNull))
-	p, err := cql.DecodeValue(null, cql.PointerCodec(centsCodec))
+	p, err := cql.ValueAs(null, cql.PointerCodec(centsCodec))
 	fmt.Println(p == nil, err)
 	// Output:
 	// 1999
@@ -87,15 +87,15 @@ func (l *Level) UnmarshalText(b []byte) error {
 // with no other code.
 func ExampleTextMarshalerCodec() {
 	levels := cql.TextMarshalerCodec[Level]()
-	encoded, err := cql.EncodeValue(cql.TextType, levels, Level(1))
+	encoded, err := cql.ValueOf(cql.TextType, levels, Level(1))
 	if err != nil {
 		log.Fatal(err)
 	}
-	text, err := cql.DecodeValue(encoded, cql.StringCodec)
+	text, err := cql.ValueAs(encoded, cql.StringCodec)
 	if err != nil {
 		log.Fatal(err)
 	}
-	level, err := cql.DecodeValue(encoded, levels)
+	level, err := cql.ValueAs(encoded, levels)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -105,10 +105,7 @@ func ExampleTextMarshalerCodec() {
 
 // ValueOf and ValueAs move between typed values and dynamic Values.
 func ExampleValueAs() {
-	ints, err := cql.ListType(cql.IntType)
-	if err != nil {
-		log.Fatal(err)
-	}
+	ints := cql.ListType(cql.IntType)
 	v, err := cql.ValueOf(ints, cql.MustCodecOf[[]int32](), []int32{1, 2, 3})
 	if err != nil {
 		log.Fatal(err)

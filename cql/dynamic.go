@@ -27,10 +27,13 @@ import (
 // CQL literal. Clone detaches a decoded value from its
 // page.
 //
-// The constructors do not fail on a scalar payload: an invalid one, such as
-// a TextValue that is not UTF-8 or an InetValue with a zone, fails when the
-// value is bound. The zero Value has no type: binding it, or reading it with
-// an accessor, fails with a ValidationError.
+// The constructors do not return an error: an invalid scalar payload, such
+// as a TextValue that is not UTF-8 or an InetValue with a zone, fails when
+// the value is bound, and a value a constructor cannot build, such as a
+// TimestampValue out of range or a ListValue with an element of another
+// type, has the invalid DataType that holds the reason, which binding it,
+// every accessor and ValueAs return. The zero Value has no type: binding
+// it, or reading it with an accessor, fails with a ValidationError.
 type Value struct {
 	inet        netip.Addr
 	typ         DataType
@@ -107,15 +110,16 @@ func untypedMarker(v Value) bool {
 	return (v.state == CellNull || v.state == CellUnset) && descriptorOf(v.typ) == nil
 }
 
-// EmptyValue constructs an empty cell of t, rejecting types that cannot represent it.
-func EmptyValue(t DataType) (Value, error) {
+// EmptyValue constructs an empty cell of t. A type that cannot represent
+// one makes a Value that fails when it is used, as for ListValue.
+func EmptyValue(t DataType) Value {
 	if err := DynamicCodec.CheckType(t); err != nil {
-		return Value{}, err
+		return failedValue(err)
 	}
 	if !emptySupported(t) {
-		return Value{}, typeValidation("type", "%s does not support Empty", t)
+		return failedValue(typeValidation("type", "%s does not support Empty", t))
 	}
-	return Value{typ: t, state: CellEmpty}, nil
+	return Value{typ: t, state: CellEmpty}
 }
 
 // BooleanValue constructs a dynamic CQL boolean value.
@@ -719,64 +723,66 @@ func dynamicAggregateChecked(t DataType, kind Kind, values []Value) (Value, erro
 	return Value{typ: t, values: values, count: len(values)}, nil
 }
 
+// The aggregate constructors, ListValue, SetValue, TupleValue, VectorValue,
+// MapValue and UDTValue, and EmptyValue do not return an error, so a value
+// is written inline as a scalar is. A value they cannot build, such as an
+// element of another type, a NULL list element or an unknown UDT field, has
+// the invalid DataType that holds the reason, as a TimestampValue out of
+// range does: binding it, its accessors and ValueAs fail with that reason,
+// and String prints it.
+
 // ListValue constructs a dynamic list of element values, validating each
 // against element. The value keeps a slice passed as values..., so it and
 // borrowed values must remain unchanged until captured; Clone detaches them.
-func ListValue(element DataType, values ...Value) (Value, error) {
-	t, err := ListType(element)
-	if err != nil {
-		return Value{}, err
-	}
-	return dynamicAggregate(t, KindList, values)
+func ListValue(element DataType, values ...Value) Value {
+	return builtValue(dynamicAggregate(ListType(element), KindList, values))
 }
 
 // SetValue constructs a dynamic set of element values, validating each
 // against element. The value keeps a slice passed as values..., so it and
 // borrowed values must remain unchanged until captured; Clone detaches them.
-func SetValue(element DataType, values ...Value) (Value, error) {
-	t, err := SetType(element)
-	if err != nil {
-		return Value{}, err
-	}
-	return dynamicAggregate(t, KindSet, values)
+func SetValue(element DataType, values ...Value) Value {
+	return builtValue(dynamicAggregate(SetType(element), KindSet, values))
 }
 
 // TupleValue constructs a dynamic tuple value of type t, validating each
 // member against t. The value keeps a slice passed as values..., so it and
 // borrowed values must remain unchanged until captured; Clone detaches them.
-func TupleValue(t DataType, values ...Value) (Value, error) {
-	return dynamicAggregate(t, KindTuple, values)
+func TupleValue(t DataType, values ...Value) Value {
+	return builtValue(dynamicAggregate(t, KindTuple, values))
 }
 
 // VectorValue constructs a dynamic vector of element values, whose
 // dimension is the number of values, validating each against element.
 // The value keeps a slice passed as values..., so it and borrowed values
 // must remain unchanged until captured; Clone detaches them.
-func VectorValue(element DataType, values ...Value) (Value, error) {
+func VectorValue(element DataType, values ...Value) Value {
 	if len(values) > math.MaxUint16 {
-		return Value{}, typeValidation("dimension", "vector dimension %d exceeds 65535", len(values))
+		return failedValue(typeValidation("dimension", "vector dimension %d exceeds 65535", len(values)))
 	}
-	t, err := VectorType(element, uint16(len(values)))
-	if err != nil {
-		return Value{}, err
-	}
-	return dynamicAggregate(t, KindVector, values)
+	return builtValue(dynamicAggregate(VectorType(element, uint16(len(values))), KindVector, values))
 }
 
 // MapValue constructs a dynamic map of key and value types, validating each
 // entry against them. The value keeps a slice passed as entries..., so it
 // and borrowed values must remain unchanged until captured; Clone detaches
 // them.
-func MapValue(key, value DataType, entries ...ValueEntry) (Value, error) {
-	t, err := MapType(key, value)
-	if err != nil {
-		return Value{}, err
-	}
+func MapValue(key, value DataType, entries ...ValueEntry) Value {
+	t := MapType(key, value)
 	if err := DynamicCodec.CheckType(t); err != nil {
-		return Value{}, err
+		return failedValue(err)
 	}
-	return mapValueChecked(t, entries)
+	return builtValue(mapValueChecked(t, entries))
 }
+
+// builtValue returns v, or the failed Value of err.
+func builtValue(v Value, err error) Value {
+	if err != nil {
+		return failedValue(err)
+	}
+	return v
+}
+
 func mapValueChecked(t DataType, entries []ValueEntry) (Value, error) {
 	if t.Kind() != KindMap {
 		return Value{}, typeValidation("type", "expected map, got %s", t)
@@ -800,11 +806,11 @@ func mapValueChecked(t DataType, entries []ValueEntry) (Value, error) {
 // value does not name is bound as NULL, as CQL stores a field never set.
 // The value keeps a slice passed as fields..., so it and borrowed values must
 // remain unchanged until captured; Clone detaches them.
-func UDTValue(t DataType, fields ...ValueField) (Value, error) {
+func UDTValue(t DataType, fields ...ValueField) Value {
 	if err := DynamicCodec.CheckType(t); err != nil {
-		return Value{}, err
+		return failedValue(err)
 	}
-	return udtValueChecked(t, fields)
+	return builtValue(udtValueChecked(t, fields))
 }
 func udtValueChecked(t DataType, fields []ValueField) (Value, error) {
 	if t.Kind() != KindUDT {

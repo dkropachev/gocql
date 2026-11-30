@@ -118,7 +118,7 @@ func TestZeroValuesRejected(t *testing.T) {
 	requireValidation(t, "Connect(zero Config)", err)
 	_, err = config.New(config.Dialect(0), "127.0.0.1").Build()
 	requireValidation(t, "config.New(zero Dialect).Build", err)
-	_, err = cql.ListType(cql.DataType{})
+	_ = cql.ListType(cql.DataType{})
 	requireValidation(t, "ListType(zero DataType)", err)
 
 	_, err = new(config.ConfigBuilder).Build()
@@ -194,8 +194,8 @@ func TestZeroValuesRejected(t *testing.T) {
 
 	_, err = cql.Value{}.Int64()
 	requireValidation(t, "zero Value.Signed", err)
-	_, err = cql.DecodeValue(cql.EncodedValue{}, cql.Int32Codec)
-	requireValidation(t, "DecodeValue(zero EncodedValue)", err)
+	_, err = cql.ValueAs(cql.Value{}, cql.Int32Codec)
+	requireValidation(t, "ValueAs(zero Value)", err)
 	requireValidation(t, "zero ParamWriter.WriteParam", new(cql.ParamWriter).WriteParam(cql.Int32Codec, 1))
 	requireValidation(t, "zero RowReader.SkipColumn", new(cql.RowReader).SkipColumn())
 	requireValidation(t, "zero ValueWriter.Null", new(cql.ValueWriter).Null())

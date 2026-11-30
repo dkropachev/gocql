@@ -11,20 +11,20 @@ import (
 )
 
 func TestGoMapCodec(t *testing.T) {
-	typ := CodecTestMust(MapType(TextType, BigIntType))
+	typ := MapType(TextType, BigIntType)
 	codec := MapCodec(StringCodec, Int64Codec)
-	reader := func(v EncodedValue) ValueReader {
+	reader := func(v encodedValue) ValueReader {
 		return newValueReader(v.Type(), v.State(), bytesChain(v.Bytes()), bytesLease(v.Bytes()))
 	}
 	t.Run("RoundTrip", func(t *testing.T) {
 		want := map[string]int64{"a": 1, "b": -2, "c": 3}
-		encoded := CodecTestMust(EncodeValue(typ, codec, want))
-		got := CodecTestMust(DecodeValue(encoded, codec))
+		encoded := CodecTestMust(encodeValueOwned(typ, codec, want))
+		got := CodecTestMust(decodeValue(encoded, codec))
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("got %v, want %v", got, want)
 		}
 		// The bytes are a CQL map, whichever entry order Go chose.
-		entries := CodecTestMust(DecodeValue(encoded, MapEntriesCodec(StringCodec, Int64Codec)))
+		entries := CodecTestMust(decodeValue(encoded, MapEntriesCodec(StringCodec, Int64Codec)))
 		if len(entries) != len(want) {
 			t.Fatalf("entries %v", entries)
 		}
@@ -35,15 +35,15 @@ func TestGoMapCodec(t *testing.T) {
 		}
 	})
 	t.Run("DuplicateKey", func(t *testing.T) {
-		encoded := CodecTestMust(EncodeValue(typ, MapEntriesCodec(StringCodec, Int64Codec), []Entry[string, int64]{{"a", 1}, {"a", 2}}))
-		if _, err := DecodeValue(encoded, codec); err == nil || !strings.Contains(err.Error(), "repeats an earlier key") {
+		encoded := CodecTestMust(encodeValueOwned(typ, MapEntriesCodec(StringCodec, Int64Codec), []Entry[string, int64]{{"a", 1}, {"a", 2}}))
+		if _, err := decodeValue(encoded, codec); err == nil || !strings.Contains(err.Error(), "repeats an earlier key") {
 			t.Fatalf("duplicate key: %v", err)
 		}
 	})
 	t.Run("DecodeIntoReusesMap", func(t *testing.T) {
 		dst := map[string]int64{"stale": 9}
 		before := reflect.ValueOf(dst).UnsafePointer()
-		encoded := CodecTestMust(EncodeValue(typ, codec, map[string]int64{"fresh": 1}))
+		encoded := CodecTestMust(encodeValueOwned(typ, codec, map[string]int64{"fresh": 1}))
 		if err := codec.(interface {
 			DecodeInto(ValueReader, *map[string]int64) error
 		}).DecodeInto(reader(encoded), &dst); err != nil {
@@ -58,15 +58,15 @@ func TestGoMapCodec(t *testing.T) {
 		}).DecodeInto(reader(null), &dst); err != nil || dst != nil {
 			t.Fatalf("null: %v, %v", dst, err)
 		}
-		if m := CodecTestMust(DecodeValue(null, codec)); m != nil {
+		if m := CodecTestMust(decodeValue(null, codec)); m != nil {
 			t.Fatalf("null decodes as %v", m)
 		}
 	})
 	t.Run("TypeMismatch", func(t *testing.T) {
-		if err := codec.CheckType(CodecTestMust(MapType(IntType, BigIntType))); err == nil {
+		if err := codec.CheckType(MapType(IntType, BigIntType)); err == nil {
 			t.Fatal("int key accepted for a string key codec")
 		}
-		if err := codec.CheckType(CodecTestMust(ListType(TextType))); err == nil {
+		if err := codec.CheckType(ListType(TextType)); err == nil {
 			t.Fatal("list accepted")
 		}
 	})
@@ -87,8 +87,8 @@ func TestGoMapStructMapping(t *testing.T) {
 	text, bigint := TextType, BigIntType
 	columns := NewColumns(
 		ColumnSpec{Name: "id", Type: bigint},
-		ColumnSpec{Name: "attrs", Type: CodecTestMust(MapType(text, bigint))},
-		ColumnSpec{Name: "blobs", Type: CodecTestMust(MapType(UUIDType, BlobType))},
+		ColumnSpec{Name: "attrs", Type: MapType(text, bigint)},
+		ColumnSpec{Name: "blobs", Type: MapType(UUIDType, BlobType)},
 	)
 	want := row{ID: 7, Attrs: map[string]int64{"x": 1, "y": 2}, Blobs: map[UUID][]byte{{1}: []byte("one")}}
 	body := encodeTestParams(t, columns, MustParamsOf[row](), want)
