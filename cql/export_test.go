@@ -61,4 +61,3 @@ func mappingErr(mapping any) error {
 	}
 	return nil
 }
-

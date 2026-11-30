@@ -53,11 +53,19 @@ func (s StreamStatement[P, R]) WithIdempotent(idempotent bool) StreamStatement[P
 // value beyond it fails the row with a StreamCapacityError. A string, time.Time, time.Duration,
 // Decimal or pointer field decodes with an allocating decoder (StreamString,
 // StreamTimestampTime, StreamTimeDuration, StreamDecimal, StreamPointer),
-// a new value for each row; a map field needs WithStreamDecoder, as of
-// StreamMap. A MaybeEmpty field of a type whose column has an empty value
-// decodes it as Empty. A struct field with no decoder of its own decodes a
-// UDT or a tuple, whichever the column is, as RowOf maps it; a slice or a
-// pointer of one needs WithStreamDecoder, as of StreamUDT. A field whose
+// a new value for each row. A MaybeEmpty field of a type whose column has
+// an empty value decodes it as Empty. A struct field with no decoder of its
+// own decodes a UDT or a tuple, whichever the column is, as RowOf maps it.
+//
+// Any other field type is derived from its parts, as RowOf derives a
+// codec: []V decodes a list, a set or a vector, reusing its elements'
+// storage, map[K]V a map and map[K]struct{} a set, as StreamMap does
+// (NULL as nil), *V a new value or nil, Nullable[V] V or invalid, and a
+// struct a UDT or a tuple, nested to any depth, as in [][]string,
+// map[string][]Address or []*int32. A `stream=List`, `stream=Set` or
+// `stream=Vector` tag picks the outermost slice's kind. A type with no
+// decoder, built-in, derived or given by WithStreamDecoder, at any depth,
+// fails with an error naming the cql.StreamDecoder to pass. A field whose
 // type has a CQLCodec method needs WithStreamDecoder or a `stream=` tag:
 // that codec decodes whole values, so StreamRowOf rejects the field rather
 // than decode it as its underlying type. Every column needs a field, unless

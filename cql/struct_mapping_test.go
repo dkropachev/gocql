@@ -586,15 +586,19 @@ func TestStructMapping(t *testing.T) {
 			if _, err := StreamRowOf[pair]().Compile(wider); err == nil {
 				t.Fatal("unmapped streaming column accepted")
 			}
-			// A string field maps with the allocating StreamString; a map
-			// field still needs a decoder.
+			// A string field maps with the allocating StreamString, and a
+			// map field with a derived decoder; a channel has none.
 			type text struct{ Name string }
 			if err := mappingErr(StreamRowOf[text]()); err != nil {
 				t.Fatalf("string field: %v", err)
 			}
 			type mapped struct{ Tags map[string]string }
-			if err := mappingErr(StreamRowOf[mapped]()); err == nil || !strings.Contains(err.Error(), "cql.WithStreamDecoder") {
+			if err := mappingErr(StreamRowOf[mapped]()); err != nil {
 				t.Fatalf("map field: %v", err)
+			}
+			type channel struct{ C map[string]chan int }
+			if err := mappingErr(StreamRowOf[channel]()); err == nil || !strings.Contains(err.Error(), "stream decoder for type chan int") || !strings.Contains(err.Error(), "cql.WithStreamDecoder with a cql.StreamDecoder[chan int]") {
+				t.Fatalf("channel field: %v", err)
 			}
 			type badTag struct {
 				Name []byte `cql:"name,stream=Int32"`

@@ -234,8 +234,8 @@ them; every UDT field or tuple member needs a struct
 field and every struct field one of them. This also covers `[]Address`,
 `*Address`, map values and the other derived forms, `CodecOf[Address]`, and
 `cql.OneParamOf[Address]()` for one UDT marker. `cql.StreamRowOf` maps a
-struct field so too, but not a slice or pointer of one, which needs
-`cql.WithStreamDecoder` of a `cql.StreamUDT` or `cql.StreamTuple`.
+struct field so too, and the derived forms, such as `[]Address` or
+`map[string]Address`, with stream decoders derived the same way.
 
 ```go
 type Address struct {

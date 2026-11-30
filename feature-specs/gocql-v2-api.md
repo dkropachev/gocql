@@ -1249,7 +1249,7 @@ func StreamIgnoreColumn[R any](string) StreamOutputField[R]
 func StreamRowWithReset[R any](reset func(*R), fields ...StreamOutputField[R]) StreamRowDecoder[R] // reset may be nil
 func StreamRow[R any](fields ...StreamOutputField[R]) StreamRowDecoder[R] // StreamRowWithReset(nil, fields...)
 func StreamOneColumn[T any](StreamDecoder[T]) StreamRowDecoder[T]
-func StreamRowOf[R any](...StructOption) StreamRowDecoder[R] // errors at Compile
+func StreamRowOf[R any](...StructOption) StreamRowDecoder[R] // errors at Compile; field decoders derived recursively, as CodecOf derives codecs
 func WithStreamDecoder[V any](StreamDecoder[V]) StructOption
 
 // Readers are scoped mutable limited readers, never retained-byte views.

@@ -249,8 +249,14 @@ func TestRecursiveRecord(t *testing.T) {
 	if _, err := OneParamOf[twelfthNode]().Compile(columns); err == nil || !strings.Contains(err.Error(), "twelfthNode") {
 		t.Fatalf("compiled a list of text into nodes: %v", err)
 	}
-	if err := mappingErr(StreamRowOf[struct{ N twelfthNode }]()); err == nil || !strings.Contains(err.Error(), "StreamUDT") {
+	// StreamRowOf derives the inner struct as it compiles, which follows
+	// the column type too.
+	streamed := StreamRowOf[struct{ N twelfthNode }]()
+	if err := mappingErr(streamed); err != nil {
 		t.Fatalf("StreamRowOf of a recursive struct: %v", err)
+	}
+	if _, err := streamed.Compile(columns); err == nil || !strings.Contains(err.Error(), "twelfthNode") {
+		t.Fatalf("streamed a list of text into nodes: %v", err)
 	}
 }
 

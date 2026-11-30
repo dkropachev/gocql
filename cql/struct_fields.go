@@ -135,8 +135,16 @@ type erasedEntry struct {
 	column func(name string, offset uintptr) OutputField[erasedBase]
 }
 
+// erasedStreamEntry builds the streamed field of one Go type: column a
+// struct field of it, and value a value of it inside a derived type, such
+// as a slice's element or a map's value (streamDeriver.value).
 type erasedStreamEntry struct {
 	column func(name string, offset uintptr) StreamOutputField[erasedBase]
+	value  StreamDecoder[erasedBase]
+}
+
+func erasedStreamEntryOf[V any](dec StreamDecoder[V]) erasedStreamEntry {
+	return erasedStreamEntry{column: erasedStreamColumnOf(dec), value: erasedStreamValueOf(dec)}
 }
 
 func erasedParamOf[V any](enc Encoder[V]) func(string, uintptr) InputField[*erasedBase] {
@@ -1170,7 +1178,7 @@ func erasedStreamBuiltins() []erasedStreamBuiltin {
 	add(streamBuiltin(StreamTimeOfDay, "cql.TimeOfDay", "TimeOfDay", "Time", true, "TimeOfDay")...)
 	add(streamBuiltin(StreamTimestamp, "cql.Timestamp", "Timestamp", "Timestamp", true)...)
 	add(streamBuiltin(StreamDuration, "cql.Duration", "Duration", "Duration", true)...)
-	// The allocating decoders, for the types the seeded ones do not cover.
+	// The allocating decoders, for the types the reusing ones do not cover.
 	add(streamBuiltin(StreamString, "string", "String", "String", true)...)
 	add(streamBuiltin(StreamTimestampTime, "time.Time", "TimestampTime", "TimestampTime", true)...)
 	add(streamBuiltin(StreamTimeDuration, "time.Duration", "TimeDuration", "TimeDuration", true)...)
@@ -1196,41 +1204,41 @@ var streamEmptyCapable = map[string]bool{
 // vector entry: those tags already select the default decoder's.
 func streamBuiltin[V any](dec StreamDecoder[V], typeSrc, goName, name string, def bool, aliases ...string) []erasedStreamBuiltin {
 	names := append([]string{name}, aliases...)
-	entry := func(typ reflect.Type, typeSrc, decSrc string, names []string, def bool, column func(string, uintptr) StreamOutputField[erasedBase]) erasedStreamBuiltin {
-		return erasedStreamBuiltin{erasedStreamEntry: erasedStreamEntry{column: column}, BuiltinFieldType: structmap.BuiltinFieldType{
+	entry := func(typ reflect.Type, typeSrc, decSrc string, names []string, def bool, e erasedStreamEntry) erasedStreamBuiltin {
+		return erasedStreamBuiltin{erasedStreamEntry: e, BuiltinFieldType: structmap.BuiltinFieldType{
 			Type: typ, TypeSrc: typeSrc, DecoderSrc: decSrc, Names: names, Default: def,
 		}}
 	}
 	src := "cql.Stream" + goName
 	plain := []erasedStreamBuiltin{
-		entry(reflect.TypeFor[V](), typeSrc, src, names, def, erasedStreamColumnOf(dec)),
+		entry(reflect.TypeFor[V](), typeSrc, src, names, def, erasedStreamEntryOf(dec)),
 		entry(reflect.TypeFor[Nullable[V]](), "cql.Nullable["+typeSrc+"]", "cql.StreamNullable("+src+")",
-			names, def, erasedStreamColumnOf(StreamNullable(dec))),
+			names, def, erasedStreamEntryOf(StreamNullable(dec))),
 	}
 	if streamEmptyCapable[goName] {
 		plain = append(plain, entry(reflect.TypeFor[MaybeEmpty[V]](), "cql.MaybeEmpty["+typeSrc+"]", "cql.StreamMaybeEmpty("+src+")",
-			names, def, erasedStreamColumnOf(StreamMaybeEmpty(dec))))
+			names, def, erasedStreamEntryOf(StreamMaybeEmpty(dec))))
 	}
 	if !def {
 		return append(plain, entry(reflect.TypeFor[[]V](), "[]"+typeSrc, "cql.StreamSlice("+src+")",
-			names, false, erasedStreamColumnOf(StreamSlice(dec))))
+			names, false, erasedStreamEntryOf(StreamSlice(dec))))
 	}
-	// A pointer allocates its value, which a decoder of seeded storage
-	// cannot fill.
+	// A pointer allocates its value, so a decoder reusing the
+	// destination's storage has none to reuse.
 	if t := reflect.TypeFor[V](); t.Kind() != reflect.Slice && t != reflect.TypeFor[DecimalParts]() {
 		plain = append(plain, entry(reflect.TypeFor[*V](), "*"+typeSrc, "cql.StreamPointer("+src+")",
-			names, def, erasedStreamColumnOf(StreamPointer(dec))))
+			names, def, erasedStreamEntryOf(StreamPointer(dec))))
 	}
 	return append(plain, []erasedStreamBuiltin{
 		// A slice takes its element's default decoder.
 		entry(reflect.TypeFor[[]V](), "[]"+typeSrc, "cql.StreamSlice("+src+")",
-			nil, def, erasedStreamColumnOf(StreamSlice(dec))),
+			nil, def, erasedStreamEntryOf(StreamSlice(dec))),
 		entry(reflect.TypeFor[[]V](), "[]"+typeSrc, "cql.StreamList("+src+")",
-			[]string{"List"}, false, erasedStreamColumnOf(StreamList(dec))),
+			[]string{"List"}, false, erasedStreamEntryOf(StreamList(dec))),
 		entry(reflect.TypeFor[[]V](), "[]"+typeSrc, "cql.StreamSet("+src+")",
-			[]string{"Set"}, false, erasedStreamColumnOf(StreamSet(dec))),
+			[]string{"Set"}, false, erasedStreamEntryOf(StreamSet(dec))),
 		entry(reflect.TypeFor[[]V](), "[]"+typeSrc, "cql.StreamVector("+src+")",
-			[]string{"Vector"}, false, erasedStreamColumnOf(StreamVector(dec))),
+			[]string{"Vector"}, false, erasedStreamEntryOf(StreamVector(dec))),
 	}...)
 }
 
@@ -1249,9 +1257,9 @@ type streamCodecOption[V any] struct{ decoder StreamDecoder[V] }
 
 func (streamCodecOption[V]) option() (string, structTarget) { return "WithStreamDecoder", targetStream }
 func (o streamCodecOption[V]) apply(c *structOptionSet) {
-	c.streams[reflect.TypeFor[V]()] = erasedStreamEntry{column: erasedStreamColumnOf(o.decoder)}
-	c.streams[reflect.TypeFor[Nullable[V]]()] = erasedStreamEntry{column: erasedStreamColumnOf(StreamNullable(o.decoder))}
-	c.streams[reflect.TypeFor[[]V]()] = erasedStreamEntry{column: erasedStreamColumnOf(StreamSlice(o.decoder))}
+	c.streams[reflect.TypeFor[V]()] = erasedStreamEntryOf(o.decoder)
+	c.streams[reflect.TypeFor[Nullable[V]]()] = erasedStreamEntryOf(StreamNullable(o.decoder))
+	c.streams[reflect.TypeFor[[]V]()] = erasedStreamEntryOf(StreamSlice(o.decoder))
 }
 
 // WithStreamDecoder maps the struct's fields of type V, Nullable[V] and []V

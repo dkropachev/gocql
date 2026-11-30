@@ -155,8 +155,14 @@ buffers only within `MaxGrowBytes`. `cql.StreamString`, `cql.StreamPointer`, `cq
 `cql.StreamTimestampTime`, `cql.StreamTimeDuration` and
 `cql.StreamDecimal` allocate each value instead, as the buffered codecs
 do, and never reuse a buffer between rows; `cql.StreamRowOf` maps `string`,
-`time.Time`, `time.Duration`, `cql.Decimal` and pointer fields with them,
-and a map field with `cql.WithStreamDecoder(cql.StreamMap(...))`. The
+`time.Time`, `time.Duration`, `cql.Decimal` and pointer fields with them.
+It derives any other field type from its parts, as `cql.RowOf` derives a
+codec: nested slices such as `[][]string` reuse their elements' storage,
+`map[K]V` decodes a map and `map[K]struct{}` a set, as `cql.StreamMap` does,
+and a struct inside a slice or a map decodes a UDT or a tuple, so
+`map[string][]Address` needs no option. A type with no decoder at any depth
+fails with an error naming the `cql.StreamDecoder` to pass to
+`cql.WithStreamDecoder`, which also applies inside a derived type. The
 integer and float decoders widen as the buffered codecs do: `cql.StreamInt64`
 also decodes int, smallint and tinyint.
 Preparation validates the streaming decoder against available result metadata;
