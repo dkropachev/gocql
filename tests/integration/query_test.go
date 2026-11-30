@@ -755,10 +755,10 @@ func TestQuery(t *testing.T) {
 		}
 		state := cql.StartPage()
 		pageRows := 0
-		var stalePage *gocql.Page[record]
+		var stalePage gocql.Page[record]
 		for {
 			page := codecTestMust(q.RunPage(ctx, int32(1), state, 0))
-			if stalePage != nil {
+			if stalePage != (gocql.Page[record]{}) {
 				_ = stalePage.Close()
 			}
 			var dst record

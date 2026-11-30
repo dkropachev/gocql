@@ -190,7 +190,7 @@ type gridMode struct {
 	each    func(context.Context, *Session, cql.Statement[int32, []byte], *[]byte, func(*[]byte) error, execopt.Options) (cql.Result, error)
 	all     func(context.Context, *Session, cql.Statement[int32, []byte], *[]byte, execopt.Options) iter.Seq2[*[]byte, error]
 	run     func(context.Context, *Session, cql.Statement[int32, []byte], execopt.Options) (Rows[[]byte], func(), error)
-	runPage func(context.Context, *Session, cql.Statement[int32, []byte], cql.PageState, execopt.Options) (*Page[[]byte], func(), error)
+	runPage func(context.Context, *Session, cql.Statement[int32, []byte], cql.PageState, execopt.Options) (Page[[]byte], func(), error)
 }
 
 const gridKey int32 = 7
@@ -298,10 +298,10 @@ var gridModes = []gridMode{
 			rows, err := q.Run(ctx, gridKey)
 			return rows, func() { _ = q.Close() }, err
 		},
-		runPage: func(ctx context.Context, s *Session, st cql.Statement[int32, []byte], state cql.PageState, o execopt.Options) (*Page[[]byte], func(), error) {
+		runPage: func(ctx context.Context, s *Session, st cql.Statement[int32, []byte], state cql.PageState, o execopt.Options) (Page[[]byte], func(), error) {
 			q, err := gridQuery(ctx, s, st, o)
 			if err != nil {
-				return nil, func() {}, err
+				return Page[[]byte]{}, func() {}, err
 			}
 			page, err := q.RunPage(ctx, gridKey, state, 0)
 			return page, func() { _ = q.Close() }, err
@@ -345,10 +345,10 @@ var gridModes = []gridMode{
 			rows, err := p.Run(ctx, gridKey, co)
 			return rows, func() {}, err
 		},
-		runPage: func(ctx context.Context, s *Session, st cql.Statement[int32, []byte], state cql.PageState, o execopt.Options) (*Page[[]byte], func(), error) {
+		runPage: func(ctx context.Context, s *Session, st cql.Statement[int32, []byte], state cql.PageState, o execopt.Options) (Page[[]byte], func(), error) {
 			p, co, err := gridShared(ctx, s, st, o)
 			if err != nil {
-				return nil, func() {}, err
+				return Page[[]byte]{}, func() {}, err
 			}
 			page, err := p.RunPage(ctx, gridKey, state, 0, co)
 			return page, func() {}, err

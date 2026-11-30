@@ -33,7 +33,7 @@ func TestPageStateResumesOnAnotherSession(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var page *Page[[]byte]
+		var page Page[[]byte]
 		if worker {
 			w, werr := p.Worker()
 			if werr != nil {
@@ -111,9 +111,9 @@ func TestCompletePageStateChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer w.Close()
-	check := func(name string, page *Page[[]byte], err, want error) {
+	check := func(name string, page Page[[]byte], err, want error) {
 		t.Helper()
-		if !errors.Is(err, want) || page != nil {
+		if !errors.Is(err, want) || page != (Page[[]byte]{}) {
 			t.Errorf("%s: RunPage returned %v, %v; want %v", name, page, err, want)
 		}
 	}
@@ -123,10 +123,10 @@ func TestCompletePageStateChecks(t *testing.T) {
 	page, err = p.RunPage(cancelled, gridKey, done, 2)
 	check("Prepared, cancelled ctx", page, err, context.Canceled)
 	var nilCtx context.Context
-	if page, err = w.RunPage(nilCtx, gridKey, done, 2); err == nil || page != nil {
+	if page, err = w.RunPage(nilCtx, gridKey, done, 2); err == nil || page != (Page[[]byte]{}) {
 		t.Errorf("Worker, nil ctx: RunPage returned %v, %v; want an error", page, err)
 	}
-	if page, err = p.RunPage(nilCtx, gridKey, done, 2); err == nil || page != nil {
+	if page, err = p.RunPage(nilCtx, gridKey, done, 2); err == nil || page != (Page[[]byte]{}) {
 		t.Errorf("Prepared, nil ctx: RunPage returned %v, %v; want an error", page, err)
 	}
 

@@ -277,7 +277,8 @@ explicitly. See [data types](data-types.md).
 ## Paging
 
 v1 resumed with `query.PageState(state)` and read `iter.PageState()`. In v2,
-`RunPage` takes the state and the page size, and returns one `*gocql.Page`:
+`RunPage` takes the state and the page size, and returns one `gocql.Page`,
+a value handle like `Rows`:
 
 <!-- snippet
 var listUsers *gocql.Prepared[cql.EmptyParams, string]

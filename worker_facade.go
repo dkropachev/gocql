@@ -91,19 +91,20 @@ func (w *Worker[P, R]) Run(ctx context.Context, value P) (Rows[R], error) {
 // RunPage executes one page, resuming from state. cql.StartPage() begins the first
 // page, and a complete state returns an empty page whose State is complete,
 // without encoding value or sending a request. Page.State remains available
-// after Close; close the page before reusing w.
+// after Close; close the page before reusing w. State resumes after the whole
+// page, so read it to the end, as Prepared.RunPage describes.
 // pageSize is this page's size: zero uses the worker's resolved page size, so
 // a page size that changes per request needs no new options. With
 // cql.Unpaged the page is the whole result: the response is bounded by the
 // server and by the configured frame and decompression limits. A negative
 // pageSize, or one above cql.Unpaged, is rejected with a cql.ValidationError.
-func (w *Worker[P, R]) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int) (*Page[R], error) {
+func (w *Worker[P, R]) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int) (Page[R], error) {
 	size, err := pageSize32(pageSize)
 	if err != nil {
-		return nil, err
+		return Page[R]{}, err
 	}
 	page, err := w.internal().RunPage(ctx, value, cql.PageState(state), size)
-	return (*Page[R])(page), err
+	return Page[R](implSession.InternalPageHandle(page)), err
 }
 
 // Close stops the worker permanently and returns at once. It may be called

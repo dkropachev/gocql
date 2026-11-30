@@ -21,7 +21,10 @@ type responsePage = transport.InternalResponsePage
 type responseData = model.ResponseData
 type pageFuture = session.InternalPageFuture
 
-func newPage[R any](response *responsePage, decoder cql.RowDecoder[R], release func()) (*Page[R], error) {
+// publicPage is the public Page, which only this file's dot import names.
+type publicPage[R any] = Page[R]
+
+func newPage[R any](response *responsePage, decoder cql.RowDecoder[R], release func()) (Page[R], error) {
 	page, err := session.InternalNewPage(response, decoder, release)
-	return (*Page[R])(page), err
+	return Page[R](session.InternalPageHandle(page)), err
 }

@@ -39,7 +39,12 @@ for row, err := range page.All(nil) { // closes the page when the loop ends
 }
 state = page.State()
 ```
- `prepared.RunPage` serves
+
+`page.State()` resumes after the whole page, not after the last row you
+read: rows a loop leaves behind by breaking early are skipped by the next
+page. Request the page size you will serve and read the page to the end;
+`page.Remaining()` counts the rows not yet read, also after the page closes.
+`prepared.RunPage` serves
 concurrent handlers, such as a paginated endpoint: keep `page.State()`, not the
 page, or hand out `page.State().Cursor()`. A complete state returns an empty
 page whose state is complete, without sending a request, so a client that

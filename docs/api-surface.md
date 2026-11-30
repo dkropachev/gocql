@@ -131,6 +131,14 @@ page state. Explicit paging is the pages column only.
   - **Pull**, `Run` → `Rows`: the caller advances, picks the destination of
     each row, and can pin a page with `Retain`. Absent from the throwaway row,
     because it returns a handle.
+- Handles are values, except `*RowStream`. `Rows`, `Page` and
+  `CASBatchRows` are small values whose copies share one iterator, so they
+  are returned, stored and passed like `cql.Result`; `Rows` carries a
+  generation, so a copy kept from an earlier execution of a reused query is
+  stale and reports `cqlerr.ErrStaleRows`, and a `Page` needs none, since
+  each `RunPage` allocates a page that is never reused. `RowStream` stays a
+  pointer: it decodes into storage the caller seeded and rejects concurrent
+  `NextInto`, so it is one object with an identity, not a view of one.
 - A handle returned by the shared form (`Rows`, `Page`) holds a pooled query
   until it is closed. The session registers that query while the handle is
   open, so `Session.Close` stops the handle instead of waiting for it, and a

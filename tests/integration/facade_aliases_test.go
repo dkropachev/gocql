@@ -52,9 +52,9 @@ func getHostPortMappingForPairs(a0 controlConnection, a1 string, a2 []pair, a3 b
 
 type hostPrepared = implSession.InternalHostPrepared
 
-func newPage[R any](a0 *responsePage, a1 cql.RowDecoder[R], a2 func()) (*gocql.Page[R], error) {
+func newPage[R any](a0 *responsePage, a1 cql.RowDecoder[R], a2 func()) (gocql.Page[R], error) {
 	result, err := implSession.InternalNewPage[R](a0, a1, a2)
-	return (*gocql.Page[R])(result), err
+	return gocql.Page[R](implSession.InternalPageHandle(result)), err
 }
 
 func newSchemaSource(a0 *gocql.Session) implMetadata.Source {

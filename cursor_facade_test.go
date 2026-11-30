@@ -287,3 +287,34 @@ func TestCursorAll(t *testing.T) {
 		}
 	})
 }
+
+// TestCollect gathers the rows of a sequence, copying each yielded row, and
+// stops at the first error with the rows read before it.
+func TestCollect(t *testing.T) {
+	seq := func(n int, fail error) func(func(*int, error) bool) {
+		return func(yield func(*int, error) bool) {
+			var dst int
+			for i := range n {
+				dst = i
+				if !yield(&dst, nil) {
+					return
+				}
+			}
+			if fail != nil {
+				yield(nil, fail)
+			}
+		}
+	}
+	got, err := Collect(seq(3, nil))
+	if err != nil || len(got) != 3 || got[0] != 0 || got[2] != 2 {
+		t.Fatalf("Collect = %v, %v; want [0 1 2]", got, err)
+	}
+	boom := errors.New("boom")
+	got, err = Collect(seq(2, boom))
+	if !errors.Is(err, boom) || len(got) != 2 {
+		t.Fatalf("Collect with an error = %v, %v; want [0 1] and boom", got, err)
+	}
+	if got, err = Collect(seq(0, nil)); err != nil || got != nil {
+		t.Fatalf("Collect of nothing = %v, %v; want nil", got, err)
+	}
+}

@@ -848,7 +848,7 @@ func (p *Prepared[P, R]) One(context.Context, P, *R, ...execopt.CompiledOptions)
 func (p *Prepared[P, R]) Each(context.Context, P, *R, func(*R) error, ...execopt.CompiledOptions) (Result, error)
 func (p *Prepared[P, R]) All(context.Context, P, *R, ...execopt.CompiledOptions) iter.Seq2[*R, error]
 func (p *Prepared[P, R]) Run(context.Context, P, ...execopt.CompiledOptions) (Rows[R], error)                // holds a pooled query until closed
-func (p *Prepared[P, R]) RunPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) (*Page[R], error) // 0..cql.Unpaged
+func (p *Prepared[P, R]) RunPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) (Page[R], error) // 0..cql.Unpaged
 func (p *Prepared[P, R]) AddToBatch(*Batch, P) error
 func (p *Prepared[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error)
 func (p *Prepared[P, R]) With(execopt.CompiledOptions) *Prepared[P, R] // a view with its own defaults, sharing the preparation and pool; call options are laid over them field by field
@@ -868,7 +868,7 @@ func (w *Worker[P, R]) One(context.Context, P, *R) (bool, Result, error)
 func (w *Worker[P, R]) Apply(context.Context, P) (applied bool, Result, error)
 func (w *Worker[P, R]) All(context.Context, P, *R) iter.Seq2[*R, error]
 func (w *Worker[P, R]) Run(context.Context, P) (Rows[R], error)
-func (w *Worker[P, R]) RunPage(context.Context, P, cql.PageState, int) (*Page[R], error) // page size: 0 resolved, cql.Unpaged
+func (w *Worker[P, R]) RunPage(context.Context, P, cql.PageState, int) (Page[R], error) // page size: 0 resolved, cql.Unpaged
 func (w *Worker[P, R]) Close() error                 // stop at once; returns nil
 func (w *Worker[P, R]) Wait(context.Context) error   // join the drain
 
@@ -1017,16 +1017,17 @@ func (r Rows[R]) Clone() (R, error)
 func (r Rows[R]) Result() Result
 func (r Rows[R]) Columns() cql.Columns
 
-type Page[R any] struct { /* exactly one response page */ }
-func (p *Page[R]) NextInto(dst *R) bool
-func (p *Page[R]) All(dst *R) iter.Seq2[*R, error] // closes the page; State stays readable
-func (p *Page[R]) Err() error
-func (p *Page[R]) Close() error
-func (p *Page[R]) Retain() (*PageLease, error)
-func (p *Page[R]) Clone() (R, error)
-func (p *Page[R]) State() cql.PageState
-func (p *Page[R]) Result() Result
-func (p *Page[R]) Columns() cql.Columns
+type Page[R any] struct { /* value handle: exactly one response page, never reused */ }
+func (p Page[R]) NextInto(dst *R) bool
+func (p Page[R]) All(dst *R) iter.Seq2[*R, error] // closes the page; State stays readable
+func (p Page[R]) Err() error
+func (p Page[R]) Close() error
+func (p Page[R]) Retain() (*PageLease, error)
+func (p Page[R]) Clone() (R, error)
+func (p Page[R]) State() cql.PageState // after the whole page, read or not
+func (p Page[R]) Remaining() int       // rows not yet read; kept after Close
+func (p Page[R]) Result() Result
+func (p Page[R]) Columns() cql.Columns
 
 type PageLease struct { /* stable shared reference to receive storage */ }
 func (l *PageLease) Close() error // returns nil
