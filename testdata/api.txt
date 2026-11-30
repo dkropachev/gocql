@@ -471,10 +471,9 @@ package cql
 		cql.DynamicRow method (T) Columns() cql.Columns
 		cql.DynamicRow method (T) Get(name string) (cql.Value, error)
 	var cql.DynamicRows cql.RowDecoder[cql.DynamicRow]
-	type cql.EmptyParams = cql.EmptyRow
+	type cql.EmptyParams struct
 		cql.EmptyParams method (T) Compile(columns cql.Columns) (cql.CompiledParams[cql.EmptyParams], error)
 	type cql.EmptyRow struct
-		cql.EmptyRow method (T) Compile(columns cql.Columns) (cql.CompiledParams[cql.EmptyParams], error)
 	func cql.EmptyValue(t cql.DataType) (cql.Value, error)
 	func cql.EncodeValue[T any](typ cql.DataType, encoder cql.Encoder[T], value T) (cql.EncodedValue, error)
 	type cql.EncodedValue struct
@@ -599,6 +598,7 @@ package cql
 	type cql.PageState struct
 		cql.PageState method (T) Complete() bool
 		cql.PageState method (T) Cursor() string
+		cql.PageState method (T) IsZero() bool
 		cql.PageState method (T) MarshalBinary() ([]byte, error)
 		cql.PageState method (T) MarshalText() ([]byte, error)
 		cql.PageState method (T) More() bool
@@ -631,7 +631,7 @@ package cql
 	func cql.ParseUUID(input string) (cql.UUID, error)
 	type cql.PayloadEntry struct
 		cql.PayloadEntry field Key string
-		cql.PayloadEntry field Value cql.Nullable[cql.Bytes]
+		cql.PayloadEntry field Value []byte
 	func cql.PointerCodec[T any](base cql.Codec[T]) cql.Codec[*T]
 	type cql.ProtocolError struct
 		cql.ProtocolError field Err error
