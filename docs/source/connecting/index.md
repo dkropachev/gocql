@@ -85,9 +85,9 @@ does not fit `Socket.Linger`, whose set zero resets connections on close), `Meta
 `Socket{Nagle: cql.Some(true)}` turns Nagle's algorithm on. A set `Socket`
 option is required of a custom dialer's connection, an unset one is applied
 best-effort. `SchemaChange.Wait` chooses what a schema change waits for before
-it returns: `config.SchemaChangeWaitNone`, `SchemaChangeWaitAgreement` among
-the nodes, or, the default, `SchemaChangeWaitRefresh`, agreement and then a
-metadata reload. Agreement skips hosts that are down unless `SchemaChange.Hosts`
+it returns: the zero value and default, `config.SchemaChangeWaitRefresh`,
+agreement among the nodes and then a metadata reload, `SchemaChangeWaitAgreement`, agreement alone, or `SchemaChangeWaitNone`, nothing.
+Agreement skips hosts that are down unless `SchemaChange.Hosts`
 is `config.SchemaAgreementAllHosts`. A `cql.ValidationError` from one of these names the setter in
 its `Field` and the field, such as `Socket.Linger`, in its message.
 

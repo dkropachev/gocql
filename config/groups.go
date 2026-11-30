@@ -303,12 +303,12 @@ func applyMetadata(settings *implSettings.Config, m Metadata) error {
 // before it returns, as ConfigBuilder.WithSchemaChange sets. The zero
 // SchemaChange is the default.
 type SchemaChange struct {
-	// Wait chooses what such a statement waits for: nothing, schema
-	// agreement among the nodes, or agreement and then a reload of the
-	// changed keyspace's metadata, so Session.Metadata shows the change.
-	// Build rejects a value SchemaChangeWait does not define. Unset is
-	// SchemaChangeWaitRefresh.
-	Wait cql.Option[SchemaChangeWait]
+	// Wait chooses what such a statement waits for: agreement and then a
+	// reload of the changed keyspace's metadata, so Session.Metadata shows
+	// the change, schema agreement among the nodes alone, or nothing.
+	// Build rejects a value SchemaChangeWait does not define. The zero
+	// value is SchemaChangeWaitRefresh.
+	Wait SchemaChangeWait
 	// Hosts chooses which hosts agreement waits for, here and in
 	// gocql.Session.AwaitSchemaAgreement: the zero value,
 	// SchemaAgreementUpHosts, skips hosts that are down. Build rejects a
@@ -329,14 +329,11 @@ func applySchemaChange(settings *implSettings.Config, s SchemaChange) error {
 		return &cql.ValidationError{Field: "WithSchemaChange", Err: fmt.Errorf(format, args...)}
 	}
 	defaults := implSettings.DefaultConfig().Metadata
-	wait := SchemaChangeWaitRefresh
-	if s.Wait.Set {
-		wait = s.Wait.Value
-	}
+	wait := s.Wait
 	switch wait {
-	case SchemaChangeWaitNone, SchemaChangeWaitAgreement, SchemaChangeWaitRefresh:
+	case SchemaChangeWaitRefresh, SchemaChangeWaitAgreement, SchemaChangeWaitNone:
 	default:
-		return invalid("SchemaChange.Wait is %v, not SchemaChangeWaitNone, SchemaChangeWaitAgreement or SchemaChangeWaitRefresh", wait)
+		return invalid("SchemaChange.Wait is %v, not SchemaChangeWaitRefresh, SchemaChangeWaitAgreement or SchemaChangeWaitNone", wait)
 	}
 	switch s.Hosts {
 	case SchemaAgreementUpHosts, SchemaAgreementAllHosts:
@@ -350,7 +347,7 @@ func applySchemaChange(settings *implSettings.Config, s SchemaChange) error {
 		return invalid("SchemaChange.Timeout must not be negative, got %v", s.Timeout)
 	}
 	options := &settings.Metadata
-	options.AutomaticAgreement = wait >= SchemaChangeWaitAgreement
+	options.AutomaticAgreement = wait != SchemaChangeWaitNone
 	options.RefreshAfterAgreement = wait == SchemaChangeWaitRefresh
 	options.AgreementAllHosts = s.Hosts == SchemaAgreementAllHosts
 	options.AgreementPoll, options.AgreementTimeout = defaults.AgreementPoll, defaults.AgreementTimeout

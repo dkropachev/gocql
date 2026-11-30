@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/config"
-	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
@@ -24,7 +23,7 @@ func TestWaitMetadata(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	session := createV2Session(t, func(c *config.ConfigBuilder) {
-		c.WithSchemaChange(config.SchemaChange{Wait: cql.Some(config.SchemaChangeWaitNone)})
+		c.WithSchemaChange(config.SchemaChange{Wait: config.SchemaChangeWaitNone})
 	})
 	defer session.Close()
 

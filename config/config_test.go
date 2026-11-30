@@ -364,7 +364,7 @@ func TestConfigBuilder(t *testing.T) {
 			WithClientRoutes(ClientRoute{ConnectionID: "c1", Hostname: "a"}).WithClientRoutes().
 			WithDiscovery(false).WithDiscovery(true).
 			WithConfigReport(false).WithConfigReport(true).
-			WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWaitNone)}).WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWaitRefresh)}).
+			WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitNone}).WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitRefresh}).
 			WithDefaultProfile(NewProfile().WithPageSize(0).WithPageSize(42).WithPrefetch(false).WithPrefetch(true))
 		c := mustBuildConfig(t, b).settings
 		if c.KeepaliveInterval != 30*time.Second || c.KeepaliveTimeout != 30*time.Second || c.TLS != nil || c.ClientRoutes != nil || !c.Metadata.InitialDiscovery || !c.ReportConfiguration ||
@@ -718,7 +718,7 @@ func TestConfigBuilder(t *testing.T) {
 
 	t.Run("DisableMethods", func(t *testing.T) {
 		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithMetadata(Metadata{Refresh: Off()}).WithPreparedCacheSize(0).WithTimestampGenerator(nil).
-			WithConfigReport(false).WithDiscovery(false).WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWaitNone)}).WithPool(PerShard{ShardAwarePort: cql.Some(false)}).WithSocket(Socket{Nagle: cql.Some(true)})).settings
+			WithConfigReport(false).WithDiscovery(false).WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitNone}).WithPool(PerShard{ShardAwarePort: cql.Some(false)}).WithSocket(Socket{Nagle: cql.Some(true)})).settings
 		if c.KeepaliveInterval != 0 || c.Metadata.PeriodicRefresh != 0 || c.PreparedCacheSize != 0 || c.Timestamps.Mode() != implSettings.ServerTimestampMode ||
 			c.ReportConfiguration || c.Metadata.InitialDiscovery || c.Metadata.AutomaticAgreement || c.Metadata.RefreshAfterAgreement || c.Pool.AdvancedShardAwareness.Enabled || c.NoDelay {
 			t.Fatalf("a disabling setting left its feature on: %+v", c)
@@ -1259,17 +1259,21 @@ func TestSchemaChangeWait(t *testing.T) {
 		{SchemaChangeWaitAgreement, "agreement", true, false},
 		{SchemaChangeWaitRefresh, "refresh", true, true},
 	} {
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Wait: cql.Some(tc.wait)})).settings
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Wait: tc.wait})).settings
 		if c.Metadata.AutomaticAgreement != tc.agree || c.Metadata.RefreshAfterAgreement != tc.refreshes || tc.wait.String() != tc.name {
 			t.Fatalf("%v: agreement %v, refresh %v", tc.wait, c.Metadata.AutomaticAgreement, c.Metadata.RefreshAfterAgreement)
 		}
 	}
-	_, err := New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWait(3))}).Build()
+	_, err := New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Wait: SchemaChangeWait(3)}).Build()
 	if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithSchemaChange" || !strings.Contains(err.Error(), "SchemaChangeWait(3)") {
 		t.Fatalf("Build = %v, want a WithSchemaChange ValidationError", err)
 	}
-	// Poll and Timeout reach the settings; zero keeps the defaults, and an
-	// unset Wait is SchemaChangeWaitRefresh.
+	// The zero SchemaChangeWait is the default, SchemaChangeWaitRefresh.
+	if SchemaChangeWait(0) != SchemaChangeWaitRefresh || (SchemaChange{}).Wait != SchemaChangeWaitRefresh {
+		t.Fatalf("the zero SchemaChangeWait is %v, want refresh", SchemaChangeWait(0))
+	}
+	// Poll and Timeout reach the settings; zero keeps the defaults, and the
+	// zero Wait refreshes.
 	c := mustBuildConfig(t, New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Poll: time.Second, Timeout: time.Minute * 2})).settings
 	if c.Metadata.AgreementPoll != time.Second || c.Metadata.AgreementTimeout != 2*time.Minute || !c.Metadata.RefreshAfterAgreement {
 		t.Fatalf("schema change = %+v", c.Metadata)

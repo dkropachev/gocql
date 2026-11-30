@@ -2135,9 +2135,9 @@ requires that exact coordinator host identity to report successfully, even if a
 later topology excludes or temporarily loses it; absence cannot count as
 agreement. Manual agreement does not refresh metadata.
 `ConfigBuilder.WithSchemaChange`'s `SchemaChange.Wait` chooses what a
-successful DDL waits for: `SchemaChangeWaitNone`, `SchemaChangeWaitAgreement`,
-or `SchemaChangeWaitRefresh` (the default, when unset), agreement and then a metadata
-refresh. Automatic agreement/refresh runs within the original operation context; failure reports
+successful DDL waits for: `SchemaChangeWaitRefresh` (the zero value and default),
+agreement and then a metadata refresh, `SchemaChangeWaitAgreement`, or
+`SchemaChangeWaitNone`. Automatic agreement/refresh runs within the original operation context; failure reports
 that the DDL already succeeded and never retries the successful DDL.
 
 Session.Close atomically rejects new session work, sets Closed()==true, cancels
@@ -2259,8 +2259,8 @@ type Metadata struct {
     IgnoreEvents           []event.Kind
 }
 type SchemaChange struct {
-    Wait          cql.Option[SchemaChangeWait] // unset: SchemaChangeWaitRefresh
-    Poll, Timeout time.Duration                // 0: 200ms, 60s
+    Wait          SchemaChangeWait // zero: SchemaChangeWaitRefresh
+    Poll, Timeout time.Duration    // 0: 200ms, 60s
 }
 type Startup struct{ ApplicationName, ApplicationVersion, ClientID, CQLVersion string } // CQLVersion "": 3.0.0
 type Pool interface{ /* sealed: PerShard, PerHost */ }
