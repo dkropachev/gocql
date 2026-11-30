@@ -194,12 +194,12 @@ func TestInetIPCodecMethods(t *testing.T) {
 	})
 	t.Run("DecodeValue", func(t *testing.T) {
 		ip := net.ParseIP("192.0.2.7").To4()
-		got := CodecTestMust(DecodeValue(InetIPCodec, CodecTestMust(EncodeValue(InetType, InetIPCodec, ip))))
+		got := CodecTestMust(DecodeValue(CodecTestMust(EncodeValue(InetType, InetIPCodec, ip)), InetIPCodec))
 		if !got.Equal(ip) || len(got) != net.IPv4len {
 			t.Fatalf("decoded %#v, want %#v", got, ip)
 		}
 		null := CodecTestMust(NewEncodedValue(InetType, CellNull, nil))
-		if got := CodecTestMust(DecodeValue(InetIPCodec, null)); got != nil {
+		if got := CodecTestMust(DecodeValue(null, InetIPCodec)); got != nil {
 			t.Fatalf("NULL decoded as %#v", got)
 		}
 	})
@@ -252,7 +252,7 @@ func TestScalarCodecClone(t *testing.T) {
 	if got := codec.Clone(42); got != 42 {
 		t.Fatalf("Clone(42) = %d", got)
 	}
-	if got := CodecTestMust(DecodeValue(codec, CodecTestMust(EncodeValue(IntType, codec, 9)))); got != 4 {
+	if got := CodecTestMust(DecodeValue(CodecTestMust(EncodeValue(IntType, codec, 9)), codec)); got != 4 {
 		t.Fatalf("decoded %d, want 4", got)
 	}
 }

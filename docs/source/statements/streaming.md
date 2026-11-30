@@ -87,7 +87,8 @@ opts in to bounded growth, in either mode: a `[]byte` or slice destination at
 any depth (a blob, a list or set and its elements, a map's entries, a
 `StreamCell`, a `DecimalParts`' digits) that is too small grows to fit while
 the row's growth stays within n bytes, counted as elements times their size,
-and keeps its capacity for later rows. Reset clears
+and keeps its capacity for later rows. A custom decoder grows its slices
+within the same budget with `cql.StreamValueReader.Reserve`. Reset clears
 logical values recursively while preserving mapped capacity. cql.StreamRowInto's
 callback, which may be nil, clears unmapped application state; it must preserve
 mapped buffers. `cql.StreamRow(fields...)` is `cql.StreamRowInto(nil, fields...)`. Custom decoders and plans have the same responsibility in

@@ -287,7 +287,7 @@ func (r *StreamValueReader) present() error {
 		return err
 	}
 	if r.state == CellNull {
-		return r.fail(typeValidation("stream value", "nonnullable %s has state null: %w", r.typ, ErrNull))
+		return r.fail(typeValidation("stream value", "nonnullable %s has state %w", r.typ, errNullWord))
 	}
 	if r.state != CellPresent {
 		return r.fail(typeValidation("stream value", "nonnullable %s has state %v", r.typ, r.state))
@@ -301,12 +301,14 @@ func (r *StreamValueReader) capacity(n int64, available int) error {
 	return nil
 }
 
-// reserve makes room for n elements in *dst. Within its capacity it does
-// nothing; beyond it, it grows *dst to exactly n elements, keeping the
-// seeded slots and its length, when the row's growth budget
+// Reserve makes room for n elements in *dst, for a custom StreamDecoder
+// that fills seeded storage, as the built-in decoders do. Within its
+// capacity it does nothing; beyond it, it grows *dst to exactly n elements,
+// keeping the seeded slots and its length, when the row's growth budget
 // (execopt.StreamLimits.MaxGrowBytes) covers the extra elements' bytes, and
-// fails with a StreamCapacityError otherwise.
-func reserve[T any](r *StreamValueReader, dst *[]T, n int64) error {
+// fails with a StreamCapacityError otherwise. The budget is shared by every
+// decoder of the row.
+func (r *StreamValueReader) Reserve[T any](dst *[]T, n int64) error {
 	available := cap(*dst)
 	if n >= 0 && n <= int64(available) {
 		return nil

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"reflect"
 	"strconv"
 
 	"github.com/scylladb/gocql/v2/internal/structmap"
@@ -29,7 +30,10 @@ type derivedSrc struct {
 // typeDeriver derives the codec source of one field's type, applying the
 // rules of package cql's reflective derivation (cql/derive.go).
 type typeDeriver struct {
-	g       *generator
+	g *generator
+	// records holds the structs being checked as records (record), shared
+	// with the derivers of their fields.
+	records *[]types.Type
 	leafTag string // a leaf codec name from the field's `codec=` tag
 	tagUsed bool
 }
@@ -317,7 +321,92 @@ func (d *typeDeriver) derive(typ types.Type, forced string, top bool) (derivedSr
 		src := cql + ".PairCodec(" + ac + ", " + bc + ")"
 		return derivedSrc{codec: src, enc: src, dec: src, canonical: canonical}, nil
 	}
+	if d.record(typ) {
+		// Any other struct maps a UDT or a tuple of its fields, whichever the
+		// column is, as package cql derives it by reflection.
+		src := cql + ".MustCodecOf[" + types.TypeString(typ, d.g.qualifier) + "]()"
+		return derivedSrc{codec: src, enc: src, dec: src, canonical: typ}, nil
+	}
 	return none()
+}
+
+// record reports whether typ is a struct that package cql maps as a UDT or
+// a tuple: not one of its own exported types, with at least one mapped
+// field, each of which has a derived codec.
+func (d *typeDeriver) record(typ types.Type) bool {
+	st, ok := typ.Underlying().(*types.Struct)
+	if !ok {
+		return false
+	}
+	if named, ok := typ.(*types.Named); ok {
+		if obj := named.Obj(); obj.Pkg() != nil && obj.Pkg().Path() == cqlPath && obj.Exported() {
+			return false
+		}
+		for _, b := range d.g.builtins {
+			if _, ok := b.typ.Underlying().(*types.Struct); ok && types.ConvertibleTo(typ, b.typ) {
+				return false
+			}
+		}
+	}
+	if d.records == nil {
+		d.records = &[]types.Type{}
+	}
+	for _, s := range *d.records {
+		if types.Identical(s, typ) {
+			// A recursive struct, being checked further up.
+			return true
+		}
+	}
+	*d.records = append(*d.records, typ)
+	defer func() { *d.records = (*d.records)[:len(*d.records)-1] }()
+	mapped := 0
+	var walk func(st *types.Struct) bool
+	walk = func(st *types.Struct) bool {
+		for i := range st.NumFields() {
+			v, tag := st.Field(i), reflect.StructTag(st.Tag(i))
+			if v.Embedded() {
+				_, pointer := v.Type().Underlying().(*types.Pointer)
+				inner, isStruct := v.Type().Underlying().(*types.Struct)
+				embed, err := structmap.EmbeddedField(v.Name(), tag, pointer, isStruct)
+				if err != nil {
+					return false
+				}
+				if embed == structmap.EmbedSkip {
+					continue
+				}
+				if embed == structmap.EmbedFlatten {
+					if !walk(inner) {
+						return false
+					}
+					continue
+				}
+			}
+			ft, ok, err := structmap.ParseFieldTag(v.Name(), v.Exported(), tag)
+			if err != nil {
+				return false
+			}
+			if !ok {
+				continue
+			}
+			if ft.Codec != "" && !d.g.names[ft.Codec] {
+				return false // a Go expression, which reflection does not evaluate
+			}
+			sub := &typeDeriver{g: d.g, records: d.records}
+			forced, sequence := sequenceTags[ft.Codec]
+			if sequence {
+				sub.tagUsed = true
+			} else {
+				sub.leafTag = ft.Codec
+			}
+			out, err := sub.derive(v.Type(), forced, false)
+			if err != nil || out.codec == "" || ft.Codec != "" && !sub.tagUsed {
+				return false
+			}
+			mapped++
+		}
+		return true
+	}
+	return walk(st) && mapped > 0
 }
 
 // bufferedCodec picks a field's buffered codec source: a built-in named by

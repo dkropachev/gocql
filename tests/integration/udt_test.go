@@ -172,7 +172,9 @@ func TestUDT(t *testing.T) {
 			if got.A.Valid || got.B.Valid || got.C.Valid || got.A.Value != nil || got.B.Value != nil || got.C.Value != nil {
 				t.Fatalf("null collections: %+v", got)
 			}
-			got = serializationRoundTrip(t, s, table, "udt_col", 2, codec, udt{A: cql.Nullable[[]string]{Valid: true}, B: cql.Nullable[map[string]string]{Valid: true}, C: cql.Nullable[[]string]{Valid: true}})
+			// A nil slice or map binds NULL even in a valid Nullable, so a
+			// present empty collection is a non-nil empty one.
+			got = serializationRoundTrip(t, s, table, "udt_col", 2, codec, udt{A: cql.NonNull([]string{}), B: cql.NonNull(map[string]string{}), C: cql.NonNull([]string{})})
 			if !got.A.Valid || !got.B.Valid || !got.C.Valid || len(got.A.Value) != 0 || len(got.B.Value) != 0 || len(got.C.Value) != 0 {
 				t.Fatalf("present empty collections: %+v", got)
 			}

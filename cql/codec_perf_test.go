@@ -44,13 +44,13 @@ func TestCodecPerf(t *testing.T) {
 						}
 						var view Bytes
 						if text {
-							v, e := DecodeValue(TextViewCodec, encoded)
+							v, e := DecodeValue(encoded, TextViewCodec)
 							if e != nil {
 								t.Fatal(e)
 							}
 							view = v.Bytes()
 						} else {
-							view, err = DecodeValue(BytesViewCodec, encoded)
+							view, err = DecodeValue(encoded, BytesViewCodec)
 							if err != nil {
 								t.Fatal(err)
 							}
@@ -88,7 +88,7 @@ func TestCodecPerf(t *testing.T) {
 			if c.ScalarWrites != 2 || c.ScalarBytes != 12 || c.CopyBytes != 0 {
 				t.Fatal(c)
 			}
-			if CodecTestMust(DecodeValue(Int64Codec, value)) != 42 {
+			if CodecTestMust(DecodeValue(value, Int64Codec)) != 42 {
 				t.Fatal("scalar")
 			}
 			t.Logf("owned scalar: %+v", c)

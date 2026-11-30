@@ -121,7 +121,7 @@ func TestDerivedFieldTypes(t *testing.T) {
 			t.Fatal("a time.Duration field compiled for bigint")
 		}
 		d := CodecTestMust(EncodeValue(duration, DurationCodec, Duration{Days: 1}))
-		if _, err := DecodeValue(TimeDurationCodec, d); err == nil {
+		if _, err := DecodeValue(d, TimeDurationCodec); err == nil {
 			t.Fatal("a duration of a day decoded into time.Duration")
 		}
 	})

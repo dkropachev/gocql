@@ -33,7 +33,7 @@ func TestTimeUUIDValueAPI(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			decoded, err := cql.DecodeValue(cql.TimeUUIDCodec, encoded)
+			decoded, err := cql.DecodeValue(encoded, cql.TimeUUIDCodec)
 			if err != nil || decoded != id {
 				t.Fatalf("codec round trip: %v, %v", decoded, err)
 			}

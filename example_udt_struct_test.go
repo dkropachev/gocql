@@ -62,11 +62,11 @@ func Example_userDefinedTypes() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	value, err := cql.DecodeValue(addressCodec, encoded)
+	value, err := cql.DecodeValue(encoded, addressCodec)
 	if err != nil {
 		log.Fatal(err)
 	}
-	values, err := cql.DecodeValue(listCodec, encodedList)
+	values, err := cql.DecodeValue(encodedList, listCodec)
 	if err != nil {
 		log.Fatal(err)
 	}

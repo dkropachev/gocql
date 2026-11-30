@@ -172,6 +172,10 @@ func fill(v reflect.Value) {
 	case reflect.TypeFor[time.Time]():
 		v.Set(reflect.ValueOf(time.UnixMilli(1500).UTC()))
 		return
+	case reflect.TypeFor[cql.Value]():
+		// An int binds any integer column.
+		v.Set(reflect.ValueOf(cql.IntValue(1)))
+		return
 	}
 	switch v.Kind() {
 	case reflect.Bool:

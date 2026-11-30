@@ -16,9 +16,13 @@ type sliceCodec[T any] struct {
 	dec sequenceDecoder[T]
 }
 
-// ListCodec encodes and decodes a list as a []T. A null cell, how CQL stores an empty list, decodes as
-// an empty slice. Decoding allocates the slice unless the destination has the
-// capacity (see ReuseBuffers). ListDecoder uses the same eager decoding path.
+// ListCodec encodes and decodes a list as a []T. A nil slice encodes NULL
+// and a non-nil empty one an empty list, as ByteSliceCodec does for a blob;
+// NULL decodes as nil and an empty list as a non-nil empty slice, so the two
+// round-trip in a frozen list, the only kind that stores them apart. As a
+// collection element, a nil slice encodes an empty list. Decoding allocates
+// the slice unless the destination has the capacity (see ReuseBuffers).
+// ListDecoder uses the same eager decoding path.
 func ListCodec[T any](element Codec[T]) Codec[[]T] {
 	return sliceCodec[T]{
 		enc: sequenceEncoder[T]{kind: KindList, element: element},
@@ -115,7 +119,7 @@ func (c sequenceDecoder[T]) DecodeInto(r ValueReader, dst *[]T) error {
 		if err := checkBytesAlive(r.Bytes()); err != nil {
 			return err
 		}
-		*dst = (*dst)[:0]
+		*dst = nil
 		return nil
 	}
 	element, _ := dec.typ.Element()
@@ -124,7 +128,7 @@ func (c sequenceDecoder[T]) DecodeInto(r ValueReader, dst *[]T) error {
 		return err
 	}
 	out := *dst
-	if cap(out) < count {
+	if cap(out) < count || out == nil {
 		out = make([]T, count)
 	} else {
 		out = out[:count]
@@ -168,7 +172,8 @@ type mapSliceCodec[K, V any] struct {
 // MapEntriesCodec encodes and decodes a map as a []Entry[K, V], in the order the
 // server sends; keys need not be comparable, and DecodeInto reuses the
 // slice's capacity. Struct mappings take it through WithCodec or a `codec=`
-// tag. MapCodec decodes into a Go map instead.
+// tag. MapCodec decodes into a Go map instead. NULL and nil, and an empty
+// map and a non-nil empty slice, round-trip as for ListCodec.
 func MapEntriesCodec[K, V any](key Codec[K], value Codec[V]) Codec[[]Entry[K, V]] {
 	return mapSliceCodec[K, V]{enc: mapEncoder[K, V]{key: key, value: value}, dec: mapDecoder[K, V]{key: key, value: value}}
 }
@@ -237,7 +242,7 @@ func (c mapDecoder[K, V]) DecodeInto(r ValueReader, dst *[]Entry[K, V]) error {
 		if err := checkBytesAlive(r.Bytes()); err != nil {
 			return err
 		}
-		*dst = (*dst)[:0]
+		*dst = nil
 		return nil
 	}
 	body, count, err := validateMapBody(r)
@@ -246,7 +251,7 @@ func (c mapDecoder[K, V]) DecodeInto(r ValueReader, dst *[]Entry[K, V]) error {
 	}
 	kt, vt, _ := dec.typ.KeyValue()
 	out := *dst
-	if cap(out) < count {
+	if cap(out) < count || out == nil {
 		out = make([]Entry[K, V], count)
 	} else {
 		out = out[:count]

@@ -55,3 +55,14 @@ Deferred because every addition is compatible, and the zero-duration rule
 (zero is the default for a bound the driver always applies) already lets a
 loader pass fields a file leaves out. Reconsider when users ask for
 declarative configuration.
+
+## JSON methods on Nullable
+
+`cql.Nullable[T]` has no methods, so `encoding/json` writes it as
+`{"Value":...,"Valid":...}`. pgtype's nullable types marshal as the value or
+`null`. `MarshalJSON` and `UnmarshalJSON`, with `null` meaning not `Valid`,
+would let a row struct go straight to a JSON API.
+
+Deferred because it fixes the JSON form of every `Nullable` field for good,
+and adding the methods later is a compatible change. Reconsider when users ask
+for it.

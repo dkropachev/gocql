@@ -34,7 +34,7 @@ with `prepared.Worker()`, or `prepared.With(options).Worker()` to fix its option
 The `session.Unprepared*` calls run a statement without preparing it and take the
 parameter columns from `Statement.BindMarkers`; with `cql.DynamicParams` and
 no markers, the markers take the types of the values, and with a positional
-typed mapping (`cql.OneParam`, `cql.ParamOf`, `cql.Params` of `cql.ParamAt`
+typed mapping (`cql.OneParam`, `cql.OneParamOf`, `cql.Params` of `cql.ParamAt`
 fields) the default CQL type of each Go type. To decode into caller storage,
 use `session.PrepareStream` with a `cql.StreamStatement[P,R]` and call
 `prepared.Worker(streamOptions)`; this checks the streaming decoder directly

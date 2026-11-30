@@ -56,14 +56,21 @@ func (s StreamStatement[P, R]) WithIdempotent(idempotent bool) StreamStatement[P
 // Decimal or pointer field decodes with an allocating decoder (StreamString,
 // StreamTimestampTime, StreamTimeDuration, StreamDecimal, StreamPointer),
 // a new value for each row; a map field needs WithStreamDecoder, as of
-// StreamMap. Every column needs a field, unless IgnoreUnknownFields is given.
-// A NULL cell fails a field that cannot hold it, with an error matching
-// ErrNull, unless the field's tag has nullzero or NullAsZero is given.
+// StreamMap. A MaybeEmpty field of a type whose column has an empty value
+// decodes it as Empty. A struct field with no decoder of its own decodes a
+// UDT or a tuple, whichever the column is, as RowOf maps it; a slice or a
+// pointer of one needs WithStreamDecoder, as of StreamUDT. A field whose
+// type has a CQLCodec method needs WithStreamDecoder or a `stream=` tag:
+// that codec decodes whole values, so StreamRowOf rejects the field rather
+// than decode it as its underlying type. Every column needs a field, unless
+// IgnoreUnknownFields is given. A NULL cell fails a field that cannot hold
+// it, with an error matching ErrNull, unless the field's tag has nullzero
+// or NullAsZero is given.
 //
 // When R or *R has a CQLStreamColumns method, as cmd/cqlgen generates, its
 // mapping is used; otherwise R is reflected once, here. StreamRowOf applies
-// WithStreamDecoder, IgnoreUnknownFields and NullAsZero, and rejects other
-// options.
+// WithStreamDecoder, IgnoreUnknownFields and NullAsZero, and the parts of a
+// Types group it uses, and rejects other options.
 func StreamRowOf[R any](opts ...StructOption) (StreamRowDecoder[R], error) {
 	var columns []StreamOutputField[R]
 	if g, ok := any(new(R)).(interface{ CQLStreamColumns() []StreamOutputField[R] }); ok {

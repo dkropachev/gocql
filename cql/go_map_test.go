@@ -19,12 +19,12 @@ func TestGoMapCodec(t *testing.T) {
 	t.Run("RoundTrip", func(t *testing.T) {
 		want := map[string]int64{"a": 1, "b": -2, "c": 3}
 		encoded := CodecTestMust(EncodeValue(typ, codec, want))
-		got := CodecTestMust(DecodeValue(codec, encoded))
+		got := CodecTestMust(DecodeValue(encoded, codec))
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("got %v, want %v", got, want)
 		}
 		// The bytes are a CQL map, whichever entry order Go chose.
-		entries := CodecTestMust(DecodeValue(MapEntriesCodec(StringCodec, Int64Codec), encoded))
+		entries := CodecTestMust(DecodeValue(encoded, MapEntriesCodec(StringCodec, Int64Codec)))
 		if len(entries) != len(want) {
 			t.Fatalf("entries %v", entries)
 		}
@@ -36,7 +36,7 @@ func TestGoMapCodec(t *testing.T) {
 	})
 	t.Run("DuplicateKey", func(t *testing.T) {
 		encoded := CodecTestMust(EncodeValue(typ, MapEntriesCodec(StringCodec, Int64Codec), []Entry[string, int64]{{"a", 1}, {"a", 2}}))
-		if _, err := DecodeValue(codec, encoded); err == nil || !strings.Contains(err.Error(), "repeats an earlier key") {
+		if _, err := DecodeValue(encoded, codec); err == nil || !strings.Contains(err.Error(), "repeats an earlier key") {
 			t.Fatalf("duplicate key: %v", err)
 		}
 	})
@@ -55,10 +55,10 @@ func TestGoMapCodec(t *testing.T) {
 		null := CodecTestMust(newEncodedValue(typ, CellNull, Bytes{}))
 		if err := codec.(interface {
 			DecodeInto(ValueReader, *map[string]int64) error
-		}).DecodeInto(reader(null), &dst); err != nil || len(dst) != 0 || reflect.ValueOf(dst).UnsafePointer() != before {
+		}).DecodeInto(reader(null), &dst); err != nil || dst != nil {
 			t.Fatalf("null: %v, %v", dst, err)
 		}
-		if m := CodecTestMust(DecodeValue(codec, null)); len(m) != 0 {
+		if m := CodecTestMust(DecodeValue(null, codec)); m != nil {
 			t.Fatalf("null decodes as %v", m)
 		}
 	})

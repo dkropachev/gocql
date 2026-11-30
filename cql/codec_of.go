@@ -4,24 +4,26 @@
 package cql
 
 import (
+	"fmt"
 	"reflect"
 	"unsafe"
 )
 
 // CodecOf returns the codec a struct mapping derives for a field of type T:
 // a built-in codec for a leaf type such as int32, string or UUID, a type's
-// own CQLCodec method, and slices, arrays, pointers, maps, Nullable and Pair
-// built from those, as ParamsOf and RowOf map a field. WithCodec maps a type
-// T is derived from with the codec it names. It fails for a type the rules
-// do not map, and for one that only binds parameters, such as BindValue;
-// use ParamOf for that.
+// own CQLCodec method, slices, arrays, pointers, maps, Nullable, MaybeEmpty
+// and Pair built from those, and for any other struct a UDT or a tuple of
+// its fields, as ParamsOf and RowOf map a field. WithCodec maps a type T is
+// derived from with the codec it names. It fails for a type the rules do
+// not map, and for one that only binds parameters, such as BindValue; use
+// OneParamOf for that.
 func CodecOf[T any](opts ...StructOption) (Codec[T], error) {
 	d, err := deriveValue[T](opts)
 	if err != nil {
 		return nil, err
 	}
 	if !d.decodes {
-		return nil, typeValidation("codec", "%s only binds parameters; use ParamOf", reflect.TypeFor[T]())
+		return nil, typeValidation("codec", "%s only binds parameters; use OneParamOf", reflect.TypeFor[T]())
 	}
 	return derivedCodecOf[T](d), nil
 }
@@ -35,11 +37,12 @@ func MustCodecOf[T any](opts ...StructOption) Codec[T] {
 	return c
 }
 
-// ParamOf binds one parameter of type T with the codec CodecOf derives for
-// it with opts, as OneParam does with an explicit encoder; a BindValue is
-// accepted. A type the rules do not map, or an option CodecOf rejects, fails
-// when the statement is prepared or bound.
-func ParamOf[T any](opts ...StructOption) ParamEncoder[T] {
+// OneParamOf binds one parameter of type T with the codec CodecOf derives for
+// it with opts: it is OneParam with a derived encoder, and a BindValue is
+// accepted. A struct T binds one UDT or tuple marker; ParamsOf binds a
+// struct's fields as separate markers. A type the rules do not map, or an
+// option CodecOf rejects, fails when the statement is prepared or bound.
+func OneParamOf[T any](opts ...StructOption) ParamEncoder[T] {
 	d, err := deriveValue[T](opts)
 	if err != nil {
 		return OneParam[T](failedCodec[T]{err: err})
@@ -47,11 +50,13 @@ func ParamOf[T any](opts ...StructOption) ParamEncoder[T] {
 	return OneParam[T](derivedCodecOf[T](d))
 }
 
-// ColumnOf decodes one result column of type T with the codec CodecOf
-// derives for it with opts, as OneColumn does with an explicit decoder. A
-// type the rules do not map, one that only binds parameters, or an option
-// CodecOf rejects, fails when the statement is prepared or run.
-func ColumnOf[T any](opts ...StructOption) RowDecoder[T] {
+// OneColumnOf decodes one result column of type T with the codec CodecOf
+// derives for it with opts: it is OneColumn with a derived decoder. A struct
+// T decodes one UDT or tuple column; RowOf decodes a struct's fields from
+// separate columns. A type the rules do not map, one that only binds
+// parameters, or an option CodecOf rejects, fails when the statement is
+// prepared or run.
+func OneColumnOf[T any](opts ...StructOption) RowDecoder[T] {
 	c, err := CodecOf[T](opts...)
 	if err != nil {
 		return OneColumn[T](failedCodec[T]{err: err})
@@ -66,7 +71,11 @@ func deriveValue[T any](opts []StructOption) (derived, error) {
 	if err != nil {
 		return derived{}, err
 	}
-	return deriveField(t, "", set.codecs)
+	d, err := deriveField(t, "", set.codecs)
+	if err != nil && t.Kind() == reflect.Struct {
+		err = fmt.Errorf("%w; ParamsOf and RowOf map a struct's fields as separate columns", err)
+	}
+	return d, err
 }
 
 // derivedCodecOf returns d as a Codec[T]: its generic leaf codec when it has

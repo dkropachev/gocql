@@ -15,7 +15,7 @@ import (
 
 // ExampleSession_UnpreparedOne runs a typed select without preparing it. Its
 // one positional parameter, a string, binds as text without WithBindMarkers:
-// the driver infers each marker of a positional mapping (OneParam, ParamOf,
+// the driver infers each marker of a positional mapping (OneParam, OneParamOf,
 // Params of ParamAt fields) from its Go type.
 func ExampleSession_UnpreparedOne() {
 	ctx := context.Background()
@@ -29,7 +29,7 @@ func ExampleSession_UnpreparedOne() {
 	}
 	defer session.Close()
 	byName := cql.Select("SELECT replication FROM system_schema.keyspaces WHERE keyspace_name = ?",
-		cql.ParamOf[string](), cql.ColumnOf[map[string]string]())
+		cql.OneParamOf[string](), cql.OneColumnOf[map[string]string]())
 	var replication map[string]string
 	found, _, err := session.UnpreparedOne(ctx, byName, "system", &replication)
 	if err != nil {

@@ -64,9 +64,11 @@ var TimestampCodec Codec[Timestamp] = integerCodec[Timestamp](KindTimestamp, 8)
 // one outside the int64 millisecond range. For a date it decodes midnight
 // UTC of the day and encodes only a time at midnight UTC, rejecting any
 // other, so that no part of the time is dropped. It rejects the zero
-// time.Time, which is almost always a field the application forgot to set
-// rather than the year 1: bind a Nullable[time.Time] or a nil *time.Time
-// for NULL.
+// time.Time, which is almost always a field the application forgot to set:
+// bind a Nullable[time.Time] or a nil *time.Time for NULL. It decodes an
+// empty timestamp or date, which v1 wrote for the zero time.Time, as the
+// zero time.Time, so such cells still read; decode into a
+// MaybeEmpty[time.Time] to tell the two apart.
 var TimestampTimeCodec Codec[time.Time] = scalarCodec[time.Time]{kind: KindTimestamp, narrow: narrowDateTime,
 	encode: func(w *ValueWriter, v time.Time) error {
 		if v.IsZero() {
@@ -81,6 +83,9 @@ var TimestampTimeCodec Codec[time.Time] = scalarCodec[time.Time]{kind: KindTimes
 	decode: func(r ValueReader) (time.Time, error) {
 		v, ok := fixedValue(r, 8)
 		if !ok {
+			if r.body.Len() == 0 {
+				return time.Time{}, nil
+			}
 			c, e := fixedCursor(r, 8)
 			if e != nil {
 				return time.Time{}, e
@@ -121,6 +126,9 @@ func newDateTimeCodec() scalarCodec[time.Time] {
 			return base.encode(w, d)
 		},
 		decode: func(r ValueReader) (time.Time, error) {
+			if r.body.Len() == 0 {
+				return time.Time{}, nil
+			}
 			d, err := base.decode(r)
 			if err != nil {
 				return time.Time{}, err

@@ -8,7 +8,9 @@
 // the same type identity, so an alias maps like the type it names. A
 // derived field type, such as [][]int32 or map[string]*Address, maps with
 // nested codec expressions, such as cql.SliceCodec(cql.SliceCodec(
-// cql.Int32Codec)), and a type with a CQLCodec method with its codec. A
+// cql.Int32Codec)), a type with a CQLCodec method with its codec, and any
+// other struct with cql.MustCodecOf, which maps it as a UDT or a tuple,
+// whichever the column is, as reflection does. A
 // field type with no built-in or derived codec needs a tag naming a Go
 // expression, such as `cql:"location,codec=geo.PointCodec"`. The buffered mapping (ParamsOf,
 // RowOf) and the streaming one (cql.StreamRowOf) are each generated when every

@@ -168,7 +168,7 @@ func TestBytesFormatAndWrite(t *testing.T) {
 
 	enc := writeEncoder{}
 	encoded := CodecTestMust(EncodeValue(BlobType, Encoder[[]byte](enc), []byte("abc")))
-	value := CodecTestMust(DecodeValue(DynamicCodec, encoded))
+	value := CodecTestMust(DecodeValue(encoded, DynamicCodec))
 	owned := CodecTestMust(value.Bytes())
 	if string(owned) != "abcabc" {
 		t.Fatalf("Write body = %q", owned)
@@ -205,18 +205,18 @@ func TestDynamicBindingRules(t *testing.T) {
 		t.Fatal("non-ASCII text bound ascii")
 	}
 	v := CodecTestMust(encode(BigIntType, IntValue(-7)))
-	if n := CodecTestMust(DecodeValue(Int64Codec, v)); n != -7 {
+	if n := CodecTestMust(DecodeValue(v, Int64Codec)); n != -7 {
 		t.Fatalf("int into bigint = %d", n)
 	}
 	if _, err := encode(IntType, BigIntValue(1<<40)); err == nil {
 		t.Fatal("out-of-range bigint bound int")
 	}
 	v = CodecTestMust(encode(SmallIntType, BigIntValue(300)))
-	if n := CodecTestMust(DecodeValue(Int16Codec, v)); n != 300 {
+	if n := CodecTestMust(DecodeValue(v, Int16Codec)); n != 300 {
 		t.Fatalf("bigint into smallint = %d", n)
 	}
 	v = CodecTestMust(encode(DoubleType, FloatValue(1.5)))
-	if f := CodecTestMust(DecodeValue(Float64Codec, v)); f != 1.5 {
+	if f := CodecTestMust(DecodeValue(v, Float64Codec)); f != 1.5 {
 		t.Fatalf("float into double = %v", f)
 	}
 	if _, err := encode(IntType, TextValue("1")); err == nil || !strings.Contains(err.Error(), "does not bind") {
@@ -224,7 +224,7 @@ func TestDynamicBindingRules(t *testing.T) {
 	}
 	list := CodecTestMust(ListValue(IntType, IntValue(1), IntValue(2)))
 	v = CodecTestMust(encode(CodecTestMust(ListType(BigIntType)), list))
-	if got := CodecTestMust(DecodeValue(ListCodec(Int64Codec), v)); len(got) != 2 || got[1] != 2 {
+	if got := CodecTestMust(DecodeValue(v, ListCodec(Int64Codec))); len(got) != 2 || got[1] != 2 {
 		t.Fatalf("list<int> into list<bigint> = %v", got)
 	}
 
@@ -234,12 +234,12 @@ func TestDynamicBindingRules(t *testing.T) {
 	after := CodecTestMust(UDTType("ks", "addr", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
 	old := CodecTestMust(UDTValue(before, ValueField{Name: "street", Value: TextValue("Main")}))
 	v = CodecTestMust(encode(after, old))
-	decoded := CodecTestMust(DecodeValue(DynamicCodec, v))
+	decoded := CodecTestMust(DecodeValue(v, DynamicCodec))
 	if zip := CodecTestMust(decoded.Field("zip")); zip.State() != CellNull {
 		t.Fatalf("added field = %v, want NULL", zip)
 	}
 	subset := CodecTestMust(UDTValue(after, ValueField{Name: "zip", Value: IntValue(5)}))
-	decoded = CodecTestMust(DecodeValue(DynamicCodec, CodecTestMust(encode(after, subset))))
+	decoded = CodecTestMust(DecodeValue(CodecTestMust(encode(after, subset)), DynamicCodec))
 	if street := CodecTestMust(decoded.Field("street")); street.State() != CellNull {
 		t.Fatalf("unnamed field = %v, want NULL", street)
 	}
@@ -264,7 +264,7 @@ func TestDynamicBindingRules(t *testing.T) {
 	}
 }
 
-// TestCodecOf checks that CodecOf, ParamOf and ColumnOf derive a value's
+// TestCodecOf checks that CodecOf, OneParamOf and OneColumnOf derive a value's
 // codec as a struct field's.
 func TestCodecOf(t *testing.T) {
 	if c := MustCodecOf[int32](); fmt.Sprintf("%T", c) != fmt.Sprintf("%T", Int32Codec) {
@@ -273,7 +273,7 @@ func TestCodecOf(t *testing.T) {
 	list := CodecTestMust(ListType(IntType))
 	listCodec := MustCodecOf[[]int32]()
 	encoded := CodecTestMust(EncodeValue(list, listCodec, []int32{1, 2, 3}))
-	got := CodecTestMust(DecodeValue(listCodec, encoded))
+	got := CodecTestMust(DecodeValue(encoded, listCodec))
 	if len(got) != 3 || got[2] != 3 {
 		t.Fatalf("[]int32 round trip = %v", got)
 	}
@@ -283,7 +283,7 @@ func TestCodecOf(t *testing.T) {
 	mapType := CodecTestMust(MapType(TextType, list))
 	mapCodec := MustCodecOf[map[string][]int32]()
 	encoded = CodecTestMust(EncodeValue(mapType, mapCodec, map[string][]int32{"a": {4}}))
-	if m := CodecTestMust(DecodeValue(mapCodec, encoded)); len(m["a"]) != 1 || m["a"][0] != 4 {
+	if m := CodecTestMust(DecodeValue(encoded, mapCodec)); len(m["a"]) != 1 || m["a"][0] != 4 {
 		t.Fatalf("map round trip = %v", m)
 	}
 	if err := listCodec.CheckType(TextType); err == nil {
@@ -302,23 +302,23 @@ func TestCodecOf(t *testing.T) {
 	statusCodec := ConvertCodec(StringCodec, func(s status) (string, error) { return "s:" + string(s), nil }, func(s string) (status, error) { return status(s), nil })
 	sc := MustCodecOf[[]status](WithCodec(statusCodec))
 	encoded = CodecTestMust(EncodeValue(CodecTestMust(ListType(TextType)), sc, []status{"x"}))
-	if s := CodecTestMust(DecodeValue(sc, encoded)); len(s) != 1 || s[0] != "s:x" {
+	if s := CodecTestMust(DecodeValue(encoded, sc)); len(s) != 1 || s[0] != "s:x" {
 		t.Fatalf("WithCodec element = %v", s)
 	}
 
 	columns := NewColumns(ColumnSpec{Name: "v", Type: list})
-	if _, err := ParamOf[BindValue[[]int32]]().Compile(columns); err != nil {
-		t.Fatalf("ParamOf[BindValue]: %v", err)
+	if _, err := OneParamOf[BindValue[[]int32]]().Compile(columns); err != nil {
+		t.Fatalf("OneParamOf[BindValue]: %v", err)
 	}
-	chain := encodeTestParams(t, columns, ParamOf[[]int32](), []int32{7, 8})
-	row, err := decodeRow(CodecTestMust(ColumnOf[[]int32]().Compile(columns)), newRowReader(columns, chain, nil))
+	chain := encodeTestParams(t, columns, OneParamOf[[]int32](), []int32{7, 8})
+	row, err := decodeRow(CodecTestMust(OneColumnOf[[]int32]().Compile(columns)), newRowReader(columns, chain, nil))
 	if err != nil || len(row) != 2 || row[1] != 8 {
-		t.Fatalf("ColumnOf = %v, %v", row, err)
+		t.Fatalf("OneColumnOf = %v, %v", row, err)
 	}
-	if _, err := ColumnOf[BindValue[int32]]().Compile(columns); err == nil {
-		t.Fatal("ColumnOf accepted an encode-only type")
+	if _, err := OneColumnOf[BindValue[int32]]().Compile(columns); err == nil {
+		t.Fatal("OneColumnOf accepted an encode-only type")
 	}
-	if _, err := ParamOf[chan int]().Compile(columns); err == nil {
-		t.Fatal("ParamOf accepted a channel")
+	if _, err := OneParamOf[chan int]().Compile(columns); err == nil {
+		t.Fatal("OneParamOf accepted a channel")
 	}
 }

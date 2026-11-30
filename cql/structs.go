@@ -52,7 +52,8 @@ type StructFields[P any] struct {
 // (ByteSliceCodec), cql.Text and cql.Bytes (borrowed views, TextViewCodec and
 // BytesViewCodec), UUID, TimeUUID, netip.Addr, Varint, *big.Int, Decimal,
 // Date, TimeOfDay, Timestamp, Duration, time.Time (timestamp,
-// TimestampTimeCodec) and time.Duration (duration, TimeDurationCodec). A
+// TimestampTimeCodec), time.Duration (duration, TimeDurationCodec) and
+// cql.Value (a column of any type, DynamicCodec). A
 // named type defined from one of the predeclared ones, such as type Status
 // string, maps like it, and [16]byte maps a uuid or timeuuid like UUID. A
 // type with a CQLCodec method, func (T) CQLCodec() cql.Codec[T] or the same
@@ -60,22 +61,30 @@ type StructFields[P any] struct {
 // From those, []V and [N]V map a list, a set or a vector, whichever the
 // column is (`codec=ListCodec`, `codec=SetCodec` or `codec=VectorCodec`
 // requires one; an array needs exactly N elements), *V maps V with NULL as
-// nil, Nullable[V] maps V with NULL as invalid, map[K]V maps a map, Pair[A, B]
-// maps a tuple of two members, and BindValue[V] binds V, NULL or UNSET as a
-// parameter only, so RowOf rejects it; the forms nest, as in [][]int32,
-// map[string][]string or *Nullable[[]Status]. A `codec=` tag naming a leaf
+// nil, Nullable[V] maps V with NULL as invalid, MaybeEmpty[V] maps V with
+// an empty value as Empty, map[K]V maps a map and map[K]struct{} a set,
+// Pair[A, B] maps a tuple of two members, and BindValue[V] binds V, NULL or
+// UNSET as a parameter only, so RowOf rejects it; the forms nest, as in
+// [][]int32, map[string][]string or *Nullable[[]Status]. Any other struct
+// maps a UDT or a tuple, whichever the column is when the statement is
+// prepared: a UDT by field name, as UDTCodecOf maps it, and a tuple by
+// position, as TupleCodecOf maps it, with the same tags as a row. Every UDT
+// field needs a struct field and every struct field a UDT field; pass
+// UDTCodecOf to WithCodec, or return it from a CQLCodec method, for
+// UDTName, IgnoreUnknownFields or AllowMissingFields. A `codec=` tag naming a leaf
 // codec, such as `codec=ASCIIStringCodec`, applies to the leaves of the
 // field's type it maps; a tag holding a Go expression, which only cmd/cqlgen
 // evaluates, is honoured by reflection only through the codec derived from
 // WithCodec or a CQLCodec method. WithCodec maps a type wherever it
 // appears, and overrides its default.
 //
-// A nil pointer, slice or map binds NULL, or an empty collection, unless the
-// field's tag has nilunset, `cql:"name,nilunset"`, or NilAsUnset is given:
-// then it binds UNSET, which leaves the column unchanged.
+// A nil pointer, slice or map binds NULL, and a non-nil empty slice or map
+// an empty collection, unless the field's tag has nilunset,
+// `cql:"name,nilunset"`, or NilAsUnset is given: then a nil one binds
+// UNSET, which leaves the column unchanged.
 //
-// ParamsOf applies WithCodec, WithEncoder and NilAsUnset, and rejects other
-// options.
+// ParamsOf applies WithCodec, WithEncoder and NilAsUnset, and the parts of
+// a Types group it uses, and rejects other options.
 //
 // When P or *P has a CQLFields method, as cmd/cqlgen generates, its mapping
 // is used; otherwise P is reflected once, here. Either way encoding is
@@ -94,14 +103,14 @@ func ParamsOf[P any](opts ...StructOption) (ParamEncoder[P], error) {
 // A NULL cell fails to decode into a field that cannot hold NULL, with an
 // error matching ErrNull, unless the field's tag has nullzero,
 // `cql:"name,nullzero"`, or NullAsZero is given: then the field stays zero.
-// A Nullable or pointer field holds NULL as invalid or nil, and a collection
-// field as empty.
+// A Nullable or pointer field holds NULL as invalid or nil, and a slice or
+// map field as nil; an empty collection decodes as a non-nil empty one.
 //
 // Explicit Params and Row are stricter: every field needs a column, and
 // every column a field.
 //
 // RowOf applies WithCodec, ReuseBuffers, IgnoreUnknownFields and NullAsZero,
-// and rejects other options.
+// and the parts of a Types group it uses, and rejects other options.
 func RowOf[R any](opts ...StructOption) (RowDecoder[R], error) {
 	return generatedRow(generatedFields[R](), targetRows, opts...)
 }
@@ -126,12 +135,13 @@ func MustRowOf[R any](opts ...StructOption) RowDecoder[R] { return must(RowOf[R]
 // ADD added the field, so a UDT keeps decoding after its type grows; a
 // Nullable or pointer field holds such a field as invalid or nil.
 //
-// Pass the codec to WithCodec to map fields of type T, and []T, *T and
-// map values of T, in an enclosing struct, or return it from T's CQLCodec
-// method, as cmd/cqlgen -udt generates, to map T wherever it appears without
-// an option. UDTCodecOf applies WithCodec, for T's own fields, UDTName,
-// IgnoreUnknownFields, AllowMissingFields and NullAsZero, and rejects other
-// options.
+// A struct field of type T maps a UDT column this way without the codec. Pass
+// the codec to WithCodec to map fields of type T, and []T, *T and map values
+// of T, in an enclosing struct with its options, or return it from T's
+// CQLCodec method, as cmd/cqlgen -udt generates, to map T wherever it
+// appears without an option. UDTCodecOf applies WithCodec, for T's own
+// fields, UDTName, IgnoreUnknownFields, AllowMissingFields and NullAsZero,
+// and the parts of a Types group it uses, and rejects other options.
 func UDTCodecOf[T any](opts ...StructOption) (Codec[T], error) {
 	config, err := structOptions[T](targetUDT, opts)
 	if err != nil {

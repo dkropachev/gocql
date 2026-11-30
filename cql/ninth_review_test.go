@@ -34,7 +34,7 @@ func TestUnsetBinding(t *testing.T) {
 		return out
 	}
 	value := unsetRow{ID: 1}
-	if got := states(t, MustParamsOf[unsetRow](), value); got[1] != CellNull || got[2] != CellPresent {
+	if got := states(t, MustParamsOf[unsetRow](), value); got[1] != CellNull || got[2] != CellNull {
 		t.Fatalf("nil fields without options: %v", got)
 	}
 	if got := states(t, MustParamsOf[unsetRow](NilAsUnset()), value); got[1] != CellUnset || got[2] != CellUnset {
@@ -53,7 +53,7 @@ func TestUnsetBinding(t *testing.T) {
 	capture := make([]paramCell, columns.Len())
 	w := newParamWriter(wire.NewBuilder(8), columns, true)
 	captureParamCells(w, capture)
-	if err := plan.Encode(w, tagged{ID: 1}); err != nil || capture[1].State != CellUnset || capture[2].State != CellPresent {
+	if err := plan.Encode(w, tagged{ID: 1}); err != nil || capture[1].State != CellUnset || capture[2].State != CellNull {
 		t.Fatalf("nilunset tag: %v %v", capture, err)
 	}
 	type bad struct {
@@ -135,15 +135,15 @@ func TestConvertErrors(t *testing.T) {
 	if _, err := EncodeValue(integer, codec, 3); err == nil || !strings.Contains(err.Error(), "odd") {
 		t.Fatalf("encode error: %v", err)
 	}
-	if _, err := DecodeValue(codec, CodecTestMust(EncodeValue(integer, Int32Codec, 5))); err == nil {
+	if _, err := DecodeValue(CodecTestMust(EncodeValue(integer, Int32Codec, 5)), codec); err == nil {
 		t.Fatal("decode error not returned")
 	}
-	if got, err := DecodeValue(codec, CodecTestMust(EncodeValue(integer, codec, 4))); err != nil || got != 4 {
+	if got, err := DecodeValue(CodecTestMust(EncodeValue(integer, codec, 4)), codec); err != nil || got != 4 {
 		t.Fatalf("round trip: %v, %v", got, err)
 	}
 	enc := ConvertEncoder(Int32Codec, func(v string) (int32, error) { return int32(len(v)), nil })
 	dec := ConvertDecoder(Int32Codec, func(v int32) (string, error) { return strings.Repeat("x", int(v)), nil })
-	if got, err := DecodeValue(dec, CodecTestMust(EncodeValue(integer, enc, "abc"))); err != nil || got != "xxx" {
+	if got, err := DecodeValue(CodecTestMust(EncodeValue(integer, enc, "abc")), dec); err != nil || got != "xxx" {
 		t.Fatalf("ConvertEncoder/ConvertDecoder: %q, %v", got, err)
 	}
 	if dec.Clone("yy") != "yy" {

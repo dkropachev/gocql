@@ -209,6 +209,10 @@ func (c sequenceEncoder[T]) Encode(w *ValueWriter, values []T) error {
 	if !c.typ.Equal(w.Type()) {
 		return typeValidation("type", "sequence metadata changed after compilation")
 	}
+	if values == nil && !w.element {
+		// A nil slice binds NULL, as ByteSliceCodec does.
+		return w.Null()
+	}
 	element, _ := c.typ.Element()
 	if c.kind == KindVector {
 		dimension, _ := c.typ.Dimension()
@@ -335,6 +339,10 @@ func (c mapEncoder[K, V]) Encode(w *ValueWriter, entries []Entry[K, V]) error {
 	}
 	if !c.typ.Equal(w.Type()) {
 		return typeValidation("type", "map metadata changed after compilation")
+	}
+	if entries == nil && !w.element {
+		// A nil slice binds NULL, as ByteSliceCodec does.
+		return w.Null()
 	}
 	if uint64(len(entries)) > math.MaxInt32 {
 		return typeValidation("count", "map has too many entries")

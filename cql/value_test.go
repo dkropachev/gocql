@@ -119,7 +119,7 @@ func TestValue(t *testing.T) {
 			if checks != 1 || encodes != 1 {
 				t.Fatalf("encode checks/calls: %d/%d", checks, encodes)
 			}
-			value, err := DecodeValue(codec, encoded)
+			value, err := DecodeValue(encoded, codec)
 			if err != nil || string(value) != "value" {
 				t.Fatalf("decode: %q %v", value, err)
 			}
@@ -130,7 +130,7 @@ func TestValue(t *testing.T) {
 			if _, err := encodeValueBorrowed(typ, codec, nil); err == nil || encodes != 1 {
 				t.Fatal("rejected type entered encoder")
 			}
-			if _, err := DecodeValue(codec, encoded); err == nil || decodes != 1 {
+			if _, err := DecodeValue(encoded, codec); err == nil || decodes != 1 {
 				t.Fatal("rejected type entered decoder")
 			}
 			codec.reject = false
@@ -144,7 +144,7 @@ func TestValue(t *testing.T) {
 				t.Fatal("nil encoder accepted")
 			}
 			var nilDecoder Decoder[[]byte]
-			if _, err := DecodeValue(nilDecoder, encoded); err == nil {
+			if _, err := DecodeValue(encoded, nilDecoder); err == nil {
 				t.Fatal("nil decoder accepted")
 			}
 		})
@@ -288,7 +288,7 @@ func TestValue(t *testing.T) {
 			if empty.State() != CellEmpty || empty.Bytes().Len() != 0 {
 				t.Fatal("explicit empty state lost")
 			}
-			decoded, err := DecodeValue(MaybeEmptyCodec(Int32Codec), empty)
+			decoded, err := DecodeValue(empty, MaybeEmptyCodec(Int32Codec))
 			if err != nil || !decoded.Empty {
 				t.Fatalf("empty decode: %+v %v", decoded, err)
 			}
@@ -296,7 +296,7 @@ func TestValue(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := DecodeValue(BytesViewCodec, unset); err == nil {
+			if _, err := DecodeValue(unset, BytesViewCodec); err == nil {
 				t.Fatal("unset result accepted")
 			}
 			chain := FoundationChain(t, []byte("leased"))
@@ -307,14 +307,14 @@ func TestValue(t *testing.T) {
 			}
 			detached := leased.Clone()
 			lease.Release()
-			if _, err := DecodeValue(BytesViewCodec, leased); !errors.Is(err, ErrReleased) {
+			if _, err := DecodeValue(leased, BytesViewCodec); !errors.Is(err, ErrReleased) {
 				t.Fatalf("decode released: %v", err)
 			}
 			if _, err := newEncodedValue(blob, CellPresent, leased.Bytes()); !errors.Is(err, ErrReleased) {
 				t.Fatalf("construct released: %v", err)
 			}
 			foundationPanicReleased(t, func() { leased.Clone() })
-			if got, err := DecodeValue(BytesViewCodec, detached); err != nil || string(got.ownedBytes()) != "leased" {
+			if got, err := DecodeValue(detached, BytesViewCodec); err != nil || string(got.ownedBytes()) != "leased" {
 				t.Fatalf("owned decode: %v", err)
 			}
 		})

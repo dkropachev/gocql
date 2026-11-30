@@ -219,7 +219,7 @@ func (v EncodedValue) State() CellState
 func (v EncodedValue) Bytes() Bytes
 func (v EncodedValue) Clone() EncodedValue
 func EncodeValue[T any](DataType, Encoder[T], T) (EncodedValue, error) // owned
-func DecodeValue[T any](Decoder[T], EncodedValue) (T, error)
+func DecodeValue[T any](EncodedValue, Decoder[T]) (T, error)
 ```
 
 Borrowed encoded values require caller payload lifetime and immutability while
@@ -311,8 +311,8 @@ func MustTupleCodecOf[T any](...StructOption) Codec[T]
 func PairCodec[A, B any](Codec[A], Codec[B]) Codec[Pair[A, B]] // tuple<a, b>
 func CodecOf[T any](...StructOption) (Codec[T], error) // a field's derived codec; WithCodec only
 func MustCodecOf[T any](...StructOption) Codec[T]
-func ParamOf[T any](...StructOption) ParamEncoder[T] // OneParam(derived); errors at Compile
-func ColumnOf[T any](...StructOption) RowDecoder[T]  // OneColumn(derived); errors at Compile
+func OneParamOf[T any](...StructOption) ParamEncoder[T] // OneParam(derived); errors at Compile
+func OneColumnOf[T any](...StructOption) RowDecoder[T]  // OneColumn(derived); errors at Compile
 func WithCodec[V any](Codec[V]) StructOption
 func WithEncoder[V any](Encoder[V]) StructOption
 func ReuseBuffers() StructOption
@@ -347,7 +347,7 @@ built from the codecs of their parts, nested to any depth. A `codec=` tag
 naming a leaf codec applies to the leaves it maps; `ListCodec`, `SetCodec`
 and `VectorCodec` fix the outermost collection's kind. `WithCodec(c)` maps V
 wherever a field's type is derived from it. `CodecOf[T]` returns the codec a
-field of type T derives, and `ParamOf[T]`/`ColumnOf[T]` bind or decode one
+field of type T derives, and `OneParamOf[T]`/`OneColumnOf[T]` bind or decode one
 value with it. A NULL cell fails a field that
 cannot hold it with `ErrNull` unless the field's tag has `nullzero` or the
 mapping `NullAsZero`; a nil pointer, slice or map binds NULL unless the tag
@@ -606,8 +606,10 @@ Buffered Bytes and Text retain fragments; a cell is not flattened when it
 crosses a v5 segment. Typed list, set, map and vector decoders eagerly decode
 all elements into slices. Codec and decoder-only forms return the same Go
 container types; stream forms also use slices and the shared Entry type.
-There are no typed lazy collection views. List/set/map NULL cells decode as
-empty collections; Nullable preserves NULL when required. Vectors require the
+There are no typed lazy collection views. A nil slice or map encodes NULL
+and a non-nil empty one an empty collection; buffered list/set/map NULL cells
+decode as nil and empty ones as non-nil empty values, while stream forms keep
+seeded storage and decode NULL as empty. Vectors require the
 declared dimension and reject NULL without a Nullable wrapper.
 
 Eager materialization does not detach borrowed elements. Decoder.Clone
@@ -930,7 +932,7 @@ routing, retries, reprepare or paging. The Unprepared calls take parameter
 Columns from Statement.BindMarkers. A statement with parameters (P other than
 EmptyParams) and no BindMarkers fails with a ValidationError before it is
 sent, except with cql.DynamicParams, whose markers take the values' types,
-and a positional typed mapping (OneParam, ParamOf, Params of ParamAt
+and a positional typed mapping (OneParam, OneParamOf, Params of ParamAt
 fields), whose markers take the default CQL type of each Go type (string
 text, int32 int, int64 bigint, UUID uuid, time.Time timestamp, ...); a
 mapping by name or a Go type without a default still needs BindMarkers. Worker options are captured at construction, including owned
