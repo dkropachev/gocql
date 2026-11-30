@@ -84,10 +84,10 @@ func (notAllowedError) Kind() cqlerr.Kind { return cqlerr.KindUnauthorized }
 type Exchange interface {
 	// Challenge answers one server challenge, which may be null, and returns
 	// the response to send.
-	Challenge(context.Context, cql.Nullable[[]byte]) (cql.Nullable[[]byte], error)
+	Challenge(ctx context.Context, challenge cql.Nullable[[]byte]) (cql.Nullable[[]byte], error)
 	// Success receives the server's final message, which may be null. An
 	// error fails the connection.
-	Success(context.Context, cql.Nullable[[]byte]) error
+	Success(ctx context.Context, message cql.Nullable[[]byte]) error
 	// Close releases the exchange. The driver calls it once, however the
 	// exchange ended.
 	Close()

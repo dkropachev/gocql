@@ -2460,8 +2460,8 @@ type Provider interface {
     Start(ctx context.Context, host metadata.HostSnapshot, authenticator string) (Exchange, cql.Nullable[[]byte], error)
 }
 type Exchange interface {
-    Challenge(context.Context, cql.Nullable[[]byte]) (cql.Nullable[[]byte], error)
-    Success(context.Context, cql.Nullable[[]byte]) error
+    Challenge(ctx context.Context, challenge cql.Nullable[[]byte]) (cql.Nullable[[]byte], error)
+    Success(ctx context.Context, message cql.Nullable[[]byte]) error
     Close()
 }
 type Validator interface{ Validate() error } // called once by Build
