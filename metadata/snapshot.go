@@ -53,6 +53,7 @@ type snapshotSource interface {
 	Aggregate(keyspace, name string, args ...string) (*Aggregate, bool)
 	Replicas(keyspace, table string, token int64) ([]Replica, error)
 	Token(keyspace, table string, key ...cql.Value) (int64, error)
+	ColumnType(keyspace, table, column string) (cql.DataType, error)
 	TokenRanges(keyspace, table string) ([]TokenRange, bool, error)
 	Diagnostics() []error
 	Locality() (datacenter, rack string)
@@ -352,6 +353,20 @@ func (s *Snapshot) Token(keyspace, table string, key ...cql.Value) (int64, error
 		return 0, errNoSnapshot
 	}
 	return s.src.Token(keyspace, table, key...)
+}
+
+// ColumnType returns the cql.DataType of column of keyspace.table (a table
+// or a materialized view), parsed from its Column.Type as
+// Keyspace.ParseType parses it, user-defined types resolved, without
+// copying the keyspace. It needs loaded schema metadata: a keyspace or table
+// the snapshot does not hold is a cql.ValidationError that wraps
+// cqlerr.ErrNoKeyspace or cqlerr.ErrNoTable, and a column the table does not
+// have, or a type ParseType rejects, is a cql.ValidationError.
+func (s *Snapshot) ColumnType(keyspace, table, column string) (cql.DataType, error) {
+	if s.empty() {
+		return cql.DataType{}, errNoSnapshot
+	}
+	return s.src.ColumnType(keyspace, table, column)
 }
 
 // TokenRanges returns the token ranges of keyspace.table with their

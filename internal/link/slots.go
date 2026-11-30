@@ -127,6 +127,10 @@ var (
 	// SnapshotSource holds func(*metadata.Snapshot) any: it returns the
 	// engine's snapshot a Snapshot wraps.
 	SnapshotSource = NewSlot("metadata.snapshotSource")
+	// SchemaDataType holds func(*metadata.Keyspace, string) (cql.DataType,
+	// error): it parses a schema type string, resolving user types from
+	// the keyspace. Package internal/metadata fills it.
+	SchemaDataType = NewSlot("metadata.schemaDataType")
 )
 
 // Package routing's policies and package metadata's routes, which the engine

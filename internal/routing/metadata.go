@@ -418,6 +418,36 @@ func (m *MetadataSnapshot) Token(keyspace, table string, key ...cql.Value) (int6
 	return token.Value, nil
 }
 
+// ColumnType returns the DataType of column of keyspace.table (a table or a
+// materialized view), parsed from its schema type with the keyspace's user
+// types, without copying the keyspace.
+func (m *MetadataSnapshot) ColumnType(keyspace, table, column string) (cql.DataType, error) {
+	if m == nil {
+		return cql.DataType{}, cqlerr.ErrNoKeyspace
+	}
+	ks := SnapshotData(m).InternalKeyspaces[keyspace]
+	if ks == nil {
+		return cql.DataType{}, keyspaceNotLoaded(keyspace)
+	}
+	var columns map[string]*metadata.Column
+	if t := ks.Tables[table]; t != nil {
+		columns = t.Columns
+	} else if v := ks.Views[table]; v != nil {
+		columns = v.Columns
+	} else {
+		return cql.DataType{}, tableNotLoaded(keyspace, table)
+	}
+	c := columns[column]
+	if c == nil {
+		return cql.DataType{}, cqltype.TypeValidation("column", "%s.%s has no column %q", keyspace, table, column)
+	}
+	typ, err := implMetadata.InternalSchemaDataType(ks, c.Type)
+	if err != nil {
+		return cql.DataType{}, fmt.Errorf("column %q: %w", column, err)
+	}
+	return typ, nil
+}
+
 // TokenRanges returns the token ranges of keyspace.table with their
 // replicas, from the snapshot's own placement, as Replicas finds them, and
 // whether they cover the whole ring: a token ring does once it has a range,

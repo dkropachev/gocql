@@ -384,6 +384,7 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `AggregateMetadata.FinalFunc`, `StateFunc` | `metadata.Aggregate.FinalFunc`, `StateFunc`: a `cql.Option[metadata.Function]`, unset when the aggregate has none or the function was not found |
 | `KeyspaceMetadata.ToCQL()` | `metadata.Keyspace.ToCQL()` builds the statements from the metadata; `ServerCQL()` returns ScyllaDB's own `DESCRIBE KEYSPACE` output; `Table`, `View`, `Index`, `Type`, `Function` and `Aggregate` each have a `ToCQL` of their own |
 | `KeyspaceMetadata.Tables` to list table names | `session.Metadata().TableNames(keyspace)`, sorted, without copying the schema; `ViewNames(keyspace)` lists the views |
+| `ColumnMetadata.Type`, a `TypeInfo` | `metadata.Column.Type` is the type as the schema spells it; `session.Metadata().ColumnType(ks, table, column)` returns its `cql.DataType`, user types resolved, and `metadata.Keyspace.ParseType(text)` parses any schema type of the keyspace |
 | `KeyspaceMetadata.Views` or `Indexes` filtered by base table | `session.Metadata().TableViews(ks, table)` and `TableIndexes(ks, table)`, which copy only those |
 | `KeyspaceMetadata.StrategyClass`, `StrategyOptions` | `metadata.Keyspace.Replication`, a `metadata.Replication`: `Class`, `Options`, `TabletBased` and `InitialTablets` |
 | `KeyspaceMetadata.StrategyOptions` to read a replication factor | `metadata.Keyspace.Replication.Factor(dc)`, or `session.Metadata().Replication(ks).Factor(dc)`, which does not copy the keyspace's schema |
