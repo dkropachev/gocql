@@ -1720,6 +1720,7 @@ package metrics
 		metrics.Host field HostID cql.UUID
 		metrics.Host field Attempts uint64
 		metrics.Host field Errors uint64
+		metrics.Host field Canceled uint64
 		metrics.Host field Timeouts uint64
 		metrics.Host field ConnectAttempts uint64
 		metrics.Host field ConnectErrors uint64
@@ -1774,6 +1775,7 @@ package observe
 		observe.PrepareEvent field AddrPort net/netip.AddrPort
 		observe.PrepareEvent field HostID cql.UUID
 		observe.PrepareEvent field SessionID cql.UUID
+		observe.PrepareEvent field RequestID uint64
 		observe.PrepareEvent field Reprepare bool
 		observe.PrepareEvent field Latency time.Duration
 	type observe.PrepareStart struct
@@ -1784,6 +1786,7 @@ package observe
 		observe.PrepareStart field AddrPort net/netip.AddrPort
 		observe.PrepareStart field HostID cql.UUID
 		observe.PrepareStart field SessionID cql.UUID
+		observe.PrepareStart field RequestID uint64
 		observe.PrepareStart field Reprepare bool
 	type observe.RequestEvent struct
 		observe.RequestEvent field Err error
@@ -1897,6 +1900,7 @@ package routing
 		routing.AttemptEvent field Rack string
 		routing.AttemptEvent field AddrPort net/netip.AddrPort
 		routing.AttemptEvent field RequestID uint64
+		routing.AttemptEvent field SessionID cql.UUID
 		routing.AttemptEvent field Page int
 		routing.AttemptEvent field Attempt int
 		routing.AttemptEvent field Target metadata.Target
@@ -1915,6 +1919,7 @@ package routing
 		routing.AttemptStart field Rack string
 		routing.AttemptStart field AddrPort net/netip.AddrPort
 		routing.AttemptStart field RequestID uint64
+		routing.AttemptStart field SessionID cql.UUID
 		routing.AttemptStart field Page int
 		routing.AttemptStart field Attempt int
 		routing.AttemptStart field Target metadata.Target
