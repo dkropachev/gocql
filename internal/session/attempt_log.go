@@ -84,7 +84,9 @@ func attemptStatus(err error, partial bool) cqlerr.ExecutionStatus {
 // record adds failure, filling in where conn sent it.
 func (l *attemptLog) record(failure AttemptFailure, conn *transport.Conn) {
 	if conn != nil {
-		failure.Address = conn.Address()
+		failure.Address, failure.AddrPort = conn.Address(), conn.AddrPort()
+		location := conn.InternalLocation()
+		failure.Datacenter, failure.Rack = location.Datacenter, location.Rack
 		failure.Target.HostID = conn.InternalHostID()
 		if implEndpoint.ScyllaHostFeaturesData(&conn.InternalScyllaSupported.ScyllaHostFeatures).InternalNrShards > 0 {
 			failure.Target.ShardID = cql.Option[uint32]{Value: uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard), Set: true}

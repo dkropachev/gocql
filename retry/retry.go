@@ -6,7 +6,9 @@ package retry
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/netip"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -62,6 +64,23 @@ type Attempt struct {
 	// retry in the local datacenter only. They are empty when Target is
 	// zero or the host has not reported a location.
 	Datacenter, Rack string
+	// Address is the host:port of the connection the failed attempt was
+	// sent on, or the socket path of a Unix socket connection, as in
+	// routing.AttemptStart.Address and cqlerr.AttemptFailure.Address. It
+	// is empty when the attempt failed before a connection was chosen.
+	Address string
+	// AddrPort is Address as an IP address and port, and the zero AddrPort
+	// for a Unix socket connection or when Address is empty.
+	AddrPort netip.AddrPort
+	// RequestID is the ID of the attempt's request, as
+	// routing.AttemptStart.RequestID reports it to the observer, so that a
+	// policy's log line can be matched with the request's events. Zero
+	// means unknown.
+	RequestID uint64
+	// Page is the 1-based number of the page the failed attempt fetches
+	// within its request, as in routing.AttemptStart.Page. Zero means
+	// unknown.
+	Page int
 	// Attempt is the 1-based number of the failed attempt among the page's
 	// attempts, speculative attempts included.
 	Attempt int
@@ -113,11 +132,17 @@ type Attempt struct {
 // not a possible lightweight transaction (StatementKind is
 // cql.OrdinaryStatement). Err holds no cqlerr.ExecutionError, so
 // cqlerr.Retryable(a.Err) cannot see the request's idempotence; a policy
-// reads this instead.
+// reads this instead. Like cqlerr.Retryable, it is false for a schema change
+// the server applied whose schema agreement failed (Err holds a
+// cqlerr.SchemaAgreementError whose Applied is set): sending it again does
+// not make the nodes agree.
 //
 // It is false for the zero Attempt.
 func (a Attempt) Retryable() bool {
 	if a.Err == nil || !cqlerr.KindOf(a.Err).Transient() {
+		return false
+	}
+	if agreement, ok := errors.AsType[*cqlerr.SchemaAgreementError](a.Err); ok && agreement.Applied {
 		return false
 	}
 	switch a.ExecutionStatus {

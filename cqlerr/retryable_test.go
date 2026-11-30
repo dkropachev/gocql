@@ -60,6 +60,10 @@ func TestRetryable(t *testing.T) {
 		{"unknown kind idempotent maybe executed", unknownKind(MaybeExecuted), false},
 		{"unknown kind idempotent partially executed", unknownKind(PartiallyExecuted), false},
 		{"unknown kind idempotent not executed", unknownKind(NotExecuted), true},
+		// A schema change the server applied: await agreement instead.
+		{"schema change applied", failed(&SchemaAgreementError{Applied: true, Err: ErrRequestTimeout}, PartiallyExecuted, true), false},
+		{"schema change applied, wrapped", fmt.Errorf("op: %w", failed(&SchemaAgreementError{Applied: true, Err: ErrRequestTimeout}, PartiallyExecuted, true)), false},
+		{"schema agreement timed out", &SchemaAgreementError{Err: ErrRequestTimeout}, true},
 	}
 	for _, c := range cases {
 		if got := Retryable(c.err); got != c.want {

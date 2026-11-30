@@ -98,6 +98,17 @@ func TestWrapperKind(t *testing.T) {
 			t.Errorf("%T %v: Kind() is unknown", w, w)
 		}
 	}
+	for _, c := range causes {
+		for _, applied := range []bool{false, true} {
+			agreement := &SchemaAgreementError{Err: c, Applied: applied}
+			if agreement.Kind() != KindOf(agreement) {
+				t.Errorf("SchemaAgreementError{Err: %v}: Kind() = %v, KindOf = %v", c, agreement.Kind(), KindOf(agreement))
+			}
+			if wrapped := fmt.Errorf("wrapped: %w", agreement); agreement.Kind() != KindOf(wrapped) {
+				t.Errorf("wrapped SchemaAgreementError{Err: %v}: Kind() = %v, KindOf = %v", c, agreement.Kind(), KindOf(wrapped))
+			}
+		}
+	}
 	if got := (&ConnectError{Hosts: []HostError{{Err: NewOtherServerError(CodeBadCredentials, "")}}}).Kind(); got != KindUnauthorized {
 		t.Errorf("ConnectError with rejected credentials: Kind() = %v", got)
 	}
@@ -145,15 +156,15 @@ func TestFinalAttempt(t *testing.T) {
 		t.Fatal("FinalAttempt() of a request that sent nothing reports an attempt")
 	}
 
-	found, attempt, ok := FindAttempt[*UnavailableError](fmt.Errorf("wrapped: %w", e))
+	found, attempt, ok := AttemptFailureAs[*UnavailableError](fmt.Errorf("wrapped: %w", e))
 	if !ok || found != unavailable || attempt.Address != "a:9042" || attempt.Latency != time.Millisecond {
-		t.Fatalf("FindAttempt = %v, %+v, %v", found, attempt, ok)
+		t.Fatalf("AttemptFailureAs = %v, %+v, %v", found, attempt, ok)
 	}
-	if _, _, ok := FindAttempt[*ReadTimeoutError](e); ok {
-		t.Fatal("FindAttempt found a missing type")
+	if _, _, ok := AttemptFailureAs[*ReadTimeoutError](e); ok {
+		t.Fatal("AttemptFailureAs found a missing type")
 	}
-	if _, _, ok := FindAttempt[*UnavailableError](unavailable); ok {
-		t.Fatal("FindAttempt found an attempt without an ExecutionError")
+	if _, _, ok := AttemptFailureAs[*UnavailableError](unavailable); ok {
+		t.Fatal("AttemptFailureAs found an attempt without an ExecutionError")
 	}
 }
 

@@ -35,6 +35,8 @@ func TestAttemptRetryable(t *testing.T) {
 		{"driver timeout idempotent", retry.Attempt{Err: cqlerr.ErrRequestTimeout, ExecutionStatus: cqlerr.MaybeExecuted, Idempotent: true, StatementKind: cql.OrdinaryStatement}, true},
 		{"caller deadline", retry.Attempt{Err: context.DeadlineExceeded, ExecutionStatus: cqlerr.NotExecuted, Idempotent: true}, false},
 		{"invalid", retry.Attempt{Err: cqlerr.NewOtherServerError(cqlerr.CodeSyntax, ""), ExecutionStatus: cqlerr.NotExecuted}, false},
+		{"schema change applied", retry.Attempt{Err: &cqlerr.SchemaAgreementError{Applied: true, Err: cqlerr.ErrRequestTimeout}, ExecutionStatus: cqlerr.PartiallyExecuted, Idempotent: true, StatementKind: cql.OrdinaryStatement}, false},
+		{"schema agreement timed out", retry.Attempt{Err: &cqlerr.SchemaAgreementError{Err: cqlerr.ErrRequestTimeout}, ExecutionStatus: cqlerr.NotExecuted}, true},
 	} {
 		if got := tc.attempt.Retryable(); got != tc.want {
 			t.Errorf("%s: Retryable() = %t, want %t", tc.name, got, tc.want)

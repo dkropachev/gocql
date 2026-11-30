@@ -45,9 +45,14 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 		Started:         started,
 		Keyspace:        request.routing.Keyspace,
 		Table:           request.routing.Table,
+		Page:            int(request.page),
+	}
+	if l != nil {
+		attempt.RequestID = l.id
 	}
 	if conn != nil {
 		attempt.Target = attemptTarget(request, conn)
+		attempt.Address, attempt.AddrPort = conn.Address(), conn.AddrPort()
 		location := conn.InternalLocation()
 		attempt.Datacenter, attempt.Rack = location.Datacenter, location.Rack
 	}

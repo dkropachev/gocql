@@ -28,12 +28,17 @@ import (
 //     StatementKind is cql.OrdinaryStatement: an LWT that may have applied
 //     is not retryable even when marked idempotent, since its condition may
 //     no longer hold, and neither is a request of cql.UnknownStatement, the
-//     zero value, which may be one.
+//     zero value, which may be one;
+//   - a schema change the server applied, whose automatic schema agreement
+//     or metadata refresh then failed (err holds a SchemaAgreementError
+//     whose Applied is set), is not retryable, whatever its idempotence:
+//     sending it again does not make the nodes agree. Call
+//     Session.AwaitSchemaAgreement instead.
 //
 // The driver's own Timeout and PageTimeout, which match ErrRequestTimeout,
 // are retryable under the rules above.
 func Retryable(err error) bool {
-	if err == nil || !KindOf(err).Transient() {
+	if err == nil || !KindOf(err).Transient() || schemaChangeApplied(err) {
 		return false
 	}
 	switch ExecutionStatusOf(err) {
@@ -45,4 +50,11 @@ func Retryable(err error) bool {
 	default:
 		return false
 	}
+}
+
+// schemaChangeApplied reports whether err holds a SchemaAgreementError whose
+// Applied is set.
+func schemaChangeApplied(err error) bool {
+	agreement, ok := errors.AsType[*SchemaAgreementError](err)
+	return ok && agreement.Applied
 }
