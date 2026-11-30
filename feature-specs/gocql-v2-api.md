@@ -2430,10 +2430,11 @@ type Resolver interface {
     LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
 type Peer struct {
-    RPCAddress, BroadcastAddress, ListenAddress, PreferredIP netip.Addr
-    Datacenter, Rack string
-    HostID cql.UUID
-    Port, TLSPort, ShardAwarePort, ShardAwarePortTLS uint16 // TLSPort: config.TLS.Port
+    RPCAddress                                   netip.AddrPort // rpc_address and Port, as metadata.HostSnapshot.RPCAddress
+    BroadcastAddress, ListenAddress, PreferredIP netip.Addr
+    Datacenter, Rack                             string
+    HostID                                       cql.UUID
+    Port, ShardAwarePort, ShardAwarePortTLS      uint16 // a PortTLS addr carries config.TLS.Port
 }
 type Translator interface {
     Translate(ctx context.Context, peer Peer, addr netip.AddrPort, kind PortKind) (Address, error)

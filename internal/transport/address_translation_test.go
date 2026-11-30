@@ -83,10 +83,9 @@ func TestAddressTranslation(t *testing.T) {
 				HostID:            cql.MustParseUUID("a0000000-0000-0000-0000-000000000001"),
 				Datacenter:        "dc1",
 				Rack:              "r1",
-				RPCAddress:        netip.MustParseAddr("10.0.1.1"),
+				RPCAddress:        netip.MustParseAddrPort("10.0.1.1:9042"),
 				BroadcastAddress:  netip.MustParseAddr("10.0.2.1"),
 				Port:              9042,
-				TLSPort:           9142,
 				ShardAwarePort:    19042,
 				ShardAwarePortTLS: 19043,
 			}
