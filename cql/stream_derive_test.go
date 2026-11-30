@@ -12,7 +12,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/wire"
 )
 
-type fourteenthAddress struct {
+type fourteenthStreamAddress struct {
 	Street string
 	Zip    int32
 }
@@ -22,8 +22,8 @@ type fourteenthStreamed struct {
 	M      map[string]string
 	L      [][]string
 	Tags   map[string]struct{}
-	A      []fourteenthAddress
-	ByName map[string]fourteenthAddress
+	A      []fourteenthStreamAddress
+	ByName map[string]fourteenthStreamAddress
 	Ptrs   []*int32
 	NL     Nullable[[][]int32]
 }
@@ -68,8 +68,8 @@ func TestStreamRowOfDerived(t *testing.T) {
 		M:      map[string]string{"a": "x", "b": "y"},
 		L:      [][]string{{"p", "q"}, {}, {"r"}},
 		Tags:   map[string]struct{}{"go": {}, "cql": {}},
-		A:      []fourteenthAddress{{"main", 1}, {"side", 2}},
-		ByName: map[string]fourteenthAddress{"home": {"main", 1}},
+		A:      []fourteenthStreamAddress{{"main", 1}, {"side", 2}},
+		ByName: map[string]fourteenthStreamAddress{"home": {"main", 1}},
 		Ptrs:   []*int32{&one, &two},
 		NL:     Nullable[[][]int32]{Value: [][]int32{{1, 2}, {3, 4}}, Valid: true},
 	}
@@ -92,12 +92,12 @@ func TestStreamRowOfDerived(t *testing.T) {
 	}
 	// A smaller row reuses the storage, and NULL maps and sets read as nil.
 	outer := &dst.L[:1][0]
-	data = chainBytes(t, encodeTestParams(t, columns, ParamsOf[fourteenthStreamed](), fourteenthStreamed{ID: 8, L: [][]string{{"s"}}, A: []fourteenthAddress{{"only", 3}}}))
+	data = chainBytes(t, encodeTestParams(t, columns, ParamsOf[fourteenthStreamed](), fourteenthStreamed{ID: 8, L: [][]string{{"s"}}, A: []fourteenthStreamAddress{{"only", 3}}}))
 	if err := streamGrowRow(t, columns, plan, data, &dst, 0); err != nil {
 		t.Fatal(err)
 	}
 	if dst.ID != 8 || dst.M != nil || dst.Tags != nil || dst.ByName != nil || len(dst.Ptrs) != 0 || dst.NL.Valid ||
-		len(dst.L) != 1 || len(dst.L[0]) != 1 || dst.L[0][0] != "s" || len(dst.A) != 1 || dst.A[0] != (fourteenthAddress{"only", 3}) {
+		len(dst.L) != 1 || len(dst.L[0]) != 1 || dst.L[0][0] != "s" || len(dst.A) != 1 || dst.A[0] != (fourteenthStreamAddress{"only", 3}) {
 		t.Fatalf("second row = %+v", dst)
 	}
 	if &dst.L[0] != outer {
@@ -106,11 +106,11 @@ func TestStreamRowOfDerived(t *testing.T) {
 
 	// A struct maps a tuple element by position.
 	tuples := NewColumns(ColumnSpec{Name: "a", Type: ListType(TupleType(TextType, IntType))})
-	type tupled struct{ A []fourteenthAddress }
+	type tupled struct{ A []fourteenthStreamAddress }
 	tuplePlan := CodecTestMust(StreamRowOf[tupled]().Compile(tuples))
-	data = chainBytes(t, encodeTestParams(t, tuples, ParamsOf[tupled](), tupled{A: []fourteenthAddress{{"t", 9}}}))
+	data = chainBytes(t, encodeTestParams(t, tuples, ParamsOf[tupled](), tupled{A: []fourteenthStreamAddress{{"t", 9}}}))
 	var tup tupled
-	if err := streamGrowRow(t, tuples, tuplePlan, data, &tup, 1<<20); err != nil || len(tup.A) != 1 || tup.A[0] != (fourteenthAddress{"t", 9}) {
+	if err := streamGrowRow(t, tuples, tuplePlan, data, &tup, 1<<20); err != nil || len(tup.A) != 1 || tup.A[0] != (fourteenthStreamAddress{"t", 9}) {
 		t.Fatalf("tuple elements: %+v, %v", tup, err)
 	}
 

@@ -265,7 +265,7 @@ func (Address) CQLCodec() cql.Codec[Address] { return addressCodec }
 ```
 
 Passed alone, `UDTName`, `IgnoreUnknownFields`, `AllowMissingFields` and
-`NullAsZero` make `CodecOf[Address]` map the struct by its fields without
+`NullAsError` make `CodecOf[Address]` map the struct by its fields without
 calling its `CQLCodec` method, so the variable is set before the method
 returns it. `CodecOf[Address]()` with none of them calls the method, so
 the method must not build its codec that way: a call that comes back to it
