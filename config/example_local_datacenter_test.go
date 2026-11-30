@@ -9,9 +9,10 @@ import (
 	"github.com/scylladb/gocql/v2/routing"
 )
 
-// A session in dc1 routes token-aware to replicas there. A profile for
-// analytics reads routes to dc2 instead; its policy names its own
-// datacenter, so the session's does not apply to it.
+// A session in dc1 routes token-aware to replicas there. Analytics reads
+// route to dc2 instead: execopt.Options.Routing replaces the session's
+// policy for them, and every other setting stays the session's. The policy
+// names its own datacenter, so the session's does not apply to it.
 func ExampleConfigBuilder_WithLocalDatacenter() {
 	cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
 		WithLocalDatacenter("dc1").
@@ -20,11 +21,8 @@ func ExampleConfigBuilder_WithLocalDatacenter() {
 		panic(err)
 	}
 	analytics := routing.NewPolicy(routing.Options{Datacenter: "dc2"})
-	// Derive the profile from the session's, so only its routing differs;
-	// with a session, start from session.DefaultProfile().Builder().
-	profile := cfg.DefaultProfile().Builder().WithRouting(analytics)
 	// Connect with cfg, and run analytics reads with these options, compiled
 	// once with session.CompileOptions.
-	opts := execopt.Options{Profile: profile}
+	opts := execopt.Options{Routing: analytics}
 	_, _ = cfg, opts
 }

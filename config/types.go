@@ -19,10 +19,11 @@ import (
 // Profile is a read-only snapshot of execution defaults, as
 // Config.DefaultProfile and gocql.Session.DefaultProfile return them. Its
 // fields are for reading, and nothing takes a Profile: to run with other
-// defaults, derive a ProfileBuilder from it with Builder, or start one with
-// NewProfile, and pass the builder to ConfigBuilder.WithDefaultProfile or
-// execopt.Options.Profile. Policy objects stay shared with the profile they
-// came from.
+// session defaults, derive a ProfileBuilder from it with Builder, or start
+// one with NewProfile, and pass the builder to
+// ConfigBuilder.WithDefaultProfile; to change a setting for some executions,
+// set the matching execopt.Options field. Policy objects stay shared with the
+// profile they came from.
 //
 // The zero Profile, like a literal such as config.Profile{PageSize: 1000},
 // holds zero fields instead of the driver's defaults (consistency ANY, no
@@ -72,13 +73,12 @@ type Profile struct {
 // Builder returns a ProfileBuilder that starts from p's values, so a profile
 // can be derived from another, such as gocql.Session.DefaultProfile:
 //
-//	reads := session.DefaultProfile().Builder().WithConsistency(cql.ConsistencyOne)
-//	opts, err := session.CompileOptions(execopt.Options{Profile: reads})
+//	profile := session.DefaultProfile().Builder().WithPageSize(1000)
+//	cfg, err := config.New(config.ScyllaV4, "10.0.0.1").WithDefaultProfile(profile).Build()
 //
 // Changes to the builder do not reach p. A builder derived from a Profile
 // the driver did not return, such as a literal or the zero Profile, fails
-// ProfileBuilder.Validate, and WithDefaultProfile and execopt.Options.Profile
-// reject it the same way.
+// ProfileBuilder.Validate, and WithDefaultProfile rejects it the same way.
 func (p Profile) Builder() *ProfileBuilder {
 	return &ProfileBuilder{profile: internalProfile(p), started: true}
 }
@@ -225,5 +225,4 @@ func prefetchPages(on bool) int {
 func init() {
 	link.Set(link.ConfigResolve, Config.resolved)
 	link.Set(link.ProfileFromEngine, publicProfile)
-	link.Set(link.ProfileBuilderToEngine, (*ProfileBuilder).engineProfile)
 }

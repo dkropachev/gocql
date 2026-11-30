@@ -14,28 +14,26 @@
 //		Build()
 //	session, err := gocql.Connect(ctx, cfg)
 //
-// NewProfile starts a ProfileBuilder for execution defaults: the session's
-// default profile (ConfigBuilder.WithDefaultProfile) or a per-request one
-// (execopt.Options.Profile). WithTLS encrypts connections with a fixed
+// NewProfile starts a ProfileBuilder for the session's execution defaults
+// (ConfigBuilder.WithDefaultProfile); execopt.Options overrides them per
+// execution, field by field. WithTLS encrypts connections with a fixed
 // tls.Config (TLS.Config) or an endpoint.TLSSource (TLS.Source) such as
 // NewTLSFileSource, which reloads certificates while the session runs. WithObserver installs
 // observe.Hooks; observe.Join combines several.
 //
 // # Which setting wins
 //
-// A request's execution settings resolve in three steps, each overriding the
-// one before:
+// A request's execution settings resolve in two steps, the second
+// overriding the first:
 //
 //  1. The session's default profile: the one ConfigBuilder.WithDefaultProfile
 //     chose, or the driver's defaults; Config.DefaultProfile returns it.
-//  2. execopt.Options.Profile, when set, replaces that profile whole. A
-//     field the profile did not choose keeps the driver's default, not the
-//     session's.
-//  3. Each execopt.Options field that is set overrides the matching field of
+//  2. Each execopt.Options field that is set overrides the matching field of
 //     the profile: a cql.Option whose Set is true, such as SerialConsistency,
-//     a non-nil Retry, and a non-zero PageSize. The options a call passes to
-//     a view made by gocql.Prepared.With are laid over the view's own, field
-//     by field, first; see package execopt.
+//     a non-nil Retry, Routing or CQLTraceSampler, and a non-zero PageSize.
+//     A field left unset keeps the session's value. The options a call
+//     passes to a view made by gocql.Prepared.With are laid over the view's
+//     own, field by field, first; see package execopt.
 //
 // The default profile bounds each page fetch by 30s (PageTimeout) and sets no
 // limit on the whole execution (Timeout), so a scan whose loop body is slow is

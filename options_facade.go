@@ -13,8 +13,8 @@ import (
 	"github.com/scylladb/gocql/v2/execopt"
 	implBinding "github.com/scylladb/gocql/v2/internal/binding"
 	"github.com/scylladb/gocql/v2/internal/link"
+	implRouting "github.com/scylladb/gocql/v2/internal/routing"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
-	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 )
 
 func init() { link.Set(link.CompileUntracked, compileUntracked) }
@@ -32,11 +32,10 @@ func compileUntracked(s *Session, options execopt.Options) (execopt.CompiledOpti
 }
 
 // internalOptions converts o to the engine's options, validating what only
-// the public form can get wrong: a Now out of the protocol's range and the
-// builder of Profile.
+// the public form can get wrong: a Now out of the protocol's range.
 func internalOptions(o execopt.Options) (implSession.Options, error) {
 	v := implSession.Options{
-		Retry: o.Retry, Speculation: o.Speculation, Observer: o.Observer, Keyspace: o.Keyspace,
+		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.EngineOf(o.Routing), CQLTraceSampler: o.CQLTraceSampler, Observer: o.Observer, Keyspace: o.Keyspace,
 		CustomPayload: o.CustomPayload, Timeout: o.Timeout, PageTimeout: o.PageTimeout,
 		Prefetch: prefetchPages(o.Prefetch), PageSize: o.PageSize, ShardID: o.ShardID,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
@@ -49,14 +48,6 @@ func internalOptions(o execopt.Options) (implSession.Options, error) {
 			return implSession.Options{}, nowRange(o.Now.Value)
 		}
 		v.Now = cql.Some(int32(seconds))
-	}
-	if o.Profile != nil {
-		// The only copy of the caller's profile: compiling keeps it.
-		profile, err := implSettings.InternalProfileFromBuilder(o.Profile)
-		if err != nil {
-			return implSession.Options{}, err
-		}
-		v.Profile = &profile
 	}
 	return v, nil
 }

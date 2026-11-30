@@ -125,11 +125,15 @@ supplied builder do not affect the configuration.
 A `config.Profile` is a read-only snapshot: `Config.DefaultProfile` and
 `Session.DefaultProfile` return one, and nothing takes one. To change a few
 settings of a profile, derive a builder from it with `Profile.Builder` and
-pass the builder, to `WithDefaultProfile` or to `execopt.Options.Profile`:
+pass the builder to `WithDefaultProfile`. To change settings for some
+executions only, set the matching `execopt.Options` fields; each field left
+unset keeps the session's value:
 
 ```go
-reads := session.DefaultProfile().Builder().WithConsistency(cql.ConsistencyOne)
-opts, err := session.CompileOptions(execopt.Options{Profile: reads})
+reads, err := session.CompileOptions(execopt.Options{
+	Consistency: cql.Some(cql.ConsistencyOne),
+	Routing:     routing.NewPolicy(routing.Options{Datacenter: "dc2"}),
+})
 ```
 
 A `config.Profile{...}` literal leaves every unset field zero instead of the

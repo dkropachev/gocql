@@ -653,8 +653,8 @@ func (c Config) String() string {
 	return w.String()
 }
 
-// DefaultProfile returns the execution defaults of statements that pass no
-// Profile: the profile WithDefaultProfile chose, or the driver's. Derive
+// DefaultProfile returns the execution defaults every statement starts
+// from: the profile WithDefaultProfile chose, or the driver's. Derive
 // another profile from it with Profile.Builder. The zero Config returns the
 // zero Profile, which is not built.
 func (c Config) DefaultProfile() Profile {
@@ -697,15 +697,16 @@ type ProfileBuilder struct {
 
 // NewProfile starts a profile from the driver's defaults, which
 // ProfileBuilder lists, not from any session's: to change a few settings of
-// the profile a session runs with, for execopt.Options.Profile, start from
+// the profile a session runs with, start from
 // gocql.Session.DefaultProfile().Builder() or Config.DefaultProfile().Builder()
-// instead.
+// instead. To change settings for some executions only, set the matching
+// execopt.Options fields.
 func NewProfile() *ProfileBuilder {
 	return &ProfileBuilder{profile: *implSettings.DefaultConfig().DefaultProfile, started: true}
 }
 
-// Validate checks the profile as ConfigBuilder.WithDefaultProfile and
-// execopt.Options.Profile do when they take the builder, so a package-level
+// Validate checks the profile as ConfigBuilder.WithDefaultProfile does when
+// it takes the builder, so a package-level
 // profile can be checked early, such as in a test. The
 // cql.ValidationError of a setting names its setter in Field, such as
 // "WithPageSize"; a nil or zero ProfileBuilder, or one derived from a
@@ -715,8 +716,8 @@ func (p *ProfileBuilder) Validate() error {
 	return err
 }
 
-// engineProfile validates p for execopt.Options.Profile, as Validate
-// describes, and returns its profile.
+// engineProfile validates p, as Validate describes, and returns its
+// profile.
 func (p *ProfileBuilder) engineProfile() (implSettings.Profile, error) {
 	if p == nil || !p.started {
 		return implSettings.Profile{}, &cql.ValidationError{Field: "Profile", Err: errors.New("zero ProfileBuilder; start one with config.NewProfile")}

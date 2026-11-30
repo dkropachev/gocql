@@ -363,8 +363,6 @@ func TestSession(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
 			// The default profile already prefetches one page.
-			profile := config.NewProfile().WithConsistency(cql.ConsistencyAll).WithPageSize(100)
-			require.NoError(t, profile.Validate())
 			// Session setters are replaced by atomic profile snapshots. Fractional
 			// prefetch became a bounded count of zero or one physical page.
 			session := func() *gocql.Session {
@@ -372,7 +370,7 @@ func TestSession(t *testing.T) {
 				(*implSession.Session)(opaqueStorageValue).Data().InternalLogger = logging.Nop()
 				return opaqueStorageValue
 			}()
-			profileOptions, err := resolveOptions(session, execopt.Options{Profile: profile})
+			profileOptions, err := resolveOptions(session, execopt.Options{Consistency: cql.Some(cql.ConsistencyAll), PageSize: 100})
 			require.NoError(t, err)
 			runtimeFor(session).InternalSetProfile(&profileOptions.InternalProfile)
 			defer session.Close()

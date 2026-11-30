@@ -10,10 +10,6 @@ var (
 	ConfigResolve = NewSlot("config.Config.resolve")
 	// ProfileFromEngine holds func(settings.Profile) config.Profile.
 	ProfileFromEngine = NewSlot("config.Profile.fromEngine")
-	// ProfileBuilderToEngine holds func(*config.ProfileBuilder)
-	// (settings.Profile, error): the builder's profile, validated for
-	// execopt.Options.Profile.
-	ProfileBuilderToEngine = NewSlot("config.ProfileBuilder.toEngine")
 )
 
 // Package cql's codec runtime, which the engine drives. Each comment names the

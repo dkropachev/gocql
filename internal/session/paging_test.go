@@ -212,7 +212,7 @@ func TestPaging(t *testing.T) {
 			profile.Prefetch = 1
 			b := runtimeQuery(t)
 			defer b.Close()
-			rows := codecTestMust(Run(context.Background(), s, b, testOptions(Options{Profile: new(profile)})))
+			rows := codecTestMust(Run(context.Background(), s, b, testOptions(withProfile(Options{}, new(profile)))))
 			defer rows.Close()
 			var row cql.Bytes
 			waitRequests := func(want int32) {
@@ -268,7 +268,7 @@ func TestPaging(t *testing.T) {
 						}()
 						b := runtimeQuery(t)
 						defer b.Close()
-						rows := codecTestMust(Run(context.Background(), s, b, testOptions(Options{Profile: handle})))
+						rows := codecTestMust(Run(context.Background(), s, b, testOptions(withProfile(Options{}, handle))))
 						defer rows.Close()
 						if mode == "budget" {
 							RowsData(rows).history.InternalMaxCount = 1
@@ -351,7 +351,7 @@ func TestPaging(t *testing.T) {
 					}()
 					b := runtimeQuery(t)
 					defer b.Close()
-					rows := codecTestMust(Run(context.Background(), s, b, testOptions(Options{Profile: handle})))
+					rows := codecTestMust(Run(context.Background(), s, b, testOptions(withProfile(Options{}, handle))))
 					defer rows.Close()
 					var dst cql.Bytes
 					if !rows.NextInto(&dst) || string(ownedBytesForTest(dst)) != "one" {
@@ -424,7 +424,7 @@ func TestPaging(t *testing.T) {
 			defer cancel()
 			b := runtimeQuery(t)
 			defer b.Close()
-			rows := codecTestMust(Run(ctx, s, b, testOptions(Options{Profile: handle})))
+			rows := codecTestMust(Run(ctx, s, b, testOptions(withProfile(Options{}, handle))))
 			defer rows.Close()
 			var dst cql.Bytes
 			if !rows.NextInto(&dst) {
@@ -569,7 +569,7 @@ func TestPaging(t *testing.T) {
 			bound := runtimeQuery(t)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			rows, err := Run(ctx, s, bound, testOptions(Options{Profile: profile}))
+			rows, err := Run(ctx, s, bound, testOptions(withProfile(Options{}, profile)))
 			if err != nil {
 				t.Fatal(err)
 			}

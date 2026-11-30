@@ -87,15 +87,10 @@ func TestRouting(t *testing.T) {
 		for i, options := range policies {
 			policy := routing.NewPolicy(options)
 			for _, oneHost := range []bool{false, true} {
-				builder := config.NewProfile()
-				fixtureProfile(builder)
-				handle := builder.WithRouting(v2UnavailableHostsRouting{Policy: policy, oneHost: oneHost})
-				if err := handle.Validate(); err != nil {
-					t.Fatal(err)
-				}
+				handle := v2UnavailableHostsRouting{Policy: policy, oneHost: oneHost}
 				ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 				var row cql.DynamicRow
-				_, queryErr := session.UnpreparedEach(ctx, hostIDStatement, cql.EmptyParams{}, &row, func(*cql.DynamicRow) error { return nil }, bindOptions(session, execopt.Options{Profile: handle}))
+				_, queryErr := session.UnpreparedEach(ctx, hostIDStatement, cql.EmptyParams{}, &row, func(*cql.DynamicRow) error { return nil }, bindOptions(session, execopt.Options{Routing: handle}))
 				if ctx.Err() != nil {
 					t.Errorf("policy %d oneHost=%t hung when every host was down: %v", i, oneHost, queryErr)
 				}

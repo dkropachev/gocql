@@ -8,7 +8,6 @@ import (
 	"errors"
 	"math"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -18,14 +17,26 @@ import (
 	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/retry"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
+// snapshotRouting is an application routing policy, which compiling options
+// keeps as it is.
+type snapshotRouting struct{ name string }
+
+func (snapshotRouting) Pick(routing.Info, *metadata.Snapshot) (metadata.Route, bool) {
+	return metadata.Route{}, false
+}
+
+func (snapshotRouting) Fallback(routing.Info, *metadata.Snapshot) routing.Plan { return nil }
+
 func TestPublicOptionsSnapshot(t *testing.T) {
-	builder := config.NewProfile().WithPageSize(11)
 	payload := []byte("original")
 	want := execopt.Options{
 		Retry: retry.Safe{MaxAttempts: 7}, Speculation: retry.NoSpeculation{}, Keyspace: "ks",
+		Routing:       snapshotRouting{"own"},
 		CustomPayload: []cql.PayloadEntry{{Key: "key", Value: payload}},
 		Timeout:       cql.Some(time.Second), PageTimeout: cql.Some(2 * time.Second),
 		Prefetch: cql.Some(false), PageSize: 5, Now: cql.Some(time.Unix(456, 0).UTC()),
@@ -49,18 +60,23 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 			t.Fatalf("SerialConsistency %v = %v, want a SerialConsistency cql.ValidationError", level, err)
 		}
 	}
-	withProfile := want
-	withProfile.Profile = builder
-	bound := codecTestMust(compileOptions(withProfile))
-	builder.WithPageSize(99)
+	if _, err := compileOptions(execopt.Options{Routing: routing.NewPolicy(routing.Options{MaxRemoteHostsPerDC: -1})}); err == nil {
+		t.Fatal("a routing policy with invalid options was accepted")
+	}
+	sampled := 0
+	withSampler := want
+	withSampler.CQLTraceSampler = func(routing.Info) bool { sampled++; return true }
+	bound := codecTestMust(compileOptions(withSampler))
 	payload[0] = 'X'
 	got := bound.Values()
-	if profileValues(got.Profile).PageSize != 11 || string(got.CustomPayload[0].Value) != "original" {
-		t.Fatal("bound public options borrowed caller profile builder or payload")
+	if string(got.CustomPayload[0].Value) != "original" {
+		t.Fatal("bound public options borrowed the caller's payload")
 	}
-	got.Profile.WithPageSize(100)
+	if got.CQLTraceSampler == nil || !got.CQLTraceSampler(routing.Info{}) || sampled != 1 {
+		t.Fatal("bound public options lost the CQL trace sampler")
+	}
 	got.CustomPayload[0].Key = "changed"
-	if again := bound.Values(); profileValues(again.Profile).PageSize != 11 || again.CustomPayload[0].Key != "key" {
+	if again := bound.Values(); again.CustomPayload[0].Key != "key" {
 		t.Fatal("Values exposed mutable bound storage")
 	}
 	if zero := (execopt.CompiledOptions{}).Values(); !reflect.DeepEqual(zero, execopt.Options{}) {
@@ -68,10 +84,9 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 	}
 }
 
-// TestOptionsNowAndProfile checks the validation of the fields only the
-// public options can get wrong: a Now whose seconds do not fit in an int32
-// and a Profile builder, whose errors name its setter.
-func TestOptionsNowAndProfile(t *testing.T) {
+// TestOptionsNow checks the validation of the field only the public options
+// can get wrong: a Now whose seconds do not fit in an int32.
+func TestOptionsNow(t *testing.T) {
 	field := func(err error) string {
 		if v, ok := errors.AsType[*cql.ValidationError](err); ok {
 			return v.Field
@@ -86,12 +101,6 @@ func TestOptionsNowAndProfile(t *testing.T) {
 	got := codecTestMust(compileOptions(execopt.Options{Now: cql.Some(time.Unix(1234, 999))}))
 	if seconds := implSession.CompiledOptions(got).Values().Now; !seconds.Set || seconds.Value != 1234 {
 		t.Fatalf("Now is sent as %+v, want 1234 seconds", seconds)
-	}
-	if _, err := compileOptions(execopt.Options{Profile: &config.ProfileBuilder{}}); field(err) != "Profile" {
-		t.Fatalf("zero ProfileBuilder = %v, want a Profile ValidationError", err)
-	}
-	if _, err := compileOptions(execopt.Options{Profile: config.NewProfile().WithPageSize(-1)}); field(err) != "WithPageSize" {
-		t.Fatalf("negative page size = %v, want a WithPageSize ValidationError", err)
 	}
 }
 
@@ -115,30 +124,6 @@ func roundTripOptions(t *testing.T, o execopt.Options) execopt.Options {
 		t.Fatal(err)
 	}
 	return execopt.CompiledOptions(compiled).Values()
-}
-
-func TestOptionsProfileMustBeBuilt(t *testing.T) {
-	literal := config.Profile{PageSize: 1000}
-	_, err := compileOptions(execopt.Options{Profile: literal.Builder()})
-	if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "Profile" || !strings.Contains(err.Error(), "NewProfile") {
-		t.Fatalf("compiling a Profile literal = %v, want a profile ValidationError naming NewProfile", err)
-	}
-	built := defaultProfile()
-	built.PageSize = 1000
-	compiled := codecTestMust(compileOptions(execopt.Options{Profile: built.Builder()}))
-	got := execopt.CompiledOptions(compiled).Values().Profile
-	if got == nil {
-		t.Fatal("compiled options lost the profile")
-	}
-	if p := profileValues(got); p.PageSize != 1000 || !p.InternalBuilt() {
-		t.Fatalf("edited driver profile = %+v", p)
-	}
-}
-
-// profileValues returns the validated settings of a profile builder, so a
-// test can read its values back.
-func profileValues(b *config.ProfileBuilder) implSettings.Profile {
-	return codecTestMust(implSettings.InternalProfileFromBuilder(b))
 }
 
 // Keep public records and their implementation counterparts synchronized as

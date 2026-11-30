@@ -230,9 +230,8 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 // are laid over the session's profile: each field the call's options set
 // wins, and the fields they leave unset keep the view's. A view that
 // speculates and a call that adds execopt.Options.CQLTrace thus run with both.
-// The order, lowest first, is the session's default profile, the profile an
-// execopt.Options.Profile names (the call's, or else the view's), the view's
-// other fields, then the call's. execopt.Options describes when each field is
+// The order, lowest first, is the session's default profile, the view's
+// fields, then the call's. execopt.Options describes when each field is
 // set. A zero execopt.CompiledOptions passed to a call counts as none.
 //
 // Laying options over a view's defaults compiles the combination once and

@@ -90,8 +90,8 @@ a stream's receive mode.
   and each call passes a pointer to the frozen result. `Prepared.With`
   returns a view whose calls use given defaults instead of the session's;
   options passed to a call are laid over them field by field, so the order,
-  lowest first, is the session's profile, `execopt.Options.Profile`, the view's
-  other fields, then the call's. The combination is compiled once and cached
+  lowest first, is the session's profile, the view's fields, then the
+  call's. The combination is compiled once and cached
   in a few slots on the view, keyed by the call's compiled options, so a warm
   call allocates nothing, also when one set of options is shared by many
   views. The view shares the preparation and its pool, so it is

@@ -83,7 +83,7 @@ func TestPageAccounting(t *testing.T) {
 			b := runtimeQuery(t)
 			defer b.Close()
 			before := s.Metrics()
-			rows, err := Run(context.Background(), s, b, testOptions(Options{Profile: &profile, Observer: hooksOf(observer)}))
+			rows, err := Run(context.Background(), s, b, testOptions(withProfile(Options{Observer: hooksOf(observer)}, &profile)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -136,7 +136,7 @@ func TestPageLatency(t *testing.T) {
 	b := runtimeQuery(t)
 	defer b.Close()
 	observer := new(pageObserver)
-	rows, err := Run(context.Background(), s, b, testOptions(Options{Profile: &profile, Observer: hooksOf(observer)}))
+	rows, err := Run(context.Background(), s, b, testOptions(withProfile(Options{Observer: hooksOf(observer)}, &profile)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestFailedPrefetchWaited(t *testing.T) {
 	b := runtimeQuery(t)
 	defer b.Close()
 	observer := new(pageObserver)
-	rows, err := Run(context.Background(), s, b, testOptions(Options{Profile: &profile, Observer: hooksOf(observer)}))
+	rows, err := Run(context.Background(), s, b, testOptions(withProfile(Options{Observer: hooksOf(observer)}, &profile)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,9 +396,9 @@ func TestCQLTraceSampler(t *testing.T) {
 		return ctx, nil
 	}}
 	for _, options := range []Options{
-		{Profile: &profile, Observer: hooks},
-		{Profile: &profile, Observer: hooks},
-		{Profile: &profile, Observer: hooks, CQLTrace: cql.Some(true)},
+		withProfile(Options{Observer: hooks}, &profile),
+		withProfile(Options{Observer: hooks}, &profile),
+		withProfile(Options{Observer: hooks, CQLTrace: cql.Some(true)}, &profile),
 	} {
 		if _, err := Exec(context.Background(), s, b, testOptions(options)); err != nil {
 			t.Fatal(err)

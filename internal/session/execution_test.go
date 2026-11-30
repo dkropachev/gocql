@@ -300,7 +300,7 @@ func TestExecution(t *testing.T) {
 					defer cancel()
 					done := make(chan error, 1)
 					go func() {
-						_, err := Exec(ctx, s, b, testOptions(Options{Observer: hooksOf(observer), Profile: generalPathProfile()}))
+						_, err := Exec(ctx, s, b, testOptions(withProfile(Options{Observer: hooksOf(observer)}, generalPathProfile())))
 						done <- err
 					}()
 					select {
@@ -663,7 +663,7 @@ func TestExecution(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			bound := runtimeQuery(t)
-			page, err := RunPage(ctx, s, bound, implCql.StartPage(), 0, testOptions(Options{Profile: handle}))
+			page, err := RunPage(ctx, s, bound, implCql.StartPage(), 0, testOptions(withProfile(Options{}, handle)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -697,7 +697,7 @@ func TestExecution(t *testing.T) {
 			bound := runtimeQuery(t)
 			finished := make(chan error, 1)
 			go func() {
-				page, err := RunPage(ctx, s, bound, implCql.StartPage(), 0, testOptions(Options{Profile: handle}))
+				page, err := RunPage(ctx, s, bound, implCql.StartPage(), 0, testOptions(withProfile(Options{}, handle)))
 				if page != nil {
 					page.Close()
 				}
@@ -793,7 +793,7 @@ func TestExecution(t *testing.T) {
 					defer b.Close()
 					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 					defer cancel()
-					page, err := RunPage(ctx, s, b, implCql.StartPage(), 0, testOptions(Options{Profile: handle, Idempotent: implCql.Some(true), Consistency: tc.consistency}))
+					page, err := RunPage(ctx, s, b, implCql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: implCql.Some(true), Consistency: tc.consistency}, handle)))
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -828,7 +828,7 @@ func TestExecution(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			bound := runtimeQuery(t)
-			page, err := RunPage(ctx, s, bound, implCql.StartPage(), 0, testOptions(Options{Profile: handle, Idempotent: implCql.Some(true), CQLTrace: implCql.Some(true)}))
+			page, err := RunPage(ctx, s, bound, implCql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: implCql.Some(true), CQLTrace: implCql.Some(true)}, handle)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -873,7 +873,7 @@ func TestExecution(t *testing.T) {
 					BoundData(b).InternalRequest.routing.StatementKind = kind
 					result := make(chan error, 1)
 					go func() {
-						page, err := RunPage(context.Background(), s, b, implCql.StartPage(), 0, testOptions(Options{Profile: handle, Idempotent: implCql.Some(true)}))
+						page, err := RunPage(context.Background(), s, b, implCql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: implCql.Some(true)}, handle)))
 						if page != nil {
 							page.Close()
 						}

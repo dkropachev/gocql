@@ -1507,7 +1507,7 @@ func TestStream(t *testing.T) {
 			defer cancel()
 			b := runtimeQuery(t)
 			defer b.Close()
-			cursor, err := RunStream(ctx, s, b, cql.StreamOneColumn(cql.StreamByteSlice), StreamOptions{Incremental: true, Options: Options{Profile: handle}, Limits: transport.StreamLimits{MaxMetadataBytes: 20000}})
+			cursor, err := RunStream(ctx, s, b, cql.StreamOneColumn(cql.StreamByteSlice), StreamOptions{Incremental: true, Options: withProfile(Options{}, handle), Limits: transport.StreamLimits{MaxMetadataBytes: 20000}})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -147,13 +147,10 @@ func TestWorkCountsPerf(t *testing.T) {
 				t.Run(mode, func(t *testing.T) {
 					s, conns, peers := runtimeTestSession(t, 1)
 					observer := new(testObserver)
-					profile := defaultProfile()
-					profile.Prefetch = false
+					options := execopt.Options{Prefetch: cql.Some(false), Idempotent: cql.Some(true)}
 					if enabled {
-						profile.Speculation = speculation{}
+						options.Speculation = speculation{}
 					}
-					handle := profile.Builder()
-					options := execopt.Options{Profile: handle, Idempotent: cql.Some(true)}
 					if mode == "default" {
 						options = execopt.Options{}
 					}
@@ -327,9 +324,7 @@ func TestWorkCountsPerf(t *testing.T) {
 									s, cs, ps := runtimeTestSession(t, 1)
 									bound := runtimeQuery(t)
 									defer bound.Close()
-									profile := defaultProfile()
-									profile.Prefetch = prefetch == 1
-									options := execopt.Options{Profile: profile.Builder()}
+									options := execopt.Options{Prefetch: cql.Some(prefetch == 1)}
 									values := make([]string, cells)
 									for i := range values {
 										values[i] = "q"

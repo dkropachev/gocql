@@ -94,8 +94,8 @@ For execution options:
   returns a view of the statement whose calls use them; the view shares the
   preparation, and options passed to a call are laid over its defaults field
   by field: a view that speculates and a call that sets `CQLTrace` do both.
-  The order, lowest first, is the session's profile, `execopt.Options.Profile`,
-  the view's other fields, then the call's.
+  The order, lowest first, is the session's profile, the view's fields, then
+  the call's. A field none of them sets keeps the session's value.
 - Use a request context deadline for a per-request time limit.
 
 Compiled options snapshot explicit overrides and the originating session's defaults.

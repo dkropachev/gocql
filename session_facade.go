@@ -364,14 +364,12 @@ func (s *Session) Observer() observe.Hooks { return s.internal().Observer() }
 
 // DefaultProfile returns a copy of the session's default profile
 // (config.ConfigBuilder.WithDefaultProfile), the one every execution starts
-// from. Derive a per-call profile, for execopt.Options.Profile, from it, so
-// that the settings it does not change stay the session's:
+// from. To change some settings for some executions, set the matching
+// execopt.Options fields; the settings they leave unset stay the session's:
 //
-//	reads := session.DefaultProfile().Builder().WithConsistency(cql.ConsistencyOne)
-//	options, err := session.CompileOptions(execopt.Options{Profile: reads})
+//	options, err := session.CompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
 //
-// config.NewProfile, by contrast, starts from the driver's defaults. A zero
-// Session returns the driver's default profile.
+// A zero Session returns the driver's default profile.
 func (s *Session) DefaultProfile() config.Profile {
 	p := s.internal().DefaultProfile()
 	if p == nil {

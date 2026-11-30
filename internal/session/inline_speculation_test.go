@@ -87,7 +87,7 @@ func TestInlineSpeculation(t *testing.T) {
 			_, _ = peers[fast.peer].Write(frame)
 		}()
 		bound := runtimeQuery(t)
-		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(Options{Profile: &profile, Idempotent: cql.Some(true)}))
+		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: cql.Some(true)}, &profile)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +138,7 @@ func TestInlineSpeculation(t *testing.T) {
 		defer cancel()
 		for range 50 {
 			bound := runtimeQuery(t)
-			page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(Options{Profile: &profile, Idempotent: cql.Some(true)}))
+			page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: cql.Some(true)}, &profile)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -209,7 +209,7 @@ func TestInlineSpeculation(t *testing.T) {
 			served <- second.at.Sub(first.at)
 		}()
 		bound := runtimeQuery(t)
-		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(Options{Profile: &profile, Idempotent: cql.Some(true)}))
+		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: cql.Some(true)}, &profile)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -282,7 +282,7 @@ func TestInlineSpeculation(t *testing.T) {
 		}()
 		bound := runtimeQuery(t)
 		defer bound.Close()
-		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(Options{Profile: &profile, Idempotent: cql.Some(true)}))
+		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: cql.Some(true)}, &profile)))
 		if page != nil {
 			page.Close()
 		}
@@ -439,7 +439,7 @@ func TestNegativeSpeculationDelayFails(t *testing.T) {
 		defer cancel()
 		bound := runtimeQuery(t)
 		defer bound.Close()
-		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(Options{Profile: &profile, Idempotent: cql.Some(true)}))
+		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: cql.Some(true)}, &profile)))
 		if page != nil {
 			page.Close()
 		}

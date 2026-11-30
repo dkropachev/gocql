@@ -558,7 +558,7 @@ func TestQuery(t *testing.T) {
 			statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 			profile := settings.InternalDefaultProfile()
 			profile.Retry = eachRetryAfterDelay{}
-			q := codecTestMust(unpreparedQuery(s, statement, Options{Profile: new(profile), Timeout: cql.Option[time.Duration]{Set: true, Value: 5 * time.Minute}}))
+			q := codecTestMust(unpreparedQuery(s, statement, withProfile(Options{Timeout: cql.Option[time.Duration]{Set: true, Value: 5 * time.Minute}}, new(profile))))
 			t.Cleanup(q.Close)
 			ctx, cancel := context.WithCancel(context.Background())
 			go func() {
@@ -731,7 +731,7 @@ func TestQuery(t *testing.T) {
 			s, conns, peers := runtimeTestSession(t, 1)
 			entered, release := make(chan struct{}), make(chan struct{})
 			observer := &execVoidObserver{onAttempt: func(routing2.AttemptEvent) { close(entered); <-release }}
-			query := codecTestMust(unpreparedQuery(s, binding.Statement[cql.EmptyParams, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "INSERT INTO ks.tbl(k)VALUES(1)", Params: cql.NoParams}, Options{Observer: hooksOf(observer), Profile: generalPathProfile()}))
+			query := codecTestMust(unpreparedQuery(s, binding.Statement[cql.EmptyParams, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "INSERT INTO ks.tbl(k)VALUES(1)", Params: cql.NoParams}, withProfile(Options{Observer: hooksOf(observer)}, generalPathProfile())))
 			defer query.Close()
 			served := make(chan struct{})
 			go func() {
@@ -977,7 +977,7 @@ func TestQuery(t *testing.T) {
 			})
 			profile := settings.InternalDefaultProfile()
 			profile.Retry = pinRetryNext{}
-			q := pinTestQuery(t, s, testOptions(Options{Profile: new(profile)}))
+			q := pinTestQuery(t, s, testOptions(withProfile(Options{}, new(profile))))
 			for range 16 {
 				mu.Lock()
 				failNext = true

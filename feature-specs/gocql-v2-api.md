@@ -881,8 +881,7 @@ func (s *Session) RunConditionalBatch[X any](context.Context, *Batch, cql.RowDec
 A view made by Prepared.With keeps its execopt.CompiledOptions as defaults, and
 the options a call passes are laid over them field by field, as options are
 laid over a profile: the order, lowest first, is the session's default
-profile, execopt.Options.Profile (the call's, else the view's), the view's other
-fields, then the call's. Observers join, view first; a HostID brings its
+profile, the view's fields, then the call's. Observers join, view first; a HostID brings its
 ShardID and AnyShardFallback. The combination is compiled once and cached in a
 few atomic slots on the view, keyed by the call's compiled options, so a warm
 call allocates nothing, also when one set of options is shared by many views.
@@ -1476,7 +1475,6 @@ type CompiledOptions struct { /* frozen, resolved options */ }
 func (CompiledOptions) Values() Options          // a copy, to derive other options
 
 type Options struct {
-    Profile *config.ProfileBuilder                // replaces the session profile whole; validated and copied when compiled
     Consistency cql.Option[cql.Consistency]
     SerialConsistency cql.Option[cql.Consistency] // cql.ConsistencySerial or cql.ConsistencyLocalSerial; unset inherits
     Timeout cql.Option[time.Duration]             // replaces the profile timeout; Some(0): no limit
@@ -1492,6 +1490,8 @@ type Options struct {
     ShardID cql.Option[uint32]                    // strict unless AnyShardFallback
     AnyShardFallback cql.Option[bool]             // Some(true) requires ShardID: may use another shard of HostID
     Retry retry.Policy                            // nil inherits; retry.NeverRetry{} disables
+    Routing routing.Policy                        // nil inherits; invalid routing.NewPolicy options fail compiling
+    CQLTraceSampler func(routing.Info) bool       // nil inherits; a set CQLTrace wins
     Speculation retry.SpeculationPolicy           // nil inherits; retry.NoSpeculation{} disables
     Observer observe.Hooks                        // joined after the session's hooks
     NoSessionObserver cql.Option[bool]            // Some(true) leaves the session's observer out
@@ -1514,7 +1514,7 @@ type Profile struct {
     /* unexported built mark */
 }
 func NewProfile() *ProfileBuilder // starts from the driver's defaults, not a session's
-func (*ProfileBuilder) Validate() error // as WithDefaultProfile and Options.Profile validate it
+func (*ProfileBuilder) Validate() error // as WithDefaultProfile validates it
 // With* setters: WithConsistency, WithSerialConsistency, WithTimeout,
 // WithPageTimeout, WithPageSize, WithPrefetch, WithRetry, WithRouting,
 // WithSpeculation, WithIdempotent; zero turns WithTimeout off and
@@ -1570,14 +1570,10 @@ no tracing/timestamp/keyspace override. Override validation returns typed
 errors, not panics. A profile is a plain value, made by `ProfileBuilder.Build`:
 it carries an unexported built mark, so a `Profile{...}` literal, whose unset
 fields would be zero rather than the defaults, fails `WithDefaultProfile` at
-Build, and its `Builder()` fails `execopt.Options.Profile` at compile time. A
-copy of a built profile stays built. `execopt.Options.Profile` takes a
-`*config.ProfileBuilder`, which compiling copies and validates as
-`WithDefaultProfile` does: the `cql.ValidationError` names the builder's
-setter in its `Field`, and a zero `ProfileBuilder` fails with `Field`
-`Profile`. Build copies the default profile and compiling copies the
-execopt.Options.Profile builder, so changing a builder or Profile after it
-was handed over has no effect. Admission validates nothing and
+Build. A copy of a built profile stays built. execopt.Options has no profile:
+each of its fields overrides one setting of the session's profile, and a field
+left unset keeps the session's value. Build copies the default profile, so
+changing a builder or Profile after it was handed over has no effect. Admission validates nothing and
 shares the resolved options across attempts/pages; CustomPayload is copied once,
 when the options are compiled.
 Defaults:

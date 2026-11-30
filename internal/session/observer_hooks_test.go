@@ -66,7 +66,7 @@ func TestObserverHooks(t *testing.T) {
 
 	// The general path, where attempts run on goroutines of their own.
 	general := new(attemptHookOnly)
-	if _, err := Exec(ctx, s, b, testOptions(Options{Observer: hooksOf(general), Profile: generalPathProfile()})); err != nil {
+	if _, err := Exec(ctx, s, b, testOptions(withProfile(Options{Observer: hooksOf(general)}, generalPathProfile()))); err != nil {
 		t.Fatal(err)
 	}
 	if general.attempts.Load() != 1 || !general.sawCtx.Load() {
@@ -93,7 +93,7 @@ func TestAttemptFields(t *testing.T) {
 		}}
 		options := Options{Observer: o, Consistency: cql.Some(cql.ConsistencyLocalQuorum)}
 		if general {
-			options.Profile = generalPathProfile()
+			options = withProfile(options, generalPathProfile())
 		}
 		if _, err := Exec(context.Background(), s, b, testOptions(options)); err != nil {
 			t.Fatal(err)

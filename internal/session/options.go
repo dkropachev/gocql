@@ -27,13 +27,10 @@ type frozenOptions struct {
 	// they were built without one.
 	rt *InternalSessionRuntime
 	// resolved holds the profile merged with the values, the values
-	// themselves and their encoded parameters blocks.
+	// themselves and their encoded parameters blocks. It is final for rt's
+	// session; options built without a session, or executed on another one,
+	// are resolved again for each execution.
 	resolved InternalResolvedOptions
-	// bound reports that resolved is final: the options were built for a
-	// session or name their own profile. Unbound options, built without a
-	// session, are resolved again for each execution, and so are bound
-	// options executed on a session other than rt.
-	bound bool
 }
 
 // layerOptions returns over laid on base field by field, as the options of a
@@ -127,8 +124,11 @@ func overlayOptions(base, over Options) Options {
 	if !over.Observer.IsZero() {
 		out.Observer = observe.Join(base.Observer, over.Observer)
 	}
-	if over.Profile != nil {
-		out.Profile = over.Profile
+	if over.Routing != nil {
+		out.Routing = over.Routing
+	}
+	if over.CQLTraceSampler != nil {
+		out.CQLTraceSampler = over.CQLTraceSampler
 	}
 	if over.privateStorage.InternalConnection != nil {
 		out.privateStorage.InternalConnection = over.privateStorage.InternalConnection
@@ -171,11 +171,8 @@ var noOptionValues Options
 
 // NewCompiledOptions validates values and freezes them, resolved for session, so
 // executions use them as they are. CompiledOptions built without a session are
-// resolved again on each execution, unless they name their own profile. The
-// custom payload is copied, including borrowed bytes, so later changes to it
-// do not reach the CompiledOptions. values.Profile is kept, not copied: the
-// caller passes a profile it no longer changes, as the public facade does
-// when it converts the caller's Profile.
+// resolved again on each execution. The custom payload is copied, including
+// borrowed bytes, so later changes to it do not reach the CompiledOptions.
 func NewCompiledOptions(session *implCluster.Core, values Options) (CompiledOptions, error) {
 	values, err := cloneQueryOptions(values)
 	if err != nil {
@@ -185,10 +182,8 @@ func NewCompiledOptions(session *implCluster.Core, values Options) (CompiledOpti
 	if session != nil {
 		owner = InternalRuntimeFor(session)
 	}
-	// Without its own profile, o resolves against the session's.
-	sessionProfile := owner != nil && values.Profile == nil
 	var base *settings.Profile
-	if sessionProfile {
+	if owner != nil {
 		base = owner.InternalProfile
 	}
 	if owner != nil {
@@ -210,8 +205,7 @@ func NewCompiledOptions(session *implCluster.Core, values Options) (CompiledOpti
 		keyspace = owner.config.Keyspace
 	}
 	resolved.templates = newOptionTemplates(&resolved.InternalProfile, &resolved.InternalOptions, keyspace)
-	bound := values.Profile != nil || sessionProfile
-	return CompiledOptions{p: &frozenOptions{rt: owner, bound: bound, resolved: resolved}}, nil
+	return CompiledOptions{p: &frozenOptions{rt: owner, resolved: resolved}}, nil
 }
 
 // Values returns a copy of the values o was built from, to derive other
@@ -219,10 +213,6 @@ func NewCompiledOptions(session *implCluster.Core, values Options) (CompiledOpti
 func (o CompiledOptions) Values() Options {
 	v := *o.values()
 	v.CustomPayload = append([]cql.PayloadEntry(nil), v.CustomPayload...)
-	if v.Profile != nil {
-		profile := *v.Profile
-		v.Profile = &profile
-	}
 	return v
 }
 
@@ -233,11 +223,10 @@ func (o CompiledOptions) values() *Options {
 	return &o.p.resolved.InternalOptions
 }
 
-// final reports whether o's resolution holds for rt as it is: o was bound for
-// rt's session, or names its own profile without having been bound to a
-// session.
+// final reports whether o's resolution holds for rt as it is: o was built
+// for rt's session.
 func (o CompiledOptions) final(rt *InternalSessionRuntime) bool {
-	return o.p.bound && (o.p.rt == rt || o.p.rt == nil)
+	return o.p.rt != nil && o.p.rt == rt
 }
 
 // resolve returns o resolved for rt: the zero CompiledOptions and options bound

@@ -53,8 +53,8 @@ func (s *Session) Prepare[P, R any](ctx context.Context, statement binding.State
 
 // CompileOptions validates options and resolves them for s into CompiledOptions,
 // for one-shot executions; the zero Options gives the zero CompiledOptions. The
-// custom payload and the profile are copied, so later changes to options do
-// not reach the result. CompiledOptions executed on another session are resolved
+// custom payload is copied, so later changes to options do not reach the
+// result. CompiledOptions executed on another session are resolved
 // again for it on each execution.
 func (s *Session) CompileOptions(options Options) (CompiledOptions, error) {
 	if s == nil {
