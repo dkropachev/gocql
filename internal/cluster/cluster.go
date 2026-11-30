@@ -150,11 +150,6 @@ type InternalClusterSettings struct {
 	// The maximum amount of time to wait for schema agreement in a cluster after
 	// receiving a schema change frame. (default: 60s)
 	MaxWaitSchemaAgreement time.Duration
-	// NoSchemaChangeWait is set when a schema change does not wait for
-	// agreement (config.SchemaChangeWaitNone). MaxWaitSchemaAgreement still
-	// bounds Session.AwaitSchemaAgreement, but the configuration report
-	// gives 0, "do not wait".
-	NoSchemaChangeWait bool
 	// ProtoVersion is the native protocol version every connection speaks, 4
 	// or 5. The driver negotiates none: a server that does not speak it fails
 	// the connection.
@@ -322,6 +317,11 @@ type InternalClusterSettings struct {
 	//
 	// Default: false
 	DisableDriverConfigReporting bool
+	// NoSchemaChangeWait is set when a schema change does not wait for
+	// agreement (config.SchemaChangeWaitNone). MaxWaitSchemaAgreement still
+	// bounds Session.AwaitSchemaAgreement, but the configuration report
+	// gives 0, "do not wait".
+	NoSchemaChangeWait bool
 }
 
 // newClusterSettings generates a new config for the default cluster implementation.

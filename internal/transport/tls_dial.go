@@ -266,6 +266,7 @@ func (d *InternalV2TLSHostDialer) selectedTLS(ctx context.Context, host metadata
 	}
 	return c, nil
 }
+
 // noteSourceErr logs a warning when err, the TLS source's Err(), is not nil
 // and is not the error it reported last, so a reload that keeps failing is
 // logged once per failed check rather than once per dial.
@@ -283,10 +284,10 @@ func (d *InternalV2TLSHostDialer) noteSourceErr(err error) {
 // panicking on an error type that is not comparable.
 func sameError(a, b error) bool {
 	if a == nil || b == nil {
-		return a == b
+		return a == b //nolint:errorlint // identity of the last reported error, not a match
 	}
 	t := reflect.TypeOf(a)
-	return t == reflect.TypeOf(b) && t.Comparable() && a == b
+	return t == reflect.TypeOf(b) && t.Comparable() && a == b //nolint:errorlint // identity, not a match
 }
 
 func (d *InternalV2TLSHostDialer) raw(ctx context.Context, target endpoint.DialTarget) (net.Conn, error) {

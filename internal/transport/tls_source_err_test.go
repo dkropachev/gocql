@@ -23,7 +23,7 @@ import (
 type erringTLSSource struct{ err error }
 
 func (s *erringTLSSource) TLSConfig() *tls.Config { return &tls.Config{} }
-func (s *erringTLSSource) Err() error            { return s.err }
+func (s *erringTLSSource) Err() error             { return s.err }
 
 // uncomparableErr is an error type whose values cannot be compared with ==.
 type uncomparableErr struct{ parts []string }

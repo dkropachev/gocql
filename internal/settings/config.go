@@ -66,9 +66,9 @@ type Config struct {
 	// ContactPointsSetter names the setter that chose ContactPoints, for
 	// the Field of their errors: "WithContactPoints", or "" for config.New.
 	ContactPointsSetter string
-	Metadata                   MetadataOptions
-	Pool                       PoolOptions
-	Limits                     ProtocolLimits
+	Metadata            MetadataOptions
+	Pool                PoolOptions
+	Limits              ProtocolLimits
 	// ReceiveBuffer and SendBuffer are SO_RCVBUF and SO_SNDBUF in bytes;
 	// zero keeps the OS's.
 	ReceiveBuffer, SendBuffer int
