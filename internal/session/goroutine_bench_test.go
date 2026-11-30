@@ -38,7 +38,7 @@ func (p constantSpeculation) Delay(retry.Speculation) (time.Duration, bool) { re
 type delayRetry struct{ delay time.Duration }
 
 func (p delayRetry) Decide(retry.Attempt) retry.Decision {
-	return retry.Decision{Action: retry.Same, Delay: p.delay}
+	return retry.Decision{Action: retry.Same, Delay: p.delay, Replay: true}
 }
 
 // BenchmarkGoroutines measures request paths that started goroutines besides

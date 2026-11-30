@@ -26,16 +26,18 @@ import (
 // batch is checked whole before its batch log is written, so it is retried.
 //
 // It retries in place a read timeout that had enough replicas but no data,
-// and an idempotent logged batch whose batch log write timed out. It moves an
-// idempotent request that is not a possible lightweight transaction
-// (Attempt.StatementKind is cql.OrdinaryStatement) on after a coordinator
-// server error. Every other server error stops. Any other failure moves on
-// only when Attempt.Retryable holds: the error is transient, and the attempt
-// did not execute or the request is idempotent and not a possible
-// lightweight transaction. So a codec error or a closed session stops even
-// for an idempotent request, and a conditional request that may have run
-// stops after a lost connection or ErrTimeoutNoResponse even when marked
-// idempotent. The caller's cancellation or deadline never retries.
+// setting Decision.Replay for an ordinary statement, since a read changed
+// nothing, and an idempotent logged batch whose batch log write timed out.
+// It moves an idempotent request that is not a possible lightweight
+// transaction (Attempt.StatementKind is cql.OrdinaryStatement) on after a
+// coordinator server error. Every other server error stops. Any other
+// failure moves on only when Attempt.Retryable holds: the error is
+// transient, and the attempt did not execute or the request is idempotent
+// and not a possible lightweight transaction. So a codec error or a closed
+// session stops even for an idempotent request, and a conditional request
+// that may have run stops after a lost connection or ErrTimeoutNoResponse
+// even when marked idempotent. The caller's cancellation or deadline never
+// retries.
 //
 // The zero Safe is ready to use.
 type Safe struct {
@@ -67,7 +69,13 @@ func (p Safe) Decide(a Attempt) Decision {
 		return Decision{Action: Next}
 	}
 	if read, ok := errors.AsType[*cqlerr.ReadTimeoutError](a.Err); ok && read.Received >= read.BlockFor && !read.DataPresent {
-		return Decision{Action: Same}
+		// Enough replicas answered, but not the one asked for the data: the
+		// same coordinator will likely get it on a second try. A read
+		// timeout reports a read, which changed nothing, so replaying an
+		// ordinary statement is safe even when it is not marked
+		// idempotent. A possible lightweight transaction is left to the
+		// driver's rule: its read may be the Paxos round of a write.
+		return Decision{Action: Same, Replay: a.StatementKind == cql.OrdinaryStatement}
 	}
 	if write, ok := errors.AsType[*cqlerr.WriteTimeoutError](a.Err); ok && a.Idempotent && write.WriteType == cqlerr.WriteTypeBatchLog {
 		return Decision{Action: Same}

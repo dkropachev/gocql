@@ -1744,6 +1744,9 @@ type Decision struct { // an invalid decision fails with a ValidationError wrapp
     Action Action
     Consistency cql.Option[cql.Consistency]
     Delay time.Duration
+    // Same/Next after an attempt that may have executed run only for an
+    // idempotent OrdinaryStatement, or when Replay is set; otherwise Stop.
+    Replay bool
 }
 type Policy interface { Decide(Attempt) Decision }
 type PolicyFunc func(Attempt) Decision

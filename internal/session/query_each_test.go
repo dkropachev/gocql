@@ -51,5 +51,5 @@ func eachPageTimeoutQuery(t *testing.T) (*Query[cql.EmptyParams, []byte], net.Co
 type eachRetryAfterDelay struct{}
 
 func (eachRetryAfterDelay) Decide(retry.Attempt) retry.Decision {
-	return retry.Decision{Action: retry.Same, Delay: time.Minute}
+	return retry.Decision{Action: retry.Same, Delay: time.Minute, Replay: true}
 }

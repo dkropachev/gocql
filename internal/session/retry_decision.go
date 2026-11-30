@@ -50,7 +50,21 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 	if !first.IsZero() {
 		attempt.Elapsed = time.Since(first)
 	}
-	return policy.Decide(attempt)
+	decision := policy.Decide(attempt)
+	if (decision.Action == retry.Same || decision.Action == retry.Next) && !decision.Replay && !replaySafe(attempt) && checkDecision(decision, err) == nil {
+		// The attempt may have been applied and the request is not safe to
+		// send again: give up with the attempt's error, as Stop does. An
+		// invalid decision still fails as checkDecision reports.
+		return retry.Decision{}
+	}
+	return decision
+}
+
+// replaySafe reports whether a request may be sent again after attempt
+// without the policy's Replay: the attempt did not execute, or the request
+// is idempotent and not a possible lightweight transaction.
+func replaySafe(attempt retry.Attempt) bool {
+	return attempt.ExecutionStatus == cqlerr.NotExecuted || attempt.Idempotent && attempt.StatementKind == cql.OrdinaryStatement
 }
 
 // checkDecision reports whether d, a decision other than Stop, is one the

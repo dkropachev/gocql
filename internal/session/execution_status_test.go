@@ -57,8 +57,9 @@ func writeTimeoutBody(received int, writeType string) []byte {
 	return append(b, writeType...)
 }
 
-// recordingRetry retries on the same host until attempt limit and records
-// the status the driver reported for each failed attempt.
+// recordingRetry retries on the same host until attempt limit, replaying
+// even an attempt that may have executed, and records the status the driver
+// reported for each failed attempt.
 type recordingRetry struct {
 	mu     sync.Mutex
 	limit  int
@@ -72,7 +73,7 @@ func (p *recordingRetry) Decide(a retry.Attempt) retry.Decision {
 	if a.Attempt >= p.limit {
 		return retry.Decision{}
 	}
-	return retry.Decision{Action: retry.Same}
+	return retry.Decision{Action: retry.Same, Replay: true}
 }
 
 // neverSpeculate routes a request through the general execution path without

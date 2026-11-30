@@ -130,7 +130,8 @@ func (p sessionTestRetry) Decide(e retry.Attempt) retry.Decision {
 	if e.Attempt >= p.maxAttempts {
 		return retry.Decision{Action: retry.Stop}
 	}
-	return retry.Decision{Action: p.action}
+	// The tests count the retries the policy asks for, writes included.
+	return retry.Decision{Action: p.action, Replay: true}
 }
 
 type sessionCache struct {

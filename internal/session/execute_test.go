@@ -201,5 +201,5 @@ func (p runtimeDelayedRetry) Decide(e retry.Attempt) retry.Decision {
 	if e.Attempt == 2 {
 		action = retry.Next
 	}
-	return retry.Decision{Action: action, Delay: p.delay}
+	return retry.Decision{Action: action, Delay: p.delay, Replay: true}
 }

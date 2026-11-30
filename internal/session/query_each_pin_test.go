@@ -86,7 +86,7 @@ type pinRetryNext struct{}
 
 func (pinRetryNext) Decide(e retry.Attempt) retry.Decision {
 	if e.Attempt == 1 {
-		return retry.Decision{Action: retry.Next}
+		return retry.Decision{Action: retry.Next, Replay: true}
 	}
 	return retry.Decision{}
 }
