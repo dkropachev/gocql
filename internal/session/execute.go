@@ -1503,7 +1503,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 		}
 		delayFired, closing = delayTimer.C, s.sessionDone()
 	}
-	aggregate := cql.Result{AchievedConsistency: request.options.InternalProfile.Consistency, SpeculationSkipped: requestSpeculationSkip(request)}
+	aggregate := cql.Result{SpeculationSkipped: requestSpeculationSkip(request)}
 	startedCount, active := 0, 0
 	// inflight lists the attempts started on goroutines whose outcome the
 	// loop has not received, so that an execution the context ends can
@@ -1807,7 +1807,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 			aggregate.AttemptLatency += outcome.event.Latency
 			aggregate.HostID = outcome.event.Target.HostID
 			aggregate.Address = outcome.event.Address
-			aggregate.AchievedConsistency = outcome.consistency
+			aggregate.AchievedConsistency = cql.Some(outcome.consistency)
 			if response != nil {
 				mergeResponseResult(&aggregate, response, cql.CQLTraceRef{HostID: outcome.event.Target.HostID, Page: outcome.event.Page, Attempt: outcome.event.Attempt, Failed: attemptErr != nil, Speculative: outcome.event.Speculative})
 			}

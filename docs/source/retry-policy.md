@@ -17,8 +17,8 @@ retries scheduled with a `Delay`. `Attempt`, `Started` and `Safe.MaxAttempts`
 count speculative attempts with the others. A `retry.Decision` selects
 `retry.Stop` (the zero value), `retry.Same` (the same host) or `retry.Next`
 (the next host of the plan), with an optional `Consistency` for the next attempt and a
-`Delay` before it; `Result.AchievedConsistency` reports the consistency that
-succeeded. `Decide` runs on the request goroutine and must not block. A
+`Delay` before it; `Result.AchievedConsistency` reports the consistency the last
+completed attempt ran at, unset when none completed. `Decide` runs on the request goroutine and must not block. A
 decision the driver cannot carry out, an unknown `Action`, an invalid
 `Consistency` or a negative `Delay`, fails the request with a
 `cql.ValidationError` that wraps the attempt's error, so `errors.Is` and

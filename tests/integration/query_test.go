@@ -441,7 +441,7 @@ func TestQuery(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, 1, result.Attempts)
 				require.Greater(t, result.AttemptLatency, time.Duration(0))
-				require.Equal(t, cql.ConsistencyAll, result.AchievedConsistency)
+				require.Equal(t, cql.Some(cql.ConsistencyAll), result.AchievedConsistency)
 				require.NotEmpty(t, result.CQLTraces())
 			}
 			requests, attempts := observer.snapshot()

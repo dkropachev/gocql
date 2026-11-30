@@ -37,9 +37,11 @@ type Result struct {
 	// the rows a caller read when iteration stopped early; a stream's
 	// counts only the rows its NextInto delivered.
 	FetchedRows int64
-	// AchievedConsistency is the consistency level of the last completed
-	// attempt, which a retry policy may have lowered.
-	AchievedConsistency Consistency
+	// AchievedConsistency is the consistency level the last completed
+	// attempt ran at, which a retry policy may have lowered. It is unset
+	// when no attempt completed: an execution refused before it sent
+	// anything, or the empty page RunPage returns for a complete PageState.
+	AchievedConsistency Option[Consistency]
 	// SpeculationSkipped reports why an execution whose options name a
 	// speculation policy (config.Profile.Speculation or
 	// execopt.Options.Speculation) started no speculative attempt because the
@@ -210,7 +212,9 @@ func mergeResult(dst *Result, src Result) {
 		dst.addCQLTraces(src.diag.traces...)
 		dst.addCustomPayload(src.diag.customPayload...)
 	}
-	dst.AchievedConsistency = src.AchievedConsistency
+	if src.AchievedConsistency.Set {
+		dst.AchievedConsistency = src.AchievedConsistency
+	}
 	if src.SpeculationSkipped != SpeculationNotSkipped {
 		dst.SpeculationSkipped = src.SpeculationSkipped
 	}

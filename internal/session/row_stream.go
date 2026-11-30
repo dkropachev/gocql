@@ -661,7 +661,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		s.privateStorage.info.Result.AttemptLatency += event.Latency
 		s.privateStorage.info.Result.HostID = event.Target.HostID
 		s.privateStorage.info.Result.Address = event.Address
-		s.privateStorage.info.Result.AchievedConsistency = consistency
+		s.privateStorage.info.Result.AchievedConsistency = cql.Some(consistency)
 
 		// Warnings and custom payload describe the latest attempt, including
 		// terminal server errors after output; the metadata parser already owns

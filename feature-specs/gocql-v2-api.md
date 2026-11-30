@@ -1532,7 +1532,7 @@ type Result struct {
     Attempts int
     AttemptLatency time.Duration // summed over completed attempts
     FetchedRows int64
-    AchievedConsistency cql.Consistency
+    AchievedConsistency cql.Option[cql.Consistency] // unset when no attempt completed
     SpeculationSkipped SpeculationSkip // why a request with a speculation policy did not speculate
     /* unexported diagnostics */
 }

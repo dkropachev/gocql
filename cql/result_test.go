@@ -38,6 +38,17 @@ func TestResultDiagnostics(t *testing.T) {
 		}
 	})
 
+	// A page with no completed attempt keeps the consistency an earlier
+	// page achieved.
+	t.Run("MergeAchievedConsistency", func(t *testing.T) {
+		var merged Result
+		mergeResult(&merged, Result{AchievedConsistency: Some(ConsistencyQuorum)})
+		mergeResult(&merged, Result{})
+		if merged.AchievedConsistency != Some(ConsistencyQuorum) {
+			t.Fatal(merged.AchievedConsistency)
+		}
+	})
+
 	t.Run("CloneResult", func(t *testing.T) {
 		var r Result
 		r.addWarnings("w1", "w2")

@@ -133,7 +133,7 @@ func TestBatch(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, 1, result.Attempts)
 				require.Greater(t, result.AttemptLatency, time.Duration(0))
-				require.Equal(t, cql.ConsistencyOne, result.AchievedConsistency)
+				require.Equal(t, cql.Some(cql.ConsistencyOne), result.AchievedConsistency)
 				require.NotEmpty(t, result.CQLTraces())
 			}
 			requests, attempts := observer.snapshot()
