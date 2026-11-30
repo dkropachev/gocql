@@ -161,7 +161,7 @@ the last compiled plan. `One` detaches borrowed fields before returning.
 fields expire on advancement or Close unless a `PageLease` retains their page.
 Clone retained values explicitly.
 
-Streaming plans write into seeded caller storage. `Reset` clears logical
+Streaming plans write into caller storage. `Reset` clears logical
 values while preserving mapped buffers and nested capacity. It runs before
 decoding each row or value. `StreamDecoder.Reset` resets a field the result
 does not select, such as a struct field of a UDT field the server lacks,
@@ -171,7 +171,8 @@ buffered decoder by accumulating an entire streamed cell.
 A streaming decoder that fills a slice makes room for its elements with
 `cql.StreamValueReader.Reserve`. Within the slice's capacity it does
 nothing. Beyond it, it grows the slice when the row's growth budget,
-`execopt.StreamLimits.MaxGrowBytes`, covers the extra bytes, and otherwise
+`execopt.StreamLimits.MaxGrowBytes` (1 MiB per row unless set), covers the
+extra bytes, and otherwise
 fails with `cql.StreamCapacityError`. The built-in decoders use it too, so
 they share one budget per row. A decoder that does not use it must report
 `cql.StreamCapacityError` when caller capacity is insufficient rather than

@@ -1203,7 +1203,7 @@ type StreamLimits struct {
     ReadAheadBytes int
     DiscardBytes int
     MaxTransformBytes int64
-    MaxGrowBytes int64 // per-row growth beyond seeded []byte/slice capacity; 0 allows none
+    MaxGrowBytes cql.Option[int64] // per-row growth beyond []byte/slice capacity; unset 1 MiB, Some(0) none
 }
 
 // package cql: the streaming plans carry a Stream prefix.

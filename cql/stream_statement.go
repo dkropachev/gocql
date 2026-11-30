@@ -15,7 +15,7 @@ package cql
 type StreamStatement[P, R any] struct {
 	// Params encodes P. It may be nil when P is cql.EmptyParams.
 	Params ParamEncoder[P]
-	// Rows decodes into seeded caller storage and must not be nil.
+	// Rows decodes into caller storage and must not be nil.
 	Rows StreamRowDecoder[R]
 	// CQL is the statement's text.
 	CQL string
@@ -47,12 +47,10 @@ func (s StreamStatement[P, R]) WithIdempotent(idempotent bool) StreamStatement[P
 // `stream=Vector` requires one). A named type maps like its underlying type,
 // also inside a slice or a Nullable.
 // A [][]byte field decodes a sequence of blobs, or with `stream=Text` or
-// `stream=Varint` one of those. Storage of []byte and
-// slice fields is reused across rows, and must be seeded with the capacity
-// the largest value needs, nested lists' elements included, so their lengths
-// must be known in advance, unless execopt.StreamLimits.MaxGrowBytes lets a
-// row grow them; a value that does not fit fails the row with a
-// StreamCapacityError. A string, time.Time, time.Duration,
+// `stream=Varint` one of those. Storage of []byte and slice fields, nested
+// lists' elements included, is reused across rows and grows within the
+// row's budget, execopt.StreamLimits.MaxGrowBytes (1 MiB unless set); a
+// value beyond it fails the row with a StreamCapacityError. A string, time.Time, time.Duration,
 // Decimal or pointer field decodes with an allocating decoder (StreamString,
 // StreamTimestampTime, StreamTimeDuration, StreamDecimal, StreamPointer),
 // a new value for each row; a map field needs WithStreamDecoder, as of

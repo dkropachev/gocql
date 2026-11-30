@@ -42,7 +42,7 @@ func (p *PreparedStream[P, R]) Worker(options ...execopt.StreamOptions) (*Stream
 		return nil, err
 	}
 	values := internal.Defaults().Values()
-	q, err := internal.Query(implSession.StreamOptions{Options: values, Limits: implTransport.StreamLimits(o.Limits), Incremental: o.Incremental})
+	q, err := internal.Query(implSession.StreamOptions{Options: values, Limits: streamLimits(o.Limits), Incremental: o.Incremental})
 	return (*StreamWorker[P, R])(q), err
 }
 
@@ -70,4 +70,22 @@ func (p *PreparedStream[P, R]) Columns() cql.Columns {
 // Info returns preparation information.
 func (p *PreparedStream[P, R]) Info() PreparedInfo {
 	return PreparedInfo((*implSession.PreparedStream[P, R])(p).Info())
+}
+
+// defaultMaxGrowBytes is the per-row growth an unset
+// execopt.StreamLimits.MaxGrowBytes allows.
+const defaultMaxGrowBytes = 1 << 20
+
+// streamLimits is the internal form of limits, with an unset MaxGrowBytes
+// taking its default.
+func streamLimits(limits execopt.StreamLimits) implTransport.StreamLimits {
+	grow := int64(defaultMaxGrowBytes)
+	if limits.MaxGrowBytes.Set {
+		grow = limits.MaxGrowBytes.Value
+	}
+	return implTransport.StreamLimits{
+		MaxMetadataBytes: limits.MaxMetadataBytes, ReadAheadBytes: limits.ReadAheadBytes,
+		DiscardBytes: limits.DiscardBytes, MaxTransformBytes: limits.MaxTransformBytes,
+		MaxGrowBytes: grow,
+	}
 }

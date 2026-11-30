@@ -133,7 +133,7 @@ borrow their pages.
 `session.PrepareStream(ctx, cql.NewStreamStatement(text, params, decoder))`
 prepares directly for caller-storage decoding. Share its immutable handle and
 create a `StreamWorker` per goroutine with `prepared.Worker(streamOptions)`. It decodes into
-seeded caller storage. It buffers each page on
+caller storage, reused from row to row. It buffers each page on
 normal multiplexed connections by default. `execopt.StreamOptions{Incremental: true}`
 selects bounded incremental receive with an exclusive connection reservation. Read the
 [streaming guide](docs/source/statements/streaming.md) and run the complete

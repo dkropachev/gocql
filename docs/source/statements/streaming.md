@@ -7,7 +7,7 @@ prepares directly for caller-storage decoding. A stream reads rows, so
 `PreparedStream` handle can be shared; `prepared.Worker()` creates
 a `StreamWorker` for one goroutine. Streaming is always prepared; `Rows` supplies the
 streaming decoder. The worker's `Run(ctx, parameters)` method returns a cursor; `NextInto(&row)` decodes
-into seeded caller storage. By default it buffers a complete response page on
+into caller storage, which it reuses from row to row. By default it buffers a complete response page on
 normal multiplexed connections. `execopt.StreamOptions{Incremental: true}` selects
 bounded incremental receive through an exclusive connection reservation. The standalone
 [`examples/streaming/main.go`](../../../examples/streaming/main.go) program
@@ -19,22 +19,13 @@ func consume(Download) {}
 -->
 ```go
 type Download struct {
-    ID int32
+    ID      int32
     Payload []byte
-    Pieces [][]byte
-    ApplicationState string
+    Pieces  [][]byte
 }
-decoder := cql.StreamRowInto(func(r *Download) { r.ApplicationState = "" },
-    cql.StreamColumn("id", cql.StreamInt32, func(r *Download) *int32 { return &r.ID }),
-    cql.StreamColumn("payload", cql.StreamByteSlice, func(r *Download) *[]byte { return &r.Payload }),
-    cql.StreamColumn("pieces", cql.StreamList(cql.StreamByteSlice), func(r *Download) *[][]byte { return &r.Pieces }),
-)
-row := Download{
-    Payload: make([]byte, 0, 1<<20),
-    Pieces: [][]byte{make([]byte, 0, 1024), make([]byte, 0, 1024)},
-}
+var row Download
 prepared, err := session.PrepareStream(ctx, cql.NewStreamStatement(
-    "SELECT id,payload,pieces FROM app.downloads", cql.NoParams, decoder))
+    "SELECT id,payload,pieces FROM app.downloads", cql.NoParams, cql.StreamRowOf[Download]()))
 if err != nil { return err }
 worker, err := prepared.Worker()
 if err != nil { return err }
@@ -47,6 +38,13 @@ for stream.NextInto(&row) {
 }
 return stream.Err()
 ```
+
+`cql.StreamRowOf` maps a struct by column name, as `cql.RowOf` does, with
+the streaming decoders: blob, text, ascii and varint columns decode into
+`[]byte` fields (blob by default; `cql:"name,stream=Text"` picks text) and
+lists, sets and vectors into slices. `cql.StreamRow` and
+`cql.StreamRowWithReset` map columns by hand, for an accessor that is not a
+plain field or for state to clear between rows.
 
 `stream.All(&row)` is the range form of the same loop: it yields `&row` for
 each row, yields any error once, and closes the stream when the loop ends,
@@ -77,24 +75,29 @@ Both stream modes decode into caller-owned output. Page buffering holds a full
 page; incremental mode bounds receive scratch and has the protocol/compression
 restrictions below. Caller-buffer capacity is a separate budget in both modes.
 
-Seed the outer slice slots **and each nested slice's capacity** before the first
-NextInto. Decoders reuse capacity without growing or reallocating payloads. A
-value exceeding available capacity returns StreamCapacityError before writing
-that value body; earlier fields may already have changed. Provision capacity
-from the application's bounds, not from untrusted remote lengths. When those
-lengths are not known in advance, `execopt.StreamLimits{MaxGrowBytes: n}`
-opts in to bounded growth, in either mode: a `[]byte` or slice destination at
-any depth (a blob, a list or set and its elements, a map's entries, a
-`StreamCell`, a `DecimalParts`' digits) that is too small grows to fit while
-the row's growth stays within n bytes, counted as elements times their size,
-and keeps its capacity for later rows. A custom decoder grows its slices
-within the same budget with `cql.StreamValueReader.Reserve`. Reset clears
-logical values recursively while preserving mapped capacity. cql.StreamRowInto's
-callback, which may be nil, clears unmapped application state; it must preserve
-mapped buffers. `cql.StreamRow(fields...)` is `cql.StreamRowInto(nil, fields...)`. Custom decoders and plans have the same responsibility in
-their `Reset`. Like `RowInto`, `cql.StreamRowInto` needs a field for every
-result column and a column for every field; `cql.StreamIgnoreColumn` skips a
-column.
+Decoders write a value into the destination's existing capacity, at any
+depth (a blob, a list or set and its elements, a map's entries, a
+`StreamCell`, a `DecimalParts`' digits), and grow a `[]byte` or slice that
+is too small while the row's growth stays within
+`execopt.StreamLimits.MaxGrowBytes`, counted as elements times their size.
+Unset, it allows 1 MiB per row, in either mode; a grown destination keeps its
+capacity for later rows, so a stream of similar rows allocates on its first
+rows only. A value that would exceed the budget fails the row with
+`cql.StreamCapacityError` before writing that value body; earlier fields may
+already have changed. For rows larger than 1 MiB, raise the budget, or seed
+the outer slice slots and each nested slice's capacity before the first
+NextInto. `cql.Some(int64(0))` disallows growth, for a stream whose seeded
+capacities are exact: an oversized value then fails instead of allocating.
+Provision capacity from the application's bounds, not from untrusted remote
+lengths. A custom decoder grows its slices within the same budget with
+`cql.StreamValueReader.Reserve`. Reset clears logical values recursively
+while preserving mapped capacity. `cql.StreamRowWithReset`'s callback, which
+may be nil, clears unmapped application state; it must preserve mapped
+buffers. `cql.StreamRow(fields...)` is `cql.StreamRowWithReset(nil,
+fields...)`. Custom decoders and plans have the same responsibility in their
+`Reset`. Like `RowWithReset`, `cql.StreamRowWithReset` needs a field for
+every result column and a column for every field; `cql.StreamIgnoreColumn`
+skips a column.
 
 Only a true NextInto return publishes a complete validated row. Truncation,
 capacity errors, cancellation, malformed text or integrity failure are terminal
@@ -133,7 +136,7 @@ The `MaxFrameBytes`, `MaxDecompressedBytes` and `MaxMetadataDepth` fields of
 response sizes and nesting. A limit error is terminal. `stream.Result()` reports the delivered rows and
 the attempts, and `stream.OutputStarted()` whether a row reached caller
 storage, so that a failed stream may have left a partial row there.
-`stream.All(&dst)` needs a seeded `dst`: a nil one is yielded as a
+`stream.All(&dst)` needs a non-nil `dst`: a nil one is yielded as a
 `cql.ValidationError`.
 
 Lists, sets, and maps decode NULL as empty, matching buffered decoding, while
@@ -144,8 +147,8 @@ A scalar field fails on NULL with an error matching `cql.ErrNull` unless its
 tag has `nullzero` or `cql.StreamRowOf` is given `cql.NullAsZero()`; a UDT's
 fields decode NULL, and a field the value predates, as zero.
 
-The seeded decoders, such as `cql.StreamTextBytes`, never grow the caller's
-buffers, unless `MaxGrowBytes` allows it. `cql.StreamString`, `cql.StreamPointer`, `cql.StreamMap`,
+The reusing decoders, such as `cql.StreamTextBytes`, grow the caller's
+buffers only within `MaxGrowBytes`. `cql.StreamString`, `cql.StreamPointer`, `cql.StreamMap`,
 `cql.StreamTimestampTime`, `cql.StreamTimeDuration` and
 `cql.StreamDecimal` allocate each value instead, as the buffered codecs
 do, and never reuse a buffer between rows; `cql.StreamRowOf` maps `string`,

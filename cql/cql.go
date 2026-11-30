@@ -69,11 +69,12 @@
 // contracts differ.
 //
 // A StreamStatement pairs CQL and a ParamEncoder with a StreamRowDecoder;
-// NewStreamStatement builds one and Session.PrepareStream prepares it. Stream decoders write payloads directly
-// into supplied storage and require enough capacity: seed buffers before
-// decoding, and a decoder reports StreamCapacityError instead of growing
-// them, unless execopt.StreamLimits.MaxGrowBytes lets a row grow them, as
-// StreamValueReader.Reserve does for a custom decoder. Text, ascii, blob and
+// NewStreamStatement builds one and Session.PrepareStream prepares it.
+// Stream decoders write payloads directly into the destination's storage and
+// reuse it from row to row, growing a buffer that is too small within the
+// row's budget, execopt.StreamLimits.MaxGrowBytes (1 MiB unless set), as
+// StreamValueReader.Reserve does for a custom decoder; beyond it they report
+// StreamCapacityError. Text, ascii, blob and
 // varint values decode into []byte, so
 // applications choose separate row structs when buffered and streaming field
 // types differ. StreamString, StreamPointer, StreamMap,
