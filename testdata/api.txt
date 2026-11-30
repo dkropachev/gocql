@@ -981,6 +981,8 @@ package cqlerr
 		cqlerr.AttemptFailure field Consistency cql.Consistency
 		cqlerr.AttemptFailure field CQLTraceID cql.Option[cql.UUID]
 		cqlerr.AttemptFailure field ExecutionStatus cqlerr.ExecutionStatus
+		cqlerr.AttemptFailure field Speculative bool
+		cqlerr.AttemptFailure field Latency time.Duration
 		cqlerr.AttemptFailure method (T) CQLTrace() (cql.CQLTraceRef, bool)
 		cqlerr.AttemptFailure method (T) String() string
 	func cqlerr.AttemptIs(err error, target error) bool
@@ -1017,18 +1019,18 @@ package cqlerr
 	const cqlerr.CodeWriteTimeout cqlerr.ErrorCode = 4352
 	func cqlerr.ConditionalUnknown(err error) bool
 	type cqlerr.ConnectError struct
-		cqlerr.ConnectError field Stage string
+		cqlerr.ConnectError field Stage cqlerr.ConnectStage
 		cqlerr.ConnectError field Hosts []cqlerr.HostError
 		cqlerr.ConnectError method (*T) Error() string
 		cqlerr.ConnectError method (*T) Kind() cqlerr.Kind
 		cqlerr.ConnectError method (*T) Unwrap() []error
+	type cqlerr.ConnectStage string
 	var cqlerr.ErrBusy error
 	var cqlerr.ErrClosed error
 	var cqlerr.ErrConditionalExec error
 	var cqlerr.ErrConnectionClosed error
 	var cqlerr.ErrFrameTooBig error
 	var cqlerr.ErrNoConnections error
-	var cqlerr.ErrNoConnectionsStarted error
 	var cqlerr.ErrNoControl error
 	var cqlerr.ErrNoCurrentRow error
 	var cqlerr.ErrNoKeyspace error
@@ -1058,6 +1060,7 @@ package cqlerr
 		cqlerr.ExecutionError field StatementKind cql.StatementKind
 		cqlerr.ExecutionError method (*T) Error() string
 		cqlerr.ExecutionError method (*T) ExecutionStatus() cqlerr.ExecutionStatus
+		cqlerr.ExecutionError method (*T) FinalAttempt() (cqlerr.AttemptFailure, bool)
 		cqlerr.ExecutionError method (*T) Unwrap() error
 	type cqlerr.ExecutionStatus uint8
 		cqlerr.ExecutionStatus method (T) String() string
@@ -1075,6 +1078,7 @@ package cqlerr
 	const cqlerr.FailureReasonReadTooManyTombstones cqlerr.FailureReason = 1
 	const cqlerr.FailureReasonTimeout cqlerr.FailureReason = 2
 	const cqlerr.FailureReasonUnknown cqlerr.FailureReason = 0
+	func cqlerr.FindAttempt[T error](err error) (T, cqlerr.AttemptFailure, bool)
 	type cqlerr.FunctionFailureError struct
 		cqlerr.FunctionFailureError field Keyspace string
 		cqlerr.FunctionFailureError field Function string
@@ -1193,6 +1197,8 @@ package cqlerr
 		cqlerr.ServerMismatchError field Got string
 		cqlerr.ServerMismatchError method (*T) Error() string
 		cqlerr.ServerMismatchError method (*T) Kind() cqlerr.Kind
+	const cqlerr.StageConnectionPools cqlerr.ConnectStage = "connection pools"
+	const cqlerr.StageControlConnection cqlerr.ConnectStage = "control connection"
 	type cqlerr.UnavailableError struct
 		cqlerr.UnavailableError field Consistency cql.Consistency
 		cqlerr.UnavailableError field Required int
@@ -1781,9 +1787,10 @@ package retry
 		retry.Attempt field Elapsed time.Duration
 		retry.Attempt method (T) Retryable() bool
 	type retry.Decision struct
+		retry.Decision field Delay time.Duration
 		retry.Decision field Action retry.Action
 		retry.Decision field Consistency cql.Option[cql.Consistency]
-		retry.Decision field Delay time.Duration
+		retry.Decision field Replay bool
 	type retry.FixedSpeculation struct
 		retry.FixedSpeculation field After time.Duration
 		retry.FixedSpeculation field MaxAttempts int
@@ -1851,12 +1858,16 @@ package routing
 		routing.Builtin method (*T) Fallback(info routing.Info, m *metadata.Snapshot) routing.Plan
 		routing.Builtin method (*T) Learn(e routing.AttemptEvent)
 		routing.Builtin method (*T) Pick(info routing.Info, m *metadata.Snapshot) (metadata.Route, bool)
+		routing.Builtin method (*T) Uses(h metadata.HostSnapshot) bool
 		routing.Builtin method (*T) Validate(m *metadata.Snapshot) error
-	var routing.CDCTokenPartitioner routing.TokenPartitioner
+	func routing.CDCPartitioner() routing.TokenPartitioner
 	func routing.Concat(policies ...routing.Policy) routing.Policy
 	func routing.Filter(p routing.Policy, keep func(metadata.Route) bool) routing.Policy
 	func routing.FilterPlan(plan routing.Plan, keep func(metadata.Route) bool) routing.Plan
+	func routing.HostPlan(snapshot *metadata.Snapshot) routing.Plan
 	func routing.HostRoutes(snapshot *metadata.Snapshot) []metadata.Route
+	type routing.HostSelector interface
+		routing.HostSelector method Uses(h metadata.HostSnapshot) bool
 	type routing.Info struct
 		routing.Info field Keyspace string
 		routing.Info field Table string
@@ -1869,22 +1880,17 @@ package routing
 	type routing.LatencyOptions struct
 		routing.LatencyOptions field Enabled bool
 		routing.LatencyOptions field ExclusionThreshold float64
-		routing.LatencyOptions field MinimumSamples int
-		routing.LatencyOptions field Scale time.Duration
 		routing.LatencyOptions field RetryPeriod time.Duration
-		routing.LatencyOptions field UpdateInterval time.Duration
 	type routing.Learner interface
 		routing.Learner method Learn(routing.AttemptEvent)
-	var routing.Murmur3TokenPartitioner routing.TokenPartitioner
+	func routing.Murmur3Partitioner() routing.TokenPartitioner
 	func routing.NewPolicy(options routing.Options) *routing.Builtin
 	type routing.Options struct
 		routing.Options field Datacenter string
 		routing.Options field Rack string
+		routing.Options field Remote routing.RemoteOptions
 		routing.Options field Latency routing.LatencyOptions
-		routing.Options field MaxRemoteHostsPerDC int
 		routing.Options field NoTokenAware bool
-		routing.Options field AllowRemote bool
-		routing.Options field RemoteForLocalConsistency bool
 		routing.Options field FixedReplicaOrder bool
 		routing.Options field NoLeaderAware bool
 	type routing.PartitionKey struct
@@ -1901,6 +1907,11 @@ package routing
 		routing.Policy method Fallback(routing.Info, *metadata.Snapshot) routing.Plan
 		routing.Policy method Pick(routing.Info, *metadata.Snapshot) (metadata.Route, bool)
 	func routing.Prefer(p routing.Policy, prefer func(metadata.Route) bool) routing.Policy
+	type routing.RemoteOptions struct
+		routing.RemoteOptions field MaxHostsPerDC int
+		routing.RemoteOptions field Allow bool
+		routing.RemoteOptions field ForLocalConsistency bool
+	func routing.ReplicaPlan(snapshot *metadata.Snapshot, info routing.Info) routing.Plan
 	func routing.ReplicaRoutes(snapshot *metadata.Snapshot, info routing.Info) []metadata.Route
 	func routing.RouteTo(snapshot *metadata.Snapshot, target metadata.Target) (metadata.Route, bool)
 	func routing.Routes(plan routing.Plan) iter.Seq[metadata.Route]
