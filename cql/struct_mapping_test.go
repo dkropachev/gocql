@@ -26,7 +26,7 @@ func TestStructMapping(t *testing.T) {
 			ColumnSpec{Name: "k", Type: rowTestType(t, KindInt)},
 			ColumnSpec{Name: "v", Type: rowTestType(t, KindText)},
 		)
-		plan, err := CASRows(MustRowOf[previous]()).Compile(columns)
+		plan, err := CASRows(RowOf[previous]()).Compile(columns)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +114,7 @@ func TestStructMapping(t *testing.T) {
 			ColumnSpec{Name: "v", Type: rowTestType(t, KindText)},
 		)
 		for name, decoder := range map[string]RowDecoder[previous]{
-			"struct": MustRowOf[previous](),
+			"struct": RowOf[previous](),
 			"row": Row(
 				Column("k", Int32Codec, func(p *previous) *int32 { return &p.K }),
 				Column("w", StringCodec, func(p *previous) *string { return &p.W }),
@@ -155,7 +155,7 @@ func TestStructMapping(t *testing.T) {
 					return Nullable[[]Entry[string, int64]]{}
 				}),
 			)
-			row := decodeTestRow(t, columns, MustRowOf[collectionRow](attrsCodec), encodeTestParams(t, columns, nulls, collectionRow{}))
+			row := decodeTestRow(t, columns, RowOf[collectionRow](attrsCodec), encodeTestParams(t, columns, nulls, collectionRow{}))
 			if len(row.Names) != 0 || len(row.Scores) != 0 || len(row.Blobs) != 0 || len(row.Attrs) != 0 {
 				t.Fatalf("null collections: %+v", row)
 			}
@@ -171,7 +171,7 @@ func TestStructMapping(t *testing.T) {
 				ColumnSpec{Name: "id", Type: rowTestType(t, KindBigInt)},
 				ColumnSpec{Name: "blobs", Type: ListType(rowTestType(t, KindBlob))},
 			)
-			chain := encodeTestParams(t, columns, MustParamsOf[blobsRow](), blobsRow{ID: 1, Blobs: [][]byte{{1, 2}, {3}}})
+			chain := encodeTestParams(t, columns, ParamsOf[blobsRow](), blobsRow{ID: 1, Blobs: [][]byte{{1, 2}, {3}}})
 			allocs := func(rows RowDecoder[blobsRow]) (float64, blobsRow) {
 				plan, err := rows.Compile(columns)
 				if err != nil {
@@ -186,8 +186,8 @@ func TestStructMapping(t *testing.T) {
 				})
 				return n, dst
 			}
-			fresh, _ := allocs(MustRowOf[blobsRow]())
-			reused, row := allocs(MustRowOf[blobsRow](ReuseBuffers()))
+			fresh, _ := allocs(RowOf[blobsRow]())
+			reused, row := allocs(RowOf[blobsRow](ReuseBuffers()))
 			// Without reuse: the outer slice and both elements.
 			if fresh-reused != 3 {
 				t.Fatalf("allocations: default %.1f, ReuseBuffers %.1f", fresh, reused)
@@ -202,7 +202,7 @@ func TestStructMapping(t *testing.T) {
 				ID: 1, Names: []string{"a", "bc"}, Scores: []int32{3, 1},
 				Blobs: [][]byte{{1}, {2, 3}}, Attrs: []Entry[string, int64]{{"x", 1}, {"y", 2}},
 			}
-			chain := encodeTestParams(t, columns, MustParamsOf[collectionRow](attrsCodec), value)
+			chain := encodeTestParams(t, columns, ParamsOf[collectionRow](attrsCodec), value)
 			// The bytes match the existing slice encoders.
 			hand := Params(
 				Param("id", Int64Codec, func(v collectionRow) int64 { return v.ID }),
@@ -214,7 +214,7 @@ func TestStructMapping(t *testing.T) {
 			if got, want := chainBytes(t, chain), chainBytes(t, encodeTestParams(t, columns, hand, value)); !reflect.DeepEqual(got, want) {
 				t.Fatalf("collection encoding:\ngot  %x\nwant %x", got, want)
 			}
-			rows := MustRowOf[collectionRow](attrsCodec)
+			rows := RowOf[collectionRow](attrsCodec)
 			row := decodeTestRow(t, columns, rows, chain)
 			if !reflect.DeepEqual(row, value) {
 				t.Fatalf("round trip:\nwant %+v\ngot  %+v", value, row)
@@ -268,7 +268,7 @@ func TestStructMapping(t *testing.T) {
 					storage = builder.OwnedBytes()[:0]
 				})
 			}
-			if hand, reflected := encodeAllocs(hand), encodeAllocs(MustParamsOf[small]()); hand != 0 || reflected != 0 {
+			if hand, reflected := encodeAllocs(hand), encodeAllocs(ParamsOf[small]()); hand != 0 || reflected != 0 {
 				t.Fatalf("params encode allocations: hand-written %.1f, reflected %.1f", hand, reflected)
 			}
 			chain := encodeTestParams(t, columns, hand, value)
@@ -285,7 +285,7 @@ func TestStructMapping(t *testing.T) {
 					}
 				})
 			}
-			if hand, reflected := decodeAllocs(handRows), decodeAllocs(MustRowOf[small]()); reflected != hand {
+			if hand, reflected := decodeAllocs(handRows), decodeAllocs(RowOf[small]()); reflected != hand {
 				t.Fatalf("row decode allocations: hand-written %.1f, reflected %.1f", hand, reflected)
 			}
 		})
@@ -300,8 +300,8 @@ func TestStructMapping(t *testing.T) {
 				ColumnSpec{Name: "text", Type: rowTestType(t, KindText)},
 			)
 			value := embeddedRow{ID: 1, auditFields: auditFields{CreatedAt: 2, UpdatedAt: 3, ID: 99}, EmbeddedOwner: EmbeddedOwner{"me"}, Text: "t"}
-			chain := encodeTestParams(t, columns, MustParamsOf[embeddedRow](), value)
-			row := decodeTestRow(t, columns, MustRowOf[embeddedRow](), chain)
+			chain := encodeTestParams(t, columns, ParamsOf[embeddedRow](), value)
+			row := decodeTestRow(t, columns, RowOf[embeddedRow](), chain)
 			value.auditFields.ID = 0 // hidden: neither encoded nor decoded
 			if row != value {
 				t.Fatalf("round trip:\nwant %+v\ngot  %+v", value, row)
@@ -310,13 +310,13 @@ func TestStructMapping(t *testing.T) {
 				auditFields
 				Inner
 			}
-			if _, err := RowOf[ambiguous](); err == nil || !strings.Contains(err.Error(), "both map column \"created_at\"") {
+			if err := mappingErr(RowOf[ambiguous]()); err == nil || !strings.Contains(err.Error(), "both map column \"created_at\"") {
 				t.Fatalf("same-depth conflict: %v", err)
 			}
 			type tagged struct {
 				EmbeddedOwner `cql:"owner"`
 			}
-			if _, err := RowOf[tagged](); err == nil || !strings.Contains(err.Error(), "only the tag") {
+			if err := mappingErr(RowOf[tagged]()); err == nil || !strings.Contains(err.Error(), "only the tag") {
 				t.Fatalf("tagged embedded field: %v", err)
 			}
 		})
@@ -333,11 +333,11 @@ func TestStructMapping(t *testing.T) {
 				A string `cql:"a,codec=Int32Codec"`
 			}
 			for name, err := range map[string]error{
-				"not a struct":     func() error { _, err := ParamsOf[int](); return err }(),
-				"embedded pointer": func() error { _, err := ParamsOf[embedded](); return err }(),
-				"both map":         func() error { _, err := ParamsOf[duplicate](); return err }(),
-				"omitempty":        func() error { _, err := RowOf[badOption](); return err }(),
-				"\"Int32Codec\"":   func() error { _, err := RowOf[badCodec](); return err }(),
+				"not a struct":     func() error { return mappingErr(ParamsOf[int]()) }(),
+				"embedded pointer": func() error { return mappingErr(ParamsOf[embedded]()) }(),
+				"both map":         func() error { return mappingErr(ParamsOf[duplicate]()) }(),
+				"omitempty":        func() error { return mappingErr(RowOf[badOption]()) }(),
+				"\"Int32Codec\"":   func() error { return mappingErr(RowOf[badCodec]()) }(),
 			} {
 				if err == nil || !strings.Contains(err.Error(), name) {
 					t.Errorf("%s: got %v", name, err)
@@ -348,7 +348,7 @@ func TestStructMapping(t *testing.T) {
 		// still compile to direct ops.
 		t.Run("KeepsDirectOps", func(t *testing.T) {
 			columns := structFixtureColumns(t)
-			params, _ := ParamsOf[structFixture]()
+			params := ParamsOf[structFixture]()
 			plan, err := params.Compile(columns)
 			if err != nil {
 				t.Fatal(err)
@@ -362,7 +362,7 @@ func TestStructMapping(t *testing.T) {
 			if direct == 0 {
 				t.Fatal("no reflected parameter compiled to a direct op")
 			}
-			rows, _ := RowOf[structFixture]()
+			rows := RowOf[structFixture]()
 			compiledRowValue, err := rows.Compile(columns)
 			if err != nil {
 				t.Fatal(err)
@@ -381,14 +381,8 @@ func TestStructMapping(t *testing.T) {
 			columns := structFixtureColumns(t)
 			value := structFixtureValue()
 			wantParams, wantRows := handWrittenFixture()
-			gotParams, err := ParamsOf[structFixture]()
-			if err != nil {
-				t.Fatal(err)
-			}
-			gotRows, err := RowOf[structFixture]()
-			if err != nil {
-				t.Fatal(err)
-			}
+			gotParams := ParamsOf[structFixture]()
+			gotRows := RowOf[structFixture]()
 			want := encodeTestParams(t, columns, wantParams, value)
 			got := encodeTestParams(t, columns, gotParams, value)
 			if !bytes.Equal(chainBytes(t, want), chainBytes(t, got)) {
@@ -414,7 +408,7 @@ func TestStructMapping(t *testing.T) {
 				ColumnSpec{Name: "id", Type: rowTestType(t, KindBigInt)},
 				ColumnSpec{Name: "blob", Type: rowTestType(t, KindBlob)},
 			)
-			chain := encodeTestParams(t, columns, MustParamsOf[blobRow](), blobRow{ID: 1, Blob: []byte("payload")})
+			chain := encodeTestParams(t, columns, ParamsOf[blobRow](), blobRow{ID: 1, Blob: []byte("payload")})
 			storage := make([]byte, 0, 16)
 			decodeAllocs := func(rows RowDecoder[blobRow]) (float64, blobRow) {
 				plan, err := rows.Compile(columns)
@@ -430,8 +424,8 @@ func TestStructMapping(t *testing.T) {
 				})
 				return allocs, dst
 			}
-			fresh, _ := decodeAllocs(MustRowOf[blobRow]())
-			reused, row := decodeAllocs(MustRowOf[blobRow](ReuseBuffers()))
+			fresh, _ := decodeAllocs(RowOf[blobRow]())
+			reused, row := decodeAllocs(RowOf[blobRow](ReuseBuffers()))
 			// The reader in this harness allocates on its own; the blob is the difference.
 			if reused != fresh-1 {
 				t.Fatalf("blob decode allocations: default %.1f, ReuseBuffers %.1f", fresh, reused)
@@ -454,8 +448,8 @@ func TestStructMapping(t *testing.T) {
 				ColumnSpec{Name: "id", Type: rowTestType(t, KindBigInt)},
 			)
 			value := tweet{ID: 3, Timeline: "unused", Text: "edited"}
-			chain := encodeTestParams(t, update, MustParamsOf[tweet](), value)
-			row := decodeTestRow(t, update, MustRowOf[tweet](), chain)
+			chain := encodeTestParams(t, update, ParamsOf[tweet](), value)
+			row := decodeTestRow(t, update, RowOf[tweet](), chain)
 			if row != (tweet{ID: 3, Text: "edited"}) {
 				t.Fatalf("subset round trip: %+v", row)
 			}
@@ -464,10 +458,10 @@ func TestStructMapping(t *testing.T) {
 				ColumnSpec{Name: "id", Type: rowTestType(t, KindBigInt)},
 				ColumnSpec{Name: "author", Type: rowTestType(t, KindText)},
 			)
-			if _, err := MustParamsOf[tweet]().Compile(extra); err == nil || !strings.Contains(err.Error(), "author") {
+			if _, err := ParamsOf[tweet]().Compile(extra); err == nil || !strings.Contains(err.Error(), "author") {
 				t.Fatalf("unmapped column: %v", err)
 			}
-			if _, err := MustRowOf[tweet]().Compile(extra); err == nil || !strings.Contains(err.Error(), "author") {
+			if _, err := RowOf[tweet]().Compile(extra); err == nil || !strings.Contains(err.Error(), "author") {
 				t.Fatalf("unmapped result column: %v", err)
 			}
 		})
@@ -481,12 +475,12 @@ func TestStructMapping(t *testing.T) {
 				ColumnSpec{Name: "corner", Type: rowTestType(t, KindBigInt)},
 			)
 			// Without WithCodec the point maps a UDT or a tuple.
-			if _, err := MustParamsOf[shape]().Compile(columns); err == nil || !strings.Contains(err.Error(), "maps a UDT or a tuple") {
+			if _, err := ParamsOf[shape]().Compile(columns); err == nil || !strings.Contains(err.Error(), "maps a UDT or a tuple") {
 				t.Fatalf("unsupported type: %v", err)
 			}
 			value := shape{Origin: structPoint{1, -2}, Corner: Nullable[structPoint]{Value: structPoint{3, 4}, Valid: true}}
-			chain := encodeTestParams(t, columns, MustParamsOf[shape](WithCodec(Codec[structPoint](pointCodec{}))), value)
-			row := decodeTestRow(t, columns, MustRowOf[shape](WithCodec(Codec[structPoint](pointCodec{}))), chain)
+			chain := encodeTestParams(t, columns, ParamsOf[shape](WithCodec(Codec[structPoint](pointCodec{}))), value)
+			row := decodeTestRow(t, columns, RowOf[shape](WithCodec(Codec[structPoint](pointCodec{}))), chain)
 			if row != value {
 				t.Fatalf("round trip: %+v", row)
 			}
@@ -495,7 +489,7 @@ func TestStructMapping(t *testing.T) {
 	t.Run("GeneratedFields", func(t *testing.T) {
 		type generated struct{ ID int64 }
 		called := false
-		fields := structFields[generated]{
+		fields := StructFields[generated]{
 			Params: []InputField[generated]{Param("id", Int64Codec, func(v generated) int64 { called = true; return v.ID })},
 		}
 		columns := NewColumns(ColumnSpec{Name: "id", Type: rowTestType(t, KindBigInt)})
@@ -531,7 +525,7 @@ func TestStructMapping(t *testing.T) {
 				Maybe: Nullable[int64]{Value: 5, Valid: true}, At: 1234,
 			}
 			data := streamFixtureRow(t, columns, value)
-			hand := StreamRowInto(func(*streamFixture) {},
+			hand := StreamRowWithReset(func(*streamFixture) {},
 				StreamColumn("id", StreamInt32, func(v *streamFixture) *int32 { return &v.ID }),
 				StreamColumn("key", StreamUUID, func(v *streamFixture) *UUID { return &v.Key }),
 				StreamColumn("payload", StreamByteSlice, func(v *streamFixture) *[]byte { return &v.Payload }),
@@ -543,7 +537,7 @@ func TestStructMapping(t *testing.T) {
 			)
 			want, got := seededStreamFixture(), seededStreamFixture()
 			streamDecodeRow(t, columns, hand, data, &want)
-			streamDecodeRow(t, columns, MustStreamRowOf[streamFixture](), data, &got)
+			streamDecodeRow(t, columns, StreamRowOf[streamFixture](), data, &got)
 			if !reflect.DeepEqual(want, got) {
 				t.Fatalf("reflected stream row decodes differently:\nwant %+v\ngot  %+v", want, got)
 			}
@@ -554,7 +548,7 @@ func TestStructMapping(t *testing.T) {
 		// Decoding into the same row keeps the storage of []byte and slice fields.
 		t.Run("ReusesStorage", func(t *testing.T) {
 			columns := streamFixtureColumns(t)
-			rows := MustStreamRowOf[streamFixture]()
+			rows := StreamRowOf[streamFixture]()
 			first := streamFixtureRow(t, columns, streamFixture{Payload: []byte("long payload"), Pieces: [][]byte{[]byte("abc")}})
 			second := streamFixtureRow(t, columns, streamFixture{Payload: []byte("short"), Pieces: [][]byte{[]byte("d")}})
 			dst := seededStreamFixture()
@@ -578,9 +572,9 @@ func TestStructMapping(t *testing.T) {
 				ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)},
 				ColumnSpec{Name: "payload", Type: rowTestType(t, KindBlob)},
 			)
-			data := chainBytes(t, encodeTestParams(t, columns, MustParamsOf[pair](), pair{ID: 3, Payload: []byte("x"), Extra: 9}))
+			data := chainBytes(t, encodeTestParams(t, columns, ParamsOf[pair](), pair{ID: 3, Payload: []byte("x"), Extra: 9}))
 			dst := pair{Payload: make([]byte, 0, 8), Extra: 1}
-			streamDecodeRow(t, columns, MustStreamRowOf[pair](), data, &dst)
+			streamDecodeRow(t, columns, StreamRowOf[pair](), data, &dst)
 			if dst.ID != 3 || string(dst.Payload) != "x" {
 				t.Fatalf("subset row: %+v", dst)
 			}
@@ -589,23 +583,23 @@ func TestStructMapping(t *testing.T) {
 				ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)},
 				ColumnSpec{Name: "author", Type: rowTestType(t, KindBlob)},
 			)
-			if _, err := MustStreamRowOf[pair]().Compile(wider); err == nil {
+			if _, err := StreamRowOf[pair]().Compile(wider); err == nil {
 				t.Fatal("unmapped streaming column accepted")
 			}
 			// A string field maps with the allocating StreamString; a map
 			// field still needs a decoder.
 			type text struct{ Name string }
-			if _, err := StreamRowOf[text](); err != nil {
+			if err := mappingErr(StreamRowOf[text]()); err != nil {
 				t.Fatalf("string field: %v", err)
 			}
 			type mapped struct{ Tags map[string]string }
-			if _, err := StreamRowOf[mapped](); err == nil || !strings.Contains(err.Error(), "cql.WithStreamDecoder") {
+			if err := mappingErr(StreamRowOf[mapped]()); err == nil || !strings.Contains(err.Error(), "cql.WithStreamDecoder") {
 				t.Fatalf("map field: %v", err)
 			}
 			type badTag struct {
 				Name []byte `cql:"name,stream=Int32"`
 			}
-			if _, err := StreamRowOf[badTag](); err == nil || !strings.Contains(err.Error(), "Int32") {
+			if err := mappingErr(StreamRowOf[badTag]()); err == nil || !strings.Contains(err.Error(), "Int32") {
 				t.Fatalf("wrong stream tag: %v", err)
 			}
 		})
@@ -626,11 +620,11 @@ func TestStructMapping(t *testing.T) {
 				Hits int64
 				Seen []int64 `cql:",codec=SetCodec"`
 			}
-			data := chainBytes(t, encodeTestParams(t, columns, MustParamsOf[source](), source{ID: 1, Hits: 42, Seen: []int64{7}}))
+			data := chainBytes(t, encodeTestParams(t, columns, ParamsOf[source](), source{ID: 1, Hits: 42, Seen: []int64{7}}))
 			hits := streamInteger[hitCount](KindBigInt, 8)
 			dst := counted{Seen: make([]hitCount, 0, 1)}
 			// A []V field takes the column's kind, here a set.
-			streamDecodeRow(t, columns, MustStreamRowOf[counted](WithStreamDecoder(hits)), data, &dst)
+			streamDecodeRow(t, columns, StreamRowOf[counted](WithStreamDecoder(hits)), data, &dst)
 			if dst.ID != 1 || dst.Hits != 42 || len(dst.Seen) != 1 || dst.Seen[0] != 7 {
 				t.Fatalf("custom stream codec: %+v", dst)
 			}

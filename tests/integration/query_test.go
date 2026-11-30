@@ -722,7 +722,7 @@ func TestQuery(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		decoder := cql.RowInto(func(*record) {}, cql.Column("c", cql.Int32Codec, func(r *record) *int32 { return &r.C }), cql.Column("p", cql.ByteSliceCodec, func(r *record) *[]byte { return &r.P }))
+		decoder := cql.RowWithReset(func(*record) {}, cql.Column("c", cql.Int32Codec, func(r *record) *int32 { return &r.C }), cql.Column("p", cql.ByteSliceCodec, func(r *record) *[]byte { return &r.P }))
 		read := codecTestMust(session.Prepare(ctx, cql.Statement[int32, record]{CQL: "SELECT c,p FROM " + table + " WHERE k=?", Params: cql.OneParam(cql.Int32Codec), Rows: decoder}, execopt.PrepareOptions{}))
 		q := codecTestMust(read.With(bindOptions(session, execopt.Options{PageSize: 2, Prefetch: cql.Some(false)})).Worker())
 		defer q.Close()
@@ -793,7 +793,7 @@ func TestQuery(t *testing.T) {
 			t.Fatal("unpaged", err, n)
 		}
 		for _, incremental := range []bool{false, true} {
-			streamDecoder := cql.StreamRowInto(func(*record) {}, cql.StreamColumn("c", cql.StreamInt32, func(r *record) *int32 { return &r.C }), cql.StreamColumn("p", cql.StreamByteSlice, func(r *record) *[]byte { return &r.P }))
+			streamDecoder := cql.StreamRowWithReset(func(*record) {}, cql.StreamColumn("c", cql.StreamInt32, func(r *record) *int32 { return &r.C }), cql.StreamColumn("p", cql.StreamByteSlice, func(r *record) *[]byte { return &r.P }))
 			readStream := codecTestMust(session.PrepareStream(ctx, cql.StreamStatement[int32, record]{CQL: "SELECT c,p FROM " + table + " WHERE k=?", Params: cql.OneParam(cql.Int32Codec), Rows: streamDecoder}))
 			streamQuery := codecTestMust(readStream.With(bindOptions(session, execopt.Options{PageSize: 2})).Worker(execopt.StreamOptions{Incremental: incremental}))
 			cursor, err := streamQuery.Run(ctx, int32(1))

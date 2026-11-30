@@ -50,17 +50,17 @@ func TestStructFieldsMethod(t *testing.T) {
 		}
 	}
 	t.Run("ValueReceiver", func(t *testing.T) {
-		check(t, func() error { _, err := cql.MustParamsOf[valueMapped]().Compile(columns); return err },
-			func() error { _, err := cql.MustRowOf[valueMapped]().Compile(columns); return err })
+		check(t, func() error { _, err := cql.ParamsOf[valueMapped]().Compile(columns); return err },
+			func() error { _, err := cql.RowOf[valueMapped]().Compile(columns); return err })
 	})
 	t.Run("PointerReceiver", func(t *testing.T) {
-		check(t, func() error { _, err := cql.MustParamsOf[pointerMapped]().Compile(columns); return err },
-			func() error { _, err := cql.MustRowOf[pointerMapped]().Compile(columns); return err })
+		check(t, func() error { _, err := cql.ParamsOf[pointerMapped]().Compile(columns); return err },
+			func() error { _, err := cql.RowOf[pointerMapped]().Compile(columns); return err })
 	})
 	t.Run("Reflected", func(t *testing.T) {
 		// Without a codec, point maps a UDT or a tuple, so a bigint column
 		// rejects it when the plan compiles.
-		_, err := cql.MustParamsOf[unmapped]().Compile(columns)
+		_, err := cql.ParamsOf[unmapped]().Compile(columns)
 		if err == nil || !strings.Contains(err.Error(), "maps a UDT or a tuple") {
 			t.Fatalf("reflection mapped a struct field to a bigint: %v", err)
 		}

@@ -65,7 +65,7 @@ func TestTypedFrameCustomColumns(t *testing.T) {
 		Dur cql.Duration
 		Vec []float32
 	}
-	plan, err := codec.CompileRow(cql.MustRowOf[row](), page.Columns)
+	plan, err := codec.CompileRow(cql.RowOf[row](), page.Columns)
 	if err != nil {
 		t.Fatal(err)
 	}

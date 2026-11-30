@@ -6,8 +6,10 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 )
 
+var _ cql.FieldMapper[Event] = Event{}
+
 // CQLFields returns the generated mapping of Event's fields, which
-// cql.ParamsOf and cql.RowOf use instead of reflection.
+// cql.ParamsOf, cql.RowOf and cql.StreamRowOf use instead of reflection.
 func (Event) CQLFields() cql.StructFields[Event] {
 	return cql.StructFields[Event]{
 		Params: []cql.InputField[Event]{
@@ -17,7 +19,7 @@ func (Event) CQLFields() cql.StructFields[Event] {
 			cql.Param("blob", cql.ByteSliceCodec, func(v Event) []byte { return v.Blob }),
 			cql.Param("big", cql.Int64Codec, func(v Event) int64 { return v.Big }),
 			cql.Param("maybe", cql.NullableEncoder(cql.Int32Codec), func(v Event) cql.Nullable[int32] { return v.Maybe }),
-			cql.Param("tags", cql.ListCodec(cql.StringCodec), func(v Event) []string { return v.Tags }),
+			cql.Param("tags", cql.SliceCodec(cql.StringCodec), func(v Event) []string { return v.Tags }),
 			cql.Param("scores", cql.SetCodec(cql.Int32Codec), func(v Event) []int32 { return v.Scores }),
 			cql.Param("created_at", cql.TimestampCodec, func(v Event) cql.Timestamp { return v.Audit.CreatedAt }),
 			cql.Param("updated_at", cql.TimestampCodec, func(v Event) cql.Timestamp { return v.Audit.UpdatedAt }),
@@ -29,16 +31,30 @@ func (Event) CQLFields() cql.StructFields[Event] {
 			cql.Column("blob", cql.ByteSliceCodec, func(v *Event) *[]byte { return &v.Blob }),
 			cql.Column("big", cql.Int64Codec, func(v *Event) *int64 { return &v.Big }),
 			cql.Column("maybe", cql.NullableDecoder(cql.Int32Codec), func(v *Event) *cql.Nullable[int32] { return &v.Maybe }),
-			cql.Column("tags", cql.ListCodec(cql.StringCodec), func(v *Event) *[]string { return &v.Tags }),
+			cql.Column("tags", cql.SliceCodec(cql.StringCodec), func(v *Event) *[]string { return &v.Tags }),
 			cql.Column("scores", cql.SetCodec(cql.Int32Codec), func(v *Event) *[]int32 { return &v.Scores }),
 			cql.Column("created_at", cql.TimestampCodec, func(v *Event) *cql.Timestamp { return &v.Audit.CreatedAt }),
 			cql.Column("updated_at", cql.TimestampCodec, func(v *Event) *cql.Timestamp { return &v.Audit.UpdatedAt }),
 		},
+		StreamColumns: []cql.StreamOutputField[Event]{
+			cql.StreamColumn("bucket", cql.StreamInt32, func(v *Event) *int32 { return &v.Bucket }),
+			cql.StreamColumn("id", cql.StreamUUID, func(v *Event) *cql.UUID { return &v.ID }),
+			cql.StreamColumn("name", cql.StreamString, func(v *Event) *string { return &v.Name }),
+			cql.StreamColumn("blob", cql.StreamByteSlice, func(v *Event) *[]byte { return &v.Blob }),
+			cql.StreamColumn("big", cql.StreamInt64, func(v *Event) *int64 { return &v.Big }),
+			cql.StreamColumn("maybe", cql.StreamNullable(cql.StreamInt32), func(v *Event) *cql.Nullable[int32] { return &v.Maybe }),
+			cql.StreamColumn("tags", cql.StreamSlice(cql.StreamString), func(v *Event) *[]string { return &v.Tags }),
+			cql.StreamColumn("scores", cql.StreamSlice(cql.StreamInt32), func(v *Event) *[]int32 { return &v.Scores }),
+			cql.StreamColumn("created_at", cql.StreamTimestamp, func(v *Event) *cql.Timestamp { return &v.Audit.CreatedAt }),
+			cql.StreamColumn("updated_at", cql.StreamTimestamp, func(v *Event) *cql.Timestamp { return &v.Audit.UpdatedAt }),
+		},
 	}
 }
 
+var _ cql.FieldMapper[StreamEvent] = StreamEvent{}
+
 // CQLFields returns the generated mapping of StreamEvent's fields, which
-// cql.ParamsOf and cql.RowOf use instead of reflection.
+// cql.ParamsOf, cql.RowOf and cql.StreamRowOf use instead of reflection.
 func (StreamEvent) CQLFields() cql.StructFields[StreamEvent] {
 	return cql.StructFields[StreamEvent]{
 		Params: []cql.InputField[StreamEvent]{
@@ -63,21 +79,16 @@ func (StreamEvent) CQLFields() cql.StructFields[StreamEvent] {
 			cql.Column("created_at", cql.TimestampCodec, func(v *StreamEvent) *cql.Timestamp { return &v.Audit.CreatedAt }),
 			cql.Column("updated_at", cql.TimestampCodec, func(v *StreamEvent) *cql.Timestamp { return &v.Audit.UpdatedAt }),
 		},
-	}
-}
-
-// CQLStreamColumns returns the generated stream mapping of StreamEvent's
-// fields, which cql.StreamRowOf uses instead of reflection.
-func (StreamEvent) CQLStreamColumns() []cql.StreamOutputField[StreamEvent] {
-	return []cql.StreamOutputField[StreamEvent]{
-		cql.StreamColumn("bucket", cql.StreamInt32, func(v *StreamEvent) *int32 { return &v.Bucket }),
-		cql.StreamColumn("id", cql.StreamUUID, func(v *StreamEvent) *cql.UUID { return &v.ID }),
-		cql.StreamColumn("name", cql.StreamTextBytes, func(v *StreamEvent) *[]byte { return &v.Name }),
-		cql.StreamColumn("blob", cql.StreamByteSlice, func(v *StreamEvent) *[]byte { return &v.Blob }),
-		cql.StreamColumn("big", cql.StreamInt64, func(v *StreamEvent) *int64 { return &v.Big }),
-		cql.StreamColumn("maybe", cql.StreamNullable(cql.StreamInt32), func(v *StreamEvent) *cql.Nullable[int32] { return &v.Maybe }),
-		cql.StreamColumn("scores", cql.StreamSet(cql.StreamInt32), func(v *StreamEvent) *[]int32 { return &v.Scores }),
-		cql.StreamColumn("created_at", cql.StreamTimestamp, func(v *StreamEvent) *cql.Timestamp { return &v.Audit.CreatedAt }),
-		cql.StreamColumn("updated_at", cql.StreamTimestamp, func(v *StreamEvent) *cql.Timestamp { return &v.Audit.UpdatedAt }),
+		StreamColumns: []cql.StreamOutputField[StreamEvent]{
+			cql.StreamColumn("bucket", cql.StreamInt32, func(v *StreamEvent) *int32 { return &v.Bucket }),
+			cql.StreamColumn("id", cql.StreamUUID, func(v *StreamEvent) *cql.UUID { return &v.ID }),
+			cql.StreamColumn("name", cql.StreamTextBytes, func(v *StreamEvent) *[]byte { return &v.Name }),
+			cql.StreamColumn("blob", cql.StreamByteSlice, func(v *StreamEvent) *[]byte { return &v.Blob }),
+			cql.StreamColumn("big", cql.StreamInt64, func(v *StreamEvent) *int64 { return &v.Big }),
+			cql.StreamColumn("maybe", cql.StreamNullable(cql.StreamInt32), func(v *StreamEvent) *cql.Nullable[int32] { return &v.Maybe }),
+			cql.StreamColumn("scores", cql.StreamSet(cql.StreamInt32), func(v *StreamEvent) *[]int32 { return &v.Scores }),
+			cql.StreamColumn("created_at", cql.StreamTimestamp, func(v *StreamEvent) *cql.Timestamp { return &v.Audit.CreatedAt }),
+			cql.StreamColumn("updated_at", cql.StreamTimestamp, func(v *StreamEvent) *cql.Timestamp { return &v.Audit.UpdatedAt }),
+		},
 	}
 }

@@ -22,8 +22,8 @@ func TestGeneratedMappingCodecOptions(t *testing.T) {
 	}
 	first := cql.WithCodec(codecFor("first/"))
 	second := cql.WithCodec(codecFor("second/"))
-	firstParams, secondParams := cql.MustParamsOf[Fixture](first), cql.MustParamsOf[Fixture](second)
-	firstRows, secondRows := cql.MustRowOf[Fixture](first), cql.MustRowOf[Fixture](second)
+	firstParams, secondParams := cql.ParamsOf[Fixture](first), cql.ParamsOf[Fixture](second)
+	firstRows, secondRows := cql.RowOf[Fixture](first), cql.RowOf[Fixture](second)
 	firstBody, _ := encode(t, cols, firstParams, input)
 	secondBody, _ := encode(t, cols, secondParams, input)
 	for _, tc := range []struct {
@@ -33,7 +33,7 @@ func TestGeneratedMappingCodecOptions(t *testing.T) {
 	}{
 		{"first/", firstBody, firstRows}, {"second/", secondBody, secondRows},
 	} {
-		raw := decode(t, cols, cql.MustRowOf[Fixture](), tc.body)
+		raw := decode(t, cols, cql.RowOf[Fixture](), tc.body)
 		if raw.Text != tc.prefix+input.Text || raw.MaybeText.Value != tc.prefix+input.MaybeText.Value || raw.ASCII != input.ASCII {
 			t.Fatalf("override or built-in tag precedence: %+v", raw)
 		}
@@ -47,10 +47,15 @@ func TestGeneratedMappingCodecOptions(t *testing.T) {
 	}
 	// A later construction must not mutate the mappings already built or the registry.
 	_, again := encode(t, cols, firstParams, input)
-	_, original := encode(t, cols, cql.MustParamsOf[Fixture](), input)
-	_, expectedFirst := encode(t, cols, cql.MustParamsOf[Fixture](first), input)
+	_, original := encode(t, cols, cql.ParamsOf[Fixture](), input)
+	_, expectedFirst := encode(t, cols, cql.ParamsOf[Fixture](first), input)
 	if !bytes.Equal(again, expectedFirst) || bytes.Equal(again, original) {
 		t.Fatal("mapping options leaked into shared registration")
+	}
+	// WithNamedCodec replaces the generated codec of a tagged expression;
+	// naming the codec the expression evaluates to changes nothing.
+	if _, named := encode(t, cols, cql.ParamsOf[Fixture](expressionCodecs), input); !bytes.Equal(named, original) {
+		t.Fatal("named codecs changed the generated encoding")
 	}
 	// Compare against reflection with the custom-expression types supplied explicitly.
 	reflected := reflectParams(t, cql.WithCodec(codecFor("first/")), cql.WithCodec(PointCodec),
@@ -64,19 +69,19 @@ func TestGeneratedMappingCodecOptions(t *testing.T) {
 	subset := cql.NewColumns(cql.ColumnSpec{Name: "created_at", Type: cql.TimestampType}, cql.ColumnSpec{Name: "text", Type: cql.TextType})
 	shift := cql.WithCodec(cql.ConvertCodec(cql.TimestampCodec,
 		func(v cql.Timestamp) (cql.Timestamp, error) { return v + 100, nil }, func(v cql.Timestamp) (cql.Timestamp, error) { return v - 100, nil }))
-	partial, _ := encode(t, subset, cql.MustParamsOf[Fixture](first, shift), input)
-	raw := decode(t, subset, cql.MustRowOf[Fixture](), partial)
+	partial, _ := encode(t, subset, cql.ParamsOf[Fixture](first, shift), input)
+	raw := decode(t, subset, cql.RowOf[Fixture](), partial)
 	if raw.CreatedAt != input.CreatedAt+100 || raw.Text != "first/"+input.Text || !raw.ID.IsZero() || raw.Skipped != "" {
 		t.Fatalf("embedded/subset mapping: %+v", raw)
 	}
-	got := decode(t, subset, cql.MustRowOf[Fixture](first, shift), partial)
+	got := decode(t, subset, cql.RowOf[Fixture](first, shift), partial)
 	if got.CreatedAt != input.CreatedAt || got.Text != input.Text {
 		t.Fatalf("embedded decoder override: %+v", got)
 	}
 	for _, check := range []func() error{
-		func() error { _, err := cql.ParamsOf[Fixture](nil); return err },
-		func() error { _, err := cql.RowOf[Fixture](nil); return err },
-		func() error { _, err := cql.StreamRowOf[StreamFixture](nil); return err },
+		func() error { _, err := cql.ParamsOf[Fixture](nil).Compile(cql.Columns{}); return err },
+		func() error { _, err := cql.RowOf[Fixture](nil).Compile(cql.Columns{}); return err },
+		func() error { _, err := cql.StreamRowOf[StreamFixture](nil).Compile(cql.Columns{}); return err },
 	} {
 		if err := check(); err == nil {
 			t.Fatal("generated mapping accepted a nil option")
@@ -132,7 +137,7 @@ func TestGeneratedStreamMappingOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, amount := range []int32{10, 20, 0} {
-		rows := cql.MustStreamRowOf[StreamFixture](
+		rows := cql.StreamRowOf[StreamFixture](
 			cql.WithStreamDecoder(offsetStreamInt[int32]{base: cql.StreamInt32, amount: amount}),
 			cql.WithStreamDecoder(offsetStreamInt[int64]{base: cql.StreamInt64, amount: int64(amount)}),
 		)

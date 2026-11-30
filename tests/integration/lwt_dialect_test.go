@@ -38,7 +38,7 @@ func TestLWTDialect(t *testing.T) {
 	type update struct{ K, C, V, Expect int32 }
 	// One struct-mapped decoder for every outcome and both servers: columns
 	// it has no field for are skipped, fields without a column stay zero.
-	decoder := cql.CASRows(cql.MustRowOf[row]())
+	decoder := cql.CASRows(cql.RowOf[row]())
 	// The server names the IF marker after its column, v, like the SET
 	// marker, so the parameters bind by position.
 	updateParams := cql.Params(

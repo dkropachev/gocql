@@ -53,7 +53,7 @@ func Example() {
 	}
 	// ParamsOf and RowOf map the struct's fields by column name.
 	insertPrepared, err := session.Prepare(ctx, cql.Write("INSERT INTO tweet (id,timeline,text) VALUES (?,?,?)",
-		cql.MustParamsOf[tweet]()))
+		cql.ParamsOf[tweet]()))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func Example() {
 		log.Fatal(err)
 	}
 	selectTweetsPrepared, err := session.Prepare(ctx, cql.Select("SELECT id,timeline,text FROM tweet WHERE timeline = ?",
-		cql.OneParamOf[string](), cql.MustRowOf[tweet]()))
+		cql.OneParamOf[string](), cql.RowOf[tweet]()))
 	if err != nil {
 		log.Fatal(err)
 	}

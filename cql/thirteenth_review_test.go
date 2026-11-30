@@ -8,8 +8,11 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/scylladb/gocql/v2/internal/wire"
 )
 
 type thirteenthAddress struct {
@@ -23,7 +26,7 @@ type thirteenthUDTOnly struct {
 }
 
 func (thirteenthUDTOnly) CQLCodec() Codec[thirteenthUDTOnly] {
-	return UDTCodec(MustParamsOf[thirteenthUDTOnly](), MustRowOf[thirteenthUDTOnly]())
+	return UDTCodec(ParamsOf[thirteenthUDTOnly](), RowOf[thirteenthUDTOnly]())
 }
 
 // TestCodecOfRecordOptions checks that CodecOf takes the options of the
@@ -129,14 +132,14 @@ func TestCodecOfRecordOptions(t *testing.T) {
 func TestUDTCodecOptions(t *testing.T) {
 	udt := CodecTestMust(UDTType("ks", "address",
 		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
-	codec := UDTCodec(MustParamsOf[thirteenthAddress](), MustRowOf[thirteenthAddress](), UDTName("ks", "address"))
+	codec := UDTCodec(ParamsOf[thirteenthAddress](), RowOf[thirteenthAddress](), UDTName("ks", "address"))
 	if err := codec.CheckType(udt); err != nil {
 		t.Fatal(err)
 	}
-	if err := UDTCodec(MustParamsOf[thirteenthAddress](), MustRowOf[thirteenthAddress](), UDTName("ks", "x")).CheckType(udt); err == nil {
+	if err := UDTCodec(ParamsOf[thirteenthAddress](), RowOf[thirteenthAddress](), UDTName("ks", "x")).CheckType(udt); err == nil {
 		t.Fatal("UDTCodec ignored UDTName")
 	}
-	if err := UDTCodec(MustParamsOf[thirteenthAddress](), MustRowOf[thirteenthAddress](), ReuseBuffers()).CheckType(udt); err == nil {
+	if err := UDTCodec(ParamsOf[thirteenthAddress](), RowOf[thirteenthAddress](), ReuseBuffers()).CheckType(udt); err == nil {
 		t.Fatal("UDTCodec accepted ReuseBuffers")
 	}
 }
@@ -365,7 +368,7 @@ func TestRenamedCodecTags(t *testing.T) {
 		IP2   net.IP     `cql:"ip2,codec=IPCodec"`
 		Any   Value      `cql:"any,codec=ValueCodec"`
 	}
-	if _, err := RowOf[row](); err != nil {
+	if err := mappingErr(RowOf[row]()); err != nil {
 		t.Fatal(err)
 	}
 	type streamed struct {
@@ -374,7 +377,7 @@ func TestRenamedCodecTags(t *testing.T) {
 		C net.IP     `cql:"c,stream=InetIP"`
 		D net.IP     `cql:"d,stream=IP"`
 	}
-	if _, err := StreamRowOf[streamed](); err != nil {
+	if err := mappingErr(StreamRowOf[streamed]()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -403,4 +406,164 @@ func (v thirteenthVersion) MarshalBinary() ([]byte, error) { return v.b, nil }
 func (v *thirteenthVersion) UnmarshalBinary(b []byte) error {
 	v.b = append([]byte(nil), b...)
 	return nil
+}
+
+func TestDynamicRowAllAndMap(t *testing.T) {
+	integer, text, blob := dynamicTestType(KindInt), dynamicTestType(KindText), dynamicTestType(KindBlob)
+	cols := NewColumns(ColumnSpec{Name: "id", Type: integer}, ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "data", Type: blob})
+	chain := dynamicTestRowBody(t, cols, []Value{IntValue(7), TextValue("ann"), NullValue()})
+	lease := wire.NewLease(chain, nil)
+	plan := dynamicTestMust(DynamicRows.Compile(cols))
+	row := dynamicTestMust(decodeRow(plan, newRowReader(cols, chain, lease)))
+	var names []string
+	for field, err := range row.All() {
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, field.Name+"="+field.Value.String())
+	}
+	if got := strings.Join(names, " "); got != "id=7 name='ann' data=null" {
+		t.Fatalf("All: %s", got)
+	}
+	m, err := row.Map()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.Release()
+	if len(m) != 3 || m["id"] != int32(7) || m["name"] != "ann" || m["data"] != nil {
+		t.Fatalf("Map: %#v", m)
+	}
+	// The map owns its values; the row does not outlive its page.
+	if _, err := row.Map(); !errors.Is(err, ErrReleased) {
+		t.Fatalf("Map after release: %v", err)
+	}
+	for _, err := range row.All() {
+		if !errors.Is(err, ErrReleased) {
+			t.Fatalf("All after release: %v", err)
+		}
+	}
+
+	dup := NewColumns(ColumnSpec{Name: "n", Type: integer}, ColumnSpec{Name: "n", Type: integer})
+	dupChain := dynamicTestRowBody(t, dup, []Value{IntValue(1), IntValue(2)})
+	dupRow := dynamicTestMust(decodeRow(dynamicTestMust(DynamicRows.Compile(dup)), newRowReader(dup, dupChain, wire.NewLease(dupChain, nil))))
+	var verr *ValidationError
+	if _, err := dupRow.Map(); !errors.As(err, &verr) || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("Map with duplicate names: %v", err)
+	}
+	count := 0
+	for range dupRow.All() {
+		count++
+	}
+	if count != 2 {
+		t.Fatalf("All with duplicate names yielded %d columns", count)
+	}
+}
+
+func TestWithNamedCodec(t *testing.T) {
+	type row struct {
+		N  int32      `cql:"n,codec=myInt"`
+		Ns []int32    `cql:"ns,codec=myInt"`
+		A  netip.Addr `cql:"a,codec=InetCodec"`
+	}
+	cols := NewColumns(ColumnSpec{Name: "n", Type: IntType}, ColumnSpec{Name: "ns", Type: ListType(IntType)}, ColumnSpec{Name: "a", Type: InetType})
+	named := WithNamedCodec("myInt", Int32Codec)
+	if _, err := ParamsOf[row]().Compile(cols); err == nil || !strings.Contains(err.Error(), "cmd/cqlgen") || !strings.Contains(err.Error(), "field N") {
+		t.Fatalf("an unnamed expression tag: %v", err)
+	}
+	value := row{N: 1, Ns: []int32{2, 3}, A: netip.MustParseAddr("10.0.0.1")}
+	chain := encodeTestParams(t, cols, ParamsOf[row](named), value)
+	got := decodeTestRow(t, cols, RowOf[row](named), chain)
+	if !reflect.DeepEqual(got, value) {
+		t.Fatalf("round trip: %+v", got)
+	}
+	// A Types group carries it to every mapping, and StreamRowOf ignores it there.
+	group := Types(named)
+	if err := mappingErr(RowOf[row](group)); err != nil {
+		t.Fatal(err)
+	}
+	if err := mappingErr(StreamRowOf[struct{ N int32 }](named)); err == nil || !strings.Contains(err.Error(), "WithNamedCodec") {
+		t.Fatalf("StreamRowOf with WithNamedCodec alone: %v", err)
+	}
+	for name, opt := range map[string]StructOption{
+		"from which field type": WithNamedCodec("myInt", StringCodec),
+		"built-in codec":        WithNamedCodec("Int32Codec", Int32Codec),
+		"empty codec name":      WithNamedCodec("", Int32Codec),
+	} {
+		if err := mappingErr(RowOf[row](opt)); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	// CodecOf resolves a named tag inside the struct it maps as a UDT.
+	type udt struct {
+		N int32 `cql:"n,codec=myInt"`
+	}
+	typ, err := UDTType("ks", "u", ColumnSpec{Name: "n", Type: IntType})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CodecOf[udt](); err == nil || !strings.Contains(err.Error(), "WithNamedCodec") {
+		t.Fatalf("CodecOf with an unnamed expression tag: %v", err)
+	}
+	codec, err := CodecOf[udt](named)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := codec.CheckType(typ); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStructMappingStrictness checks the one strictness rule: a database
+// field without a struct field fails unless IgnoreUnknownFields; a struct
+// field without a database field fails unless AllowMissingFields, which
+// the statement mappings imply and every mapping accepts.
+func TestStructMappingStrictness(t *testing.T) {
+	type row struct {
+		ID   int32
+		Name string
+	}
+	subset := NewColumns(ColumnSpec{Name: "id", Type: IntType})
+	extra := NewColumns(ColumnSpec{Name: "id", Type: IntType}, ColumnSpec{Name: "name", Type: TextType}, ColumnSpec{Name: "other", Type: IntType})
+	for _, allow := range [][]StructOption{nil, {AllowMissingFields()}} {
+		if _, err := ParamsOf[row](allow...).Compile(subset); err != nil {
+			t.Errorf("ParamsOf %v subset: %v", allow, err)
+		}
+		if _, err := RowOf[row](allow...).Compile(subset); err != nil {
+			t.Errorf("RowOf %v subset: %v", allow, err)
+		}
+		if _, err := StreamRowOf[row](allow...).Compile(subset); err != nil {
+			t.Errorf("StreamRowOf %v subset: %v", allow, err)
+		}
+		if _, err := RowOf[row](allow...).Compile(extra); err == nil {
+			t.Errorf("RowOf %v accepted an unknown column", allow)
+		}
+		if _, err := StreamRowOf[row](allow...).Compile(extra); err == nil {
+			t.Errorf("StreamRowOf %v accepted an unknown column", allow)
+		}
+		if _, err := ParamsOf[row](allow...).Compile(extra); err == nil {
+			t.Errorf("ParamsOf %v accepted a marker without a field", allow)
+		}
+	}
+	if _, err := RowOf[row](IgnoreUnknownFields()).Compile(extra); err != nil {
+		t.Error(err)
+	}
+	if _, err := StreamRowOf[row](IgnoreUnknownFields()).Compile(extra); err != nil {
+		t.Error(err)
+	}
+	narrow, err := UDTType("ks", "r", ColumnSpec{Name: "id", Type: IntType})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := MustCodecOf[row]().CheckType(narrow); err == nil {
+		t.Error("CodecOf accepted a struct field the UDT lacks")
+	}
+	if err := MustCodecOf[row](AllowMissingFields()).CheckType(narrow); err != nil {
+		t.Error(err)
+	}
+	if err := UDTCodec(ParamsOf[row](), RowOf[row]()).CheckType(narrow); err == nil {
+		t.Error("UDTCodec accepted a struct field the UDT lacks")
+	}
+	if err := UDTCodec(ParamsOf[row](), RowOf[row](), AllowMissingFields()).CheckType(narrow); err != nil {
+		t.Error(err)
+	}
 }

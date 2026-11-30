@@ -244,8 +244,10 @@ func genericOf(t, example reflect.Type) bool {
 	return b != "" && b == base(example.Name()) && t.PkgPath() == example.PkgPath() && t.Kind() == reflect.Struct
 }
 
-// cqlCodecMethod returns the codec of t's CQLCodec method, declared on t or
-// *t as func() cql.Codec[t], or false.
+// cqlCodecMethod returns the codec of t's CodecProvider method, declared on
+// t or *t as func() cql.Codec[t], or false. A field's type is known only as
+// a reflect.Type, which cannot instantiate CodecProvider[t] for an
+// assertion, so the method is found by name and its signature checked.
 func cqlCodecMethod(t reflect.Type) (any, bool, error) {
 	m, ok := reflect.PointerTo(t).MethodByName("CQLCodec")
 	if !ok {
@@ -276,6 +278,9 @@ func genericInterfaceOf(iface, example, arg reflect.Type) bool {
 // deriver derives the codecs of one field's type.
 type deriver struct {
 	options map[reflect.Type]derived
+	// named holds the codecs WithNamedCodec names, which a `codec=` tag
+	// selects.
+	named namedCodecs
 	// records holds the struct types being or already mapped as records
 	// (deriver.record), shared by the derivers of their fields, so that a
 	// recursive struct refers to its own codec.
@@ -288,25 +293,41 @@ type deriver struct {
 	tagUsed bool
 }
 
+// namedCodecs maps a `codec=` tag name to the codec WithNamedCodec gave
+// it, and the type it maps.
+type namedCodecs map[string]namedCodec
+
+type namedCodec struct {
+	typ reflect.Type
+	d   derived
+}
+
 // deriveField derives the codec of a field of type t with `codec=` tag tag,
-// as ParamsOf and RowOf map it: a built-in codec the tag names, else an
-// option for t (WithCodec), else t's CQLCodec method, else the built-in
-// derivation.
-func deriveField(t reflect.Type, tag string, options map[reflect.Type]derived) (derived, error) {
-	return deriveTagged(t, tag, options, map[reflect.Type]*recordShape{}, 0)
+// as ParamsOf and RowOf map it: a built-in codec the tag names, or one
+// WithNamedCodec names, else an option for t (WithCodec), else t's CQLCodec
+// method, else the built-in derivation.
+func deriveField(t reflect.Type, tag string, options map[reflect.Type]derived, named namedCodecs) (derived, error) {
+	return deriveTagged(t, tag, options, named, map[reflect.Type]*recordShape{}, 0)
 }
 
 // deriveRecordField is deriveField with no tag for CodecOf, which applies
 // rec to the structs it maps by their fields.
-func deriveRecordField(t reflect.Type, options map[reflect.Type]derived, rec *recordOptions) (derived, error) {
-	d := &deriver{options: options, records: map[reflect.Type]*recordShape{}, recOpts: rec}
+func deriveRecordField(t reflect.Type, options map[reflect.Type]derived, named namedCodecs, rec *recordOptions) (derived, error) {
+	d := &deriver{options: options, named: named, records: map[reflect.Type]*recordShape{}, recOpts: rec}
 	return d.derive(t, 0)
+}
+
+// builtinTag reports whether tag names a built-in codec, which reflection
+// maps itself.
+func builtinTag(tag string) bool {
+	_, ok := sequenceTags[tag]
+	return ok || leafNames()[tag]
 }
 
 // deriveTagged is deriveField for a field of a record struct (see
 // deriver.record), derived at depth, which shares records.
-func deriveTagged(t reflect.Type, tag string, options map[reflect.Type]derived, records map[reflect.Type]*recordShape, depth int) (derived, error) {
-	d := &deriver{options: options, records: records, depth: depth}
+func deriveTagged(t reflect.Type, tag string, options map[reflect.Type]derived, named namedCodecs, records map[reflect.Type]*recordShape, depth int) (derived, error) {
+	d := &deriver{options: options, named: named, records: records, depth: depth}
 	var forced Kind
 	switch kind, ok := sequenceTags[tag]; {
 	case ok:
@@ -315,13 +336,23 @@ func deriveTagged(t reflect.Type, tag string, options map[reflect.Type]derived, 
 	case tag != "" && leafNames()[tag]:
 		d.leafTag = tag
 	case tag != "":
-		// A Go expression, which only cmd/cqlgen evaluates: reflection maps
-		// the field with the codec derived from an option for its type, or
-		// for a type it is derived from, or from a CQLCodec method.
-		if derivesFrom(t, options) || hasCQLCodec(t) {
-			return d.derive(t, 0)
+		nc, ok := named[tag]
+		if !ok {
+			// A Go expression, which only cmd/cqlgen evaluates.
+			return derived{}, fmt.Errorf("codec %q is not a built-in codec: reflection does not evaluate a Go expression; generate the struct's cql.FieldMapper with cmd/cqlgen, or name the codec with cql.WithNamedCodec(%q, codec)", tag, tag)
 		}
-		return derived{}, fmt.Errorf("codec %q is not a built-in codec; pass cql.WithCodec for %s, or give it a CQLCodec method", tag, t)
+		// The named codec maps its type wherever the field's type is
+		// derived from it, as WithCodec would for this field alone.
+		if !derivesFrom(t, map[reflect.Type]derived{nc.typ: nc.d}) {
+			return derived{}, fmt.Errorf("codec %q maps %s, from which field type %s is not derived", tag, nc.typ, t)
+		}
+		scoped := make(map[reflect.Type]derived, len(options)+1)
+		for k, v := range options {
+			scoped[k] = v
+		}
+		scoped[nc.typ] = nc.d
+		d.options = scoped
+		return d.derive(t, 0)
 	}
 	out, err := d.derive(t, forced)
 	if err != nil {

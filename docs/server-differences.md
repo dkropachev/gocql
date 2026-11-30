@@ -108,7 +108,7 @@ Driver handling:
   fail. ScyllaDB sends one when there was no previous row. All-NULL columns
   on an existing row (Cassandra's condition columns only, for example) also
   read as unset.
-- A field-mapped previous decoder (`cql.Row`, `RowOf`, `MustRowOf`) compiles
+- A field-mapped previous decoder (`cql.Row`, `RowOf`) compiles
   leniently (`rowCodec.compileLenient`): a column without a field is skipped
   and a field without a column stays zero, so one decoder fits both servers'
   column sets. Other decoders compile strictly, as before.

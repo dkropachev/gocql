@@ -33,7 +33,7 @@ var hotPathTokens = [][]byte{[]byte("hot-path-page-1"), []byte("hot-path-page-2"
 
 // hotPathRow decodes the blob column into the caller's slice, reusing its
 // capacity, so a warm read allocates nothing for the value itself.
-var hotPathRow = cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))
+var hotPathRow = cql.RowWithReset(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))
 
 // hotPathSession returns a session on one fake connection serving prepared
 // statements by the tag their CQL ends with: "E" answers EXECUTE with a void

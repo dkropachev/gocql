@@ -128,12 +128,12 @@ func TestNullDecoderRule(t *testing.T) {
 		// A struct field with a codec from a CQLCodec method, which the
 		// mapping calls through reflection.
 		type row struct{ V nullInt }
-		rowPlan := CodecTestMust(MustRowOf[row]().Compile(columns))
+		rowPlan := CodecTestMust(RowOf[row]().Compile(columns))
 		if _, err := decodeRow(rowPlan, newRowReader(columns, chain, wire.NewLease(chain, nil))); !errors.Is(err, ErrNull) {
 			t.Fatalf("CQLCodec field: %v", err)
 		}
 		type ptrRow struct{ V *nullInt }
-		got := decodeTestRow(t, columns, MustRowOf[ptrRow](), chain)
+		got := decodeTestRow(t, columns, RowOf[ptrRow](), chain)
 		if got.V != nil {
 			t.Fatalf("*nullInt field: %v", *got.V)
 		}
@@ -178,15 +178,15 @@ func TestByteSliceNull(t *testing.T) {
 	for _, path := range []struct {
 		name string
 		rows RowDecoder[row]
-	}{{"struct", MustRowOf[row]()}, {"generic", Row(Column("v", ByteSliceCodec, func(r *row) *[]byte { return &r.V }))}} {
-		null := encodeTestParams(t, columns, MustParamsOf[row](), row{V: nil})
+	}{{"struct", RowOf[row]()}, {"generic", Row(Column("v", ByteSliceCodec, func(r *row) *[]byte { return &r.V }))}} {
+		null := encodeTestParams(t, columns, ParamsOf[row](), row{V: nil})
 		if !bytes.Equal(chainBytes(t, null), []byte{0xff, 0xff, 0xff, 0xff}) {
 			t.Fatalf("nil encoded %x", chainBytes(t, null))
 		}
 		if got := decodeTestRow(t, columns, path.rows, null); got.V != nil {
 			t.Fatalf("%s: NULL decoded %#v", path.name, got.V)
 		}
-		empty := encodeTestParams(t, columns, MustParamsOf[row](), row{V: []byte{}})
+		empty := encodeTestParams(t, columns, ParamsOf[row](), row{V: []byte{}})
 		if !bytes.Equal(chainBytes(t, empty), []byte{0, 0, 0, 0}) {
 			t.Fatalf("[]byte{} encoded %x", chainBytes(t, empty))
 		}
@@ -221,16 +221,16 @@ func TestCommonFieldTypes(t *testing.T) {
 			Addrs []net.IP
 		}
 		in := row{IP: net.ParseIP("10.0.0.1"), Addrs: []net.IP{net.ParseIP("::1")}}
-		chain := encodeTestParams(t, columns, MustParamsOf[row](), in)
+		chain := encodeTestParams(t, columns, ParamsOf[row](), in)
 		if b := chainBytes(t, chain); !bytes.Equal(b[:8], []byte{0, 0, 0, 4, 10, 0, 0, 1}) {
 			t.Fatalf("IPv4 encoded %x", b)
 		}
-		got := decodeTestRow(t, columns, MustRowOf[row](), chain)
+		got := decodeTestRow(t, columns, RowOf[row](), chain)
 		if !got.IP.Equal(in.IP) || len(got.IP) != 4 || !got.Addrs[0].Equal(in.Addrs[0]) {
 			t.Fatalf("got %+v", got)
 		}
-		null := encodeTestParams(t, columns, MustParamsOf[row](), row{})
-		if got := decodeTestRow(t, columns, MustRowOf[row](), null); got.IP != nil {
+		null := encodeTestParams(t, columns, ParamsOf[row](), row{})
+		if got := decodeTestRow(t, columns, RowOf[row](), null); got.IP != nil {
 			t.Fatalf("NULL decoded %v", got.IP)
 		}
 		if _, err := encodeValueOwned(InetType, IPCodec, net.IP{1, 2, 3}); err == nil {
@@ -401,12 +401,12 @@ func TestCustomTypes(t *testing.T) {
 	// A row column of a custom type, through the struct fast paths.
 	columns := NewColumns(ColumnSpec{Name: "v", Type: typ})
 	type row struct{ V []byte }
-	chain := encodeTestParams(t, columns, MustParamsOf[row](), row{V: body})
-	if got := decodeTestRow(t, columns, MustRowOf[row](), chain); !bytes.Equal(got.V, body) {
+	chain := encodeTestParams(t, columns, ParamsOf[row](), row{V: body})
+	if got := decodeTestRow(t, columns, RowOf[row](), chain); !bytes.Equal(got.V, body) {
 		t.Fatalf("row %x", got.V)
 	}
 	type viewRow struct{ V Bytes }
-	if got := decodeTestRow(t, columns, MustRowOf[viewRow](), chain); !bytes.Equal(CodecTestMust(got.V.Copy()), body) {
+	if got := decodeTestRow(t, columns, RowOf[viewRow](), chain); !bytes.Equal(CodecTestMust(got.V.Copy()), body) {
 		t.Fatal("view row")
 	}
 }
@@ -454,7 +454,7 @@ func TestValueCursorRead(t *testing.T) {
 // field, pointing to the column types.
 func TestOptionIsNotAColumnType(t *testing.T) {
 	type row struct{ V Option[int32] }
-	if _, err := RowOf[row](); err == nil || !strings.Contains(err.Error(), "settings type") {
+	if err := mappingErr(RowOf[row]()); err == nil || !strings.Contains(err.Error(), "settings type") {
 		t.Fatalf("RowOf: %v", err)
 	}
 }
@@ -504,21 +504,21 @@ func TestByteSliceNilElement(t *testing.T) {
 func TestStreamByteSliceNull(t *testing.T) {
 	columns := NewColumns(ColumnSpec{Name: "v", Type: BlobType})
 	type row struct{ V []byte }
-	null := encodeTestParams(t, columns, MustParamsOf[row](), row{V: nil})
+	null := encodeTestParams(t, columns, ParamsOf[row](), row{V: nil})
 	got := row{V: make([]byte, 2, 4)}
-	streamDecodeRow(t, columns, MustStreamRowOf[row](), chainBytes(t, null), &got)
+	streamDecodeRow(t, columns, StreamRowOf[row](), chainBytes(t, null), &got)
 	if got.V == nil || len(got.V) != 0 || cap(got.V) != 4 {
 		t.Fatalf("NULL streamed %#v cap=%d", got.V, cap(got.V))
 	}
 	type nullableRow struct{ V Nullable[[]byte] }
 	var nullable nullableRow
-	streamDecodeRow(t, columns, MustStreamRowOf[nullableRow](), chainBytes(t, null), &nullable)
+	streamDecodeRow(t, columns, StreamRowOf[nullableRow](), chainBytes(t, null), &nullable)
 	if nullable.V.Valid {
 		t.Fatalf("NULL streamed into Nullable as %#v", nullable.V)
 	}
-	empty := encodeTestParams(t, columns, MustParamsOf[row](), row{V: []byte{}})
+	empty := encodeTestParams(t, columns, ParamsOf[row](), row{V: []byte{}})
 	got = row{V: make([]byte, 0, 4)}
-	streamDecodeRow(t, columns, MustStreamRowOf[row](), chainBytes(t, empty), &got)
+	streamDecodeRow(t, columns, StreamRowOf[row](), chainBytes(t, empty), &got)
 	if got.V == nil || len(got.V) != 0 {
 		t.Fatalf("empty streamed %#v", got.V)
 	}
@@ -529,7 +529,7 @@ func TestStreamByteSliceNull(t *testing.T) {
 func TestByteSliceNullNoAllocations(t *testing.T) {
 	columns := NewColumns(ColumnSpec{Name: "v", Type: BlobType})
 	type row struct{ V []byte }
-	plan := CodecTestMust(MustRowOf[row]().Compile(columns))
+	plan := CodecTestMust(RowOf[row]().Compile(columns))
 	reader := &rowReader{columns: columns, chain: wire.ChainOf([]byte{0xff, 0xff, 0xff, 0xff})}
 	var dst row
 	allocs := testing.AllocsPerRun(100, func() {

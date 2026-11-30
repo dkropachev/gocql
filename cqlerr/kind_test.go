@@ -105,6 +105,6 @@ func typedRowError() error {
 
 // structRowError is typedRowError for a struct mapping.
 func structRowError() error {
-	_, err := cql.MustRowOf[struct{ V int32 }]().Compile(cql.NewColumns(cql.ColumnSpec{Name: "v", Type: cql.TextType}))
+	_, err := cql.RowOf[struct{ V int32 }]().Compile(cql.NewColumns(cql.ColumnSpec{Name: "v", Type: cql.TextType}))
 	return err
 }

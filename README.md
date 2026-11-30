@@ -74,7 +74,7 @@ only when the execution has finished. `One` detaches borrowed fields before
 returning, so its result remains valid.
 `Each` lends borrowed fields only until `fn` returns; clone any values retained
 by the callback. `Each` decodes every row into the same `dst`; with
-`cql.ReuseBuffers`, or a `RowInto` reset that keeps slices, `[]byte` fields
+`cql.ReuseBuffers`, or a `RowWithReset` reset that keeps slices, `[]byte` fields
 reuse their capacity, so a slice kept from one row aliases the next row's data:
 keep `bytes.Clone(row.Field)`. Return `gocql.StopIteration` to stop `Each` successfully; other
 callback errors are returned and recorded as failures.
@@ -133,7 +133,7 @@ borrow their pages.
 `session.PrepareStream(ctx, cql.NewStreamStatement(text, params, decoder))`
 prepares directly for caller-storage decoding. Share its immutable handle and
 create a `StreamWorker` per goroutine with `prepared.Worker(streamOptions)`. It decodes into
-seeded caller storage. It buffers each page on
+caller storage, reused from row to row. It buffers each page on
 normal multiplexed connections by default. `execopt.StreamOptions{Incremental: true}`
 selects bounded incremental receive with an exclusive connection reservation. Read the
 [streaming guide](docs/source/statements/streaming.md) and run the complete

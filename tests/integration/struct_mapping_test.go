@@ -40,7 +40,7 @@ func TestStructMapping(t *testing.T) {
 		}
 		var got smRecord
 		n := 0
-		if _, err := f.selectBucket(t, ctx, cql.MustRowOf[smRecord](smAttrs)).Each(ctx, 6, &got, func(r *smRecord) error {
+		if _, err := f.selectBucket(t, ctx, cql.RowOf[smRecord](smAttrs)).Each(ctx, 6, &got, func(r *smRecord) error {
 			err := recordError(*r, want[n])
 			n++
 			return err
@@ -59,7 +59,7 @@ func TestStructMapping(t *testing.T) {
 		}
 		addPrepared, err := f.session.Prepare(ctx, cql.Statement[hit, cql.EmptyRow]{
 			CQL:    "UPDATE " + counters + " SET hits = hits + ? WHERE k = ?",
-			Params: cql.MustParamsOf[hit](),
+			Params: cql.ParamsOf[hit](),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -79,7 +79,7 @@ func TestStructMapping(t *testing.T) {
 		}
 		readPrepared, err := f.session.Prepare(ctx, cql.Statement[int32, hit]{
 			CQL:    "SELECT k, hits FROM " + counters + " WHERE k = ?",
-			Params: cql.OneParam(cql.Int32Codec), Rows: cql.MustRowOf[hit](),
+			Params: cql.OneParam(cql.Int32Codec), Rows: cql.RowOf[hit](),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -101,8 +101,8 @@ func TestStructMapping(t *testing.T) {
 		ctx, f := newSMFixture(t)
 		insertPrepared, err := f.session.Prepare(ctx, cql.Statement[smRecord, cql.CASResult[smRecord]]{
 			CQL:    "INSERT INTO " + f.table + " (" + smColumns + ") VALUES (?" + repeatMarkers(21) + ") IF NOT EXISTS",
-			Params: cql.MustParamsOf[smRecord](smAttrs),
-			Rows:   cql.CASRows(cql.MustRowOf[smRecord](smAttrs)),
+			Params: cql.ParamsOf[smRecord](smAttrs),
+			Rows:   cql.CASRows(cql.RowOf[smRecord](smAttrs)),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -131,10 +131,10 @@ func TestStructMapping(t *testing.T) {
 			Name   string
 			Big    int64
 		}
-		updateRows := cql.CASRows(cql.MustRowOf[smRecord](smAttrs))
+		updateRows := cql.CASRows(cql.RowOf[smRecord](smAttrs))
 		updatePrepared, err := f.session.Prepare(ctx, cql.Statement[guard, cql.CASResult[smRecord]]{
 			CQL:    "UPDATE " + f.table + " SET name = ? WHERE bucket = ? AND id = ? IF big = ?",
-			Params: cql.MustParamsOf[guard](),
+			Params: cql.ParamsOf[guard](),
 			Rows:   updateRows,
 		})
 		if err != nil {
@@ -167,12 +167,12 @@ func TestStructMapping(t *testing.T) {
 		if fields := (mapped.Event{}).CQLFields(); fields.Params == nil {
 			t.Fatal("no generated Event mapping")
 		}
-		if (mapped.StreamEvent{}).CQLStreamColumns() == nil {
+		if (mapped.StreamEvent{}).CQLFields().StreamColumns == nil {
 			t.Fatal("no generated StreamEvent stream mapping")
 		}
 		const columns = "bucket, id, name, blob, big, maybe, tags, scores, created_at, updated_at"
-		reflectedParams := cql.ConvertParams(cql.MustParamsOf[reflectedEvent](), func(v mapped.Event) (reflectedEvent, error) { return reflectedEvent(v), nil })
-		reflectedEventRows := cql.MustRowOf[reflectedEvent]()
+		reflectedParams := cql.ConvertParams(cql.ParamsOf[reflectedEvent](), func(v mapped.Event) (reflectedEvent, error) { return reflectedEvent(v), nil })
+		reflectedEventRows := cql.RowOf[reflectedEvent]()
 		reflectedRows := cql.ConvertRows(reflectedEventRows, func(v reflectedEvent) (mapped.Event, error) { return mapped.Event(v), nil },
 			func(v mapped.Event) mapped.Event { return mapped.Event(reflectedEventRows.Clone(reflectedEvent(v))) })
 		events := make([]mapped.Event, 2)
@@ -182,7 +182,7 @@ func TestStructMapping(t *testing.T) {
 				Tags: r.Tags, Scores: r.Scores, Audit: mapped.Audit{CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}}
 		}
 		event := func(i int) mapped.Event { return events[i] }
-		for i, params := range []cql.ParamEncoder[mapped.Event]{cql.MustParamsOf[mapped.Event](), reflectedParams} {
+		for i, params := range []cql.ParamEncoder[mapped.Event]{cql.ParamsOf[mapped.Event](), reflectedParams} {
 			insertPrepared, err := f.session.Prepare(ctx, cql.Statement[mapped.Event, cql.EmptyRow]{
 				CQL: "INSERT INTO " + f.table + " (" + columns + ") VALUES (?" + repeatMarkers(9) + ")", Params: params,
 			})
@@ -201,7 +201,7 @@ func TestStructMapping(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		for _, rows := range []cql.RowDecoder[mapped.Event]{cql.MustRowOf[mapped.Event](), reflectedRows} {
+		for _, rows := range []cql.RowDecoder[mapped.Event]{cql.RowOf[mapped.Event](), reflectedRows} {
 			readPrepared, err := f.session.Prepare(ctx, cql.Statement[int32, mapped.Event]{
 				CQL: "SELECT " + columns + " FROM " + f.table + " WHERE bucket = ?", Params: cql.OneParam(cql.Int32Codec), Rows: rows,
 			})
@@ -228,7 +228,7 @@ func TestStructMapping(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		for _, decoder := range []cql.StreamRowDecoder[mapped.StreamEvent]{cql.MustStreamRowOf[mapped.StreamEvent](), reflectedStreamRows{cql.MustStreamRowOf[reflectedStreamEvent]()}} {
+		for _, decoder := range []cql.StreamRowDecoder[mapped.StreamEvent]{cql.StreamRowOf[mapped.StreamEvent](), reflectedStreamRows{cql.StreamRowOf[reflectedStreamEvent]()}} {
 			prepared, err := f.session.PrepareStream(ctx, cql.StreamStatement[int32, mapped.StreamEvent]{
 				CQL:    "SELECT bucket, id, name, blob, big, maybe, scores, created_at, updated_at FROM " + f.table + " WHERE bucket = ?",
 				Params: cql.OneParam(cql.Int32Codec), Rows: decoder,
@@ -274,7 +274,7 @@ func TestStructMapping(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got smRecord
-		if ok, _, err := f.selectBucket(t, ctx, cql.MustRowOf[smRecord](smAttrs)).One(ctx, 4, &got); err != nil || !ok {
+		if ok, _, err := f.selectBucket(t, ctx, cql.RowOf[smRecord](smAttrs)).One(ctx, 4, &got); err != nil || !ok {
 			t.Fatal(ok, err)
 		}
 		if got.Maybe.Valid || len(got.Tags) != 0 || len(got.Scores) != 0 || len(got.Attrs) != 0 || len(got.Blob) != 0 {
@@ -295,7 +295,7 @@ func TestStructMapping(t *testing.T) {
 			D cql.Decimal
 		}
 		insertPrepared, err := f.session.Prepare(ctx, cql.Statement[numeric, cql.EmptyRow]{
-			CQL: "INSERT INTO " + table + " (k, v, d) VALUES (?, ?, ?)", Params: cql.MustParamsOf[numeric](),
+			CQL: "INSERT INTO " + table + " (k, v, d) VALUES (?, ?, ?)", Params: cql.ParamsOf[numeric](),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -311,7 +311,7 @@ func TestStructMapping(t *testing.T) {
 			t.Fatal(err)
 		}
 		readPrepared, err := f.session.Prepare(ctx, cql.Statement[int32, numeric]{
-			CQL: "SELECT k, v, d FROM " + table + " WHERE k = ?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.MustRowOf[numeric](),
+			CQL: "SELECT k, v, d FROM " + table + " WHERE k = ?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.RowOf[numeric](),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -360,8 +360,8 @@ func TestStructMapping(t *testing.T) {
 		}
 		one, err := f.session.Prepare(ctx, cql.Statement[smKey, smRecord]{
 			CQL:    "SELECT " + smColumns + " FROM " + f.table + " WHERE bucket = ? AND id = ?",
-			Params: cql.MustParamsOf[smKey](),
-			Rows:   cql.MustRowOf[smRecord](smAttrs),
+			Params: cql.ParamsOf[smKey](),
+			Rows:   cql.RowOf[smRecord](smAttrs),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -375,7 +375,7 @@ func TestStructMapping(t *testing.T) {
 			t.Fatal("missing row:", ok, err)
 		}
 		var all []smRecord
-		_, err = f.selectBucket(t, ctx, cql.MustRowOf[smRecord](smAttrs)).Each(ctx, 1, &got, func(r *smRecord) error {
+		_, err = f.selectBucket(t, ctx, cql.RowOf[smRecord](smAttrs)).Each(ctx, 1, &got, func(r *smRecord) error {
 			all = append(all, *r)
 			return nil
 		})
@@ -411,7 +411,7 @@ func TestStructMapping(t *testing.T) {
 		if _, err := insertPrepared.Routing(want[0]); err != nil {
 			t.Fatal(err)
 		}
-		read, err := f.selectBucket(t, ctx, cql.MustRowOf[smRecord](smAttrs)).With(bindOptions(f.session, execopt.Options{PageSize: 2})).Worker()
+		read, err := f.selectBucket(t, ctx, cql.RowOf[smRecord](smAttrs)).With(bindOptions(f.session, execopt.Options{PageSize: 2})).Worker()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -483,7 +483,7 @@ func TestStructMapping(t *testing.T) {
 		})
 		t.Run("Unpaged", func(t *testing.T) {
 			// The cql.Unpaged page size returns the whole result as one page.
-			read, err := f.selectBucket(t, ctx, cql.MustRowOf[smRecord](smAttrs)).With(bindOptions(f.session, execopt.Options{PageSize: cql.Unpaged})).Worker()
+			read, err := f.selectBucket(t, ctx, cql.RowOf[smRecord](smAttrs)).With(bindOptions(f.session, execopt.Options{PageSize: cql.Unpaged})).Worker()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -542,7 +542,7 @@ func TestStructMapping(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		read, err := f.selectBucket(t, ctx, cql.MustRowOf[smRecord](smAttrs, cql.ReuseBuffers())).Worker()
+		read, err := f.selectBucket(t, ctx, cql.RowOf[smRecord](smAttrs, cql.ReuseBuffers())).Worker()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -582,7 +582,7 @@ func TestStructMapping(t *testing.T) {
 		}
 		const query = "SELECT bucket, id, name, blob, big, maybe, scores, span, created_at, updated_at FROM "
 		read, err := f.session.PrepareStream(ctx, cql.StreamStatement[int32, smStream]{
-			CQL: query + f.table + " WHERE bucket = ?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.MustStreamRowOf[smStream](),
+			CQL: query + f.table + " WHERE bucket = ?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.StreamRowOf[smStream](),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -645,7 +645,7 @@ func TestStructMapping(t *testing.T) {
 		}
 		updatePrepared, err := f.session.Prepare(ctx, cql.Statement[smRecord, cql.EmptyRow]{
 			CQL:    "UPDATE " + f.table + " SET name = ?, tags = ?, maybe = ? WHERE bucket = ? AND id = ?",
-			Params: cql.MustParamsOf[smRecord](smAttrs),
+			Params: cql.ParamsOf[smRecord](smAttrs),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -668,8 +668,8 @@ func TestStructMapping(t *testing.T) {
 		}
 		readPrepared, err := f.session.Prepare(ctx, cql.Statement[smKey, partial]{
 			CQL:    "SELECT id, name, tags FROM " + f.table + " WHERE bucket = ? AND id = ?",
-			Params: cql.MustParamsOf[smKey](),
-			Rows:   cql.MustRowOf[partial](),
+			Params: cql.ParamsOf[smKey](),
+			Rows:   cql.RowOf[partial](),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -690,7 +690,7 @@ func TestStructMapping(t *testing.T) {
 		var full smRecord
 		one, err := f.session.Prepare(ctx, cql.Statement[smKey, smRecord]{
 			CQL:    "SELECT " + smColumns + " FROM " + f.table + " WHERE bucket = ? AND id = ?",
-			Params: cql.MustParamsOf[smKey](), Rows: cql.MustRowOf[smRecord](smAttrs),
+			Params: cql.ParamsOf[smKey](), Rows: cql.RowOf[smRecord](smAttrs),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -710,7 +710,7 @@ func TestStructMapping(t *testing.T) {
 		r := smRecordAt(8, 0)
 		if _, err := f.session.UnpreparedExec(ctx, cql.Statement[smRecord, cql.EmptyRow]{
 			CQL:         "INSERT INTO " + f.table + " (" + smColumns + ") VALUES (?" + repeatMarkers(21) + ")",
-			Params:      cql.MustParamsOf[smRecord](smAttrs),
+			Params:      cql.ParamsOf[smRecord](smAttrs),
 			BindMarkers: prepared.BindMarkers(),
 		}, r); err != nil {
 			t.Fatal(err)
@@ -722,8 +722,8 @@ func TestStructMapping(t *testing.T) {
 		var got smRecord
 		if ok, _, err := f.session.UnpreparedOne(ctx, cql.Statement[smKey, smRecord]{
 			CQL:         "SELECT " + smColumns + " FROM " + f.table + " WHERE bucket = ? AND id = ?",
-			Params:      cql.MustParamsOf[smKey](),
-			Rows:        cql.MustRowOf[smRecord](smAttrs),
+			Params:      cql.ParamsOf[smKey](),
+			Rows:        cql.RowOf[smRecord](smAttrs),
 			BindMarkers: keyMarkers,
 		}, smKey{Bucket: 8, ID: r.ID}, &got); err != nil || !ok {
 			t.Fatal(ok, err)

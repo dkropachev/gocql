@@ -37,13 +37,13 @@ func TestVectorStructMapping(t *testing.T) {
 	typ := VectorType(IntType, 3)
 	columns := NewColumns(ColumnSpec{Name: "values", Type: typ})
 	want := row{Values: []int32{7, 2, -3}}
-	body := encodeTestParams(t, columns, MustParamsOf[row](), want)
-	got := decodeTestRow(t, columns, MustRowOf[row](), body)
+	body := encodeTestParams(t, columns, ParamsOf[row](), want)
+	got := decodeTestRow(t, columns, RowOf[row](), body)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("buffered vector = %v; want %v", got, want)
 	}
 	streamed := row{Values: make([]int32, 0, 3)}
-	streamDecodeRow(t, columns, MustStreamRowOf[row](), chainBytes(t, body), &streamed)
+	streamDecodeRow(t, columns, StreamRowOf[row](), chainBytes(t, body), &streamed)
 	if !reflect.DeepEqual(streamed, want) {
 		t.Fatalf("streamed vector = %v; want %v", streamed, want)
 	}

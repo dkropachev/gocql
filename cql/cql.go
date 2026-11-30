@@ -6,7 +6,7 @@
 // It does no I/O.
 //
 // A Statement pairs CQL text with a ParamEncoder and a RowDecoder. Params,
-// Param and ParamAt map parameters; Row, RowInto, Column, ColumnAt and
+// Param and ParamAt map parameters; Row, RowWithReset, Column, ColumnAt and
 // OneColumn map buffered result rows; ParamsOf and RowOf map the fields of a
 // struct, deriving each field's codec from its Go type: built-in codecs for
 // the scalar types, a type's own CQLCodec method, slices, arrays, pointers,
@@ -40,6 +40,48 @@
 // ParseConsistency and ParseUUID return errors. Their MustParseConsistency and
 // MustParseUUID forms panic and are useful for checked program constants.
 //
+// # Reading rows
+//
+// A statement's RowDecoder decides what each row decodes into:
+//
+//	To read                                   Use
+//	a struct, by column name                  RowOf (ExampleRowOf)
+//	one column's value                        OneColumnOf (ExampleOneColumnOf)
+//	columns known only at run time            DynamicRows (ExampleDynamicRows)
+//	full control, or a repeated column name   Row with Column and ColumnAt (ExampleRow)
+//	two decoders side by side                 PairRows (ExamplePairRows)
+//	a row checked or computed from another    ConvertRows (ExampleConvertRows)
+//	rows into reused storage, zero-copy       StreamRowOf with Session.PrepareStream
+//	a conditional write's outcome             CASRows, or Apply for applied alone
+//
+// RowOf, ParamsOf and StreamRowOf never fail: a struct they cannot map, an
+// option they do not apply, or a `codec=` tag they cannot resolve makes the
+// mapping fail when it is compiled, at Prepare, with an error naming the
+// field, as OneColumnOf defers its errors. They use the struct's
+// FieldMapper, which cmd/cqlgen generates, or else reflect the struct once.
+// A type that maps as one value with a codec of its own implements
+// CodecProvider.
+//
+// Struct mapping strictness follows one rule. A database field that no
+// struct field maps, a result column or a UDT field, is an error unless
+// IgnoreUnknownFields is given; a bind marker always needs a field. A
+// struct field that no database field maps is an error unless
+// AllowMissingFields is given, and ParamsOf, RowOf and StreamRowOf imply
+// AllowMissingFields: a statement binds or selects the columns it names,
+// so one struct serves its table's INSERT, UPDATE and SELECT statements, a
+// field whose column is not selected stays zero, and a misspelled column
+// or tag still fails, as a column without a field. CodecOf and the UDT
+// codecs do not imply it: a UDT's fields are its whole type, so a struct
+// field the UDT lacks is a mismatch to opt in to. A struct mapped as a
+// tuple matches by position, and both options leave it strict. The
+// explicit Row and RowWithReset are strict both ways, and IgnoreColumn
+// skips a column.
+//
+// A []byte field decodes a blob only: RowOf and StreamRowOf reject a text
+// or ascii column for it, where v1 scanned either into []byte. Use a
+// string field, or cql.Text for a borrowed view; StreamRowOf takes
+// `cql:"name,stream=Text"` on a []byte field.
+//
 // # Dynamic values
 //
 // Value holds a CQL value whose type is known only from metadata at run time.
@@ -62,18 +104,19 @@
 //
 // The Stream declarations decode streamed rows into caller-owned storage.
 // They are the streaming counterparts of the buffered decoders:
-// StreamRowInto, StreamRowOf, StreamColumn, StreamColumnAt, StreamOneColumn,
-// StreamTuple and StreamUDT mirror RowInto, RowOf, Column, ColumnAt,
+// StreamRowWithReset, StreamRowOf, StreamColumn, StreamColumnAt, StreamOneColumn,
+// StreamTuple and StreamUDT mirror RowWithReset, RowOf, Column, ColumnAt,
 // OneColumn, TupleDecoder and UDTDecoder. Both share column matching and
 // struct tags, but compile separate plans because their storage and lifetime
 // contracts differ.
 //
 // A StreamStatement pairs CQL and a ParamEncoder with a StreamRowDecoder;
-// NewStreamStatement builds one and Session.PrepareStream prepares it. Stream decoders write payloads directly
-// into supplied storage and require enough capacity: seed buffers before
-// decoding, and a decoder reports StreamCapacityError instead of growing
-// them, unless execopt.StreamLimits.MaxGrowBytes lets a row grow them, as
-// StreamValueReader.Reserve does for a custom decoder. Text, ascii, blob and
+// NewStreamStatement builds one and Session.PrepareStream prepares it.
+// Stream decoders write payloads directly into the destination's storage and
+// reuse it from row to row, growing a buffer that is too small within the
+// row's budget, execopt.StreamLimits.MaxGrowBytes (1 MiB unless set), as
+// StreamValueReader.Reserve does for a custom decoder; beyond it they report
+// StreamCapacityError. Text, ascii, blob and
 // varint values decode into []byte, so
 // applications choose separate row structs when buffered and streaming field
 // types differ. StreamString, StreamPointer, StreamMap,

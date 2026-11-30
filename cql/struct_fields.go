@@ -37,13 +37,15 @@ func builtinFieldTypes() []structmap.BuiltinFieldType {
 // of them, and the others reject it with a ValidationError rather than
 // ignore it:
 //
-//   - WithCodec: ParamsOf, RowOf and CodecOf.
+//   - WithCodec and WithNamedCodec: ParamsOf, RowOf and CodecOf.
 //   - WithEncoder and NilAsUnset: ParamsOf.
 //   - ReuseBuffers: RowOf.
 //   - NullAsZero: RowOf, StreamRowOf and CodecOf.
 //   - IgnoreUnknownFields: RowOf, StreamRowOf, CodecOf and the UDT
 //     constructors.
-//   - UDTName and AllowMissingFields: CodecOf and the UDT constructors.
+//   - AllowMissingFields: every mapping; ParamsOf, RowOf and StreamRowOf
+//     imply it.
+//   - UDTName: CodecOf and the UDT constructors.
 //   - WithStreamDecoder: StreamRowOf.
 //
 // Types groups the type overrides and the null rules into one option that
@@ -88,6 +90,8 @@ func (t structTarget) String() string {
 // its struct type.
 type structOptionSet struct {
 	codecs  map[reflect.Type]derived
+	named   namedCodecs
+	invalid error // an option that cannot apply, such as a bad codec name
 	streams map[reflect.Type]erasedStreamEntry
 	udt     udtOptions
 	// bare names the options passed alone, outside a Types group.
@@ -99,6 +103,7 @@ type structOptionSet struct {
 
 type structConfig[P any] struct {
 	codecs        map[reflect.Type]derived
+	named         namedCodecs
 	streams       map[reflect.Type]streamBuiltinField[P]
 	erasedStreams map[reflect.Type]erasedStreamEntry // streams, for erasedBase
 	udt           udtOptions
@@ -307,14 +312,54 @@ func (o codecOption[V]) apply(c *structOptionSet) {
 // values, and nested forms such as [][]V or map[string][]V. Use it for a type
 // with no built-in codec and no CQLCodec method, such as a UDT from another
 // package, or to replace V's default. V is inferred from codec, as in
-// WithCodec(statusCodec). Recognized built-in codec tags take precedence. The
-// option also applies to generated mappings; other generated
-// custom-expression codecs remain defaults. ParamsOf, RowOf and CodecOf
+// WithCodec(statusCodec). A codec a tag names, built-in or given by
+// WithNamedCodec, takes precedence. The option also applies to generated
+// mappings, where it replaces a generated expression's codec of type V;
+// other generated custom-expression codecs remain defaults. ParamsOf, RowOf and CodecOf
 // apply it; StreamRowOf decodes with stream
 // decoders, so it rejects it alone and ignores it in a Types group: use
 // WithStreamDecoder.
 func WithCodec[V any](codec Codec[V]) StructOption {
 	return codecOption[V]{enc: codec, codec: codec, name: "WithCodec"}
+}
+
+type namedCodecOption[V any] struct {
+	codec Codec[V]
+	name  string
+}
+
+func (o namedCodecOption[V]) option() (string, structTarget) {
+	return "WithNamedCodec", targetParams | targetRows | targetValue
+}
+
+func (o namedCodecOption[V]) apply(c *structOptionSet) {
+	switch {
+	case o.name == "":
+		c.invalid = typeValidation("WithNamedCodec", "empty codec name")
+	case builtinTag(o.name):
+		c.invalid = typeValidation("WithNamedCodec", "%q names a built-in codec", o.name)
+	case o.codec == nil:
+		c.invalid = typeValidation("WithNamedCodec", "nil codec for %q", o.name)
+	default:
+		c.named[o.name] = namedCodec{typ: reflect.TypeFor[V](), d: deriveCodec(o.codec)}
+	}
+}
+
+// WithNamedCodec maps the struct's fields tagged `codec=name` with codec,
+// so that reflection resolves a tag that cmd/cqlgen reads as a Go
+// expression, such as `cql:"location,codec=geo.PointCodec"`, by passing
+// WithNamedCodec("geo.PointCodec", geo.PointCodec). As a built-in codec
+// tag does, it maps the field's V, or the V its type is derived from, such
+// as the elements of a []V field; a field whose type is not derived from V
+// fails. Reflection rejects a `codec=` tag that is neither a built-in codec
+// nor named by this option, rather than ignore it. name must not be a
+// built-in codec's name, so the old names `InetCodec`, `InetIPCodec` and
+// `DynamicCodec` keep mapping AddrCodec, IPCodec and ValueCodec. ParamsOf,
+// RowOf and CodecOf apply it, to a generated mapping too, where it replaces
+// the generated codec of the tagged fields; StreamRowOf rejects it alone
+// and ignores it in a Types group.
+func WithNamedCodec[V any](name string, codec Codec[V]) StructOption {
+	return namedCodecOption[V]{name: name, codec: codec}
 }
 
 // WithEncoder maps the parameter fields whose type is V, or derived from V,
@@ -324,17 +369,9 @@ func WithEncoder[V any](encoder Encoder[V]) StructOption {
 	return codecOption[V]{enc: encoder, name: "WithEncoder"}
 }
 
-// structFields is a struct's buffered mapping as cmd/cqlgen generates it
-// (StructFields), or as cql.StreamRowOf generates it (StreamColumns).
-type structFields[P any] struct {
-	Params        []InputField[P]
-	Columns       []OutputField[P]
-	StreamColumns []StreamOutputField[P]
-}
-
 // GeneratedParams binds parameters from the generated mapping fields, with
 // opts applied to it, or reflects P when fields has no buffered mapping.
-func generatedParams[P any](fields structFields[P], target structTarget, opts ...StructOption) (ParamEncoder[P], error) {
+func generatedParams[P any](fields StructFields[P], target structTarget, opts ...StructOption) (ParamEncoder[P], error) {
 	config, err := structOptions[P](target, opts)
 	if err != nil {
 		return nil, err
@@ -342,6 +379,7 @@ func generatedParams[P any](fields structFields[P], target structTarget, opts ..
 	if fields.Params == nil {
 		return reflectParams(config)
 	}
+	fields.Columns, fields.StreamColumns = nil, nil
 	fields, err = generatedStructOptions(fields, config)
 	if err != nil {
 		return nil, err
@@ -351,7 +389,7 @@ func generatedParams[P any](fields structFields[P], target structTarget, opts ..
 
 // GeneratedRow decodes rows with the generated mapping fields, with opts
 // applied to it, or reflects R when fields has no buffered mapping.
-func generatedRow[R any](fields structFields[R], target structTarget, opts ...StructOption) (rowCodec[R], error) {
+func generatedRow[R any](fields StructFields[R], target structTarget, opts ...StructOption) (rowCodec[R], error) {
 	config, err := structOptions[R](target, opts)
 	if err != nil {
 		return rowCodec[R]{}, err
@@ -359,6 +397,7 @@ func generatedRow[R any](fields structFields[R], target structTarget, opts ...St
 	if fields.Columns == nil {
 		return reflectRow(config)
 	}
+	fields.Params, fields.StreamColumns = nil, nil
 	fields, err = generatedStructOptions(fields, config)
 	if err != nil {
 		return rowCodec[R]{}, err
@@ -376,7 +415,7 @@ func generatedRow[R any](fields structFields[R], target structTarget, opts ...St
 // cannot evaluate, so rebuilding the entire mapping reflectively would lose
 // them. Field discovery and option resolution happen here, never during
 // execution.
-func generatedStructOptions[P any](fields structFields[P], config structConfig[P]) (structFields[P], error) {
+func generatedStructOptions[P any](fields StructFields[P], config structConfig[P]) (StructFields[P], error) {
 	fields.Params = append([]InputField[P](nil), fields.Params...)
 	fields.Columns = append([]OutputField[P](nil), fields.Columns...)
 	fields.StreamColumns = append([]StreamOutputField[P](nil), fields.StreamColumns...)
@@ -404,8 +443,15 @@ func generatedStructOptions[P any](fields structFields[P], config structConfig[P
 		// An option replaces the generated codec of a field whose type is
 		// derived from the option's, unless a built-in tag selects the
 		// codec; a custom expression is replaced by the derived codec.
-		if len(config.codecs) != 0 && derivesFrom(sf.Type, config.codecs) {
-			d, err := deriveField(sf.Type, tag.Codec, config.codecs)
+		_, named := config.named[tag.Codec]
+		if named || len(config.codecs) != 0 && derivesFrom(sf.Type, config.codecs) {
+			// A tag holding a Go expression is the generated default, which
+			// the option replaces.
+			codecTag := tag.Codec
+			if !named && !builtinTag(codecTag) {
+				codecTag = ""
+			}
+			d, err := deriveField(sf.Type, codecTag, config.codecs, config.named)
 			if err != nil {
 				return err
 			}
@@ -640,7 +686,7 @@ func (reuseBuffersOption) apply(c *structOptionSet)       { c.reuseBuffers = tru
 
 // ReuseBuffers makes RowOf keep the storage of the struct's slice fields,
 // such as []byte and lists, between rows decoded into the same destination,
-// as RowInto does. The next row overwrites that storage, so copy a field that
+// as RowWithReset does. The next row overwrites that storage, so copy a field that
 // must outlive its row. Other fields, maps included, are zeroed as usual.
 // Only RowOf applies it: ParamsOf has no destination, and StreamRowOf always
 // reuses slice storage.
@@ -659,22 +705,30 @@ func (ignoreUnknownFieldsOption) apply(c *structOptionSet) { c.udt.allowExtra = 
 // UDTDecoder and StreamUDT, so that a UDT keeps decoding after ALTER TYPE
 // ADD; such a UDT field is bound as NULL. CodecOf applies it to a struct it
 // maps as a UDT; a struct mapped as a tuple still needs a field for every
-// member. Without it every database field
-// needs a struct field, which catches a misspelled tag.
+// member. Without it every database field needs a struct field, which
+// catches a misspelled tag. ParamsOf rejects it: every bind marker needs a
+// value.
 func IgnoreUnknownFields() StructOption { return ignoreUnknownFieldsOption{} }
 
 type allowMissingFieldsOption struct{}
 
 func (allowMissingFieldsOption) option() (string, structTarget) {
-	return "AllowMissingFields", targetValue | targetUDTValue
+	return "AllowMissingFields", targetParams | targetRows | targetStream | targetValue | targetUDTValue
 }
 func (allowMissingFieldsOption) apply(c *structOptionSet) { c.udt.allowMissing = true }
 
-// AllowMissingFields accepts struct fields that the UDT does not have, in
-// CodecOf, UDTCodec, UDTEncoder, UDTDecoder and StreamUDT. It concerns
-// fields absent from the UDT's metadata, not NULL or absent serialized
-// values, which decode as zero. CodecOf applies it to a struct it maps as a
-// UDT; a struct mapped as a tuple still needs a member for every field.
+// AllowMissingFields accepts struct fields that the database does not
+// have. Every struct mapping accepts it, under one rule (see the package
+// documentation, Struct mapping strictness): a struct field with no
+// database field is an error unless AllowMissingFields is given, and
+// ParamsOf, RowOf and StreamRowOf imply it, since a statement binds or
+// selects the columns it names, so for them it only states the default; a
+// field whose column is not selected stays zero, or in StreamRowOf is reset
+// with its storage kept. CodecOf, UDTCodec, UDTEncoder, UDTDecoder and StreamUDT
+// apply it to a UDT, whose fields are its whole type, so that a struct may
+// hold fields the UDT lacks; a struct mapped as a tuple still needs a
+// member for every field. It concerns fields absent from the metadata, not
+// NULL or absent serialized values, which decode as zero.
 func AllowMissingFields() StructOption { return allowMissingFieldsOption{} }
 
 type udtNameOption struct{ keyspace, name string }
@@ -731,7 +785,7 @@ func (nilAsUnsetOption) apply(c *structOptionSet)       { c.nilUnset = true }
 // BindValue field binds UNSET per value; see Bind, BindNull and BindUnset.
 func NilAsUnset() StructOption { return nilAsUnsetOption{} }
 
-// bufferReset returns the RowInto reset that keeps the storage of R's mapped
+// bufferReset returns the RowWithReset reset that keeps the storage of R's mapped
 // slice fields, or nil, which zeroes the row, when reuse is off or R has none.
 func bufferReset[R any](reuse bool) (func(*R), error) {
 	if !reuse {
@@ -771,7 +825,7 @@ type reflectedField[P any] struct {
 func reflectFields[P any](config structConfig[P]) ([]reflectedField[P], error) {
 	var fields []reflectedField[P]
 	err := eachStructField(reflect.TypeFor[P](), func(sf reflect.StructField, tag structmap.FieldTag) error {
-		d, err := deriveField(sf.Type, tag.Codec, config.codecs)
+		d, err := deriveField(sf.Type, tag.Codec, config.codecs, config.named)
 		if err == nil {
 			fields = append(fields, reflectedField[P]{sf: sf, tag: tag, entry: bindEntry[P](d.fieldEntry())})
 		}
@@ -792,7 +846,7 @@ func structOptions[P any](target structTarget, opts []StructOption) (structConfi
 	if err != nil {
 		return config, err
 	}
-	config.codecs, config.erasedStreams = set.codecs, set.streams
+	config.codecs, config.named, config.erasedStreams = set.codecs, set.named, set.streams
 	for typ, e := range set.streams {
 		column := e.column
 		config.streams[typ] = streamBuiltinField[P]{column: func(name string, offset uintptr) StreamOutputField[P] {
@@ -806,7 +860,7 @@ func structOptions[P any](target structTarget, opts []StructOption) (structConfi
 // applyOptions applies opts for the target constructor of what, which
 // rejects an option it does not apply.
 func applyOptions(target structTarget, what string, opts []StructOption) (structOptionSet, error) {
-	set := structOptionSet{codecs: map[reflect.Type]derived{}, streams: map[reflect.Type]erasedStreamEntry{}}
+	set := structOptionSet{codecs: map[reflect.Type]derived{}, named: namedCodecs{}, streams: map[reflect.Type]erasedStreamEntry{}}
 	for _, opt := range opts {
 		if opt == nil {
 			return set, typeValidation("StructOption", "nil option for %s of %s", target, what)
@@ -829,7 +883,7 @@ func applyOptions(target structTarget, what string, opts []StructOption) (struct
 		set.bare = append(set.bare, name)
 		opt.apply(&set)
 	}
-	return set, nil
+	return set, set.invalid
 }
 
 // typesOption is a Types group, which applyOptions applies part by part.
@@ -853,18 +907,19 @@ func groupable(opt StructOption) bool {
 }
 
 func (codecOption[V]) typeOverride()       {}
+func (namedCodecOption[V]) typeOverride()  {}
 func (streamCodecOption[V]) typeOverride() {}
 
-// Types groups type overrides, WithCodec, WithEncoder and WithStreamDecoder,
-// and the null rules, NullAsZero and NilAsUnset, into one option that every
+// Types groups type overrides, WithCodec, WithNamedCodec, WithEncoder and
+// WithStreamDecoder, and the null rules, NullAsZero and NilAsUnset, into one option that every
 // struct mapping and CodecOf accept. Each applies the parts it uses and
 // ignores the others, so one list serves the ParamsOf, RowOf and StreamRowOf
 // mappings of a struct, or of every struct of an application:
 //
 //	var appTypes = cql.Types(cql.WithCodec(decimalCodec), cql.WithStreamDecoder(decimalStream))
 //
-//	insert := cql.MustParamsOf[Order](appTypes)
-//	query := cql.MustRowOf[Order](appTypes)
+//	insert := cql.ParamsOf[Order](appTypes)
+//	query := cql.RowOf[Order](appTypes)
 //
 // An option passed alone, outside a group, is still rejected by a mapping
 // that does not apply it. A group holding a nil option, a nested group, or
@@ -880,7 +935,7 @@ func Types(opts ...StructOption) StructOption {
 		}
 		if !groupable(opt) {
 			name, _ := opt.option()
-			group.err = typeValidation("Types", "a group holds WithCodec, WithEncoder, WithStreamDecoder, NullAsZero and NilAsUnset, not %s; pass it to the mapping alone", name)
+			group.err = typeValidation("Types", "a group holds WithCodec, WithNamedCodec, WithEncoder, WithStreamDecoder, NullAsZero and NilAsUnset, not %s; pass it to the mapping alone", name)
 			break
 		}
 	}
@@ -1190,13 +1245,14 @@ func WithStreamDecoder[V any](decoder StreamDecoder[V]) StructOption {
 }
 
 // GeneratedStreamRow decodes streamed rows with the generated stream
-// columns, with opts applied to them, or reflects R when columns is nil.
-func generatedStreamRow[R any](columns []StreamOutputField[R], opts ...StructOption) (StreamRowDecoder[R], error) {
+// columns, with opts applied to them, or reflects R when
+// fields.StreamColumns is nil.
+func generatedStreamRow[R any](fields StructFields[R], opts ...StructOption) (StreamRowDecoder[R], error) {
 	config, err := structOptions[R](targetStream, opts)
 	if err != nil {
 		return nil, err
 	}
-	fields := structFields[R]{StreamColumns: columns}
+	fields.Params, fields.Columns = nil, nil
 	if fields.StreamColumns == nil {
 		return reflectStreamRow(config)
 	}

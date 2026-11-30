@@ -113,8 +113,8 @@ func nullZeroPlan[R any](plan streamFieldPlan[R]) streamFieldPlan[R] {
 	return plan
 }
 
-// StreamIgnoreColumn skips the named result column, which a StreamRowInto
-// mapping must otherwise map, as IgnoreColumn does for RowInto.
+// StreamIgnoreColumn skips the named result column, which a StreamRowWithReset
+// mapping must otherwise map, as IgnoreColumn does for RowWithReset.
 func StreamIgnoreColumn[R any](name string) StreamOutputField[R] {
 	return &streamOutputField[R]{loc: fieldLocation{name: name}, resetMissing: func(*R) {}, compile: func(DataType) (streamFieldPlan[R], error) {
 		return streamFieldPlan[R]{reset: func(*R) {}, decode: func(r *StreamRowReader, _ *R) error { return r.SkipColumn() }}, nil
@@ -122,6 +122,7 @@ func StreamIgnoreColumn[R any](name string) StreamOutputField[R] {
 }
 
 type streamRowsCodec[R any] struct {
+	err    error // a struct mapping that failed to build (StreamRowOf)
 	reset  func(*R)
 	fields []*streamOutputField[R]
 	// structMapping maps like buffered struct rows: every column needs a
@@ -140,20 +141,20 @@ type streamRowsPlan[R any] struct {
 	columns Columns
 }
 
-// StreamRowInto maps result columns into caller storage. reset, which may be
+// StreamRowWithReset maps result columns into caller storage. reset, which may be
 // nil, clears application state the fields do not map before each row and
 // must preserve mapped buffer capacity; the fields' decoders reset the
 // fields themselves. Every field needs a column and every column a field,
-// as with RowInto. Only a successful NextInto publishes a row.
-func StreamRowInto[R any](reset func(*R), fields ...StreamOutputField[R]) StreamRowDecoder[R] {
+// as with RowWithReset. Only a successful NextInto publishes a row.
+func StreamRowWithReset[R any](reset func(*R), fields ...StreamOutputField[R]) StreamRowDecoder[R] {
 	return streamRowsCodec[R]{reset: reset, fields: streamDeclarations(fields)}
 }
 
 // StreamRow maps result columns into caller storage with fields, as
-// StreamRowInto(nil, fields...) does: for a row whose fields map all its
+// StreamRowWithReset(nil, fields...) does: for a row whose fields map all its
 // state, it has no reset to pass. It is the streaming twin of Row.
 func StreamRow[R any](fields ...StreamOutputField[R]) StreamRowDecoder[R] {
-	return StreamRowInto(nil, fields...)
+	return StreamRowWithReset(nil, fields...)
 }
 
 func (c streamRowsCodec[R]) Compile(columns Columns) (CompiledStreamRow[R], error) {
@@ -164,6 +165,9 @@ func (c streamRowsCodec[R]) Compile(columns Columns) (CompiledStreamRow[R], erro
 // or UDT's members, matched by options. With nullZero, as for a UDT, every
 // field decodes NULL as zero.
 func (c streamRowsCodec[R]) compile(columns Columns, strict bool, options udtOptions, nullZero bool) (CompiledStreamRow[R], error) {
+	if c.err != nil {
+		return nil, c.err
+	}
 	if err := checkDynamicColumns(columns); err != nil {
 		return nil, err
 	}
@@ -174,7 +178,7 @@ func (c streamRowsCodec[R]) compile(columns Columns, strict bool, options udtOpt
 		}
 		locations[i] = f.loc
 	}
-	// Rows are exact, as RowInto's are; struct mappings allow fields without
+	// Rows are exact, as RowWithReset's are; struct mappings allow fields without
 	// a column, and IgnoreUnknownFields columns without a field. Records use
 	// the same exact/missing/extra mapping policy as buffered records.
 	extra, missing := strict && options.allowExtra, strict && options.allowMissing
@@ -299,7 +303,7 @@ func StreamTuple[R any](decoder StreamRowDecoder[R]) StreamDecoder[R] {
 // StreamUDT decodes UDT fields into caller storage with decoder, matched by
 // name as UDTDecoder matches them, with UDTName, IgnoreUnknownFields and
 // AllowMissingFields; it rejects other options when it is compiled. With a
-// StreamRowInto or StreamRowOf decoder, a NULL or missing trailing field
+// StreamRowWithReset or StreamRowOf decoder, a NULL or missing trailing field
 // resets its field, as UDTDecoder decodes it as zero.
 func StreamUDT[R any](decoder StreamRowDecoder[R], opts ...StructOption) StreamDecoder[R] {
 	options, err := udtOptionsOf(opts)

@@ -175,7 +175,12 @@ struct maps a UDT or a tuple, whichever the column is; see below. A
 `codec=` tag naming a leaf codec, such as `codec=ASCIIStringCodec`, applies
 to the leaves it maps; `codec=InetCodec`, `codec=InetIPCodec` and
 `codec=DynamicCodec` still name `AddrCodec`, `IPCodec` and `ValueCodec`, and
-a `stream=` tag takes `Addr` and `IP` beside `Inet` and `InetIP`. A `BindValue[V]` field binds a `V`, NULL or UNSET;
+a `stream=` tag takes `Addr` and `IP` beside `Inet` and `InetIP`. Any other
+`codec=` tag is a Go expression, such as `codec=geo.PointCodec`, which
+`cmd/cqlgen` evaluates into the struct's generated `cql.FieldMapper`;
+reflection rejects it rather than ignore it, unless
+`cql.WithNamedCodec("geo.PointCodec", geo.PointCodec)` names it, which then
+applies to the leaves of type `V` it maps, as a built-in tag does. A `BindValue[V]` field binds a `V`, NULL or UNSET;
 it only binds parameters, so `RowOf` rejects it, and it is only ever a
 field's own type. `cql.Bind(v)`, `cql.BindNull[T]()` and `cql.BindUnset[T]()`
 build one and `Get` reads it; its zero value binds UNSET, so a struct of
@@ -224,14 +229,14 @@ type User struct {
 	Home Address // a UDT column, matched by field name
 }
 
-users := cql.MustRowOf[User]()
+users := cql.RowOf[User]()
 _ = users
 ```
 
 For the UDT options, pass `CodecOf` with them to `cql.WithCodec`, as in
 `cql.WithCodec(cql.MustCodecOf[Address](cql.UDTName("", "address")))`, or
 give the type a `CQLCodec` method returning
-`cql.UDTCodec(cql.MustParamsOf[Address](), cql.MustRowOf[Address](), opts...)`,
+`cql.UDTCodec(cql.ParamsOf[Address](), cql.RowOf[Address](), opts...)`,
 which `go run github.com/scylladb/gocql/v2/cmd/cqlgen -udt=Address`
 generates. `UDTName(keyspace, name)` names the UDT the codec expects, an
 empty keyspace matching the UDT in any keyspace and an empty name a UDT of
@@ -248,25 +253,39 @@ fields. A tuple field maps by position without a codec, or with
 
 Options are not generic: `cql.WithCodec(statusCodec)` infers the field type
 from the codec. They honor generated and reflected mappings alike. A
-recognized built-in field tag takes precedence over a type-wide override; the
-override takes precedence over the generated/default codec, including a
-custom-expression default. Other generated expressions keep their codecs.
+codec a field tag names, built-in or given by `cql.WithNamedCodec`, takes
+precedence over a type-wide override; the override takes precedence over the
+generated/default codec, including a custom-expression default. Other generated expressions keep their codecs.
 Each call constructs an independent mapping; options never mutate generated
 defaults. Each option applies to some constructors, and the others reject it
-with a `ValidationError`: `WithCodec` applies to `ParamsOf`, `RowOf`,
-and `CodecOf`; `WithEncoder` and `NilAsUnset` to
+with a `ValidationError`: `WithCodec` and `WithNamedCodec` apply to
+`ParamsOf`, `RowOf` and `CodecOf`; `WithEncoder` and `NilAsUnset` to
 `ParamsOf`; `ReuseBuffers` to `RowOf`, keeping slice field storage between
 rows (`cql.StreamRowOf` always reuses that storage); `NullAsZero` to
 `RowOf`, `cql.StreamRowOf` and `CodecOf`;
 `IgnoreUnknownFields` to `RowOf`, `cql.StreamRowOf`, `CodecOf` and the UDT
 encoder and decoders, which otherwise require a field for every result
 column or UDT field, so `SELECT *` keeps working after `ALTER TABLE ADD`;
-`UDTName` and `AllowMissingFields` to `CodecOf`, `UDTCodec`, `UDTEncoder`,
-`UDTDecoder` and `cql.StreamUDT`; and `cql.WithStreamDecoder` to
-`cql.StreamRowOf`.
+`AllowMissingFields` to every mapping; `UDTName` to `CodecOf`, `UDTCodec`,
+`UDTEncoder`, `UDTDecoder` and `cql.StreamUDT`; and `cql.WithStreamDecoder`
+to `cql.StreamRowOf`.
 
-`cql.Types` groups the type overrides, `WithCodec`, `WithEncoder` and
-`cql.WithStreamDecoder`, and the null rules, `NullAsZero` and `NilAsUnset`,
+Struct mappings follow one strictness rule. A database field that no struct
+field maps (a result column or a UDT field) is an error unless
+`IgnoreUnknownFields` is given; a bind marker always needs a field. A struct
+field that no database field maps is an error unless `AllowMissingFields` is
+given, and `ParamsOf`, `RowOf` and `cql.StreamRowOf` imply it: a statement
+binds or selects the columns it names, so one struct serves a table's INSERT,
+UPDATE and SELECT statements and a field whose column is not selected stays
+zero, while a misspelled tag still fails as a column without a field.
+`CodecOf` and the UDT codecs do not imply it, since a UDT's fields are its
+whole type. A struct mapped as a tuple matches by position and stays strict.
+`RowOf`, `ParamsOf` and `cql.StreamRowOf` never return an error themselves:
+a struct they cannot map fails when the statement is prepared, with an error
+naming the field.
+
+`cql.Types` groups the type overrides, `WithCodec`, `WithNamedCodec`,
+`WithEncoder` and `cql.WithStreamDecoder`, and the null rules, `NullAsZero` and `NilAsUnset`,
 into one option that every mapping accepts. Each applies the parts it uses
 and ignores the others, so one list serves a struct's INSERT, SELECT and
 streamed mappings, or every struct of an application. An option passed
@@ -286,9 +305,9 @@ var moneyStream cql.StreamDecoder[Money]
 ```go
 appTypes := cql.Types(cql.WithCodec(moneyCodec), cql.WithStreamDecoder(moneyStream), cql.NullAsZero())
 
-insert := cql.MustParamsOf[Order](appTypes)
-query := cql.MustRowOf[Order](appTypes)
-stream := cql.MustStreamRowOf[Order](appTypes)
+insert := cql.ParamsOf[Order](appTypes)
+query := cql.RowOf[Order](appTypes)
+stream := cql.StreamRowOf[Order](appTypes)
 _, _, _ = insert, query, stream
 ```
 

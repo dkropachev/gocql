@@ -15,7 +15,7 @@ package cql
 type StreamStatement[P, R any] struct {
 	// Params encodes P. It may be nil when P is cql.EmptyParams.
 	Params ParamEncoder[P]
-	// Rows decodes into seeded caller storage and must not be nil.
+	// Rows decodes into caller storage and must not be nil.
 	Rows StreamRowDecoder[R]
 	// CQL is the statement's text.
 	CQL string
@@ -47,12 +47,10 @@ func (s StreamStatement[P, R]) WithIdempotent(idempotent bool) StreamStatement[P
 // `stream=Vector` requires one). A named type maps like its underlying type,
 // also inside a slice or a Nullable.
 // A [][]byte field decodes a sequence of blobs, or with `stream=Text` or
-// `stream=Varint` one of those. Storage of []byte and
-// slice fields is reused across rows, and must be seeded with the capacity
-// the largest value needs, nested lists' elements included, so their lengths
-// must be known in advance, unless execopt.StreamLimits.MaxGrowBytes lets a
-// row grow them; a value that does not fit fails the row with a
-// StreamCapacityError. A string, time.Time, time.Duration,
+// `stream=Varint` one of those. Storage of []byte and slice fields, nested
+// lists' elements included, is reused across rows and grows within the
+// row's budget, execopt.StreamLimits.MaxGrowBytes (1 MiB unless set); a
+// value beyond it fails the row with a StreamCapacityError. A string, time.Time, time.Duration,
 // Decimal or pointer field decodes with an allocating decoder (StreamString,
 // StreamTimestampTime, StreamTimeDuration, StreamDecimal, StreamPointer),
 // a new value for each row; a map field needs WithStreamDecoder, as of
@@ -63,27 +61,21 @@ func (s StreamStatement[P, R]) WithIdempotent(idempotent bool) StreamStatement[P
 // type has a CQLCodec method needs WithStreamDecoder or a `stream=` tag:
 // that codec decodes whole values, so StreamRowOf rejects the field rather
 // than decode it as its underlying type. Every column needs a field, unless
-// IgnoreUnknownFields is given. A NULL cell fails a field that cannot hold
+// IgnoreUnknownFields is given, and a field whose column is not selected
+// is reset, keeping its storage. A NULL cell fails a field that cannot hold
 // it, with an error matching ErrNull, unless the field's tag has nullzero
 // or NullAsZero is given.
 //
-// When R or *R has a CQLStreamColumns method, as cmd/cqlgen generates, its
-// mapping is used; otherwise R is reflected once, here. StreamRowOf applies
-// WithStreamDecoder, IgnoreUnknownFields and NullAsZero, and the parts of a
-// Types group it uses, and rejects other options.
-func StreamRowOf[R any](opts ...StructOption) (StreamRowDecoder[R], error) {
-	var columns []StreamOutputField[R]
-	if g, ok := any(new(R)).(interface{ CQLStreamColumns() []StreamOutputField[R] }); ok {
-		columns = g.CQLStreamColumns()
-	}
-	return generatedStreamRow(columns, opts...)
-}
-
-// MustStreamRowOf is StreamRowOf that panics on error, for package-level variables.
-func MustStreamRowOf[R any](opts ...StructOption) StreamRowDecoder[R] {
-	r, err := StreamRowOf[R](opts...)
+// When R or *R is a FieldMapper whose StreamColumns are set, as cmd/cqlgen
+// generates, that mapping is used; otherwise R is reflected once, here.
+// StreamRowOf applies WithStreamDecoder, IgnoreUnknownFields,
+// AllowMissingFields (its default) and NullAsZero, and the parts of a Types
+// group it uses, and rejects other options. Like RowOf, it never fails: its
+// errors surface when the decoder is compiled, at PrepareStream.
+func StreamRowOf[R any](opts ...StructOption) StreamRowDecoder[R] {
+	dec, err := generatedStreamRow(generatedFields[R](), opts...)
 	if err != nil {
-		panic(err)
+		return streamRowsCodec[R]{err: err}
 	}
-	return r
+	return dec
 }

@@ -26,11 +26,12 @@ import (
 	"github.com/scylladb/gocql/v2/execopt"
 )
 
+// record maps a row of the example table by column name; StreamRowOf
+// decodes into it, reusing the storage of Payload and Pieces across rows.
 type record struct {
-	ApplicationState string
-	Payload          []byte
-	Pieces           [][]byte
-	ID               int32
+	Payload []byte
+	Pieces  [][]byte
+	ID      int32
 }
 
 func main() {
@@ -156,11 +157,7 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	if err := runDDL("CREATE TABLE " + table + " (id int PRIMARY KEY,payload blob,pieces list<blob>)"); err != nil {
 		return err
 	}
-	insert, err := s.Prepare(ctx, cql.Write("INSERT INTO "+table+" (id,payload,pieces) VALUES (?,?,?)", cql.Params(
-		cql.Param("id", cql.Int32Codec, func(v record) int32 { return v.ID }),
-		cql.Param("payload", cql.ByteSliceCodec, func(v record) []byte { return v.Payload }),
-		cql.Param("pieces", cql.ListEncoder(cql.ByteSliceCodec), func(v record) [][]byte { return v.Pieces }),
-	)))
+	insert, err := s.Prepare(ctx, cql.Write("INSERT INTO "+table+" (id,payload,pieces) VALUES (?,?,?)", cql.ParamsOf[record]()))
 	if err != nil {
 		return err
 	}
@@ -175,12 +172,10 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 			return err
 		}
 	}
-	decoder := cql.StreamRowInto(func(r *record) { r.ApplicationState = "" },
-		cql.StreamColumn("id", cql.StreamInt32, func(r *record) *int32 { return &r.ID }),
-		cql.StreamColumn("payload", cql.StreamByteSlice, func(r *record) *[]byte { return &r.Payload }),
-		cql.StreamColumn("pieces", cql.StreamList(cql.StreamByteSlice), func(r *record) *[][]byte { return &r.Pieces }),
-	)
-	prepared, err := s.PrepareStream(ctx, cql.NewStreamStatement("SELECT id,payload,pieces FROM "+table, cql.NoParams, decoder))
+	// StreamRowOf maps the struct by column name, as RowOf does, with the
+	// streaming decoders: blob and list<blob> decode into the struct's own
+	// []byte and [][]byte storage.
+	prepared, err := s.PrepareStream(ctx, cql.NewStreamStatement("SELECT id,payload,pieces FROM "+table, cql.NoParams, cql.StreamRowOf[record]()))
 	if err != nil {
 		return err
 	}
@@ -216,20 +211,22 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	if !errors.Is(blockedErr, cqlerr.ErrBusy) {
 		return fmt.Errorf("worker admission: %w", blockedErr)
 	}
-	// Seed both the outer slots and every nested payload before the first NextInto.
-	row := record{Payload: make([]byte, 0, len(payload)), Pieces: [][]byte{make([]byte, 0, 16), make([]byte, 0, 16)}}
-	backing := &row.Payload[:cap(row.Payload)][0]
-	nested := &row.Pieces[0][:cap(row.Pieces[0])][0]
+	// The first row grows the empty storage, within the default
+	// execopt.StreamLimits.MaxGrowBytes of 1 MiB per row; later rows reuse
+	// it instead of allocating.
+	var row record
+	var backing, nested *byte
 	seen := map[int32]bool{}
 	for stream.NextInto(&row) {
-		if seen[row.ID] || !bytes.Equal(row.Payload, payload) || len(row.Pieces) != 2 || string(row.Pieces[0]) != "nested" || string(row.Pieces[1]) != "storage" || row.ApplicationState != "" {
+		if seen[row.ID] || !bytes.Equal(row.Payload, payload) || len(row.Pieces) != 2 || string(row.Pieces[0]) != "nested" || string(row.Pieces[1]) != "storage" {
 			return fmt.Errorf("incorrect streamed row %d", row.ID)
 		}
-		if &row.Payload[0] != backing || &row.Pieces[0][0] != nested {
-			return fmt.Errorf("seeded storage replaced")
+		if backing == nil {
+			backing, nested = &row.Payload[0], &row.Pieces[0][0]
+		} else if &row.Payload[0] != backing || &row.Pieces[0][0] != nested {
+			return fmt.Errorf("grown storage replaced")
 		}
 		seen[row.ID] = true
-		row.ApplicationState = "consumed" // Reset clears only this unmapped field.
 	}
 	if err := stream.Err(); err != nil {
 		return err
@@ -244,6 +241,6 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	if len(seen) != 3 || !bytes.Equal(row.Payload, payload) {
 		return fmt.Errorf("incomplete stream or output lost on Close")
 	}
-	fmt.Println("3 rows; seeded nested storage reused; worker admission and drain verified")
+	fmt.Println("3 rows; grown nested storage reused; worker admission and drain verified")
 	return nil
 }

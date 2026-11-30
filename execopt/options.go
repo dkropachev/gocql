@@ -245,8 +245,8 @@ type StreamOptions struct {
 // bounded by the session's frame and decompression limits; of these fields
 // only DiscardBytes and MaxGrowBytes apply to it. Streams never prefetch.
 //
-// Zero fields take defaults, so the zero StreamLimits is ready to use. A
-// negative field, or a MaxTransformBytes below 16, is rejected with a
+// Zero or unset fields take defaults, so the zero StreamLimits is ready to
+// use. A negative field, or a MaxTransformBytes below 16, is rejected with a
 // cql.ValidationError.
 type StreamLimits struct {
 	// MaxMetadataBytes caps a page's result metadata. Default 1 MiB.
@@ -265,10 +265,13 @@ type StreamLimits struct {
 	// list or set, a map's entries, a StreamCell, a Decimal's digits),
 	// whose value needs more than its capacity grows to fit while the row's
 	// growth stays within this many bytes, counted as elements times their
-	// size. A grown destination keeps its capacity for later rows. Zero,
-	// the default, allows no growth: a value larger than its seeded
-	// capacity fails the row with a cql.StreamCapacityError.
-	MaxGrowBytes int64
+	// size; a value that would exceed it fails the row with a
+	// cql.StreamCapacityError. A grown destination keeps its capacity for
+	// later rows, so growth is paid once per destination. Unset, the
+	// default, allows 1 MiB per row; cql.Some(int64(0)) allows none, for a
+	// stream whose seeded capacities are exact, so that an oversized value
+	// fails instead of allocating.
+	MaxGrowBytes cql.Option[int64]
 }
 
 func publicOptions(o implSession.Options) Options {

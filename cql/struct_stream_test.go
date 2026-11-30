@@ -105,7 +105,7 @@ func TestStreamRowOfElementListTag(t *testing.T) {
 	// Streaming decoders write into the destination's storage.
 	seed := func() [][]byte { return [][]byte{make([]byte, 0, 8), make([]byte, 0, 8)}[:0] }
 	got := row{Names: seed(), Codes: seed(), Counts: seed()}
-	streamDecodeRow(t, columns, MustStreamRowOf[row](), data, &got)
+	streamDecodeRow(t, columns, StreamRowOf[row](), data, &got)
 	if len(got.Names) != 2 || string(got.Names[0]) != "héllo" || len(got.Names[1]) != 0 ||
 		len(got.Codes) != 1 || string(got.Codes[0]) != "a" ||
 		len(got.Counts) != 2 || !bytes.Equal(got.Counts[0], []byte{1}) || !bytes.Equal(got.Counts[1], []byte{0xff}) {
@@ -133,7 +133,7 @@ func TestStreamRowOfNamedElements(t *testing.T) {
 	data := chainBytes(t, encodeTestParams(t, columns, params, source{Codes: []int32{1, 2}}))
 	// Streaming decoders write into the destination's storage.
 	got := row{Codes: make([]code, 0, 2)}
-	streamDecodeRow(t, columns, MustStreamRowOf[row](), data, &got)
+	streamDecodeRow(t, columns, StreamRowOf[row](), data, &got)
 	if len(got.Codes) != 2 || got.Codes[1] != 2 || got.Maybe != (Nullable[code]{Value: 9, Valid: true}) {
 		t.Fatalf("decoded %+v", got)
 	}
@@ -150,7 +150,7 @@ func TestStreamRowOfResetsRecordField(t *testing.T) {
 		ID   int32
 		Home address
 	}
-	decoder := MustStreamRowOf[row]()
+	decoder := StreamRowOf[row]()
 	udt := CodecTestMust(UDTType("ks", "one", ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)}))
 	got := row{ID: 3, Home: address{Street: "Main", Zip: 10}}
 	data := streamCellBytes(streamCellBytes([]byte{0, 0, 0, 7}))

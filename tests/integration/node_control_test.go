@@ -73,7 +73,7 @@ func TestRunStreamCoordinatorStop(t *testing.T) {
 		ID    int32
 		Value []byte
 	}
-	decoder := cql.StreamRowInto(func(*output) {}, cql.StreamColumn("id", cql.StreamInt32, func(r *output) *int32 { return &r.ID }), cql.StreamColumn("value", cql.StreamByteSlice, func(r *output) *[]byte { return &r.Value }))
+	decoder := cql.StreamRowWithReset(func(*output) {}, cql.StreamColumn("id", cql.StreamInt32, func(r *output) *int32 { return &r.ID }), cql.StreamColumn("value", cql.StreamByteSlice, func(r *output) *[]byte { return &r.Value }))
 	streamOptions := pinned
 	streamOptions.PageSize = 1
 	streamPrepared := codecTestMust(s.PrepareStream(ctx, cql.StreamStatement[cql.EmptyParams, output]{CQL: statement.CQL, Params: cql.NoParams, Rows: decoder}))

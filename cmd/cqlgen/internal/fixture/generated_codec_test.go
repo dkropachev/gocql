@@ -18,8 +18,8 @@ import (
 // codec=PointCodec tag has no reflected form, so these panic unless the
 // generated mapping is found then.
 var (
-	initParams = cql.MustParamsOf[Fixture]()
-	initRows   = cql.MustRowOf[Fixture]()
+	initParams = cql.ParamsOf[Fixture]()
+	initRows   = cql.RowOf[Fixture]()
 )
 
 func TestGeneratedCodec(t *testing.T) {
@@ -43,12 +43,12 @@ func TestGeneratedCodec(t *testing.T) {
 		withAttrs := cql.WithCodec(cql.MapEntriesCodec(cql.StringCodec, cql.Int64Codec))
 		reflectedParams := reflectParams(t, withPoint, withAttrs)
 		reflectedRows := reflectRows(t, withPoint, withAttrs)
-		genChain, gen := encode(t, cols, cql.MustParamsOf[Fixture](), v)
+		genChain, gen := encode(t, cols, cql.ParamsOf[Fixture](), v)
 		refChain, ref := encode(t, cols, reflectedParams, v)
 		if !bytes.Equal(gen, ref) {
 			t.Fatalf("encodings differ:\ngenerated %x\nreflected %x", gen, ref)
 		}
-		genRow := decode(t, cols, cql.MustRowOf[Fixture](), genChain)
+		genRow := decode(t, cols, cql.RowOf[Fixture](), genChain)
 		refRow := decode(t, cols, reflectedRows, refChain)
 		if !reflect.DeepEqual(genRow, refRow) {
 			t.Fatalf("decoded rows differ:\ngenerated %+v\nreflected %+v", genRow, refRow)
@@ -89,23 +89,23 @@ func TestGeneratedCodec(t *testing.T) {
 		)
 		want := Customer{ID: 1, Home: Address{"Main", 10}, Previous: []Address{{"Old", 20}},
 			ByName: map[string]Address{"work": {"Office", 30}}, Billing: &Address{"Bank", 40}}
-		chain, gen := encode(t, cols, cql.MustParamsOf[Customer](), want)
+		chain, gen := encode(t, cols, cql.ParamsOf[Customer](), want)
 		type reflectedCustomer Customer
-		_, ref := encode(t, cols, cql.MustParamsOf[reflectedCustomer](), reflectedCustomer(want))
+		_, ref := encode(t, cols, cql.ParamsOf[reflectedCustomer](), reflectedCustomer(want))
 		if !bytes.Equal(gen, ref) {
 			t.Fatalf("encodings differ:\ngenerated %x\nreflected %x", gen, ref)
 		}
-		if got := decode(t, cols, cql.MustRowOf[Customer](), chain); !reflect.DeepEqual(got, want) {
+		if got := decode(t, cols, cql.RowOf[Customer](), chain); !reflect.DeepEqual(got, want) {
 			t.Fatalf("generated round trip: %+v", got)
 		}
-		if got := decode(t, cols, cql.MustRowOf[reflectedCustomer](), chain); !reflect.DeepEqual(Customer(got), want) {
+		if got := decode(t, cols, cql.RowOf[reflectedCustomer](), chain); !reflect.DeepEqual(Customer(got), want) {
 			t.Fatalf("reflected round trip: %+v", got)
 		}
 	})
 
 	// The generated streaming mapping and the reflected one decode alike.
 	t.Run("StreamFixture", func(t *testing.T) {
-		if (StreamFixture{}).CQLStreamColumns() == nil {
+		if (StreamFixture{}).CQLFields().StreamColumns == nil {
 			t.Fatal("expected a generated stream mapping for StreamFixture")
 		}
 		cols := streamColumns(t)
@@ -153,7 +153,7 @@ func TestGeneratedCodec(t *testing.T) {
 		if _, err := chain.CopyTo(data); err != nil {
 			t.Fatal(err)
 		}
-		gen := streamDecode(t, cols, cql.MustStreamRowOf[StreamFixture](), data)
+		gen := streamDecode(t, cols, cql.StreamRowOf[StreamFixture](), data)
 		ref := reflectStreamDecode(t, cols, data)
 		if !reflect.DeepEqual(gen, ref) || !reflect.DeepEqual(gen, want) {
 			t.Fatalf("stream rows differ:\ngenerated %+v\nreflected %+v\nwant      %+v", gen, ref, want)

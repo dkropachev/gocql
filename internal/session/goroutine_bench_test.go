@@ -70,7 +70,7 @@ func BenchmarkGoroutines(b *testing.B) {
 					values.Retry = delayRetry{delay: 20 * time.Microsecond}
 				}
 				options := testOptions(values)
-				statement := binding.Statement[int32, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl WHERE k = ?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+				statement := binding.Statement[int32, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl WHERE k = ?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.RowWithReset(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 				prepared := codecTestMust(Prepare(context.Background(), s, statement, PrepareOptions{}))
 				run := make([]func(context.Context) error, workers)
 				for i := range run {

@@ -1606,7 +1606,7 @@ func TestStream(t *testing.T) {
 									column, _ := response.InternalColumns.At(i)
 									skips = append(skips, cql.StreamIgnoreColumn[cql.EmptyRow](column.Name))
 								}
-								plan := codecTestMust(cql.StreamRowInto(nil, skips...).Compile(response.InternalColumns))
+								plan := codecTestMust(cql.StreamRowWithReset(nil, skips...).Compile(response.InternalColumns))
 								var dst cql.EmptyRow
 								for i := 0; i < work.rows; i++ {
 									if ok, err := transport.InternalDecodeStreamRow(response, plan, &dst); !ok || err != nil {

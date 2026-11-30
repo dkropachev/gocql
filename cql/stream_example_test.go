@@ -11,33 +11,43 @@ import (
 
 type download struct {
 	Payload []byte
+	Name    []byte `cql:"name,stream=Text"`
 	Pieces  [][]byte
 	ID      int32
 }
 
-// StreamRowInto maps columns into caller storage; Compile checks the mapping
-// against the result metadata, as Session.PrepareStream does.
-func ExampleStreamRowInto() {
-	decoder := cql.StreamRowInto(func(*download) {},
+// StreamRowOf maps a struct by column name, as RowOf does, with the
+// streaming decoders, which reuse the struct's []byte and slice storage
+// from row to row; a []byte field decodes a blob unless tagged stream=Text.
+// Compile checks the mapping against the result metadata, as
+// Session.PrepareStream does.
+func ExampleStreamRowOf() {
+	downloads := cql.StreamRowOf[download]()
+	_ = cql.NewStreamStatement("SELECT id, name, payload, pieces FROM app.downloads", cql.NoParams, downloads)
+
+	_, err := downloads.Compile(cql.NewColumns(
+		cql.ColumnSpec{Name: "id", Type: cql.IntType},
+		cql.ColumnSpec{Name: "name", Type: cql.TextType},
+		cql.ColumnSpec{Name: "payload", Type: cql.BlobType},
+		cql.ColumnSpec{Name: "pieces", Type: cql.ListType(cql.BlobType)},
+	))
+	fmt.Println(err)
+	// Output: <nil>
+}
+
+// StreamRowWithReset maps columns by hand, calling reset before each row
+// to clear state the fields do not map; every column needs a field.
+func ExampleStreamRowWithReset() {
+	decoder := cql.StreamRowWithReset(func(r *download) { r.Name = r.Name[:0] },
 		cql.StreamColumn("id", cql.StreamInt32, func(r *download) *int32 { return &r.ID }),
 		cql.StreamColumn("payload", cql.StreamByteSlice, func(r *download) *[]byte { return &r.Payload }),
 		cql.StreamColumn("pieces", cql.StreamList(cql.StreamByteSlice), func(r *download) *[][]byte { return &r.Pieces }),
 	)
-	pieces := cql.ListType(cql.BlobType)
 	_, err := decoder.Compile(cql.NewColumns(
 		cql.ColumnSpec{Name: "id", Type: cql.IntType},
 		cql.ColumnSpec{Name: "payload", Type: cql.BlobType},
-		cql.ColumnSpec{Name: "pieces", Type: pieces},
+		cql.ColumnSpec{Name: "pieces", Type: cql.ListType(cql.BlobType)},
 	))
 	fmt.Println(err)
-	// The struct mapping builds the same decoder from field names.
-	_, err = cql.MustStreamRowOf[download]().Compile(cql.NewColumns(
-		cql.ColumnSpec{Name: "id", Type: cql.IntType},
-		cql.ColumnSpec{Name: "payload", Type: cql.BlobType},
-		cql.ColumnSpec{Name: "pieces", Type: pieces},
-	))
-	fmt.Println(err)
-	// Output:
-	// <nil>
-	// <nil>
+	// Output: <nil>
 }

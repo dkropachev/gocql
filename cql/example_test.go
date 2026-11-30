@@ -59,7 +59,7 @@ func ExampleCodecOf_udtName() {
 		Name string
 		Home Address
 	}
-	users := cql.MustRowOf[User](cql.WithCodec(address))
+	users := cql.RowOf[User](cql.WithCodec(address))
 	_ = users
 	// Output: Main St 12345
 }
@@ -91,7 +91,7 @@ func ExampleCodecOf_struct() {
 		Name string
 		Home Address // a UDT or tuple column
 	}
-	users := cql.MustRowOf[User]()
+	users := cql.RowOf[User]()
 	_ = users
 	// Output:
 	// udt Main St 12345

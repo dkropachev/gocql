@@ -53,11 +53,11 @@ func TestIntegerWidening(t *testing.T) {
 	// a CodecError naming the column.
 	type row struct{ N int64 }
 	columns := NewColumns(ColumnSpec{Name: "n", Type: small})
-	chain := encodeTestParams(t, columns, MustParamsOf[row](), row{N: -7})
-	if got := decodeTestRow(t, columns, MustRowOf[row](), chain); got.N != -7 {
+	chain := encodeTestParams(t, columns, ParamsOf[row](), row{N: -7})
+	if got := decodeTestRow(t, columns, RowOf[row](), chain); got.N != -7 {
 		t.Fatalf("struct field from smallint: %d", got.N)
 	}
-	plan := CodecTestMust(MustParamsOf[row]().Compile(columns))
+	plan := CodecTestMust(ParamsOf[row]().Compile(columns))
 	w := newParamWriter(wire.NewBuilder(8), columns, true)
 	var ce *CodecError
 	if err := plan.Encode(w, row{N: math.MaxInt16 + 1}); !errors.As(err, &ce) || ce.Column != "n" {

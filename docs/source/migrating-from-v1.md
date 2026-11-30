@@ -193,7 +193,7 @@ if !found {
 | `query.Exec()` | `prepared.Exec(ctx, params)`; `session.UnpreparedExec(ctx, statement, params)` for one-off text, or `session.UnpreparedCommand(ctx, text)` for text without bind markers such as DDL |
 | `query.Scan(&a, &b)` | `prepared.One(ctx, params, &row)`; `found` is false instead of `gocql.ErrNotFound` |
 | `iter := query.Iter(); for iter.Scan(&a) {...}; iter.Close()` | `prepared.Each(ctx, params, &dst, fn)`, `for row, err := range prepared.All(ctx, params, &dst)`, or `rows, err := prepared.Run(ctx, params)` with `rows.NextInto(&row)`, `rows.Err()` and `rows.Close()` |
-| `iter.MapScan(m)`, `iter.SliceMap()` | rows decoded with `cql.DynamicRows`; `row.Get(name)` returns a `cql.Value` |
+| `iter.MapScan(m)`, `iter.SliceMap()` | rows decoded with `cql.DynamicRows`; `row.Map()` returns a `map[string]any` of owned Go values, as `MapScan` filled one, `row.All()` iterates over the columns, and `row.Get(name)` returns a `cql.Value` |
 | `query.WithContext(ctx)` | `ctx` is the first argument |
 | `query.Consistency(c)` | `execopt.Options{Consistency: cql.Some(c)}` |
 | `query.SerialConsistency(gocql.LocalSerial)` | `execopt.Options{SerialConsistency: cql.Some(cql.ConsistencyLocalSerial)}` |
@@ -240,7 +240,7 @@ type User struct {
 
 insertUser, err := session.Prepare(ctx, cql.Write(
 	"INSERT INTO users (id, name) VALUES (?, ?)",
-	cql.MustParamsOf[User](),
+	cql.ParamsOf[User](),
 ))
 ```
 
@@ -255,6 +255,7 @@ column named in one word (`createdat`).
 | a `time.Duration` field | a CQL duration (`cql.TimeDurationCodec`), where v1 wrote a bigint; map a bigint column to an `int64` field. A time column maps the time since midnight, as in v1 |
 | a `net.IP` field | the same: an inet column (`cql.IPCodec`), nil for NULL |
 | a `[]byte` field | the same: nil binds NULL and `[]byte{}` an empty blob (`cql.ByteSliceCodec`); NULL decodes to nil |
+| a `[]byte` field for a text or ascii column | a `string` field, or `cql.Text` for a borrowed view: `RowOf` and `cql.StreamRowOf` map `[]byte` to a blob only and reject a text column at Prepare, where v1 scanned text into `[]byte`; in `cql.StreamRowOf`, tag the field `cql:"name,stream=Text"` to keep `[]byte` |
 | a `cql.Option[T]` field | not a column type: use `*T` or `cql.Nullable[T]` |
 | a `*T` field for a nullable column | the same: nil is NULL (`cql.PointerCodec`); `cql.Nullable[T]` also works |
 | a `[]T` or `map[K]V` field for a collection | the same; the column's kind picks the codec. A nil slice or map binds NULL, as v1 did, and `[]T{}` an empty collection; NULL decodes to nil |

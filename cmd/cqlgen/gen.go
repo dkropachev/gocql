@@ -648,19 +648,20 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// writeUDTCodec writes typeName's CQLCodec method, which maps it as a UDT
-// with cql.UDTCodec over its generated ParamsOf and RowOf mappings, so that
-// struct mappings map fields of typeName, and of types derived from it, such
-// as []typeName, as a UDT only.
+// writeUDTCodec writes typeName's CQLCodec method, the cql.CodecProvider
+// that maps it as a UDT with cql.UDTCodec over its generated ParamsOf and
+// RowOf mappings, so that struct mappings map fields of typeName, and of
+// types derived from it, such as []typeName, as a UDT only.
 func writeUDTCodec(b *bytes.Buffer, typeName, cql string) {
 	v := "cqlgenUDT" + typeName
 	fmt.Fprintf(b, "\n// CQLCodec returns the codec that maps %s as a UDT, matched by field\n", typeName)
 	fmt.Fprintf(b, "// names, which struct mappings use for fields of type %s, *%s, []%s\n", typeName, typeName, typeName)
 	fmt.Fprintf(b, "// and map values of %s. Pass\n", typeName)
-	fmt.Fprintf(b, "// %s.WithCodec(%s.UDTCodec(%s.MustParamsOf[%s](), %s.MustRowOf[%s](), %s.UDTName(keyspace, name)))\n", cql, cql, cql, typeName, cql, typeName, cql)
+	fmt.Fprintf(b, "// %s.WithCodec(%s.UDTCodec(%s.ParamsOf[%s](), %s.RowOf[%s](), %s.UDTName(keyspace, name)))\n", cql, cql, cql, typeName, cql, typeName, cql)
 	fmt.Fprintf(b, "// to a mapping to check the UDT's name too.\n")
 	fmt.Fprintf(b, "func (%s) CQLCodec() %s.Codec[%s] { return %s() }\n", typeName, cql, typeName, v)
-	fmt.Fprintf(b, "\nvar %s = sync.OnceValue(func() %s.Codec[%s] {\n\treturn %s.UDTCodec(%s.MustParamsOf[%s](), %s.MustRowOf[%s]())\n})\n", v, cql, typeName, cql, cql, typeName, cql, typeName)
+	fmt.Fprintf(b, "\nvar _ %s.CodecProvider[%s] = %s{}\n", cql, typeName, typeName)
+	fmt.Fprintf(b, "\nvar %s = sync.OnceValue(func() %s.Codec[%s] {\n\treturn %s.UDTCodec(%s.ParamsOf[%s](), %s.RowOf[%s]())\n})\n", v, cql, typeName, cql, cql, typeName, cql, typeName)
 }
 
 // sameLayout reports whether field type t maps like the built-in type u, as
@@ -745,22 +746,30 @@ func (g *generator) qualify(src string) string {
 	return strings.NewReplacer("cql.", g.cqlName+".").Replace(src)
 }
 
-// writeFieldsMethods writes typeName's CQLFields method, which cql.ParamsOf
-// and cql.RowOf find through the type's method set, when the buffered
-// mapping exists, and its CQLStreamColumns method, which cql.StreamRowOf finds,
-// when the stream mapping does. A method needs no registration, so a
-// package-level variable built from the mapping sees it whatever the
-// initialization order.
+// writeFieldsMethods writes typeName's CQLFields method, the cql.FieldMapper
+// that cql.ParamsOf, cql.RowOf and cql.StreamRowOf find through the type's
+// method set, with the buffered mapping (Params and Columns) when it exists
+// and the stream mapping (StreamColumns) when it does. A method needs no
+// registration, so a package-level variable built from the mapping sees it
+// whatever the initialization order.
 func writeFieldsMethods(b *bytes.Buffer, typeName, cql string, fields []genField, buffered, streamed bool) {
 	columns := true
 	for _, f := range fields {
 		columns = columns && f.decoderSrc != ""
 	}
-	if buffered {
-		fmt.Fprintf(b, "\n// CQLFields returns the generated mapping of %s's fields, which\n", typeName)
+	fmt.Fprintf(b, "\nvar _ %s.FieldMapper[%s] = %s{}\n", cql, typeName, typeName)
+	fmt.Fprintf(b, "\n// CQLFields returns the generated mapping of %s's fields, which\n", typeName)
+	switch {
+	case buffered && streamed:
+		fmt.Fprintf(b, "// %s.ParamsOf, %s.RowOf and %s.StreamRowOf use instead of reflection.\n", cql, cql, cql)
+	case buffered:
 		fmt.Fprintf(b, "// %s.ParamsOf and %s.RowOf use instead of reflection.\n", cql, cql)
-		fmt.Fprintf(b, "func (%s) CQLFields() %s.StructFields[%s] {\n", typeName, cql, typeName)
-		fmt.Fprintf(b, "\treturn %s.StructFields[%s]{\n", cql, typeName)
+	default:
+		fmt.Fprintf(b, "// %s.StreamRowOf uses instead of reflection.\n", cql)
+	}
+	fmt.Fprintf(b, "func (%s) CQLFields() %s.StructFields[%s] {\n", typeName, cql, typeName)
+	fmt.Fprintf(b, "\treturn %s.StructFields[%s]{\n", cql, typeName)
+	if buffered {
 		fmt.Fprintf(b, "\t\tParams: []%s.InputField[%s]{\n", cql, typeName)
 		for _, f := range fields {
 			if f.convert.unsafe {
@@ -786,18 +795,15 @@ func writeFieldsMethods(b *bytes.Buffer, typeName, cql string, fields []genField
 			}
 			b.WriteString("\t\t},\n")
 		}
-		b.WriteString("\t}\n}\n")
 	}
 	if streamed {
-		fmt.Fprintf(b, "\n// CQLStreamColumns returns the generated stream mapping of %s's\n", typeName)
-		fmt.Fprintf(b, "// fields, which %s.StreamRowOf uses instead of reflection.\n", cql)
-		fmt.Fprintf(b, "func (%s) CQLStreamColumns() []%s.StreamOutputField[%s] {\n", typeName, cql, typeName)
-		fmt.Fprintf(b, "\treturn []%s.StreamOutputField[%s]{\n", cql, typeName)
+		fmt.Fprintf(b, "\t\tStreamColumns: []%s.StreamOutputField[%s]{\n", cql, typeName)
 		for _, f := range fields {
-			fmt.Fprintf(b, "\t\t%s.StreamColumn(%q, %s, %s),\n", cql, f.column, f.streamSrc, f.accessor(typeName))
+			fmt.Fprintf(b, "\t\t\t%s.StreamColumn(%q, %s, %s),\n", cql, f.column, f.streamSrc, f.accessor(typeName))
 		}
-		b.WriteString("\t}\n}\n")
+		b.WriteString("\t\t},\n")
 	}
+	b.WriteString("\t}\n}\n")
 }
 
 // conversionType spells t in a conversion, parenthesized when it starts with

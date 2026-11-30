@@ -33,7 +33,7 @@ func TestDefaultTimeouts(t *testing.T) {
 	pageTimeoutQuery := func(t *testing.T) (*Query[cql.EmptyParams, []byte], func(bodies ...[]byte) chan struct{}) {
 		t.Helper()
 		s, conns, peers := runtimeTestSession(t, 1)
-		statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+		statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowWithReset(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 		profile := settings.InternalDefaultProfile()
 		profile.PageTimeout = 100 * time.Millisecond
 		q := codecTestMust(unpreparedQuery(s, statement, withProfile(Options{}, new(profile))))

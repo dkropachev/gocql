@@ -17,7 +17,7 @@ type textRow struct {
 	Other Text
 }
 
-var textRows = RowInto(nil,
+var textRows = RowWithReset(nil,
 	Column("id", Int32Codec, func(r *textRow) *int32 { return &r.ID }),
 	Column("name", TextViewCodec, func(r *textRow) *Text { return &r.Name }),
 	Column("code", TextViewCodec, func(r *textRow) *Text { return &r.Code }),

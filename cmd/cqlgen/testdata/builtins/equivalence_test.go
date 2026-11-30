@@ -291,11 +291,11 @@ func TestGeneratedMatchesReflection(t *testing.T) {
 	if f := (Buffered{}).CQLFields(); f.Params == nil || f.Columns == nil {
 		t.Fatal("no generated buffered mapping")
 	}
-	if (Streamed{}).CQLStreamColumns() == nil {
+	if (Streamed{}).CQLFields().StreamColumns == nil {
 		t.Fatal("no generated stream mapping")
 	}
-	genParams, genRows := cql.MustParamsOf[Buffered](), cql.MustRowOf[Buffered]()
-	refParams, refRows := cql.MustParamsOf[reflectedBuffered](), cql.MustRowOf[reflectedBuffered]()
+	genParams, genRows := cql.ParamsOf[Buffered](), cql.RowOf[Buffered]()
+	refParams, refRows := cql.ParamsOf[reflectedBuffered](), cql.RowOf[reflectedBuffered]()
 	var value Buffered
 	fill(reflect.ValueOf(&value).Elem())
 
@@ -347,10 +347,10 @@ func TestGeneratedMatchesReflection(t *testing.T) {
 	if f := (Bound{}).CQLFields(); f.Params == nil || f.Columns != nil {
 		t.Fatal("generated Bound mapping is not parameters only")
 	}
-	if _, err := cql.RowOf[Bound](); err == nil {
+	if _, err := cql.RowOf[Bound]().Compile(cql.Columns{}); err == nil {
 		t.Error("RowOf accepted a BindValue field")
 	}
-	genBound, refBound := cql.MustParamsOf[Bound](), cql.MustParamsOf[reflectedBound]()
+	genBound, refBound := cql.ParamsOf[Bound](), cql.ParamsOf[reflectedBound]()
 	var bound Bound
 	fill(reflect.ValueOf(&bound).Elem())
 	for _, f := range fieldsOf[Bound](t) {
@@ -377,7 +377,7 @@ func TestGeneratedMatchesReflection(t *testing.T) {
 		}
 	}
 
-	genStream, refStream := cql.MustStreamRowOf[Streamed](), cql.MustStreamRowOf[reflectedStreamed]()
+	genStream, refStream := cql.StreamRowOf[Streamed](), cql.StreamRowOf[reflectedStreamed]()
 	for _, f := range fieldsOf[Streamed](t) {
 		accepted := 0
 		for _, typ := range candidateTypes(t, f.typ) {

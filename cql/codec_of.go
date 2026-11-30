@@ -102,7 +102,7 @@ func deriveValue[T any](opts []StructOption) (derived, error) {
 		return derived{}, err
 	}
 	rec := &recordOptions{udt: set.udt, nullZero: set.nullZero}
-	d, err := deriveRecordField(t, set.codecs, rec)
+	d, err := deriveRecordField(t, set.codecs, set.named, rec)
 	if err != nil {
 		if t.Kind() == reflect.Struct {
 			err = fmt.Errorf("%w; ParamsOf and RowOf map a struct's fields as separate columns", err)

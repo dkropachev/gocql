@@ -148,7 +148,7 @@ func FuzzV2ExclusiveIncrementalFraming(f *testing.F) {
 			column, _ := response.InternalColumns.At(i)
 			skips = append(skips, cql.StreamIgnoreColumn[cql.EmptyRow](column.Name))
 		}
-		plan, err := cql.StreamRowInto(nil, skips...).Compile(response.InternalColumns)
+		plan, err := cql.StreamRowWithReset(nil, skips...).Compile(response.InternalColumns)
 		if err != nil {
 			return
 		}

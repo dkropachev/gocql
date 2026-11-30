@@ -115,7 +115,7 @@ func newAlternationFixture(tb testing.TB, cols int) *alternationFixture {
 		for c := range fields {
 			fields[c] = cql.Column(fmt.Sprintf("%s%d", name, c), cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst })
 		}
-		st := binding.Statement[int32, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT * FROM ks.tbl WHERE k = ? -- " + name, Params: cql.OneParam(cql.Int32Codec), Rows: cql.RowInto(func(*[]byte) {}, fields...)}
+		st := binding.Statement[int32, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT * FROM ks.tbl WHERE k = ? -- " + name, Params: cql.OneParam(cql.Int32Codec), Rows: cql.RowWithReset(func(*[]byte) {}, fields...)}
 		p, err := Prepare(ctx, s, st, PrepareOptions{})
 		if err != nil {
 			f.close()

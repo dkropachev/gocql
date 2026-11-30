@@ -55,7 +55,7 @@ func ExampleBatch_Exec() {
 	// Writing the same values again is harmless, so the batch, all of whose
 	// members are idempotent, may be retried and speculated.
 	insert := cql.Write("INSERT INTO example.batches (pk, ck, description) VALUES (?, ?, ?)",
-		cql.MustParamsOf[item]()).WithIdempotent(true)
+		cql.ParamsOf[item]()).WithIdempotent(true)
 	queryPrepared, err := session.Prepare(ctx, insert)
 	if err != nil {
 		log.Fatal(err)
@@ -76,7 +76,7 @@ func ExampleBatch_Exec() {
 		log.Fatal(err)
 	}
 	var row item
-	selectAll := cql.Select("SELECT pk, ck, description FROM example.batches", cql.NoParams, cql.MustRowOf[item]())
+	selectAll := cql.Select("SELECT pk, ck, description FROM example.batches", cql.NoParams, cql.RowOf[item]())
 	_, err = session.UnpreparedEach(ctx, selectAll, cql.NoParams, &row, func(v *item) error {
 		fmt.Println(v.PK, v.CK, v.Description)
 		return nil

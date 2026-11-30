@@ -3,16 +3,12 @@
 
 package cql
 
-// StructFields is a struct's buffered mapping. cmd/cqlgen generates it as a
-// method of the struct,
+// StructFields is a struct's generated mapping. cmd/cqlgen generates it as
+// the struct's FieldMapper method, which ParamsOf, RowOf and StreamRowOf
+// call instead of reflecting the struct. A nil slice means that mapping
+// reflects the struct, and reports a field it cannot map.
 //
-//	func (T) CQLFields() cql.StructFields[T]
-//
-// which ParamsOf and RowOf call instead of reflecting T. A nil slice means
-// that direction reflects T, and reports a field it cannot map. The
-// streaming mapping is a separate CQLStreamColumns method; see cql.StreamRowOf.
-//
-// The zero StructFields reflects T in both directions.
+// The zero StructFields reflects the struct in every mapping.
 type StructFields[P any] struct {
 	// Params maps the struct's fields to bind markers, or is nil to reflect
 	// them.
@@ -20,6 +16,40 @@ type StructFields[P any] struct {
 	// Columns maps result columns to the struct's fields, or is nil to
 	// reflect them.
 	Columns []OutputField[P]
+	// StreamColumns maps streamed result columns to the struct's fields, or
+	// is nil to reflect them (StreamRowOf).
+	StreamColumns []StreamOutputField[P]
+}
+
+// FieldMapper is implemented by a struct, or a pointer to one, whose
+// mapping is generated, as cmd/cqlgen generates it:
+//
+//	func (T) CQLFields() cql.StructFields[T]
+//	var _ cql.FieldMapper[T] = T{}
+//
+// ParamsOf, RowOf and StreamRowOf use the mapping of a T or *T that
+// implements it instead of reflecting T. The method is found through the
+// type's method set, so a package-level variable built with RowOf sees it
+// whatever the initialization order.
+type FieldMapper[T any] interface {
+	// CQLFields returns the struct's mapping.
+	CQLFields() StructFields[T]
+}
+
+// CodecProvider is implemented by a type, or a pointer to one, that maps
+// as one column value with its own codec, as cmd/cqlgen -udt generates it
+// for a UDT struct:
+//
+//	func (T) CQLCodec() cql.Codec[T]
+//	var _ cql.CodecProvider[T] = T{}
+//
+// Struct mappings and CodecOf map a field or value of the type, and of the
+// types derived from it, such as []T or *T, with that codec. The codec must
+// not be CodecOf of the type itself, which would derive it from the method
+// again.
+type CodecProvider[T any] interface {
+	// CQLCodec returns the codec of a value of the type.
+	CQLCodec() Codec[T]
 }
 
 // ParamsOf binds a statement's parameters from the exported fields of struct
@@ -73,32 +103,44 @@ type StructFields[P any] struct {
 // IgnoreUnknownFields or AllowMissingFields to WithCodec, or return UDTCodec
 // from a CQLCodec method, to relax that or check the UDT's name. A `codec=` tag naming a leaf
 // codec, such as `codec=ASCIIStringCodec`, applies to the leaves of the
-// field's type it maps; a tag holding a Go expression, which only cmd/cqlgen
-// evaluates, is honoured by reflection only through the codec derived from
-// WithCodec or a CQLCodec method. WithCodec maps a type wherever it
-// appears, and overrides its default.
+// field's type it maps, and so does one naming a codec WithNamedCodec
+// gives. Any other tag is a Go expression, which only cmd/cqlgen evaluates
+// into the struct's FieldMapper: reflection rejects it rather than ignore
+// it. WithCodec maps a type wherever it appears, and overrides its default
+// and a generated expression, but not a codec a tag names.
 //
 // A nil pointer, slice or map binds NULL, and a non-nil empty slice or map
 // an empty collection, unless the field's tag has nilunset,
 // `cql:"name,nilunset"`, or NilAsUnset is given: then a nil one binds
 // UNSET, which leaves the column unchanged.
 //
-// ParamsOf applies WithCodec, WithEncoder and NilAsUnset, and the parts of
-// a Types group it uses, and rejects other options.
+// ParamsOf applies WithCodec, WithNamedCodec, WithEncoder, NilAsUnset and
+// AllowMissingFields, its default, and the parts of a Types group it uses,
+// and rejects other options.
+//
+// ParamsOf never fails: a struct it cannot map, or an option it rejects,
+// makes the encoder's Compile fail, at Prepare, with an error naming the
+// field; see the package documentation, Reading rows.
 //
 // When P or *P has a CQLFields method, as cmd/cqlgen generates, its mapping
 // is used; otherwise P is reflected once, here. Either way encoding is
 // reflection-free, and a scalar field is as fast as hand-written Params. The
 // method is found through P's method set, so a package-level variable built
-// with MustParamsOf sees it whatever the initialization order.
-func ParamsOf[P any](opts ...StructOption) (ParamEncoder[P], error) {
-	return generatedParams(generatedFields[P](), targetParams, opts...)
+// with ParamsOf sees it whatever the initialization order.
+func ParamsOf[P any](opts ...StructOption) ParamEncoder[P] {
+	enc, err := generatedParams(generatedFields[P](), targetParams, opts...)
+	if err != nil {
+		return paramsCodec[P]{err: err}
+	}
+	return enc
 }
 
 // RowOf decodes rows into struct R by column name, mapped like ParamsOf. A
-// field whose column is not selected stays zero, but every result column
-// needs a field, unless IgnoreUnknownFields is given, and a result with two
-// columns of the same name needs positional Row and ColumnAt instead.
+// field whose column is not selected stays zero (AllowMissingFields is its
+// default), but every result column needs a field, unless
+// IgnoreUnknownFields is given, and a result with two columns of the same
+// name needs positional Row and ColumnAt instead. A []byte field decodes a
+// blob, not text or ascii.
 //
 // A NULL cell fails to decode into a field that cannot hold NULL, with an
 // error matching ErrNull, unless the field's tag has nullzero,
@@ -109,28 +151,25 @@ func ParamsOf[P any](opts ...StructOption) (ParamEncoder[P], error) {
 // Explicit Params and Row are stricter: every field needs a column, and
 // every column a field.
 //
-// RowOf applies WithCodec, ReuseBuffers, IgnoreUnknownFields and NullAsZero,
-// and the parts of a Types group it uses, and rejects other options.
-func RowOf[R any](opts ...StructOption) (RowDecoder[R], error) {
-	return generatedRow(generatedFields[R](), targetRows, opts...)
-}
-
-// MustParamsOf is ParamsOf that panics on error, for package-level variables.
-func MustParamsOf[P any](opts ...StructOption) ParamEncoder[P] {
-	return must(ParamsOf[P](opts...))
-}
-
-// MustRowOf is RowOf that panics on error, for package-level variables.
-func MustRowOf[R any](opts ...StructOption) RowDecoder[R] { return must(RowOf[R](opts...)) }
-
-// generatedFields returns the mapping of P's CQLFields method, with a value
-// or pointer receiver, or the zero StructFields, which reflects P.
-func generatedFields[P any]() structFields[P] {
-	if g, ok := any(new(P)).(interface{ CQLFields() StructFields[P] }); ok {
-		f := g.CQLFields()
-		return structFields[P]{Params: f.Params, Columns: f.Columns}
+// RowOf applies WithCodec, WithNamedCodec, ReuseBuffers,
+// IgnoreUnknownFields, AllowMissingFields and NullAsZero, and the parts of a
+// Types group it uses, and rejects other options. Like ParamsOf, it never
+// fails: its errors surface when the decoder is compiled, at Prepare.
+func RowOf[R any](opts ...StructOption) RowDecoder[R] {
+	dec, err := generatedRow(generatedFields[R](), targetRows, opts...)
+	if err != nil {
+		return rowCodec[R]{err: err}
 	}
-	return structFields[P]{}
+	return dec
+}
+
+// generatedFields returns the mapping of P's FieldMapper method, with a
+// value or pointer receiver, or the zero StructFields, which reflects P.
+func generatedFields[P any]() StructFields[P] {
+	if g, ok := any(new(P)).(FieldMapper[P]); ok {
+		return g.CQLFields()
+	}
+	return StructFields[P]{}
 }
 
 func must[T any](v T, err error) T {
