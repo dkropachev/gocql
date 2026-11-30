@@ -47,7 +47,7 @@ package gocql
 		gocql.PreparedInfo field Keyspace string
 		gocql.PreparedInfo field Table string
 		gocql.PreparedInfo field PartitionKeyIndexes []int
-		gocql.PreparedInfo field Kind cql.StatementKind
+		gocql.PreparedInfo field StatementKind cql.StatementKind
 		gocql.PreparedInfo field Generation uint64
 	type gocql.PreparedStream[P any, R any] struct
 		gocql.PreparedStream method (*T) BindMarkers() cql.Columns
@@ -99,6 +99,7 @@ package gocql
 		gocql.Session method (*T) UnpreparedEach[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, fn func(*R) error, options ...execopt.CompiledOptions) (cql.Result, error)
 		gocql.Session method (*T) UnpreparedExec[P any](ctx context.Context, statement cql.Statement[P, cql.EmptyRow], value P, options ...execopt.CompiledOptions) (cql.Result, error)
 		gocql.Session method (*T) UnpreparedOne[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error)
+		gocql.Session method (*T) Wait(ctx context.Context) error
 	var gocql.StopIteration error
 	type gocql.StreamWorker[P any, R any] struct
 		gocql.StreamWorker method (*T) Close() error
@@ -363,7 +364,7 @@ package cql
 		cql.Columns method (T) All() iter.Seq2[int, cql.ColumnSpec]
 		cql.Columns method (T) At(index int) (cql.ColumnSpec, bool)
 		cql.Columns method (T) Equal(other cql.Columns) bool
-		cql.Columns method (T) Index(name string) (int, bool)
+		cql.Columns method (T) Index(name string) (int, error)
 		cql.Columns method (T) Len() int
 	type cql.CompiledParams[P any] interface
 		cql.CompiledParams method Encode(*cql.ParamWriter, P) error
