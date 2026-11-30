@@ -4,6 +4,7 @@
 package cql_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -57,8 +58,11 @@ func TestStructFieldsMethod(t *testing.T) {
 			func() error { _, err := cql.MustRowOf[pointerMapped]().Compile(columns); return err })
 	})
 	t.Run("Reflected", func(t *testing.T) {
-		if _, err := cql.ParamsOf[unmapped](); err == nil {
-			t.Fatal("reflection mapped a field with no codec")
+		// Without a codec, point maps a UDT or a tuple, so a bigint column
+		// rejects it when the plan compiles.
+		_, err := cql.MustParamsOf[unmapped]().Compile(columns)
+		if err == nil || !strings.Contains(err.Error(), "maps a UDT or a tuple") {
+			t.Fatalf("reflection mapped a struct field to a bigint: %v", err)
 		}
 	})
 }

@@ -130,7 +130,7 @@ func benchmarkValue[P, R any](b *testing.B, typ cql.DataType, enc cql.Encoder[P]
 	b.Run("DecodeBorrowed", func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
-			if _, err := cql.DecodeValue(dec, encoded); err != nil {
+			if _, err := cql.DecodeValue(encoded, dec); err != nil {
 				b.Fatal(err)
 			}
 		}

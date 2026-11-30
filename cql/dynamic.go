@@ -248,13 +248,13 @@ func DecimalValue(n Decimal) Value {
 
 func (v Value) require(kinds ...Kind) error {
 	if untypedMarker(v) && v.state == CellNull {
-		return typeValidation("value", "value is %w", ErrNull)
+		return typeValidation("value", "value is %w", errNullWord)
 	}
 	if err := validateDataType(v.typ); err != nil {
 		return err
 	}
 	if v.state == CellNull {
-		return typeValidation("value", "%s is %w", v.typ, ErrNull)
+		return typeValidation("value", "%s is %w", v.typ, errNullWord)
 	}
 	if v.state != CellPresent {
 		return typeValidation("value", "%s has state %v", v.typ, v.state)

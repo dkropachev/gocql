@@ -86,6 +86,29 @@ func TestGenerator(t *testing.T) {
 			}
 		})
 
+		// Without -udt, a struct field maps a UDT or a tuple through
+		// CodecOf, as reflection maps it; a recursive one terminates.
+		t.Run("Record", func(t *testing.T) {
+			src := "package x\n\ntype Addr struct{ Street string }\n\ntype Node struct{ Name string; Kids []Node }\n\ntype T struct {\n\tHome Addr\n\tAll []Addr\n\tTree Node\n}\n"
+			_, out, err := generateSource(t, "x.go", src, "T")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{
+				`cql.Param("home", cql.MustCodecOf[Addr](), func(v T) Addr { return v.Home })`,
+				`cql.Column("all", cql.SliceCodec(cql.MustCodecOf[Addr]()), func(v *T) *[]Addr { return &v.All })`,
+				`cql.Param("tree", cql.MustCodecOf[Node](),`,
+			} {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing %s in:\n%s", want, out)
+				}
+			}
+			_, _, err = generateSource(t, "x.go", "package x\n\ntype Bad struct{ C chan int }\n\ntype T struct{ B Bad }\n", "T")
+			if err == nil || !strings.Contains(err.Error(), "no codec") {
+				t.Fatalf("mapped a struct with a channel: %v", err)
+			}
+		})
+
 		t.Run("GoMap", func(t *testing.T) {
 			_, out, err := generateSource(t, "x.go", "package x\n\nimport \"github.com/scylladb/gocql/v2/cql\"\n\ntype T struct { Attrs map[string]int64; Blobs map[cql.UUID][]byte }\n", "T")
 			if err != nil {

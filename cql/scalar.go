@@ -154,15 +154,18 @@ func fixedValue(r ValueReader, width int) (uint64, bool) {
 
 func fixedCursor(r ValueReader, width int64) (c ValueCursor, err error) {
 	if n := r.body.Len(); n != width {
-		return ValueCursor{}, fixedWidthError(r, width, n)
+		return ValueCursor{}, fixedWidthError(r.typ, width, n)
 	}
 	c = cursorFor(&r)
 	return c, nil
 }
 
 //go:noinline
-func fixedWidthError(r ValueReader, width, got int64) error {
-	return fmt.Errorf("gocql: %s requires %d bytes, got %d", r.typ.Kind(), width, got)
+func fixedWidthError(typ DataType, width, got int64) error {
+	if got == 0 && emptySupported(typ) {
+		return fmt.Errorf("gocql: %s requires %d bytes, got an empty value; decode it into a cql.MaybeEmpty", typ.Kind(), width)
+	}
+	return fmt.Errorf("gocql: %s requires %d bytes, got %d", typ.Kind(), width, got)
 }
 
 type signedScalar interface {

@@ -42,7 +42,7 @@ func Example_set() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	values, err := cql.DecodeValue(codec, encoded)
+	values, err := cql.DecodeValue(encoded, codec)
 	if err != nil {
 		log.Fatal(err)
 	}

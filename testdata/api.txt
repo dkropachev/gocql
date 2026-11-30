@@ -358,7 +358,6 @@ package cql
 	const cql.CodecStageStreamDecode cql.CodecStage = "stream decode"
 	func cql.Column[R, V any](name string, codec cql.Decoder[V], field func(*R) *V) cql.OutputField[R]
 	func cql.ColumnAt[R, V any](index int, codec cql.Decoder[V], field func(*R) *V) cql.OutputField[R]
-	func cql.ColumnOf[T any](opts ...cql.StructOption) cql.RowDecoder[T]
 	type cql.ColumnSpec struct
 		cql.ColumnSpec field Type cql.DataType
 		cql.ColumnSpec field Keyspace string
@@ -445,7 +444,7 @@ package cql
 		cql.DecimalParts field Scale int32
 	var cql.DecimalType cql.DataType
 	func cql.DecimalValue(n cql.Decimal) cql.Value
-	func cql.DecodeValue[T any](decoder cql.Decoder[T], value cql.EncodedValue) (T, error)
+	func cql.DecodeValue[T any](value cql.EncodedValue, decoder cql.Decoder[T]) (T, error)
 	type cql.Decoder[T any] interface
 		cql.Decoder method CheckType(cql.DataType) error
 		cql.Decoder method Clone(T) T
@@ -589,7 +588,9 @@ package cql
 	func cql.NullableDecoder[T any](base cql.Decoder[T]) cql.Decoder[cql.Nullable[T]]
 	func cql.NullableEncoder[T any](base cql.Encoder[T]) cql.Encoder[cql.Nullable[T]]
 	func cql.OneColumn[T any](decoder cql.Decoder[T]) cql.RowDecoder[T]
+	func cql.OneColumnOf[T any](opts ...cql.StructOption) cql.RowDecoder[T]
 	func cql.OneParam[T any](encoder cql.Encoder[T]) cql.ParamEncoder[T]
+	func cql.OneParamOf[T any](opts ...cql.StructOption) cql.ParamEncoder[T]
 	type cql.Option[T any] struct
 		cql.Option field Value T
 		cql.Option field Set bool
@@ -613,7 +614,6 @@ package cql
 	func cql.ParamAt[P, V any](index int, codec cql.Encoder[V], get func(P) V) cql.InputField[P]
 	type cql.ParamEncoder[P any] interface
 		cql.ParamEncoder method Compile(cql.Columns) (cql.CompiledParams[P], error)
-	func cql.ParamOf[T any](opts ...cql.StructOption) cql.ParamEncoder[T]
 	type cql.ParamWriter struct
 		cql.ParamWriter method (*T) WriteParam[T any](encoder cql.Encoder[T], value T) error
 	func cql.Params[P any](fields ...cql.InputField[P]) cql.ParamEncoder[P]
@@ -767,6 +767,7 @@ package cql
 		cql.StreamValueReader method (*T) Read(p []byte) (int, error)
 		cql.StreamValueReader method (*T) Remaining() int64
 		cql.StreamValueReader method (*T) RequireEnd() error
+		cql.StreamValueReader method (*T) Reserve[T any](dst *[]T, n int64) error
 		cql.StreamValueReader method (*T) Skip() error
 		cql.StreamValueReader method (*T) State() cql.CellState
 		cql.StreamValueReader method (*T) Type() cql.DataType
@@ -835,6 +836,7 @@ package cql
 	func cql.TupleEncoder[T any](codec cql.ParamEncoder[T]) cql.Encoder[T]
 	func cql.TupleType(fields ...cql.DataType) (cql.DataType, error)
 	func cql.TupleValue(t cql.DataType, values ...cql.Value) (cql.Value, error)
+	func cql.Types(opts ...cql.StructOption) cql.StructOption
 	func cql.UDTCodecOf[T any](opts ...cql.StructOption) (cql.Codec[T], error)
 	func cql.UDTDecoder[T any](codec cql.RowDecoder[T], opts ...cql.StructOption) cql.Decoder[T]
 	func cql.UDTEncoder[T any](codec cql.ParamEncoder[T], opts ...cql.StructOption) cql.Encoder[T]

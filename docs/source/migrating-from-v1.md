@@ -251,20 +251,24 @@ column named in one word (`createdat`).
 
 | gocqlx | v2 |
 | --- | --- |
-| a `time.Time` field | the same; `cql.TimestampTimeCodec` maps it by default, truncating to the millisecond as v1 did, and rejecting the zero `time.Time`, which v1 wrote as the year 1: bind a `cql.Nullable[time.Time]` or nil `*time.Time` for NULL. A date column decodes as midnight UTC, as in v1, and encodes only a time at midnight UTC |
+| a `time.Time` field | the same; `cql.TimestampTimeCodec` maps it by default, truncating to the millisecond as v1 did. Binding the zero `time.Time` fails: v1 wrote it as an empty value, which is almost always a field the application forgot to set. Bind a `cql.Nullable[time.Time]` or nil `*time.Time` for NULL. An empty value that v1 wrote still decodes, as the zero `time.Time`; a `cql.MaybeEmpty[time.Time]` field tells it apart. A date column decodes as midnight UTC, as in v1, and encodes only a time at midnight UTC |
 | a `time.Duration` field | a CQL duration (`cql.TimeDurationCodec`), where v1 wrote a bigint; map a bigint column to an `int64` field. A time column maps the time since midnight, as in v1 |
 | a `net.IP` field | the same: an inet column (`cql.InetIPCodec`), nil for NULL |
 | a `[]byte` field | the same: nil binds NULL and `[]byte{}` an empty blob (`cql.ByteSliceCodec`); NULL decodes to nil |
 | a `cql.Option[T]` field | not a column type: use `*T` or `cql.Nullable[T]` |
 | a `*T` field for a nullable column | the same: nil is NULL (`cql.PointerCodec`); `cql.Nullable[T]` also works |
-| a `[]T` field for a list, set or vector | the same; the column's kind picks the codec |
+| a `[]T` or `map[K]V` field for a collection | the same; the column's kind picks the codec. A nil slice or map binds NULL, as v1 did, and `[]T{}` an empty collection; NULL decodes to nil |
+| a `map[T]struct{}` field for a set | the same |
+| an empty value, as of a numeric column | a `cql.MaybeEmpty[T]` field; a plain field fails to decode it |
 | a named type, such as `type Status string` | the same: it maps like its underlying type, also as `[]Status`, `*Status`, `cql.Nullable[Status]` or a map key or value |
 | an `int` field | the same; it maps a bigint (`cql.IntCodec`) |
 | a `*big.Int` field for a varint | the same (`cql.VarintBigIntCodec`) |
-| a UDT struct implementing `gocqlx.UDT` | a `CQLCodec` method, which `cqlgen -udt=Address` generates, or `cql.WithCodec(cql.MustUDTCodecOf[Address](cql.UDTName("", "address")))`; either maps `[]Address`, `*Address`, map values and the other derived forms too |
+| a struct field for a UDT, scanned by v1 by `cql` tag | the same: a struct with no codec of its own maps a UDT by field name, with the `cql` tag or snake_case as for rows, and also as `[]Address`, `*Address`, a map value and the other derived forms. Every UDT field needs a struct field |
+| a UDT struct implementing `gocqlx.UDT` | a plain struct field, as above, or for `UDTName`, `IgnoreUnknownFields` or `AllowMissingFields` a `CQLCodec` method, which `cqlgen -udt=Address` generates, or `cql.WithCodec(cql.MustUDTCodecOf[Address](cql.UDTName("", "address")))` |
 | a UDT value written before `ALTER TYPE ADD` | the same: a missing or NULL UDT field decodes as the zero value |
 | `WHERE ck > ? AND ck < ?` bound from one struct | named markers, `WHERE ck > :low AND ck < :high`: the server names both `?` markers `ck`, and `cql.ParamsOf` rejects binding one field to both |
-| a tuple scanned into a struct | `cql.WithCodec(cql.MustTupleCodecOf[Point]())`, by field position |
+| a tuple scanned into a struct | the same: a struct field maps a tuple by field position |
+| one option list for the INSERT, SELECT and streamed mappings of a struct | `cql.Types(cql.WithCodec(...), cql.WithStreamDecoder(...))`, which each mapping applies as far as it uses it |
 | `SELECT *` into a struct missing a column | `cql.RowOf[T](cql.IgnoreUnknownFields())`; without it every result column needs a field |
 
 `cql.Params(cql.Param(...))` and `cql.Row(cql.Column(...))` map fields
@@ -333,7 +337,7 @@ prepared metadata. See [batches](statements/batches.md) and
 | `gocql.Serial`, `gocql.LocalSerial`, `gocql.LocalOne` | `cql.ConsistencySerial`, `cql.ConsistencyLocalSerial`, `cql.ConsistencyLocalOne`; `cql.ParseConsistency` reads a level's name |
 | `gocql.Marshaler`, `gocql.Unmarshaler` | `cql.ConvertCodec` for a type that converts to a built-in one, `cql.TextMarshalerCodec` for one with `MarshalText`, `cql.ScalarCodec` for another scalar; otherwise `cql.Encoder[T]`, `cql.Decoder[T]`, `cql.Codec[T]`; see [custom codecs](custom-codecs.md) |
 | `gocql.UnsetValue` | `cql.BindUnset[T]()`, a `nilunset` field tag, `cql.NilAsUnset()`, or `cql.UnsetValue()` for dynamic values; see [data types](data-types.md) |
-| `gocql.Marshal(info, v)`, `gocql.Unmarshal(info, data, &v)` | `cql.EncodeValue(typ, cql.MustCodecOf[T](), v)` and `cql.DecodeValue(cql.MustCodecOf[T](), encoded)`: `CodecOf` derives the codec a struct field of type T maps with |
+| `gocql.Marshal(info, v)`, `gocql.Unmarshal(info, data, &v)` | `cql.EncodeValue(typ, cql.MustCodecOf[T](), v)` and `cql.DecodeValue(encoded, cql.MustCodecOf[T]())`: `CodecOf` derives the codec a struct field of type T maps with |
 | `gocql.UUIDFromBytes` for a timeuuid | `cql.TimeUUIDFromBytes`, which checks it is version 1 |
 | `*T` or `gocql.NullX` for NULL | `cql.NullableCodec` or `cql.Nullable[T]`, and `cql.PointerCodec` for a `*T`, which struct mappings also use; `cql.NonNull(v)` builds a present `Nullable` |
 | NULL scanned into a non-pointer, read as the zero value | an error matching `cql.ErrNull`: a column that may be NULL needs a `cql.Nullable[T]` or `*T` field, a `nullzero` tag or `cql.NullAsZero()`; UDT fields still read NULL as the zero value |

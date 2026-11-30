@@ -476,13 +476,14 @@ func TestStructMapping(t *testing.T) {
 				Origin structPoint
 				Corner Nullable[structPoint]
 			}
-			if _, err := ParamsOf[shape](); err == nil || !strings.Contains(err.Error(), "WithCodec") {
-				t.Fatalf("unsupported type: %v", err)
-			}
 			columns := NewColumns(
 				ColumnSpec{Name: "origin", Type: rowTestType(t, KindBigInt)},
 				ColumnSpec{Name: "corner", Type: rowTestType(t, KindBigInt)},
 			)
+			// Without WithCodec the point maps a UDT or a tuple.
+			if _, err := MustParamsOf[shape]().Compile(columns); err == nil || !strings.Contains(err.Error(), "maps a UDT or a tuple") {
+				t.Fatalf("unsupported type: %v", err)
+			}
 			value := shape{Origin: structPoint{1, -2}, Corner: Nullable[structPoint]{Value: structPoint{3, 4}, Valid: true}}
 			chain := encodeTestParams(t, columns, MustParamsOf[shape](WithCodec(Codec[structPoint](pointCodec{}))), value)
 			row := decodeTestRow(t, columns, MustRowOf[shape](WithCodec(Codec[structPoint](pointCodec{}))), chain)

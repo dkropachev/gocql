@@ -22,7 +22,7 @@ the `cql.CQLTraceRef` `cqltrace.Fetch` takes. Package `cqltrace` reads a
 session:
 
 ```go
-insert := cql.Write("INSERT INTO app.items (id) VALUES (?)", cql.ParamOf[int32]()) // the marker is an int
+insert := cql.Write("INSERT INTO app.items (id) VALUES (?)", cql.OneParamOf[int32]()) // the marker is an int
 traced, err := session.CompileOptions(execopt.Options{CQLTrace: cql.Some(true)})
 if err != nil {
 	return err

@@ -53,7 +53,7 @@ func Example_customCodec() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	value, err := cql.DecodeValue(temperatureCodec, encoded)
+	value, err := cql.DecodeValue(encoded, temperatureCodec)
 	if err != nil {
 		log.Fatal(err)
 	}

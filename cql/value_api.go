@@ -111,10 +111,11 @@ func encodeValue[T any](typ DataType, encoder Encoder[T], value T, owned bool) (
 	return EncodedValue{typ: typ, state: writer.state, body: bytesView(body, wire.Ref{})}, nil
 }
 
-// DecodeValue checks the requested type before invoking the decoder. CellUnset is
+// DecodeValue decodes value with decoder; the value comes first, as in
+// ValueAs. It checks the requested type before invoking the decoder. CellUnset is
 // an input-binding state and is never admitted as a result value. The decoder
 // sees a CellEmpty value as a response holds it: CellPresent, with an empty body.
-func DecodeValue[T any](decoder Decoder[T], value EncodedValue) (T, error) {
+func DecodeValue[T any](value EncodedValue, decoder Decoder[T]) (T, error) {
 	var zero T
 	if err := validateDataType(value.typ); err != nil {
 		return zero, err
@@ -151,7 +152,7 @@ func ValueAs[T any](v Value, dec Decoder[T]) (T, error) {
 	if err != nil {
 		return zero, err
 	}
-	return DecodeValue(dec, encoded)
+	return DecodeValue(encoded, dec)
 }
 
 // ValueOf encodes v with enc as a value of type t and returns it as a
@@ -166,5 +167,5 @@ func ValueOf[T any](t DataType, enc Encoder[T], v T) (Value, error) {
 	if encoded.state == CellUnset {
 		return Value{}, typeValidation("value", "unset is not a value")
 	}
-	return DecodeValue(DynamicCodec, encoded)
+	return DecodeValue(encoded, DynamicCodec)
 }

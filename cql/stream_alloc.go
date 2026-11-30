@@ -54,7 +54,8 @@ func (p streamStringPlan) DecodeInto(r *StreamValueReader, dst *string) error {
 }
 
 // StreamTimestampTime decodes timestamp into a UTC time.Time, and date into
-// midnight UTC, as TimestampTimeCodec does.
+// midnight UTC, as TimestampTimeCodec does, which decodes an empty value as
+// the zero time.Time.
 var StreamTimestampTime StreamDecoder[time.Time] = streamTimeCodec{}
 
 type streamTimeCodec struct{}
@@ -90,6 +91,14 @@ func (streamTimePlan) Reset(dst *time.Time) {
 func (p streamTimePlan) DecodeInto(r *StreamValueReader, dst *time.Time) error {
 	if dst == nil {
 		return r.fail(typeValidation("destination", "nil time destination"))
+	}
+	if r.State() == CellPresent && r.Remaining() == 0 {
+		if err := r.check(); err != nil {
+			return err
+		}
+		// v1 wrote the zero time.Time as an empty value.
+		*dst = time.Time{}
+		return nil
 	}
 	if p.date != nil {
 		var d Date

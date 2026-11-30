@@ -22,7 +22,7 @@ func ExampleMapCodec() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	decoded, err := cql.DecodeValue(counts, encoded)
+	decoded, err := cql.DecodeValue(encoded, counts)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func ExampleUDTCodecOf() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	decoded, err := cql.DecodeValue(address, encoded)
+	decoded, err := cql.DecodeValue(encoded, address)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -65,4 +65,41 @@ func ExampleUDTCodecOf() {
 	users := cql.MustRowOf[User](cql.WithCodec(address))
 	_ = users
 	// Output: Main St 12345
+}
+
+// A struct with no codec of its own maps a UDT by field name, or a tuple by
+// position, whichever the column is, so a struct field needs no option.
+func ExampleCodecOf_struct() {
+	udt, err := cql.UDTType("app", "address",
+		cql.ColumnSpec{Name: "street", Type: cql.TextType},
+		cql.ColumnSpec{Name: "zip_code", Type: cql.IntType})
+	if err != nil {
+		log.Fatal(err)
+	}
+	tuple, err := cql.TupleType(cql.TextType, cql.IntType)
+	if err != nil {
+		log.Fatal(err)
+	}
+	codec := cql.MustCodecOf[Address]()
+	for _, typ := range []cql.DataType{udt, tuple} {
+		encoded, err := cql.EncodeValue(typ, codec, Address{Street: "Main St", ZipCode: 12345})
+		if err != nil {
+			log.Fatal(err)
+		}
+		decoded, err := cql.DecodeValue(encoded, codec)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(typ.Kind(), decoded.Street, decoded.ZipCode)
+	}
+
+	type User struct {
+		Name string
+		Home Address // a UDT or tuple column
+	}
+	users := cql.MustRowOf[User]()
+	_ = users
+	// Output:
+	// udt Main St 12345
+	// tuple Main St 12345
 }

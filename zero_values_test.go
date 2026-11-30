@@ -194,7 +194,7 @@ func TestZeroValuesRejected(t *testing.T) {
 
 	_, err = cql.Value{}.Int64()
 	requireValidation(t, "zero Value.Signed", err)
-	_, err = cql.DecodeValue(cql.Int32Codec, cql.EncodedValue{})
+	_, err = cql.DecodeValue(cql.EncodedValue{}, cql.Int32Codec)
 	requireValidation(t, "DecodeValue(zero EncodedValue)", err)
 	requireValidation(t, "zero ParamWriter.WriteParam", new(cql.ParamWriter).WriteParam(cql.Int32Codec, 1))
 	requireValidation(t, "zero RowReader.SkipColumn", new(cql.RowReader).SkipColumn())

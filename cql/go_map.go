@@ -22,9 +22,9 @@ type goMapCodec[K comparable, V any] struct {
 // MapCodec encodes and decodes a map as a Go map[K]V, the form struct
 // mappings use for map fields of built-in key and value types. Encoding
 // writes the entries in Go's map iteration order; the server keeps a map in
-// key order. A response that repeats a key fails to decode, and a null cell,
-// how CQL stores an empty map, decodes as an empty one. DecodeInto clears the
-// destination map and reuses it.
+// key order. A response that repeats a key fails to decode. A nil map
+// encodes NULL and decodes from it, and a non-nil empty map an empty one, as
+// for ListCodec. DecodeInto clears the destination map and reuses it.
 func MapCodec[K comparable, V any](key Codec[K], value Codec[V]) Codec[map[K]V] {
 	return goMapCodec[K, V]{key: key, value: value}
 }
@@ -84,6 +84,10 @@ func (c goMapCodec[K, V]) Encode(w *ValueWriter, m map[K]V) error {
 	if err != nil {
 		return err
 	}
+	if m == nil && !w.element {
+		// A nil map binds NULL, as a nil slice does.
+		return w.Null()
+	}
 	if uint64(len(m)) > math.MaxInt32 {
 		return typeValidation("count", "map has too many entries")
 	}
@@ -122,7 +126,7 @@ func (c goMapCodec[K, V]) DecodeInto(r ValueReader, dst *map[K]V) error {
 		if err := checkBytesAlive(r.Bytes()); err != nil {
 			return err
 		}
-		clear(*dst)
+		*dst = nil
 		return nil
 	}
 	body, count, err := validateMapBody(r)

@@ -17,6 +17,17 @@ var ErrReleased = errors.New("gocql: borrowed value has been released")
 // Nullable[T] instead. v1 decoded NULL as the zero value.
 var ErrNull = errors.New("gocql: value is null")
 
+// errNullWord is ErrNull spelled "null", for a message that has its own
+// "gocql:" prefix, such as a ValidationError's.
+var errNullWord error = nullWord{}
+
+type nullWord struct{}
+
+func (nullWord) Error() string { return "null" }
+
+// Unwrap returns ErrNull.
+func (nullWord) Unwrap() error { return ErrNull }
+
 // nullCellError is the failure of decoding NULL into a non-nullable value.
 type nullCellError struct{ kind Kind }
 

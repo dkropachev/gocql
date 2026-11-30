@@ -16,7 +16,7 @@ import (
 // Cents is an amount of money stored in a bigint column as cents.
 type Cents int64
 
-// CQLCodec makes struct mappings, CodecOf and ColumnOf use centsCodec for
+// CQLCodec makes struct mappings, CodecOf and OneColumnOf use centsCodec for
 // Cents, *Cents, []Cents and the like.
 func (Cents) CQLCodec() cql.Codec[Cents] { return centsCodec }
 
@@ -38,7 +38,7 @@ func ExampleScalarCodec() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	v, err := cql.DecodeValue(centsCodec, encoded)
+	v, err := cql.DecodeValue(encoded, centsCodec)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -48,9 +48,9 @@ func ExampleScalarCodec() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	_, err = cql.DecodeValue(centsCodec, null)
+	_, err = cql.DecodeValue(null, centsCodec)
 	fmt.Println(errors.Is(err, cql.ErrNull))
-	p, err := cql.DecodeValue(cql.PointerCodec(centsCodec), null)
+	p, err := cql.DecodeValue(null, cql.PointerCodec(centsCodec))
 	fmt.Println(p == nil, err)
 	// Output:
 	// 1999
@@ -91,11 +91,11 @@ func ExampleTextMarshalerCodec() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	text, err := cql.DecodeValue(cql.StringCodec, encoded)
+	text, err := cql.DecodeValue(encoded, cql.StringCodec)
 	if err != nil {
 		log.Fatal(err)
 	}
-	level, err := cql.DecodeValue(levels, encoded)
+	level, err := cql.DecodeValue(encoded, levels)
 	if err != nil {
 		log.Fatal(err)
 	}

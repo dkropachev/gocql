@@ -45,7 +45,8 @@ type nativeResultFixture struct {
 
 func fixtureBody[T any](typ cql.DataType, codec cql.Encoder[T], v T) ([]byte, error) {
 	encoded, err := cql.EncodeValue(typ, codec, v)
-	if err != nil {
+	if err != nil || encoded.State() == cql.CellNull {
+		// A nil slice or map encodes NULL, a nil cell.
 		return nil, err
 	}
 	return ownedBytesForTest(encoded.Bytes()), nil

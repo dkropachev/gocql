@@ -19,7 +19,7 @@ class to a custom type. The invalid zero `DataType` has kind `KindInvalid`.
 `RowDecoder[R]` compose statement plans. `Params(Param(...))` and
 `Row(Column(...))` map struct fields explicitly. `CodecOf[T]()` returns the
 codec a struct field of type T derives, such as `[]int32` or
-`map[string]Address`, and `ParamOf[T](opts...)` and `ColumnOf[T](opts...)`
+`map[string]Address`, and `OneParamOf[T](opts...)` and `OneColumnOf[T](opts...)`
 bind or decode one value with it, taking the options `CodecOf` takes, as
 `OneParam` and `OneColumn` do with an explicit codec. `ValueOf(t, enc, v)`
 and `ValueAs(v, dec)` convert between a typed value and a dynamic `Value`.
@@ -101,9 +101,14 @@ incremental readers cannot call buffered decoders. See [streaming](statements/st
 `MapEntriesCodec` decodes a map into `[]Entry[K, V]` in server order and accepts keys
 that Go cannot compare; `MapCodec` decodes into a Go `map[K]V`, rejects a
 repeated key, and is what struct mappings use for `map[K]V` fields of built-in
-key and value types. `ListCodec`, `SetCodec`, `MapEntriesCodec` and `MapCodec`, and
-the streaming counterparts, accept NULL as an empty collection. Use `NullableCodec` or `cql.StreamNullable` to
-preserve NULL independently of a present empty collection. Vectors retain their
+key and value types. `ListCodec`, `SetCodec`, `MapEntriesCodec` and `MapCodec`
+encode a nil slice or map as NULL and a non-nil empty one as an empty
+collection, as `ByteSliceCodec` does for a blob, and decode NULL as nil and
+an empty collection as a non-nil empty one, so the two round-trip in a
+frozen collection, the only kind that stores them apart. As a collection
+element, a nil slice is an empty collection. The streaming counterparts,
+which keep the destination's storage, accept NULL as an empty collection;
+use `cql.StreamNullable` to preserve NULL there. Vectors retain their
 declared dimension and reject NULL without a nullable wrapper.
 
 `TimeUUID` is distinct from `UUID`, so struct mappings choose the appropriate
@@ -124,14 +129,16 @@ Struct mappings (`ParamsOf`, `RowOf`, `cql.StreamRowOf`, `UDTCodecOf`) name
 a field's column by its `cql:"name"` tag or, untagged, by its name in
 snake_case as gocqlx does: `CreatedAt` maps `created_at` and `UserID`
 `user_id`. A field's codec is derived from its Go type, recursively. A leaf
-type has a built-in codec: the Go scalars, `string`, `[]byte`, `cql.Text`
+type has a built-in codec: `cql.Value` (a column of any type, with
+`DynamicCodec`), the Go scalars, `string`, `[]byte`, `cql.Text`
 and `cql.Bytes` (borrowed views, `TextViewCodec` and `BytesViewCodec`), the
 cql scalar types, `netip.Addr`, `net.IP` (an inet with `InetIPCodec`, nil
 for NULL, not a blob), `*big.Int`, `time.Time` (a timestamp or a date with
 `TimestampTimeCodec`, which decodes a UTC time, or midnight UTC of a date,
 encodes the instant truncated to the millisecond, or into a date only a time
 at midnight UTC, and rejects the zero `time.Time`, almost always a field left
-unset; bind a `Nullable[time.Time]` or nil `*time.Time` for NULL) and
+unset; bind a `Nullable[time.Time]` or nil `*time.Time` for NULL; an empty
+value, which v1 wrote for the zero time, decodes as the zero time) and
 `time.Duration` (a CQL duration with `TimeDurationCodec`, never a bigint,
 decoding a duration with months or days failing, or a time, the time since
 midnight, 0 to 24h). An `int` field maps a bigint
@@ -142,19 +149,22 @@ timeuuid like `UUID`. A type with a `CQLCodec() cql.Codec[T]` method, as
 `[]V` and `[N]V` map a list, a set or a vector, whichever the column is
 (`cql.SliceCodec`; an array needs exactly N elements), and `codec=ListCodec`,
 `codec=SetCodec` or `codec=VectorCodec` requires one; `*V` maps `V` with
-NULL as nil, `Nullable[V]` with NULL as invalid, `map[K]V` a map
-(`MapCodec`), `cql.Pair[A, B]` a two-member tuple (`PairCodec`), and the
-forms nest: `[][]int32`, `map[string][]Status` or `*Nullable[[]string]`. A
+NULL as nil, `Nullable[V]` with NULL as invalid, `MaybeEmpty[V]` with an
+empty value as `Empty` (for the types that have one, such as the numbers,
+`time.Time` and `UUID`), `map[K]V` a map (`MapCodec`), `map[K]struct{}` a
+set, `cql.Pair[A, B]` a two-member tuple (`PairCodec`), and the forms nest:
+`[][]int32`, `map[string][]Status` or `*Nullable[[]string]`. Any other
+struct maps a UDT or a tuple, whichever the column is; see below. A
 `codec=` tag naming a leaf codec, such as `codec=ASCIIStringCodec`, applies
 to the leaves it maps. A `BindValue[V]` field binds a `V`, NULL or UNSET;
 it only binds parameters, so `RowOf` rejects it, and it is only ever a
 field's own type. `cql.Bind(v)`, `cql.BindNull[T]()` and `cql.BindUnset[T]()`
 build one and `Get` reads it; its zero value binds UNSET, so a struct of
-`BindValue` fields writes only the fields the application set. Bind a
-`MaybeEmpty` through `MaybeEmptyCodec` for an empty value. A nil pointer, slice or
-map field binds NULL, or an empty collection, unless its tag has `nilunset`
-(`cql:"name,nilunset"`) or the mapping has `cql.NilAsUnset()`: then it binds
-UNSET, which leaves the column unchanged.
+`BindValue` fields writes only the fields the application set. A nil
+pointer, slice or map field binds NULL, and a non-nil empty slice or map an
+empty collection, unless its tag has `nilunset` (`cql:"name,nilunset"`) or
+the mapping has `cql.NilAsUnset()`: then a nil one binds UNSET, which leaves
+the column unchanged.
 
 `cql.Option` is a settings and result type, not a column type: a struct
 mapping rejects an `Option` field. Use `*V` or `Nullable[V]` for a nullable
@@ -173,7 +183,33 @@ field. The server names a `?` marker after its column, so the two markers of
 statement is prepared rather than bind one field to both. Name them, as in
 `WHERE ck > :low AND ck < :high`, or bind them by position with `ParamAt`.
 
-A UDT field maps with its type's `CQLCodec` method, which
+A struct field with no codec of its own maps a UDT or a tuple, whichever
+the column is when the statement is prepared, as `cql.SliceCodec` picks a
+list, a set or a vector. A UDT maps by field name, with the `cql` tag or
+snake_case as for rows, and a tuple by position, as `UDTCodecOf` and
+`TupleCodecOf` map them; every UDT field or tuple member needs a struct
+field and every struct field one of them. This also covers `[]Address`,
+`*Address`, map values and the other derived forms, `CodecOf[Address]`, and
+`cql.OneParamOf[Address]()` for one UDT marker. `cql.StreamRowOf` maps a
+struct field so too, but not a slice or pointer of one, which needs
+`cql.WithStreamDecoder` of a `cql.StreamUDT` or `cql.StreamTuple`.
+
+```go
+type Address struct {
+	Street string
+	Zip    int32 `cql:"zip_code"`
+}
+
+type User struct {
+	Name string
+	Home Address // a UDT column, matched by field name
+}
+
+users := cql.MustRowOf[User]()
+_ = users
+```
+
+For the UDT options, map the type with its `CQLCodec` method, which
 `go run github.com/scylladb/gocql/v2/cmd/cqlgen -udt=Address` generates, or
 with `cql.WithCodec(cql.MustUDTCodecOf[Address](cql.UDTName("", "address")))`.
 `UDTCodecOf` maps the UDT's fields to the struct's as `RowOf` maps columns;
@@ -181,9 +217,9 @@ with `cql.WithCodec(cql.MustUDTCodecOf[Address](cql.UDTName("", "address")))`.
 matching the UDT in any keyspace and an empty name a UDT of any name.
 `cql.IgnoreUnknownFields()` accepts UDT fields the struct lacks, and
 `cql.AllowMissingFields()` struct fields the UDT lacks. Either way the codec
-also maps `[]Address`, `*Address` and map values of `Address`. A tuple field maps with
-`cql.WithCodec(cql.MustTupleCodecOf[Point]())`, which maps the tuple's
-members to the struct's fields by position, `cql.PairCodec(a, b)` for a
+also maps `[]Address`, `*Address` and map values of `Address`. A tuple field
+maps by position without a codec, or with
+`cql.WithCodec(cql.MustTupleCodecOf[Point]())`, `cql.PairCodec(a, b)` for a
 two-member tuple, or `cql.TupleCodec(params, rows)`.
 
 Options are not generic: `cql.WithCodec(statusCodec)` infers the field type
@@ -204,6 +240,39 @@ column or UDT field, so `SELECT *` keeps working after `ALTER TABLE ADD`;
 `UDTName` and `AllowMissingFields` to `UDTCodecOf`, `UDTEncoder`,
 `UDTDecoder` and `cql.StreamUDT`; and `cql.WithStreamDecoder` to
 `cql.StreamRowOf`.
+
+`cql.Types` groups the type overrides, `WithCodec`, `WithEncoder` and
+`cql.WithStreamDecoder`, and the null rules, `NullAsZero` and `NilAsUnset`,
+into one option that every mapping accepts. Each applies the parts it uses
+and ignores the others, so one list serves a struct's INSERT, SELECT and
+streamed mappings, or every struct of an application. An option passed
+alone is still checked strictly.
+
+<!-- snippet
+type Money struct{ Units int64 }
+
+type Order struct {
+	ID    int32
+	Total Money
+}
+
+var moneyCodec cql.Codec[Money]
+var moneyStream cql.StreamDecoder[Money]
+-->
+```go
+appTypes := cql.Types(cql.WithCodec(moneyCodec), cql.WithStreamDecoder(moneyStream), cql.NullAsZero())
+
+insert := cql.MustParamsOf[Order](appTypes)
+query := cql.MustRowOf[Order](appTypes)
+stream := cql.MustStreamRowOf[Order](appTypes)
+_, _, _ = insert, query, stream
+```
+
+
+`cql.StreamRowOf` never decodes a field whose type has a `CQLCodec` method
+as its underlying type: that codec decodes whole values, so the field needs
+`cql.WithStreamDecoder` or a `stream=` tag.
+
 
 See [custom codec contracts](custom-codecs.md) for extension interfaces and plan
 ownership requirements.

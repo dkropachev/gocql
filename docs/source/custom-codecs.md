@@ -30,7 +30,7 @@ var centsCodec = cql.ScalarCodec([]cql.Kind{cql.KindBigInt},
         return Cents(binary.BigEndian.Uint64(b)), nil
     })
 
-// Struct mappings, CodecOf and ColumnOf use it for Cents, *Cents,
+// Struct mappings, CodecOf and OneColumnOf use it for Cents, *Cents,
 // []Cents and map values of Cents.
 func (Cents) CQLCodec() cql.Codec[Cents] { return centsCodec }
 
@@ -158,8 +158,14 @@ does not select, such as a struct field of a UDT field the server lacks,
 without a compiled database type. Use `cql.StreamRowReader.ReadColumn` with a checked child plan. Do not adapt a
 buffered decoder by accumulating an entire streamed cell.
 
-Streaming decoders must report `cql.StreamCapacityError` when caller
-capacity is insufficient rather than growing payload buffers. Only a true
+A streaming decoder that fills a slice makes room for its elements with
+`cql.StreamValueReader.Reserve`. Within the slice's capacity it does
+nothing. Beyond it, it grows the slice when the row's growth budget,
+`execopt.StreamLimits.MaxGrowBytes`, covers the extra bytes, and otherwise
+fails with `cql.StreamCapacityError`. The built-in decoders use it too, so
+they share one budget per row. A decoder that does not use it must report
+`cql.StreamCapacityError` when caller capacity is insufficient rather than
+grow payload buffers. Only a true
 `NextInto` publishes a complete row; a failure can leave earlier destination
 fields changed. See [streaming](statements/streaming.md) for cursor ownership,
 receive modes and complete caller-storage examples.

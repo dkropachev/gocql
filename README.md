@@ -35,9 +35,9 @@ session, err := gocql.Connect(ctx, cfg)
 if err != nil { return err }
 defer session.Close()
 
-// ParamOf and ColumnOf derive the codec from the Go type.
+// OneParamOf and OneColumnOf derive the codec from the Go type.
 statement := cql.Select("SELECT name FROM app.users WHERE id = ?",
-    cql.ParamOf[int32](), cql.ColumnOf[string]())
+    cql.OneParamOf[int32](), cql.OneColumnOf[string]())
 prepared, err := session.Prepare(ctx, statement)
 if err != nil { return err }
 var name string

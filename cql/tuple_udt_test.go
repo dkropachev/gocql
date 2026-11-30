@@ -39,7 +39,7 @@ func TestTupleUDT(t *testing.T) {
 		}
 		lease := wire.NewLease(bytesChain(encoded.body), nil)
 		encoded.body = bytesView(bytesChain(encoded.body), wire.RefOf(lease))
-		value, err := DecodeValue(decoder, encoded)
+		value, err := DecodeValue(encoded, decoder)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -104,22 +104,22 @@ func TestTupleUDT(t *testing.T) {
 				ColumnAt(1, NullableDecoder(TextViewCodec), func(v *output) *Nullable[Text] { return &v.Name }),
 			))
 			encoded := containerGolden(t, tuple, encoder, input{ID: 7}, "0000000400000007ffffffff")
-			decoded, err := DecodeValue(decoder, encoded)
+			decoded, err := DecodeValue(encoded, decoder)
 			if err != nil || decoded.ID != 7 || decoded.Name.Valid {
 				t.Fatalf("tuple=%+v err=%v", decoded, err)
 			}
 			short, _ := hex.DecodeString("0000000400000007")
-			decoded, err = DecodeValue(decoder, containerValue(t, tuple, short))
+			decoded, err = DecodeValue(containerValue(t, tuple, short), decoder)
 			if err != nil || decoded.ID != 7 || decoded.Name.Valid {
 				t.Fatalf("short tuple=%+v err=%v", decoded, err)
 			}
 			nonnullable := TupleDecoder(PairRows(OneColumn(Int32Codec), OneColumn(TextViewCodec)))
-			if _, err := DecodeValue(nonnullable, containerValue(t, tuple, short)); err == nil {
+			if _, err := DecodeValue(containerValue(t, tuple, short), nonnullable); err == nil {
 				t.Fatal("absent suffix became nonnullable zero value")
 			}
 			for _, bad := range []string{"000000040000000700", "0000000400000007fffffffe", "0000000400000007ffffffff00"} {
 				body, _ := hex.DecodeString(bad)
-				if _, err := DecodeValue(decoder, containerValue(t, tuple, body)); err == nil {
+				if _, err := DecodeValue(containerValue(t, tuple, body), decoder); err == nil {
 					t.Fatalf("malformed tuple accepted: %s", bad)
 				}
 			}
@@ -128,7 +128,7 @@ func TestTupleUDT(t *testing.T) {
 			}
 			list, _ := ListType(tuple)
 			listEncoded := containerGolden(t, list, ListEncoder(encoder), []input{{ID: 7}}, "000000010000000c0000000400000007ffffffff")
-			sequence, err := DecodeValue(ListDecoder(decoder), listEncoded)
+			sequence, err := DecodeValue(listEncoded, ListDecoder(decoder))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,7 +154,7 @@ func TestTupleUDT(t *testing.T) {
 			decoder := UDTDecoder(Row(Column("id", Int32Codec, func(v *int32) *int32 { return v })), UDTName("ks", "record"), IgnoreUnknownFields())
 			for _, bad := range []string{"000000040000000700", "00000004000000070000000401", "0000000400000007fffffffe", "0000000400000007ffffffff00"} {
 				body, _ := hex.DecodeString(bad)
-				if _, err := DecodeValue(decoder, containerValue(t, typ, body)); err == nil {
+				if _, err := DecodeValue(containerValue(t, typ, body), decoder); err == nil {
 					t.Fatalf("malformed ignored suffix accepted: %s", bad)
 				}
 			}
@@ -173,7 +173,7 @@ func TestTupleUDT(t *testing.T) {
 			// A trailing field the value predates, as after ALTER TYPE ADD,
 			// decodes as zero whatever the matching options.
 			for _, options := range [][]StructOption{{UDTName("ks", "record")}, {UDTName("ks", "record"), AllowMissingFields()}, {UDTName("ks", "record"), IgnoreUnknownFields(), AllowMissingFields()}} {
-				got, err := DecodeValue(UDTDecoder(rows, options...), containerValue(t, typ, short))
+				got, err := DecodeValue(containerValue(t, typ, short), UDTDecoder(rows, options...))
 				if err != nil || got.ID != 7 || got.Body.Bytes().Len() != 0 {
 					t.Fatalf("missing serialized field: got %+v, %v; want it zero", got, err)
 				}
@@ -186,7 +186,7 @@ func TestTupleUDT(t *testing.T) {
 				Column("id", Int32Codec, func(v *nullableRecord) *int32 { return &v.ID }),
 				Column("body", NullableDecoder(TextViewCodec), func(v *nullableRecord) *Nullable[Text] { return &v.Body }),
 			)
-			got, err := DecodeValue(UDTDecoder(nullableRows, UDTName("ks", "record")), containerValue(t, typ, short))
+			got, err := DecodeValue(containerValue(t, typ, short), UDTDecoder(nullableRows, UDTName("ks", "record")))
 			if err != nil || got.ID != 7 || got.Body.Valid {
 				t.Fatalf("nullable suffix=%+v err=%v", got, err)
 			}
@@ -216,7 +216,7 @@ func TestTupleUDT(t *testing.T) {
 			options := []StructOption{UDTName("ks", "record"), IgnoreUnknownFields()}
 			encoder, decoder := UDTEncoder(params, options...), UDTDecoder(rows, options...)
 			encoded := containerGolden(t, typ, encoder, record{ID: 7, Body: CodecTestMust(BorrowText("x"))}, "0000000178ffffffff0000000400000007")
-			decoded, err := DecodeValue(decoder, encoded)
+			decoded, err := DecodeValue(encoded, decoder)
 			if err != nil || decoded.ID != 7 || decoded.Body.string() != "x" {
 				t.Fatalf("UDT=%+v err=%v", decoded, err)
 			}
@@ -229,7 +229,7 @@ func TestTupleUDT(t *testing.T) {
 				t.Fatal("unknown application field accepted")
 			}
 			options = append(options, AllowMissingFields())
-			decoded, err = DecodeValue(UDTDecoder(missingRows, options...), encoded)
+			decoded, err = DecodeValue(encoded, UDTDecoder(missingRows, options...))
 			if err != nil || decoded.Missing != 0 || decoded.ID != 7 {
 				t.Fatalf("missing application field=%+v err=%v", decoded, err)
 			}
@@ -274,7 +274,7 @@ func TestTupleUDT(t *testing.T) {
 				t.Fatalf("UDTNameOf=%+v err=%v", options, err)
 			}
 			encoded := containerGolden(t, typ, UDTEncoder(Params(Param("id", Int32Codec, func(v int32) int32 { return v })), options), int32(7), "0000000400000007")
-			decoded, err := DecodeValue(UDTDecoder(OneColumn(Int32Codec), options), encoded)
+			decoded, err := DecodeValue(encoded, UDTDecoder(OneColumn(Int32Codec), options))
 			if err != nil || decoded != 7 {
 				t.Fatalf("decoded=%v err=%v", decoded, err)
 			}
@@ -289,11 +289,11 @@ func TestTupleUDT(t *testing.T) {
 			params := ConvertParams(Params(Param("id", Int32Codec, func(v int32) int32 { return v })), func(v int64) (int32, error) { return int32(v), nil })
 			rows := ConvertRows(Row(Column("id", Int32Codec, func(v *int32) *int32 { return v })), func(v int32) (int64, error) { return int64(v), nil }, func(v int64) int64 { return v })
 			encoded := containerGolden(t, typ, UDTEncoder(params, options...), int64(7), "0000000400000007ffffffff")
-			decoded, err := DecodeValue(UDTDecoder(rows, options...), encoded)
+			decoded, err := DecodeValue(encoded, UDTDecoder(rows, options...))
 			if err != nil || decoded != 7 {
 				t.Fatalf("mapped UDT=%v err=%v", decoded, err)
 			}
-			positional, err := DecodeValue(UDTDecoder(OneColumn(Int32Codec), options...), encoded)
+			positional, err := DecodeValue(encoded, UDTDecoder(OneColumn(Int32Codec), options...))
 			if err != nil || positional != 7 {
 				t.Fatalf("single positional UDT=%v err=%v", positional, err)
 			}

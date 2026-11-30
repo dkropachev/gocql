@@ -45,6 +45,10 @@ func builtinFieldTypes() []structmap.BuiltinFieldType {
 //   - UDTName and AllowMissingFields: UDTCodecOf and the UDT constructors.
 //   - WithStreamDecoder: StreamRowOf.
 //
+// Types groups the type overrides and the null rules into one option that
+// every mapping accepts, each applying the parts it uses, so one option list
+// serves a struct's ParamsOf, RowOf and StreamRowOf mappings.
+//
 // Each call builds an independent mapping; options never change a generated
 // mapping in place.
 type StructOption interface {
@@ -97,12 +101,13 @@ type structOptionSet struct {
 }
 
 type structConfig[P any] struct {
-	codecs       map[reflect.Type]derived
-	streams      map[reflect.Type]streamBuiltinField[P]
-	udt          udtOptions
-	reuseBuffers bool
-	nullZero     bool
-	nilUnset     bool
+	codecs        map[reflect.Type]derived
+	streams       map[reflect.Type]streamBuiltinField[P]
+	erasedStreams map[reflect.Type]erasedStreamEntry // streams, for erasedBase
+	udt           udtOptions
+	reuseBuffers  bool
+	nullZero      bool
+	nilUnset      bool
 }
 
 // Built-in field types and options name a field type V but not the struct,
@@ -308,8 +313,9 @@ func (o codecOption[V]) apply(c *structOptionSet) {
 // WithCodec(statusCodec). Recognized built-in codec tags take precedence. The
 // option also applies to generated mappings; other generated
 // custom-expression codecs remain defaults. ParamsOf, RowOf, UDTCodecOf,
-// TupleCodecOf and CodecOf apply it; StreamRowOf decodes with stream decoders, so it
-// rejects it: use WithStreamDecoder.
+// TupleCodecOf and CodecOf apply it; StreamRowOf decodes with stream
+// decoders, so it rejects it alone and ignores it in a Types group: use
+// WithStreamDecoder.
 func WithCodec[V any](codec Codec[V]) StructOption {
 	return codecOption[V]{enc: codec, codec: codec, name: "WithCodec"}
 }
@@ -439,20 +445,29 @@ func generatedStructOptions[P any](fields structFields[P], config structConfig[P
 
 // derivesFrom reports whether a field of type t is derived from a type that
 // options map: t itself, an element, a pointer target, a map key or value,
-// or a member of a Nullable, BindValue or Pair.
+// a member of a Nullable, MaybeEmpty, BindValue or Pair, or a field of a
+// struct mapped as a UDT or a tuple.
 func derivesFrom(t reflect.Type, options map[reflect.Type]derived) bool {
+	return derivesFromSeen(t, options, map[reflect.Type]bool{})
+}
+
+func derivesFromSeen(t reflect.Type, options map[reflect.Type]derived, seen map[reflect.Type]bool) bool {
 	if _, ok := options[t]; ok {
 		return true
 	}
 	switch t.Kind() {
 	case reflect.Slice, reflect.Array, reflect.Pointer:
-		return derivesFrom(t.Elem(), options)
+		return derivesFromSeen(t.Elem(), options, seen)
 	case reflect.Map:
-		return derivesFrom(t.Key(), options) || derivesFrom(t.Elem(), options)
+		return derivesFromSeen(t.Key(), options, seen) || derivesFromSeen(t.Elem(), options, seen)
 	case reflect.Struct:
-		if genericOf(t, nullableName) || genericOf(t, bindName) || genericOf(t, pairName) {
+		if seen[t] {
+			return false
+		}
+		seen[t] = true
+		if derivedForm(t) || recordStruct(t) {
 			for i := range t.NumField() {
-				if derivesFrom(t.Field(i).Type, options) {
+				if derivesFromSeen(t.Field(i).Type, options, seen) {
 					return true
 				}
 			}
@@ -707,8 +722,8 @@ func (nilAsUnsetOption) option() (string, structTarget) { return "NilAsUnset", t
 func (nilAsUnsetOption) apply(c *structOptionSet)       { c.nilUnset = true }
 
 // NilAsUnset makes ParamsOf bind UNSET, which leaves the column unchanged,
-// for every nil pointer, slice or map field, instead of NULL or an empty
-// collection. The `cql:"name,nilunset"` tag does the same for one field. A
+// for every nil pointer, slice or map field, instead of NULL. The
+// `cql:"name,nilunset"` tag does the same for one field. A
 // BindValue field binds UNSET per value; see Bind, BindNull and BindUnset.
 func NilAsUnset() StructOption { return nilAsUnsetOption{} }
 
@@ -767,13 +782,13 @@ func structOptions[P any](target structTarget, opts []StructOption) (structConfi
 	t := reflect.TypeFor[P]()
 	config := structConfig[P]{codecs: map[reflect.Type]derived{}, streams: map[reflect.Type]streamBuiltinField[P]{}}
 	if t.Kind() != reflect.Struct {
-		return config, typeValidation("struct", "%s is not a struct; map one value with ParamOf, ColumnOf or CodecOf", t)
+		return config, typeValidation("struct", "%s is not a struct; map one value with OneParamOf, OneColumnOf or CodecOf", t)
 	}
 	set, err := applyOptions(target, t.String(), opts)
 	if err != nil {
 		return config, err
 	}
-	config.codecs = set.codecs
+	config.codecs, config.erasedStreams = set.codecs, set.streams
 	for typ, e := range set.streams {
 		column := e.column
 		config.streams[typ] = streamBuiltinField[P]{column: func(name string, offset uintptr) StreamOutputField[P] {
@@ -796,12 +811,78 @@ func applyOptions(target structTarget, what string, opts []StructOption) (struct
 		if opt == nil {
 			return set, typeValidation("StructOption", "nil option for %s of %s", target, what)
 		}
+		if group, ok := opt.(typesOption); ok {
+			if group.err != nil {
+				return set, group.err
+			}
+			for _, o := range group.opts {
+				if _, targets := o.option(); targets&target != 0 {
+					o.apply(&set)
+				}
+			}
+			continue
+		}
 		if name, targets := opt.option(); targets&target == 0 {
 			return set, typeValidation(name, "%s does not apply it", target)
 		}
 		opt.apply(&set)
 	}
 	return set, nil
+}
+
+// typesOption is a Types group, which applyOptions applies part by part.
+type typesOption struct {
+	err  error // why the group is invalid
+	opts []StructOption
+}
+
+func (typesOption) option() (string, structTarget) { return "Types", ^structTarget(0) }
+func (typesOption) apply(*structOptionSet)         {}
+
+// groupable reports whether opt may be part of a Types group: a type
+// override or a null rule.
+func groupable(opt StructOption) bool {
+	switch opt.(type) {
+	case nullAsZeroOption, nilAsUnsetOption:
+		return true
+	}
+	_, ok := opt.(interface{ typeOverride() })
+	return ok
+}
+
+func (codecOption[V]) typeOverride()       {}
+func (streamCodecOption[V]) typeOverride() {}
+
+// Types groups type overrides, WithCodec, WithEncoder and WithStreamDecoder,
+// and the null rules, NullAsZero and NilAsUnset, into one option that every
+// struct mapping and CodecOf accept. Each applies the parts it uses and
+// ignores the others, so one list serves the ParamsOf, RowOf and StreamRowOf
+// mappings of a struct, or of every struct of an application:
+//
+//	var appTypes = cql.Types(cql.WithCodec(decimalCodec), cql.WithStreamDecoder(decimalStream))
+//
+//	insert := cql.MustParamsOf[Order](appTypes)
+//	query := cql.MustRowOf[Order](appTypes)
+//
+// An option passed alone, outside a group, is still rejected by a mapping
+// that does not apply it. A group holding a nil option, a nested group, or
+// any other option, such as ReuseBuffers or UDTName, which concerns one
+// mapping and is passed to it alone, fails every mapping it is passed to
+// with a ValidationError.
+func Types(opts ...StructOption) StructOption {
+	group := typesOption{opts: append([]StructOption(nil), opts...)}
+	for _, opt := range opts {
+		if opt == nil {
+			group.err = typeValidation("Types", "nil option")
+			break
+		}
+		if !groupable(opt) {
+			name, _ := opt.option()
+			group.err = typeValidation("Types", "a group holds WithCodec, WithEncoder, WithStreamDecoder, NullAsZero and NilAsUnset, not %s; pass it to the mapping alone", name)
+			break
+		}
+	}
+	return group
 }
 
 // eachStructField calls fn for each mapped field of struct t, in order. The
@@ -1019,13 +1100,22 @@ func erasedStreamBuiltins() []erasedStreamBuiltin {
 	return fields
 }
 
-// streamBuiltin returns the entries for V, Nullable[V], and []V as whichever
-// of a list, a set or a vector the column is (the default), or as a list
-// (`stream=List`), a set (`stream=Set`) or a vector (`stream=Vector`). For a
-// decoder that is not its type's default, as Text is not for []byte, the tag
-// that names it, or one of aliases, also selects the slice of it, and there
-// is no list, set or vector entry: those tags already select the default
-// decoder's.
+// streamEmptyCapable names the built-in stream decoders of a column type
+// that has an empty value (see MaybeEmptyCodec), which streamBuiltin gives a
+// MaybeEmpty entry.
+var streamEmptyCapable = map[string]bool{
+	"Bool": true, "Int8": true, "Int16": true, "Int32": true, "Int64": true, "Float32": true, "Float64": true,
+	"VarintBytes": true, "UUID": true, "TimeUUID": true, "Inet": true, "InetIP": true, "DecimalParts": true,
+	"Date": true, "TimeOfDay": true, "Timestamp": true, "TimestampTime": true, "TimeDuration": true, "Decimal": true,
+}
+
+// streamBuiltin returns the entries for V, Nullable[V], MaybeEmpty[V] for a
+// decoder streamEmptyCapable names, and []V as whichever of a list, a set or
+// a vector the column is (the default), or as a list (`stream=List`), a set
+// (`stream=Set`) or a vector (`stream=Vector`). For a decoder that is not
+// its type's default, as Text is not for []byte, the tag that names it, or
+// one of aliases, also selects the slice of it, and there is no list, set or
+// vector entry: those tags already select the default decoder's.
 func streamBuiltin[V any](dec StreamDecoder[V], typeSrc, goName, name string, def bool, aliases ...string) []erasedStreamBuiltin {
 	names := append([]string{name}, aliases...)
 	entry := func(typ reflect.Type, typeSrc, decSrc string, names []string, def bool, column func(string, uintptr) StreamOutputField[erasedBase]) erasedStreamBuiltin {
@@ -1038,6 +1128,10 @@ func streamBuiltin[V any](dec StreamDecoder[V], typeSrc, goName, name string, de
 		entry(reflect.TypeFor[V](), typeSrc, src, names, def, erasedStreamColumnOf(dec)),
 		entry(reflect.TypeFor[Nullable[V]](), "cql.Nullable["+typeSrc+"]", "cql.StreamNullable("+src+")",
 			names, def, erasedStreamColumnOf(StreamNullable(dec))),
+	}
+	if streamEmptyCapable[goName] {
+		plain = append(plain, entry(reflect.TypeFor[MaybeEmpty[V]](), "cql.MaybeEmpty["+typeSrc+"]", "cql.StreamMaybeEmpty("+src+")",
+			names, def, erasedStreamColumnOf(StreamMaybeEmpty(dec))))
 	}
 	if !def {
 		return append(plain, entry(reflect.TypeFor[[]V](), "[]"+typeSrc, "cql.StreamSlice("+src+")",
@@ -1114,16 +1208,12 @@ func generatedStreamRow[R any](columns []StreamOutputField[R], opts ...StructOpt
 // not selected is reset by its decoder and otherwise left alone. Decoders
 // reuse the storage of []byte and slice fields across rows.
 func reflectStreamRow[R any](config structConfig[R]) (StreamRowDecoder[R], error) {
-	builtins := streamBuiltinFields[R]()
+	s := newStreamDeriver(config.erasedStreams)
 	var columns []StreamOutputField[R]
 	err := eachStructField(reflect.TypeFor[R](), func(sf reflect.StructField, tag structmap.FieldTag) error {
-		entry, err := resolveStreamField(builtins, config.streams, sf.Type, tag.Stream, "cql.WithStreamDecoder")
+		column, err := s.field(sf.Type, tag)
 		if err == nil {
-			column := entry.column(tag.Column, sf.Offset)
-			if tag.NullZero {
-				column = nullZeroStream(column)
-			}
-			columns = append(columns, column)
+			columns = append(columns, erasedStreamColumn[R](column(tag.Column, sf.Offset)))
 		}
 		return err
 	})

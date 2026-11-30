@@ -22,7 +22,7 @@ type Statement[P, R any] struct {
 	Rows RowDecoder[R]
 	// BindMarkers supplies parameter metadata for unprepared execution.
 	// Without it, DynamicParams takes its markers' types from the values,
-	// and a positional mapping (OneParam, ParamOf, Params of ParamAt fields)
+	// and a positional mapping (OneParam, OneParamOf, Params of ParamAt fields)
 	// the default CQL type of each field's Go type, the type its built-in
 	// codec maps first: text for string, int for int32, bigint for int64
 	// and int, uuid for UUID, timestamp for time.Time, blob for []byte, a

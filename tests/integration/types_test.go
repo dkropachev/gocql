@@ -216,7 +216,7 @@ func TestTypes(t *testing.T) {
 								if err != nil {
 									t.Fatal(err)
 								}
-								actual, err := cql.DecodeValue(cql.DynamicCodec, encoded)
+								actual, err := cql.DecodeValue(encoded, cql.DynamicCodec)
 								if (err != nil) != lc.ErrSelect {
 									t.Fatalf("decode error: %v (expected error %t)", err, lc.ErrSelect)
 								}

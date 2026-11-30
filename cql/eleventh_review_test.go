@@ -63,26 +63,26 @@ func TestNullDecoderRule(t *testing.T) {
 	null := nullIntValue(t)
 	t.Run("DecodeValue", func(t *testing.T) {
 		calls := 0
-		_, err := DecodeValue(Decoder[int](zeroingDecoder{&calls}), null)
+		_, err := DecodeValue(null, Decoder[int](zeroingDecoder{&calls}))
 		if !errors.Is(err, ErrNull) || calls != 0 {
 			t.Fatalf("err=%v calls=%d", err, calls)
 		}
-		v, err := DecodeValue(Decoder[int](nullAwareDecoder{zeroingDecoder{&calls}}), null)
+		v, err := DecodeValue(null, Decoder[int](nullAwareDecoder{zeroingDecoder{&calls}}))
 		if err != nil || v != -1 || calls != 0 {
 			t.Fatalf("DecodeNull: %d, %v, calls=%d", v, err, calls)
 		}
 		present := CodecTestMust(EncodeValue(IntType, Int32Codec, 7))
-		if v, err := DecodeValue(Decoder[int](zeroingDecoder{&calls}), present); err != nil || v != 4 || calls != 1 {
+		if v, err := DecodeValue(present, Decoder[int](zeroingDecoder{&calls})); err != nil || v != 4 || calls != 1 {
 			t.Fatalf("present: %d, %v, calls=%d", v, err, calls)
 		}
 	})
 	t.Run("Wrappers", func(t *testing.T) {
 		calls := 0
 		dec := Decoder[int](zeroingDecoder{&calls})
-		if v, err := DecodeValue(NullableDecoder(dec), null); err != nil || v.Valid {
+		if v, err := DecodeValue(null, NullableDecoder(dec)); err != nil || v.Valid {
 			t.Fatalf("Nullable: %+v, %v", v, err)
 		}
-		if _, err := DecodeValue(ConvertDecoder(dec, func(v int) (string, error) { return "x", nil }), null); !errors.Is(err, ErrNull) {
+		if _, err := DecodeValue(null, ConvertDecoder(dec, func(v int) (string, error) { return "x", nil })); !errors.Is(err, ErrNull) {
 			t.Fatalf("ConvertDecoder: %v", err)
 		}
 		if calls != 0 {
@@ -246,10 +246,10 @@ func TestCommonFieldTypes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if d := CodecTestMust(DecodeValue(DateCodec, encoded)); d.Time() != day {
+		if d := CodecTestMust(DecodeValue(encoded, DateCodec)); d.Time() != day {
 			t.Fatalf("date %v", d)
 		}
-		if got := CodecTestMust(DecodeValue(TimestampTimeCodec, encoded)); !got.Equal(day) || got.Location() != time.UTC {
+		if got := CodecTestMust(DecodeValue(encoded, TimestampTimeCodec)); !got.Equal(day) || got.Location() != time.UTC {
 			t.Fatalf("decoded %v", got)
 		}
 		// The same instant in another zone is midnight UTC too.
@@ -273,10 +273,10 @@ func TestCommonFieldTypes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if v := CodecTestMust(DecodeValue(TimeOfDayCodec, encoded)); time.Duration(v) != d {
+		if v := CodecTestMust(DecodeValue(encoded, TimeOfDayCodec)); time.Duration(v) != d {
 			t.Fatalf("time %v", v)
 		}
-		if v := CodecTestMust(DecodeValue(TimeDurationCodec, encoded)); v != d {
+		if v := CodecTestMust(DecodeValue(encoded, TimeDurationCodec)); v != d {
 			t.Fatalf("decoded %v", v)
 		}
 		for _, bad := range []time.Duration{-1, 24 * time.Hour} {
@@ -303,12 +303,12 @@ func TestScalarCodecContract(t *testing.T) {
 		t.Fatal("encoded into int")
 	}
 	body := []byte("abc")
-	v := CodecTestMust(DecodeValue(c, CodecTestMust(NewEncodedValue(BlobType, CellPresent, body))))
+	v := CodecTestMust(DecodeValue(CodecTestMust(NewEncodedValue(BlobType, CellPresent, body)), c))
 	body[0] = 'z'
 	if v != "abc" || string(kept) != "abc" {
 		t.Fatalf("decode did not own its bytes: %q %q", v, kept)
 	}
-	if _, err := DecodeValue(c, CodecTestMust(NewEncodedValue(BlobType, CellNull, nil))); !errors.Is(err, ErrNull) {
+	if _, err := DecodeValue(CodecTestMust(NewEncodedValue(BlobType, CellNull, nil)), c); !errors.Is(err, ErrNull) {
 		t.Fatalf("NULL: %v", err)
 	}
 	if err := ScalarCodec[int](nil, nil, nil).CheckType(IntType); err == nil {
@@ -322,7 +322,7 @@ func TestScalarCodecContract(t *testing.T) {
 		t.Fatal("encoded a value MarshalText rejects")
 	}
 	bad := CodecTestMust(NewEncodedValue(TextType, CellPresent, []byte{0xff}))
-	if _, err := DecodeValue(levels, bad); err == nil {
+	if _, err := DecodeValue(bad, levels); err == nil {
 		t.Fatal("decoded invalid UTF-8")
 	}
 }
@@ -379,13 +379,13 @@ func TestCustomTypes(t *testing.T) {
 	}
 	body := []byte{1, 2, 3}
 	encoded := CodecTestMust(EncodeValue(typ, ByteSliceCodec, body))
-	if got := CodecTestMust(DecodeValue(ByteSliceCodec, encoded)); !bytes.Equal(got, body) {
+	if got := CodecTestMust(DecodeValue(encoded, ByteSliceCodec)); !bytes.Equal(got, body) {
 		t.Fatalf("ByteSliceCodec %x", got)
 	}
-	if got := CodecTestMust(DecodeValue(BytesViewCodec, encoded)); !bytes.Equal(CodecTestMust(got.Copy()), body) {
+	if got := CodecTestMust(DecodeValue(encoded, BytesViewCodec)); !bytes.Equal(CodecTestMust(got.Copy()), body) {
 		t.Fatal("BytesViewCodec")
 	}
-	dyn := CodecTestMust(DecodeValue(DynamicCodec, encoded))
+	dyn := CodecTestMust(DecodeValue(encoded, DynamicCodec))
 	if b, err := dyn.Bytes(); err != nil || !bytes.Equal(b, body) || !dyn.Type().Equal(typ) || dyn.String() != "0x010203" {
 		t.Fatalf("DynamicCodec %v %x %v", dyn, b, err)
 	}
@@ -408,18 +408,18 @@ func TestCustomTypes(t *testing.T) {
 	}
 }
 
-// TestValueOfOptions checks that ParamOf and ColumnOf take CodecOf's options.
+// TestValueOfOptions checks that OneParamOf and OneColumnOf take CodecOf's options.
 func TestValueOfOptions(t *testing.T) {
 	columns := NewColumns(ColumnSpec{Name: "v", Type: TextType})
 	upper := ConvertCodec(StringCodec,
 		func(s string) (string, error) { return strings.ToUpper(s), nil },
 		func(s string) (string, error) { return s, nil })
-	chain := encodeTestParams(t, columns, ParamOf[string](WithCodec(upper)), "a")
-	if got := decodeTestRow(t, columns, ColumnOf[string](WithCodec(upper)), chain); got != "A" {
+	chain := encodeTestParams(t, columns, OneParamOf[string](WithCodec(upper)), "a")
+	if got := decodeTestRow(t, columns, OneColumnOf[string](WithCodec(upper)), chain); got != "A" {
 		t.Fatalf("got %q", got)
 	}
-	if _, err := ColumnOf[string](IgnoreUnknownFields()).Compile(columns); err == nil {
-		t.Fatal("ColumnOf accepted a struct-only option")
+	if _, err := OneColumnOf[string](IgnoreUnknownFields()).Compile(columns); err == nil {
+		t.Fatal("OneColumnOf accepted a struct-only option")
 	}
 }
 

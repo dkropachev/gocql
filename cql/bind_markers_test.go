@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"net"
 	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -51,36 +52,36 @@ func TestInferBindMarkers(t *testing.T) {
 			encoder any
 			want    DataType
 		}{
-			"string":            {ParamOf[string](), TextType},
-			"int32":             {ParamOf[int32](), IntType},
-			"int64":             {ParamOf[int64](), BigIntType},
-			"int":               {ParamOf[int](), BigIntType},
-			"int16":             {ParamOf[int16](), SmallIntType},
-			"int8":              {ParamOf[int8](), TinyIntType},
-			"bool":              {ParamOf[bool](), BooleanType},
-			"float32":           {ParamOf[float32](), FloatType},
-			"float64":           {ParamOf[float64](), DoubleType},
-			"[]byte":            {ParamOf[[]byte](), BlobType},
-			"UUID":              {ParamOf[UUID](), UUIDType},
-			"TimeUUID":          {ParamOf[TimeUUID](), TimeUUIDType},
-			"time.Time":         {ParamOf[time.Time](), TimestampType},
-			"time.Duration":     {ParamOf[time.Duration](), DurationType},
-			"Date":              {ParamOf[Date](), DateType},
-			"TimeOfDay":         {ParamOf[TimeOfDay](), TimeType},
-			"Decimal":           {ParamOf[Decimal](), DecimalType},
-			"Varint":            {ParamOf[Varint](), VarintType},
-			"*big.Int":          {ParamOf[*big.Int](), VarintType},
-			"netip.Addr":        {ParamOf[netip.Addr](), InetType},
-			"net.IP":            {ParamOf[net.IP](), InetType},
-			"[]net.IP":          {ParamOf[[]net.IP](), list(InetType)},
-			"map[string]net.IP": {ParamOf[map[string]net.IP](), m(TextType, InetType)},
-			"*string":           {ParamOf[*string](), TextType},
-			"Nullable[int32]":   {ParamOf[Nullable[int32]](), IntType},
-			"BindValue[string]": {ParamOf[BindValue[string]](), TextType},
-			"named string":      {ParamOf[markerStatus](), TextType},
-			"[]int32":           {ParamOf[[]int32](), list(IntType)},
-			"map[string]int64":  {ParamOf[map[string]int64](), m(TextType, BigIntType)},
-			"Pair":              {ParamOf[Pair[string, int32]](), tuple(TextType, IntType)},
+			"string":            {OneParamOf[string](), TextType},
+			"int32":             {OneParamOf[int32](), IntType},
+			"int64":             {OneParamOf[int64](), BigIntType},
+			"int":               {OneParamOf[int](), BigIntType},
+			"int16":             {OneParamOf[int16](), SmallIntType},
+			"int8":              {OneParamOf[int8](), TinyIntType},
+			"bool":              {OneParamOf[bool](), BooleanType},
+			"float32":           {OneParamOf[float32](), FloatType},
+			"float64":           {OneParamOf[float64](), DoubleType},
+			"[]byte":            {OneParamOf[[]byte](), BlobType},
+			"UUID":              {OneParamOf[UUID](), UUIDType},
+			"TimeUUID":          {OneParamOf[TimeUUID](), TimeUUIDType},
+			"time.Time":         {OneParamOf[time.Time](), TimestampType},
+			"time.Duration":     {OneParamOf[time.Duration](), DurationType},
+			"Date":              {OneParamOf[Date](), DateType},
+			"TimeOfDay":         {OneParamOf[TimeOfDay](), TimeType},
+			"Decimal":           {OneParamOf[Decimal](), DecimalType},
+			"Varint":            {OneParamOf[Varint](), VarintType},
+			"*big.Int":          {OneParamOf[*big.Int](), VarintType},
+			"netip.Addr":        {OneParamOf[netip.Addr](), InetType},
+			"net.IP":            {OneParamOf[net.IP](), InetType},
+			"[]net.IP":          {OneParamOf[[]net.IP](), list(InetType)},
+			"map[string]net.IP": {OneParamOf[map[string]net.IP](), m(TextType, InetType)},
+			"*string":           {OneParamOf[*string](), TextType},
+			"Nullable[int32]":   {OneParamOf[Nullable[int32]](), IntType},
+			"BindValue[string]": {OneParamOf[BindValue[string]](), TextType},
+			"named string":      {OneParamOf[markerStatus](), TextType},
+			"[]int32":           {OneParamOf[[]int32](), list(IntType)},
+			"map[string]int64":  {OneParamOf[map[string]int64](), m(TextType, BigIntType)},
+			"Pair":              {OneParamOf[Pair[string, int32]](), tuple(TextType, IntType)},
 			"OneParam":          {OneParam(Int32Codec), IntType},
 			"OneParam(Set)":     {OneParam(SetCodec(StringCodec)), set(TextType)},
 			"ConvertParams": {ConvertParams(OneParam(StringCodec), func(s markerStatus) (string, error) {
@@ -95,6 +96,10 @@ func TestInferBindMarkers(t *testing.T) {
 		// Every Go type of the built-in codec table defaults to a CQL type
 		// its codec accepts.
 		for _, l := range leafTypes() {
+			if l.Type == reflect.TypeFor[Value]() {
+				// A Value carries its own type.
+				continue
+			}
 			typ, ok := defaultType(l.Type)
 			if !ok {
 				t.Errorf("%s: no default CQL type", l.TypeSrc)
@@ -125,7 +130,7 @@ func TestInferBindMarkers(t *testing.T) {
 			"ParamsOf":    MustParamsOf[row](),
 			"gap":         Params(ParamAt(1, UUIDCodec, func(r row) UUID { return r.ID })),
 			"dynamic":     OneParam(DynamicCodec),
-			"struct":      ParamOf[row](),
+			"struct":      OneParamOf[row](),
 		} {
 			_, ok, err := inferBindMarkers(encoder)
 			var verr *ValidationError

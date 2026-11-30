@@ -116,7 +116,7 @@ func (s *Session) MustCompileOptions(options execopt.Options) execopt.CompiledOp
 // leaving a worker to close. It must return no result columns. Parameters are
 // described by statement.BindMarkers. Without them, cql.DynamicParams takes
 // the markers' types from the values, and a positional typed mapping
-// (cql.OneParam, cql.ParamOf, cql.Params of cql.ParamAt fields) the default
+// (cql.OneParam, cql.OneParamOf, cql.Params of cql.ParamAt fields) the default
 // CQL type of each field's Go type: text for string, int for int32, bigint
 // for int64, uuid for cql.UUID, timestamp for time.Time and so on. A mapping
 // by name (cql.Param, cql.ParamsOf), whose marker order only the CQL gives,

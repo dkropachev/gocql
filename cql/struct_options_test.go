@@ -98,7 +98,8 @@ func TestBindValueFields(t *testing.T) {
 			}
 		})
 	}
-	if _, err := ParamsOf[bindRow](); err == nil || !strings.Contains(err.Error(), "no codec for type cql.structPoint") {
+	// Without a codec the point maps a UDT or a tuple, which a bigint is not.
+	if _, err := MustParamsOf[bindRow]().Compile(columns); err == nil || !strings.Contains(err.Error(), "maps a UDT or a tuple") {
 		t.Fatalf("ParamsOf without a codec for the point: %v", err)
 	}
 	if _, err := RowOf[bindRow](WithCodec(Codec[structPoint](pointCodec{}))); err == nil || !strings.Contains(err.Error(), "only binds parameters") {
@@ -366,7 +367,7 @@ func TestTupleCodecOf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := DecodeValue(codec, encoded)
+	got, err := DecodeValue(encoded, codec)
 	if err != nil || got.X != 3 || got.Label != "l" || got.Skip != 0 || len(got.Tags) != 1 {
 		t.Fatalf("got %+v, %v", got, err)
 	}
@@ -380,7 +381,7 @@ func TestTupleCodecOf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := DecodeValue(pair, encoded)
+	p, err := DecodeValue(encoded, pair)
 	if err != nil || p.First != 1 || p.Second != "s" {
 		t.Fatalf("pair %+v, %v", p, err)
 	}

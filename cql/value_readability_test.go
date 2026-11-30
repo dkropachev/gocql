@@ -18,11 +18,11 @@ import (
 func TestErrNull(t *testing.T) {
 	null := []byte{0xff, 0xff, 0xff, 0xff}
 	t.Run("Decoder", func(t *testing.T) {
-		_, err := DecodeValue(Int64Codec, CodecTestMust(newEncodedValue(BigIntType, CellNull, Bytes{})))
+		_, err := DecodeValue(CodecTestMust(newEncodedValue(BigIntType, CellNull, Bytes{})), Int64Codec)
 		if !errors.Is(err, ErrNull) || err.Error() != "gocql: nonnullable bigint cannot decode cell state null" {
 			t.Fatalf("got %v", err)
 		}
-		if _, err := DecodeValue(NullableDecoder(Int64Codec), CodecTestMust(newEncodedValue(BigIntType, CellNull, Bytes{}))); err != nil {
+		if _, err := DecodeValue(CodecTestMust(newEncodedValue(BigIntType, CellNull, Bytes{})), NullableDecoder(Int64Codec)); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -55,14 +55,14 @@ func TestCounterIsInt64(t *testing.T) {
 	if err != nil {
 		t.Fatal("BigIntValue does not bind a counter:", err)
 	}
-	decoded, err := DecodeValue(DynamicCodec, encoded)
+	decoded, err := DecodeValue(encoded, DynamicCodec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n, err := decoded.Int64(); err != nil || n != -5 || decoded.Type().Kind() != KindCounter {
 		t.Fatalf("decoded %v (%s), %v", decoded, decoded.Type(), err)
 	}
-	if n, err := DecodeValue(Int64Codec, encoded); err != nil || n != -5 {
+	if n, err := DecodeValue(encoded, Int64Codec); err != nil || n != -5 {
 		t.Fatalf("Int64Codec: %d, %v", n, err)
 	}
 	if _, err := StreamInt64.Compile(CounterType); err != nil {
@@ -167,7 +167,7 @@ func TestValueString(t *testing.T) {
 		}
 		// A decoded aggregate prints as the one it was encoded from.
 		encoded := CodecTestMust(EncodeValue(test.value.Type(), DynamicCodec, test.value))
-		if got := CodecTestMust(DecodeValue(DynamicCodec, encoded)).String(); got != test.want {
+		if got := CodecTestMust(DecodeValue(encoded, DynamicCodec)).String(); got != test.want {
 			t.Errorf("decoded: got %q, want %q", got, test.want)
 		}
 	}
@@ -182,7 +182,7 @@ func TestValueMembers(t *testing.T) {
 		"tuple": CodecTestMust(TupleValue(tuple, IntValue(1), TextValue("a"))),
 	}
 	for name, v := range built {
-		decoded := CodecTestMust(DecodeValue(DynamicCodec, CodecTestMust(EncodeValue(v.Type(), DynamicCodec, v))))
+		decoded := CodecTestMust(DecodeValue(CodecTestMust(EncodeValue(v.Type(), DynamicCodec, v)), DynamicCodec))
 		for form, v := range map[string]Value{"built": v, "decoded": decoded} {
 			t.Run(name+"/"+form, func(t *testing.T) {
 				switch name {
@@ -318,16 +318,16 @@ func TestDecodeValueEmptyShape(t *testing.T) {
 	var seen ValueReader
 	calls := 0
 	empty := CodecTestMust(newEncodedValue(IntType, CellEmpty, Bytes{}))
-	if _, err := DecodeValue(Decoder[int32](capturedRowInt{Decoder: Int32Codec, seen: &seen, calls: &calls}), empty); err == nil {
+	if _, err := DecodeValue(empty, Decoder[int32](capturedRowInt{Decoder: Int32Codec, seen: &seen, calls: &calls})); err == nil {
 		t.Fatal("Int32Codec decoded an empty int")
 	}
 	if calls != 1 || seen.State() != CellPresent || seen.Bytes().Len() != 0 {
 		t.Fatalf("decoder saw %v with %d bytes", seen.State(), seen.Bytes().Len())
 	}
-	if v, err := DecodeValue(MaybeEmptyCodec(Int32Codec), empty); err != nil || !v.Empty {
+	if v, err := DecodeValue(empty, MaybeEmptyCodec(Int32Codec)); err != nil || !v.Empty {
 		t.Fatal(v, err)
 	}
-	if v, err := DecodeValue(DynamicCodec, empty); err != nil || v.State() != CellEmpty {
+	if v, err := DecodeValue(empty, DynamicCodec); err != nil || v.State() != CellEmpty {
 		t.Fatal(v, err)
 	}
 }
@@ -384,7 +384,7 @@ func valueAt(v Value, index int) (Value, error) {
 func TestValueRanges(t *testing.T) {
 	m := CodecTestMust(MapValue(TextType, IntType, ValueEntry{Key: TextValue("k"), Value: IntValue(1)}))
 	encoded := CodecTestMust(EncodeValue(m.Type(), DynamicCodec, m))
-	decoded := CodecTestMust(DecodeValue(DynamicCodec, encoded))
+	decoded := CodecTestMust(DecodeValue(encoded, DynamicCodec))
 	n := 0
 	for e, err := range decoded.Entries() {
 		if err != nil || CodecTestMust(e.Key.Text()) != "k" {

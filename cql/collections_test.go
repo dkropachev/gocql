@@ -42,7 +42,7 @@ func TestCollectionDecoders(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, decoder := range []cql.Decoder[[]int32]{tc.codec, tc.decoder} {
-				got, err := cql.DecodeValue(decoder, encoded)
+				got, err := cql.DecodeValue(encoded, decoder)
 				if err != nil || !reflect.DeepEqual(got, want) {
 					t.Fatalf("decode = %v, %v; want %v", got, err, want)
 				}
@@ -71,7 +71,7 @@ func TestMapDecoders(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, decoder := range []cql.Decoder[[]cql.Entry[[]byte, int32]]{codec, cql.MapEntriesDecoder(cql.ByteSliceCodec, cql.Int32Codec)} {
-		got, err := cql.DecodeValue(decoder, encoded)
+		got, err := cql.DecodeValue(encoded, decoder)
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("decode = %v, %v; want ordered non-comparable keys %v", got, err, want)
 		}
@@ -95,7 +95,7 @@ func TestMapDecoders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := cql.DecodeValue(cql.MapEntriesDecoder(cql.ByteSliceCodec, cql.Int32Codec), malformed); err == nil || got != nil {
+	if got, err := cql.DecodeValue(malformed, cql.MapEntriesDecoder(cql.ByteSliceCodec, cql.Int32Codec)); err == nil || got != nil {
 		t.Fatalf("malformed map exposed partial values: %v, %v", got, err)
 	}
 }

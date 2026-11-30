@@ -119,7 +119,7 @@ func (r *RowReader) scalarColumnSlow(kind, alternative Kind, compiled bool, widt
 		return 0, nullCellError{kind: column.Type.Kind()}
 	}
 	if width > 0 && int64(length) != width {
-		return fail(fmt.Errorf("gocql: %s requires %d bytes, got %d", column.Type.Kind(), width, length))
+		return fail(fixedWidthError(column.Type, width, int64(length)))
 	}
 	return int64(length), nil
 }

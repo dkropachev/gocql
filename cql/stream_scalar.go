@@ -332,7 +332,7 @@ func (p streamBytesPlan) DecodeInto(r *StreamValueReader, dst *[]byte) error {
 	if p.typ.Kind() == KindVarint && n == 0 {
 		return r.fail(typeValidation("varint", "requires nonempty signed bytes"))
 	}
-	if err := reserve(r, dst, n); err != nil {
+	if err := r.Reserve(dst, n); err != nil {
 		return err
 	}
 	*dst = (*dst)[:int(n)]
@@ -407,7 +407,7 @@ func (p streamDecimalPlan) DecodeInto(r *StreamValueReader, dst *DecimalParts) e
 		return r.fail(typeValidation("decimal", "requires scale and nonempty integer"))
 	}
 	// Capacity rejection precedes even the scale bytes of this value.
-	if err := reserve(r, &dst.Unscaled, n-4); err != nil {
+	if err := r.Reserve(&dst.Unscaled, n-4); err != nil {
 		return err
 	}
 	scale, err := r.Uint32()

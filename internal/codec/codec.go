@@ -128,7 +128,7 @@ func CheckRepeatedMarkers[P any](encoder cql.ParamEncoder[P], markers cql.Column
 }
 
 // InferBindMarkers returns the bind markers of an unprepared execution of
-// encoder, a built-in positional mapping such as cql.OneParam or cql.ParamOf,
+// encoder, a built-in positional mapping such as cql.OneParam or cql.OneParamOf,
 // from its fields' default CQL types. It reports false for an encoder that
 // cannot infer them, and a cql.ValidationError for a mapping it rejects.
 func InferBindMarkers[P any](encoder cql.ParamEncoder[P]) (cql.Columns, bool, error) {

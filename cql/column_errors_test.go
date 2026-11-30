@@ -254,7 +254,7 @@ func TestMemberError(t *testing.T) {
 		"TruncatedMember": {[]byte{0, 0, 0, 4, 0, 0, 0, 7, 0, 0, 0, 1}, "gocql: member [1]: ", io.ErrUnexpectedEOF},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := DecodeValue(decoder, containerValue(t, tuple, test.body))
+			_, err := DecodeValue(containerValue(t, tuple, test.body), decoder)
 			member, ok := errors.AsType[*memberError](err)
 			if !ok {
 				t.Fatalf("DecodeValue = %T %v, want a member error", err, err)

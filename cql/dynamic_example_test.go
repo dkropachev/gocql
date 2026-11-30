@@ -20,7 +20,7 @@ func ExampleListValue() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	decoded, err := cql.DecodeValue(cql.DynamicCodec, encoded)
+	decoded, err := cql.DecodeValue(encoded, cql.DynamicCodec)
 	if err != nil {
 		log.Fatal(err)
 	}

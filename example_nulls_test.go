@@ -39,7 +39,7 @@ func Example_nulls() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	value, err := cql.DecodeValue(codec, null)
+	value, err := cql.DecodeValue(null, codec)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func Example_nulls() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	value, err = cql.DecodeValue(codec, empty)
+	value, err = cql.DecodeValue(empty, codec)
 	if err != nil {
 		log.Fatal(err)
 	}

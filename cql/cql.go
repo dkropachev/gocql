@@ -9,19 +9,22 @@
 // Param and ParamAt map parameters; Row, RowInto, Column, ColumnAt and
 // OneColumn map buffered result rows; ParamsOf and RowOf map the fields of a
 // struct, deriving each field's codec from its Go type: built-in codecs for
-// the scalar types, a type's own CQLCodec method, and slices, arrays,
-// pointers, maps, Nullable and Pair built from those. CodecOf returns that
-// codec for one type, and ParamOf and ColumnOf bind or decode one value
-// with it. Select, Write and NewStatement build a statement, and
+// the scalar types, a type's own CQLCodec method, slices, arrays, pointers,
+// maps, Nullable, MaybeEmpty and Pair built from those, and for any other
+// struct a UDT or a tuple of its fields, whichever the column is. CodecOf
+// returns that codec for one type, and OneParamOf and OneColumnOf bind or
+// decode one value with it. Types groups the type overrides that every
+// mapping accepts. Select, Write and NewStatement build a statement, and
 // WithIdempotent and WithBindMarkers return a copy with those fields set.
 //
 // ListCodec, SetCodec and VectorCodec encode and eagerly decode []T. MapEntriesCodec
 // uses []Entry[K, V], preserving server order and supporting non-comparable
 // keys; MapCodec uses a Go map[K]V. The corresponding Encoder and Decoder
 // constructors provide either direction independently, with the same Go
-// container types. Buffered collection decoding accepts NULL as an empty
-// collection; use Nullable to preserve that distinction. Vectors require
-// their declared dimension and use Nullable for NULL.
+// container types. A nil slice or map binds NULL, and buffered collection
+// decoding reads NULL as nil and an empty collection as a non-nil empty one,
+// so the two round-trip. Vectors require their declared dimension and use
+// Nullable for NULL.
 //
 // Buffered Bytes and Text elements may borrow a page, including when held in
 // an eagerly decoded slice. Clone recursively detaches borrowed values before
@@ -69,7 +72,9 @@
 // NewStreamStatement builds one and Session.PrepareStream prepares it. Stream decoders write payloads directly
 // into supplied storage and require enough capacity: seed buffers before
 // decoding, and a decoder reports StreamCapacityError instead of growing
-// them. Text, ascii, blob and varint values decode into []byte, so
+// them, unless execopt.StreamLimits.MaxGrowBytes lets a row grow them, as
+// StreamValueReader.Reserve does for a custom decoder. Text, ascii, blob and
+// varint values decode into []byte, so
 // applications choose separate row structs when buffered and streaming field
 // types differ. StreamString, StreamPointer, StreamMap,
 // StreamTimestampTime, StreamTimeDuration and StreamDecimal allocate

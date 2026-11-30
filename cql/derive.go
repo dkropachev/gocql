@@ -5,6 +5,7 @@ package cql
 
 import (
 	"fmt"
+	"go/token"
 	"math"
 	"math/big"
 	"reflect"
@@ -19,9 +20,12 @@ import (
 // Struct mappings derive a field's codec from its Go type, recursively: a
 // leaf type has a built-in codec (the table below), a type with a CQLCodec
 // method has its own, and slices, arrays, pointers, maps, Nullable,
-// BindValue and Pair are built from the codecs of their parts. cmd/cqlgen
-// applies the same rules to source types and spells the codec as nested
-// constructor calls, such as cql.SliceCodec(cql.PointerCodec(cql.Int32Codec)).
+// MaybeEmpty, BindValue and Pair are built from the codecs of their parts;
+// map[K]struct{} is a set of K, and any other struct a UDT or a tuple of its
+// fields (derive_record.go). cmd/cqlgen applies the same rules to source
+// types and spells the codec as nested constructor calls, such as
+// cql.SliceCodec(cql.PointerCodec(cql.Int32Codec)); a struct field it
+// cannot spell leaves the mapping to reflection.
 //
 // Reflection cannot instantiate a generic codec for a type it only finds at
 // run time, so a composite field is coded by an rcodec: a codec of a Go
@@ -172,6 +176,7 @@ var leafTypes = sync.OnceValue(func() []leafType {
 		leaf(DurationCodec, "cql.Duration", "DurationCodec"),
 		leaf(TimestampTimeCodec, "time.Time", "TimestampTimeCodec"),
 		leaf(TimeDurationCodec, "time.Duration", "TimeDurationCodec"),
+		leaf(DynamicCodec, "cql.Value", "DynamicCodec"),
 	}
 })
 
@@ -198,7 +203,31 @@ var (
 	bindName     = reflect.TypeFor[BindValue[int]]()
 	pairName     = reflect.TypeFor[Pair[int, int]]()
 	optionName   = reflect.TypeFor[Option[int]]()
+	emptyName    = reflect.TypeFor[MaybeEmpty[int]]()
+	emptyStruct  = reflect.TypeFor[struct{}]()
 )
+
+// derivedForm reports whether t instantiates one of the generic types a
+// field type is derived through: Nullable, MaybeEmpty, BindValue or Pair.
+func derivedForm(t reflect.Type) bool {
+	return genericOf(t, nullableName) || genericOf(t, emptyName) || genericOf(t, bindName) || genericOf(t, pairName)
+}
+
+// recordStruct reports whether struct t may map a UDT or a tuple (see
+// deriver.record): it is not a type of this package, a derived form or an
+// Option, nor defined from a struct leaf type, such as cql.Duration, which
+// maps like neither.
+func recordStruct(t reflect.Type) bool {
+	if t.Kind() != reflect.Struct || t.PkgPath() == cqlPkgPath && token.IsExported(t.Name()) || derivedForm(t) || genericOf(t, optionName) {
+		return false
+	}
+	for _, l := range leafTypes() {
+		if l.Type.Kind() == reflect.Struct && t.ConvertibleTo(l.Type) {
+			return false
+		}
+	}
+	return true
+}
 
 // genericOf reports whether t instantiates the generic type that example
 // instantiates, such as Nullable.
@@ -245,6 +274,10 @@ func genericInterfaceOf(iface, example, arg reflect.Type) bool {
 // deriver derives the codecs of one field's type.
 type deriver struct {
 	options map[reflect.Type]derived
+	// records holds the struct types being or already mapped as records
+	// (deriver.record), shared by the derivers of their fields, so that a
+	// recursive struct refers to its own codec.
+	records map[reflect.Type]*recordShape
 	leafTag string // a built-in codec name from the field's `codec=` tag
 	depth   int    // of the type being derived; the field's own type is 1
 	tagUsed bool
@@ -255,7 +288,13 @@ type deriver struct {
 // option for t (WithCodec), else t's CQLCodec method, else the built-in
 // derivation.
 func deriveField(t reflect.Type, tag string, options map[reflect.Type]derived) (derived, error) {
-	d := &deriver{options: options}
+	return deriveTagged(t, tag, options, map[reflect.Type]*recordShape{}, 0)
+}
+
+// deriveTagged is deriveField for a field of a record struct (see
+// deriver.record), derived at depth, which shares records.
+func deriveTagged(t reflect.Type, tag string, options map[reflect.Type]derived, records map[reflect.Type]*recordShape, depth int) (derived, error) {
+	d := &deriver{options: options, records: records, depth: depth}
 	var forced Kind
 	switch kind, ok := sequenceTags[tag]; {
 	case ok:
@@ -294,7 +333,7 @@ func hasCQLCodec(t reflect.Type) bool {
 	case reflect.Map:
 		return hasCQLCodec(t.Key()) || hasCQLCodec(t.Elem())
 	case reflect.Struct:
-		if genericOf(t, nullableName) || genericOf(t, bindName) || genericOf(t, pairName) {
+		if derivedForm(t) {
 			for i := range t.NumField() {
 				if hasCQLCodec(t.Field(i).Type) {
 					return true
@@ -421,6 +460,10 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 		if err != nil {
 			return derived{}, fmt.Errorf("map key: %w", err)
 		}
+		if t.Elem() == emptyStruct {
+			// map[K]struct{}, Go's set idiom.
+			return derived{codec: setMapR{key: key.codec, typ: t}, decodes: key.decodes}, nil
+		}
 		value, err := d.derive(t.Elem(), 0)
 		if err != nil {
 			return derived{}, fmt.Errorf("map value: %w", err)
@@ -434,6 +477,12 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 				return derived{}, err
 			}
 			return derived{codec: nullableR{elem: elem.codec, typ: t, valid: t.Field(1).Offset}, decodes: elem.decodes}, nil
+		case genericOf(t, emptyName):
+			elem, err := d.derive(t.Field(0).Type, 0)
+			if err != nil {
+				return derived{}, err
+			}
+			return derived{codec: maybeEmptyR{elem: elem.codec, typ: t, empty: t.Field(1).Offset}, decodes: elem.decodes}, nil
 		case genericOf(t, bindName):
 			if d.depth > 1 {
 				return derived{}, fmt.Errorf("type %s: BindValue maps only a field's own type", t)
@@ -453,6 +502,11 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 				return derived{}, err
 			}
 			return derived{codec: pairR{a: a.codec, b: b.codec, second: t.Field(1).Offset}, decodes: a.decodes && b.decodes}, nil
+		}
+	}
+	if recordStruct(t) {
+		if out, ok, err := d.record(t); ok || err != nil {
+			return out, err
 		}
 	}
 	if genericOf(t, optionName) {
@@ -635,6 +689,11 @@ func (c sequenceR) encode(w *ValueWriter, p unsafe.Pointer) error {
 	if !c.ctyp.Equal(w.Type()) {
 		return typeValidation("type", "sequence metadata changed after compilation")
 	}
+	if c.length < 0 && *(*[]byte)(p) == nil && !w.element {
+		// A nil slice binds NULL, as ByteSliceCodec does; every slice
+		// header has the same layout (see bufferReset).
+		return w.Null()
+	}
 	data, n := c.elements(p)
 	enc := c.elemEnc
 	if c.ctyp.Kind() == KindVector {
@@ -674,6 +733,12 @@ func (c sequenceR) decode(r ValueReader, p unsafe.Pointer) error {
 		if err := checkBytesAlive(r.Bytes()); err != nil {
 			return err
 		}
+		if c.length < 0 {
+			// NULL decodes to nil, and an empty collection to a non-nil
+			// empty slice, so the two round-trip.
+			reflect.NewAt(c.typ, p).Elem().SetZero()
+			return nil
+		}
 	} else {
 		var err error
 		if body, count, _, err = validateSequenceLayout(r, kind, c.etyp, c.width); err != nil {
@@ -688,7 +753,9 @@ func (c sequenceR) decode(r ValueReader, p unsafe.Pointer) error {
 		data = p
 	} else {
 		v := reflect.NewAt(c.typ, p).Elem()
-		if v.Cap() < count {
+		if count == 0 && v.IsNil() {
+			v.Set(reflect.MakeSlice(c.typ, 0, 0))
+		} else if v.Cap() < count {
 			// Grow allocates only the backing array, where MakeSlice would
 			// allocate a slice header too.
 			v.SetZero()
@@ -915,6 +982,10 @@ func (c mapR) encode(w *ValueWriter, p unsafe.Pointer) error {
 		return typeValidation("type", "map metadata changed after compilation")
 	}
 	m := reflect.NewAt(c.typ, p).Elem()
+	if m.IsNil() && !w.element {
+		// A nil map binds NULL, as a nil slice does.
+		return w.Null()
+	}
 	if uint64(m.Len()) > math.MaxInt32 {
 		return typeValidation("count", "map has too many entries")
 	}
@@ -943,9 +1014,7 @@ func (c mapR) decode(r ValueReader, p unsafe.Pointer) error {
 		if err := checkBytesAlive(r.Bytes()); err != nil {
 			return err
 		}
-		if !m.IsNil() {
-			m.Clear()
-		}
+		m.SetZero()
 		return nil
 	}
 	body, count, err := validateMapBody(r)
@@ -1109,6 +1178,160 @@ func (c pairR) detach(p unsafe.Pointer) {
 	c.a.detach(p)
 	c.b.detach(unsafe.Add(p, c.second))
 }
+
+// maybeEmptyR codes a MaybeEmpty[T], whose Value is at offset 0 and Empty at
+// empty, as MaybeEmptyCodec does.
+type maybeEmptyR struct {
+	elem  rcodec
+	typ   reflect.Type
+	empty uintptr
+}
+
+func (c maybeEmptyR) compile(t DataType, dir rdir) (rcodec, error) {
+	elem, err := c.elem.compile(t, dir)
+	if err != nil {
+		return nil, err
+	}
+	if !emptySupported(t) {
+		return nil, typeValidation("type", "%s does not support Empty", t)
+	}
+	c.elem = elem
+	return c, nil
+}
+func (c maybeEmptyR) encode(w *ValueWriter, p unsafe.Pointer) error {
+	if *(*bool)(unsafe.Add(p, c.empty)) {
+		return w.emptyValue()
+	}
+	return c.elem.encode(w, p)
+}
+func (c maybeEmptyR) decode(r ValueReader, p unsafe.Pointer) error {
+	if r.err != nil {
+		return r.err
+	}
+	reflect.NewAt(c.typ, p).Elem().SetZero()
+	if r.State() == CellPresent && r.body.Len() == 0 {
+		if err := checkBytesAlive(r.Bytes()); err != nil {
+			return err
+		}
+		*(*bool)(unsafe.Add(p, c.empty)) = true
+		return nil
+	}
+	return c.elem.decode(r, p)
+}
+func (c maybeEmptyR) clone(dst, src unsafe.Pointer) {
+	if *(*bool)(unsafe.Add(src, c.empty)) {
+		reflect.NewAt(c.typ, dst).Elem().SetZero()
+		*(*bool)(unsafe.Add(dst, c.empty)) = true
+		return
+	}
+	c.elem.clone(dst, src)
+	*(*bool)(unsafe.Add(dst, c.empty)) = false
+}
+func (c maybeEmptyR) detach(p unsafe.Pointer) {
+	if !*(*bool)(unsafe.Add(p, c.empty)) {
+		c.elem.detach(p)
+	}
+}
+
+// setMapR codes a map[K]struct{}, Go's set idiom, as a CQL set of its keys.
+type setMapR struct {
+	key    rcodec
+	keyEnc Encoder[unsafe.Pointer] // set by compile
+	typ    reflect.Type
+	// Set by compile.
+	ctyp, etyp DataType
+}
+
+func (c setMapR) compile(t DataType, dir rdir) (rcodec, error) {
+	element, _, err := sequenceElement(t, KindSet)
+	if err != nil {
+		return nil, err
+	}
+	key, err := c.key.compile(element, dir)
+	if err != nil {
+		return nil, fmt.Errorf("gocql: element type: %w", err)
+	}
+	c.key, c.ctyp, c.etyp = key, t, element
+	if dir&encDir != 0 {
+		c.keyEnc = encoderOf(key)
+	}
+	return c, nil
+}
+func (c setMapR) encode(w *ValueWriter, p unsafe.Pointer) error {
+	if !c.ctyp.Equal(w.Type()) {
+		return typeValidation("type", "set metadata changed after compilation")
+	}
+	m := reflect.NewAt(c.typ, p).Elem()
+	if m.IsNil() && !w.element {
+		return w.Null()
+	}
+	if uint64(m.Len()) > math.MaxInt32 {
+		return typeValidation("count", "collection has too many elements")
+	}
+	if err := w.Uint32(uint32(m.Len())); err != nil {
+		return err
+	}
+	k := reflect.New(c.typ.Key()).Elem()
+	for it := m.MapRange(); it.Next(); {
+		k.SetIterKey(it)
+		if err := writeCollectionElement(w, c.etyp, c.keyEnc, k.Addr().UnsafePointer()); err != nil {
+			return fmt.Errorf("gocql: set element: %w", err)
+		}
+	}
+	return nil
+}
+func (c setMapR) decode(r ValueReader, p unsafe.Pointer) error {
+	if !c.ctyp.Equal(r.Type()) {
+		return typeValidation("type", "set metadata changed after compilation")
+	}
+	m := reflect.NewAt(c.typ, p).Elem()
+	if r.err == nil && r.State() == CellNull {
+		m.SetZero()
+		return checkBytesAlive(r.Bytes())
+	}
+	body, count, _, err := validateSequenceLayout(r, KindSet, c.etyp, 0)
+	if err != nil {
+		return err
+	}
+	m.Set(reflect.MakeMapWithSize(c.typ, count))
+	cursor := ValueReader{body: bytesChain(body), lease: bytesLease(body)}.cursorValue()
+	k, present := reflect.New(c.typ.Key()).Elem(), reflect.New(emptyStruct).Elem()
+	for i := range count {
+		k.SetZero()
+		child, err := validatedChild(&cursor, c.etyp)
+		if err == nil {
+			err = c.key.decode(child, k.Addr().UnsafePointer())
+		}
+		if err != nil {
+			return fmt.Errorf("gocql: element %d: %w", i, err)
+		}
+		m.SetMapIndex(k, present)
+		if m.Len() != i+1 {
+			return typeValidation("set", "element %d repeats an earlier element", i)
+		}
+	}
+	return nil
+}
+func (c setMapR) clone(dst, src unsafe.Pointer) {
+	in := reflect.NewAt(c.typ, src).Elem()
+	if in.IsNil() {
+		reflect.NewAt(c.typ, dst).Elem().SetZero()
+		return
+	}
+	out := reflect.MakeMapWithSize(c.typ, in.Len())
+	k, ck, present := reflect.New(c.typ.Key()).Elem(), reflect.New(c.typ.Key()).Elem(), reflect.New(emptyStruct).Elem()
+	for it := in.MapRange(); it.Next(); {
+		k.SetIterKey(it)
+		ck.SetZero()
+		c.key.clone(ck.Addr().UnsafePointer(), k.Addr().UnsafePointer())
+		out.SetMapIndex(ck, present)
+	}
+	reflect.NewAt(c.typ, dst).Elem().Set(out)
+}
+
+// detach does nothing: keys are comparable values decoded into owned
+// storage, as mapR's are.
+func (c setMapR) detach(unsafe.Pointer) {}
 
 // rParamOf and rColumnOf build the fields of an rcodec at a struct offset.
 func rParamOf(c rcodec) func(string, uintptr) InputField[*erasedBase] {

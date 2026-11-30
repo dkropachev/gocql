@@ -617,13 +617,13 @@ func (p compiledRow[R]) DecodeInto(reader *RowReader, dst *R) error {
 	return nil
 }
 
-// OneParam encodes one positional bind marker using encoder. ParamOf
+// OneParam encodes one positional bind marker using encoder. OneParamOf
 // derives the encoder from the value type instead.
 func OneParam[T any](encoder Encoder[T]) ParamEncoder[T] {
 	return Params(ParamAt(0, encoder, func(value T) T { return value }))
 }
 
-// OneColumn decodes exactly one result column using decoder. ColumnOf
+// OneColumn decodes exactly one result column using decoder. OneColumnOf
 // derives the decoder from the value type instead.
 func OneColumn[T any](decoder Decoder[T]) RowDecoder[T] {
 	return singleColumnRows[T]{decoder: decoder}

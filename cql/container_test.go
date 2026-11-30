@@ -56,7 +56,7 @@ func TestContainer(t *testing.T) {
 			chain, _ := wire.NewChain(spans...)
 			lease := wire.NewLease(chain, nil)
 			leased, _ := newEncodedValue(list, CellPresent, bytesView(chain, wire.RefOf(lease)))
-			sequence, err := DecodeValue(ListDecoder(BytesViewCodec), leased)
+			sequence, err := DecodeValue(leased, ListDecoder(BytesViewCodec))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +98,7 @@ func TestContainer(t *testing.T) {
 		lease := wire.NewLease(bytesChain(encoded.body), nil)
 		borrowed := EncodedValue{typ: list, state: CellPresent, body: bytesView(bytesChain(encoded.body), wire.RefOf(lease))}
 		decoder := ListDecoder(TupleDecoder(PairRows(OneColumn(TextViewCodec), OneColumn(BytesViewCodec))))
-		seq := CodecTestMust(DecodeValue(decoder, borrowed))
+		seq := CodecTestMust(DecodeValue(borrowed, decoder))
 		values := decoder.Clone(seq)
 		dynamic := CodecTestMust(DynamicCodec.Decode(valueReaderFromLease(list, CellPresent, bytesChain(encoded.body), lease)))
 		dynamicValues := dynamicTestDetach(dynamic.Elements(), cloneValue)
@@ -162,7 +162,7 @@ func TestContainer(t *testing.T) {
 			list, _ := ListType(rowTestType(t, KindInt))
 			// Valid enclosing frames, but the second integer body is too short.
 			body, _ := hex.DecodeString("00000002000000040000000700000003010203")
-			values, err := DecodeValue(ListDecoder(Int32Codec), containerValue(t, list, body))
+			values, err := DecodeValue(containerValue(t, list, body), ListDecoder(Int32Codec))
 			if err == nil || values != nil {
 				t.Fatalf("malformed collection exposed partial values: %v, %v", values, err)
 			}
@@ -176,10 +176,10 @@ func TestContainer(t *testing.T) {
 				typ      DataType
 				validate func(EncodedValue) error
 			}{
-				{list, func(v EncodedValue) error { _, e := DecodeValue(ListDecoder(Int32Codec), v); return e }},
-				{set, func(v EncodedValue) error { _, e := DecodeValue(SetDecoder(Int32Codec), v); return e }},
+				{list, func(v EncodedValue) error { _, e := DecodeValue(v, ListDecoder(Int32Codec)); return e }},
+				{set, func(v EncodedValue) error { _, e := DecodeValue(v, SetDecoder(Int32Codec)); return e }},
 				{mapType, func(v EncodedValue) error {
-					_, e := DecodeValue(MapEntriesDecoder(Int32Codec, Int32Codec), v)
+					_, e := DecodeValue(v, MapEntriesDecoder(Int32Codec, Int32Codec))
 					return e
 				}},
 			} {
@@ -198,8 +198,12 @@ func TestContainer(t *testing.T) {
 				}
 			}
 			encoded, err := encodeValueBorrowed(list, ListEncoder(Int32Codec), nil)
+			if err != nil || encoded.State() != CellNull {
+				t.Fatalf("nil slice must encode NULL: %v", err)
+			}
+			encoded, err = encodeValueBorrowed(list, ListEncoder(Int32Codec), []int32{})
 			if err != nil || !bytes.Equal(encoded.Bytes().ownedBytes(), []byte{0, 0, 0, 0}) {
-				t.Fatalf("nil slice must encode empty: %v", err)
+				t.Fatalf("empty slice must encode empty: %v", err)
 			}
 			if _, err := encodeValueBorrowed(list, ListEncoder(NullableEncoder(Int32Codec)), []Nullable[int32]{{}}); err == nil {
 				t.Fatal("null collection member accepted")
@@ -225,7 +229,7 @@ func TestContainer(t *testing.T) {
 			{vector, VectorEncoder(Int32Codec), VectorDecoder(Int32Codec), "00000001ffffffff"},
 		} {
 			encoded := containerGolden(t, test.typ, test.enc, []int32{1, -1}, test.golden)
-			sequence, err := DecodeValue(test.dec, encoded)
+			sequence, err := DecodeValue(encoded, test.dec)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -238,7 +242,7 @@ func TestContainer(t *testing.T) {
 		blob := rowTestType(t, KindBlob)
 		mapType, _ := MapType(text, blob)
 		encoded := containerGolden(t, mapType, MapEntriesEncoder(StringCodec, ByteSliceCodec), []Entry[string, []byte]{{"x", []byte("y")}}, "0000000100000001780000000179")
-		mapping, err := DecodeValue(MapEntriesDecoder(TextViewCodec, BytesViewCodec), encoded)
+		mapping, err := DecodeValue(encoded, MapEntriesDecoder(TextViewCodec, BytesViewCodec))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -250,7 +254,7 @@ func TestContainer(t *testing.T) {
 		containerGolden(t, tiny, VectorEncoder(Int8Codec), []int8{1, -1}, "010101ff")
 		texts, _ := VectorType(text, 2)
 		encoded = containerGolden(t, texts, VectorEncoder(StringCodec), []string{"", "é"}, "0002c3a9")
-		strings, err := DecodeValue(VectorDecoder(TextViewCodec), encoded)
+		strings, err := DecodeValue(encoded, VectorDecoder(TextViewCodec))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -260,7 +264,7 @@ func TestContainer(t *testing.T) {
 		}
 		nested, _ := VectorType(vector, 2)
 		encoded = containerGolden(t, nested, VectorEncoder(VectorEncoder(Int32Codec)), [][]int32{{1, 2}, {3, 4}}, "00000001000000020000000300000004")
-		outer, err := DecodeValue(VectorDecoder(VectorDecoder(Int32Codec)), encoded)
+		outer, err := DecodeValue(encoded, VectorDecoder(VectorDecoder(Int32Codec)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -277,7 +281,7 @@ func TestContainer(t *testing.T) {
 			integer := rowTestType(t, KindInt)
 			vector, _ := VectorType(integer, 2)
 			for _, bad := range [][]byte{nil, {0, 0, 0, 1}, make([]byte, 7), make([]byte, 9)} {
-				if _, err := DecodeValue(VectorDecoder(NullableDecoder(Int32Codec)), containerValue(t, vector, bad)); err == nil {
+				if _, err := DecodeValue(containerValue(t, vector, bad), VectorDecoder(NullableDecoder(Int32Codec))); err == nil {
 					t.Fatalf("short/surplus vector accepted: %x", bad)
 				}
 			}
@@ -291,11 +295,11 @@ func TestContainer(t *testing.T) {
 			texts, _ := VectorType(text, 1)
 			for _, bad := range []string{"", "02ff", "8000", "ff0000000000000000", "f080000000", "0000"} {
 				body, _ := hex.DecodeString(bad)
-				if _, err := DecodeValue(VectorDecoder(TextViewCodec), containerValue(t, texts, body)); err == nil {
+				if _, err := DecodeValue(containerValue(t, texts, body), VectorDecoder(TextViewCodec)); err == nil {
 					t.Fatalf("bad vint/length accepted: %s", bad)
 				}
 			}
-			empty, err := DecodeValue(VectorDecoder(TextViewCodec), containerValue(t, texts, []byte{0}))
+			empty, err := DecodeValue(containerValue(t, texts, []byte{0}), VectorDecoder(TextViewCodec))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -53,7 +53,7 @@ func dynamicTestHex(s string) []byte { return dynamicTestMust(hex.DecodeString(s
 func dynamicTestDecode(t *testing.T, typ DataType, body []byte) Value {
 	t.Helper()
 	encoded := dynamicTestMust(newEncodedValue(typ, CellPresent, BorrowBytes(body)))
-	v, err := DecodeValue(DynamicCodec, encoded)
+	v, err := DecodeValue(encoded, DynamicCodec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func dynamicTestRoundTrip(t *testing.T, value Value, golden string) Value {
 	if got := hex.EncodeToString(encoded.Bytes().ownedBytes()); got != golden {
 		t.Fatalf("wire body: got %s, want %s", got, golden)
 	}
-	decoded, err := DecodeValue(DynamicCodec, encoded)
+	decoded, err := DecodeValue(encoded, DynamicCodec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestDynamic(t *testing.T) {
 			integer, text := dynamicTestType(KindInt), dynamicTestType(KindText)
 			tuple := dynamicTestMust(TupleType(integer, text))
 			encoded := dynamicTestMust(newEncodedValue(tuple, CellPresent, BorrowBytes(dynamicTestHex("0000000400000001"))))
-			tupleRow := dynamicTestMust(DecodeValue(TupleDecoder(DynamicRows), encoded))
+			tupleRow := dynamicTestMust(DecodeValue(encoded, TupleDecoder(DynamicRows)))
 			trailing := dynamicTestMust(tupleRow.At(1))
 			if trailing.State() != CellNull || !trailing.Type().Equal(text) {
 				t.Fatal("dynamic tuple row lost omitted trailing null")
@@ -183,7 +183,7 @@ func TestDynamic(t *testing.T) {
 			lease := wire.NewLease(bytesChain(encoded.Bytes()), nil)
 			encoded.body = bytesView(bytesChain(encoded.body), wire.RefOf(lease))
 			codec := UDTDecoder(DynamicRows, UDTName("ks", "record"))
-			row := dynamicTestMust(DecodeValue(codec, encoded))
+			row := dynamicTestMust(DecodeValue(encoded, codec))
 			clone := codec.Clone(row)
 			lease.Release()
 			if _, err := row.Get("s"); !errors.Is(err, ErrReleased) {
@@ -570,11 +570,11 @@ func TestDynamic(t *testing.T) {
 			if string(cloneBytes.ownedBytes()) != "payload" {
 				t.Fatal("input Clone kept borrowed descriptors or payload")
 			}
-			ownedValues := dynamicTestDetach(dynamicTestMust(DecodeValue(DynamicCodec, owned)).Elements(), cloneValue)
+			ownedValues := dynamicTestDetach(dynamicTestMust(DecodeValue(owned, DynamicCodec)).Elements(), cloneValue)
 			if b, _ := ownedValues[0].BytesView(); string(b.ownedBytes()) != "payload" {
 				t.Fatal("owned encoding retained caller payload")
 			}
-			borrowedValues := dynamicTestDetach(dynamicTestMust(DecodeValue(DynamicCodec, borrowed)).Elements(), cloneValue)
+			borrowedValues := dynamicTestDetach(dynamicTestMust(DecodeValue(borrowed, DynamicCodec)).Elements(), cloneValue)
 			if b, _ := borrowedValues[0].BytesView(); string(b.ownedBytes()) != "Xayload" {
 				t.Fatal("borrowed encoding did not retain source payload")
 			}
@@ -625,7 +625,7 @@ func TestDynamic(t *testing.T) {
 			for _, test := range tests {
 				t.Run(test.typ.String()+"/"+test.body, func(t *testing.T) {
 					encoded := dynamicTestMust(newEncodedValue(test.typ, CellPresent, BorrowBytes(dynamicTestHex(test.body))))
-					if v, err := DecodeValue(DynamicCodec, encoded); err == nil {
+					if v, err := DecodeValue(encoded, DynamicCodec); err == nil {
 						t.Fatalf("malformed body published a value: %s state %d", v.Type(), v.State())
 					}
 				})
@@ -752,7 +752,7 @@ func TestDynamic(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			value, err := DecodeValue(DynamicCodec, encoded)
+			value, err := DecodeValue(encoded, DynamicCodec)
 			if err != nil || value.Type().Kind() != KindText {
 				t.Fatal("legacy text ID did not decode as text", err)
 			}
@@ -788,7 +788,7 @@ func TestDynamic(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				decoded, err := DecodeValue(DynamicCodec, encoded)
+				decoded, err := DecodeValue(encoded, DynamicCodec)
 				if err != nil || decoded.State() != CellNull {
 					t.Fatal("null state lost", err)
 				}
@@ -796,7 +796,7 @@ func TestDynamic(t *testing.T) {
 				if err != nil || unset.State() != CellUnset {
 					t.Fatal("standalone unset failed", err)
 				}
-				if _, err := DecodeValue(DynamicCodec, unset); err == nil {
+				if _, err := DecodeValue(unset, DynamicCodec); err == nil {
 					t.Fatal("result unset accepted")
 				}
 			}
@@ -857,7 +857,7 @@ func TestDynamicCodecContracts(t *testing.T) {
 		if got := hex.EncodeToString(encoded.Bytes().ownedBytes()); got != "00000007" {
 			t.Fatalf("wire body %s", got)
 		}
-		if decoded := dynamicTestMust(DecodeValue(wrapped, encoded)); dynamicTestMust(decoded.Int64()) != 7 {
+		if decoded := dynamicTestMust(DecodeValue(encoded, wrapped)); dynamicTestMust(decoded.Int64()) != 7 {
 			t.Fatalf("decoded %v", decoded)
 		}
 		if _, err := EncodeValue(integer, wrapped, BlobValue([]byte("x"))); err == nil {

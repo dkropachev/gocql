@@ -42,7 +42,7 @@ func scalarParity[T any](t *testing.T, kind cql.Kind, buffered cql.Decoder[T], i
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, wantErr := cql.DecodeValue(buffered, encoded)
+			want, wantErr := cql.DecodeValue(encoded, buffered)
 			for step := 1; step <= len(prefix)+4; step++ {
 				var got T
 				err := streamDecodeFixture(t, typ, incremental, streamCell(prefix), &got, step)
