@@ -110,9 +110,8 @@ func (c *layerCache) layer(defaults, over CompiledOptions) (CompiledOptions, err
 // sets replaces base's, as resolveOptionValues lays options over a profile.
 // A cql.Option is set when its Set is true, a policy or keyspace when it is
 // not nil or empty, a page size when it is not zero, and a payload when it
-// has entries. Observers join, base's first. A HostID pin brings its ShardID and AnyShardFallback with
-// it, so a pin to another host does not keep base's shard; without a pin, a
-// set AnyShardFallback replaces base's.
+// has entries. Observers join, base's first. A Target replaces base's as a
+// unit, so a pin to another host does not keep base's shard.
 func overlayOptions(base, over Options) Options {
 	out := base
 	if over.Retry != nil {
@@ -151,12 +150,8 @@ func overlayOptions(base, over Options) Options {
 		out.PageSize = over.PageSize
 	}
 	overlayOption(&out.CQLTrace, over.CQLTrace)
-	overlayOption(&out.NoSessionObserver, over.NoSessionObserver)
-	if over.HostID.Set {
-		out.HostID, out.ShardID, out.AnyShardFallback = over.HostID, over.ShardID, over.AnyShardFallback
-	} else {
-		overlayOption(&out.AnyShardFallback, over.AnyShardFallback)
-	}
+	overlayOption(&out.SessionObserver, over.SessionObserver)
+	overlayOption(&out.Target, over.Target)
 	return out
 }
 
@@ -296,8 +291,8 @@ func (rt *InternalSessionRuntime) InternalSetProfile(profile *settings.Profile) 
 // has, and now_in_seconds (execopt.Options.Now), which only native protocol 5 carries. The error is
 // an UnsupportedSettingError naming the option and the dialect.
 func checkDialectOptions(config *settings.Config, values *Options) error {
-	if values.ShardID.Set {
-		if err := settings.ScyllaOnly(config, "ShardID"); err != nil {
+	if values.Target.Value.ShardID.Set {
+		if err := settings.ScyllaOnly(config, "Target.ShardID"); err != nil {
 			return err
 		}
 	}

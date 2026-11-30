@@ -444,7 +444,7 @@ type InternalLazyRoutingPlan struct {
 // host, keep replica order or do not shuffle replicas are not picked.
 func (p *InternalRoutingPolicy) Pick(info routing2.Info, m *MetadataSnapshot) (Route, bool) {
 	o := &p.InternalOptions
-	if m == nil || info.HostID.Set || o.FixedReplicaOrder || o.NoTokenAware || !info.Token.Set || info.Keyspace == "" || info.Table == "" {
+	if m == nil || info.Target.Set || o.FixedReplicaOrder || o.NoTokenAware || !info.Token.Set || info.Keyspace == "" || info.Table == "" {
 		return Route{}, false
 	}
 	if info.StatementKind != cql.OrdinaryStatement || info.Consistency == cql.ConsistencySerial || info.Consistency == cql.ConsistencyLocalSerial {
@@ -464,7 +464,7 @@ func (p *InternalRoutingPolicy) Pick(info routing2.Info, m *MetadataSnapshot) (R
 	if h == nil {
 		return Route{}, false
 	}
-	return replicaRoute(x.routes[i], replicas[k], h, info.ShardID, info.Token.Value), true
+	return replicaRoute(x.routes[i], replicas[k], h, info.Target.Value.ShardID, info.Token.Value), true
 }
 
 // smallReplicas is the most replicas a plan permutes inline, and picks.
@@ -525,7 +525,7 @@ func (p *InternalRoutingPolicy) InternalPlanWith(info routing2.Info, m *Metadata
 
 // planWith initializes plan; a plan that may pick tries Pick's route first.
 func (p *InternalRoutingPolicy) planWith(info routing2.Info, m *MetadataSnapshot, plan *InternalLazyRoutingPlan, tablet *InternalTabletLookup, mayPick bool) QueryPlan {
-	if info.HostID.Set {
+	if info.Target.Set {
 		return PinnedPlan(info, m, plan)
 	}
 	if m == nil {
@@ -579,8 +579,8 @@ func (p *InternalLazyRoutingPlan) local() routingLocality {
 func (plan *InternalLazyRoutingPlan) init(info routing2.Info) {
 	plan.emitted = plan.smallEmitted[:0]
 	plan.token, plan.tokenSet = info.Token.Value, info.Token.Set
-	plan.shard = info.ShardID
-	plan.strict = info.StatementKind != cql.OrdinaryStatement || info.ShardID.Set && !info.AnyShardFallback
+	plan.shard = info.Target.Value.ShardID
+	plan.strict = info.StatementKind != cql.OrdinaryStatement || info.Target.Value.ShardID.Set && !info.Target.Value.AnyShardFallback
 }
 
 // prepare builds the replica permutation and the fallback groups.

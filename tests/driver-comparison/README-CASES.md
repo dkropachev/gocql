@@ -39,7 +39,7 @@ Notation: `w.*` is per-worker state built before timing; `check` validates rows.
 | B1 | `w.q.Each(ctx, k, &out, check)` | MB1 | `it := w.q.Bind(k).WithContext(ctx).Iter(); for it.Scan(...) {check}; it.Close()` |
 | B2 | `Run` + `Rows.NextInto` loop + `Close` | MB1 | |
 | B3 | `StreamWorker.Run` (page buffered) + `NextInto` loop | MB1 | |
-| B4 | `StreamWorker` with `execopt.StreamOptions{Incremental: true}` | MB1 | |
+| B4 | `StreamWorker` with `execopt.StreamOptions{Incremental: cql.Some(execopt.IncrementalLimits{})}` | MB1 | |
 | B5 | B1 with `execopt.Options{Prefetch: 1}` | MB2 | MB1 with `Prefetch(0.25)` (master's default; nearest to one page) |
 | B6 | `RunPage` with `PageSize: cql.Unpaged`: the whole partition in one response | MB3 | MB1 with `PageSize(0)` |
 | B7 | B1 with `execopt.Options{PageSize: 5000}` | MB4 | MB1 with `PageSize(5000)` |

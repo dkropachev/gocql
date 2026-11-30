@@ -48,6 +48,23 @@ func (cqlText) onConn(context.Context, *InternalSessionRuntime, *transport.Conn,
 func (cqlText) rejected(_, _ []byte) bool { return false }
 func (cqlText) observe() uint64           { return 0 }
 
+// namedCQLText is the source of a statement sent as CQL text with its values
+// named, as the protocol's names-for-values flag sends them: names[i] names
+// the i-th value. The server binds each value to the marker of its name, the
+// column of a ? marker or x of a :x marker.
+type namedCQLText struct {
+	cqlText
+	names []string
+}
+
+// valueNames returns the names the values of request are sent with, or nil.
+func valueNames(request *InternalExecutionRequest) []string {
+	if named, ok := request.InternalSource.(*namedCQLText); ok {
+		return named.names
+	}
+	return nil
+}
+
 // preparedSource is the source of a server-prepared statement. It is a single
 // pointer, so storing it in a statementSource does not allocate.
 type preparedSource struct{ state *InternalPreparedState }

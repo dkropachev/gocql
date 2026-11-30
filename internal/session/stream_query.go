@@ -53,14 +53,30 @@ func newStreamQuery[P, B, R any](prepared *Prepared[P, B], decoder cql.StreamRow
 	if _, err := transport.InternalCheckedStreamLimits(options.Limits); err != nil {
 		return nil, err
 	}
-	if l := options.Limits; !options.Incremental && (l.MaxMetadataBytes != 0 || l.ReadAheadBytes != 0 || l.MaxTransformBytes != 0) {
-		return nil, cqltype.TypeValidation("stream limits", "MaxMetadataBytes, ReadAheadBytes and MaxTransformBytes bound only an incremental stream")
+	compiled, err := queryOptions(prepared.privateStorage.InternalState.InternalSession, options.Options)
+	if err != nil {
+		return nil, err
 	}
-	if v := options.Options; v.Prefetch.Set && v.Prefetch.Value != 0 {
+	return newStreamQueryCompiled(prepared, decoder, options, compiled)
+}
+
+// newStreamQueryCompiled is newStreamQuery with its execution options
+// already compiled, as a view's defaults are: options.Options is ignored.
+func newStreamQueryCompiled[P, B, R any](prepared *Prepared[P, B], decoder cql.StreamRowDecoder[R], options StreamOptions, compiled CompiledOptions) (*StreamQuery[P, R], error) {
+	if prepared == nil || prepared.privateStorage.InternalState == nil {
+		return nil, cqltype.TypeValidation("prepared", "nil handle")
+	}
+	if decoder == nil {
+		return nil, cqltype.TypeValidation("stream decoder", "nil decoder")
+	}
+	if _, err := transport.InternalCheckedStreamLimits(options.Limits); err != nil {
+		return nil, err
+	}
+	if v := compiled.values(); v.Prefetch.Set && v.Prefetch.Value != 0 {
 		return nil, cqltype.TypeValidation("stream prefetch", "must be zero")
 	}
 	p := &Prepared[P, cql.EmptyRow]{privateStorage: PreparedStorage[P, cql.EmptyRow]{InternalState: prepared.privateStorage.InternalState, kind: prepared.privateStorage.kind, idempotent: prepared.privateStorage.idempotent, params: prepared.privateStorage.params, rows: execRowsDecoder{}}}
-	q, err := p.Query(options.Options)
+	q, err := newPreparedQuery(p, compiled, nil)
 	if err != nil {
 		return nil, err
 	}

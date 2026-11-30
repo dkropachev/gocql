@@ -216,20 +216,24 @@ func TestStatementDefaults(t *testing.T) {
 
 // TestUnpreparedMarkers checks that an unprepared statement with parameters
 // but no BindMarkers fails before it is sent, unless it binds
-// cql.DynamicParams, whose markers come from the values' types, or a
-// positional typed mapping, whose markers come from its Go types.
+// cql.DynamicParams, whose markers come from the values' types, a
+// positional typed mapping, whose markers come from its Go types, or, in a
+// QUERY but not a BATCH, a mapping by name, whose values go named.
 func TestUnpreparedMarkers(t *testing.T) {
 	s, _, _ := runtimeTestSession(t, 1)
 	defer s.Close()
 	session := InternalWrapSession(s)
-	ctx := context.Background()
 
-	// A mapping by name does not give its markers' order.
+	// A mapping by name does not give its markers' order: a QUERY sends
+	// its values named, and a BATCH, which cannot, rejects it.
 	missing := binding.Statement[int64, cql.EmptyRow]{CQL: "INSERT INTO ks.t(v) VALUES(?)", Params: cql.Params(cql.Param("v", cql.Int64Codec, func(v int64) int64 { return v }))}
-	if _, err := session.UnpreparedExec(ctx, missing, 1); !hasErrorType[*cql.ValidationError](err) {
-		t.Errorf("UnpreparedExec without BindMarkers: %v, want a ValidationError", err)
-	} else if !strings.Contains(err.Error(), "BindMarkers") {
-		t.Errorf("UnpreparedExec without BindMarkers: %v, want the missing markers named", err)
+	byName := missing
+	names, err := unpreparedMarkers(&byName, 1, true)
+	if marker, _ := byName.BindMarkers.At(0); err != nil || len(names) != 1 || names[0] != "v" || byName.BindMarkers.Len() != 1 || marker.Name != "v" || !marker.Type.Equal(cql.BigIntType) {
+		t.Errorf("a mapping by name in a QUERY: names %v, markers %v, %v; want v bigint", names, byName.BindMarkers, err)
+	}
+	if _, err := unpreparedMarkers(&missing, 1, false); !hasErrorType[*cql.ValidationError](err) || !strings.Contains(err.Error(), "BindMarkers") {
+		t.Errorf("a mapping by name without names: %v, want a ValidationError naming BindMarkers", err)
 	}
 	var batch Batch
 	if err := session.UnpreparedAddToBatch(&batch, missing, 1); !hasErrorType[*cql.ValidationError](err) || batch.Len() != 0 {
@@ -237,14 +241,14 @@ func TestUnpreparedMarkers(t *testing.T) {
 	}
 
 	named := binding.Statement[[]cql.ValueField, cql.EmptyRow]{CQL: "INSERT INTO ks.t(v) VALUES(:v)", Params: cql.NamedDynamicParams}
-	if err := unpreparedMarkers(&named, []cql.ValueField{{Name: "v", Value: cql.NullValue()}}); !hasErrorType[*cql.ValidationError](err) {
+	if _, err := unpreparedMarkers(&named, []cql.ValueField{{Name: "v", Value: cql.NullValue()}}, true); !hasErrorType[*cql.ValidationError](err) {
 		t.Errorf("NamedDynamicParams without BindMarkers: %v, want a ValidationError", err)
 	}
 
 	dynamic := binding.Statement[[]cql.Value, cql.EmptyRow]{CQL: "INSERT INTO ks.t(k, v) VALUES(?, ?)", Params: cql.DynamicParams}
 	// An untyped NULL takes blob, which writes NULL as any type does.
 	values := []cql.Value{cql.BigIntValue(1), cql.NullValue()}
-	if err := unpreparedMarkers(&dynamic, values); err != nil {
+	if _, err := unpreparedMarkers(&dynamic, values, true); err != nil {
 		t.Fatal(err)
 	}
 	first, _ := dynamic.BindMarkers.At(0)
@@ -259,14 +263,14 @@ func TestUnpreparedMarkers(t *testing.T) {
 	// OneParam and OneParamOf infer one marker of their Go type's default
 	// CQL type.
 	inferred := binding.Statement[int64, cql.EmptyRow]{CQL: missing.CQL, Params: cql.OneParam(cql.Int64Codec)}
-	if err := unpreparedMarkers(&inferred, 1); err != nil {
+	if _, err := unpreparedMarkers(&inferred, 1, true); err != nil {
 		t.Fatal(err)
 	}
 	if marker, _ := inferred.BindMarkers.At(0); inferred.BindMarkers.Len() != 1 || !marker.Type.Equal(cql.BigIntType) {
 		t.Errorf("OneParam(Int64Codec) markers %v, want one bigint", inferred.BindMarkers)
 	}
 	text := binding.Statement[string, cql.EmptyRow]{CQL: missing.CQL, Params: cql.OneParamOf[string]()}
-	if err := unpreparedMarkers(&text, "a"); err != nil {
+	if _, err := unpreparedMarkers(&text, "a", true); err != nil {
 		t.Fatal(err)
 	}
 	if marker, _ := text.BindMarkers.At(0); text.BindMarkers.Len() != 1 || !marker.Type.Equal(cql.TextType) {
@@ -280,7 +284,7 @@ func TestUnpreparedMarkers(t *testing.T) {
 	for _, explicit := range []cql.Columns{cql.NewColumns(cql.ColumnSpec{Name: "v", Type: cql.BigIntType})} {
 		statement := missing
 		statement.BindMarkers = explicit
-		if err := unpreparedMarkers(&statement, 1); err != nil || statement.BindMarkers.Len() != 1 {
+		if _, err := unpreparedMarkers(&statement, 1, true); err != nil || statement.BindMarkers.Len() != 1 {
 			t.Errorf("explicit markers: %v", err)
 		}
 	}

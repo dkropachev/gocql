@@ -17,6 +17,7 @@ import (
 	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/retry"
 )
 
@@ -30,11 +31,11 @@ func TestPreparedRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Keyspace != "ks" || info.Table != "tbl" || info.StatementKind != cql.OrdinaryStatement || info.HostID.Set {
+	if info.Keyspace != "ks" || info.Table != "tbl" || info.StatementKind != cql.OrdinaryStatement || info.Target.Set {
 		t.Fatalf("Routing = %+v, want ks.tbl, ordinary, no host pin", info)
 	}
 	host := cql.UUID{15: 1}
-	options, err := f.s.CompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyLocalOne), HostID: cql.Some(host)})
+	options, err := f.s.CompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyLocalOne), Target: cql.Some(metadata.Target{HostID: host})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +43,7 @@ func TestPreparedRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Consistency != cql.ConsistencyLocalOne || info.HostID != cql.Some(host) {
+	if info.Consistency != cql.ConsistencyLocalOne || info.Target != cql.Some(metadata.Target{HostID: host}) {
 		t.Fatalf("Routing with options = %+v, want LOCAL_ONE pinned to %s", info, host)
 	}
 	serial, err := f.s.CompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencySerial)})
@@ -571,19 +572,5 @@ func TestSessionDefaultProfile(t *testing.T) {
 	}
 	if again := s.DefaultProfile(); again.PageSize() != 10 {
 		t.Fatalf("Session.DefaultProfile().PageSize() = %d after changing a derived builder, want 10", again.PageSize())
-	}
-}
-
-// TestSessionObserver reads back the observer a session was configured
-// with: the zero Hooks for a session built without one, and for a zero
-// Session.
-func TestSessionObserver(t *testing.T) {
-	if o := new(Session).Observer(); !o.IsZero() {
-		t.Fatalf("zero Session.Observer() = %+v, want the zero Hooks", o)
-	}
-	s, _, _ := runtimeTestSession(t, 1)
-	defer func() { _ = s.Close() }()
-	if o := s.Observer(); !o.IsZero() {
-		t.Fatalf("Session.Observer() = %+v, want the zero Hooks without WithObserver", o)
 	}
 }

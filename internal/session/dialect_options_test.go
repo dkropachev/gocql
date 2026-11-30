@@ -14,6 +14,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/binding"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/settings"
+	"github.com/scylladb/gocql/v2/metadata"
 	routing2 "github.com/scylladb/gocql/v2/routing"
 )
 
@@ -24,7 +25,6 @@ import (
 // that has it compiles and admits it. Prepared.Routing checks options as an
 // execution does.
 func TestDialectOnlyOptions(t *testing.T) {
-	host := cql.Some(cql.UUID{15: 1})
 	for name, tc := range map[string]struct {
 		values   Options
 		setting  string
@@ -33,7 +33,7 @@ func TestDialectOnlyOptions(t *testing.T) {
 		accepted []settings.Config
 	}{
 		"ShardID": {
-			values: Options{HostID: host, ShardID: cql.Some[uint32](1)}, setting: "ShardID", want: "ScyllaV4",
+			values: Options{Target: cql.Some(metadata.Target{HostID: cql.UUID{15: 1}, ShardID: cql.Some[uint32](1)})}, setting: "Target.ShardID", want: "ScyllaV4",
 			rejected: []settings.Config{{Server: settings.ServerCassandra, Protocol: 4}, {Server: settings.ServerCassandra, Protocol: 5}},
 			accepted: []settings.Config{{Server: settings.ServerScylla, Protocol: 4}, {Server: settings.ServerAny, Protocol: 4}},
 		},

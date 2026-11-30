@@ -41,7 +41,7 @@ var (
 	dynamicParams           = link.Get[func(any) bool](link.DynamicParams)
 	builtinCodec            = link.Get[func(reflect.Type) any](link.BuiltinCodec)
 	repeatedMarkers         = link.Get[func(any, cql.Columns) error](link.RepeatedMarkers)
-	inferBindMarkers        = link.Get[func(any) (cql.Columns, bool, error)](link.InferBindMarkers)
+	inferBindMarkers        = link.Get[func(any, bool) (cql.Columns, bool, error)](link.InferBindMarkers)
 	cloneResult             = link.Get[func(cql.Result) cql.Result](link.CloneResult)
 	mergeResult             = link.Get[func(cql.Result, cql.Result) cql.Result](link.MergeResult)
 	addWarnings             = link.Get[func(cql.Result, []string) cql.Result](link.ResultAddWarnings)
@@ -132,10 +132,13 @@ func CheckRepeatedMarkers[P any](encoder cql.ParamEncoder[P], markers cql.Column
 
 // InferBindMarkers returns the bind markers of an unprepared execution of
 // encoder, a built-in positional mapping such as cql.OneParam or cql.OneParamOf,
-// from its fields' default CQL types. It reports false for an encoder that
-// cannot infer them, and a cql.ValidationError for a mapping it rejects.
-func InferBindMarkers[P any](encoder cql.ParamEncoder[P]) (cql.Columns, bool, error) {
-	return inferBindMarkers(encoder)
+// from its fields' default CQL types; with byName, a mapping by name such as
+// cql.ParamsOf infers one marker per field, named after it, for a request
+// that sends its values with their names. It reports false for an encoder
+// that cannot infer them, and a cql.ValidationError for a mapping it
+// rejects.
+func InferBindMarkers[P any](encoder cql.ParamEncoder[P], byName bool) (cql.Columns, bool, error) {
+	return inferBindMarkers(encoder, byName)
 }
 
 // CompileParams compiles encoder's plan for columns.

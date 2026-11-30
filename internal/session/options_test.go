@@ -15,6 +15,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/model"
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/internal/transport"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/retry"
 )
 
@@ -105,8 +106,8 @@ func TestOptions(t *testing.T) {
 				"timeout":      {ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: -1}},
 				"page size":    {PageSize: -1},
 				"prefetch":     {Prefetch: cql.Option[int]{Set: true, Value: 2}},
-				"host":         {HostID: cql.Option[cql.UUID]{Set: true}},
-				"shard":        {ShardID: cql.Option[uint32]{Set: true}},
+				"host":         {Target: cql.Some(metadata.Target{ShardID: cql.Some[uint32](1)})},
+				"fallback":     {Target: cql.Some(metadata.Target{HostID: cql.UUID{1}, AnyShardFallback: true})},
 				"payload keys": {CustomPayload: []cql.PayloadEntry{{Key: "k"}, {Key: "k"}}},
 			}
 			for name, values := range invalid {

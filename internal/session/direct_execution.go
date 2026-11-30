@@ -246,7 +246,7 @@ func routingObservesLatency(policy routing.RoutingPolicy) bool {
 
 // attemptTarget is the host and shard an attempt on conn goes to.
 func attemptTarget(request *InternalExecutionRequest, conn *transport.Conn) metadata.Target {
-	target := metadata.Target{HostID: conn.InternalHostID(), ShardID: request.routing.ShardID}
+	target := metadata.Target{HostID: conn.InternalHostID(), ShardID: request.routing.Target.Value.ShardID}
 	if implEndpoint.ScyllaHostFeaturesData(&conn.InternalScyllaSupported.ScyllaHostFeatures).InternalNrShards > 0 {
 		target.ShardID = cql.Option[uint32]{Value: uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard), Set: true}
 	}

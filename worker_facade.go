@@ -52,7 +52,7 @@ func (w *Worker[P, R]) One(ctx context.Context, value P, dst *R) (bool, cql.Resu
 // successfully; any other callback error stops iteration and is returned. There is no execution cursor to close.
 // dst is decoded into for every row and passed to fn, the same pointer each
 // time: copy a row to keep it. A nil dst decodes each row into a new R with
-// its borrowed fields detached, which fn may keep. With cql.ReuseBuffers, or a RowWithReset reset that keeps slices,
+// its borrowed fields detached, which fn may keep. With cql.ReuseBuffers, or a [cql.RowWithReset] reset that keeps slices,
 // []byte fields reuse their capacity, so a slice kept from one call of fn
 // aliases the next row's data: keep bytes.Clone(row.Field).
 func (w *Worker[P, R]) Each(ctx context.Context, value P, dst *R, fn func(*R) error) (cql.Result, error) {
@@ -129,6 +129,8 @@ func (w *Worker[P, R]) Close() error {
 // attempts in flight and observer callbacks. It returns ctx.Err() if ctx ends
 // first. Wait after Close when code that follows must not race those
 // callbacks, for example before tearing down state an observe.Hooks uses.
+// Unlike Session.Wait, which before Close returns nil at once, it waits for
+// the worker's executions whether or not Close was called.
 func (w *Worker[P, R]) Wait(ctx context.Context) error { return w.internal().Wait(ctx) }
 
 // StreamWorker owns reusable state for streaming into seeded caller storage.

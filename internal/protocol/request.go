@@ -72,6 +72,50 @@ func (e *TypedEnvelope) Bytes(p []byte, short bool) {
 	}
 	e.check(e.b.Borrow(wire.Borrow(p)))
 }
+
+// values writes r's values: as they are, or, when r names them, each
+// preceded by its name as a [string], as the names-for-values flag sends
+// them. A value is an [int] length, negative for NULL and UNSET, and that
+// many bytes.
+func (e *TypedEnvelope) values(r *model.AttemptRequest) {
+	if r.ValueNames == nil {
+		e.Chain(r.Values)
+		return
+	}
+	if len(r.ValueNames) != r.ValueCount {
+		e.check(fmt.Errorf("gocql: %d value names for %d values", len(r.ValueNames), r.ValueCount))
+		return
+	}
+	cursor := wire.NewCursor(r.Values)
+	var offset int64
+	for _, name := range r.ValueNames {
+		e.Str(name, false)
+		n, err := cursor.Uint32()
+		if err != nil {
+			e.check(err)
+			return
+		}
+		size := int64(4)
+		if body := int32(n); body > 0 {
+			size += int64(body)
+			if err := cursor.Skip(int64(body)); err != nil {
+				e.check(err)
+				return
+			}
+		}
+		value, err := r.Values.Slice(offset, size)
+		if err != nil {
+			e.check(err)
+			return
+		}
+		e.Chain(value)
+		offset += size
+	}
+	if cursor.Remaining() != 0 {
+		e.check(fmt.Errorf("gocql: %d bytes after %d named values", cursor.Remaining(), r.ValueCount))
+	}
+}
+
 func (e *TypedEnvelope) Freeze() (wire.Chain, error) {
 	if e.err != nil {
 		return wire.Chain{}, e.err
@@ -314,6 +358,9 @@ func (c *Settings) WriteTypedParams(e *TypedEnvelope, r *model.AttemptRequest, b
 		values, pageSize, paging = r.ValueCount > 0, r.PageSize > 0, r.PagingState != nil
 		if values {
 			flags |= frm.FlagValues
+			if r.ValueNames != nil {
+				flags |= frm.FlagWithNameValues
+			}
 		}
 		if r.SkipMetadata {
 			flags |= frm.FlagSkipMetaData
@@ -362,7 +409,7 @@ func (c *Settings) WriteTypedParams(e *TypedEnvelope, r *model.AttemptRequest, b
 	}
 	if values {
 		binary.BigEndian.PutUint16(p, uint16(r.ValueCount))
-		e.Chain(r.Values)
+		e.values(r)
 	}
 	// The page size and the paging state's length go in one run, and the
 	// options after it in another, or all of them in one without it.

@@ -116,7 +116,7 @@ func TestPlan(t *testing.T) {
 	}
 	// A pinned request skips the policy, its Validate included.
 	pinned := info
-	pinned.HostID = cql.Some(cql.UUID{15: 3})
+	pinned.Target = cql.Some(metadata.Target{HostID: cql.UUID{15: 3}})
 	routes, err = routingtest.Plan(routing.NewPolicy(routing.Options{}), pinned, missing)
 	if err != nil || len(routes) != 1 || routes[0].HostID()[15] != 3 {
 		t.Fatalf("Plan of a pinned request = %v, %v; want host 3 alone", routes, err)

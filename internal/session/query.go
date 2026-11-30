@@ -231,7 +231,10 @@ func newPreparedQuery[P, R any](p *Prepared[P, R], options CompiledOptions, pool
 	return q, nil
 }
 
-func newUnpreparedQuery[P, R any](s *implCluster.Core, statement binding.Statement[P, R], options CompiledOptions) (*Query[P, R], error) {
+// newUnpreparedQuery returns a query of statement sent as CQL text. names,
+// when not nil, are the names its values are sent with, one per bind marker,
+// as the protocol's names-for-values flag sends them.
+func newUnpreparedQuery[P, R any](s *implCluster.Core, statement binding.Statement[P, R], options CompiledOptions, names []string) (*Query[P, R], error) {
 	if err := binding.ValidateStatement(&statement); err != nil {
 		return nil, err
 	}
@@ -244,7 +247,11 @@ func newUnpreparedQuery[P, R any](s *implCluster.Core, statement binding.Stateme
 	q.bound.privateStorage.InternalRows = statement.Rows
 	q.bound.privateStorage.plans = &InternalResultPlanCache[R]{}
 	q.bound.privateStorage.rows = &q.rows
-	q.bound.privateStorage.InternalRequest = InternalExecutionRequest{statement: statement.CQL, InternalSource: cqlText{}, routing: routing2.Info{StatementKind: statement.Kind}, hasCounter: hasCounterColumn(columns), idempotent: statement.Idempotent}
+	var source statementSource = cqlText{}
+	if names != nil {
+		source = &namedCQLText{names: names}
+	}
+	q.bound.privateStorage.InternalRequest = InternalExecutionRequest{statement: statement.CQL, InternalSource: source, routing: routing2.Info{StatementKind: statement.Kind}, hasCounter: hasCounterColumn(columns), idempotent: statement.Idempotent}
 	if err := newQueryState(s, &q.state, q.retire, nil); err != nil {
 		return nil, err
 	}

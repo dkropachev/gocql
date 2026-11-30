@@ -40,19 +40,21 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 		CustomPayload:    []cql.PayloadEntry{{Key: "key", Value: payload}},
 		ExecutionTimeout: cql.Some(time.Second), PageTimeout: cql.Some(2 * time.Second),
 		Prefetch: cql.Some(false), PageSize: 5, Now: cql.Some(time.Unix(456, 0).UTC()),
-		ShardID: cql.Some[uint32](2), AnyShardFallback: cql.Some(true),
 		SerialConsistency: cql.Some(cql.ConsistencySerial), Consistency: cql.Some(cql.ConsistencyOne),
-		HostID:     cql.Some(cql.MustParseUUID("00112233-4455-4677-8899-aabbccddeeff")),
-		Idempotent: cql.Some(true), CQLTrace: cql.Some(true), NoSessionObserver: cql.Some(false),
+		Target: cql.Some(metadata.Target{
+			HostID:  cql.MustParseUUID("00112233-4455-4677-8899-aabbccddeeff"),
+			ShardID: cql.Some[uint32](2), AnyShardFallback: true,
+		}),
+		Idempotent: cql.Some(true), CQLTrace: cql.Some(true), SessionObserver: cql.Some(false),
 	}
 	if got := roundTripOptions(t, want); !reflect.DeepEqual(got, want) {
 		t.Fatalf("public options lost settings:\n got %+v\nwant %+v", got, want)
 	}
-	if _, err := compileOptions(execopt.Options{HostID: want.HostID, AnyShardFallback: cql.Some(true)}); err == nil {
+	if _, err := compileOptions(execopt.Options{Target: cql.Some(metadata.Target{HostID: want.Target.Value.HostID, AnyShardFallback: true})}); err == nil {
 		t.Fatal("AnyShardFallback without a shard ID was accepted")
 	}
-	if _, err := compileOptions(execopt.Options{AnyShardFallback: cql.Some(false)}); err != nil {
-		t.Fatalf("a cleared AnyShardFallback without a shard ID = %v", err)
+	if _, err := compileOptions(execopt.Options{Target: cql.Some(metadata.Target{ShardID: cql.Some[uint32](1)})}); err == nil {
+		t.Fatal("a Target without a host ID was accepted")
 	}
 	for _, level := range []cql.Consistency{cql.ConsistencyQuorum, cql.ConsistencyLocalOne, cql.Consistency(0xff)} {
 		var v *cql.ValidationError

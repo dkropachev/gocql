@@ -76,9 +76,13 @@ be described by `Statement.BindMarkers`, unless the driver can infer them:
 `cql.DynamicParams` takes the values' types, and a positional typed mapping
 the default CQL type of each Go type (`string` is text, `int32` int, `int64`
 bigint, `cql.UUID` uuid, `time.Time` timestamp, `[]byte` blob, a slice a
-list). A mapping by name, such as `cql.ParamsOf`, needs `WithBindMarkers`,
-since only the CQL gives its markers' order; so does a Go type without a
-default. Either fails before it is sent.
+list). A mapping by name, such as `cql.ParamsOf`, whose markers' order only
+the CQL gives, sends its values named after its fields, typed by the same
+defaults, and the server binds each to the marker of its name: the column of
+a `?` marker, or `x` of a `:x` marker. Every field then needs a marker of its
+name. A batch cannot name its values, so `UnpreparedAddToBatch` needs
+`WithBindMarkers` for a mapping by name, as every call does for a Go type
+without a default; either fails before it is sent.
 `Session.UnpreparedCommand(ctx, text)` runs text with nothing to bind and
 no result, such as DDL, without a statement value. They take at most one `execopt.CompiledOptions`,
 as the prepared calls do. Frequent statements should be prepared

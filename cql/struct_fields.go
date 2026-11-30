@@ -570,7 +570,7 @@ func reflectParams[P any](config structConfig[P]) (ParamEncoder[P], error) {
 		if err != nil {
 			return nil, fmt.Errorf("gocql: struct mapping of %s: field %s: %w", reflect.TypeFor[P](), f.sf.Name, err)
 		}
-		params[i] = param
+		params[i] = typedParam[P]{InputField: param, goType: f.sf.Type}
 	}
 	return structParams(params), nil
 }

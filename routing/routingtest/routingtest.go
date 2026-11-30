@@ -242,7 +242,7 @@ func SetUsable(m *metadata.Snapshot, id cql.UUID, usable bool) bool {
 // info describes under p over m: p's Validate first, when p implements
 // routing.Validator and info pins no host, then the route p.Pick gives,
 // then the routes of p.Fallback without that one. A request that pins a
-// host (info.HostID) follows that host alone, whatever the policy. It
+// host (info.Target) follows that host alone, whatever the policy. It
 // returns Validate's error, as the request would fail with.
 func Plan(p routing.Policy, info routing.Info, m *metadata.Snapshot) ([]metadata.Route, error) {
 	if p == nil {

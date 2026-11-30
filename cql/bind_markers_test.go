@@ -20,7 +20,7 @@ import (
 func TestInferBindMarkers(t *testing.T) {
 	infer := func(t *testing.T, encoder any) []DataType {
 		t.Helper()
-		columns, ok, err := inferBindMarkers(encoder)
+		columns, ok, err := inferBindMarkers(encoder, false)
 		if !ok || err != nil {
 			t.Fatalf("inferBindMarkers = %v, %v, %v", columns, ok, err)
 		}
@@ -132,7 +132,7 @@ func TestInferBindMarkers(t *testing.T) {
 			"dynamic":     OneParam(ValueCodec),
 			"struct":      OneParamOf[row](),
 		} {
-			_, ok, err := inferBindMarkers(encoder)
+			_, ok, err := inferBindMarkers(encoder, false)
 			var verr *ValidationError
 			if name == "ParamsOf" && !ok {
 				continue // a struct mapping need not support inference at all
@@ -143,8 +143,68 @@ func TestInferBindMarkers(t *testing.T) {
 		}
 	})
 
+	// With byName, a mapping by name takes one marker per field, in field
+	// order, named after the field and typed by its Go type, as a QUERY
+	// sending its values with their names binds them.
+	t.Run("ByName", func(t *testing.T) {
+		type row struct {
+			ID   UUID
+			Name string `cql:"label"`
+			N    *int32
+			Tags []string
+		}
+		named := func(t *testing.T, encoder any) ([]string, []DataType) {
+			t.Helper()
+			columns, ok, err := inferBindMarkers(encoder, true)
+			if !ok || err != nil {
+				t.Fatalf("inferBindMarkers by name = %v, %v, %v", columns, ok, err)
+			}
+			names, types := make([]string, columns.Len()), make([]DataType, columns.Len())
+			for i := range names {
+				c, _ := columns.At(i)
+				names[i], types[i] = c.Name, c.Type
+			}
+			return names, types
+		}
+		names, types := named(t, ParamsOf[row]())
+		if strings.Join(names, ",") != "id,label,n,tags" {
+			t.Fatalf("ParamsOf names %v", names)
+		}
+		want(t, types, UUIDType, TextType, IntType, ListType(TextType))
+		names, types = named(t, Params(
+			Param("b", StringCodec, func(r row) string { return r.Name }),
+			Param("a", UUIDCodec, func(r row) UUID { return r.ID }),
+		))
+		if strings.Join(names, ",") != "b,a" {
+			t.Fatalf("Params names %v", names)
+		}
+		want(t, types, TextType, UUIDType)
+		// A positional mapping keeps unnamed markers.
+		if names, _ = named(t, OneParamOf[int64]()); names[0] != "" {
+			t.Fatalf("OneParamOf by name named its marker %q", names[0])
+		}
+		type opaque struct{ V struct{ X int } }
+		for name, encoder := range map[string]any{
+			"mixed": Params(
+				Param("a", UUIDCodec, func(r row) UUID { return r.ID }),
+				ParamAt(1, StringCodec, func(r row) string { return r.Name }),
+			),
+			"repeated": Params(
+				Param("a", UUIDCodec, func(r row) UUID { return r.ID }),
+				Param("a", StringCodec, func(r row) string { return r.Name }),
+			),
+			"no default type": ParamsOf[opaque](),
+		} {
+			_, ok, err := inferBindMarkers(encoder, true)
+			var verr *ValidationError
+			if !ok || !errors.As(err, &verr) || !strings.Contains(err.Error(), "WithBindMarkers") {
+				t.Errorf("%s: ok %v, err %v; want a ValidationError naming WithBindMarkers", name, ok, err)
+			}
+		}
+	})
+
 	t.Run("NotInferrer", func(t *testing.T) {
-		if _, ok, err := inferBindMarkers(DynamicParams); ok || err != nil {
+		if _, ok, err := inferBindMarkers(DynamicParams, true); ok || err != nil {
 			t.Fatalf("DynamicParams: ok %v, err %v; want not an inferrer", ok, err)
 		}
 	})

@@ -11,7 +11,7 @@ Module: `github.com/scylladb/gocql/v2`. The public packages are:
 |---|---|
 | `gocql` (module root) | dialects, `Connect`, `Session`, `Prepared`, `Worker`, `Batch`, cursors, results |
 | `config` | cluster configuration and profile builders, observers |
-| `execopt` | per-execution options: `Options`, `CompiledOptions`, `PrepareOptions`, `StreamOptions`, `StreamLimits` |
+| `execopt` | per-execution options: `Options`, `CompiledOptions`, `PrepareOptions`, `StreamOptions`, `IncrementalLimits` |
 | `event` | cluster events delivered by `Session.Subscribe` |
 | `cqltrace` | server-side CQL trace sessions read by `cqltrace.Fetch` |
 | `cql` | statements, data types, values, buffered codecs, parameter and row mappings, consistency |
@@ -812,7 +812,6 @@ type Session struct { /* opaque */ }
 func Connect(context.Context, config.Config) (*Session, error)
 func (s *Session) Dialect() config.Dialect
 func (s *Session) ID() cql.UUID
-func (s *Session) Observer() observe.Hooks    // the configured ones
 ```
 
 Prepared statements and compiled plans are immutable and shareable. Each
@@ -878,8 +877,8 @@ func (b *Batch) RunConditional[X any](context.Context, cql.RowDecoder[cql.CASRes
 A view made by Prepared.With keeps its execopt.CompiledOptions as defaults, and
 the options a call passes are laid over them field by field, as options are
 laid over a profile: the order, lowest first, is the session's default
-profile, the view's fields, then the call's. Observers join, view first; a HostID brings its
-ShardID and AnyShardFallback. The combination is compiled once and cached in a
+profile, the view's fields, then the call's. Observers join, view first; a set
+Target replaces the view's as a unit. The combination is compiled once and cached in a
 few atomic slots on the view, keyed by the call's compiled options, so a warm
 call allocates nothing, also when one set of options is shared by many views.
 With on a view lays its options over the view's defaults the same way; With
@@ -930,8 +929,13 @@ EmptyParams) and no BindMarkers fails with a ValidationError before it is
 sent, except with cql.DynamicParams, whose markers take the values' types,
 and a positional typed mapping (OneParam, OneParamOf, Params of ParamAt
 fields), whose markers take the default CQL type of each Go type (string
-text, int32 int, int64 bigint, UUID uuid, time.Time timestamp, ...); a
-mapping by name or a Go type without a default still needs BindMarkers. Worker options are captured at construction, including owned
+text, int32 int, int64 bigint, UUID uuid, time.Time timestamp, ...). A
+mapping by name (Param, ParamsOf) without BindMarkers sends a QUERY with the
+names-for-values flag: one value per field, in field order, named after the
+field and typed by the same Go-type defaults, which the server binds to the
+marker of that name, a ? marker's column or a :x marker's x. A BATCH cannot
+name its values, so UnpreparedAddToBatch still needs BindMarkers for it, as
+does a Go type without a default. Worker options are captured at construction, including owned
 custom payload bytes; the selected profile is loaded per execution. Profile
 replacement never changes an active execution's retry or continuation options.
 
@@ -1164,10 +1168,9 @@ Memory scales with concurrent response pages, bounded by frame/decompression
 limits. Streaming codecs still write seeded caller destinations. Set
 execopt.StreamOptions.Incremental for explicit bounded receive; the exclusive-connection,
 raw receive, transform, read-ahead and working-storage clauses below describe
-that explicit mode. execopt.StreamLimits receive budgets apply to incremental mode,
-except DiscardBytes and MaxGrowBytes, which a buffered stream also uses; a
-buffered stream given
-MaxMetadataBytes, ReadAheadBytes or MaxTransformBytes is rejected.
+that explicit mode. The execopt.IncrementalLimits receive budgets are held by
+StreamOptions.Incremental, so only an incremental stream has them; DiscardBytes
+and MaxGrowBytes apply to both modes.
 All framing, malformed-value, cancellation and decoder checks remain mandatory
 in both modes. Incremental native read-ahead is bounded by its configured limit
 and 4 KiB. Shared connections retain an 8 KiB reader, transferred without losing
@@ -1196,15 +1199,12 @@ func (s *RowStream[R]) OutputStarted() bool // a row reached caller storage
 
 // package execopt
 type StreamOptions struct { // overrides come from PreparedStream.With
-    Incremental bool
-    Limits StreamLimits // without Incremental, only DiscardBytes and MaxGrowBytes may be set
-}
-type StreamLimits struct {
-    MaxMetadataBytes int64
-    ReadAheadBytes int
+    Incremental cql.Option[IncrementalLimits] // set: incremental; Some(IncrementalLimits{}) takes the defaults
     DiscardBytes int
-    MaxTransformBytes int64
-    MaxGrowBytes cql.Option[int64] // per-row growth beyond []byte/slice capacity; unset 1 MiB, Some(0) none
+    MaxGrowBytes cql.Option[int] // per-row growth beyond []byte/slice capacity; unset 1 MiB, Some(0) none
+}
+type IncrementalLimits struct { // a zero field takes its default
+    MaxMetadataBytes, ReadAheadBytes, MaxTransformBytes int
 }
 
 // package cql: the streaming plans carry a Stream prefix.
@@ -1403,7 +1403,7 @@ rules. A row decoder/reset error or later I/O failure is terminal, with no
 transparent replay. StreamWorker.Close() stops the cursor and StreamWorker.Wait(ctx) covers final transport and callback drain;
 streamed output remains caller-owned.
 
-execopt.StreamLimits zero fields select defaults: 1 MiB simultaneously retained
+Zero stream limits select defaults: 1 MiB simultaneously retained
 metadata/control bytes,
 32 KiB connection read-ahead, 32 KiB discard scratch, and 262,158 transform bytes
 (two maximum 131,071-byte v5 units plus 16 bytes of framing). Negative/overflowing
@@ -1483,15 +1483,13 @@ type Options struct {
     Keyspace string
     CQLTrace cql.Option[bool]                     // server-side CQL tracing; Some(false) clears a view's
     CustomPayload []cql.PayloadEntry
-    HostID cql.Option[cql.UUID]
-    ShardID cql.Option[uint32]                    // strict unless AnyShardFallback
-    AnyShardFallback cql.Option[bool]             // Some(true) requires ShardID: may use another shard of HostID
+    Target cql.Option[metadata.Target]            // pins host and shard; laid over a view as a unit
     Retry retry.Policy                            // nil inherits; retry.NeverRetry{} disables
     Routing routing.Policy                        // nil inherits; invalid routing.NewPolicy options fail compiling
     CQLTraceSampler func(routing.Info) bool       // nil inherits; a set CQLTrace wins
     Speculation retry.SpeculationPolicy           // nil inherits; retry.NoSpeculation{} disables
     Observer observe.Hooks                        // joined after the session's hooks
-    NoSessionObserver cql.Option[bool]            // Some(true) leaves the session's observer out
+    SessionObserver cql.Option[bool]              // Some(false) leaves the session's observer out
 }
 // package cql
 type PayloadEntry struct { Key string; Value []byte } // nil Value is null
@@ -1583,8 +1581,7 @@ incompatible post-bind override is rejected. v3/v4 nondefault keyspace requires
 a qualified CQL statement or a session established in that keyspace. No
 concurrently mutable session-wide USE operation exists. Host pinning still
 validates host eligibility; a shard ID is strict unless metadata.Target.AnyShardFallback
-(for routing.SingleTarget) or execopt.Options.AnyShardFallback (for a pinned
-request) is set. AnyShardFallback requires a present shard ID; absent,
+is set, in a routing.SingleTarget target or an execopt.Options.Target pin. AnyShardFallback requires a present shard ID; absent,
 out-of-range or unavailable strict shards return a typed target error without
 same-host shard fallback. HostID pinning never falls back to a different host,
 and an execopt.Options pin takes precedence over a SingleTarget policy.
@@ -1621,9 +1618,9 @@ type Info struct {
     Token cql.Option[int64]
     StatementKind cql.StatementKind
     Consistency cql.Consistency
-    HostID cql.Option[cql.UUID]  // HostID, ShardID and AnyShardFallback pin a request, which the
-    ShardID cql.Option[uint32]   // session routes without the Policy: Pick and Fallback never
-    AnyShardFallback bool        // see them set; observers and the CQL trace sampler do
+    Target cql.Option[metadata.Target] // execopt.Options.Target: the session routes a pinned request
+                                       // without the Policy, so Pick and Fallback never see it set;
+                                       // observers and the CQL trace sampler do
 }
 // Route and Target are metadata.Route and metadata.Target, below.
 type Plan interface { Next() (metadata.Route, bool) }
@@ -1767,7 +1764,7 @@ when needed. Public defensive metadata accessors are inspection APIs, not the
 built-in routing path. A plan captures a placement/topology snapshot; pool
 acquisition still rechecks current availability and target strictness. Custom
 policies implement Pick and Fallback themselves and account for their own work.
-A request pinned with execopt.Options.HostID follows the pinned plan without
+A request pinned with execopt.Options.Target follows the pinned plan without
 consulting any policy. The session validates a policy that implements
 routing.Validator once per snapshot. ConfigBuilder.WithLocalDatacenter and
 WithLocalRack set the session's locality, which every built-in policy without a Datacenter of
@@ -2198,7 +2195,7 @@ default; with it, `Build` rejects contact points that all name one other port,
 unless discovery is off or client routes are set. `WithDefaultProfile(*ProfileBuilder)` copies a builder and replaces the complete execution profile, which `Build` validates, naming the profile setter in the error's `Field`;
 `Config.DefaultProfile()` reads a built configuration's profile back, and
 `Profile.Builder()` starts a builder from a profile's values to derive another.
-`Config.Observer()` returns the hooks, as `Session.Observer` does. Slice inputs are copied; Build snapshots
+`Config.Observer()` returns the hooks. Slice inputs are copied; Build snapshots
 configuration values while callback/provider objects remain shared and concurrency-safe.
 These functions are the entry points:
 

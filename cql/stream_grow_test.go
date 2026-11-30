@@ -13,7 +13,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/wire"
 )
 
-// TestStreamMaxGrowBytes checks execopt.StreamLimits.MaxGrowBytes, carried
+// TestStreamMaxGrowBytes checks execopt.StreamOptions.MaxGrowBytes, carried
 // to the reader as wire.StreamLimits.GrowBytes: without it a value larger
 // than its seeded storage fails the row; with it []byte and slice fields at
 // any depth grow, within a budget per row, keeping their seeded slots.

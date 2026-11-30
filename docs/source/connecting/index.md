@@ -144,8 +144,9 @@ the zero `Config` returns, holds none, and a builder derived from it fails
 validation. To derive several profiles from one base, `ProfileBuilder.Clone`
 copies a builder.
 
-`Config.Observer` returns the hooks `WithObserver` chose, which
-`Session.Observer` also returns. `Metadata.IgnoreEvents` lists the server
+`Config.Observer` returns the hooks `WithObserver` chose, which every
+execution calls unless its `execopt.Options.SessionObserver` is
+`cql.Some(false)`. `Metadata.IgnoreEvents` lists the server
 events the session does not listen for; empty listens for all.
 
 `WithContactPoints` replaces the contact points. Slice arguments are copied,

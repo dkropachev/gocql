@@ -17,12 +17,12 @@ import (
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/metrics"
-	"github.com/scylladb/gocql/v2/observe"
 )
 
 // Session owns cluster metadata, pooled connections and typed executions.
-// Connect opens a session of the config's config.Dialect: ScyllaV4,
-// CassandraV4 or CassandraV5. Session.Dialect reports which; one Session type
+// Connect opens a session of the config's config.Dialect:
+// [config.ScyllaV4], [config.CassandraV4] or [config.CassandraV5].
+// Session.Dialect reports which; one Session type
 // serves every dialect. Sessions and their prepared statements are safe for concurrent
 // use. Close the session when the application stops using it.
 //
@@ -122,8 +122,14 @@ func (s *Session) MustCompileOptions(options execopt.Options) execopt.CompiledOp
 // CQL type of each field's Go type: text for string, int for int32, bigint
 // for int64, uuid for cql.UUID, timestamp for time.Time and so on. A mapping
 // by name (cql.Param, cql.ParamsOf), whose marker order only the CQL gives,
-// or a Go type without a default fails with a cql.ValidationError before
-// anything is sent; set BindMarkers with WithBindMarkers. At most one
+// sends its values named, with the protocol's names-for-values flag: one
+// value per field, in field order, named after the field and typed by the
+// same defaults. The server binds each to the marker of its name, the column
+// of a ? marker or x of a :x marker, so every field needs a marker of its
+// name and every marker a field: a statement that binds one column twice, or
+// a struct with a field the statement does not bind, needs BindMarkers. A Go
+// type without a default fails with a cql.ValidationError before anything is
+// sent; set BindMarkers with WithBindMarkers. At most one
 // execopt.CompiledOptions may be passed; omitting it uses the session defaults.
 func (s *Session) UnpreparedExec[P any](ctx context.Context, statement cql.Statement[P, cql.EmptyRow], value P, options ...execopt.CompiledOptions) (cql.Result, error) {
 	o, ok := oneOption(options)
@@ -212,7 +218,9 @@ func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement cql.Sta
 
 // UnpreparedAddToBatch appends an occasional statement with value to batch
 // without preparing it. Parameters are described by statement.BindMarkers, as
-// for UnpreparedExec. The statement is validated and its parameters compiled on
+// for UnpreparedExec, except that a BATCH cannot name its values: a mapping by
+// name without BindMarkers fails with a cql.ValidationError. The statement is
+// validated and its parameters compiled on
 // every call, so a statement added often is prepared once and added with
 // Prepared.AddToBatch. A member added this way gives the batch no routing
 // token; the batch routes by its first prepared member's token. Options for
@@ -274,7 +282,8 @@ func (s *Session) Close() error { return s.internal().Close() }
 // callbacks, for example before tearing down state an observe.Hooks uses. A
 // callback that blocks holds Wait until ctx ends; calling Wait from a
 // callback of the same session waits for that callback itself, so bound its
-// ctx.
+// ctx. Unlike Worker.Wait, which waits for a worker's executions whether or
+// not it is closed, Session.Wait waits only for a shutdown Close started.
 func (s *Session) Wait(ctx context.Context) error { return s.internal().Wait(ctx) }
 
 // Closed reports whether session shutdown has started.
@@ -282,12 +291,6 @@ func (s *Session) Closed() bool { return s.internal().Closed() }
 
 // Metadata returns the current immutable cluster metadata snapshot.
 func (s *Session) Metadata() *metadata.Snapshot { return s.internal().Metadata().Public() }
-
-// Observer returns the hooks the session was configured with
-// (config.ConfigBuilder.WithObserver), the zero Hooks without them or for a
-// zero Session. Every execution calls them unless its execopt.Options set
-// NoSessionObserver.
-func (s *Session) Observer() observe.Hooks { return s.internal().Observer() }
 
 // DefaultProfile returns a copy of the session's default profile
 // (config.ConfigBuilder.WithDefaultProfile), the one every execution starts

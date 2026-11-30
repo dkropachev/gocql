@@ -15,11 +15,10 @@ import (
 // Info describes a request for routing: what it reads or writes, and any
 // host or shard it must go to.
 //
-// HostID, ShardID and AnyShardFallback describe a request pinned with
-// execopt.Options.HostID. The session routes such a request to that host
-// itself, without consulting the Policy, so a Policy's Pick and Fallback never
-// see them set; observe.RequestStart.Routing and a
-// config.Profile.CQLTraceSampler do.
+// Target describes a request pinned with execopt.Options.Target. The session
+// routes such a request to that host itself, without consulting the Policy,
+// so a Policy's Pick and Fallback never see it set;
+// observe.RequestStart.Routing and a config.Profile.CQLTraceSampler do.
 //
 // The driver fills it; its zero value describes a request with no keyspace,
 // token or target.
@@ -28,9 +27,6 @@ type Info struct {
 	Keyspace, Table string
 	// Token is the token of the request's partition, when known.
 	Token cql.Option[int64]
-	// ShardID is the shard the request is pinned to, when set; it requires
-	// HostID.
-	ShardID cql.Option[uint32]
 	// Consistency is the request's consistency level.
 	Consistency cql.Consistency
 	// StatementKind classifies the statement, or a batch's statements
@@ -38,13 +34,9 @@ type Info struct {
 	// conditional, and so is a request with SERIAL or LOCAL_SERIAL
 	// consistency.
 	StatementKind cql.StatementKind
-	// HostID pins the request to a host, when set.
-	HostID cql.Option[cql.UUID]
-	// AnyShardFallback lets a request pinned to ShardID use another shard of
-	// HostID when ShardID has no connection or the host has no such shard,
-	// as execopt.Options.AnyShardFallback sets it; without it the request stays
-	// on ShardID.
-	AnyShardFallback bool
+	// Target pins the request to a host, and to a shard of it when its
+	// ShardID is set, when set: it is execopt.Options.Target.
+	Target cql.Option[metadata.Target]
 }
 
 // AttemptStart describes an attempt as it is sent to its target.

@@ -136,7 +136,7 @@ func TestPinnedBeforePolicy(t *testing.T) {
 	host := SnapshotData(m).InternalHosts[2].HostID
 	app := &appPolicy{}
 	for _, policy := range []RoutingPolicy{EngineOf(app), SingleTargetRouting(Target{HostID: SnapshotData(m).InternalHosts[0].HostID})} {
-		plan := NewPlan(policy, routing.Info{HostID: cql.Some(host), ShardID: cql.Some[uint32](1)}, m)
+		plan := NewPlan(policy, routing.Info{Target: cql.Some(metadata.Target{HostID: host, ShardID: cql.Some[uint32](1)})}, m)
 		target, ok := nextTarget(plan)
 		if !ok || target.HostID != host || target.ShardID != cql.Some[uint32](1) {
 			t.Fatalf("%T: pinned plan routed to %+v, %v", policy, target, ok)

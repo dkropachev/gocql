@@ -35,11 +35,14 @@ type AttemptRequest struct {
 	PreparedID, ResultMetadataID []byte
 	PagingState                  []byte
 	Payload                      []cql.PayloadEntry
-	Values                       wire.Chain
-	ValueCount                   int
-	PageSize                     int
-	Timestamp                    int64
-	Timeout                      time.Duration
+	// ValueNames, when not nil, names each of the ValueCount values, which
+	// a QUERY then sends with the names-for-values flag.
+	ValueNames []string
+	Values     wire.Chain
+	ValueCount int
+	PageSize   int
+	Timestamp  int64
+	Timeout    time.Duration
 	// NowInSeconds is sent when HasNowInSeconds is set.
 	NowInSeconds                   int32
 	Consistency, SerialConsistency cql.Consistency

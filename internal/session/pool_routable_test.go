@@ -76,7 +76,7 @@ func TestRoutableOnlyPools(t *testing.T) {
 	}{
 		{"PerCallRouting", session.Options{Routing: implRouting.EngineOf(routing.NewPolicy(routing.Options{Datacenter: "dc2"}))}},
 		{"PerCallSingleTarget", session.Options{Routing: implRouting.EngineOf(routing.SingleTarget(metadata.Target{HostID: remoteHostID}))}},
-		{"PinnedHost", session.Options{HostID: cql.Some(remoteHostID)}},
+		{"PinnedHost", session.Options{Target: cql.Some(metadata.Target{HostID: remoteHostID})}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, remote := twoDatacenters(t, routing.Options{})

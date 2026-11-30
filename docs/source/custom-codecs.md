@@ -171,7 +171,7 @@ buffered decoder by accumulating an entire streamed cell.
 A streaming decoder that fills a slice makes room for its elements with
 `cql.StreamValueReader.Reserve`. Within the slice's capacity it does
 nothing. Beyond it, it grows the slice when the row's growth budget,
-`execopt.StreamLimits.MaxGrowBytes` (1 MiB per row unless set), covers the
+`execopt.StreamOptions.MaxGrowBytes` (1 MiB per row unless set), covers the
 extra bytes, and otherwise
 fails with `cql.StreamCapacityError`. The built-in decoders use it too, so
 they share one budget per row. A decoder that does not use it must report

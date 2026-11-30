@@ -22,7 +22,7 @@ func unpreparedQuery[P, R any](s *implCluster.Core, statement binding.Statement[
 	if err != nil {
 		return nil, err
 	}
-	return newUnpreparedQuery(s, statement, options)
+	return newUnpreparedQuery(s, statement, options, nil)
 }
 
 // unpreparedStreamQuery uses the same owned input and receive-mode contract

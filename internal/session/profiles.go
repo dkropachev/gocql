@@ -11,6 +11,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/routing"
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/internal/transport"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/retry"
 	routing2 "github.com/scylladb/gocql/v2/routing"
@@ -36,9 +37,10 @@ type Options struct {
 	// Now is the server's current time in seconds since the Unix epoch,
 	// sent as now_in_seconds.
 	Now         cql.Option[int32]
-	ShardID     cql.Option[uint32]
 	Consistency cql.Option[cql.Consistency]
-	HostID      cql.Option[cql.UUID]
+	// Target pins the execution to a host, and to a shard of it when its
+	// ShardID is set.
+	Target cql.Option[metadata.Target]
 	// SerialConsistency, when set, replaces the profile's serial
 	// consistency; it must be SERIAL or LOCAL_SERIAL.
 	SerialConsistency cql.Option[cql.Consistency]
@@ -46,12 +48,9 @@ type Options struct {
 	// CQLTrace, set true, traces the execution; set false, it turns off a
 	// trace that options it is laid over ask for.
 	CQLTrace cql.Option[bool]
-	// AnyShardFallback, set true, lets a request pinned to ShardID use
-	// another shard of HostID.
-	AnyShardFallback cql.Option[bool]
-	// NoSessionObserver, set true, leaves the session's observer out of the
+	// SessionObserver, set false, leaves the session's observer out of the
 	// execution, so Observer alone, or nothing, observes it.
-	NoSessionObserver cql.Option[bool]
+	SessionObserver cql.Option[bool]
 }
 
 type InternalResolvedOptions struct {
@@ -138,14 +137,11 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 	if options.Prefetch.Set && (p.Prefetch < 0 || p.Prefetch > 1) {
 		return InternalResolvedOptions{}, cqltype.TypeValidation("prefetch", "must be zero or one")
 	}
-	if options.HostID.Set && options.HostID.Value.IsZero() {
-		return InternalResolvedOptions{}, cqltype.TypeValidation("host ID", "empty UUID")
+	if options.Target.Set && options.Target.Value.HostID.IsZero() {
+		return InternalResolvedOptions{}, cqltype.TypeValidation("Target", "empty host ID")
 	}
-	if options.ShardID.Set && !options.HostID.Set {
-		return InternalResolvedOptions{}, cqltype.TypeValidation("shard", "requires a host ID")
-	}
-	if options.AnyShardFallback.Value && !options.ShardID.Set {
-		return InternalResolvedOptions{}, cqltype.TypeValidation("AnyShardFallback", "requires a shard ID")
+	if options.Target.Set && options.Target.Value.AnyShardFallback && !options.Target.Value.ShardID.Set {
+		return InternalResolvedOptions{}, cqltype.TypeValidation("Target", "AnyShardFallback requires a shard ID")
 	}
 	keys := make(map[string]bool, len(options.CustomPayload))
 	for _, entry := range options.CustomPayload {

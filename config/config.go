@@ -670,9 +670,9 @@ func (c Config) DefaultProfile() Profile {
 	return publicProfile(*c.settings.DefaultProfile)
 }
 
-// Observer returns the hooks WithObserver chose, which a session connected
-// with c also returns from Session.Observer; the zero Hooks without them or
-// for the zero Config.
+// Observer returns the hooks WithObserver chose, which every execution of a
+// session connected with c calls unless its execopt.Options.SessionObserver
+// is cql.Some(false); the zero Hooks without them or for the zero Config.
 func (c Config) Observer() observe.Hooks {
 	if c.settings == nil {
 		return observe.Hooks{}

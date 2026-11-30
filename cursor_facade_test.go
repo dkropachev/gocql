@@ -289,14 +289,13 @@ func TestCursorAll(t *testing.T) {
 }
 
 // TestCollect gathers the rows of a sequence, copying each yielded row, and
-// stops at the first error with the rows read before it.
+// stops at the first error with the rows read before it, or at a row yielded
+// through the same pointer as the one before it, as All with a dst yields.
 func TestCollect(t *testing.T) {
 	seq := func(n int, fail error) func(func(*int, error) bool) {
 		return func(yield func(*int, error) bool) {
-			var dst int
 			for i := range n {
-				dst = i
-				if !yield(&dst, nil) {
+				if !yield(&i, nil) {
 					return
 				}
 			}
@@ -316,5 +315,31 @@ func TestCollect(t *testing.T) {
 	}
 	if got, err = Collect(seq(0, nil)); err != nil || got != nil {
 		t.Fatalf("Collect of nothing = %v, %v; want nil", got, err)
+	}
+	shared := func(yield func(*int, error) bool) {
+		var dst int
+		for i := range 3 {
+			dst = i
+			if !yield(&dst, nil) {
+				return
+			}
+		}
+	}
+	got, err = Collect(shared)
+	var v *cql.ValidationError
+	if !errors.As(err, &v) || v.Field != "dst" || len(got) != 1 || got[0] != 0 {
+		t.Fatalf("Collect through one destination = %v, %v; want [0] and a dst cql.ValidationError", got, err)
+	}
+	// Values of a zero-size row may share an address without aliasing.
+	empty := func(yield func(*cql.EmptyRow, error) bool) {
+		var row cql.EmptyRow
+		for range 3 {
+			if !yield(&row, nil) {
+				return
+			}
+		}
+	}
+	if rows, err := Collect(empty); err != nil || len(rows) != 3 {
+		t.Fatalf("Collect of empty rows = %d rows, %v; want 3", len(rows), err)
 	}
 }

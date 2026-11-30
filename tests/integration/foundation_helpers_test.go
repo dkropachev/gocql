@@ -52,6 +52,15 @@ func bindOptions[O fixtureOptions](session *gocql.Session, v O) execopt.Compiled
 	panic("unreachable fixture options type")
 }
 
+// streamOptions returns the stream options of a buffered stream, or of an
+// incremental one with the default limits.
+func streamOptions(incremental bool) execopt.StreamOptions {
+	if incremental {
+		return execopt.StreamOptions{Incremental: cql.Some(execopt.IncrementalLimits{})}
+	}
+	return execopt.StreamOptions{}
+}
+
 // prepareFixture preserves connection injection only inside these historical
 // protocol fixtures. Public preparation remains free of transport hooks.
 func prepareFixture[P, R any, O fixturePrepareOptions](ctx context.Context, session *gocql.Session, statement cql.Statement[P, R], options O) (*gocql.Prepared[P, R], error) {

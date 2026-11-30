@@ -151,7 +151,7 @@ func (a *v2Adapter) Case(name string, id, n int) (op, error) {
 		if err != nil {
 			return nil, err
 		}
-		sq, err := readStream.Worker(execopt.StreamOptions{Incremental: name == "B4" || name == "B9"})
+		sq, err := readStream.Worker(streamOptions(name == "B4" || name == "B9"))
 		if err != nil {
 			return nil, err
 		}
