@@ -42,6 +42,10 @@ type Statement[P, R any] struct {
 	// idempotent, and execopt.Options.Idempotent overrides both for one
 	// execution.
 	Idempotent bool
+	// selectBuilt marks a statement Select built: preparation and
+	// unprepared execution reject one that is not a SELECT. Copies and the
+	// With methods keep it.
+	selectBuilt bool
 }
 
 // NoParams is the one spelling of "no parameters", at both ends: pass it to
@@ -64,14 +68,17 @@ func NewStatement[P, R any](text string, params ParamEncoder[P], rows RowDecoder
 	return Statement[P, R]{CQL: text, Params: params, Rows: rows}
 }
 
-// Select returns a statement that reads rows, such as a SELECT, with params
-// and rows, its type arguments inferred from them. A read runs as often as it
-// is retried without changing anything, so it is Idempotent. Build a
-// conditional statement, one whose CQL is an INSERT, UPDATE, DELETE or BATCH
-// with an IF or whose rows is a CASRows decoder, with NewStatement instead: a
-// retry policy may run an Idempotent one again after it was applied.
+// Select returns a statement that reads rows, a SELECT, with params and rows,
+// its type arguments inferred from them. A read runs as often as it is
+// retried without changing anything, so it is Idempotent. The statement
+// remembers that Select built it, also in its copies: preparation and
+// unprepared execution reject it with a ValidationError when its CQL is not
+// a SELECT, so a write (an INSERT, UPDATE, DELETE or BATCH, a conditional
+// one or one of a counter included) never runs Idempotent by accident.
+// Build any other statement with NewStatement, and mark it with
+// WithIdempotent(true) when running it twice is safe.
 func Select[P, R any](text string, params ParamEncoder[P], rows RowDecoder[R]) Statement[P, R] {
-	return Statement[P, R]{CQL: text, Params: params, Rows: rows, Idempotent: true}
+	return Statement[P, R]{CQL: text, Params: params, Rows: rows, Idempotent: true, selectBuilt: true}
 }
 
 // Write returns a statement that returns no rows, such as an INSERT, UPDATE

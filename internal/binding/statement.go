@@ -11,6 +11,7 @@ import (
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
+	"github.com/scylladb/gocql/v2/internal/link"
 	"github.com/scylladb/gocql/v2/internal/model"
 	"github.com/scylladb/gocql/v2/internal/syncx"
 	"github.com/scylladb/gocql/v2/internal/wire"
@@ -74,6 +75,25 @@ type Statement[P, R any] struct {
 	BindMarkers cql.Columns
 	Kind        cql.StatementKind
 	Idempotent  bool
+	// SelectBuilt marks a statement cql.Select built; ValidateStatement
+	// rejects one that is not a SELECT.
+	SelectBuilt bool
+}
+
+// publicStatement mirrors the layout of cql.Statement (TestPublicStatementLayout).
+type publicStatement[P, R any] struct {
+	CQL         string
+	Params      cql.ParamEncoder[P]
+	Rows        cql.RowDecoder[R]
+	BindMarkers cql.Columns
+	Idempotent  bool
+	selectBuilt bool
+}
+
+// FromPublic returns the engine's form of the public statement s.
+func FromPublic[P, R any](s *cql.Statement[P, R]) Statement[P, R] {
+	m := link.Mirror[publicStatement[P, R]](s)
+	return Statement[P, R]{CQL: m.CQL, Params: m.Params, Rows: m.Rows, BindMarkers: m.BindMarkers, Idempotent: m.Idempotent, SelectBuilt: m.selectBuilt}
 }
 
 // emptyParams and emptyRows fill a nil Params or Rows of a statement without
@@ -111,7 +131,28 @@ func ValidateStatement[P, R any](s *Statement[P, R]) error {
 		return err
 	}
 	s.Kind = kind
+	if s.SelectBuilt {
+		return CheckSelectBuilt(s.CQL, kind)
+	}
 	return nil
+}
+
+// CheckSelectBuilt rejects a statement cql.Select built that is not a read:
+// one that resolves conditional or whose first word is not SELECT, which
+// covers a counter write, always an UPDATE or a BATCH. Select marks its
+// statement Idempotent, and no write is safe to run twice by default.
+func CheckSelectBuilt(text string, kind cql.StatementKind) error {
+	first := strings.ToUpper(firstCQLWord(text))
+	var reason string
+	switch {
+	case kind == cql.ConditionalStatement:
+		reason = "is conditional"
+	case first != "SELECT":
+		reason = fmt.Sprintf("is a %s, not a SELECT", first)
+	default:
+		return nil
+	}
+	return cqltype.TypeValidation("statement", "a statement built by cql.Select is Idempotent, and this one %s; build it with cql.NewStatement", reason)
 }
 
 // ResolveKind returns the kind a statement of kind, text and row decoder

@@ -5,9 +5,11 @@ package binding
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/internal/link"
 )
 
 func TestStatement(t *testing.T) {
@@ -155,5 +157,60 @@ func TestInternalNamedMarkers(t *testing.T) {
 		if got := InternalNamedMarkers(text); got != want {
 			t.Errorf("InternalNamedMarkers(%q) = %v", text, got)
 		}
+	}
+}
+
+// TestPublicStatementLayout checks that publicStatement mirrors cql.Statement,
+// whose field types do not depend on its type arguments.
+func TestPublicStatementLayout(t *testing.T) {
+	if err := link.CheckLayout[cql.Statement[cql.EmptyParams, cql.EmptyRow], publicStatement[cql.EmptyParams, cql.EmptyRow]](); err != nil {
+		t.Fatal(err)
+	}
+	if err := link.CheckLayout[cql.Statement[[]int64, map[string]any], publicStatement[[]int64, map[string]any]](); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSelectBuilt checks that a statement cql.Select built keeps its mark
+// through copies and With methods, that a SELECT validates, and that a
+// conditional write, a counter write or any other write is rejected with a
+// ValidationError pointing to cql.NewStatement, while the same text built
+// by cql.NewStatement, Idempotent or not, is accepted.
+func TestSelectBuilt(t *testing.T) {
+	read := cql.Select("SELECT v FROM ks.t WHERE k = 1", cql.NoParams, cql.Row[cql.EmptyRow]())
+	s := FromPublic(&read)
+	if !s.SelectBuilt || !s.Idempotent {
+		t.Fatalf("FromPublic(Select) = SelectBuilt %v, Idempotent %v", s.SelectBuilt, s.Idempotent)
+	}
+	if err := ValidateStatement(&s); err != nil {
+		t.Fatalf("SELECT rejected: %v", err)
+	}
+	copied := read.WithBindMarkers().WithIdempotent(true)
+	if s := FromPublic(&copied); !s.SelectBuilt {
+		t.Fatal("With methods dropped the Select mark")
+	}
+	for name, text := range map[string]string{
+		"Conditional": "UPDATE ks.t SET v = 1 WHERE k = 1 IF v = 0",
+		"Counter":     "UPDATE ks.c SET n = n + 1 WHERE k = 1",
+		"Insert":      "INSERT INTO ks.t (k, v) VALUES (1, 2)",
+		"Batch":       "BEGIN COUNTER BATCH UPDATE ks.c SET n = n + 1 WHERE k = 1 APPLY BATCH",
+	} {
+		t.Run(name, func(t *testing.T) {
+			statement := read
+			statement.CQL = text
+			s := FromPublic(&statement)
+			err := ValidateStatement(&s)
+			var validation *cql.ValidationError
+			if !errors.As(err, &validation) || !strings.Contains(err.Error(), "cql.NewStatement") {
+				t.Fatalf("ValidateStatement = %v, want a ValidationError naming cql.NewStatement", err)
+			}
+			for _, idempotent := range []bool{false, true} {
+				plain := cql.NewStatement(text, cql.NoParams, cql.Row[cql.EmptyRow]()).WithIdempotent(idempotent)
+				s := FromPublic(&plain)
+				if err := ValidateStatement(&s); err != nil {
+					t.Fatalf("NewStatement(Idempotent %v) rejected: %v", idempotent, err)
+				}
+			}
+		})
 	}
 }

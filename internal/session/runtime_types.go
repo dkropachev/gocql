@@ -242,7 +242,10 @@ func (r *InternalExecutionRequest) statementKind() cql.StatementKind {
 // Idempotent when set, else whether its statement or its profile is. The
 // profile's Idempotent does not mark a conditional request, a SERIAL read
 // included, or a counter write, which are never safe to replay: only the
-// statement's own flag or the options' do.
+// statement's own flag or the options' do. A statement's own flag is an
+// explicit opt-in: cql.Select sets it, but preparation and unprepared
+// binding reject a Select-built statement that is not a SELECT
+// (binding.CheckSelectBuilt), so it never marks a write.
 func (r *InternalExecutionRequest) isIdempotent() bool {
 	if r.options == nil { // refused before its options were resolved
 		return r.idempotent
