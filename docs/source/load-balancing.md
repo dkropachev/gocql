@@ -12,7 +12,7 @@ datacenter/rack preference, remote fallback, latency ordering, and turns off
 token awareness (`NoTokenAware`), replica shuffling (`FixedReplicaOrder`) or
 leader-aware routing (`NoLeaderAware`). The zero `routing.Options` is the
 default policy. Invalid options, such as a negative `MaxRemoteHostsPerDC`,
-fail `ProfileBuilder.Build` and `ConfigBuilder.Build` with a
+fail `ProfileBuilder.Validate` and `ConfigBuilder.Build` with a
 `cql.ValidationError` whose `Field` names the option
 (`Options.MaxRemoteHostsPerDC`, `Options.Latency.ExclusionThreshold`), and
 so does the policy's `Validate`. `routing.SingleTarget` pins a typed

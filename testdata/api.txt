@@ -232,8 +232,7 @@ package config
 		config.Profile field Prefetch bool
 		config.Profile method (T) Builder() *config.ProfileBuilder
 	type config.ProfileBuilder struct
-		config.ProfileBuilder method (*T) Build() (config.Profile, error)
-		config.ProfileBuilder method (*T) MustBuild() config.Profile
+		config.ProfileBuilder method (*T) Validate() error
 		config.ProfileBuilder method (*T) WithCQLTraceSampler(sample func(routing.Info) bool) *config.ProfileBuilder
 		config.ProfileBuilder method (*T) WithConsistency(c cql.Consistency) *config.ProfileBuilder
 		config.ProfileBuilder method (*T) WithIdempotent(on bool) *config.ProfileBuilder
@@ -1301,7 +1300,7 @@ package endpoint
 	type endpoint.DialTarget struct
 		endpoint.DialTarget field LocalAddress net/netip.AddrPort
 		endpoint.DialTarget field Network string
-		endpoint.DialTarget field Address string
+		endpoint.DialTarget field DialAddress string
 		endpoint.DialTarget field Endpoint endpoint.Address
 		endpoint.DialTarget field Host metadata.HostSnapshot
 		endpoint.DialTarget field ShardID cql.Option[uint32]

@@ -126,6 +126,32 @@ func TestNotAllowedEndsConnectRetry(t *testing.T) {
 	}
 }
 
+// TestPasswordEmptyUsername checks that an empty username fails Password's
+// Validate and Start, and PasswordFunc's Start, with a WithAuth
+// cql.ValidationError that ends connect retries, so unset credentials never
+// reach a server that would let them in as anonymous.
+func TestPasswordEmptyUsername(t *testing.T) {
+	ctx := context.Background()
+	if v, ok := errors.AsType[*cql.ValidationError](Password("", "pass").(Validator).Validate()); !ok || v.Field != "WithAuth" {
+		t.Fatalf("Validate of an empty username = %v, want a WithAuth ValidationError", v)
+	}
+	for name, p := range map[string]Provider{
+		"Password":     Password("", ""),
+		"PasswordFunc": PasswordFunc(func(context.Context) (string, string, error) { return "", "pass", nil }),
+	} {
+		_, response, err := p.Start(ctx, metadata.HostSnapshot{}, ScyllaTransitionalAuthenticator)
+		if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithAuth" || response.Valid {
+			t.Fatalf("%s: Start = %q, %v; want a WithAuth ValidationError", name, response.Value, err)
+		}
+		if k := cqlerr.KindOf(err); k != cqlerr.KindInvalid {
+			t.Fatalf("%s: KindOf = %v, want KindInvalid", name, k)
+		}
+	}
+	if err := PasswordFunc(func(context.Context) (string, string, error) { return "", "", nil }).(Validator).Validate(); err != nil {
+		t.Fatalf("PasswordFunc.Validate = %v, want nil: the username is known only per connection", err)
+	}
+}
+
 // TestPasswordFunc asks for the credentials once per Start, sends them as
 // Password does, and reports their errors.
 func TestPasswordFunc(t *testing.T) {

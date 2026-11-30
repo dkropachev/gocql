@@ -25,13 +25,14 @@ type DialTarget struct {
 	// cqlerr.ErrScyllaSourcePortAlreadyInUse, and the driver tries the next
 	// port of the shard.
 	LocalAddress netip.AddrPort
-	// Network and Address are the network and address to dial, as for
-	// net.Dialer.DialContext.
-	Network, Address string
-	// Endpoint is the endpoint Address dials, as the address translator
+	// Network and DialAddress are the network and the resolved address to
+	// dial, as for net.Dialer.DialContext: an IP host:port, or a Unix
+	// socket path.
+	Network, DialAddress string
+	// Endpoint is the endpoint DialAddress dials, as the address translator
 	// returned it: its host is the DNS name the translator named, which
-	// Address holds resolved, or else the IP address dialed. It is the zero
-	// Address for a Unix socket.
+	// DialAddress holds resolved, or else the IP address dialed. It is the
+	// zero Address for a Unix socket.
 	Endpoint Address
 	// Host is the host the connection is for.
 	Host metadata.HostSnapshot
@@ -80,5 +81,5 @@ func (DefaultDialer) DialContext(ctx context.Context, target DialTarget) (net.Co
 		}
 		n.LocalAddr = net.TCPAddrFromAddrPort(target.LocalAddress)
 	}
-	return n.DialContext(ctx, target.Network, target.Address)
+	return n.DialContext(ctx, target.Network, target.DialAddress)
 }

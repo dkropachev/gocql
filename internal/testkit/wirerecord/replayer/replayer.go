@@ -58,7 +58,7 @@ func (d *ReplayDialer) DialContext(ctx context.Context, target endpoint.DialTarg
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return NewConnectionReplayer(path.Join(d.dir, fmt.Sprintf("%s-%d", target.Address, sourcePort)), d.comp)
+	return NewConnectionReplayer(path.Join(d.dir, fmt.Sprintf("%s-%d", target.DialAddress, sourcePort)), d.comp)
 }
 
 // NewConnectionReplayer answers requests from the recording at fname.

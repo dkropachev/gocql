@@ -28,9 +28,9 @@ type passwordAuth struct {
 // server asks for any other class fails before the credentials are sent, so
 // they reach only servers that are expected to check them; no allowed class
 // sends them to any server that asks, as v1's PasswordAuthenticator did with
-// no AllowedAuthenticators. Classes are compared exactly. Credentials that
-// contain NUL cannot be sent, and config.ConfigBuilder.Build rejects them
-// through Validate. A server that names a class allowed does not list
+// no AllowedAuthenticators. Classes are compared exactly. An empty
+// username, or credentials that contain NUL, cannot be sent, and
+// config.ConfigBuilder.Build rejects them through Validate. A server that names a class allowed does not list
 // fails the connection with an error that wraps ErrNotAllowed.
 func Password(username, password string, allowed ...string) Provider {
 	return passwordAuth{username: username, password: password, allowed: slices.Clone(allowed)}
@@ -48,8 +48,9 @@ func (p passwordAuth) GoString() string { return p.String() }
 // LogValue is String, for log/slog.
 func (p passwordAuth) LogValue() slog.Value { return slog.StringValue(p.String()) }
 
-// Validate rejects a username or password that contains NUL, which the
-// PLAIN response cannot carry, with a cql.ValidationError for "WithAuth".
+// Validate rejects an empty username, and a username or password that
+// contains NUL, which the PLAIN response cannot carry, with a
+// cql.ValidationError for "WithAuth".
 func (p passwordAuth) Validate() error {
 	return validPlain(p.username, p.password, "auth.Password")
 }
@@ -70,9 +71,35 @@ type passwordFuncAuth struct {
 // through, with the connection's setup context, from many goroutines at
 // once: it must be safe for concurrent use and honour ctx. Connections
 // already open keep the credentials they authenticated with. An error from
-// get fails the connection, wrapped; credentials that contain NUL fail it
-// with a cql.ValidationError. allowed works as for Password. Build rejects
-// a nil get.
+// get fails the connection, wrapped; an empty username, or credentials that
+// contain NUL, fail it with a cql.ValidationError, which also ends
+// config.ConfigBuilder.WithConnectRetry's retries. allowed works as for
+// Password. Build rejects a nil get.
+//
+// A session opens about one connection per shard of every node at once, at
+// Connect and whenever many connections reconnect, so get should not fetch
+// from a secret store on every call. Serve cached credentials and refresh
+// them when they expire:
+//
+//	var (
+//		mu         sync.Mutex
+//		user, pass string
+//		expires    time.Time
+//	)
+//	get := func(ctx context.Context) (string, string, error) {
+//		mu.Lock()
+//		defer mu.Unlock()
+//		if time.Now().Before(expires) {
+//			return user, pass, nil
+//		}
+//		u, p, ttl, err := fetchFromVault(ctx)
+//		if err != nil {
+//			return "", "", err
+//		}
+//		user, pass, expires = u, p, time.Now().Add(ttl)
+//		return user, pass, nil
+//	}
+//	provider := auth.PasswordFunc(get, auth.PasswordAuthenticator)
 func PasswordFunc(get func(ctx context.Context) (user, password string, err error), allowed ...string) Provider {
 	return passwordFuncAuth{credentials: get, allowed: slices.Clone(allowed)}
 }
@@ -120,8 +147,13 @@ func checkAllowed(authenticator string, allowed []string, provider string) error
 	return nil
 }
 
-// validPlain rejects credentials the PLAIN response cannot carry.
+// validPlain rejects credentials the PLAIN response cannot carry, and an
+// empty username, which no server accepts and which
+// ScyllaTransitionalAuthenticator would let in as anonymous.
 func validPlain(username, password, provider string) error {
+	if username == "" {
+		return &cql.ValidationError{Field: "WithAuth", Err: errors.New(provider + " has an empty username")}
+	}
 	if strings.ContainsRune(username, 0) || strings.ContainsRune(password, 0) {
 		return &cql.ValidationError{Field: "WithAuth", Err: errors.New(provider + " credentials contain NUL")}
 	}

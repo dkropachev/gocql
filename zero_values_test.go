@@ -128,8 +128,8 @@ func TestZeroValuesRejected(t *testing.T) {
 		WithPartitioner("p", nil).
 		Build()
 	requireValidation(t, "zero ConfigBuilder with settings", err)
-	_, err = new(config.ProfileBuilder).WithPageSize(10).Build()
-	requireValidation(t, "zero ProfileBuilder.Build", err)
+	err = new(config.ProfileBuilder).WithPageSize(10).Validate()
+	requireValidation(t, "zero ProfileBuilder.Validate", err)
 	_, err = config.New(config.ScyllaV4, "127.0.0.1").WithDefaultProfile(config.Profile{}.Builder()).Build()
 	requireValidation(t, "WithDefaultProfile(zero Profile)", err)
 	_, err = config.NewTLSFileSource(nil, config.TLSFiles{}, 0)

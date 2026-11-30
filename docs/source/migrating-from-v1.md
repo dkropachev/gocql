@@ -30,8 +30,10 @@ packages are named `gocql`.
 - **Configuration is built and validated.** `config.New(...)` returns a
   builder; `Build` validates every setting and returns an immutable
   `config.Config`. Per-request defaults (consistency, timeouts, paging, retry,
-  routing, speculation) live in a `config.Profile`, and per-call overrides in
-  `execopt.Options`.
+  routing, speculation) are set on a `config.ProfileBuilder`, and per-call
+  overrides in `execopt.Options`. A zero duration means the default for a
+  bound the driver always applies, such as `WithConnectTimeout`, and off for
+  an optional one, such as `WithReadStallTimeout`.
 - **Errors live in `cqlerr`.** Server errors are typed
   (`*cqlerr.WriteTimeoutError`, `*cqlerr.UnavailableError`, ...), and
   `cqlerr.ExecutionStatusOf` reports whether a failed request may have
@@ -93,14 +95,14 @@ defer session.Close()
 | `cluster.Keyspace` | `WithKeyspace(name)` |
 | `cluster.Consistency`, `SerialConsistency`, `PageSize`, `Timeout` | `WithDefaultProfile` with a profile from `config.NewProfile()` and `WithConsistency`, `WithSerialConsistency`, `WithPageSize`, `WithPageTimeout`. v1's `Timeout` bounded one request frame, one page; `WithPageTimeout` does the same. `WithTimeout` instead bounds the whole execution, every page and the time between pages included |
 | `cluster.DefaultIdempotence` | `WithIdempotent(true)` on the default profile's `config.NewProfile()` builder: every statement the profile runs is idempotent unless `execopt.Options.Idempotent` says otherwise |
-| `cluster.ConnectTimeout` | `WithConnectTimeout(d)` |
+| `cluster.ConnectTimeout` | `WithConnectTimeout(d)`; zero keeps the 5s default |
 | `cluster.WriteTimeout`, `cluster.ReadTimeout` | `WithWriteStallTimeout(d)` and `WithReadStallTimeout(d)`, which drop a connection whose socket accepts or delivers no bytes for d. They are not request timeouts: v1's `Timeout` is the profile's `WithTimeout` |
 | limits on frame sizes, metadata depth and paging state (none in v1) | `WithLimits(config.Limits{...})`; a zero field keeps its default |
 | `cluster.NumConns` | `WithPool(config.PerShard{Connections: n})` keeps shard awareness on ScyllaDB; `WithPool(config.PerHost{Connections: n})` keeps n per node |
 | `cluster.MaxExcessShardConnectionsRate` | `WithPool(config.PerShard{MaxExcess: cql.Some(n)})`, a number of connections per shard rather than a rate |
 | `cluster.MaxRequestsPerConn` | `WithLimits(config.Limits{MaxRequestsPerConnection: n})` |
 | `cluster.Port` | `WithPort(port)` |
-| `cluster.Authenticator = gocql.PasswordAuthenticator{...}` | `WithAuth(auth.Password(user, password))`; v1's `AllowedAuthenticators` follow the password, `auth.Password(user, password, allowed...)`, with constants such as `auth.PasswordAuthenticator` for the classes, and as in v1 none allows any. A class not allowed fails with an error wrapping `auth.ErrNotAllowed`, which `WithConnectRetry` does not retry. `auth.PasswordFunc(get, allowed...)` asks `get` for the credentials of every connection, for rotating them. Other mechanisms implement `auth.Provider` |
+| `cluster.Authenticator = gocql.PasswordAuthenticator{...}` | `WithAuth(auth.Password(user, password))`; v1's `AllowedAuthenticators` follow the password, `auth.Password(user, password, allowed...)`, with constants such as `auth.PasswordAuthenticator` for the classes, and as in v1 none allows any. A class not allowed fails with an error wrapping `auth.ErrNotAllowed`, which `WithConnectRetry` does not retry. `auth.PasswordFunc(get, allowed...)` asks `get` for the credentials of every connection, for rotating them; `get` should serve cached credentials, since a session opens many connections at once. An empty username fails `Build` for `Password` and the connection for `PasswordFunc`. Other mechanisms implement `auth.Provider` |
 | `cluster.SslOpts` | `WithTLS(config.TLS{Config: tlsConfig})`; `config.LoadTLSFiles(base, config.TLSFiles{CertFile, KeyFile, CAFile})` reads v1's `CertPath`, `KeyPath` and `CaPath`, and `config.TLS{Source: files}` with a source from `config.NewTLSFileSource` reloads them. v1 skipped verification unless `EnableHostVerification` was set; v2 verifies by default: without a `ServerName` each connection checks that the node's certificate names its IP address, so a node certificate without its IP address needs the base's `ServerName` set to a name it carries, or `TLS.Identity` returning a `VerifyName` per node, or `ChainOnly` to check the chain alone. `InsecureSkipVerify` reproduces v1's default and is not recommended |
 | `cluster.Compressor` | `WithCompression(cql.LZ4Compression)` or `cql.SnappyCompression` |
 | `cluster.PoolConfig.HostSelectionPolicy` | the default policy is token-aware; `WithLocalDatacenter(dc)` and `WithLocalRack(rack)` set its locality, and `routing.NewPolicy(routing.Options{...})` in the profile's `WithRouting` changes the rest; see [load balancing](load-balancing.md) |
@@ -132,7 +134,7 @@ defer session.Close()
 | `cluster.IgnorePeerAddr` | no equivalent: use `WithAddressTranslator` to dial nodes elsewhere than they advertise |
 | `cluster.MaxRoutingKeyInfo` | no equivalent: routing key information comes from each prepared statement's metadata, cached with it under `WithPreparedCacheSize` |
 | `cluster.DisableSkipMetadata` | no equivalent: the driver decides for each execution whether to ask for result metadata |
-| `cluster.HostDialer` | no equivalent: `WithDialer(endpoint.Dialer)` dials an `endpoint.DialTarget`, and the driver applies TLS (`WithTLS`) on top; `DialTarget.Kind` and `DialTarget.Endpoint` name the endpoint dialed and its translated host |
+| `cluster.HostDialer` | no equivalent: `WithDialer(endpoint.Dialer)` dials an `endpoint.DialTarget`, and the driver applies TLS (`WithTLS`) on top; `DialTarget.Network` and `DialTarget.DialAddress` are the resolved address to dial, and `DialTarget.Kind` and `DialTarget.Endpoint` name the endpoint dialed and its translated host |
 | `cluster.AuthProvider` | no equivalent: an `auth.Provider` passed to `WithAuth` gets each connection's host in `Start` |
 | `cluster.WarningsHandlerBuilder` | no equivalent: `cql.Result.Warnings()` returns a request's warnings, and `cqlerr.ExecutionError.Result.Warnings()` those of a failed one |
 | `cluster.FrameHeaderObserver`, `cluster.StreamObserver`, `cluster.ConnectObserver` | no equivalent: `WithObserver(observe.Hooks{...})` observes requests and attempts, and `WithLogger` logs connection events |

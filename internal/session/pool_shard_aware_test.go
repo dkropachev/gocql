@@ -339,7 +339,7 @@ func TestShardAwarePool(t *testing.T) {
 			if target.ShardID.Set {
 				want = endpoint.PortShardAware
 			}
-			_, port, _ := net.SplitHostPort(target.Address)
+			_, port, _ := net.SplitHostPort(target.DialAddress)
 			if target.Kind != want || target.Endpoint.Host != "node.test" || fmt.Sprint(target.Endpoint.Port) != port {
 				t.Errorf("target %+v: want kind %v and endpoint node.test on the dialed port", target, want)
 			}

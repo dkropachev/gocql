@@ -21,7 +21,7 @@ func makeIntegrationShardAwareCluster() shardAwareTestCluster {
 				if target.LocalAddress.IsValid() {
 					ctx = context.WithValue(ctx, scyllaSourcePortCtx{}, target.LocalAddress.Port())
 				}
-				return dialer.DialContext(ctx, target.Network, target.Address)
+				return dialer.DialContext(ctx, target.Network, target.DialAddress)
 			}))
 			if noAdvancedShardAwareness {
 				cfg.WithPool(config.PerShard{ShardAwarePort: cql.Some(false)})

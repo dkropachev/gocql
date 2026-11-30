@@ -60,12 +60,12 @@ func (d *RecordDialer) DialContext(ctx context.Context, target endpoint.DialTarg
 		dialerWithLocalAddr.LocalAddr = net.TCPAddrFromAddrPort(target.LocalAddress)
 	}
 
-	conn, err = dialerWithLocalAddr.DialContext(ctx, target.Network, target.Address)
+	conn, err = dialerWithLocalAddr.DialContext(ctx, target.Network, target.DialAddress)
 	if err != nil {
 		return nil, err
 	}
 
-	rec, err := NewConnectionRecorder(path.Join(d.dir, fmt.Sprintf("%s-%d", target.Address, sourcePort)), conn, d.comp)
+	rec, err := NewConnectionRecorder(path.Join(d.dir, fmt.Sprintf("%s-%d", target.DialAddress, sourcePort)), conn, d.comp)
 	if err != nil {
 		// Nothing else will close conn: the recorder never took ownership of it, and
 		// the caller is handed a nil net.Conn alongside the error. Left open it strands

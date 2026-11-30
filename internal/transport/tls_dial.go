@@ -403,7 +403,7 @@ func (d *InternalV2TLSHostDialer) dial(ctx context.Context, host *implEndpoint.H
 				return nil, &connectivity.UnsupportedSettingError{Setting: "WithContactPoints", Reason: "a Unix socket contact point reaches only its local node, not another one"}
 			}
 		}
-		c, e := d.raw(ctx, endpoint.DialTarget{Host: snapshot, Network: "unix", Address: path})
+		c, e := d.raw(ctx, endpoint.DialTarget{Host: snapshot, Network: "unix", DialAddress: path})
 		if e != nil {
 			return nil, e
 		}
@@ -485,7 +485,7 @@ func (d *InternalV2TLSHostDialer) dialWith(ctx context.Context, host *implEndpoi
 					continue
 				}
 				attempt := target
-				attempt.Address = addr.String()
+				attempt.DialAddress = addr.String()
 				attempt.Kind, attempt.Endpoint = kind, dialedEndpoint(addr, name)
 				attempt.ShardID = cql.Option[uint32]{Value: uint32(shard), Set: true}
 				ip := d.InternalConfig.LocalAddress
@@ -525,7 +525,7 @@ func (d *InternalV2TLSHostDialer) dialWith(ctx context.Context, host *implEndpoi
 			addr = netip.AddrPortFrom(implEndpoint.InternalNetIPAddr(host.ConnectAddress()), uint16(port))
 			name = ""
 		}
-		target.Address = addr.String()
+		target.DialAddress = addr.String()
 		target.Kind, target.Endpoint = regularKind, dialedEndpoint(addr, name)
 		tlsName(name)
 		if regularKind == endpoint.PortCQL {

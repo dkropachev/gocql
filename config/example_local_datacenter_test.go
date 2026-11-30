@@ -5,6 +5,7 @@ package config_test
 
 import (
 	"github.com/scylladb/gocql/v2/config"
+	"github.com/scylladb/gocql/v2/execopt"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -21,10 +22,9 @@ func ExampleConfigBuilder_WithLocalDatacenter() {
 	analytics := routing.NewPolicy(routing.Options{Datacenter: "dc2"})
 	// Derive the profile from the session's, so only its routing differs;
 	// with a session, start from session.DefaultProfile().Builder().
-	profile, err := cfg.DefaultProfile().Builder().WithRouting(analytics).Build()
-	if err != nil {
-		panic(err)
-	}
-	// Connect with cfg; run analytics reads with execopt.Options{Profile: &profile}.
-	_, _ = cfg, profile
+	profile := cfg.DefaultProfile().Builder().WithRouting(analytics)
+	// Connect with cfg, and run analytics reads with these options, compiled
+	// once with session.CompileOptions.
+	opts := execopt.Options{Profile: profile}
+	_, _ = cfg, opts
 }

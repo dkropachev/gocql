@@ -97,7 +97,16 @@ cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
 ```
 
 `ProfileBuilder.WithPrefetch(false)` disables prefetch and `WithPrefetch(true)` restores it.
-Zero optional timeouts disable their budget. A nil provider or policy restores
+A zero duration follows one rule. A bound the driver always applies treats
+zero as its default: `WithConnectTimeout(0)` is 5s, `WithDNSTimeout(0)` is 5s,
+a zero `WithHeartbeat` timeout is 30s, and a zero `Metadata.Timeout`,
+`SchemaChange.Timeout` or `SchemaChange.Poll` is its default too. An optional
+feature treats zero as off: the stall timeouts, the heartbeat interval, the
+log rate limit, the prepared statement cache, error statement text and the
+profile's timeouts. A `cql.Option` field keeps its default while unset, and a
+set zero turns it off. So a value left unset in a flag, an environment
+variable or a file can be passed as is. `Build` rejects a negative duration.
+A nil provider or policy restores
 the driver's default: `WithReconnect(nil)` the default backoff,
 `endpoint.Backoff{Min: time.Second, Max: 32 * time.Second, Jitter: true}`, `ProfileBuilder.WithRetry(nil)` `retry.Safe{MaxAttempts: 3}`
 and `WithRouting(nil)` the default routing policy. Turning a policy off takes
@@ -108,16 +117,22 @@ client timestamp so the server assigns one. `WithDefaultProfile(builder)`
 copies a `ProfileBuilder` and replaces the complete profile with it; the
 configuration's `Build` validates it, and a `cql.ValidationError` names the
 profile's setter, such as `WithPageSize`, in its `Field`. `NewProfile` starts
-a builder from the driver's defaults; a `config.Profile{...}` literal would leave every
-unset field zero, so `Build` rejects it. A built profile may be copied and its
-fields edited. Later calls on a supplied builder do not affect the
-configuration. To change a few fields of a profile, derive a builder from it
-with `Profile.Builder`; `Config.DefaultProfile` reads a built configuration's
-default profile back:
+a builder from the driver's defaults. `ProfileBuilder.Validate` checks a
+builder early, such as a package-level one in a test. Later calls on a
+supplied builder do not affect the configuration.
+
+A `config.Profile` is a read-only snapshot: `Config.DefaultProfile` and
+`Session.DefaultProfile` return one, and nothing takes one. To change a few
+settings of a profile, derive a builder from it with `Profile.Builder` and
+pass the builder, to `WithDefaultProfile` or to `execopt.Options.Profile`:
 
 ```go
-reads := cfg.DefaultProfile().Builder().WithConsistency(cql.ConsistencyOne).MustBuild()
+reads := session.DefaultProfile().Builder().WithConsistency(cql.ConsistencyOne)
+opts, err := session.CompileOptions(execopt.Options{Profile: reads})
 ```
+
+A `config.Profile{...}` literal leaves every unset field zero instead of the
+driver's default, so a builder derived from it fails validation.
 
 `Config.Observer` returns the hooks `WithObserver` chose, which
 `Session.Observer` also returns. `Metadata.IgnoreEvents` lists the server
@@ -157,8 +172,8 @@ Queries copy parameters during admission; the next execution waits within its
 context for the preceding execution to drain.
 
 `endpoint.Dialer` receives a typed `endpoint.DialTarget` and customizes host
-setup. Besides the network address to dial, the target names the endpoint
-dialed (`Kind`, an `endpoint.PortKind`) and the address translator's answer for
+setup. Besides the network and resolved address to dial (`Network`,
+`DialAddress`), the target names the endpoint dialed (`Kind`, an `endpoint.PortKind`) and the address translator's answer for
 it (`Endpoint`, whose host may be a DNS name). Hooks honor context cancellation and the selected endpoint/source.
 `endpoint.Resolver`, `endpoint.Translator`, `HostFilter` and `ReconnectPolicy` are
 independent extension points. Synchronous callbacks must be prompt and must
@@ -186,6 +201,9 @@ the default name a TLS connection dialed on that endpoint sends and verifies,
 in place of the node's IP address. A translation or lookup error fails the
 attempt like a dial error, except for a shard-aware port, whose attempt falls
 back to the CQL or TLS port.
+A contact point is translated too, before it is discovered: its
+`Peer.HostID` is the zero UUID, so a translator that builds per-node names
+from the host ID returns `endpoint.AddressOf(addr)` for it.
 `endpoint.TranslatorFunc` adapts a function.
 
 To restrict a session to the node with one host ID, for example one taken

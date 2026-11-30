@@ -112,11 +112,10 @@ func testIfPolicyInitializedProperly(t *testing.T, cluster config.Config, keyspa
 		policy := routing.NewPolicy(options)
 		builder := config.NewProfile()
 		fixtureProfile(builder)
-		profile, err := builder.WithRouting(policy).Build()
-		if err != nil {
+		handle := builder.WithRouting(policy)
+		if err := handle.Validate(); err != nil {
 			t.Fatal(err)
 		}
-		handle := profile.Builder()
 		rows, err := prepared.Run(ctx, key, bindOptions(session, execopt.Options{Profile: handle, Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}}))
 		if err != nil {
 			t.Fatal(err)

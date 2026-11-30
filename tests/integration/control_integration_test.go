@@ -17,7 +17,7 @@ type unixSocketDialer struct {
 }
 
 func (d unixSocketDialer) DialContext(ctx context.Context, target endpoint.DialTarget) (net.Conn, error) {
-	return d.dialer.DialContext(ctx, target.Network, target.Address)
+	return d.dialer.DialContext(ctx, target.Network, target.DialAddress)
 }
 
 type unixSocketNoReconnect struct{}

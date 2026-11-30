@@ -16,16 +16,18 @@ import (
 	"github.com/scylladb/gocql/v2/routing"
 )
 
-// Profile supplies reusable execution defaults. Build one with NewProfile and
-// ProfileBuilder.Build. A Profile written as a literal, such as
-// config.Profile{PageSize: 1000}, would leave every other field zero instead of
-// the driver's default (consistency ANY, no retries, no timeout, no
-// prefetch), so ConfigBuilder.WithDefaultProfile, gocql's query
-// constructors and gocql.Session.CompileOptions reject it with a validation error.
-// A built Profile may be copied and its fields changed: the copy stays built.
-// Config and query construction snapshot its fields; policy objects stay shared.
+// Profile is a read-only snapshot of execution defaults, as
+// Config.DefaultProfile and gocql.Session.DefaultProfile return them. Its
+// fields are for reading, and nothing takes a Profile: to run with other
+// defaults, derive a ProfileBuilder from it with Builder, or start one with
+// NewProfile, and pass the builder to ConfigBuilder.WithDefaultProfile or
+// execopt.Options.Profile. Policy objects stay shared with the profile they
+// came from.
 //
-// The zero Profile is such a literal, and is rejected the same way.
+// The zero Profile, like a literal such as config.Profile{PageSize: 1000},
+// holds zero fields instead of the driver's defaults (consistency ANY, no
+// retries, no prefetch), so a builder derived from it fails
+// ProfileBuilder.Validate.
 type Profile struct {
 	// Retry is the retry policy; nil is the default, retry.Safe{MaxAttempts:
 	// 3}, as for ProfileBuilder.WithRetry. retry.NeverRetry{} disables retries.
@@ -63,18 +65,20 @@ type Profile struct {
 	// Prefetch makes Rows request the next page as soon as a page arrives,
 	// as ProfileBuilder.WithPrefetch describes.
 	Prefetch bool
-	// built reports that ProfileBuilder.Build made the profile.
+	// built reports that the driver returned the profile.
 	built bool
 }
 
 // Builder returns a ProfileBuilder that starts from p's values, so a profile
-// can be derived from another, such as Config.DefaultProfile:
+// can be derived from another, such as gocql.Session.DefaultProfile:
 //
-//	reads := cfg.DefaultProfile().Builder().WithConsistency(cql.ConsistencyOne).MustBuild()
+//	reads := session.DefaultProfile().Builder().WithConsistency(cql.ConsistencyOne)
+//	opts, err := session.CompileOptions(execopt.Options{Profile: reads})
 //
-// Changes to the builder do not reach p. Build rejects a builder derived
-// from a Profile that ProfileBuilder.Build did not make, such as a literal
-// or the zero Profile, as WithDefaultProfile rejects that Profile.
+// Changes to the builder do not reach p. A builder derived from a Profile
+// the driver did not return, such as a literal or the zero Profile, fails
+// ProfileBuilder.Validate, and WithDefaultProfile and execopt.Options.Profile
+// reject it the same way.
 func (p Profile) Builder() *ProfileBuilder {
 	return &ProfileBuilder{profile: internalProfile(p), started: true}
 }
@@ -143,7 +147,7 @@ func (w SchemaChangeWait) String() string {
 }
 
 // defaultRouting is the policy of a Profile whose Routing was set to nil
-// after Build, shared so that converting such a profile allocates none.
+// after the driver returned it, shared so that converting such a profile allocates none.
 var defaultRouting = sync.OnceValue(implSettings.DefaultRouting)
 
 func internalProfile(p Profile) implSettings.Profile {
@@ -187,7 +191,6 @@ func prefetchPages(on bool) int {
 
 func init() {
 	link.Set(link.ConfigResolve, Config.resolved)
-	link.Set(link.ProfileToEngine, internalProfile)
 	link.Set(link.ProfileFromEngine, publicProfile)
 	link.Set(link.ProfileBuilderToEngine, (*ProfileBuilder).engineProfile)
 }

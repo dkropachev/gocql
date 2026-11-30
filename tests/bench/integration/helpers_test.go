@@ -322,7 +322,7 @@ type unixSocketDialer struct {
 }
 
 func (d unixSocketDialer) DialContext(ctx context.Context, target endpoint.DialTarget) (net.Conn, error) {
-	return d.dialer.DialContext(ctx, target.Network, target.Address)
+	return d.dialer.DialContext(ctx, target.Network, target.DialAddress)
 }
 
 type unixSocketNoReconnect struct{}
@@ -702,7 +702,7 @@ type incompletePeerDialer struct {
 }
 
 func (d *incompletePeerDialer) DialContext(ctx context.Context, target endpoint.DialTarget) (net.Conn, error) {
-	network, address := target.Network, target.Address
+	network, address := target.Network, target.DialAddress
 	conn, err := d.Dialer.DialContext(ctx, network, address)
 	if err != nil {
 		return nil, err
