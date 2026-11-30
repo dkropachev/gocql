@@ -1240,7 +1240,7 @@ func TestPrepared(t *testing.T) {
 					case "partitioner":
 						state.partitioner = "different"
 					case "conditional":
-						state.InternalInfo.Kind = implCql.ConditionalStatement
+						state.InternalInfo.StatementKind = implCql.ConditionalStatement
 					}
 					done := make(chan error, 1)
 					go func() {

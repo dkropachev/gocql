@@ -57,7 +57,18 @@ func (p *Profile) InternalMarkUnbuilt() { p.unbuilt = true }
 func (p *Profile) InternalBuilt() bool { return !p.unbuilt }
 
 func InternalDefaultProfile() Profile {
-	return Profile{Consistency: cql.ConsistencyLocalQuorum, SerialConsistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyLocalSerial, Set: true}, Timeout: 30 * time.Second, PageSize: 5000, Prefetch: 1, Retry: retry.Safe{MaxAttempts: 3}}
+	return Profile{Consistency: cql.ConsistencyLocalQuorum, SerialConsistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyLocalSerial, Set: true}, PageTimeout: 30 * time.Second, PageSize: 5000, Prefetch: 1, Retry: retry.Safe{MaxAttempts: 3}}
+}
+
+// OnePageTimeout is the time limit of a request of one page under p: the
+// shorter of its positive Timeout and PageTimeout, or zero, no limit, when
+// neither is set.
+func (p Profile) OnePageTimeout() time.Duration {
+	timeout := p.Timeout
+	if page := p.PageTimeout; page > 0 && (timeout <= 0 || page < timeout) {
+		timeout = page
+	}
+	return timeout
 }
 
 // ValidateProfile checks the profile. A cql.ValidationError names, in its

@@ -87,7 +87,7 @@ func TestConfig(t *testing.T) {
 		t.Run("ZeroSemantics", func(t *testing.T) {
 			c := settings.DefaultConfig("localhost")
 			p := *c.DefaultProfile
-			if c.Metadata.PeriodicRefresh != time.Minute || c.Metadata.RequestTimeout != 31*time.Second || p.Timeout != 30*time.Second || p.PageTimeout != 0 || p.Prefetch != 1 || p.PageSize != 5000 || p.Consistency != implCql.ConsistencyLocalQuorum {
+			if c.Metadata.PeriodicRefresh != time.Minute || c.Metadata.RequestTimeout != 31*time.Second || p.Timeout != 0 || p.PageTimeout != 30*time.Second || p.Prefetch != 1 || p.PageSize != 5000 || p.Consistency != implCql.ConsistencyLocalQuorum {
 				t.Fatal(c.Metadata, p)
 			}
 			for _, edit := range []func(*settings.Config){func(c *settings.Config) { c.Metadata.AgreementTimeout = 0 }, func(c *settings.Config) { c.Metadata.AgreementPoll = 0 }, func(c *settings.Config) {

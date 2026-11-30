@@ -481,25 +481,29 @@ func (s *Core) AwaitSchemaAgreement(ctx context.Context) error {
 	return s.awaitV2SchemaAgreement(ctx)
 }
 
-// SetConsistency sets the default consistency level for this session. This
-// setting can also be changed on a per-query basis and the default value
-// is Quorum.
+// Close shuts the session down and waits until the shutdown has finished:
+// Shutdown followed by Wait without a deadline.
 func (s *Core) Close() error {
+	s.Shutdown()
+	return s.Wait(context.Background())
+}
+
+// Shutdown starts the session's shutdown and returns at once. It stops
+// admission and cancels the executions in flight before it returns; closing
+// connections and joining callbacks, writers and goroutines go on in the
+// background, and Wait joins them. Calling Shutdown from a callback or loop
+// body of the session is safe. Later calls do nothing.
+func (s *Core) Shutdown() {
 	s.privateStorage.InternalSessionStateMu.Lock()
 	if s.privateStorage.InternalIsClosing {
-		done := s.privateStorage.closeDone
 		s.privateStorage.InternalSessionStateMu.Unlock()
-		if done != nil {
-			<-done
-		}
-		return nil
+		return
 	}
 	s.privateStorage.InternalIsClosing = true
 	s.privateStorage.closedOrClosing.Store(true)
 	s.privateStorage.closeDone = make(chan struct{})
 	done := s.privateStorage.closeDone
 	s.privateStorage.InternalSessionStateMu.Unlock()
-	defer close(done)
 	owner := s.CurrentExecution()
 	var preparedDrain, activeDrain InternalExecutionWaiter
 	if owner != nil {
@@ -509,6 +513,32 @@ func (s *Core) Close() error {
 	if s.privateStorage.InternalCancel != nil {
 		s.privateStorage.InternalCancel()
 	}
+	go func() {
+		defer close(done)
+		s.finishShutdown(preparedDrain, activeDrain)
+	}()
+}
+
+// Wait waits until a shutdown Shutdown started has finished. It returns nil
+// at once when no shutdown has started, and ctx.Err() if ctx ends first.
+func (s *Core) Wait(ctx context.Context) error {
+	s.privateStorage.InternalSessionStateMu.RLock()
+	done := s.privateStorage.closeDone
+	s.privateStorage.InternalSessionStateMu.RUnlock()
+	if done == nil {
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// finishShutdown is the part of Shutdown that may wait: it closes the
+// session's connections and background work, then joins the drains.
+func (s *Core) finishShutdown(preparedDrain, activeDrain InternalExecutionWaiter) {
 	s.CloseV2Peripheral()
 	if s.privateStorage.InternalConnCfg != nil {
 		s.privateStorage.InternalConnCfg.InternalReceiveCache.Close()
@@ -555,7 +585,6 @@ func (s *Core) Close() error {
 	if activeDrain != nil {
 		activeDrain.Wait()
 	}
-	return nil
 }
 
 func (s *Core) Closed() bool {

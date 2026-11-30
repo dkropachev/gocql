@@ -209,14 +209,15 @@ func attemptEnded(event *routing2.AttemptEvent, partial bool) {
 	}
 }
 
-// prepareTyped prepares statement for Session.Prepare, bounded by ctx and the
-// session's default profile Timeout, whichever expires first. Concurrent calls
-// for the same statement share one PREPARE. A caller that joined another's
-// PREPARE does not inherit that caller's cancellation or deadline: when the
-// shared PREPARE ends on its starter's context while the joiner's own context
-// is live, the joiner starts again.
+// prepareTyped prepares statement for Session.Prepare, bounded by ctx and, as
+// a one-page execution is, by the session's default profile Timeout and
+// PageTimeout, whichever expires first. Concurrent calls for the same
+// statement share one PREPARE. A caller that joined another's PREPARE does not
+// inherit that caller's cancellation or deadline: when the shared PREPARE ends
+// on its starter's context while the joiner's own context is live, the joiner
+// starts again.
 func (s *InternalSessionRuntime) prepareTyped(ctx context.Context, statement, keyspace string, options PrepareOptions) (*InternalPreparedState, error) {
-	if timeout := s.defaultOptions.InternalProfile.Timeout; timeout > 0 {
+	if timeout := prepareTimeout(s.defaultOptions.InternalProfile); timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = InternalExecutionContext(ctx, timeout)
 		defer cancel()
@@ -227,6 +228,12 @@ func (s *InternalSessionRuntime) prepareTyped(ctx context.Context, statement, ke
 			return state, err
 		}
 	}
+}
+
+// prepareTimeout is the time limit of a preparation under profile, that of a
+// one-page execution.
+func prepareTimeout(profile settings.Profile) time.Duration {
+	return profile.OnePageTimeout()
 }
 
 // isContextError reports whether err ended on a context's cancellation or
@@ -431,7 +438,7 @@ func (s *InternalSessionRuntime) prepareHost(ctx context.Context, conn *transpor
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Equal(info.PartitionKeyIndexes, state.InternalInfo.PartitionKeyIndexes) || info.Keyspace != state.InternalInfo.Keyspace || info.Table != state.InternalInfo.Table || info.Kind != state.InternalInfo.Kind || len(state.InternalInfo.PartitionKeyIndexes) > 0 && s.Core.PreparedPartitionerName(info.Keyspace, info.Table) != state.partitioner {
+	if !slices.Equal(info.PartitionKeyIndexes, state.InternalInfo.PartitionKeyIndexes) || info.Keyspace != state.InternalInfo.Keyspace || info.Table != state.InternalInfo.Table || info.StatementKind != state.InternalInfo.StatementKind || len(state.InternalInfo.PartitionKeyIndexes) > 0 && s.Core.PreparedPartitionerName(info.Keyspace, info.Table) != state.partitioner {
 		return nil, &cqlerr.SchemaChangedError{Statement: state.InternalStatement, Previous: state.InternalParameters, Current: page.BindColumns()}
 	}
 	revision := uint64(1)
@@ -468,10 +475,10 @@ func (s *InternalSessionRuntime) prepareHost(ctx context.Context, conn *transpor
 func (s *InternalSessionRuntime) hostPreparedInfo(conn *transport.Conn, page *transport.InternalResponsePage, state *InternalPreparedState) (PreparedInfo, error) {
 	info := PreparedInfo{Keyspace: state.InternalKeyspace, PartitionKeyIndexes: page.PkIndexes()}
 	if conn.InternalFramers.InternalDefaults.InternalFlagLWT != 0 {
-		info.Kind = cql.OrdinaryStatement
+		info.StatementKind = cql.OrdinaryStatement
 	}
 	if page.Lwt {
-		info.Kind = cql.ConditionalStatement
+		info.StatementKind = cql.ConditionalStatement
 	}
 	for _, columns := range []cql.Columns{page.BindColumns(), page.Columns} {
 		if col, ok := columns.At(0); ok && info.Table == "" {
@@ -1375,6 +1382,17 @@ func (s *InternalSessionRuntime) executePage(ctx context.Context, request *Inter
 	return response, err
 }
 
+// releasePageContext ends a page's context and frees the query's page
+// context slot the page held, if any.
+func releasePageContext(cancel context.CancelFunc, busy *queryState) {
+	if cancel != nil {
+		cancel()
+	}
+	if busy != nil {
+		busy.pageCtxBusy.Store(false)
+	}
+}
+
 func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, request *InternalExecutionRequest, state cql.PageState) (*transport.InternalResponsePage, error) {
 	direct := canExecuteDirect(request)
 	if !direct {
@@ -1386,7 +1404,12 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 	// With no page deadline, retain an independent cancellation scope so a winner
 	// still stops speculative siblings without cancelling the logical execution.
 	pageTimeout := request.options.InternalProfile.PageTimeout
-	var cancel context.CancelFunc = func() {}
+	// cancel ends the page's context; busy, when set, is the query whose
+	// page context this page holds. Both are released by a direct deferred
+	// call rather than a closure, which would allocate on every page now
+	// that pages have a deadline by default.
+	var cancel context.CancelFunc
+	var busy *queryState
 	deadline, bounded := ctx.Deadline()
 	if !direct {
 		ctx, cancel = InternalExecutionContext(ctx, pageTimeout)
@@ -1399,14 +1422,13 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 			if query.pageCtx == nil {
 				query.pageCtx = newExecutionContext()
 			}
-			var finish context.CancelFunc
-			ctx, finish = query.pageCtx.begin(ctx, pageTimeout)
-			cancel = func() { finish(); query.pageCtxBusy.Store(false) }
+			ctx, cancel = query.pageCtx.begin(ctx, pageTimeout)
+			busy = query
 		} else {
 			ctx, cancel = InternalExecutionContext(ctx, pageTimeout)
 		}
 	}
-	defer cancel()
+	defer releasePageContext(cancel, busy)
 	metadata := s.Core.Metadata()
 	request.tabletFeedback = s.Core.CaptureTabletFeedback(request.routing, metadata)
 	tablet := lookupRequestTablet(metadata, request)

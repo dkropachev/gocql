@@ -29,7 +29,7 @@ type PrepareOptions struct {
 type PreparedInfo struct {
 	Keyspace, Table     string
 	PartitionKeyIndexes []int
-	Kind                cql.StatementKind
+	StatementKind       cql.StatementKind
 	Generation          uint64
 }
 type InternalHostPrepared struct {
@@ -129,7 +129,7 @@ func prepareStatement[P, R any](ctx context.Context, s *implCluster.Core, statem
 	}
 	state.InternalMu.RLock()
 	parameters, columns := state.InternalParameters, state.InternalColumns
-	confirmedKind := state.InternalInfo.Kind
+	confirmedKind := state.InternalInfo.StatementKind
 	state.InternalMu.RUnlock()
 	plan, err := codec.CompileParams(statement.Params, parameters)
 	if err != nil {
@@ -220,7 +220,7 @@ func (p *Prepared[P, R]) Info() PreparedInfo {
 	p.privateStorage.InternalState.InternalMu.RLock()
 	defer p.privateStorage.InternalState.InternalMu.RUnlock()
 	v := p.privateStorage.InternalState.InternalInfo
-	v.Kind = p.privateStorage.kind
+	v.StatementKind = p.privateStorage.kind
 	v.PartitionKeyIndexes = append([]int(nil), v.PartitionKeyIndexes...)
 	return v
 }

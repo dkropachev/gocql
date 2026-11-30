@@ -13,23 +13,22 @@ naming the database and protocol version you connect to: `config.ScyllaV4`,
 `config.CassandraV4` or `config.CassandraV5` (see
 [connecting](connecting/index.md)), and open it with `gocql.Connect(ctx, cfg)`. Close the session when finished.
 
-Declare a `cql.Statement[P,R]` with `CQL`, `Params` and `Rows`.
+Build a statement with a constructor: `cql.Select(text, params, rows)` for a
+read, `cql.Write(text, params)` for a statement without results, or
+`cql.NewStatement(text, params, rows)` for anything else. Go infers the
+statement's type arguments from the codecs. A statement without results has
+the row type `cql.EmptyRow`; `cql.Write(text, cql.NoParams)` builds one with
+neither parameters nor results, such as DDL, and
+`session.UnpreparedCommand(ctx, text)` runs one once without preparing it.
+Pass `cql.NoParams` for a statement without bind markers, both to build it and
+as the value of each call, such as `prepared.Run(ctx, cql.NoParams)`: it is
+the `cql.EmptyParams` value and its own encoder. `Select` marks the statement
+idempotent, as `WithIdempotent(true)` does for any statement.
 `session.Prepare(ctx, statement)` prepares it and validates its codecs
 against server metadata. The prepared statement is safe to share between
 goroutines and needs no Close: `prepared.Exec` runs a statement without
 results, `prepared.One` reads one row, and `prepared.Each` or a range loop over
 `prepared.All` visits every row.
-A statement without results has the row type `cql.EmptyRow`; one with no bind
-markers takes `cql.EmptyParams`. Leave `Params` or `Rows` nil for those empty
-types; `cql.Write(text, cql.NoParams)` builds a statement with neither, such
-as DDL, and
-`session.UnpreparedCommand(ctx, text)` runs one once without preparing it.
-`cql.Select(text, params, rows)`, `cql.Write(text, params)` and
-`cql.NewStatement(text, params, rows)` build a statement whose type arguments
-Go infers from the codecs; pass `cql.NoParams` for a statement without bind
-markers, both to build it and as the value of each call, such as
-`prepared.Run(ctx, cql.NoParams)`: it is the `cql.EmptyParams` value and
-its own encoder. `Select` marks the statement idempotent, as `WithIdempotent(true)` does for any statement.
 Parameters are copied on admission.
 
 A goroutine that runs one statement many times can own a reusable `Worker`:
@@ -42,8 +41,14 @@ and close the rows. A worker call while a
 `cqlerr.ErrBusy`. Close the worker when the goroutine finishes with
 `defer worker.Close()`.
 Close returns at once; transport writes and callbacks still in flight drain in
-the background, and `Session.Close` joins them. Call `worker.Wait(ctx)` after
-Close only when the following code must not overlap those callbacks.
+the background. Call `worker.Wait(ctx)` after Close only when the following
+code must not overlap those callbacks.
+
+`session.Close()` also returns at once: it stops new work and cancels the
+requests in flight, and the connections and running callbacks finish in the
+background. `session.Wait(ctx)` joins them. Call it after Close when the
+following code must not overlap those callbacks, for example at the end of
+`main` or of a graceful shutdown.
 
 The repository's external-package `Example` and other `example_*_test.go` files
 compile against the normal public API. The complete `examples/streaming` command

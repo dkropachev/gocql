@@ -122,7 +122,8 @@ func (w *Worker[P, R]) AddToBatch(batch *Batch, value P) error {
 // an error matching context.Canceled, with cqlerr.ExecutionStatusOf reporting
 // whether the request may have reached the server; open Rows or a Page report
 // cqlerr.ErrClosed, and later calls return cqlerr.ErrClosed. Accepted writes and observer callbacks drain
-// in the background; Wait joins them and Session.Close joins any that remain.
+// in the background; Wait joins them, and so does Session.Wait after
+// Session.Close.
 // A worker dropped without Close is closed when the garbage collector finds it
 // unreachable, but call Close: collection timing is unspecified. Close
 // returns nil: a failure of the drain is reported to the call that started

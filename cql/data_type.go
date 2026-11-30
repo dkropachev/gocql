@@ -306,16 +306,26 @@ func (c Columns) All() iter.Seq2[int, ColumnSpec] {
 	}
 }
 
-// Index returns the index of the first column named name, compared exactly,
-// and false when no column has that name. Names the server reports are
-// lower case unless the schema quoted them.
-func (c Columns) Index(name string) (int, bool) {
+// Index returns the index of the column named name, compared exactly. Names
+// the server reports are lower case unless the schema quoted them. It returns
+// -1 and a ValidationError for an unknown name, or for a name more than one
+// column has, as DynamicRow.Get does; reach such a column by its index with
+// At or All.
+func (c Columns) Index(name string) (int, error) {
+	index := -1
 	for i := range c.columns {
-		if c.columns[i].Name == name {
-			return i, true
+		if c.columns[i].Name != name {
+			continue
 		}
+		if index >= 0 {
+			return -1, typeValidation("column", "duplicate name %q requires access by index", name)
+		}
+		index = i
 	}
-	return -1, false
+	if index < 0 {
+		return -1, typeValidation("column", "unknown name %q", name)
+	}
+	return index, nil
 }
 
 // same reports whether c and other are the same specifications, not only

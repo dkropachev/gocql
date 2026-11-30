@@ -233,7 +233,7 @@ func TestExecution(t *testing.T) {
 				}
 				cs[0].InternalRefreshNativeProtocol()
 				info, err := InternalRuntimeFor(s).hostPreparedInfo(cs[0], &transport.InternalResponsePage{ResponseData: model.ResponseData{Lwt: test.lwt}}, &InternalPreparedState{InternalStatement: "INSERT x IF y"})
-				if err != nil || info.Kind != test.want {
+				if err != nil || info.StatementKind != test.want {
 					t.Fatal(info, err)
 				}
 			}

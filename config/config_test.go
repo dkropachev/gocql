@@ -309,8 +309,8 @@ func TestConfigBuilder(t *testing.T) {
 			"WithErrorStatementText off":                                                 c.ErrorStatementBytes == 0,
 			"Profile WithConsistency LOCAL_QUORUM":                                       p.Consistency == cql.ConsistencyLocalQuorum,
 			"Profile WithSerialConsistency LOCAL_SERIAL":                                 p.SerialConsistency == cql.Some(cql.ConsistencyLocalSerial),
-			"Profile WithTimeout 30s":                                                    p.Timeout == 30*time.Second,
-			"Profile WithPageTimeout none":                                               p.PageTimeout == 0,
+			"Profile WithTimeout none":                                                   p.Timeout == 0,
+			"Profile WithPageTimeout 30s":                                                p.PageTimeout == 30*time.Second,
 			"Profile WithPageSize 5000":                                                  p.PageSize == 5000,
 			"Profile WithPrefetch one":                                                   p.Prefetch == 1,
 			"Profile WithRetry retry.Safe{MaxAttempts: 3}":                               p.Retry == retry.Safe{MaxAttempts: 3},
@@ -611,12 +611,12 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("DefaultProfileSnapshotsAndReplaces", func(t *testing.T) {
-		profile := codecTestMust(NewProfile().WithConsistency(cql.ConsistencyQuorum).WithPageSize(7).WithTimeout(0).Build())
+		profile := codecTestMust(NewProfile().WithConsistency(cql.ConsistencyQuorum).WithPageSize(7).WithPageTimeout(0).Build())
 		b := New(ScyllaV4, "h").WithDefaultProfile(profile.Builder())
 		other := New(ScyllaV4, "h").WithDefaultProfile(profile.Builder())
 		profile.PageSize = 99
 		first := mustBuildConfig(t, b).settings
-		if first.DefaultProfile.PageSize != 7 || first.DefaultProfile.Timeout != 0 {
+		if first.DefaultProfile.PageSize != 7 || first.DefaultProfile.PageTimeout != 0 {
 			t.Fatal("WithDefaultProfile did not snapshot the complete profile")
 		}
 		b.WithDefaultProfile(mustBuildConfig(t, b).DefaultProfile().Builder().WithPageSize(11))
@@ -625,7 +625,7 @@ func TestConfigBuilder(t *testing.T) {
 		}
 		replacement := codecTestMust(NewProfile().WithConsistency(cql.ConsistencyOne).Build())
 		replaced := mustBuildConfig(t, b.WithDefaultProfile(replacement.Builder())).settings.DefaultProfile
-		if replaced.Consistency != cql.ConsistencyOne || replaced.PageSize != 5000 || replaced.Timeout == 0 {
+		if replaced.Consistency != cql.ConsistencyOne || replaced.PageSize != 5000 || replaced.PageTimeout == 0 {
 			t.Fatalf("WithDefaultProfile merged instead of replacing: %+v", replaced)
 		}
 		invalid := replacement

@@ -252,7 +252,10 @@ func TestHotPathAllocs(t *testing.T) {
 	// A stream, run through a reused StreamQuery of a PreparedStream, pays
 	// per execution and per page, not per row: its row reader, cursor and
 	// context. An incremental stream also reserves the connection, which
-	// interrupts the connection's reader with a deadline. The limits are what
+	// interrupts the connection's reader with a deadline. With the default
+	// PageTimeout each page of an incremental stream also has a deadline
+	// context of its own, which the reservation watches, so each page pays
+	// for one; the page's reads are what it bounds. The limits are what
 	// this costs today: limit for the first page, perPage for each next one.
 	// More rows in a page may not add to it.
 	t.Run("Stream", func(t *testing.T) {
@@ -260,7 +263,7 @@ func TestHotPathAllocs(t *testing.T) {
 		for _, tc := range []struct {
 			incremental    bool
 			limit, perPage float64
-		}{{false, 25, 14}, {true, 55, 27}} {
+		}{{false, 25, 14}, {true, 64, 36}} {
 			t.Run(fmt.Sprintf("incremental=%t", tc.incremental), func(t *testing.T) {
 				run := func(tag string, rows int) func() {
 					p, err := PrepareStream(ctx, session.Core(), StreamStatement[int32, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl WHERE k = ? -- " + tag, Params: cql.OneParam(cql.Int32Codec), Rows: cql.StreamOneColumn(cql.StreamByteSlice)}, PrepareOptions{})

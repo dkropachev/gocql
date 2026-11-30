@@ -43,8 +43,9 @@ func (s *Session) Dialect() config.Dialect {
 // Prepare prepares statement for repeated execution. The returned handle is
 // immutable and safe to share between goroutines. At most one execopt.PrepareOptions
 // may be passed; omitting it uses the session keyspace and any eligible host.
-// Prepare is bounded by ctx and the session's default profile Timeout,
-// whichever expires first. Concurrent calls for the same statement and
+// Prepare is bounded, as a one-page execution is, by ctx and the session's
+// default profile PageTimeout (30s by default) and Timeout, whichever expires
+// first. Concurrent calls for the same statement and
 // keyspace share one PREPARE; a call never fails because another caller's
 // context ended.
 func (s *Session) Prepare[P, R any](ctx context.Context, statement cql.Statement[P, R], options ...execopt.PrepareOptions) (*Prepared[P, R], error) {
@@ -317,19 +318,34 @@ func (s *Session) AwaitSchemaAgreement(ctx context.Context) error {
 	return s.internal().AwaitSchemaAgreement(ctx)
 }
 
-// Close stops new work, cancels in-flight requests and joins connections,
-// writers and callbacks. It is idempotent. Retained output page leases remain
-// valid. Rows, CASBatchRows, Page and RowStream handles left open report
-// cqlerr.ErrClosed; close them as usual. Event subscriptions close: their
-// Events channels close and their Err reports cqlerr.ErrClosed. Workers and StreamWorkers stop
-// with the session: their later calls return cqlerr.ErrClosed, and closing
-// them afterwards does nothing more. Prepared statements have no Close.
+// Close stops new work, cancels in-flight requests and returns at once, as
+// Worker.Close does. Connections, writers, background goroutines and the
+// callbacks still running close and drain in the background; Wait joins them.
+// Close is idempotent, returns nil, and is safe to call from an Each or All
+// callback, a loop body or an observer callback. Retained output page leases
+// remain valid. Rows, CASBatchRows, Page and RowStream handles left open
+// report cqlerr.ErrClosed; close them as usual. Event subscriptions close:
+// their Events channels close and their Err reports cqlerr.ErrClosed. Workers
+// and StreamWorkers stop with the session: their later calls return
+// cqlerr.ErrClosed, and closing them afterwards does nothing more. Prepared
+// statements have no Close.
 //
-// Close cannot interrupt application code: it waits for a running Each or
-// All callback, or loop body, to return, because the borrowed fields that
-// code may hold stay valid until then. The cancelled iteration then ends at
-// its next row. A callback that blocks therefore blocks Close.
+// Close cannot interrupt application code: a running Each or All callback,
+// or loop body, keeps running, because the borrowed fields that code may
+// hold stay valid until it returns. The cancelled iteration then ends at its
+// next row.
 func (s *Session) Close() error { return s.internal().Close() }
+
+// Wait waits until the shutdown Close started has finished: connections are
+// closed, and the callbacks, loop bodies, accepted writes and goroutines that
+// were running have returned. It returns ctx.Err() if ctx ends first, and the
+// shutdown goes on in the background. Before Close, Wait returns nil at once.
+// Call Wait after Close when code that follows must not race those
+// callbacks, for example before tearing down state an observe.Hooks uses. A
+// callback that blocks holds Wait until ctx ends; calling Wait from a
+// callback of the same session waits for that callback itself, so bound its
+// ctx.
+func (s *Session) Wait(ctx context.Context) error { return s.internal().Wait(ctx) }
 
 // Closed reports whether session shutdown has started.
 func (s *Session) Closed() bool { return s.internal().Closed() }

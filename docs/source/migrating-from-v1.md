@@ -41,7 +41,7 @@ packages are named `gocql`.
   moves on; `cql.StringCodec` and `cql.ByteSliceCodec` decode owned copies.
   See [streaming](statements/streaming.md) for the lifetime rules.
 - **Defaults differ.** The default profile uses `LOCAL_QUORUM` (v1 used
-  `QUORUM`), `LOCAL_SERIAL`, a 30 second request timeout, 5000-row pages, one
+  `QUORUM`), `LOCAL_SERIAL`, a 30 second timeout on each page, 5000-row pages, one
   page prefetched, token-aware routing and `retry.Safe`. On ScyllaDB the pool
   keeps one connection per shard unless configured otherwise.
 - **`USE` is rejected.** A `USE` statement fails with `cqlerr.ErrUseStmt`; set
@@ -88,9 +88,10 @@ defer session.Close()
 | --- | --- |
 | `gocql.NewCluster(hosts...)` | `config.New(config.ScyllaV4, hosts...)`; a host without a port uses `WithPort`. As in v1, hosts that all name one port make it the default, which is also the port of discovered nodes; otherwise the default is 9042. `Build` rejects such hosts when `WithPort` names another port |
 | `cluster.CreateSession()` | `cfg, err := builder.Build()`, then `gocql.Connect(ctx, cfg)` |
+| `session.Close()`, which waited for the shutdown | `session.Close()` returns at once; `session.Wait(ctx)` waits for the shutdown, running callbacks included |
 | `cluster.ProtoVersion` | the dialect passed to `config.New` |
 | `cluster.Keyspace` | `WithKeyspace(name)` |
-| `cluster.Consistency`, `SerialConsistency`, `PageSize`, `Timeout` | `WithDefaultProfile` with a profile from `config.NewProfile()` and `WithConsistency`, `WithSerialConsistency`, `WithPageSize`, `WithTimeout` |
+| `cluster.Consistency`, `SerialConsistency`, `PageSize`, `Timeout` | `WithDefaultProfile` with a profile from `config.NewProfile()` and `WithConsistency`, `WithSerialConsistency`, `WithPageSize`, `WithPageTimeout`. v1's `Timeout` bounded one request frame, one page; `WithPageTimeout` does the same. `WithTimeout` instead bounds the whole execution, every page and the time between pages included |
 | `cluster.DefaultIdempotence` | `WithIdempotent(true)` on the default profile's `config.NewProfile()` builder: every statement the profile runs is idempotent unless `execopt.Options.Idempotent` says otherwise |
 | `cluster.ConnectTimeout` | `WithConnectTimeout(d)` |
 | `cluster.WriteTimeout`, `cluster.ReadTimeout` | `WithWriteStallTimeout(d)` and `WithReadStallTimeout(d)`, which drop a connection whose socket accepts or delivers no bytes for d. They are not request timeouts: v1's `Timeout` is the profile's `WithTimeout` |
@@ -197,7 +198,7 @@ if !found {
 | `query.PageSize(n)` | `execopt.Options{PageSize: n}`, or the page size argument of `RunPage` |
 | `query.Prefetch(threshold)` | `execopt.Options{Prefetch: cql.Some(on)}`: prefetch is on or off, and when on `Rows` request the next page as soon as a page arrives; the profile's `WithPrefetch(on)` sets the default, true |
 | `query.Idempotent(true)` | `statement.WithIdempotent(true)` on the `cql.Statement`, or `execopt.Options{Idempotent: cql.Some(true)}` for one execution |
-| a time limit for one query other than the default | `execopt.Options{Timeout: cql.Some(d)}`, which replaces the profile's limit (30s by default) for that execution; `cql.Some(time.Duration(0))` removes it |
+| a time limit for one query other than the default | `execopt.Options{PageTimeout: cql.Some(d)}`, which replaces the profile's limit on each page (30s by default) for that execution, or `Timeout: cql.Some(d)` for a limit on the whole execution (none by default); `cql.Some(time.Duration(0))` removes either |
 | `query.RetryPolicy(p)` | `execopt.Options{Retry: p}` |
 | `query.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker bound like any parameter; `execopt.Options` has no timestamp field |
 | `query.MapScanCAS(m)`, `query.ScanCAS(...)` for whether a write applied | `prepared.Apply(ctx, params)`, or `session.UnpreparedApply(ctx, statement, params)` for an occasional one, which return `(applied, result, err)`; `prepared.One` with a `cql.CASRows` decoder reads the previous values too |
@@ -215,7 +216,7 @@ statements. A statement is conditional when its rows decode through
 `cql.CASRows` or its CQL is an INSERT, UPDATE, DELETE or BATCH with an `IF`
 condition, and ordinary otherwise, on every server; v1's `Query.IsLWT` knew
 it only from ScyllaDB's prepared metadata. A statement has no kind to
-declare: the driver infers it, and reports it as `PreparedInfo.Kind` and
+declare: the driver infers it, and reports it as `PreparedInfo.StatementKind` and
 `retry.Attempt.StatementKind`. Reading a SELECT through `cql.CASRows` fails
 before it is sent.
 

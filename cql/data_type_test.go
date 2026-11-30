@@ -5,6 +5,7 @@ package cql
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -183,7 +184,8 @@ func dataTypeTestMust(t DataType, err error) DataType {
 }
 
 // TestColumnsAllIndex checks that All yields every column in order and stops
-// when asked, and that Index finds the first column of a name exactly.
+// when asked, and that Index finds a column by its exact name and rejects an
+// unknown or duplicated one.
 func TestColumnsAllIndex(t *testing.T) {
 	columns := NewColumns(
 		ColumnSpec{Name: "id", Type: IntType},
@@ -209,14 +211,17 @@ func TestColumnsAllIndex(t *testing.T) {
 	for range (Columns{}).All() {
 		t.Fatal("zero Columns yielded a column")
 	}
-	for name, want := range map[string]int{"id": 0, "v": 1} {
-		if got, ok := columns.Index(name); !ok || got != want {
-			t.Errorf("Index(%q) = %d, %v; want %d", name, got, ok, want)
+	if got, err := columns.Index("id"); err != nil || got != 0 {
+		t.Errorf("Index(%q) = %d, %v; want 0", "id", got, err)
+	}
+	// "v" names two columns: ambiguous, as DynamicRow.Get reports it.
+	for _, name := range []string{"v", "ID", "x", ""} {
+		got, err := columns.Index(name)
+		if _, ok := errors.AsType[*ValidationError](err); !ok || got != -1 {
+			t.Errorf("Index(%q) = %d, %v; want -1 and a ValidationError", name, got, err)
 		}
 	}
-	for _, name := range []string{"ID", "x", ""} {
-		if got, ok := columns.Index(name); ok || got != -1 {
-			t.Errorf("Index(%q) = %d, %v; want -1, false", name, got, ok)
-		}
+	if _, err := columns.Index("v"); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Errorf("Index of a duplicated name = %v; want a duplicate-name error", err)
 	}
 }

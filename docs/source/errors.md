@@ -31,8 +31,8 @@ not say whether a retry is safe; combine it with the execution status.
 `KindTimeout` means the server or the driver gave up waiting. The errors of
 that kind a caller sees are:
 
-- `cqlerr.ErrRequestTimeout`: the profile's `Timeout` or `execopt.Options.Timeout`
-  (or `PageTimeout`) ran out. It also matches `context.DeadlineExceeded`.
+- `cqlerr.ErrRequestTimeout`: the profile's `PageTimeout` or `Timeout`, or the
+  one `execopt.Options` set, ran out. It also matches `context.DeadlineExceeded`.
 - `cqlerr.ErrTimeoutNoResponse`: an attempt got no response from its
   connection in time.
 - The server's `*cqlerr.ReadTimeoutError`, `*cqlerr.WriteTimeoutError` and
@@ -118,7 +118,7 @@ reads. The error wraps `Err` only, so `errors.Is` and `errors.As` see why the re
 stopped, the error `KindOf` classifies; read an earlier attempt's error from
 `Attempts`, or find one by type with `cqlerr.AttemptAs`, which searches `err`
 and then the attempts, newest first: a request that failed Unavailable and
-then ran out of its `Timeout` stops with `ErrRequestTimeout`, and
+then ran out of its `PageTimeout` stops with `ErrRequestTimeout`, and
 `cqlerr.AttemptAs[*cqlerr.UnavailableError](err)` still finds the
 Unavailable. `cqlerr.AttemptIs(err, target)` is its `errors.Is` counterpart:
 `cqlerr.AttemptIs(err, cqlerr.CodeUnavailable)` holds too. A retry decision the driver cannot carry out fails the request

@@ -47,7 +47,7 @@ func InternalConnectCluster(ctx context.Context, config implSettings.Config, ini
 	// Typed connections batch queued requests in their own writer and never
 	// use the timed write coalescer.
 	legacy.WriteCoalesceWaitTime = 0
-	legacy.Timeout = profile.Timeout
+	legacy.Timeout = profile.OnePageTimeout()
 	legacy.Consistency = profile.Consistency
 	legacy.PageSize = int(profile.PageSize)
 	legacy.MaxPreparedStmts = config.PreparedCacheSize
