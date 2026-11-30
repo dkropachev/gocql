@@ -61,6 +61,10 @@ type Batch struct {
 	// notIdempotent reports a member not marked idempotent, which makes
 	// the batch not idempotent.
 	notIdempotent bool
+	// counterMember and plainMember report a member known to update a
+	// counter and one known not to (see memberCounterOf), which
+	// validateBatch checks against Kind.
+	counterMember, plainMember bool
 	// Kind is the batch's kind, sent with every execution of the batch. The
 	// zero value is LoggedBatch.
 	Kind cql.BatchKind
@@ -76,6 +80,34 @@ type batchEntry struct {
 	count      int
 	// kind is the statement's classification when it joined the batch.
 	kind cql.StatementKind
+}
+
+// memberCounter is what the driver knows, from a batch member's CQL and bind
+// markers, of whether the member updates a counter. Only the server knows
+// for sure: an UPDATE that adds a literal to a counter has no counter marker.
+type memberCounter uint8
+
+const (
+	// counterUnknown: the member may or may not update a counter.
+	counterUnknown memberCounter = iota
+	// counterUpdate: the member binds a counter value, so it updates a
+	// counter.
+	counterUpdate
+	// notCounter: the member is an INSERT, which a counter table rejects.
+	notCounter
+)
+
+// memberCounterOf returns what statement, a batch member with bind markers
+// columns, tells of whether it updates a counter.
+func memberCounterOf(statement string, columns cql.Columns) memberCounter {
+	switch {
+	case hasCounterColumn(columns):
+		return counterUpdate
+	case binding.InternalFirstWordIs(statement, "INSERT"):
+		return notCounter
+	default:
+		return counterUnknown
+	}
 }
 
 // batchState is the batch an execution sends: a snapshot of the
@@ -119,6 +151,7 @@ func (b *Batch) Reset() {
 		b.entries, b.values = b.entries[:0], b.values[:0]
 	}
 	b.session, b.routing, b.shared, b.notIdempotent = nil, routing.Info{}, false, false
+	b.counterMember, b.plainMember = false, false
 }
 
 // drained reports whether the latest execution of the batch, if any, has
@@ -175,6 +208,17 @@ func validateBatch(s *implCluster.Core, batch *Batch) error {
 	}
 	if batch.session != s {
 		return cqltype.TypeValidation("batch session", "statements belong to another session")
+	}
+	// The server rejects a counter update in a logged batch, any other
+	// write in a counter batch, and a batch that mixes the two; the driver
+	// rejects what it knows of them before sending.
+	switch {
+	case batch.Kind == cql.CounterBatch && batch.plainMember:
+		return cqltype.TypeValidation("batch kind", "a cql.CounterBatch takes only counter updates, and a member is an INSERT")
+	case batch.Kind == cql.LoggedBatch && batch.counterMember:
+		return cqltype.TypeValidation("batch kind", "a logged batch takes no counter update, and a member binds a counter; send counter updates in a cql.CounterBatch")
+	case batch.counterMember && batch.plainMember:
+		return cqltype.TypeValidation("batch kind", "a batch cannot mix a counter update with an INSERT; send counter updates in a cql.CounterBatch")
 	}
 	return nil
 }
@@ -234,6 +278,7 @@ func (b *Batch) admit(s *implCluster.Core, r *routing.Info) error {
 
 // appendEntry records a statement whose values are b.values[start:].
 func (b *Batch) appendEntry(s *implCluster.Core, source statementSource, statement string, r *routing.Info, idempotent bool, values model.EncodedValues, start int) {
+	counter := memberCounterOf(statement, values.Columns)
 	b.entries = append(b.entries, batchEntry{
 		source:    source,
 		statement: statement,
@@ -243,6 +288,12 @@ func (b *Batch) appendEntry(s *implCluster.Core, source statementSource, stateme
 		count:     len(values.Cells),
 		kind:      r.StatementKind,
 	})
+	switch counter {
+	case counterUpdate:
+		b.counterMember = true
+	case notCounter:
+		b.plainMember = true
+	}
 	if len(b.entries) == 1 {
 		b.routing.StatementKind = cql.OrdinaryStatement
 	}
@@ -293,7 +344,7 @@ func InternalAddBound[R any](batch *Batch, s *implCluster.Core, bound *Bound[R])
 func (b *Batch) queryExec(dst *InternalExecutionRequest, q *queryState) {
 	state := b.begin()
 	b.lastQuery, b.lastGen = q, q.generation.Load()
-	*dst = InternalExecutionRequest{InternalOwner: q.owner, query: q, routing: b.requestRouting(), batch: state, hasCounter: b.Kind == cql.CounterBatch, idempotent: !b.notIdempotent}
+	*dst = InternalExecutionRequest{InternalOwner: q.owner, query: q, routing: b.requestRouting(), batch: state, hasCounter: b.Kind == cql.CounterBatch || b.counterMember, idempotent: !b.notIdempotent}
 }
 
 // batchQueries returns the pool of queries that run rt's batches, created on

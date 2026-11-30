@@ -209,6 +209,12 @@ func validateStatement[P, R any](s Statement[P, R]) error {
 	return nil
 }
 
+// InternalFirstWordIs reports whether the first unquoted word of cql is
+// word, ignoring case. It does not allocate.
+func InternalFirstWordIs(cql, word string) bool {
+	return strings.EqualFold(firstCQLWord(cql), word)
+}
+
 // InternalFirstCQLWord returns the first unquoted word of cql, upper-cased.
 func InternalFirstCQLWord(cql string) string {
 	return strings.ToUpper(firstCQLWord(cql))

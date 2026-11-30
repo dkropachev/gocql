@@ -23,6 +23,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,9 +37,19 @@ import (
 )
 
 func batchTestQuery(t testing.TB, s *implCluster.Core) *Query[[]byte, cql.EmptyRow] {
+	return batchTestQueryOf(t, s, "INSERT INTO ks.t(v) VALUES(?)")
+}
+
+// batchTestUpdate is batchTestQuery with an UPDATE, which the driver cannot
+// tell from a counter update, so a batch of any kind takes it.
+func batchTestUpdate(t testing.TB, s *implCluster.Core) *Query[[]byte, cql.EmptyRow] {
+	return batchTestQueryOf(t, s, "UPDATE ks.t SET v = ? WHERE k = 1")
+}
+
+func batchTestQueryOf(t testing.TB, s *implCluster.Core, text string) *Query[[]byte, cql.EmptyRow] {
 	t.Helper()
 	typ := cql.BlobType
-	q, err := unpreparedQuery(s, binding.Statement[[]byte, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "INSERT INTO ks.t(v) VALUES(?)", Params: cql.OneParam(cql.ByteSliceCodec), BindMarkers: cql.NewColumns(cql.ColumnSpec{Name: "v", Type: typ})}, Options{})
+	q, err := unpreparedQuery(s, binding.Statement[[]byte, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: text, Params: cql.OneParam(cql.ByteSliceCodec), BindMarkers: cql.NewColumns(cql.ColumnSpec{Name: "v", Type: typ})}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,6 +163,61 @@ func TestBatch(t *testing.T) {
 		batch.Reset()
 		if batch.routing != (routing.Info{}) {
 			t.Fatalf("Reset kept routing %+v", batch.routing)
+		}
+	})
+
+	// A member that binds a counter cannot be in a logged batch, an INSERT
+	// cannot be in a counter batch, and the two cannot share a batch; a
+	// member the driver cannot tell, such as an UPDATE adding a literal, goes
+	// in any batch. A counter member makes the batch a
+	// counter write, which takes no client timestamp and is not idempotent
+	// through the profile.
+	t.Run("CounterMembers", func(t *testing.T) {
+		s, _, _ := runtimeTestSession(t, 0)
+		counter := model.EncodedValues{Columns: cql.NewColumns(cql.ColumnSpec{Name: "n", Type: cql.CounterType}, cql.ColumnSpec{Name: "k", Type: cql.IntType})}
+		plain := model.EncodedValues{Columns: cql.NewColumns(cql.ColumnSpec{Name: "v", Type: cql.IntType})}
+		r := routing.Info{StatementKind: cql.OrdinaryStatement}
+		for _, c := range []struct {
+			name      string
+			kind      cql.BatchKind
+			members   []string
+			valid     bool
+			isCounter bool
+		}{
+			{"CounterInCounterBatch", cql.CounterBatch, []string{"UPDATE ks.c SET n = n + ? WHERE k = ?", "UPDATE ks.c SET n = n + 1 WHERE k = 1"}, true, true},
+			{"CounterInLoggedBatch", cql.LoggedBatch, []string{"UPDATE ks.c SET n = n + ? WHERE k = ?"}, false, true},
+			{"CounterInUnloggedBatch", cql.UnloggedBatch, []string{"UPDATE ks.t SET v = ? WHERE k = 1", "UPDATE ks.c SET n = n + ? WHERE k = ?"}, true, true},
+			{"CounterAndInsertInUnloggedBatch", cql.UnloggedBatch, []string{"INSERT INTO ks.t (v) VALUES (?)", "UPDATE ks.c SET n = n + ? WHERE k = ?"}, false, true},
+			{"InsertInCounterBatch", cql.CounterBatch, []string{"UPDATE ks.c SET n = n + 1 WHERE k = 1", "insert INTO ks.t (v) VALUES (?)"}, false, false},
+			{"LiteralCounterInCounterBatch", cql.CounterBatch, []string{"UPDATE ks.c SET n = n + 1 WHERE k = 1"}, true, false},
+			{"InsertInLoggedBatch", cql.LoggedBatch, []string{"INSERT INTO ks.t (v) VALUES (?)"}, true, false},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				batch := Batch{Kind: c.kind}
+				for _, member := range c.members {
+					values := plain
+					if strings.Contains(member, "n + ?") {
+						values = counter
+					}
+					batch.appendEntry(s, cqlText{}, member, &r, true, values, 0)
+				}
+				err := validateBatch(s, &batch)
+				if c.valid != (err == nil) {
+					t.Fatalf("validateBatch = %v, want valid %v", err, c.valid)
+				}
+				if err != nil && (!errors.As(err, new(*cql.ValidationError)) || !strings.Contains(err.Error(), "cql.CounterBatch")) {
+					t.Fatalf("validateBatch = %v, want a ValidationError naming cql.CounterBatch", err)
+				}
+				var request InternalExecutionRequest
+				batch.queryExec(&request, new(queryState))
+				if request.hasCounter != (c.isCounter || c.kind == cql.CounterBatch) {
+					t.Fatalf("hasCounter = %v", request.hasCounter)
+				}
+				batch.Reset()
+				if batch.counterMember || batch.plainMember {
+					t.Fatal("Reset kept the counter flags")
+				}
+			})
 		}
 	})
 
@@ -541,7 +607,7 @@ func TestBatch(t *testing.T) {
 		for _, kind := range []cql.BatchKind{cql.LoggedBatch, cql.UnloggedBatch, cql.CounterBatch} {
 			t.Run(kind.String(), func(t *testing.T) {
 				s, _, peers := runtimeTestSession(t, 1)
-				q := batchTestQuery(t, s)
+				q := batchTestUpdate(t, s)
 				served := make(chan []byte, 1)
 				go func() {
 					_, body := batchTestServe(t, peers[0])

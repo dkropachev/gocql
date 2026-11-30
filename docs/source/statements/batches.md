@@ -70,7 +70,12 @@ The batch's `Kind` field selects the native batch kind: `cql.LoggedBatch` (the
 zero value), `cql.UnloggedBatch` or `cql.CounterBatch`. The kind follows from
 what the batch holds, so it is set once when the batch is built rather than on
 each send: a counter batch contains only counter updates, and an unlogged
-batch suits members that share a partition. Prepared metadata, routing,
+batch suits members that share a partition. Sending rejects, with a
+`cql.ValidationError` naming `cql.CounterBatch` and before anything is sent, a
+member that binds a counter value in a logged batch, an `INSERT` in a counter
+batch, and both in one unlogged batch. A counter update that adds only literals
+has no counter marker to recognize it by; the server rejects a wrong batch of
+those. Prepared metadata, routing,
 parameter schemas and observation remain typed. A batch speculates only when it
 is idempotent and every member is known to be ordinary.
 
