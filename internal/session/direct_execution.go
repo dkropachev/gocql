@@ -104,10 +104,10 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		}
 		s.countAttempt(request, conn)
 		var started time.Time
-		if l := request.InternalLogical; l != nil && !l.attemptTimed && !l.started.IsZero() {
+		if l := request.InternalLogical; l != nil && !l.lifetime.attemptTimed && !l.started.IsZero() {
 			// The first attempt starts with the execution: routing it took
 			// no time worth another clock reading.
-			l.attemptTimed = true
+			l.lifetime.attemptTimed = true
 			started = l.started
 		} else {
 			started = time.Now()

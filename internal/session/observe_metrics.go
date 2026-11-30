@@ -23,7 +23,7 @@ import (
 // tracked reports whether l counts in the session's metrics: every
 // execution but those whose options leave it out (OptionsStorage's
 // InternalUntracked), such as package cqltrace's reads.
-func (l *logicalExecution) tracked() bool { return l == nil || !l.untracked }
+func (l *logicalExecution) tracked() bool { return l == nil || !l.lifetime.untracked }
 
 // countAttempt counts an attempt request sends on conn, in the session's
 // metrics and its host's.
@@ -96,7 +96,7 @@ func (rt *InternalSessionRuntime) recordPage(request *InternalExecutionRequest, 
 		return
 	}
 	l.waited.Add(int64(latency))
-	if !l.untracked {
+	if !l.lifetime.untracked {
 		rt.RecordV2Latency(l.id, latency)
 	}
 }

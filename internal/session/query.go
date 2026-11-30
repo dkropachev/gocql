@@ -20,12 +20,13 @@ import (
 	"github.com/scylladb/gocql/v2/internal/paging"
 	"github.com/scylladb/gocql/v2/internal/routing"
 	"github.com/scylladb/gocql/v2/internal/transport"
+	"github.com/scylladb/gocql/v2/observe"
 	routing2 "github.com/scylladb/gocql/v2/routing"
 )
 
 var ErrBusy = cqlerr.ErrBusy
 
-type queryState struct {
+type queryState struct { //nolint:govet // inlineStart is last so that admission's fields keep their offsets (TestAdmissionLayout)
 	owner        *inputOwner
 	execCtx      *executionContext // reusable direct-path context; nil keeps context.WithTimeout
 	pageCtx      *executionContext // reusable direct-path page timeout, created on first use
@@ -43,17 +44,17 @@ type queryState struct {
 	// historyInline is the inline paging history storage the query's
 	// iterator lends its history.
 	historyInline [paging.InternalInlineHistory]cql.PageState
+	inlineLogical logicalExecution
 	request       InternalExecutionRequest
 	execOwner     inputOwner // per-execution owner, reset each generation
 	// response holds an execution's first response page. The next execution
 	// can begin only after this one released it.
-	response      transport.InternalResponsePage
-	routing       routing.InternalLazyRoutingPlan
-	inlineLogical logicalExecution
-	generation    atomic.Uint64 // advanced in begin under mu; read without it by cursors
-	mu            sync.Mutex
-	pageCtxBusy   atomic.Bool // a page holds pageCtx
-	busy, closed  bool
+	response     transport.InternalResponsePage
+	routing      routing.InternalLazyRoutingPlan
+	generation   atomic.Uint64 // advanced in begin under mu; read without it by cursors
+	mu           sync.Mutex
+	pageCtxBusy  atomic.Bool // a page holds pageCtx
+	busy, closed bool
 	// perCall reports that each execution brings its own options instead of
 	// using resolved.
 	perCall bool
@@ -62,6 +63,9 @@ type queryState struct {
 	// it becomes idle. It is set before that execution begins and cleared by
 	// the pool's idle hook, which runs after the execution drained.
 	held bool
+	// inlineStart is inlineLogical's storage for its Request hook's start,
+	// last so that it moves none of the fields admission reads.
+	inlineStart observe.RequestStart
 }
 
 // noopCancel is shared so that retiring an execution allocates no closure.

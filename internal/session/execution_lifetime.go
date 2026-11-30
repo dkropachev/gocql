@@ -39,6 +39,16 @@ type executionLifetime struct {
 	mu            sync.Mutex
 	inputReleased atomic.Bool
 	stopping      bool
+	// attemptTimed and untracked belong to the logicalExecution; they sit
+	// in this struct's padding so that the execution an admission
+	// allocates stays in its 160-byte size class.
+	//
+	// attemptTimed is set once an attempt took the execution's start as its
+	// own: the first attempt starts with the execution, later ones read the
+	// clock.
+	attemptTimed bool
+	// untracked leaves the execution out of the session's metrics.
+	untracked bool
 }
 
 func (l *logicalExecution) releaseInput() {

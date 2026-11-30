@@ -603,10 +603,13 @@ type logicalExecution struct {
 	ddlCoordinator atomic.Pointer[cql.UUID]
 	rt             *InternalSessionRuntime
 	request        *InternalExecutionRequest
-	lifetime       executionLifetime
-	// requestStart is what the Request hook received, which the request's
-	// observe.RequestEvent carries; it is kept only with a Request hook.
-	requestStart observe.RequestStart
+	// requestStart holds what the Request hook received, which the
+	// request's observe.RequestEvent carries. It is storage beside the
+	// execution, set only with a Request hook: the query's inlineStart, or
+	// the start of an observedLogical. A RequestStart inline here would
+	// more than double the execution an admission allocates.
+	requestStart *observe.RequestStart
+	lifetime     executionLifetime
 	id           uint64
 	// waited sums, in nanoseconds, the latencies recordPage recorded and the
 	// time failed pages waited (failPage), for observe.RequestEvent.Waited.
@@ -616,11 +619,15 @@ type logicalExecution struct {
 	finished atomic.Bool
 	// pages counts the pages the execution started; nextPage numbers them.
 	pages atomic.Int32
-	// attemptTimed is set once an attempt took started as its own start:
-	// the first attempt starts with the execution, later ones read the clock.
-	attemptTimed bool
-	// untracked leaves the execution out of the session's metrics.
-	untracked bool
+	// lifetime.attemptTimed and lifetime.untracked are this execution's;
+	// see executionLifetime.
+}
+
+// observedLogical is an execution without a query, allocated with the
+// storage for its Request hook's start.
+type observedLogical struct {
+	logical logicalExecution
+	start   observe.RequestStart
 }
 
 func (l *logicalExecution) InternalFinish(result cql.Result, err error) {
@@ -634,7 +641,7 @@ func (l *logicalExecution) InternalFinish(result cql.Result, err error) {
 	rt := l.rt
 	// The latency percentiles are recorded per page as each succeeds
 	// (recordPage), so a caller's time reading rows stays out of them.
-	if !l.untracked {
+	if !l.lifetime.untracked {
 		rt.inflight.Add(-1)
 		if err != nil {
 			rt.errors.Add(1)
@@ -643,10 +650,10 @@ func (l *logicalExecution) InternalFinish(result cql.Result, err error) {
 	}
 	if end := l.requestEnd; end != nil {
 		perfAdd(0, 1)
-		event := observe.RequestEvent{RequestStart: l.requestStart, Result: codec.CloneResult(result), Err: err, Finished: time.Now(), Waited: time.Duration(l.waited.Load()), Pages: int(l.pages.Load())}
+		event := observe.RequestEvent{RequestStart: *l.requestStart, Result: codec.CloneResult(result), Err: err, Finished: time.Now(), Waited: time.Duration(l.waited.Load()), Pages: int(l.pages.Load())}
 		rt.ObserveSafely(l.observerCtx, func() { end(event) })
 		// The start's values are borrowed from the request: drop them.
-		l.requestStart = observe.RequestStart{}
+		*l.requestStart = observe.RequestStart{}
 	}
 }
 
@@ -657,7 +664,7 @@ func (l *logicalExecution) nextPage() (int32, time.Time) {
 	if l == nil {
 		return 1, time.Time{}
 	}
-	if !l.untracked {
+	if !l.lifetime.untracked {
 		l.rt.pages.Add(1)
 	}
 	page := l.pages.Add(1)
@@ -700,7 +707,7 @@ func (l *logicalExecution) startRequest(ctx context.Context) {
 		l.requestEnd = end
 	})
 	if l.requestEnd != nil {
-		l.requestStart = start
+		*l.requestStart = start
 	}
 }
 
@@ -870,11 +877,16 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 		stop = cancel
 	}
 	var logical *logicalExecution
-	if inline {
+	var startStore *observe.RequestStart
+	switch {
+	case inline:
 		// A previous generation becomes idle only after all accepted writes
 		// and callbacks drain. The direct path has no speculative finishers.
-		logical = &query.inlineLogical
-	} else {
+		logical, startStore = &query.inlineLogical, &query.inlineStart
+	case hooks != nil && hooks.Request != nil:
+		observed := new(observedLogical)
+		logical, startStore = &observed.logical, &observed.start
+	default:
 		logical = new(logicalExecution)
 	}
 	// Only session-owned executions are joined through their lifetime channel.
@@ -883,7 +895,7 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	if request.query == nil {
 		done = make(chan struct{})
 	}
-	*logical = logicalExecution{lifetime: executionLifetime{cancel: stop, done: done}, id: rt.requestID.Add(1), started: started, hooks: hooks, rt: rt, request: request}
+	*logical = logicalExecution{lifetime: executionLifetime{cancel: stop, done: done}, id: rt.requestID.Add(1), started: started, hooks: hooks, rt: rt, request: request, requestStart: startStore}
 	request.InternalLogical = logical
 	if err := rt.registerExecution(request.InternalLogical, request.InternalOwner); err != nil {
 		// registerExecution refuses a closing or closed session or a closed
@@ -892,8 +904,8 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 		request.InternalLogical.releaseInput()
 		return nil, nil, nil, err
 	}
-	logical.untracked = values.privateStorage.InternalUntracked
-	if !logical.untracked {
+	logical.lifetime.untracked = values.privateStorage.InternalUntracked
+	if !logical.lifetime.untracked {
 		rt.requests.Add(1)
 		rt.inflight.Add(1)
 	}

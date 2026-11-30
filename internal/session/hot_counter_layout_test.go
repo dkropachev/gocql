@@ -38,3 +38,20 @@ func TestHotCounterLayout(t *testing.T) {
 		}
 	}
 }
+
+// TestAdmissionLayout checks the sizes admission depends on: the execution
+// an admission without a query allocates stays in the 160-byte size class (a
+// Request hook's start lives beside it, not in it), and a query's request
+// keeps its offset, past the execution it holds inline.
+func TestAdmissionLayout(t *testing.T) {
+	if unsafe.Sizeof(uintptr(0)) != 8 {
+		t.Skip("sizes are for 64-bit platforms")
+	}
+	if size := unsafe.Sizeof(logicalExecution{}); size > 160 {
+		t.Errorf("logicalExecution is %d bytes, want at most 160", size)
+	}
+	var q queryState
+	if off := unsafe.Offsetof(q.request); off != 496 {
+		t.Errorf("queryState.request is at %d, want 496", off)
+	}
+}
