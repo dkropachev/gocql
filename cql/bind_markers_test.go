@@ -127,7 +127,7 @@ func TestInferBindMarkers(t *testing.T) {
 		type row struct{ ID UUID }
 		for name, encoder := range map[string]any{
 			"named Param": Params(Param("id", UUIDCodec, func(r row) UUID { return r.ID })),
-			"ParamsOf":    MustParamsOf[row](),
+			"ParamsOf":    ParamsOf[row](),
 			"gap":         Params(ParamAt(1, UUIDCodec, func(r row) UUID { return r.ID })),
 			"dynamic":     OneParam(ValueCodec),
 			"struct":      OneParamOf[row](),

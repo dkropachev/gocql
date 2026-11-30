@@ -91,12 +91,12 @@ func TestGoMapStructMapping(t *testing.T) {
 		ColumnSpec{Name: "blobs", Type: MapType(UUIDType, BlobType)},
 	)
 	want := row{ID: 7, Attrs: map[string]int64{"x": 1, "y": 2}, Blobs: map[UUID][]byte{{1}: []byte("one")}}
-	body := encodeTestParams(t, columns, MustParamsOf[row](), want)
-	got := decodeTestRow(t, columns, MustRowOf[row](), body)
+	body := encodeTestParams(t, columns, ParamsOf[row](), want)
+	got := decodeTestRow(t, columns, RowOf[row](), body)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
-	rows := MustRowOf[row]()
+	rows := RowOf[row]()
 	if clone := rows.Clone(got); !reflect.DeepEqual(clone, got) || reflect.ValueOf(clone.Attrs).UnsafePointer() == reflect.ValueOf(got.Attrs).UnsafePointer() {
 		t.Fatalf("clone %+v shares or differs", clone)
 	}
@@ -109,7 +109,7 @@ func TestGoMapStructMapping(t *testing.T) {
 	// A map's codec is derived from its key and value, so a map of borrowed
 	// views maps too, and detaching it copies the views.
 	type viewRow struct{ Views map[string]Text }
-	if _, err := RowOf[viewRow](); err != nil {
+	if err := mappingErr(RowOf[viewRow]()); err != nil {
 		t.Fatal("reflection did not map a map of views:", err)
 	}
 }

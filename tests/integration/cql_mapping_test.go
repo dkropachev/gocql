@@ -65,12 +65,12 @@ func TestRepeatedPositionalMarkers(t *testing.T) {
 		}
 	}
 	type key struct{ PK, CK int32 }
-	positional := cql.Select(fmt.Sprintf("SELECT ck FROM %s WHERE pk = ? AND ck > ? AND ck < ?", table), cql.MustParamsOf[key](), cql.OneColumn(cql.Int32Codec))
+	positional := cql.Select(fmt.Sprintf("SELECT ck FROM %s WHERE pk = ? AND ck > ? AND ck < ?", table), cql.ParamsOf[key](), cql.OneColumn(cql.Int32Codec))
 	if _, err := s.Prepare(ctx, positional, execopt.PrepareOptions{}); err == nil || !strings.Contains(err.Error(), ":low and :high") {
 		t.Fatalf("repeated ? markers: %v", err)
 	}
 	type bounds struct{ PK, Low, High int32 }
-	named := cql.Select(fmt.Sprintf("SELECT ck FROM %s WHERE pk = :pk AND ck > :low AND ck < :high", table), cql.MustParamsOf[bounds](), cql.OneColumn(cql.Int32Codec))
+	named := cql.Select(fmt.Sprintf("SELECT ck FROM %s WHERE pk = :pk AND ck > :low AND ck < :high", table), cql.ParamsOf[bounds](), cql.OneColumn(cql.Int32Codec))
 	p, err := s.Prepare(ctx, named, execopt.PrepareOptions{})
 	if err != nil {
 		t.Fatal(err)

@@ -71,7 +71,7 @@ func TestStructMappingRules(t *testing.T) {
 	t.Run("Names", func(t *testing.T) {
 		columns := cols("user_id", "renamed_id", "default")
 		value := ruleNames{UserID: 1, Renamed: 2, Default: 3, Skipped: 4, internal: 5}
-		row := ruleDecode(t, columns, cql.MustRowOf[ruleNames](), ruleEncode(t, columns, cql.MustParamsOf[ruleNames](), value))
+		row := ruleDecode(t, columns, cql.RowOf[ruleNames](), ruleEncode(t, columns, cql.ParamsOf[ruleNames](), value))
 		want := ruleNames{UserID: 1, Renamed: 2, Default: 3}
 		if row != want {
 			t.Fatalf("got %+v, want %+v", row, want)
@@ -82,12 +82,12 @@ func TestStructMappingRules(t *testing.T) {
 			cql.Column("renamed_id", cql.Int32Codec, func(r *ruleNames) *int32 { return &r.Renamed }),
 			cql.Column("default", cql.Int32Codec, func(r *ruleNames) *int32 { return &r.Default }),
 		)
-		if got := ruleDecode(t, columns, explicit, ruleEncode(t, columns, cql.MustParamsOf[ruleNames](), value)); got != want {
+		if got := ruleDecode(t, columns, explicit, ruleEncode(t, columns, cql.ParamsOf[ruleNames](), value)); got != want {
 			t.Fatalf("explicit: got %+v, want %+v", got, want)
 		}
 		// Names match exactly: a quoted mixed-case column needs a tag.
 		for _, name := range []string{"UserID", "skipped", "internal"} {
-			if _, err := cql.MustRowOf[ruleNames]().Compile(cols(name)); err == nil {
+			if _, err := cql.RowOf[ruleNames]().Compile(cols(name)); err == nil {
 				t.Errorf("column %q matched a field", name)
 			}
 		}
@@ -97,12 +97,12 @@ func TestStructMappingRules(t *testing.T) {
 		// A named type maps like its underlying type, and a WithCodec
 		// option for it takes precedence.
 		value := ruleEmbeddedNonStruct{ruleName: "hidden", RuleText: "shown"}
-		if row := ruleDecode(t, columns, cql.MustRowOf[ruleEmbeddedNonStruct](), ruleEncode(t, columns, cql.MustParamsOf[ruleEmbeddedNonStruct](), value)); row != (ruleEmbeddedNonStruct{RuleText: "shown"}) {
+		if row := ruleDecode(t, columns, cql.RowOf[ruleEmbeddedNonStruct](), ruleEncode(t, columns, cql.ParamsOf[ruleEmbeddedNonStruct](), value)); row != (ruleEmbeddedNonStruct{RuleText: "shown"}) {
 			t.Fatalf("named type: %+v", row)
 		}
 		opt := cql.WithCodec(cql.ConvertCodec(cql.StringCodec,
 			func(v RuleText) (string, error) { return string(v), nil }, func(v string) (RuleText, error) { return RuleText(v), nil }))
-		row := ruleDecode(t, columns, cql.MustRowOf[ruleEmbeddedNonStruct](opt), ruleEncode(t, columns, cql.MustParamsOf[ruleEmbeddedNonStruct](opt), value))
+		row := ruleDecode(t, columns, cql.RowOf[ruleEmbeddedNonStruct](opt), ruleEncode(t, columns, cql.ParamsOf[ruleEmbeddedNonStruct](opt), value))
 		if row != (ruleEmbeddedNonStruct{RuleText: "shown"}) {
 			t.Fatalf("got %+v", row)
 		}
@@ -110,15 +110,15 @@ func TestStructMappingRules(t *testing.T) {
 	t.Run("Promotion", func(t *testing.T) {
 		columns := cols("id", "owner")
 		value := ruleDeep{ID: 1, ruleOuter: ruleOuter{Owner: 2, ruleBase: ruleBase{ID: 3, Owner: 4}}}
-		row := ruleDecode(t, columns, cql.MustRowOf[ruleDeep](), ruleEncode(t, columns, cql.MustParamsOf[ruleDeep](), value))
+		row := ruleDecode(t, columns, cql.RowOf[ruleDeep](), ruleEncode(t, columns, cql.ParamsOf[ruleDeep](), value))
 		if want := (ruleDeep{ID: 1, ruleOuter: ruleOuter{Owner: 2}}); row != want {
 			t.Fatalf("got %+v, want %+v", row, want)
 		}
-		outer := ruleDecode(t, columns, cql.MustRowOf[ruleOuter](), ruleEncode(t, columns, cql.MustParamsOf[ruleOuter](), ruleOuter{Owner: 2, ruleBase: ruleBase{ID: 3, Owner: 4}}))
+		outer := ruleDecode(t, columns, cql.RowOf[ruleOuter](), ruleEncode(t, columns, cql.ParamsOf[ruleOuter](), ruleOuter{Owner: 2, ruleBase: ruleBase{ID: 3, Owner: 4}}))
 		if want := (ruleOuter{Owner: 2, ruleBase: ruleBase{ID: 3}}); outer != want {
 			t.Fatalf("unexported embed: got %+v, want %+v", outer, want)
 		}
-		late := ruleDecode(t, columns, cql.MustRowOf[ruleLate](), ruleEncode(t, columns, cql.MustParamsOf[ruleLate](), ruleLate{ID: 1, ruleBase: ruleBase{ID: 2, Owner: 3}, ruleOther: ruleOther{ID: 4}}))
+		late := ruleDecode(t, columns, cql.RowOf[ruleLate](), ruleEncode(t, columns, cql.ParamsOf[ruleLate](), ruleLate{ID: 1, ruleBase: ruleBase{ID: 2, Owner: 3}, ruleOther: ruleOther{ID: 4}}))
 		if want := (ruleLate{ID: 1, ruleBase: ruleBase{Owner: 3}}); late != want {
 			t.Fatalf("late shallower field: got %+v, want %+v", late, want)
 		}
@@ -127,16 +127,16 @@ func TestStructMappingRules(t *testing.T) {
 	// without a field fails. Explicit Params and Row require both.
 	t.Run("Subsets", func(t *testing.T) {
 		subset := cols("user_id")
-		if _, err := cql.MustParamsOf[ruleNames]().Compile(subset); err != nil {
+		if _, err := cql.ParamsOf[ruleNames]().Compile(subset); err != nil {
 			t.Fatalf("ParamsOf: %v", err)
 		}
-		if _, err := cql.MustRowOf[ruleNames]().Compile(subset); err != nil {
+		if _, err := cql.RowOf[ruleNames]().Compile(subset); err != nil {
 			t.Fatalf("RowOf: %v", err)
 		}
 		extra := cols("user_id", "other")
 		for name, compile := range map[string]func() error{
-			"ParamsOf": func() error { _, err := cql.MustParamsOf[ruleNames]().Compile(extra); return err },
-			"RowOf":    func() error { _, err := cql.MustRowOf[ruleNames]().Compile(extra); return err },
+			"ParamsOf": func() error { _, err := cql.ParamsOf[ruleNames]().Compile(extra); return err },
+			"RowOf":    func() error { _, err := cql.RowOf[ruleNames]().Compile(extra); return err },
 		} {
 			if err := compile(); err == nil || !strings.Contains(err.Error(), "other") {
 				t.Errorf("%s: extra column: %v", name, err)
@@ -167,12 +167,12 @@ func TestStructMappingRules(t *testing.T) {
 	// A named marker repeated in the statement binds the same field.
 	t.Run("RepeatedMarker", func(t *testing.T) {
 		columns := cols("user_id", "user_id")
-		chain := ruleEncode(t, columns, cql.MustParamsOf[ruleNames](), ruleNames{UserID: 9})
+		chain := ruleEncode(t, columns, cql.ParamsOf[ruleNames](), ruleNames{UserID: 9})
 		pair := ruleDecode(t, columns, cql.PairRows(cql.OneColumn(cql.Int32Codec), cql.OneColumn(cql.Int32Codec)), chain)
 		if pair.First != 9 || pair.Second != 9 {
 			t.Fatalf("got %+v", pair)
 		}
-		if _, err := cql.MustRowOf[ruleNames]().Compile(columns); err == nil {
+		if _, err := cql.RowOf[ruleNames]().Compile(columns); err == nil {
 			t.Fatal("RowOf mapped a duplicate result column")
 		}
 	})
@@ -196,15 +196,15 @@ func TestStructMappingRules(t *testing.T) {
 			A string `cql:"a,codec=Int32Codec"`
 		}
 		for name, err := range map[string]error{
-			"tagged unexported field": func() error { _, err := cql.RowOf[tagUnexported](); return err }(),
-			"embedded pointer":        func() error { _, err := cql.ParamsOf[embeddedPointer](); return err }(),
-			"only the tag":            func() error { _, err := cql.RowOf[embeddedTagged](); return err }(),
-			"both map column":         func() error { _, err := cql.ParamsOf[sameDepth](); return err }(),
-			"unknown cql tag option":  func() error { _, err := cql.RowOf[unknownOption](); return err }(),
-			"no codec for type":       func() error { _, err := cql.ParamsOf[noCodec](); return err }(),
-			"not a built-in codec":    func() error { _, err := cql.RowOf[wrongCodec](); return err }(),
-			"not a struct":            func() error { _, err := cql.RowOf[int](); return err }(),
-			"nil option":              func() error { _, err := cql.RowOf[ruleNames](nil); return err }(),
+			"tagged unexported field": func() error { return cql.MappingErrForTest(cql.RowOf[tagUnexported]()) }(),
+			"embedded pointer":        func() error { return cql.MappingErrForTest(cql.ParamsOf[embeddedPointer]()) }(),
+			"only the tag":            func() error { return cql.MappingErrForTest(cql.RowOf[embeddedTagged]()) }(),
+			"both map column":         func() error { return cql.MappingErrForTest(cql.ParamsOf[sameDepth]()) }(),
+			"unknown cql tag option":  func() error { return cql.MappingErrForTest(cql.RowOf[unknownOption]()) }(),
+			"no codec for type":       func() error { return cql.MappingErrForTest(cql.ParamsOf[noCodec]()) }(),
+			"not a built-in codec":    func() error { return cql.MappingErrForTest(cql.RowOf[wrongCodec]()) }(),
+			"not a struct":            func() error { return cql.MappingErrForTest(cql.RowOf[int]()) }(),
+			"nil option":              func() error { return cql.MappingErrForTest(cql.RowOf[ruleNames](nil)) }(),
 		} {
 			if err == nil || !strings.Contains(err.Error(), name) {
 				t.Errorf("%s: got %v", name, err)
@@ -212,25 +212,20 @@ func TestStructMappingRules(t *testing.T) {
 		}
 		// A tagged unexported field fails inside an embedded struct too.
 		type embedsTagUnexported struct{ tagUnexported }
-		if _, err := cql.ParamsOf[embedsTagUnexported](); err == nil || !strings.Contains(err.Error(), "tagged unexported field") {
+		if err := cql.MappingErrForTest(cql.ParamsOf[embedsTagUnexported]()); err == nil || !strings.Contains(err.Error(), "tagged unexported field") {
 			t.Errorf("embedded tagged unexported field: got %v", err)
 		}
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Error("MustParamsOf did not panic")
-				}
-			}()
-			cql.MustParamsOf[noCodec]()
-		}()
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Error("MustRowOf did not panic")
-				}
-			}()
-			cql.MustRowOf[noCodec]()
-		}()
+		// The constructors never panic or fail: the error surfaces, with the
+		// field it concerns, when the mapping is compiled.
+		if _, err := cql.ParamsOf[noCodec]().Compile(cql.Columns{}); err == nil || !strings.Contains(err.Error(), "field A") {
+			t.Errorf("ParamsOf compile: got %v", err)
+		}
+		if _, err := cql.RowOf[noCodec]().Compile(cql.Columns{}); err == nil || !strings.Contains(err.Error(), "field A") {
+			t.Errorf("RowOf compile: got %v", err)
+		}
+		if _, err := cql.StreamRowOf[noCodec]().Compile(cql.Columns{}); err == nil || !strings.Contains(err.Error(), "field A") {
+			t.Errorf("StreamRowOf compile: got %v", err)
+		}
 	})
 }
 

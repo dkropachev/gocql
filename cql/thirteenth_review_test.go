@@ -23,7 +23,7 @@ type thirteenthUDTOnly struct {
 }
 
 func (thirteenthUDTOnly) CQLCodec() Codec[thirteenthUDTOnly] {
-	return UDTCodec(MustParamsOf[thirteenthUDTOnly](), MustRowOf[thirteenthUDTOnly]())
+	return UDTCodec(ParamsOf[thirteenthUDTOnly](), RowOf[thirteenthUDTOnly]())
 }
 
 // TestCodecOfRecordOptions checks that CodecOf takes the options of the
@@ -129,14 +129,14 @@ func TestCodecOfRecordOptions(t *testing.T) {
 func TestUDTCodecOptions(t *testing.T) {
 	udt := CodecTestMust(UDTType("ks", "address",
 		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
-	codec := UDTCodec(MustParamsOf[thirteenthAddress](), MustRowOf[thirteenthAddress](), UDTName("ks", "address"))
+	codec := UDTCodec(ParamsOf[thirteenthAddress](), RowOf[thirteenthAddress](), UDTName("ks", "address"))
 	if err := codec.CheckType(udt); err != nil {
 		t.Fatal(err)
 	}
-	if err := UDTCodec(MustParamsOf[thirteenthAddress](), MustRowOf[thirteenthAddress](), UDTName("ks", "x")).CheckType(udt); err == nil {
+	if err := UDTCodec(ParamsOf[thirteenthAddress](), RowOf[thirteenthAddress](), UDTName("ks", "x")).CheckType(udt); err == nil {
 		t.Fatal("UDTCodec ignored UDTName")
 	}
-	if err := UDTCodec(MustParamsOf[thirteenthAddress](), MustRowOf[thirteenthAddress](), ReuseBuffers()).CheckType(udt); err == nil {
+	if err := UDTCodec(ParamsOf[thirteenthAddress](), RowOf[thirteenthAddress](), ReuseBuffers()).CheckType(udt); err == nil {
 		t.Fatal("UDTCodec accepted ReuseBuffers")
 	}
 }
@@ -365,7 +365,7 @@ func TestRenamedCodecTags(t *testing.T) {
 		IP2   net.IP     `cql:"ip2,codec=IPCodec"`
 		Any   Value      `cql:"any,codec=ValueCodec"`
 	}
-	if _, err := RowOf[row](); err != nil {
+	if err := mappingErr(RowOf[row]()); err != nil {
 		t.Fatal(err)
 	}
 	type streamed struct {
@@ -374,7 +374,7 @@ func TestRenamedCodecTags(t *testing.T) {
 		C net.IP     `cql:"c,stream=InetIP"`
 		D net.IP     `cql:"d,stream=IP"`
 	}
-	if _, err := StreamRowOf[streamed](); err != nil {
+	if err := mappingErr(StreamRowOf[streamed]()); err != nil {
 		t.Fatal(err)
 	}
 }

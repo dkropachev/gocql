@@ -319,6 +319,9 @@ func (f nullUDTField[T]) encode(w *ParamWriter, _ T) error {
 	return nil
 }
 func compileUDTParams[T any](codec paramsCodec[T], columns Columns, options udtOptions) (CompiledParams[T], error) {
+	if codec.err != nil {
+		return nil, codec.err
+	}
 	locations := make([]fieldLocation, len(codec.fields))
 	for i, field := range codec.fields {
 		if field == nil {
@@ -346,6 +349,9 @@ func compileUDTParams[T any](codec paramsCodec[T], columns Columns, options udtO
 	return plan, nil
 }
 func compileUDTRows[T any](codec rowCodec[T], columns Columns, options udtOptions) (CompiledRow[T], error) {
+	if codec.err != nil {
+		return nil, codec.err
+	}
 	locations := make([]fieldLocation, len(codec.fields))
 	for i, field := range codec.fields {
 		if field == nil {
@@ -507,7 +513,7 @@ func TupleCodec[T any](enc ParamEncoder[T], dec RowDecoder[T]) Codec[T] {
 // UDTCodec encodes a UDT's fields with enc and decodes them with dec, as
 // UDTEncoder and UDTDecoder do with opts (UDTName, IgnoreUnknownFields and
 // AllowMissingFields), so that one codec serves a UDT field of a struct
-// mapping (see WithCodec). UDTCodec(MustParamsOf[T](), MustRowOf[T]()) is
+// mapping (see WithCodec). UDTCodec(ParamsOf[T](), RowOf[T]()) is
 // what cmd/cqlgen -udt returns from a CQLCodec method; CodecOf maps a
 // struct as a UDT by field name without one.
 func UDTCodec[T any](enc ParamEncoder[T], dec RowDecoder[T], opts ...StructOption) Codec[T] {

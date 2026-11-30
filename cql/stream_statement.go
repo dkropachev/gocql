@@ -67,23 +67,14 @@ func (s StreamStatement[P, R]) WithIdempotent(idempotent bool) StreamStatement[P
 // it, with an error matching ErrNull, unless the field's tag has nullzero
 // or NullAsZero is given.
 //
-// When R or *R has a CQLStreamColumns method, as cmd/cqlgen generates, its
-// mapping is used; otherwise R is reflected once, here. StreamRowOf applies
+// When R or *R is a FieldMapper whose StreamColumns are set, as cmd/cqlgen
+// generates, that mapping is used; otherwise R is reflected once, here. StreamRowOf applies
 // WithStreamDecoder, IgnoreUnknownFields and NullAsZero, and the parts of a
 // Types group it uses, and rejects other options.
-func StreamRowOf[R any](opts ...StructOption) (StreamRowDecoder[R], error) {
-	var columns []StreamOutputField[R]
-	if g, ok := any(new(R)).(interface{ CQLStreamColumns() []StreamOutputField[R] }); ok {
-		columns = g.CQLStreamColumns()
-	}
-	return generatedStreamRow(columns, opts...)
-}
-
-// MustStreamRowOf is StreamRowOf that panics on error, for package-level variables.
-func MustStreamRowOf[R any](opts ...StructOption) StreamRowDecoder[R] {
-	r, err := StreamRowOf[R](opts...)
+func StreamRowOf[R any](opts ...StructOption) StreamRowDecoder[R] {
+	dec, err := generatedStreamRow(generatedFields[R](), opts...)
 	if err != nil {
-		panic(err)
+		return streamRowsCodec[R]{err: err}
 	}
-	return r
+	return dec
 }

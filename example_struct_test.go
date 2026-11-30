@@ -27,8 +27,8 @@ type Tweet struct {
 }
 
 var (
-	tweetParams = cql.MustParamsOf[Tweet]()
-	tweetRow    = cql.MustRowOf[Tweet]()
+	tweetParams = cql.ParamsOf[Tweet]()
+	tweetRow    = cql.RowOf[Tweet]()
 )
 
 func ExampleParamsOf() {

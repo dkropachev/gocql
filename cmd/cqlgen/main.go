@@ -22,13 +22,14 @@
 //	//go:generate go run github.com/scylladb/gocql/v2/cmd/cqlgen -type=Tweet
 //
 // The output lands next to that file, as <file>_cql.go (or <file>_cql_test.go
-// for a struct declared in a test file), as methods of each type: CQLFields
-// for the buffered mapping, which cql.ParamsOf and cql.RowOf find through the
-// method set, and CQLStreamColumns for the streaming one, which cql.StreamRowOf
-// finds. Nothing is registered, so a package-level variable such as
-// `var rows = cql.MustRowOf[Tweet]()` uses the generated mapping too.
+// for a struct declared in a test file), as a CQLFields method of each type,
+// its cql.FieldMapper, which cql.ParamsOf, cql.RowOf and cql.StreamRowOf
+// find through the method set: Params and Columns hold the buffered mapping
+// and StreamColumns the streaming one. Nothing is registered, so a package-level variable such as
+// `var rows = cql.RowOf[Tweet]()` uses the generated mapping too.
 //
-// -udt=Address also gives each named struct a CQLCodec method that maps it
+// -udt=Address also gives each named struct a CQLCodec method, its
+// cql.CodecProvider, that maps it
 // as a UDT only, with cql.UDTCodec over its generated mappings, built once,
 // so every struct mapping maps fields of Address, []Address, *Address and
 // map values of Address with it, where a struct with no CQLCodec method

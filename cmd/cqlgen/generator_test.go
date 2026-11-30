@@ -74,7 +74,7 @@ func TestGenerator(t *testing.T) {
 			out := string(got)
 			for _, want := range []string{
 				`func (Addr) CQLCodec() cql.Codec[Addr] { return cqlgenUDTAddr() }`,
-				`return cql.UDTCodec(cql.MustParamsOf[Addr](), cql.MustRowOf[Addr]())`,
+				`return cql.UDTCodec(cql.ParamsOf[Addr](), cql.RowOf[Addr]())`,
 				`func (Addr) CQLFields() cql.StructFields[Addr]`,
 				`cql.Param("home", new(Addr).CQLCodec(), func(v T) Addr { return v.Home })`,
 				`cql.Column("all", cql.SliceCodec(new(Addr).CQLCodec()), func(v *T) *[]Addr { return &v.All })`,
@@ -328,7 +328,7 @@ type T struct{ D cql.DecimalParts }
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.Contains(out, "CQLFields") || !strings.Contains(out, "cql.StreamDecimalParts,") {
+			if strings.Contains(out, "Params:") || strings.Contains(out, "\tColumns:") || !strings.Contains(out, "StreamColumns: []cql.StreamOutputField[T]") || !strings.Contains(out, "cql.StreamDecimalParts,") {
 				t.Errorf("expected only a stream mapping:\n%s", out)
 			}
 		})

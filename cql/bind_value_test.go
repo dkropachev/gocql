@@ -20,7 +20,7 @@ func TestBindValueZeroUnset(t *testing.T) {
 		ID   int32
 		Name cql.BindValue[string]
 	}
-	plan, err := cql.MustParamsOf[update]().Compile(cql.NewColumns(cql.ColumnSpec{Name: "id", Type: cql.IntType}, cql.ColumnSpec{Name: "name", Type: cql.TextType}))
+	plan, err := cql.ParamsOf[update]().Compile(cql.NewColumns(cql.ColumnSpec{Name: "id", Type: cql.IntType}, cql.ColumnSpec{Name: "name", Type: cql.TextType}))
 	if err != nil || plan == nil {
 		t.Fatal(err)
 	}

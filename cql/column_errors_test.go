@@ -49,7 +49,7 @@ func TestColumnErrorPaths(t *testing.T) {
 			Name string
 		}
 		columns := NewColumns(ColumnSpec{Name: "name", Type: textType}, ColumnSpec{Name: "id", Type: intType})
-		rows := MustRowOf[record]()
+		rows := RowOf[record]()
 		chain := matrixRaw([]byte("x"), nil)
 		plan, err := rows.Compile(columns)
 		if err != nil {
@@ -61,10 +61,10 @@ func TestColumnErrorPaths(t *testing.T) {
 		wrong := NewColumns(ColumnSpec{Name: "name", Type: textType}, ColumnSpec{Name: "id", Type: textType})
 		_, err = rows.Compile(wrong)
 		wantColumnError(t, err, "compile", 1, "id")
-		_, err = MustParamsOf[record]().Compile(wrong)
+		_, err = ParamsOf[record]().Compile(wrong)
 		wantColumnError(t, err, "compile", 1, "id")
 
-		params, err := MustParamsOf[record]().Compile(columns)
+		params, err := ParamsOf[record]().Compile(columns)
 		if err != nil {
 			t.Fatal(err)
 		}

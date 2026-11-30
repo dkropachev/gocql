@@ -259,6 +259,7 @@ func (f inputField[P, V]) encode(w *ParamWriter, value P) error {
 }
 
 type paramsCodec[P any] struct {
+	err      error // a struct mapping that failed to build (ParamsOf)
 	fields   []InputField[P]
 	optional bool // fields without a column are skipped (struct mappings)
 }
@@ -364,6 +365,9 @@ func (c paramsCodec[P]) repeatedMarkers(markers Columns) error {
 }
 
 func (c paramsCodec[P]) Compile(columns Columns) (CompiledParams[P], error) {
+	if c.err != nil {
+		return nil, c.err
+	}
 	locations := make([]fieldLocation, len(c.fields))
 	for i, field := range c.fields {
 		if field == nil {
@@ -486,6 +490,7 @@ func (f ignoredField[R]) decode(r *RowReader, _ *R) error          { return r.Sk
 func (f ignoredField[R]) clone(dst, source *R)                     {}
 
 type rowCodec[R any] struct {
+	err      error // a struct mapping that failed to build (RowOf)
 	reset    func(*R)
 	fields   []OutputField[R]
 	optional bool // fields without a column are skipped (struct mappings)
@@ -555,6 +560,9 @@ func (c rowCodec[R]) compileLenient(columns Columns) (CompiledRow[R], error) {
 }
 
 func (c rowCodec[R]) compile(columns Columns, optional, extra bool) (CompiledRow[R], error) {
+	if c.err != nil {
+		return nil, c.err
+	}
 	locations := make([]fieldLocation, len(c.fields))
 	for i, field := range c.fields {
 		if field == nil {

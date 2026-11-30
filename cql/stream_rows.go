@@ -122,6 +122,7 @@ func StreamIgnoreColumn[R any](name string) StreamOutputField[R] {
 }
 
 type streamRowsCodec[R any] struct {
+	err    error // a struct mapping that failed to build (StreamRowOf)
 	reset  func(*R)
 	fields []*streamOutputField[R]
 	// structMapping maps like buffered struct rows: every column needs a
@@ -164,6 +165,9 @@ func (c streamRowsCodec[R]) Compile(columns Columns) (CompiledStreamRow[R], erro
 // or UDT's members, matched by options. With nullZero, as for a UDT, every
 // field decodes NULL as zero.
 func (c streamRowsCodec[R]) compile(columns Columns, strict bool, options udtOptions, nullZero bool) (CompiledStreamRow[R], error) {
+	if c.err != nil {
+		return nil, c.err
+	}
 	if err := checkDynamicColumns(columns); err != nil {
 		return nil, err
 	}

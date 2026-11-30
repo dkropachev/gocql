@@ -25,7 +25,7 @@ type deriveAddress struct {
 	Zip    int32
 }
 
-var deriveAddressCodec = UDTCodec(MustParamsOf[deriveAddress](), MustRowOf[deriveAddress]())
+var deriveAddressCodec = UDTCodec(ParamsOf[deriveAddress](), RowOf[deriveAddress]())
 
 func (deriveAddress) CQLCodec() Codec[deriveAddress] { return deriveAddressCodec }
 
@@ -96,12 +96,12 @@ func TestDerivedFieldTypes(t *testing.T) {
 		Balance:  deriveMoney{Cents: 1234},
 		History:  []deriveMoney{{1}, {2}},
 	}
-	chain := encodeTestParams(t, columns, MustParamsOf[row](), want)
-	got := decodeTestRow(t, columns, MustRowOf[row](), chain)
+	chain := encodeTestParams(t, columns, ParamsOf[row](), want)
+	got := decodeTestRow(t, columns, RowOf[row](), chain)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("round trip:\ngot  %+v\nwant %+v", got, want)
 	}
-	if clone := MustRowOf[row]().Clone(got); !reflect.DeepEqual(clone, want) {
+	if clone := RowOf[row]().Clone(got); !reflect.DeepEqual(clone, want) {
 		t.Fatalf("clone: %+v", clone)
 	}
 
@@ -109,8 +109,8 @@ func TestDerivedFieldTypes(t *testing.T) {
 		type short struct{ Vector [3]int32 }
 		cols := NewColumns(ColumnSpec{Name: "vector", Type: list(integer)})
 		type source struct{ Vector []int32 }
-		chain := encodeTestParams(t, cols, MustParamsOf[source](), source{Vector: []int32{1, 2}})
-		plan := CodecTestMust(MustRowOf[short]().Compile(cols))
+		chain := encodeTestParams(t, cols, ParamsOf[source](), source{Vector: []int32{1, 2}})
+		plan := CodecTestMust(RowOf[short]().Compile(cols))
 		reader := newRowReader(cols, chain, nil)
 		if _, err := decodeRow(plan, reader); err == nil || !strings.Contains(err.Error(), "needs 3") {
 			t.Fatalf("a list of 2 decoded into [3]int32: %v", err)
@@ -120,7 +120,7 @@ func TestDerivedFieldTypes(t *testing.T) {
 	t.Run("TimeDurationIsNotBigint", func(t *testing.T) {
 		type span struct{ Span time.Duration }
 		cols := NewColumns(ColumnSpec{Name: "span", Type: bigint})
-		if _, err := MustRowOf[span]().Compile(cols); err == nil {
+		if _, err := RowOf[span]().Compile(cols); err == nil {
 			t.Fatal("a time.Duration field compiled for bigint")
 		}
 		d := CodecTestMust(encodeValueOwned(duration, DurationCodec, Duration{Days: 1}))
@@ -131,14 +131,14 @@ func TestDerivedFieldTypes(t *testing.T) {
 
 	t.Run("NestedBindValue", func(t *testing.T) {
 		type nested struct{ Values []BindValue[int32] }
-		if _, err := ParamsOf[nested](); err == nil || !strings.Contains(err.Error(), "BindValue maps only") {
+		if err := mappingErr(ParamsOf[nested]()); err == nil || !strings.Contains(err.Error(), "BindValue maps only") {
 			t.Fatalf("a slice of BindValue mapped: %v", err)
 		}
 	})
 
 	t.Run("BadCQLCodecMethod", func(t *testing.T) {
 		type bad struct{ V deriveBadCodec }
-		if _, err := ParamsOf[bad](); err == nil || !strings.Contains(err.Error(), "CQLCodec must be") {
+		if err := mappingErr(ParamsOf[bad]()); err == nil || !strings.Contains(err.Error(), "CQLCodec must be") {
 			t.Fatalf("a CQLCodec of the wrong type: %v", err)
 		}
 	})
@@ -150,13 +150,13 @@ func (deriveBadCodec) CQLCodec() Codec[int32] { return Int32Codec }
 
 func TestDeriveErrors(t *testing.T) {
 	type unsupported struct{ C chan int }
-	if _, err := ParamsOf[unsupported](); err == nil || !strings.Contains(err.Error(), "no codec for type chan int") {
+	if err := mappingErr(ParamsOf[unsupported]()); err == nil || !strings.Contains(err.Error(), "no codec for type chan int") {
 		t.Fatalf("chan field: %v", err)
 	}
 	type wrongTag struct {
 		V map[string]int32 `cql:"v,codec=TimestampCodec"`
 	}
-	if _, err := ParamsOf[wrongTag](); err == nil || !strings.Contains(err.Error(), "TimestampCodec") {
+	if err := mappingErr(ParamsOf[wrongTag]()); err == nil || !strings.Contains(err.Error(), "TimestampCodec") {
 		t.Fatalf("a tag naming no leaf of the type: %v", err)
 	}
 	// A cmd/cqlgen codec expression, which reflection cannot evaluate,
@@ -164,13 +164,13 @@ func TestDeriveErrors(t *testing.T) {
 	type expression struct {
 		Home []deriveAddress `cql:"home,codec=cql.SliceCodec(addressCodec)"`
 	}
-	if _, err := ParamsOf[expression](); err != nil {
+	if err := mappingErr(ParamsOf[expression]()); err != nil {
 		t.Fatal(err)
 	}
 	type unresolved struct {
 		Point structPoint `cql:"point,codec=pointCodec{}"`
 	}
-	if _, err := ParamsOf[unresolved](); err == nil || !strings.Contains(err.Error(), "CQLCodec method") {
+	if err := mappingErr(ParamsOf[unresolved]()); err == nil || !strings.Contains(err.Error(), "CQLCodec method") {
 		t.Fatalf("an unresolvable expression: %v", err)
 	}
 	// A named []byte maps like []byte, also as an element.
@@ -178,14 +178,14 @@ func TestDeriveErrors(t *testing.T) {
 		One  deriveBlob
 		Many []deriveBlob
 	}
-	if _, err := RowOf[blobs](); err != nil {
+	if err := mappingErr(RowOf[blobs]()); err != nil {
 		t.Fatal(err)
 	}
 	// A leaf tag applies to the leaves it maps, here the map's values.
 	type asciiValues struct {
 		V map[int32]string `cql:"v,codec=ASCIIStringCodec"`
 	}
-	if _, err := ParamsOf[asciiValues](); err != nil {
+	if err := mappingErr(ParamsOf[asciiValues]()); err != nil {
 		t.Fatal(err)
 	}
 }

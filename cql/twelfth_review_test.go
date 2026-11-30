@@ -26,14 +26,14 @@ func (secs) CQLCodec() Codec[secs] {
 func TestStreamRowOfCQLCodec(t *testing.T) {
 	type row struct{ TTL secs }
 	columns := NewColumns(ColumnSpec{Name: "ttl", Type: BigIntType})
-	chain := encodeTestParams(t, columns, MustParamsOf[row](), row{TTL: 5})
-	if got := decodeTestRow(t, columns, MustRowOf[row](), chain); got.TTL != 5 {
+	chain := encodeTestParams(t, columns, ParamsOf[row](), row{TTL: 5})
+	if got := decodeTestRow(t, columns, RowOf[row](), chain); got.TTL != 5 {
 		t.Fatalf("RowOf: %d", got.TTL)
 	}
 	for _, v := range []any{
-		func() error { _, err := StreamRowOf[row](); return err },
-		func() error { _, err := StreamRowOf[struct{ TTL []secs }](); return err },
-		func() error { _, err := StreamRowOf[struct{ TTL Nullable[secs] }](); return err },
+		func() error { return mappingErr(StreamRowOf[row]()) },
+		func() error { return mappingErr(StreamRowOf[struct{ TTL []secs }]()) },
+		func() error { return mappingErr(StreamRowOf[struct{ TTL Nullable[secs] }]()) },
 	} {
 		err := v.(func() error)()
 		if err == nil || !strings.Contains(err.Error(), "CQLCodec") || !strings.Contains(err.Error(), "WithStreamDecoder") {
@@ -42,7 +42,7 @@ func TestStreamRowOfCQLCodec(t *testing.T) {
 	}
 	stream := StreamDecoder[secs](streamSecs{})
 	var got row
-	streamDecodeRow(t, columns, MustStreamRowOf[row](WithStreamDecoder(stream)), chainBytes(t, chain), &got)
+	streamDecodeRow(t, columns, StreamRowOf[row](WithStreamDecoder(stream)), chainBytes(t, chain), &got)
 	if got.TTL != 5 {
 		t.Fatalf("StreamRowOf with a stream decoder: %d", got.TTL)
 	}
@@ -50,7 +50,7 @@ func TestStreamRowOfCQLCodec(t *testing.T) {
 	type tagged struct {
 		TTL secs `cql:"ttl,stream=Int64"`
 	}
-	if _, err := StreamRowOf[tagged](); err != nil {
+	if err := mappingErr(StreamRowOf[tagged]()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -91,21 +91,21 @@ func TestEmptyTimestamp(t *testing.T) {
 		columns := NewColumns(ColumnSpec{Name: "at", Type: typ})
 		chain := encodeTestParams(t, columns, OneParam(MaybeEmptyCodec(TimestampTimeCodec)), MaybeEmpty[time.Time]{Empty: true})
 		type plain struct{ At time.Time }
-		if got := decodeTestRow(t, columns, MustRowOf[plain](), chain); !got.At.IsZero() {
+		if got := decodeTestRow(t, columns, RowOf[plain](), chain); !got.At.IsZero() {
 			t.Fatalf("%s: RowOf %v", typ, got.At)
 		}
 		type wrapped struct{ At MaybeEmpty[time.Time] }
-		if got := decodeTestRow(t, columns, MustRowOf[wrapped](), chain); !got.At.Empty {
+		if got := decodeTestRow(t, columns, RowOf[wrapped](), chain); !got.At.Empty {
 			t.Fatalf("%s: MaybeEmpty field %+v", typ, got.At)
 		}
 		var streamed plain
 		streamed.At = time.Unix(1, 0)
-		streamDecodeRow(t, columns, MustStreamRowOf[plain](), chainBytes(t, chain), &streamed)
+		streamDecodeRow(t, columns, StreamRowOf[plain](), chainBytes(t, chain), &streamed)
 		if !streamed.At.IsZero() {
 			t.Fatalf("%s: StreamRowOf %v", typ, streamed.At)
 		}
 		var streamedEmpty wrapped
-		streamDecodeRow(t, columns, MustStreamRowOf[wrapped](), chainBytes(t, chain), &streamedEmpty)
+		streamDecodeRow(t, columns, StreamRowOf[wrapped](), chainBytes(t, chain), &streamedEmpty)
 		if !streamedEmpty.At.Empty {
 			t.Fatalf("%s: streamed MaybeEmpty %+v", typ, streamedEmpty.At)
 		}
@@ -128,8 +128,8 @@ func TestMaybeEmptyField(t *testing.T) {
 	columns := NewColumns(ColumnSpec{Name: "n", Type: IntType})
 	type row struct{ N MaybeEmpty[int32] }
 	for _, v := range []MaybeEmpty[int32]{{Empty: true}, {Value: 7}} {
-		chain := encodeTestParams(t, columns, MustParamsOf[row](), row{N: v})
-		if got := decodeTestRow(t, columns, MustRowOf[row](), chain); got.N != v {
+		chain := encodeTestParams(t, columns, ParamsOf[row](), row{N: v})
+		if got := decodeTestRow(t, columns, RowOf[row](), chain); got.N != v {
 			t.Fatalf("%+v round-tripped as %+v", v, got.N)
 		}
 	}
@@ -138,11 +138,11 @@ func TestMaybeEmptyField(t *testing.T) {
 	if err != nil || !got.Empty {
 		t.Fatalf("CodecOf: %+v, %v", got, err)
 	}
-	if _, err := ParamsOf[struct{ S MaybeEmpty[string] }](); err != nil {
+	if err := mappingErr(ParamsOf[struct{ S MaybeEmpty[string] }]()); err != nil {
 		t.Fatal(err)
 	}
 	text := NewColumns(ColumnSpec{Name: "s", Type: TextType})
-	if _, err := MustParamsOf[struct{ S MaybeEmpty[string] }]().Compile(text); err == nil {
+	if _, err := ParamsOf[struct{ S MaybeEmpty[string] }]().Compile(text); err == nil {
 		t.Fatal("MaybeEmpty compiled for text, which has no empty value")
 	}
 }
@@ -173,14 +173,14 @@ func TestRecordAutoMapping(t *testing.T) {
 		ColumnSpec{Name: "point", Type: tuple},
 	)
 	want := twelfthUser{Name: "a", Home: twelfthAddress{"Main", 10}, Spots: []twelfthAddress{{"B", 1}, {"C", 2}}, Point: twelfthPoint{1.5, -2}}
-	chain := encodeTestParams(t, columns, MustParamsOf[twelfthUser](), want)
-	if got := decodeTestRow(t, columns, MustRowOf[twelfthUser](), chain); !reflect.DeepEqual(got, want) {
+	chain := encodeTestParams(t, columns, ParamsOf[twelfthUser](), want)
+	if got := decodeTestRow(t, columns, RowOf[twelfthUser](), chain); !reflect.DeepEqual(got, want) {
 		t.Fatalf("RowOf: %+v", got)
 	}
 	// The mapping matches the codecs UDTCodec and TupleCodec build from the
 	// structs' own mappings.
-	explicit := encodeTestParams(t, columns, MustParamsOf[twelfthUser](
-		WithCodec(UDTCodec(MustParamsOf[twelfthAddress](), MustRowOf[twelfthAddress]()))), want)
+	explicit := encodeTestParams(t, columns, ParamsOf[twelfthUser](
+		WithCodec(UDTCodec(ParamsOf[twelfthAddress](), RowOf[twelfthAddress]()))), want)
 	if !reflect.DeepEqual(chainBytes(t, chain), chainBytes(t, explicit)) {
 		t.Fatal("auto mapping differs from UDTCodec")
 	}
@@ -189,10 +189,7 @@ func TestRecordAutoMapping(t *testing.T) {
 		Home  twelfthAddress
 		Point twelfthPoint
 	}
-	stream, err := StreamRowOf[streamed](IgnoreUnknownFields())
-	if err != nil {
-		t.Fatal(err)
-	}
+	stream := StreamRowOf[streamed](IgnoreUnknownFields())
 	var s streamed
 	s.Name = make([]byte, 0, 8)
 	streamDecodeRow(t, columns, stream, chainBytes(t, chain), &s)
@@ -252,7 +249,7 @@ func TestRecursiveRecord(t *testing.T) {
 	if _, err := OneParamOf[twelfthNode]().Compile(columns); err == nil || !strings.Contains(err.Error(), "twelfthNode") {
 		t.Fatalf("compiled a list of text into nodes: %v", err)
 	}
-	if _, err := StreamRowOf[struct{ N twelfthNode }](); err == nil || !strings.Contains(err.Error(), "StreamUDT") {
+	if err := mappingErr(StreamRowOf[struct{ N twelfthNode }]()); err == nil || !strings.Contains(err.Error(), "StreamUDT") {
 		t.Fatalf("StreamRowOf of a recursive struct: %v", err)
 	}
 }
@@ -269,11 +266,11 @@ func TestTypesGroup(t *testing.T) {
 		N   int32
 	}
 	columns := NewColumns(ColumnSpec{Name: "tag", Type: TextType}, ColumnSpec{Name: "n", Type: IntType})
-	chain := encodeTestParams(t, columns, MustParamsOf[row](group), row{Tag: "a", N: 1})
-	if got := decodeTestRow(t, columns, MustRowOf[row](group), chain); got.Tag != "A" {
+	chain := encodeTestParams(t, columns, ParamsOf[row](group), row{Tag: "a", N: 1})
+	if got := decodeTestRow(t, columns, RowOf[row](group), chain); got.Tag != "A" {
 		t.Fatalf("RowOf: %+v", got)
 	}
-	if _, err := StreamRowOf[struct{ N int32 }](group); err != nil {
+	if err := mappingErr(StreamRowOf[struct{ N int32 }](group)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := CodecOf[fieldTag](group); err != nil {
@@ -283,11 +280,11 @@ func TestTypesGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	var verr *ValidationError
-	if _, err := ParamsOf[row](NullAsZero()); !errors.As(err, &verr) {
+	if err := mappingErr(ParamsOf[row](NullAsZero())); !errors.As(err, &verr) {
 		t.Fatalf("lone NullAsZero: %v", err)
 	}
 	for _, bad := range []StructOption{Types(ReuseBuffers()), Types(nil), Types(Types())} {
-		if _, err := RowOf[row](bad); !errors.As(err, &verr) || verr.Field != "Types" {
+		if err := mappingErr(RowOf[row](bad)); !errors.As(err, &verr) || verr.Field != "Types" {
 			t.Fatalf("invalid group: %v", err)
 		}
 	}
@@ -310,8 +307,8 @@ func TestNilCollectionsBindNull(t *testing.T) {
 		Set  map[string]struct{}
 	}
 	for _, want := range []row{{}, {List: []int32{}, M: map[string]int32{}, Set: map[string]struct{}{}}, {List: []int32{1}, M: map[string]int32{"a": 1}, Set: map[string]struct{}{"x": {}}}} {
-		chain := encodeTestParams(t, columns, MustParamsOf[row](), want)
-		got := decodeTestRow(t, columns, MustRowOf[row](), chain)
+		chain := encodeTestParams(t, columns, ParamsOf[row](), want)
+		got := decodeTestRow(t, columns, RowOf[row](), chain)
 		if !reflect.DeepEqual(got, want) || (got.List == nil) != (want.List == nil) || (got.M == nil) != (want.M == nil) || (got.Set == nil) != (want.Set == nil) {
 			t.Fatalf("%#v round-tripped as %#v", want, got)
 		}
@@ -362,8 +359,8 @@ func TestValueField(t *testing.T) {
 		B Value
 	}
 	columns := NewColumns(ColumnSpec{Name: "a", Type: IntType}, ColumnSpec{Name: "b", Type: TextType})
-	chain := encodeTestParams(t, columns, MustParamsOf[row](), row{A: IntValue(3), B: TextValue("x")})
-	got := decodeTestRow(t, columns, MustRowOf[row](), chain)
+	chain := encodeTestParams(t, columns, ParamsOf[row](), row{A: IntValue(3), B: TextValue("x")})
+	got := decodeTestRow(t, columns, RowOf[row](), chain)
 	if n, err := got.A.Int64(); err != nil || n != 3 {
 		t.Fatalf("A = %v, %v", n, err)
 	}

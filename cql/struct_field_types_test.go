@@ -58,7 +58,7 @@ func TestStructFieldTypes(t *testing.T) {
 		Name: &name, Big: big, Text: mustBorrowText(t, "t"),
 		Ints: []int{4, -5}, Counts: map[string]int{"a": 1}, ByN: map[int]string{-2: "b"},
 	}
-	row := ruleDecode(t, columns, cql.MustRowOf[fieldTypes](), ruleEncode(t, columns, cql.MustParamsOf[fieldTypes](), value))
+	row := ruleDecode(t, columns, cql.RowOf[fieldTypes](), ruleEncode(t, columns, cql.ParamsOf[fieldTypes](), value))
 	if len(row.Set) != 2 || row.Set[1] != 2 || len(row.Vector) != 2 || row.Vector[1] != 2.5 || len(row.List) != 1 {
 		t.Fatalf("slices: %+v", row)
 	}
@@ -83,7 +83,7 @@ func TestStructFieldTypes(t *testing.T) {
 	// rejects non-ASCII.
 	bad := value
 	bad.Status = "é"
-	plan, err := cql.MustParamsOf[fieldTypes]().Compile(columns)
+	plan, err := cql.ParamsOf[fieldTypes]().Compile(columns)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestStructFieldTypes(t *testing.T) {
 	// A slice field takes the column's kind, so a map column is an error.
 	wrong := cql.NewColumns(cql.ColumnSpec{Name: "set", Type: cql.MapType(cql.IntType, cql.IntType)})
 	type onlySet struct{ Set []int32 }
-	if _, err := cql.MustRowOf[onlySet]().Compile(wrong); err == nil {
+	if _, err := cql.RowOf[onlySet]().Compile(wrong); err == nil {
 		t.Fatal("a slice field compiled for a map column")
 	}
 }
@@ -141,7 +141,7 @@ func TestStructNamedElementTypes(t *testing.T) {
 		Ptr: &ok, Maybe: cql.Nullable[fieldStatus]{Value: "m", Valid: true},
 		Counts: map[fieldStatus]fieldCount{"c": 3}, ByCount: map[fieldCount]fieldStatus{4: "d"},
 	}
-	row := ruleDecode(t, columns, cql.MustRowOf[namedFieldTypes](), ruleEncode(t, columns, cql.MustParamsOf[namedFieldTypes](), value))
+	row := ruleDecode(t, columns, cql.RowOf[namedFieldTypes](), ruleEncode(t, columns, cql.ParamsOf[namedFieldTypes](), value))
 	if len(row.List) != 2 || row.List[1] != "b" || len(row.Set) != 1 || row.Set[0] != "s" || len(row.Named) != 2 || row.Named[1] != "y" {
 		t.Fatalf("slices: %+v", row)
 	}
@@ -154,7 +154,7 @@ func TestStructNamedElementTypes(t *testing.T) {
 
 	// Elements are checked like those of the underlying type: ascii rejects
 	// non-ASCII, and codec=SetCodec requires a set.
-	plan, err := cql.MustParamsOf[namedFieldTypes]().Compile(columns)
+	plan, err := cql.ParamsOf[namedFieldTypes]().Compile(columns)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,24 +167,24 @@ func TestStructNamedElementTypes(t *testing.T) {
 		Set []fieldStatus `cql:"set,codec=SetCodec"`
 	}
 	list := cql.NewColumns(cql.ColumnSpec{Name: "set", Type: cql.ListType(cql.TextType)})
-	if _, err := cql.MustRowOf[setOnly]().Compile(list); err == nil {
+	if _, err := cql.RowOf[setOnly]().Compile(list); err == nil {
 		t.Fatal("codec=SetCodec compiled for a list")
 	}
 
 	// A BindValue of a named type binds parameters.
 	type bound struct{ V cql.BindValue[fieldStatus] }
 	one := cql.NewColumns(cql.ColumnSpec{Name: "v", Type: cql.TextType})
-	if _, err := cql.ParamsOf[bound](); err != nil {
+	if err := cql.MappingErrForTest(cql.ParamsOf[bound]()); err != nil {
 		t.Fatal(err)
 	}
-	ruleEncode(t, one, cql.MustParamsOf[bound](), bound{V: cql.Bind[fieldStatus]("v")})
+	ruleEncode(t, one, cql.ParamsOf[bound](), bound{V: cql.Bind[fieldStatus]("v")})
 
 	// WithCodec for the named type replaces its slices, as it does the type.
 	upper := cql.WithCodec(cql.ConvertCodec(cql.StringCodec,
 		func(v fieldStatus) (string, error) { return string(v) + "!", nil }, func(v string) (fieldStatus, error) { return fieldStatus(v), nil }))
 	type listOnly struct{ List []fieldStatus }
 	lists := cql.NewColumns(cql.ColumnSpec{Name: "list", Type: cql.ListType(cql.TextType)})
-	got := ruleDecode(t, lists, cql.MustRowOf[listOnly](), ruleEncode(t, lists, cql.MustParamsOf[listOnly](upper), listOnly{List: []fieldStatus{"a"}}))
+	got := ruleDecode(t, lists, cql.RowOf[listOnly](), ruleEncode(t, lists, cql.ParamsOf[listOnly](upper), listOnly{List: []fieldStatus{"a"}}))
 	if len(got.List) != 1 || got.List[0] != "a!" {
 		t.Fatalf("WithCodec: %v", got.List)
 	}
@@ -192,12 +192,12 @@ func TestStructNamedElementTypes(t *testing.T) {
 	// A type defined from a named type other than a predeclared one maps
 	// like neither, also as an element...
 	type durations struct{ Durations []fieldDuration }
-	if _, err := cql.RowOf[durations](); err == nil {
+	if err := cql.MappingErrForTest(cql.RowOf[durations]()); err == nil {
 		t.Fatal("mapped a slice of a type defined from cql.Duration")
 	}
 	// ...but any array of 16 bytes maps a uuid, as UUID does.
 	type ids struct{ IDs []fieldID }
-	if _, err := cql.RowOf[ids](); err != nil {
+	if err := cql.MappingErrForTest(cql.RowOf[ids]()); err != nil {
 		t.Fatal("did not map a slice of a type defined from cql.UUID:", err)
 	}
 }

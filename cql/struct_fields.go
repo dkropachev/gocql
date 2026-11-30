@@ -324,17 +324,9 @@ func WithEncoder[V any](encoder Encoder[V]) StructOption {
 	return codecOption[V]{enc: encoder, name: "WithEncoder"}
 }
 
-// structFields is a struct's buffered mapping as cmd/cqlgen generates it
-// (StructFields), or as cql.StreamRowOf generates it (StreamColumns).
-type structFields[P any] struct {
-	Params        []InputField[P]
-	Columns       []OutputField[P]
-	StreamColumns []StreamOutputField[P]
-}
-
 // GeneratedParams binds parameters from the generated mapping fields, with
 // opts applied to it, or reflects P when fields has no buffered mapping.
-func generatedParams[P any](fields structFields[P], target structTarget, opts ...StructOption) (ParamEncoder[P], error) {
+func generatedParams[P any](fields StructFields[P], target structTarget, opts ...StructOption) (ParamEncoder[P], error) {
 	config, err := structOptions[P](target, opts)
 	if err != nil {
 		return nil, err
@@ -342,6 +334,7 @@ func generatedParams[P any](fields structFields[P], target structTarget, opts ..
 	if fields.Params == nil {
 		return reflectParams(config)
 	}
+	fields.Columns, fields.StreamColumns = nil, nil
 	fields, err = generatedStructOptions(fields, config)
 	if err != nil {
 		return nil, err
@@ -351,7 +344,7 @@ func generatedParams[P any](fields structFields[P], target structTarget, opts ..
 
 // GeneratedRow decodes rows with the generated mapping fields, with opts
 // applied to it, or reflects R when fields has no buffered mapping.
-func generatedRow[R any](fields structFields[R], target structTarget, opts ...StructOption) (rowCodec[R], error) {
+func generatedRow[R any](fields StructFields[R], target structTarget, opts ...StructOption) (rowCodec[R], error) {
 	config, err := structOptions[R](target, opts)
 	if err != nil {
 		return rowCodec[R]{}, err
@@ -359,6 +352,7 @@ func generatedRow[R any](fields structFields[R], target structTarget, opts ...St
 	if fields.Columns == nil {
 		return reflectRow(config)
 	}
+	fields.Params, fields.StreamColumns = nil, nil
 	fields, err = generatedStructOptions(fields, config)
 	if err != nil {
 		return rowCodec[R]{}, err
@@ -376,7 +370,7 @@ func generatedRow[R any](fields structFields[R], target structTarget, opts ...St
 // cannot evaluate, so rebuilding the entire mapping reflectively would lose
 // them. Field discovery and option resolution happen here, never during
 // execution.
-func generatedStructOptions[P any](fields structFields[P], config structConfig[P]) (structFields[P], error) {
+func generatedStructOptions[P any](fields StructFields[P], config structConfig[P]) (StructFields[P], error) {
 	fields.Params = append([]InputField[P](nil), fields.Params...)
 	fields.Columns = append([]OutputField[P](nil), fields.Columns...)
 	fields.StreamColumns = append([]StreamOutputField[P](nil), fields.StreamColumns...)
@@ -863,8 +857,8 @@ func (streamCodecOption[V]) typeOverride() {}
 //
 //	var appTypes = cql.Types(cql.WithCodec(decimalCodec), cql.WithStreamDecoder(decimalStream))
 //
-//	insert := cql.MustParamsOf[Order](appTypes)
-//	query := cql.MustRowOf[Order](appTypes)
+//	insert := cql.ParamsOf[Order](appTypes)
+//	query := cql.RowOf[Order](appTypes)
 //
 // An option passed alone, outside a group, is still rejected by a mapping
 // that does not apply it. A group holding a nil option, a nested group, or
@@ -1190,13 +1184,14 @@ func WithStreamDecoder[V any](decoder StreamDecoder[V]) StructOption {
 }
 
 // GeneratedStreamRow decodes streamed rows with the generated stream
-// columns, with opts applied to them, or reflects R when columns is nil.
-func generatedStreamRow[R any](columns []StreamOutputField[R], opts ...StructOption) (StreamRowDecoder[R], error) {
+// columns, with opts applied to them, or reflects R when
+// fields.StreamColumns is nil.
+func generatedStreamRow[R any](fields StructFields[R], opts ...StructOption) (StreamRowDecoder[R], error) {
 	config, err := structOptions[R](targetStream, opts)
 	if err != nil {
 		return nil, err
 	}
-	fields := structFields[R]{StreamColumns: columns}
+	fields.Params, fields.Columns = nil, nil
 	if fields.StreamColumns == nil {
 		return reflectStreamRow(config)
 	}

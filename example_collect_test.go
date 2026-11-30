@@ -32,7 +32,7 @@ func ExampleCollect() {
 		Description string `cql:"description"`
 	}
 	partition, err := session.Prepare(ctx, cql.Select("SELECT ck, description FROM example.batches WHERE pk = ?",
-		cql.OneParam(cql.Int32Codec), cql.MustRowOf[item]()))
+		cql.OneParam(cql.Int32Codec), cql.RowOf[item]()))
 	if err != nil {
 		log.Fatal(err)
 	}

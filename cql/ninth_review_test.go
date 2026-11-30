@@ -34,14 +34,14 @@ func TestUnsetBinding(t *testing.T) {
 		return out
 	}
 	value := unsetRow{ID: 1}
-	if got := states(t, MustParamsOf[unsetRow](), value); got[1] != CellNull || got[2] != CellNull {
+	if got := states(t, ParamsOf[unsetRow](), value); got[1] != CellNull || got[2] != CellNull {
 		t.Fatalf("nil fields without options: %v", got)
 	}
-	if got := states(t, MustParamsOf[unsetRow](NilAsUnset()), value); got[1] != CellUnset || got[2] != CellUnset {
+	if got := states(t, ParamsOf[unsetRow](NilAsUnset()), value); got[1] != CellUnset || got[2] != CellUnset {
 		t.Fatalf("NilAsUnset: %v", got)
 	}
 	name := "n"
-	if got := states(t, MustParamsOf[unsetRow](NilAsUnset()), unsetRow{ID: 1, Name: &name, Tags: []string{}}); got[1] != CellPresent || got[2] != CellPresent {
+	if got := states(t, ParamsOf[unsetRow](NilAsUnset()), unsetRow{ID: 1, Name: &name, Tags: []string{}}); got[1] != CellPresent || got[2] != CellPresent {
 		t.Fatalf("NilAsUnset with set fields: %v", got)
 	}
 	type tagged struct {
@@ -49,7 +49,7 @@ func TestUnsetBinding(t *testing.T) {
 		Name *string  `cql:"name,nilunset"`
 		Tags []string `cql:"tags"`
 	}
-	plan := CodecTestMust(MustParamsOf[tagged]().Compile(columns))
+	plan := CodecTestMust(ParamsOf[tagged]().Compile(columns))
 	capture := make([]paramCell, columns.Len())
 	w := newParamWriter(wire.NewBuilder(8), columns, true)
 	captureParamCells(w, capture)
@@ -59,10 +59,10 @@ func TestUnsetBinding(t *testing.T) {
 	type bad struct {
 		ID int32 `cql:"id,nilunset"`
 	}
-	if _, err := ParamsOf[bad](); err == nil || !strings.Contains(err.Error(), "cannot be nil") {
+	if err := mappingErr(ParamsOf[bad]()); err == nil || !strings.Contains(err.Error(), "cannot be nil") {
 		t.Fatalf("nilunset on an int32: %v", err)
 	}
-	if _, err := RowOf[unsetRow](NilAsUnset()); err == nil {
+	if err := mappingErr(RowOf[unsetRow](NilAsUnset())); err == nil {
 		t.Fatal("RowOf accepted NilAsUnset")
 	}
 
@@ -96,7 +96,7 @@ func TestRepeatedPositionalMarkers(t *testing.T) {
 		return params.(interface{ repeatedMarkers(Columns) error }).repeatedMarkers(markers)
 	}
 	for name, params := range map[string]ParamEncoder[bounds]{
-		"ParamsOf": MustParamsOf[bounds](),
+		"ParamsOf": ParamsOf[bounds](),
 		"Params":   Params(Param("a", Int32Codec, func(v bounds) int32 { return v.A })),
 	} {
 		// Compile binds the field to both, as named markers (:a twice) ask;
@@ -307,7 +307,7 @@ func TestStreamAllocatingDecoders(t *testing.T) {
 		Hits *int32
 	}
 	columns := NewColumns(ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "at", Type: timestamp}, ColumnSpec{Name: "hits", Type: rowTestType(t, KindInt)})
-	if _, err := MustStreamRowOf[row]().Compile(columns); err != nil {
+	if _, err := StreamRowOf[row]().Compile(columns); err != nil {
 		t.Fatalf("StreamRowOf of allocating fields: %v", err)
 	}
 }

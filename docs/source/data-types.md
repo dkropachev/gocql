@@ -224,14 +224,14 @@ type User struct {
 	Home Address // a UDT column, matched by field name
 }
 
-users := cql.MustRowOf[User]()
+users := cql.RowOf[User]()
 _ = users
 ```
 
 For the UDT options, pass `CodecOf` with them to `cql.WithCodec`, as in
 `cql.WithCodec(cql.MustCodecOf[Address](cql.UDTName("", "address")))`, or
 give the type a `CQLCodec` method returning
-`cql.UDTCodec(cql.MustParamsOf[Address](), cql.MustRowOf[Address](), opts...)`,
+`cql.UDTCodec(cql.ParamsOf[Address](), cql.RowOf[Address](), opts...)`,
 which `go run github.com/scylladb/gocql/v2/cmd/cqlgen -udt=Address`
 generates. `UDTName(keyspace, name)` names the UDT the codec expects, an
 empty keyspace matching the UDT in any keyspace and an empty name a UDT of
@@ -286,9 +286,9 @@ var moneyStream cql.StreamDecoder[Money]
 ```go
 appTypes := cql.Types(cql.WithCodec(moneyCodec), cql.WithStreamDecoder(moneyStream), cql.NullAsZero())
 
-insert := cql.MustParamsOf[Order](appTypes)
-query := cql.MustRowOf[Order](appTypes)
-stream := cql.MustStreamRowOf[Order](appTypes)
+insert := cql.ParamsOf[Order](appTypes)
+query := cql.RowOf[Order](appTypes)
+stream := cql.StreamRowOf[Order](appTypes)
 _, _, _ = insert, query, stream
 ```
 

@@ -124,7 +124,7 @@ func (f smFixture) insert(t *testing.T, ctx context.Context) *gocql.Prepared[smR
 	t.Helper()
 	insert, err := f.session.Prepare(ctx, cql.Statement[smRecord, cql.EmptyRow]{
 		CQL:    "INSERT INTO " + f.table + " (" + smColumns + ") VALUES (?" + repeatMarkers(21) + ")",
-		Params: cql.MustParamsOf[smRecord](smAttrs),
+		Params: cql.ParamsOf[smRecord](smAttrs),
 	})
 	if err != nil {
 		t.Fatal(err)

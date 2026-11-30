@@ -16,37 +16,37 @@ func TestNullAsZero(t *testing.T) {
 		ID   int32
 		Name *string
 	}
-	chain := encodeTestParams(t, columns, MustParamsOf[source](), source{ID: 7})
+	chain := encodeTestParams(t, columns, ParamsOf[source](), source{ID: 7})
 
 	// A top-level column keeps ErrNull by default.
 	type strict struct {
 		ID   int32
 		Name string
 	}
-	plan := CodecTestMust(MustRowOf[strict]().Compile(columns))
+	plan := CodecTestMust(RowOf[strict]().Compile(columns))
 	if _, err := decodeRow(plan, newRowReader(columns, chain, nil)); !errors.Is(err, ErrNull) {
 		t.Fatalf("NULL into a string field: %v", err)
 	}
 	// NullAsZero and the nullzero tag leave the field zero.
-	if got := decodeTestRow(t, columns, MustRowOf[strict](NullAsZero()), chain); got != (strict{ID: 7}) {
+	if got := decodeTestRow(t, columns, RowOf[strict](NullAsZero()), chain); got != (strict{ID: 7}) {
 		t.Fatalf("NullAsZero: %+v", got)
 	}
 	type tagged struct {
 		ID   int32
 		Name string `cql:"name,nullzero"`
 	}
-	if got := decodeTestRow(t, columns, MustRowOf[tagged](), chain); got != (tagged{ID: 7}) {
+	if got := decodeTestRow(t, columns, RowOf[tagged](), chain); got != (tagged{ID: 7}) {
 		t.Fatalf("nullzero tag: %+v", got)
 	}
 	// The tag applies to its field only.
 	nullID := encodeTestParams(t, columns, Params(
 		ParamAt(0, NullableEncoder[int32](Int32Codec), func(source) Nullable[int32] { return Nullable[int32]{} }),
 		ParamAt(1, StringCodec, func(source) string { return "x" })), source{})
-	plan2 := CodecTestMust(MustRowOf[tagged]().Compile(columns))
+	plan2 := CodecTestMust(RowOf[tagged]().Compile(columns))
 	if _, err := decodeRow(plan2, newRowReader(columns, nullID, nil)); !errors.Is(err, ErrNull) {
 		t.Fatalf("NULL into an untagged field: %v", err)
 	}
-	if _, err := ParamsOf[strict](NullAsZero()); err == nil {
+	if err := mappingErr(ParamsOf[strict](NullAsZero())); err == nil {
 		t.Fatal("ParamsOf accepted NullAsZero")
 	}
 }
@@ -120,7 +120,7 @@ func TestStreamNullAsZero(t *testing.T) {
 	}
 	columns := NewColumns(ColumnSpec{Name: "id", Type: integer}, ColumnSpec{Name: "hits", Type: integer})
 	data := append(streamCellBytes([]byte{0, 0, 0, 7}), 0xff, 0xff, 0xff, 0xff)
-	plan := CodecTestMust(MustStreamRowOf[row]().Compile(columns))
+	plan := CodecTestMust(StreamRowOf[row]().Compile(columns))
 	r, scope := streamReaderFixture(t, columns, &streamChunkSource{data: data, step: 1}, len(data))
 	dst := row{Hits: 5}
 	plan.Reset(&dst)
@@ -131,13 +131,13 @@ func TestStreamNullAsZero(t *testing.T) {
 		t.Fatal(err)
 	}
 	type strict struct{ ID, Hits int32 }
-	strictPlan := CodecTestMust(MustStreamRowOf[strict]().Compile(columns))
+	strictPlan := CodecTestMust(StreamRowOf[strict]().Compile(columns))
 	r, _ = streamReaderFixture(t, columns, &streamChunkSource{data: data, step: 1}, len(data))
 	var s strict
 	if err := strictPlan.DecodeInto(r, &s); !errors.Is(err, ErrNull) {
 		t.Fatalf("NULL into a strict stream field: %v", err)
 	}
-	zeroPlan := CodecTestMust(MustStreamRowOf[strict](NullAsZero()).Compile(columns))
+	zeroPlan := CodecTestMust(StreamRowOf[strict](NullAsZero()).Compile(columns))
 	r, _ = streamReaderFixture(t, columns, &streamChunkSource{data: data, step: 1}, len(data))
 	s = strict{Hits: 3}
 	if err := zeroPlan.DecodeInto(r, &s); err != nil || s != (strict{ID: 7}) {

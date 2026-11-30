@@ -42,8 +42,8 @@ func TestTimestampTimeCodec(t *testing.T) {
 	millis := at.Truncate(time.Millisecond).UTC()
 	value := timeRow{ID: 1, At: at, Maybe: Nullable[time.Time]{Value: at, Valid: true}, History: []time.Time{at, at.Add(time.Second)}, Versions: map[string]time.Time{"v1": at}}
 	columns := timeColumns(t)
-	chain := encodeTestParams(t, columns, MustParamsOf[timeRow](), value)
-	got := decodeTestRow(t, columns, MustRowOf[timeRow](), chain)
+	chain := encodeTestParams(t, columns, ParamsOf[timeRow](), value)
+	got := decodeTestRow(t, columns, RowOf[timeRow](), chain)
 	want := timeRow{ID: 1, At: millis, Maybe: Nullable[time.Time]{Value: millis, Valid: true}, History: []time.Time{millis, millis.Add(time.Second)}, Versions: map[string]time.Time{"v1": millis}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -82,7 +82,7 @@ func TestBindValueFields(t *testing.T) {
 	value := bindRow{ID: 1, Name: BindUnset[string](), Point: BindNull[structPoint]()}
 	for name, opt := range map[string]StructOption{"WithCodec": WithCodec(Codec[structPoint](pointCodec{})), "WithEncoder": WithEncoder(Encoder[structPoint](pointCodec{}))} {
 		t.Run(name, func(t *testing.T) {
-			got := chainBytes(t, encodeTestParams(t, columns, MustParamsOf[bindRow](opt), value))
+			got := chainBytes(t, encodeTestParams(t, columns, ParamsOf[bindRow](opt), value))
 			want := []byte{0, 0, 0, 4, 0, 0, 0, 1, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xff, 0xff, 0xff}
 			if !bytes.Equal(got, want) {
 				t.Fatalf("encoded %x, want %x", got, want)
@@ -93,16 +93,16 @@ func TestBindValueFields(t *testing.T) {
 				Param("name", StringCodec, func(bindRow) string { return "n" }),
 				Param("point", Encoder[structPoint](pointCodec{}), func(bindRow) structPoint { return structPoint{X: 1, Y: 2} }),
 			), present))
-			if got := chainBytes(t, encodeTestParams(t, columns, MustParamsOf[bindRow](opt), present)); !bytes.Equal(got, want) {
+			if got := chainBytes(t, encodeTestParams(t, columns, ParamsOf[bindRow](opt), present)); !bytes.Equal(got, want) {
 				t.Fatalf("encoded %x, want %x", got, want)
 			}
 		})
 	}
 	// Without a codec the point maps a UDT or a tuple, which a bigint is not.
-	if _, err := MustParamsOf[bindRow]().Compile(columns); err == nil || !strings.Contains(err.Error(), "maps a UDT or a tuple") {
+	if _, err := ParamsOf[bindRow]().Compile(columns); err == nil || !strings.Contains(err.Error(), "maps a UDT or a tuple") {
 		t.Fatalf("ParamsOf without a codec for the point: %v", err)
 	}
-	if _, err := RowOf[bindRow](WithCodec(Codec[structPoint](pointCodec{}))); err == nil || !strings.Contains(err.Error(), "only binds parameters") {
+	if err := mappingErr(RowOf[bindRow](WithCodec(Codec[structPoint](pointCodec{})))); err == nil || !strings.Contains(err.Error(), "only binds parameters") {
 		t.Fatalf("RowOf of a BindValue field: %v", err)
 	}
 }
@@ -116,18 +116,18 @@ func TestStructOptionTargets(t *testing.T) {
 		name, option string
 		build        func() error
 	}{
-		{"ParamsOf ReuseBuffers", "ReuseBuffers", func() error { _, err := ParamsOf[row](ReuseBuffers()); return err }},
-		{"ParamsOf IgnoreUnknownFields", "IgnoreUnknownFields", func() error { _, err := ParamsOf[row](IgnoreUnknownFields()); return err }},
-		{"ParamsOf WithStreamDecoder", "WithStreamDecoder", func() error { _, err := ParamsOf[row](WithStreamDecoder(StreamInt32)); return err }},
-		{"RowOf WithEncoder", "WithEncoder", func() error { _, err := RowOf[row](WithEncoder(Int32Codec)); return err }},
-		{"RowOf WithStreamDecoder", "WithStreamDecoder", func() error { _, err := RowOf[row](WithStreamDecoder(StreamInt32)); return err }},
-		{"StreamRowOf WithCodec", "WithCodec", func() error { _, err := StreamRowOf[row](codec); return err }},
-		{"StreamRowOf ReuseBuffers", "ReuseBuffers", func() error { _, err := StreamRowOf[row](ReuseBuffers()); return err }},
+		{"ParamsOf ReuseBuffers", "ReuseBuffers", func() error { return mappingErr(ParamsOf[row](ReuseBuffers())) }},
+		{"ParamsOf IgnoreUnknownFields", "IgnoreUnknownFields", func() error { return mappingErr(ParamsOf[row](IgnoreUnknownFields())) }},
+		{"ParamsOf WithStreamDecoder", "WithStreamDecoder", func() error { return mappingErr(ParamsOf[row](WithStreamDecoder(StreamInt32))) }},
+		{"RowOf WithEncoder", "WithEncoder", func() error { return mappingErr(RowOf[row](WithEncoder(Int32Codec))) }},
+		{"RowOf WithStreamDecoder", "WithStreamDecoder", func() error { return mappingErr(RowOf[row](WithStreamDecoder(StreamInt32))) }},
+		{"StreamRowOf WithCodec", "WithCodec", func() error { return mappingErr(StreamRowOf[row](codec)) }},
+		{"StreamRowOf ReuseBuffers", "ReuseBuffers", func() error { return mappingErr(StreamRowOf[row](ReuseBuffers())) }},
 		{"CodecOf ReuseBuffers", "ReuseBuffers", func() error { _, err := CodecOf[row](UDTName("", "u"), ReuseBuffers()); return err }},
 		{"CodecOf NilAsUnset", "NilAsUnset", func() error { _, err := CodecOf[row](NilAsUnset()); return err }},
 		{"CodecOf UDTName on a leaf", "UDTName", func() error { _, err := CodecOf[int32](UDTName("", "u")); return err }},
 		{"CodecOf NullAsZero on a leaf", "NullAsZero", func() error { _, err := CodecOf[[]string](NullAsZero()); return err }},
-		{"nil", "StructOption", func() error { _, err := RowOf[row](nil); return err }},
+		{"nil", "StructOption", func() error { return mappingErr(RowOf[row](nil)) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := tc.build()
@@ -138,13 +138,13 @@ func TestStructOptionTargets(t *testing.T) {
 		})
 	}
 	// Every constructor applies its own options.
-	if _, err := ParamsOf[row](codec, WithEncoder(Int32Codec)); err != nil {
+	if err := mappingErr(ParamsOf[row](codec, WithEncoder(Int32Codec))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RowOf[row](codec, ReuseBuffers(), IgnoreUnknownFields()); err != nil {
+	if err := mappingErr(RowOf[row](codec, ReuseBuffers(), IgnoreUnknownFields())); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := StreamRowOf[row](WithStreamDecoder(StreamInt32), IgnoreUnknownFields()); err != nil {
+	if err := mappingErr(StreamRowOf[row](WithStreamDecoder(StreamInt32), IgnoreUnknownFields())); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := CodecOf[row](UDTName("", "u"), codec); err != nil {
@@ -161,8 +161,8 @@ func TestStructOptionConcurrentEncode(t *testing.T) {
 		Origin structPoint
 	}
 	columns := NewColumns(ColumnSpec{Name: "id", Type: rowTestType(t, KindBigInt)}, ColumnSpec{Name: "origin", Type: rowTestType(t, KindBigInt)})
-	params := MustParamsOf[shape](WithCodec(Codec[structPoint](pointCodec{})))
-	rows := MustRowOf[shape](WithCodec(Codec[structPoint](pointCodec{})))
+	params := ParamsOf[shape](WithCodec(Codec[structPoint](pointCodec{})))
+	rows := RowOf[shape](WithCodec(Codec[structPoint](pointCodec{})))
 	var wg sync.WaitGroup
 	for i := range 16 {
 		wg.Go(func() {
@@ -190,7 +190,7 @@ func TestIgnoreExtraColumns(t *testing.T) {
 		ColumnSpec{Name: "added", Type: rowTestType(t, KindBlob)},
 		ColumnSpec{Name: "name", Type: rowTestType(t, KindText)},
 	)
-	if _, err := MustRowOf[row]().Compile(columns); err == nil {
+	if _, err := RowOf[row]().Compile(columns); err == nil {
 		t.Fatal("RowOf accepted a column without a field")
 	}
 	chain := encodeTestParams(t, columns, Params(
@@ -198,7 +198,7 @@ func TestIgnoreExtraColumns(t *testing.T) {
 		Param("added", ByteSliceCodec, func(row) []byte { return []byte{1} }),
 		Param("name", StringCodec, func(row) string { return "n" }),
 	), row{})
-	if got := decodeTestRow(t, columns, MustRowOf[row](IgnoreUnknownFields()), chain); got != (row{ID: 7, Name: "n"}) {
+	if got := decodeTestRow(t, columns, RowOf[row](IgnoreUnknownFields()), chain); got != (row{ID: 7, Name: "n"}) {
 		t.Fatalf("RowOf: %+v", got)
 	}
 
@@ -206,12 +206,12 @@ func TestIgnoreExtraColumns(t *testing.T) {
 		ID   int32
 		Name []byte `cql:"name,stream=Text"`
 	}
-	if _, err := MustStreamRowOf[streamed]().Compile(columns); err == nil {
+	if _, err := StreamRowOf[streamed]().Compile(columns); err == nil {
 		t.Fatal("StreamRowOf accepted a column without a field")
 	}
 	data := append(append(streamCellBytes([]byte{0, 0, 0, 7}), streamCellBytes([]byte{1})...), streamCellBytes([]byte("n"))...)
 	dst := streamed{Name: make([]byte, 0, 1)}
-	streamDecodeRow(t, columns, MustStreamRowOf[streamed](IgnoreUnknownFields()), data, &dst)
+	streamDecodeRow(t, columns, StreamRowOf[streamed](IgnoreUnknownFields()), data, &dst)
 	if dst.ID != 7 || string(dst.Name) != "n" {
 		t.Fatalf("StreamRowOf: %+v", dst)
 	}
@@ -258,8 +258,8 @@ func TestCodecOfUDT(t *testing.T) {
 	for _, keyspace := range []string{"ks1", "ks2"} {
 		columns := NewColumns(ColumnSpec{Name: "name", Type: rowTestType(t, KindText)}, ColumnSpec{Name: "address", Type: address(keyspace)})
 		opt := WithCodec(MustCodecOf[udtAddress](UDTName("", "address")))
-		chain := encodeTestParams(t, columns, MustParamsOf[udtPerson](opt), value)
-		if got := decodeTestRow(t, columns, MustRowOf[udtPerson](opt), chain); got != value {
+		chain := encodeTestParams(t, columns, ParamsOf[udtPerson](opt), value)
+		if got := decodeTestRow(t, columns, RowOf[udtPerson](opt), chain); got != value {
 			t.Fatalf("%s: got %+v", keyspace, got)
 		}
 	}
@@ -302,8 +302,8 @@ func TestTupleCodec(t *testing.T) {
 	columns := NewColumns(ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)}, ColumnSpec{Name: "pair", Type: tuple})
 	codec := TupleCodec(PairParams(OneParam(Int32Codec), OneParam(StringCodec)), PairRows(OneColumn(Int32Codec), OneColumn(StringCodec)))
 	value := row{ID: 1, Pair: Pair[int32, string]{First: 2, Second: "x"}}
-	chain := encodeTestParams(t, columns, MustParamsOf[row](WithCodec(codec)), value)
-	if got := decodeTestRow(t, columns, MustRowOf[row](WithCodec(codec)), chain); got != value {
+	chain := encodeTestParams(t, columns, ParamsOf[row](WithCodec(codec)), value)
+	if got := decodeTestRow(t, columns, RowOf[row](WithCodec(codec)), chain); got != value {
 		t.Fatalf("got %+v", got)
 	}
 	if err := codec.CheckType(rowTestType(t, KindInt)); err == nil {
@@ -336,7 +336,7 @@ func TestUDTCodecCollections(t *testing.T) {
 	a, b := udtAddress{Street: "a", ZipCode: 1}, udtAddress{Street: "b", ZipCode: 2}
 	value := holder{List: []udtAddress{a, b}, Set: []udtAddress{b}, Ptr: &a, ByID: map[int32]udtAddress{7: b}, ByN: map[int]udtAddress{-1: a}}
 	opt := WithCodec(MustCodecOf[udtAddress]())
-	got := decodeTestRow(t, columns, MustRowOf[holder](opt), encodeTestParams(t, columns, MustParamsOf[holder](opt), value))
+	got := decodeTestRow(t, columns, RowOf[holder](opt), encodeTestParams(t, columns, ParamsOf[holder](opt), value))
 	if len(got.List) != 2 || got.List[1] != b || len(got.Set) != 1 || got.Ptr == nil || *got.Ptr != a || got.None != nil || got.ByID[7] != b || got.ByN[-1] != a {
 		t.Fatalf("got %+v", got)
 	}

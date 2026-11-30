@@ -244,8 +244,10 @@ func genericOf(t, example reflect.Type) bool {
 	return b != "" && b == base(example.Name()) && t.PkgPath() == example.PkgPath() && t.Kind() == reflect.Struct
 }
 
-// cqlCodecMethod returns the codec of t's CQLCodec method, declared on t or
-// *t as func() cql.Codec[t], or false.
+// cqlCodecMethod returns the codec of t's CodecProvider method, declared on
+// t or *t as func() cql.Codec[t], or false. A field's type is known only as
+// a reflect.Type, which cannot instantiate CodecProvider[t] for an
+// assertion, so the method is found by name and its signature checked.
 func cqlCodecMethod(t reflect.Type) (any, bool, error) {
 	m, ok := reflect.PointerTo(t).MethodByName("CQLCodec")
 	if !ok {

@@ -31,7 +31,7 @@ func ExampleStreamRowInto() {
 	))
 	fmt.Println(err)
 	// The struct mapping builds the same decoder from field names.
-	_, err = cql.MustStreamRowOf[download]().Compile(cql.NewColumns(
+	_, err = cql.StreamRowOf[download]().Compile(cql.NewColumns(
 		cql.ColumnSpec{Name: "id", Type: cql.IntType},
 		cql.ColumnSpec{Name: "payload", Type: cql.BlobType},
 		cql.ColumnSpec{Name: "pieces", Type: pieces},

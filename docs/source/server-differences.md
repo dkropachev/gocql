@@ -61,7 +61,7 @@ Write portable code this way:
 
 - Decide on `Applied`. Treat `Previous` as extra information: on an applied
   statement only ScyllaDB fills it.
-- Decode `Previous` with a field-mapped decoder: `cql.MustRowOf[T]()` or
+- Decode `Previous` with a field-mapped decoder: `cql.RowOf[T]()` or
   `cql.Row(...)`. The two servers return different column sets, so inside
   `cql.CASRows` such a decoder skips returned columns it has no field for and
   leaves fields without a returned column at their zero value. Give it a field

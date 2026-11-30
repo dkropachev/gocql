@@ -49,3 +49,19 @@ func DecodeBodyForTest[T any](typ DataType, state CellState, body []byte, dec De
 	}
 	return decodeValue(encoded, dec)
 }
+
+// MappingErrForTest returns the error ParamsOf, RowOf or StreamRowOf
+// deferred to compilation for mapping, or nil when it was built.
+func MappingErrForTest(mapping any) error { return mappingErr(mapping) }
+
+// mappingErr returns the error a struct mapping deferred to compilation.
+func mappingErr(mapping any) error {
+	if m, ok := mapping.(interface{ deferredErr() error }); ok {
+		return m.deferredErr()
+	}
+	return nil
+}
+
+func (c paramsCodec[P]) deferredErr() error     { return c.err }
+func (c rowCodec[R]) deferredErr() error        { return c.err }
+func (c streamRowsCodec[R]) deferredErr() error { return c.err }

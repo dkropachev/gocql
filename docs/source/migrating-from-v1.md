@@ -240,7 +240,7 @@ type User struct {
 
 insertUser, err := session.Prepare(ctx, cql.Write(
 	"INSERT INTO users (id, name) VALUES (?, ?)",
-	cql.MustParamsOf[User](),
+	cql.ParamsOf[User](),
 ))
 ```
 
