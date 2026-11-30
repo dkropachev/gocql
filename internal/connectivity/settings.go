@@ -85,16 +85,19 @@ type ClientRoutesOptions struct {
 }
 
 type Config struct {
-	LocalAddress                                                                     netip.Addr
-	Dialer                                                                           endpoint.Dialer
-	DNSResolver                                                                      endpoint.Resolver
-	Reconnect                                                                        endpoint.ReconnectPolicy
-	DialHost                                                                         func(context.Context, endpoint.DialTarget) (net.Conn, error)
-	TLS                                                                              *tls.Config
-	TLSSource                                                                        endpoint.TLSSource
-	TLSIdentity                                                                      func(endpoint.DialTarget) endpoint.TLSIdentity
-	ClientRoutes                                                                     *ClientRoutesOptions
-	ContactPoints                                                                    []string
+	LocalAddress  netip.Addr
+	Dialer        endpoint.Dialer
+	DNSResolver   endpoint.Resolver
+	Reconnect     endpoint.ReconnectPolicy
+	DialHost      func(context.Context, endpoint.DialTarget) (net.Conn, error)
+	TLS           *tls.Config
+	TLSSource     endpoint.TLSSource
+	TLSIdentity   func(endpoint.DialTarget) endpoint.TLSIdentity
+	ClientRoutes  *ClientRoutesOptions
+	ContactPoints []string
+	// ContactSetter is the setter that chose ContactPoints, "New" or
+	// "WithContactPoints", for the errors they cause.
+	ContactSetter                                                                    string
 	Pool                                                                             PoolOptions
 	Metadata                                                                         MetadataIO
 	ReceiveBuffer, SendBuffer                                                        int

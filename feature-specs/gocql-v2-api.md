@@ -2188,7 +2188,7 @@ error; a `cql.ValidationError`'s `Field` names the setter to fix and its
 message the limit. Correcting a setting clears the error on the next Build.
 Optional zero durations disable their budget. `Build` parses the contact
 points, rejecting one that holds a comma or whitespace (a list passed as one
-string), calls an auth provider's `Validate` when it implements
+string; `Field` "New" or "WithContactPoints", whichever passed them), calls an auth provider's `Validate` when it implements
 `auth.Validator` (`auth.Password` rejects credentials with NUL; `Field`
 "WithAuth"), and asks the reconnect
 policy for `Delay(1)` once, rejecting a negative delay. A setting the server

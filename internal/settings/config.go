@@ -63,6 +63,9 @@ type Config struct {
 	// built-in routing policy without a datacenter of its own prefers.
 	LocalDatacenter, LocalRack string
 	ContactPoints              []string
+	// ContactPointsSetter names the setter that chose ContactPoints, for
+	// the Field of their errors: "WithContactPoints", or "" for config.New.
+	ContactPointsSetter string
 	Metadata                   MetadataOptions
 	Pool                       PoolOptions
 	Limits                     ProtocolLimits
@@ -185,7 +188,7 @@ func (config Config) Validate() error {
 		return err
 	}
 	if len(config.ContactPoints) == 0 {
-		return cqltype.TypeValidation("WithContactPoints", "at least one contact point is required")
+		return cqltype.TypeValidation(config.ContactSetter(), "at least one contact point is required; pass them to New or WithContactPoints")
 	}
 	if config.Protocol != 4 && config.Protocol != 5 {
 		return cqltype.TypeValidation("New", "supported protocol versions are 4 and 5")
@@ -371,6 +374,15 @@ func (config Config) Validate() error {
 	return nil
 }
 
+// ContactSetter returns the setter that chose the contact points:
+// "WithContactPoints", or "New" when config.New passed them.
+func (config Config) ContactSetter() string {
+	if config.ContactPointsSetter == "" {
+		return "New"
+	}
+	return config.ContactPointsSetter
+}
+
 // validateContactPorts parses the TCP contact points, host[:port], and
 // rejects contact points that all name one port other than Port while the
 // driver dials discovered nodes on Port.
@@ -378,20 +390,20 @@ func (config Config) validateContactPorts() error {
 	common, allNamed := 0, true
 	for _, point := range config.ContactPoints {
 		if strings.ContainsAny(point, ", \t\r\n") {
-			return cqltype.TypeValidation("WithContactPoints", "%q holds a comma or whitespace; pass each contact point as its own argument, such as strings.Split(list, \",\")... with each part trimmed", point)
+			return cqltype.TypeValidation(config.ContactSetter(), "%q holds a comma or whitespace; pass each contact point as its own argument, such as strings.Split(list, \",\")... with each part trimmed", point)
 		}
 		host, portText, err := net.SplitHostPort(point)
 		if err != nil {
 			// No port: a host name or address, an IPv6 address unbracketed.
 			if _, ipErr := netip.ParseAddr(point); ipErr != nil && (point == "" || strings.ContainsAny(point, ":[]")) {
-				return cqltype.TypeValidation("WithContactPoints", "%q is not host or host:port", point)
+				return cqltype.TypeValidation(config.ContactSetter(), "%q is not host or host:port", point)
 			}
 			allNamed = false
 			continue
 		}
 		port, err := strconv.Atoi(portText)
 		if host == "" || err != nil || port < 1 || port > 65535 {
-			return cqltype.TypeValidation("WithContactPoints", "%q is not host or host:port with a port from 1 to 65535", point)
+			return cqltype.TypeValidation(config.ContactSetter(), "%q is not host or host:port with a port from 1 to 65535", point)
 		}
 		if common == 0 {
 			common = port

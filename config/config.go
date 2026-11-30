@@ -72,7 +72,10 @@ type ConfigBuilder struct {
 // New starts a configuration that connects to contactPoints, which speak
 // dialect. A contact point is host[:port], or a single absolute Unix socket
 // path (optionally prefixed with "unix:"); for a socket, no host discovery is
-// filled in unless chosen. Build rejects the zero Dialect.
+// filled in unless chosen. Build rejects the zero Dialect, and contact points
+// it cannot parse, such as a comma-separated list passed as one string, with
+// a cql.ValidationError whose Field is "New" (or "WithContactPoints" once
+// that replaced them).
 func New(dialect Dialect, contactPoints ...string) *ConfigBuilder {
 	return &ConfigBuilder{settings: implSettings.DefaultConfig(contactPoints...), profile: NewProfile(), dialect: dialect, started: true}
 }
@@ -174,6 +177,7 @@ func (b *ConfigBuilder) WithPort(port uint16) *ConfigBuilder {
 // as a port that is not a number from 1 to 65535.
 func (b *ConfigBuilder) WithContactPoints(contactPoints ...string) *ConfigBuilder {
 	b.settings.ContactPoints = append([]string(nil), contactPoints...)
+	b.settings.ContactPointsSetter = "WithContactPoints"
 	return b
 }
 

@@ -435,7 +435,7 @@ func (d *InternalV2TLSHostDialer) dial(ctx context.Context, host *implEndpoint.H
 		snapshot.Address = netip.AddrPort{}
 		if d.InternalUnixHostID != nil {
 			if local := d.InternalUnixHostID(); !local.IsZero() && !snapshot.HostID.IsZero() && local != snapshot.HostID {
-				return nil, &connectivity.UnsupportedSettingError{Setting: "WithContactPoints", Reason: "a Unix socket contact point reaches only its local node, not another one"}
+				return nil, &connectivity.UnsupportedSettingError{Setting: d.InternalConfig.ContactSetter, Reason: "a Unix socket contact point reaches only its local node, not another one"}
 			}
 		}
 		c, e := d.raw(ctx, endpoint.DialTarget{Host: snapshot, Network: "unix", DialAddress: path})

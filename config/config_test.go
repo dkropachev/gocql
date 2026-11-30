@@ -179,8 +179,11 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("NoContactPoints", func(t *testing.T) {
-		if _, err := New(ScyllaV4).Build(); err == nil || !strings.Contains(err.Error(), "WithContactPoints") {
-			t.Fatalf("Build without contact points = %v", err)
+		for setter, b := range map[string]*ConfigBuilder{"New": New(ScyllaV4), "WithContactPoints": New(ScyllaV4, "h").WithContactPoints()} {
+			_, err := b.Build()
+			if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != setter || !strings.Contains(err.Error(), "WithContactPoints") {
+				t.Fatalf("Build without contact points = %v, want a %s ValidationError naming WithContactPoints", err, setter)
+			}
 		}
 	})
 
@@ -863,7 +866,8 @@ func TestConfigBuilder(t *testing.T) {
 			"MetadataRefreshNegative":          {New(ScyllaV4, "h").WithMetadata(Metadata{Refresh: cql.Some(-time.Second)}), "WithMetadata", "Metadata.Refresh"},
 			"MetadataTimeoutNegative":          {New(ScyllaV4, "h").WithMetadata(Metadata{Timeout: -time.Second}), "WithMetadata", "Metadata.Timeout"},
 			"MetadataModeUnknown":              {New(ScyllaV4, "h").WithMetadata(Metadata{Mode: cql.Some(metadata.Mode(9))}), "WithMetadata", "Metadata.Mode"},
-			"ContactPointsCommaSeparated":      {New(ScyllaV4, "h1,h2"), "WithContactPoints", "own argument"},
+			"ContactPointsCommaSeparated":      {New(ScyllaV4, "h1,h2"), "New", "own argument"},
+			"ContactPointsCommaSeparatedLater": {New(ScyllaV4).WithContactPoints("h1,h2"), "WithContactPoints", "own argument"},
 			"ContactPointWithSpace":            {New(ScyllaV4).WithContactPoints("h1 "), "WithContactPoints", "whitespace"},
 			"PasswordWithNUL":                  {New(ScyllaV4, "h").WithAuth(auth.Password("user\x00", "pass")), "WithAuth", "NUL"},
 			"ProviderValidateError":            {New(ScyllaV4, "h").WithAuth(invalidProvider{}), "WithAuth", "no credentials"},
@@ -992,12 +996,13 @@ func TestConfigBuilder(t *testing.T) {
 			b      *ConfigBuilder
 			setter string
 		}{
-			"PortNotNumber":   {New(ScyllaV4, "h:abc"), "WithContactPoints"},
-			"PortZero":        {New(ScyllaV4, "h:0"), "WithContactPoints"},
-			"PortTooLarge":    {New(ScyllaV4, "h:65536"), "WithContactPoints"},
-			"NoHost":          {New(ScyllaV4, ":9042"), "WithContactPoints"},
-			"Empty":           {New(ScyllaV4, ""), "WithContactPoints"},
-			"BracketsNoPort":  {New(ScyllaV4, "[::1]"), "WithContactPoints"},
+			"PortNotNumber":   {New(ScyllaV4, "h:abc"), "New"},
+			"PortZero":        {New(ScyllaV4, "h:0"), "New"},
+			"PortTooLarge":    {New(ScyllaV4, "h:65536"), "New"},
+			"NoHost":          {New(ScyllaV4, ":9042"), "New"},
+			"Empty":           {New(ScyllaV4, ""), "New"},
+			"BracketsNoPort":  {New(ScyllaV4, "[::1]"), "New"},
+			"ReplacedByLater": {New(ScyllaV4, "h:9042").WithContactPoints("h:0"), "WithContactPoints"},
 			"OtherCommonPort": {New(ScyllaV4, "a:19042", "b:19042").WithPort(9042), "WithPort"},
 			"OtherPortOnce":   {New(ScyllaV4).WithPort(9042).WithContactPoints("a:19042"), "WithPort"},
 		} {
