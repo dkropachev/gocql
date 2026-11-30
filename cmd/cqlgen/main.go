@@ -29,9 +29,10 @@
 // `var rows = cql.MustRowOf[Tweet]()` uses the generated mapping too.
 //
 // -udt=Address also gives each named struct a CQLCodec method that maps it
-// as a UDT with cql.MustUDTCodecOf, built once, so every struct mapping maps
-// fields of Address, []Address, *Address and map values of Address without
-// a cql.WithCodec option; the other types of the run use it too:
+// as a UDT only, with cql.UDTCodec over its generated mappings, built once,
+// so every struct mapping maps fields of Address, []Address, *Address and
+// map values of Address with it, where a struct with no CQLCodec method
+// maps a UDT or a tuple; the other types of the run use it too:
 //
 //	//go:generate go run github.com/scylladb/gocql/v2/cmd/cqlgen -type=Customer -udt=Address
 //

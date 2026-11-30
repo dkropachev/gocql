@@ -203,8 +203,11 @@ func (Address) CQLStreamColumns() []cql.StreamOutputField[Address] {
 
 // CQLCodec returns the codec that maps Address as a UDT, matched by field
 // names, which struct mappings use for fields of type Address, *Address, []Address
-// and map values of Address. Pass cql.WithCodec(cql.MustUDTCodecOf[Address](cql.UDTName(keyspace, name)))
+// and map values of Address. Pass
+// cql.WithCodec(cql.UDTCodec(cql.MustParamsOf[Address](), cql.MustRowOf[Address](), cql.UDTName(keyspace, name)))
 // to a mapping to check the UDT's name too.
 func (Address) CQLCodec() cql.Codec[Address] { return cqlgenUDTAddress() }
 
-var cqlgenUDTAddress = sync.OnceValue(func() cql.Codec[Address] { return cql.MustUDTCodecOf[Address]() })
+var cqlgenUDTAddress = sync.OnceValue(func() cql.Codec[Address] {
+	return cql.UDTCodec(cql.MustParamsOf[Address](), cql.MustRowOf[Address]())
+})

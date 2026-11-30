@@ -17,6 +17,36 @@ import (
 // derived from with the codec it names. It fails for a type the rules do
 // not map, and for one that only binds parameters, such as BindValue; use
 // OneParamOf for that.
+//
+// CodecOf is the one constructor of a struct's UDT or tuple codec. A struct
+// maps a UDT by field name (`cql` tag or snake_case) or a tuple by position
+// (declaration order, with a struct embedded by value flattened in place),
+// whichever the column is when the plan compiles, with a field's `codec=`
+// and nullzero tags and `cql:"-"` applying as in RowOf. Every UDT field or
+// tuple member needs a struct field and every struct field one. A NULL UDT
+// field, and a trailing field the server leaves out of a value written
+// before ALTER TYPE ADD added it, decodes as the field's zero value; a
+// Nullable or pointer field holds it as invalid or nil.
+//
+// These options apply to the struct T maps by its fields, T itself or the
+// struct of a []S, *S, map value or other derived form of it, and not to
+// the structs of its fields:
+//
+//   - UDTName (or UDTNameOf) names the UDT the column must be, and makes the
+//     struct map a UDT only: a tuple column fails.
+//   - IgnoreUnknownFields binds a UDT field no struct field maps as NULL and
+//     skips it when decoding; AllowMissingFields accepts struct fields the
+//     UDT does not have. Neither relaxes a tuple, which is matched by
+//     position.
+//   - NullAsZero decodes a NULL tuple member as the field's zero value, as
+//     a UDT field always decodes.
+//
+// Each fails with a ValidationError when T maps no struct by its fields,
+// such as a type with its own CQLCodec method; in a Types group NullAsZero
+// is ignored then. A CQLCodec method of T must not return CodecOf[T], which
+// would call the method again: return UDTCodec or TupleCodec instead, as
+// cmd/cqlgen -udt does. CodecOf also applies WithCodec, and the parts of a
+// Types group it uses, and rejects other options.
 func CodecOf[T any](opts ...StructOption) (Codec[T], error) {
 	d, err := deriveValue[T](opts)
 	if err != nil {
@@ -71,11 +101,23 @@ func deriveValue[T any](opts []StructOption) (derived, error) {
 	if err != nil {
 		return derived{}, err
 	}
-	d, err := deriveField(t, "", set.codecs)
-	if err != nil && t.Kind() == reflect.Struct {
-		err = fmt.Errorf("%w; ParamsOf and RowOf map a struct's fields as separate columns", err)
+	rec := &recordOptions{udt: set.udt, nullZero: set.nullZero}
+	d, err := deriveRecordField(t, set.codecs, rec)
+	if err != nil {
+		if t.Kind() == reflect.Struct {
+			err = fmt.Errorf("%w; ParamsOf and RowOf map a struct's fields as separate columns", err)
+		}
+		return d, err
 	}
-	return d, err
+	if !rec.used {
+		for _, name := range set.bare {
+			switch name {
+			case "UDTName", "IgnoreUnknownFields", "AllowMissingFields", "NullAsZero":
+				return derived{}, typeValidation(name, "%s maps no struct by its fields, as a UDT or a tuple", t)
+			}
+		}
+	}
+	return d, nil
 }
 
 // derivedCodecOf returns d as a Codec[T]: its generic leaf codec when it has

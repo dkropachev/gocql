@@ -13,9 +13,8 @@ import (
 
 // A struct type with no codec of its own maps a UDT or a tuple, whichever
 // the column is when the plan compiles, as SliceCodec picks a list, a set or
-// a vector: a UDT by field name, as UDTCodecOf maps it, and a tuple by
-// position, as TupleCodecOf maps it. Its fields are derived like a row's,
-// with the same tags.
+// a vector: a UDT by field name and a tuple by position. Its fields are
+// derived like a row's, with the same tags.
 
 // cqlPkgPath is this package's import path. Its exported struct types, such as
 // DecimalParts, are not mapped as records.
@@ -29,12 +28,21 @@ type recordMember struct {
 	nullZero bool // the field's nullzero tag
 }
 
+// recordOptions are the options CodecOf applies to the structs it maps by
+// their fields: the UDT options, and NullAsZero for a tuple's members.
+type recordOptions struct {
+	udt      udtOptions
+	nullZero bool
+	used     bool // a struct took them
+}
+
 // recordShape is the uncompiled rcodec of a struct mapped as a UDT or a
 // tuple. A recursive struct refers to its own shape, which compiling
 // expands only as deep as the column type goes.
 type recordShape struct {
 	typ     reflect.Type
 	members []recordMember
+	opts    recordOptions
 }
 
 // record derives the record codec of struct t, or false when t has no
@@ -44,6 +52,10 @@ func (d *deriver) record(t reflect.Type) (derived, bool, error) {
 		return derived{codec: s, decodes: true}, true, nil
 	}
 	s := &recordShape{typ: t}
+	if d.recOpts != nil {
+		d.recOpts.used = true
+		s.opts = *d.recOpts
+	}
 	d.records[t] = s
 	decodes := true
 	err := eachStructField(t, func(sf reflect.StructField, tag structmap.FieldTag) error {
@@ -73,16 +85,22 @@ func (s *recordShape) compile(t DataType, dir rdir) (rcodec, error) {
 	}
 	var mapping []int
 	if kind == KindUDT {
+		if err := checkUDTIdentity(t, s.opts.udt); err != nil {
+			return nil, err
+		}
 		locations := make([]fieldLocation, len(s.members))
 		for i, m := range s.members {
 			locations[i] = fieldLocation{name: m.name, index: i}
 		}
-		if mapping, err = udtFieldMapping(columns, locations, udtOptions{}); err != nil {
+		if mapping, err = udtFieldMapping(columns, locations, s.opts.udt); err != nil {
 			return nil, err
 		}
 	} else {
-		// Every member needs a field and every field a member, as in
-		// TupleCodecOf.
+		if s.opts.udt.named {
+			return nil, typeValidation("UDTName", "struct %s maps a UDT, not %s", s.typ, t)
+		}
+		// Every member needs a field and every field a member: the
+		// UDT options do not relax a tuple.
 		if columns.Len() != len(s.members) {
 			return nil, typeValidation("type", "struct %s maps a tuple of %d members, got %s", s.typ, len(s.members), t)
 		}
@@ -203,9 +221,9 @@ func (c recordR) decode(r ValueReader, p unsafe.Pointer) error {
 		if err == nil && field >= 0 {
 			m := c.shape.members[field]
 			// A UDT field decodes NULL, and a trailing field the value
-			// predates, as zero, as UDTCodecOf does; a tuple member does
-			// so only with the nullzero tag, as TupleCodecOf does.
-			if v.err == nil && v.state == CellNull && (c.kind == KindUDT || m.nullZero) {
+			// predates, as zero; a tuple member does so only with the
+			// nullzero tag or NullAsZero.
+			if v.err == nil && v.state == CellNull && (c.kind == KindUDT || m.nullZero || c.shape.opts.nullZero) {
 				err = checkBytesAlive(v.Bytes())
 			} else {
 				err = c.codecs[index].decode(v, unsafe.Add(p, m.offset))

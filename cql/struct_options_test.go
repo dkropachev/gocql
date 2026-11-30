@@ -123,8 +123,10 @@ func TestStructOptionTargets(t *testing.T) {
 		{"RowOf WithStreamDecoder", "WithStreamDecoder", func() error { _, err := RowOf[row](WithStreamDecoder(StreamInt32)); return err }},
 		{"StreamRowOf WithCodec", "WithCodec", func() error { _, err := StreamRowOf[row](codec); return err }},
 		{"StreamRowOf ReuseBuffers", "ReuseBuffers", func() error { _, err := StreamRowOf[row](ReuseBuffers()); return err }},
-		{"UDTCodecOf ReuseBuffers", "ReuseBuffers", func() error { _, err := UDTCodecOf[row](UDTName("", "u"), ReuseBuffers()); return err }},
-		{"TupleCodecOf IgnoreUnknownFields", "IgnoreUnknownFields", func() error { _, err := TupleCodecOf[row](IgnoreUnknownFields()); return err }},
+		{"CodecOf ReuseBuffers", "ReuseBuffers", func() error { _, err := CodecOf[row](UDTName("", "u"), ReuseBuffers()); return err }},
+		{"CodecOf NilAsUnset", "NilAsUnset", func() error { _, err := CodecOf[row](NilAsUnset()); return err }},
+		{"CodecOf UDTName on a leaf", "UDTName", func() error { _, err := CodecOf[int32](UDTName("", "u")); return err }},
+		{"CodecOf NullAsZero on a leaf", "NullAsZero", func() error { _, err := CodecOf[[]string](NullAsZero()); return err }},
 		{"nil", "StructOption", func() error { _, err := RowOf[row](nil); return err }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -145,7 +147,7 @@ func TestStructOptionTargets(t *testing.T) {
 	if _, err := StreamRowOf[row](WithStreamDecoder(StreamInt32), IgnoreUnknownFields()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UDTCodecOf[row](UDTName("", "u"), codec); err != nil {
+	if _, err := CodecOf[row](UDTName("", "u"), codec); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -244,9 +246,9 @@ type udtPerson struct {
 	Address udtAddress
 }
 
-// TestUDTCodecOf maps a UDT to a struct, in any keyspace when the options
+// TestCodecOfUDT maps a UDT to a struct, in any keyspace when the options
 // name none, and inside an enclosing struct through WithCodec.
-func TestUDTCodecOf(t *testing.T) {
+func TestCodecOfUDT(t *testing.T) {
 	address := func(keyspace string) DataType {
 		return CodecTestMust(UDTType(keyspace, "address",
 			ColumnSpec{Name: "street", Type: rowTestType(t, KindText)},
@@ -255,13 +257,13 @@ func TestUDTCodecOf(t *testing.T) {
 	value := udtPerson{Name: "n", Address: udtAddress{Street: "s", ZipCode: 12345}}
 	for _, keyspace := range []string{"ks1", "ks2"} {
 		columns := NewColumns(ColumnSpec{Name: "name", Type: rowTestType(t, KindText)}, ColumnSpec{Name: "address", Type: address(keyspace)})
-		opt := WithCodec(MustUDTCodecOf[udtAddress](UDTName("", "address")))
+		opt := WithCodec(MustCodecOf[udtAddress](UDTName("", "address")))
 		chain := encodeTestParams(t, columns, MustParamsOf[udtPerson](opt), value)
 		if got := decodeTestRow(t, columns, MustRowOf[udtPerson](opt), chain); got != value {
 			t.Fatalf("%s: got %+v", keyspace, got)
 		}
 	}
-	codec := MustUDTCodecOf[udtAddress](UDTName("ks1", "address"))
+	codec := MustCodecOf[udtAddress](UDTName("ks1", "address"))
 	if err := codec.CheckType(address("ks1")); err != nil {
 		t.Fatal(err)
 	}
@@ -269,14 +271,14 @@ func TestUDTCodecOf(t *testing.T) {
 		t.Fatal("a codec naming ks1 accepted the UDT of ks2")
 	}
 	other := CodecTestMust(UDTType("ks1", "other", ColumnSpec{Name: "street", Type: rowTestType(t, KindText)}, ColumnSpec{Name: "zip_code", Type: rowTestType(t, KindInt)}))
-	if err := MustUDTCodecOf[udtAddress](UDTName("", "address")).CheckType(other); err == nil {
+	if err := MustCodecOf[udtAddress](UDTName("", "address")).CheckType(other); err == nil {
 		t.Fatal("accepted a UDT of another name")
 	}
 	// Without a name, the options match a UDT of any name.
-	if err := MustUDTCodecOf[udtAddress](UDTName("ks1", "")).CheckType(other); err != nil {
+	if err := MustCodecOf[udtAddress](UDTName("ks1", "")).CheckType(other); err != nil {
 		t.Fatal("options without a name rejected a UDT:", err)
 	}
-	if err := MustUDTCodecOf[udtAddress]().CheckType(address("ks2")); err != nil {
+	if err := MustCodecOf[udtAddress]().CheckType(address("ks2")); err != nil {
 		t.Fatal("zero options rejected a UDT:", err)
 	}
 	// The struct's fields and the UDT's must match unless options relax it.
@@ -284,7 +286,7 @@ func TestUDTCodecOf(t *testing.T) {
 	if err := codec.CheckType(narrow); err == nil {
 		t.Fatal("accepted a UDT without a struct field's field")
 	}
-	if err := MustUDTCodecOf[udtAddress](UDTName("", "address"), AllowMissingFields()).CheckType(narrow); err != nil {
+	if err := MustCodecOf[udtAddress](UDTName("", "address"), AllowMissingFields()).CheckType(narrow); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -310,7 +312,7 @@ func TestTupleCodec(t *testing.T) {
 }
 
 // WithCodec of a UDT codec also maps []T, *T and map values of T, and
-// UDTCodecOf takes IgnoreUnknownFields for extra UDT fields.
+// CodecOf takes IgnoreUnknownFields for extra UDT fields.
 func TestUDTCodecCollections(t *testing.T) {
 	address := CodecTestMust(UDTType("ks", "address",
 		ColumnSpec{Name: "street", Type: rowTestType(t, KindText)},
@@ -333,7 +335,7 @@ func TestUDTCodecCollections(t *testing.T) {
 	)
 	a, b := udtAddress{Street: "a", ZipCode: 1}, udtAddress{Street: "b", ZipCode: 2}
 	value := holder{List: []udtAddress{a, b}, Set: []udtAddress{b}, Ptr: &a, ByID: map[int32]udtAddress{7: b}, ByN: map[int]udtAddress{-1: a}}
-	opt := WithCodec(MustUDTCodecOf[udtAddress]())
+	opt := WithCodec(MustCodecOf[udtAddress]())
 	got := decodeTestRow(t, columns, MustRowOf[holder](opt), encodeTestParams(t, columns, MustParamsOf[holder](opt), value))
 	if len(got.List) != 2 || got.List[1] != b || len(got.Set) != 1 || got.Ptr == nil || *got.Ptr != a || got.None != nil || got.ByID[7] != b || got.ByN[-1] != a {
 		t.Fatalf("got %+v", got)
@@ -344,17 +346,17 @@ func TestUDTCodecCollections(t *testing.T) {
 		ColumnSpec{Name: "street", Type: rowTestType(t, KindText)},
 		ColumnSpec{Name: "zip_code", Type: rowTestType(t, KindInt)},
 		ColumnSpec{Name: "country", Type: rowTestType(t, KindText)}))
-	if err := MustUDTCodecOf[udtAddress]().CheckType(wide); err == nil {
+	if err := MustCodecOf[udtAddress]().CheckType(wide); err == nil {
 		t.Fatal("accepted an extra UDT field")
 	}
-	if err := MustUDTCodecOf[udtAddress](IgnoreUnknownFields()).CheckType(wide); err != nil {
+	if err := MustCodecOf[udtAddress](IgnoreUnknownFields()).CheckType(wide); err != nil {
 		t.Fatal("IgnoreUnknownFields:", err)
 	}
 }
 
-// TupleCodecOf maps tuple members to fields by position, and PairCodec a
+// CodecOf maps tuple members to fields by position, and PairCodec a
 // two-member tuple to a Pair.
-func TestTupleCodecOf(t *testing.T) {
+func TestCodecOfTuple(t *testing.T) {
 	type point struct {
 		X     int32
 		Label string `cql:"whatever"`
@@ -362,7 +364,7 @@ func TestTupleCodecOf(t *testing.T) {
 		Tags  []string
 	}
 	typ := CodecTestMust(TupleType(rowTestType(t, KindInt), rowTestType(t, KindText), CodecTestMust(SetType(rowTestType(t, KindText)))))
-	codec := MustTupleCodecOf[point]()
+	codec := MustCodecOf[point]()
 	encoded, err := EncodeValue(typ, codec, point{X: 3, Label: "l", Skip: 9, Tags: []string{"t"}})
 	if err != nil {
 		t.Fatal(err)

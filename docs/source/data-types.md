@@ -125,7 +125,7 @@ field, marshals as the nil UUID, which unmarshals back to it; any other
 non-version-1 UUID fails to marshal, and CQL binding requires version 1; use
 `Nullable` or a pointer for NULL.
 
-Struct mappings (`ParamsOf`, `RowOf`, `cql.StreamRowOf`, `UDTCodecOf`) name
+Struct mappings (`ParamsOf`, `RowOf`, `cql.StreamRowOf`, `CodecOf`) name
 a field's column by its `cql:"name"` tag or, untagged, by its name in
 snake_case as gocqlx does: `CreatedAt` maps `created_at` and `UserID`
 `user_id`. A field's codec is derived from its Go type, recursively. A leaf
@@ -186,8 +186,8 @@ statement is prepared rather than bind one field to both. Name them, as in
 A struct field with no codec of its own maps a UDT or a tuple, whichever
 the column is when the statement is prepared, as `cql.SliceCodec` picks a
 list, a set or a vector. A UDT maps by field name, with the `cql` tag or
-snake_case as for rows, and a tuple by position, as `UDTCodecOf` and
-`TupleCodecOf` map them; every UDT field or tuple member needs a struct
+snake_case as for rows, and a tuple by position, as `CodecOf` maps
+them; every UDT field or tuple member needs a struct
 field and every struct field one of them. This also covers `[]Address`,
 `*Address`, map values and the other derived forms, `CodecOf[Address]`, and
 `cql.OneParamOf[Address]()` for one UDT marker. `cql.StreamRowOf` maps a
@@ -209,18 +209,23 @@ users := cql.MustRowOf[User]()
 _ = users
 ```
 
-For the UDT options, map the type with its `CQLCodec` method, which
-`go run github.com/scylladb/gocql/v2/cmd/cqlgen -udt=Address` generates, or
-with `cql.WithCodec(cql.MustUDTCodecOf[Address](cql.UDTName("", "address")))`.
-`UDTCodecOf` maps the UDT's fields to the struct's as `RowOf` maps columns;
-`UDTName(keyspace, name)` names the UDT it expects, an empty keyspace
-matching the UDT in any keyspace and an empty name a UDT of any name.
+For the UDT options, pass `CodecOf` with them to `cql.WithCodec`, as in
+`cql.WithCodec(cql.MustCodecOf[Address](cql.UDTName("", "address")))`, or
+give the type a `CQLCodec` method returning
+`cql.UDTCodec(cql.MustParamsOf[Address](), cql.MustRowOf[Address](), opts...)`,
+which `go run github.com/scylladb/gocql/v2/cmd/cqlgen -udt=Address`
+generates. `UDTName(keyspace, name)` names the UDT the codec expects, an
+empty keyspace matching the UDT in any keyspace and an empty name a UDT of
+any name, and makes `CodecOf` reject a tuple column.
 `cql.IgnoreUnknownFields()` accepts UDT fields the struct lacks, and
-`cql.AllowMissingFields()` struct fields the UDT lacks. Either way the codec
-also maps `[]Address`, `*Address` and map values of `Address`. A tuple field
-maps by position without a codec, or with
-`cql.WithCodec(cql.MustTupleCodecOf[Point]())`, `cql.PairCodec(a, b)` for a
-two-member tuple, or `cql.TupleCodec(params, rows)`.
+`cql.AllowMissingFields()` struct fields the UDT lacks; neither relaxes a
+tuple, which `CodecOf` matches by position. `cql.NullAsZero()` decodes a
+NULL tuple member as zero, as a UDT field always decodes. Either way the
+codec also maps `[]Address`, `*Address` and map values of `Address`; the
+options apply to the struct the codec maps, not to the structs of its
+fields. A tuple field maps by position without a codec, or with
+`cql.PairCodec(a, b)` for a two-member tuple, or
+`cql.TupleCodec(params, rows)`.
 
 Options are not generic: `cql.WithCodec(statusCodec)` infers the field type
 from the codec. They honor generated and reflected mappings alike. A
@@ -230,14 +235,14 @@ custom-expression default. Other generated expressions keep their codecs.
 Each call constructs an independent mapping; options never mutate generated
 defaults. Each option applies to some constructors, and the others reject it
 with a `ValidationError`: `WithCodec` applies to `ParamsOf`, `RowOf`,
-`UDTCodecOf`, `TupleCodecOf` and `CodecOf`; `WithEncoder` and `NilAsUnset` to
+and `CodecOf`; `WithEncoder` and `NilAsUnset` to
 `ParamsOf`; `ReuseBuffers` to `RowOf`, keeping slice field storage between
 rows (`cql.StreamRowOf` always reuses that storage); `NullAsZero` to
-`RowOf`, `cql.StreamRowOf`, `UDTCodecOf` and `TupleCodecOf`;
-`IgnoreUnknownFields` to `RowOf`, `cql.StreamRowOf`, `UDTCodecOf` and the UDT
+`RowOf`, `cql.StreamRowOf` and `CodecOf`;
+`IgnoreUnknownFields` to `RowOf`, `cql.StreamRowOf`, `CodecOf` and the UDT
 encoder and decoders, which otherwise require a field for every result
 column or UDT field, so `SELECT *` keeps working after `ALTER TABLE ADD`;
-`UDTName` and `AllowMissingFields` to `UDTCodecOf`, `UDTEncoder`,
+`UDTName` and `AllowMissingFields` to `CodecOf`, `UDTCodec`, `UDTEncoder`,
 `UDTDecoder` and `cql.StreamUDT`; and `cql.WithStreamDecoder` to
 `cql.StreamRowOf`.
 

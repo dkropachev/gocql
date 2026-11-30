@@ -177,11 +177,12 @@ func TestRecordAutoMapping(t *testing.T) {
 	if got := decodeTestRow(t, columns, MustRowOf[twelfthUser](), chain); !reflect.DeepEqual(got, want) {
 		t.Fatalf("RowOf: %+v", got)
 	}
-	// The mapping matches the codecs UDTCodecOf and TupleCodecOf build.
+	// The mapping matches the codecs UDTCodec and TupleCodec build from the
+	// structs' own mappings.
 	explicit := encodeTestParams(t, columns, MustParamsOf[twelfthUser](
-		WithCodec(MustUDTCodecOf[twelfthAddress]()), WithCodec(MustTupleCodecOf[twelfthPoint]())), want)
+		WithCodec(UDTCodec(MustParamsOf[twelfthAddress](), MustRowOf[twelfthAddress]()))), want)
 	if !reflect.DeepEqual(chainBytes(t, chain), chainBytes(t, explicit)) {
-		t.Fatal("auto mapping differs from UDTCodecOf and TupleCodecOf")
+		t.Fatal("auto mapping differs from UDTCodec")
 	}
 	type streamed struct {
 		Name  []byte `cql:"name,stream=Text"`
@@ -204,7 +205,7 @@ func TestRecordAutoMapping(t *testing.T) {
 	if got := decodeTestRow(t, one, OneColumnOf[twelfthAddress](), homeChain); got != want.Home {
 		t.Fatalf("OneColumnOf: %+v", got)
 	}
-	// A UDT field the struct lacks fails, as UDTCodecOf does by default.
+	// A UDT field the struct lacks fails, as CodecOf does by default.
 	wide := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "postal_code", Type: IntType}, ColumnSpec{Name: "city", Type: TextType}))
 	if _, err := OneParamOf[twelfthAddress]().Compile(NewColumns(ColumnSpec{Name: "home", Type: wide})); err == nil {
 		t.Fatal("mapped a UDT with an unmapped field")
@@ -278,7 +279,7 @@ func TestTypesGroup(t *testing.T) {
 	if _, err := CodecOf[fieldTag](group); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UDTCodecOf[row](group); err != nil {
+	if _, err := CodecOf[row](group); err != nil {
 		t.Fatal(err)
 	}
 	var verr *ValidationError

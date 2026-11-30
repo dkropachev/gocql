@@ -304,23 +304,20 @@ func ParamsOf[P any](...StructOption) (ParamEncoder[P], error)
 func MustParamsOf[P any](...StructOption) ParamEncoder[P]
 func RowOf[R any](...StructOption) (RowDecoder[R], error)
 func MustRowOf[R any](...StructOption) RowDecoder[R]
-func UDTCodecOf[T any](...StructOption) (Codec[T], error)
-func MustUDTCodecOf[T any](...StructOption) Codec[T]
-func TupleCodecOf[T any](...StructOption) (Codec[T], error) // members by field position
-func MustTupleCodecOf[T any](...StructOption) Codec[T]
+func UDTCodec[T any](ParamEncoder[T], RowDecoder[T], ...StructOption) Codec[T]
 func PairCodec[A, B any](Codec[A], Codec[B]) Codec[Pair[A, B]] // tuple<a, b>
-func CodecOf[T any](...StructOption) (Codec[T], error) // a field's derived codec; WithCodec only
+func CodecOf[T any](...StructOption) (Codec[T], error) // a field's derived codec; a struct maps a UDT or a tuple
 func MustCodecOf[T any](...StructOption) Codec[T]
 func OneParamOf[T any](...StructOption) ParamEncoder[T] // OneParam(derived); errors at Compile
 func OneColumnOf[T any](...StructOption) RowDecoder[T]  // OneColumn(derived); errors at Compile
 func WithCodec[V any](Codec[V]) StructOption
 func WithEncoder[V any](Encoder[V]) StructOption
 func ReuseBuffers() StructOption
-func IgnoreUnknownFields() StructOption    // RowOf, StreamRowOf, UDTs: skip unmapped database fields
-func AllowMissingFields() StructOption   // UDTs: struct fields the UDT lacks
+func IgnoreUnknownFields() StructOption    // RowOf, StreamRowOf, CodecOf, UDTs: skip unmapped database fields
+func AllowMissingFields() StructOption   // CodecOf, UDTs: struct fields the UDT lacks
 func UDTName(keyspace, name string) StructOption
 func UDTNameOf(DataType) (StructOption, error)
-func NullAsZero() StructOption           // RowOf, StreamRowOf, TupleCodecOf: NULL leaves a field zero
+func NullAsZero() StructOption           // RowOf, StreamRowOf, CodecOf: NULL leaves a field zero
 func NilAsUnset() StructOption           // ParamsOf: a nil pointer, slice or map binds UNSET
 func Bind[T any](T) BindValue[T]
 func BindNull[T any]() BindValue[T]
@@ -351,11 +348,12 @@ field of type T derives, and `OneParamOf[T]`/`OneColumnOf[T]` bind or decode one
 value with it. A NULL cell fails a field that
 cannot hold it with `ErrNull` unless the field's tag has `nullzero` or the
 mapping `NullAsZero`; a nil pointer, slice or map binds NULL unless the tag
-has `nilunset` or the mapping `NilAsUnset`, which bind UNSET. `UDTCodecOf`
-maps a UDT's fields to struct T the same way, by name, with `UDTName`,
-`IgnoreUnknownFields` and `AllowMissingFields`; its fields always decode NULL,
-and a trailing field the value predates, as zero. `TupleCodecOf` maps a
-tuple's members to T's fields by position. Options are not generic, so
+has `nilunset` or the mapping `NilAsUnset`, which bind UNSET. `CodecOf`
+maps a UDT's fields to struct T the same way, by name, with `UDTName`
+(which also rejects a tuple), `IgnoreUnknownFields` and
+`AllowMissingFields`; its fields always decode NULL, and a trailing field the
+value predates, as zero. It maps a tuple's members to T's fields by
+position, NULL as zero with `NullAsZero`. Options are not generic, so
 `WithCodec(c)` infers V from c; a constructor rejects an option it does not
 apply with a ValidationError. A struct mapping's parameters reject two
 `?` markers the server names alike, as it names both markers of
@@ -2515,7 +2513,8 @@ of T or *T, and a `func (T) CQLStreamColumns() []cql.StreamOutputField[T]`
 method, which cql.StreamRowOf finds, so there is no registry and no dependence on
 package initialization order. Generated struct mappings honor cql.WithCodec and
 cql.WithStreamDecoder at construction. `cqlgen -udt=T` also generates a
-`func (T) CQLCodec() cql.Codec[T]` method returning `cql.MustUDTCodecOf[T]()`,
+`func (T) CQLCodec() cql.Codec[T]` method returning
+`cql.UDTCodec(cql.MustParamsOf[T](), cql.MustRowOf[T]())`,
 built once, so every mapping finds T's codec for fields of T and of types
 derived from it, and emits nested codec expressions, such as
 `cql.SliceCodec(cql.PointerCodec(cql.Int32Codec))`, for derived field types.
@@ -2523,7 +2522,7 @@ Recognized built-in tags take precedence over type overrides; overrides replace
 untagged and custom-expression defaults of the matching Go type. Unaffected
 custom-expression defaults retain their generated implementations. Each mapping
 is independent and generated defaults are never mutated. Option scopes:
-WithCodec applies to ParamsOf, RowOf and UDTCodecOf, WithEncoder to ParamsOf,
+WithCodec applies to ParamsOf, RowOf and CodecOf, WithEncoder to ParamsOf,
 ReuseBuffers to RowOf, IgnoreUnknownFields to RowOf, cql.StreamRowOf and the
 UDT constructors, and cql.WithStreamDecoder to cql.StreamRowOf; the other
 functions reject them with a

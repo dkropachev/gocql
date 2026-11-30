@@ -278,6 +278,9 @@ type deriver struct {
 	// (deriver.record), shared by the derivers of their fields, so that a
 	// recursive struct refers to its own codec.
 	records map[reflect.Type]*recordShape
+	// recOpts holds CodecOf's options for the structs it maps by their
+	// fields, or nil; deriver.record applies them.
+	recOpts *recordOptions
 	leafTag string // a built-in codec name from the field's `codec=` tag
 	depth   int    // of the type being derived; the field's own type is 1
 	tagUsed bool
@@ -289,6 +292,13 @@ type deriver struct {
 // derivation.
 func deriveField(t reflect.Type, tag string, options map[reflect.Type]derived) (derived, error) {
 	return deriveTagged(t, tag, options, map[reflect.Type]*recordShape{}, 0)
+}
+
+// deriveRecordField is deriveField with no tag for CodecOf, which applies
+// rec to the structs it maps by their fields.
+func deriveRecordField(t reflect.Type, options map[reflect.Type]derived, rec *recordOptions) (derived, error) {
+	d := &deriver{options: options, records: map[reflect.Type]*recordShape{}, recOpts: rec}
+	return d.derive(t, 0)
 }
 
 // deriveTagged is deriveField for a field of a record struct (see

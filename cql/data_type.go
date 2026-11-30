@@ -259,7 +259,7 @@ func (t DataType) KeyValue() (DataType, DataType, bool) {
 
 // Fields returns the fields of a tuple or UDT. A tuple's fields have only
 // types: their names are empty, so a tuple member is found by its position,
-// as TupleCodecOf and ParamAt find it, never by name. A UDT's fields also
+// as CodecOf and ParamAt find it, never by name. A UDT's fields also
 // have names. It is empty for any other type.
 func (t DataType) Fields() Columns {
 	if t.descriptor == nil {

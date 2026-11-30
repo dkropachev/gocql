@@ -649,16 +649,18 @@ func contains(list []string, s string) bool {
 }
 
 // writeUDTCodec writes typeName's CQLCodec method, which maps it as a UDT
-// with cql.UDTCodecOf, so that struct mappings map fields of typeName, and
-// of types derived from it, such as []typeName, without an option.
+// with cql.UDTCodec over its generated ParamsOf and RowOf mappings, so that
+// struct mappings map fields of typeName, and of types derived from it, such
+// as []typeName, as a UDT only.
 func writeUDTCodec(b *bytes.Buffer, typeName, cql string) {
 	v := "cqlgenUDT" + typeName
 	fmt.Fprintf(b, "\n// CQLCodec returns the codec that maps %s as a UDT, matched by field\n", typeName)
 	fmt.Fprintf(b, "// names, which struct mappings use for fields of type %s, *%s, []%s\n", typeName, typeName, typeName)
-	fmt.Fprintf(b, "// and map values of %s. Pass %s.WithCodec(%s.MustUDTCodecOf[%s](%s.UDTName(keyspace, name)))\n", typeName, cql, cql, typeName, cql)
+	fmt.Fprintf(b, "// and map values of %s. Pass\n", typeName)
+	fmt.Fprintf(b, "// %s.WithCodec(%s.UDTCodec(%s.MustParamsOf[%s](), %s.MustRowOf[%s](), %s.UDTName(keyspace, name)))\n", cql, cql, cql, typeName, cql, typeName, cql)
 	fmt.Fprintf(b, "// to a mapping to check the UDT's name too.\n")
 	fmt.Fprintf(b, "func (%s) CQLCodec() %s.Codec[%s] { return %s() }\n", typeName, cql, typeName, v)
-	fmt.Fprintf(b, "\nvar %s = sync.OnceValue(func() %s.Codec[%s] { return %s.MustUDTCodecOf[%s]() })\n", v, cql, typeName, cql, typeName)
+	fmt.Fprintf(b, "\nvar %s = sync.OnceValue(func() %s.Codec[%s] {\n\treturn %s.UDTCodec(%s.MustParamsOf[%s](), %s.MustRowOf[%s]())\n})\n", v, cql, typeName, cql, cql, typeName, cql, typeName)
 }
 
 // sameLayout reports whether field type t maps like the built-in type u, as

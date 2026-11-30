@@ -264,7 +264,7 @@ column named in one word (`createdat`).
 | an `int` field | the same; it maps a bigint (`cql.IntCodec`) |
 | a `*big.Int` field for a varint | the same (`cql.VarintBigIntCodec`) |
 | a struct field for a UDT, scanned by v1 by `cql` tag | the same: a struct with no codec of its own maps a UDT by field name, with the `cql` tag or snake_case as for rows, and also as `[]Address`, `*Address`, a map value and the other derived forms. Every UDT field needs a struct field |
-| a UDT struct implementing `gocqlx.UDT` | a plain struct field, as above, or for `UDTName`, `IgnoreUnknownFields` or `AllowMissingFields` a `CQLCodec` method, which `cqlgen -udt=Address` generates, or `cql.WithCodec(cql.MustUDTCodecOf[Address](cql.UDTName("", "address")))` |
+| a UDT struct implementing `gocqlx.UDT` | a plain struct field, as above, or for `UDTName`, `IgnoreUnknownFields` or `AllowMissingFields` a `CQLCodec` method, which `cqlgen -udt=Address` generates, or `cql.WithCodec(cql.MustCodecOf[Address](cql.UDTName("", "address")))` |
 | a UDT value written before `ALTER TYPE ADD` | the same: a missing or NULL UDT field decodes as the zero value |
 | `WHERE ck > ? AND ck < ?` bound from one struct | named markers, `WHERE ck > :low AND ck < :high`: the server names both `?` markers `ck`, and `cql.ParamsOf` rejects binding one field to both |
 | a tuple scanned into a struct | the same: a struct field maps a tuple by field position |

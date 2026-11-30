@@ -37,17 +37,17 @@ type Address struct {
 	ZipCode int32
 }
 
-// A UDT maps to a struct with UDTCodecOf. Passed to WithCodec, the codec maps
-// Address fields of an enclosing struct; an empty Keyspace matches the UDT
-// in any keyspace.
-func ExampleUDTCodecOf() {
+// UDTName makes CodecOf map a struct as that UDT only. Passed to WithCodec,
+// the codec maps Address fields of an enclosing struct; an empty keyspace
+// matches the UDT in any keyspace.
+func ExampleCodecOf_udtName() {
 	typ, err := cql.UDTType("app", "address",
 		cql.ColumnSpec{Name: "street", Type: cql.TextType},
 		cql.ColumnSpec{Name: "zip_code", Type: cql.IntType})
 	if err != nil {
 		log.Fatal(err)
 	}
-	address := cql.MustUDTCodecOf[Address](cql.UDTName("", "address"))
+	address := cql.MustCodecOf[Address](cql.UDTName("", "address"))
 	encoded, err := cql.EncodeValue(typ, address, Address{Street: "Main St", ZipCode: 12345})
 	if err != nil {
 		log.Fatal(err)

@@ -17,7 +17,7 @@ type deriveStatus string
 
 type deriveBlob []byte
 
-// deriveAddress has a CQLCodec method built by UDTCodecOf, so fields of it
+// deriveAddress has a CQLCodec method built by UDTCodec, so fields of it
 // and of types derived from it map without an option, through the codec's
 // own fieldCodec.
 type deriveAddress struct {
@@ -25,7 +25,7 @@ type deriveAddress struct {
 	Zip    int32
 }
 
-var deriveAddressCodec = MustUDTCodecOf[deriveAddress]()
+var deriveAddressCodec = UDTCodec(MustParamsOf[deriveAddress](), MustRowOf[deriveAddress]())
 
 func (deriveAddress) CQLCodec() Codec[deriveAddress] { return deriveAddressCodec }
 
