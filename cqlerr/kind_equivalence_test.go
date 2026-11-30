@@ -173,7 +173,7 @@ func classifiedLeaves() []error {
 		CodeCDCWriteFailure, CodeCASWriteUnknown, CodeSyntax, CodeUnauthorized,
 		CodeInvalid, CodeConfig, CodeAlreadyExists, CodeUnprepared,
 	} {
-		leaves = append(leaves, NewOtherServerError(code, ""))
+		leaves = append(leaves, &OtherServerError{code: code})
 	}
 	return leaves
 }

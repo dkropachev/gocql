@@ -39,6 +39,10 @@ import (
 // even when marked idempotent. The caller's cancellation or deadline never
 // retries.
 //
+// It recognizes Unavailable, Overloaded, Bootstrapping and a coordinator
+// server error by their code, as errors.Is matches a cqlerr.ErrorCode,
+// whatever type carries it.
+//
 // The zero Safe is ready to use.
 type Safe struct {
 	// MaxAttempts bounds the page's attempts, the first included; zero or
@@ -62,8 +66,14 @@ func (p Safe) Decide(a Attempt) Decision {
 	if started >= limit || errors.Is(a.Err, context.Canceled) || errors.Is(a.Err, context.DeadlineExceeded) {
 		return Decision{}
 	}
-	if _, ok := errors.AsType[*cqlerr.UnavailableError](a.Err); ok {
-		if partialBatch(a) {
+	// Server errors are classified by their code, as errors.Is matches it,
+	// not by their Go type.
+	rejected := errors.Is(a.Err, cqlerr.CodeUnavailable) || errors.Is(a.Err, cqlerr.CodeOverloaded)
+	if rejected || errors.Is(a.Err, cqlerr.CodeBootstrapping) {
+		// Rejected before execution: another host may serve even a
+		// non-idempotent request, unless it is a batch the server may have
+		// applied in part.
+		if rejected && partialBatch(a) {
 			return Decision{}
 		}
 		return Decision{Action: Next}
@@ -80,19 +90,10 @@ func (p Safe) Decide(a Attempt) Decision {
 	if write, ok := errors.AsType[*cqlerr.WriteTimeoutError](a.Err); ok && a.Idempotent && write.WriteType == cqlerr.WriteTypeBatchLog {
 		return Decision{Action: Same}
 	}
-	if server, ok := errors.AsType[cqlerr.ServerError](a.Err); ok {
-		if cqlerr.KindOf(server) == cqlerr.KindOverloaded {
-			// Rejected before execution: another host may serve even a
-			// non-idempotent request, unless it is a batch the server may
-			// have applied in part.
-			if server.Code() == cqlerr.CodeOverloaded && partialBatch(a) {
-				return Decision{}
-			}
-			return Decision{Action: Next}
-		}
-		if a.Idempotent && a.StatementKind == cql.OrdinaryStatement && server.Code() == cqlerr.CodeServer {
-			return Decision{Action: Next}
-		}
+	if a.Idempotent && a.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeServer) {
+		return Decision{Action: Next}
+	}
+	if _, ok := errors.AsType[cqlerr.ServerError](a.Err); ok {
 		return Decision{}
 	}
 	if _, ok := errors.AsType[*cqlerr.SchemaChangedError](a.Err); ok {

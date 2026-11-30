@@ -93,6 +93,14 @@ const (
 	CodeRateLimitReached ErrorCode = 0xF000
 )
 
+// Kind returns the Kind that KindOf reports for a server error with code c,
+// such as KindUnavailable for CodeUnavailable, and KindServer for a code it
+// does not know. CodeRateLimitReached is KindServer: KindRateLimited comes
+// only with a RateLimitReachedError, which the driver decodes for the code
+// the server negotiated, while a 0xF000 it did not negotiate is an
+// OtherServerError of unknown meaning.
+func (c ErrorCode) Kind() Kind { return codeKind(c) }
+
 // Error returns the code's name, or "server error 0x" and the code in
 // hexadecimal for a code it does not define.
 func (c ErrorCode) Error() string {
@@ -731,8 +739,31 @@ type OtherServerError struct {
 // NewOtherServerError returns the server error with code and message, for
 // codes without an error type of their own. Tests of a retry.Policy can use
 // it to build the server errors the policy sees.
+//
+// It panics for a code that has an error type of its own, such as
+// CodeUnavailable (UnavailableError): the driver never reports such a code
+// as an OtherServerError, so a test built with one would not see what the
+// driver reports. Build that type instead, with WithServerMessage for its
+// message. CodeRateLimitReached is accepted: the driver reports it as an
+// OtherServerError when the server did not negotiate it as ScyllaDB's rate
+// limit error.
 func NewOtherServerError(code ErrorCode, message string) *OtherServerError {
+	if typedCode(code) {
+		panic("cqlerr: NewOtherServerError: " + code.Error() + " has an error type of its own")
+	}
 	return &OtherServerError{serverError: serverError{message: message}, code: code}
+}
+
+// typedCode reports whether the driver always decodes code into an error
+// type of its own: the codes of decodeServerError's switch.
+func typedCode(code ErrorCode) bool {
+	switch code {
+	case CodeUnavailable, CodeWriteTimeout, CodeReadTimeout, CodeAlreadyExists,
+		CodeUnprepared, CodeReadFailure, CodeWriteFailure, CodeFunctionFailure,
+		CodeCASWriteUnknown:
+		return true
+	}
+	return false
 }
 
 // WithServerMessage sets the message and the warnings e reports, as the

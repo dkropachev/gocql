@@ -133,6 +133,37 @@ func TestSafe(t *testing.T) {
 		}
 	})
 
+	// Server errors are classified by the code errors.Is matches, not by
+	// their Go type, and NewOtherServerError refuses a code that has a type
+	// of its own, so a test cannot build an Unavailable Safe would not see.
+	t.Run("ClassifiedByCode", func(t *testing.T) {
+		for _, tc := range []struct {
+			code cqlerr.ErrorCode
+			want retry.Action
+		}{
+			{cqlerr.CodeUnavailable, retry.Next},
+			{cqlerr.CodeOverloaded, retry.Next},
+			{cqlerr.CodeBootstrapping, retry.Next},
+		} {
+			a := retry.Attempt{Err: fmt.Errorf("wrapped: %w", codeError{tc.code}), Attempt: 1, StatementKind: cql.OrdinaryStatement, ExecutionStatus: cqlerr.NotExecuted}
+			if got := (retry.Safe{}).Decide(a); got.Action != tc.want {
+				t.Errorf("%v: %v, want %v", tc.code, got.Action, tc.want)
+			}
+		}
+		a := retry.Attempt{Err: codeError{cqlerr.CodeServer}, Attempt: 1, Idempotent: true, StatementKind: cql.OrdinaryStatement, ExecutionStatus: cqlerr.MaybeExecuted}
+		if got := (retry.Safe{}).Decide(a); got.Action != retry.Next {
+			t.Errorf("idempotent server error: %v, want next", got.Action)
+		}
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("NewOtherServerError(CodeUnavailable) did not panic")
+				}
+			}()
+			_ = cqlerr.NewOtherServerError(cqlerr.CodeUnavailable, "")
+		}()
+	})
+
 	// A request that may be a lightweight transaction is not replayed after
 	// it may have executed, even when it is marked idempotent: a replay could
 	// apply its condition twice. One that did not execute moves on.
@@ -253,3 +284,10 @@ func TestSpeculationPolicyFunc(t *testing.T) {
 		t.Fatal("Delay(2) started another attempt")
 	}
 }
+
+// codeError is an error of another package that matches a server error code
+// through errors.Is, as the driver's server errors do.
+type codeError struct{ code cqlerr.ErrorCode }
+
+func (e codeError) Error() string        { return e.code.Error() }
+func (e codeError) Is(target error) bool { return target == e.code }
