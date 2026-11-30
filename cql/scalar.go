@@ -284,7 +284,9 @@ func intFrom(base scalarCodec[int64], widen bool) scalarCodec[int] {
 
 // integerCodec maps the kind of width bytes to T and, for an integer kind,
 // widens the narrower integer kinds: decoding one is lossless, and encoding into one
-// fails for a value outside its range.
+// fails for a value outside its range. An integer kind also maps varint,
+// which holds every T: encoding into it is lossless, and decoding fails for
+// a value outside T's range.
 func integerCodec[T signedScalar](kind Kind, width int64) Codec[T] {
 	c := exactIntegerCodec[T](kind, width)
 	if integerKindWidth(kind) == 0 {
@@ -292,6 +294,9 @@ func integerCodec[T signedScalar](kind Kind, width int64) Codec[T] {
 		return c
 	}
 	c.narrow = func(k Kind) (scalarCodec[T], bool) {
+		if k == KindVarint {
+			return varintIntegerCodec[T](kind, width), true
+		}
 		w := integerKindWidth(k)
 		if w == 0 || w >= width || k == KindCounter {
 			return scalarCodec[T]{}, false
@@ -307,6 +312,30 @@ func integerCodec[T signedScalar](kind Kind, width int64) Codec[T] {
 		return n, true
 	}
 	return c
+}
+
+// varintIntegerCodec maps varint to T, the Go type of integer kind of
+// width bytes: it encodes losslessly and decodes checking T's range.
+func varintIntegerCodec[T signedScalar](kind Kind, width int64) scalarCodec[T] {
+	return scalarCodec[T]{kind: KindVarint,
+		encode: func(w *ValueWriter, v T) error { return encodeVarint(w, VarintFromInt64(int64(v))) },
+		decode: func(r ValueReader) (T, error) {
+			v, err := decodeVarint(r)
+			if err != nil {
+				return 0, err
+			}
+			n, err := v.Int64()
+			if err != nil || !integerFits(n, width) {
+				return 0, varintRangeError(v, kind)
+			}
+			return T(n), nil
+		},
+	}
+}
+
+//go:noinline
+func varintRangeError(v Varint, kind Kind) error {
+	return typeValidation("varint", "%s is out of range for %s", v, kind)
 }
 
 // integerFits reports whether v fits a signed integer of width bytes.
@@ -385,17 +414,20 @@ var (
 	// BoolCodec maps boolean to bool.
 	BoolCodec Codec[bool] = scalarCodec[bool]{kind: KindBoolean, encode: encodeBool, decode: decodeBool}
 
-	// Int8Codec maps tinyint to int8.
+	// Int8Codec maps tinyint to int8. Like every integer codec, it also
+	// maps varint: it encodes into one losslessly, and decoding fails with
+	// a ValidationError for a value outside its range.
 	Int8Codec Codec[int8] = integerCodec[int8](KindTinyInt, 1)
 
-	// Int16Codec maps smallint to int16.
+	// Int16Codec maps smallint to int16, and widens tinyint.
 	Int16Codec Codec[int16] = integerCodec[int16](KindSmallInt, 2)
 
 	// Int32Codec maps int to int32, and widens smallint and tinyint: it
 	// decodes them losslessly and encodes into them checking the range.
 	Int32Codec Codec[int32] = integerCodec[int32](KindInt, 4)
 
-	// Int64Codec maps bigint and counter to int64.
+	// Int64Codec maps bigint and counter to int64, and widens the narrower
+	// integer kinds.
 	Int64Codec Codec[int64] = counterCodec()
 
 	// IntCodec maps bigint and counter to int, as Int64Codec does to int64.

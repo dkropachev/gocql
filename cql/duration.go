@@ -41,11 +41,6 @@ type Duration struct {
 	Nanoseconds int64
 }
 
-// TimeUUID is a version 1 UUID with canonical string, JSON and text forms.
-// String can format zero for diagnostics; JSON/text serialization, checked
-// parsing and CQL binding reject zero and other non-v1 values.
-type TimeUUID UUID
-
 // String returns the duration in CQL's unit form, such as "1y2mo3d4h5m6s7ms",
 // with a leading "-" for a negative duration and "0s" for zero. Components
 // with mixed signs, which the server rejects, print as {months days ns}.

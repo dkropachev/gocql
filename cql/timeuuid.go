@@ -4,9 +4,43 @@
 package cql
 
 import (
+	"cmp"
+	"encoding/binary"
 	"errors"
 	"time"
 )
+
+// TimeUUID is a version 1 UUID with canonical string, JSON and text forms.
+// String can format zero for diagnostics; JSON/text serialization, checked
+// parsing and CQL binding reject zero and other non-v1 values.
+type TimeUUID UUID
+
+// Compare orders u and o as the server orders timeuuid values, returning
+// -1, 0 or +1: by timestamp first, then by the clock sequence and node bytes
+// compared as signed bytes, as Cassandra's TimeUUIDType and ScyllaDB do.
+// This is not the order bytes.Compare gives the 16 bytes, which puts the
+// timestamp's low bits first, so sort TimeUUIDs with Compare to match a
+// clustering column's order. MinTimeUUID and MaxTimeUUID are the least and
+// greatest values of a timestamp in this order.
+func (u TimeUUID) Compare(o TimeUUID) int {
+	if c := cmp.Compare(timeUUIDOrderKey(u), timeUUIDOrderKey(o)); c != 0 {
+		return c
+	}
+	for i := 8; i < 16; i++ {
+		if c := cmp.Compare(int8(u[i]), int8(o[i])); c != 0 {
+			return c
+		}
+	}
+	return 0
+}
+
+// timeUUIDOrderKey returns u's most significant half with the timestamp's
+// fields reordered from high to low, version first, as the server compares
+// it unsigned.
+func timeUUIDOrderKey(u TimeUUID) uint64 {
+	msb := binary.BigEndian.Uint64(u[:8])
+	return msb<<48 | msb<<16&0xFFFF00000000 | msb>>32
+}
 
 // TimeUUIDFromUUID checks that u has version 1, as required for a CQL timeuuid.
 func TimeUUIDFromUUID(u UUID) (TimeUUID, error) {

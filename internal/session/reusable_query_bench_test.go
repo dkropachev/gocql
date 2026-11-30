@@ -234,7 +234,7 @@ func BenchmarkReusableQuery(b *testing.B) {
 							run[i] = func(ctx context.Context) error {
 								count := 0
 								_, err := query.Each(ctx, cql.NoParams, &dst, func(row *cql.Bytes) error {
-									if row.Len() != int64(len(loopbackPageValue)) {
+									if row.Len() != len(loopbackPageValue) {
 										return fmt.Errorf("bad diagnostic row")
 									}
 									count++

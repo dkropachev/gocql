@@ -92,7 +92,7 @@ func TestConditional(t *testing.T) {
 		failedDelete := cassandraCASPrepared(t, session, deleteCQL, cql.DynamicRows)
 		deleted := cassandraReadOne(t, session, failedDelete, []cql.Value{cql.TextValue(title), revValue, cql.TimestampValue((modified + 10000).Time())}, execopt.Options{})
 		require.False(t, deleted.Applied)
-		require.Equal(t, int64(modified), cassandraInt(t, deleted.Previous.Value, "last_modified"))
+		require.Equal(t, modified, cassandraTimestamp(t, deleted.Previous.Value, "last_modified"))
 		// A previous-value decoder whose field type does not match its column
 		// fails explicitly. Columns without a field are skipped, so only the
 		// type mismatch can fail.
@@ -199,7 +199,7 @@ func TestConditional(t *testing.T) {
 		require.NoError(t, e)
 		require.Equal(t, cql.UUID(rev), got)
 		require.False(t, cassandraBool(t, row, "deleted"))
-		require.Equal(t, int64(modified), cassandraInt(t, row, "last_modified"))
+		require.Equal(t, modified, cassandraTimestamp(t, row, "last_modified"))
 	})
 
 	t.Run("ScanIgnoredColumns", func(t *testing.T) {

@@ -152,7 +152,10 @@ func TestSelectWithoutFrom(t *testing.T) {
 			if noFromColumn(t, row.Columns(), 0).Type.Kind() != cql.KindTimestamp {
 				t.Fatal("timestamp metadata expected")
 			}
-			got := cql.Timestamp(noFromInt(t, row, 0)).Time()
+			got, err := noFromValue(t, row, 0).Time()
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got.Before(before.Add(-time.Hour)) || got.After(after.Add(time.Hour)) {
 				t.Fatalf("timestamp outside tolerance: %v", got)
 			}

@@ -36,7 +36,7 @@ func (Fixed4) CQLCodec() cql.Codec[Fixed4] { return fixed4Codec }
 // and keeps none of them.
 var fixed4Codec = cql.ScalarCodec([]cql.Kind{cql.KindBlob},
 	func(w *cql.ValueWriter, v Fixed4) error { return w.Uint64(uint64(v.units)) },
-	func(b []byte) (Fixed4, error) {
+	func(_ cql.DataType, b []byte) (Fixed4, error) {
 		if len(b) != 8 {
 			return Fixed4{}, fmt.Errorf("fixed4 needs 8 bytes, got %d", len(b))
 		}

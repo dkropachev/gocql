@@ -4,8 +4,10 @@
 package cql
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -54,7 +56,7 @@ func BorrowText(s string) (Text, error) {
 }
 
 // Len returns the number of bytes in the view.
-func (b Bytes) Len() int64 { return b.chain.Len() }
+func (b Bytes) Len() int { return int(b.chain.Len()) }
 
 // Format writes the bytes for fmt verbs: %v as lowercase hex, as %x does,
 // and any other verb as a []byte would print, or "<released>" once the view
@@ -85,14 +87,14 @@ func (b Bytes) each(fn func(wire.Span) error) error {
 
 // At returns the byte at offset. It returns ErrReleased once the view has
 // expired, and an error for an offset out of range.
-func (b Bytes) At(offset int64) (byte, error) {
+func (b Bytes) At(offset int) (byte, error) {
 	if err := b.checkAlive(); err != nil {
 		return 0, err
 	}
 	if offset < 0 || offset >= b.Len() {
 		return 0, wire.ErrBounds
 	}
-	c, err := b.chain.Slice(offset, 1)
+	c, err := b.chain.Slice(int64(offset), 1)
 	if err != nil {
 		return 0, err
 	}
@@ -102,11 +104,11 @@ func (b Bytes) At(offset int64) (byte, error) {
 // Slice returns the view of length bytes starting at offset, with the same
 // lifetime as b. It returns ErrReleased once the view has expired, and an
 // error for a range outside the view.
-func (b Bytes) Slice(offset, length int64) (Bytes, error) {
+func (b Bytes) Slice(offset, length int) (Bytes, error) {
 	if err := b.checkAlive(); err != nil {
 		return Bytes{}, err
 	}
-	c, err := b.chain.Slice(offset, length)
+	c, err := b.chain.Slice(int64(offset), int64(length))
 	if err != nil {
 		return Bytes{}, err
 	}
@@ -144,6 +146,53 @@ func (b Bytes) CopyTo(dst []byte) (int, error) {
 	return b.chain.CopyTo(dst)
 }
 
+// Equal reports whether the view holds exactly p, without allocating. It
+// returns ErrReleased once the view has expired.
+func (b Bytes) Equal(p []byte) (bool, error) {
+	if err := b.checkAlive(); err != nil {
+		return false, err
+	}
+	if b.Len() != len(p) {
+		return false, nil
+	}
+	if data, ok := b.chain.Contiguous(); ok {
+		return string(data) == string(p), nil
+	}
+	equal := true
+	err := b.chain.Each(func(s wire.Span) error {
+		n := s.Len()
+		if string(s.Bytes()) != string(p[:n]) {
+			equal = false
+			return errStopEach
+		}
+		p = p[n:]
+		return nil
+	})
+	if err != nil && err != errStopEach { //nolint:errorlint // sentinel of this function
+		return false, err
+	}
+	return equal, nil
+}
+
+// errStopEach ends a chain walk early.
+var errStopEach = errors.New("stop")
+
+// AppendTo appends the bytes to dst and returns the extended slice, as
+// append does, allocating only when dst lacks the room. It returns dst
+// unchanged and ErrReleased once the view has expired.
+func (b Bytes) AppendTo(dst []byte) ([]byte, error) {
+	if err := b.checkAlive(); err != nil {
+		return dst, err
+	}
+	n := b.Len()
+	dst = slices.Grow(dst, n)
+	start := len(dst)
+	if _, err := b.chain.CopyTo(dst[start : start+n]); err != nil {
+		return dst[:start], err
+	}
+	return dst[:start+n], nil
+}
+
 // Clone returns an owned copy that never expires. It panics with ErrReleased
 // once the view has expired; Copy is the checked form.
 func (b Bytes) Clone() Bytes { return BorrowBytes(b.ownedBytes()) }
@@ -163,10 +212,7 @@ func (b Bytes) Copy() ([]byte, error) {
 	if err := b.checkAlive(); err != nil {
 		return nil, err
 	}
-	if b.Len() > int64(int(^uint(0)>>1)) {
-		return nil, typeValidation("bytes", "value exceeds maximum allocation size")
-	}
-	dst := make([]byte, int(b.Len()))
+	dst := make([]byte, b.Len())
 	if _, err := b.chain.CopyTo(dst); err != nil {
 		return nil, err
 	}
@@ -175,6 +221,37 @@ func (b Bytes) Copy() ([]byte, error) {
 
 // Bytes returns the text's UTF-8 bytes, with the same lifetime.
 func (t Text) Bytes() Bytes { return t.bytes }
+
+// Len returns the length of the text in bytes, as len does for a string.
+func (t Text) Len() int { return t.bytes.Len() }
+
+// Equal reports whether the text is exactly s, without allocating. It
+// returns ErrReleased once the view has expired.
+func (t Text) Equal(s string) (bool, error) {
+	if err := t.bytes.checkAlive(); err != nil {
+		return false, err
+	}
+	if t.bytes.Len() != len(s) {
+		return false, nil
+	}
+	if data, ok := t.bytes.chain.Contiguous(); ok {
+		return string(data) == s, nil
+	}
+	equal := true
+	err := t.bytes.chain.Each(func(sp wire.Span) error {
+		n := sp.Len()
+		if string(sp.Bytes()) != s[:n] {
+			equal = false
+			return errStopEach
+		}
+		s = s[n:]
+		return nil
+	})
+	if err != nil && err != errStopEach { //nolint:errorlint // sentinel of this function
+		return false, err
+	}
+	return equal, nil
+}
 
 // Clone returns an owned copy that never expires. It panics with ErrReleased
 // once the view has expired.
@@ -202,11 +279,8 @@ func (t Text) Copy() (string, error) {
 	if err := t.bytes.checkAlive(); err != nil {
 		return "", err
 	}
-	if t.bytes.Len() > int64(int(^uint(0)>>1)) {
-		return "", typeValidation("text", "value exceeds maximum allocation size")
-	}
 	var b strings.Builder
-	b.Grow(int(t.bytes.Len()))
+	b.Grow(t.bytes.Len())
 	if err := t.bytes.each(func(s wire.Span) error { _, err := b.Write(s.Bytes()); return err }); err != nil {
 		return "", err
 	}

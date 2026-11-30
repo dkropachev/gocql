@@ -694,11 +694,20 @@ func TestDynamic(t *testing.T) {
 						if e != nil || a != b {
 							t.Fatalf("Bool: %v %v", a, e)
 						}
-					case KindTinyInt, KindSmallInt, KindInt, KindBigInt, KindCounter, KindDate, KindTime, KindTimestamp:
+					case KindTinyInt, KindSmallInt, KindInt, KindBigInt, KindCounter:
 						a, e := got.Int64()
 						b, _ := test.value.Int64()
 						if e != nil || a != b {
 							t.Fatalf("Signed: %d %v", a, e)
+						}
+					case KindDate, KindTime, KindTimestamp:
+						a, e := got.Any()
+						b, _ := test.value.Any()
+						if e != nil || a != b {
+							t.Fatalf("Any: %v %v", a, e)
+						}
+						if _, err := got.Int64(); err == nil {
+							t.Fatalf("Int64 read a %s", got.Type())
 						}
 					case KindFloat, KindDouble:
 						a, e := got.Float64()

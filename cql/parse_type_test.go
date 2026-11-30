@@ -34,7 +34,7 @@ func TestParseDataType(t *testing.T) {
 	if !MustParseDataType("varchar").Equal(TextType) || !MustParseDataType("list<int>").Equal(MustParseDataType("list< int >")) {
 		t.Fatal("parsed types differ")
 	}
-	if !MustParseDataType("frozen<list<int>>").Frozen() {
+	if frozen, known := MustParseDataType("frozen<list<int>>").Frozen(); !frozen || !known {
 		t.Fatal("frozen not recorded")
 	}
 	for _, bad := range []string{"", "address", "ks.address", "list<int", "list<int, int>", "map<int>", "vector<float>", "vector<float, 0>", "vector<float, 2, 3>", "int int", "list", strings.Repeat("list<", 70) + "int" + strings.Repeat(">", 70)} {

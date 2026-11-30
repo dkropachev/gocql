@@ -230,9 +230,13 @@ func assertSerializationValue(t testing.TB, want, got cql.Value) {
 		a, e := want.Bool()
 		b, f := got.Bool()
 		equal = e == nil && f == nil && a == b
-	case cql.KindTinyInt, cql.KindSmallInt, cql.KindInt, cql.KindBigInt, cql.KindCounter, cql.KindDate, cql.KindTime, cql.KindTimestamp:
+	case cql.KindTinyInt, cql.KindSmallInt, cql.KindInt, cql.KindBigInt, cql.KindCounter:
 		a, e := want.Int64()
 		b, f := got.Int64()
+		equal = e == nil && f == nil && a == b
+	case cql.KindDate, cql.KindTime, cql.KindTimestamp:
+		a, e := want.Any()
+		b, f := got.Any()
 		equal = e == nil && f == nil && a == b
 	case cql.KindFloat, cql.KindDouble:
 		a, e := want.Float64()

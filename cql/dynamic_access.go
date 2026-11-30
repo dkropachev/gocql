@@ -57,6 +57,33 @@ func (v Value) Field(name string) (Value, error) {
 	return Value{}, typeValidation("field", "%s has no field %q", v.typ, name)
 }
 
+// At returns the member at index i of a present tuple, or the element at
+// index i of a present list, set or vector. It returns a ValidationError
+// for an index outside [0, Len). A decoded value is read from its start up
+// to the member, so a loop over every member should use Elements. A decoded
+// member may borrow the response; see Clone.
+func (v Value) At(i int) (Value, error) {
+	if err := v.require(KindTuple, KindList, KindSet, KindVector); err != nil {
+		return Value{}, err
+	}
+	if i < 0 || i >= v.count {
+		return Value{}, typeValidation("index", "index %d out of range for %s of %d members", i, v.typ, v.count)
+	}
+	elements, err := v.iterElements()
+	if err != nil {
+		return Value{}, err
+	}
+	for n := 0; elements.Next(); n++ {
+		if n == i {
+			return elements.Value(), nil
+		}
+	}
+	if err := elements.Err(); err != nil {
+		return Value{}, err
+	}
+	return Value{}, typeValidation("index", "index %d out of range for %s", i, v.typ)
+}
+
 // String returns the value as a CQL literal, such as 'text', 0x0102,
 // [1, 2], {'k': 1} or (1, 'a'), for logs and debugging. A NULL is null, an
 // UNSET is unset, an empty value is empty, the zero Value is <invalid>, and
@@ -271,8 +298,7 @@ func (v Value) Any() (any, error) {
 	case KindInet:
 		return v.Inet()
 	case KindDate:
-		n, err := v.Int64()
-		return Date(n), err
+		return Date(int32(v.bits)), nil
 	case KindTime:
 		return v.TimeOfDay()
 	case KindTimestamp:

@@ -38,7 +38,7 @@ contains nested element/key and value types, ordered tuple/UDT fields, UDT
 identity, vector dimension and frozen state. Construction and access copy
 descriptor slices, never value payloads. An invalid/zero descriptor fails
 validation. Native protocol metadata does not carry collection/UDT frozen
-annotations: FrozenKnown is false for that source; WithFrozen records an
+annotations: Frozen reports known false for that source; WithFrozen records an
 explicitly known annotation. Equal and codec compatibility compare nested wire
 structure/identity/names and ignore frozen annotations. Schema validation may
 separately compare annotations when both are known. Fingerprints include all
@@ -65,8 +65,7 @@ func ParseDataType(string) (DataType, error) // "map<text, frozen<list<int>>>"; 
 func MustParseDataType(string) DataType
 func (t DataType) Kind() Kind
 func (t DataType) Equal(other DataType) bool
-func (t DataType) Frozen() bool
-func (t DataType) FrozenKnown() bool
+func (t DataType) Frozen() (frozen, known bool)
 func (t DataType) WithFrozen(frozen bool) DataType
 func (t DataType) Element() (DataType, bool)
 func (t DataType) KeyValue() (DataType, DataType, bool)
@@ -394,6 +393,8 @@ type Varint struct { /* owned shortest two's complement; comparable with == */ }
 type Decimal struct { Scale int32; Unscaled Varint } // owned
 
 var BoolCodec Codec[bool]
+// The integer codecs also map varint: encoding is lossless, decoding
+// checks the range.
 var Int8Codec Codec[int8]
 var Int16Codec Codec[int16]
 var Int32Codec Codec[int32]
@@ -422,7 +423,7 @@ func ConvertCodec[A, B any](Codec[B], func(A) (B, error), func(B) (A, error)) Co
 func ConvertEncoder[A, B any](Encoder[B], func(A) (B, error)) Encoder[A]
 func ConvertDecoder[A, B any](Decoder[B], func(B) (A, error)) Decoder[A]
 var TimeDurationCodec Codec[time.Duration] // duration without months or days; time in [0, 24h)
-func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode func([]byte) (T, error)) Codec[T] // decode borrows
+func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode func(DataType, []byte) (T, error)) Codec[T] // decode borrows
 func TextMarshalerCodec[T any, PT interface{ *T; encoding.TextMarshaler; encoding.TextUnmarshaler }]() Codec[T]
 func BinaryMarshalerCodec[T any, PT interface{ *T; encoding.BinaryMarshaler; encoding.BinaryUnmarshaler }]() Codec[T]
 type NullDecoder[T any] interface{ DecodeNull(DataType) (T, error) } // opts a Decoder in to NULL
@@ -450,6 +451,8 @@ func (d Duration) TimeDuration() (time.Duration, error) // fails with months or 
 func DurationFromTimeDuration(time.Duration) Duration
 func DateFromTime(time.Time) Date // the date in t's own location; saturates
 func (d Date) Time() time.Time
+func TimeOfDayFromTime(time.Time) TimeOfDay // the clock reading in t's own location
+func (t TimeOfDay) Duration() time.Duration
 func TimestampFromTime(time.Time) Timestamp // saturates
 func (t Timestamp) Time() time.Time
 // String on Varint, Decimal, Date, TimeOfDay, Timestamp and Duration;
@@ -470,6 +473,7 @@ func MaxTimeUUID(time.Time) TimeUUID
 func ParseTimeUUID(string) (TimeUUID, error)
 func MustParseTimeUUID(string) TimeUUID
 func TimeUUIDFromUUID(UUID) (TimeUUID, error)
+func (u TimeUUID) Compare(TimeUUID) int // the server's order: timestamp, then signed bytes
 ```
 
 `TimeUUID` is distinct from `UUID`. `NewTimeUUID`, `TimeUUIDFromTime`,
@@ -544,9 +548,11 @@ type Bytes struct { /* chain range + stable page-owner generation */ }
 type Text struct { /* validated UTF-8/ASCII Bytes */ }
 func BorrowBytes([]byte) Bytes
 func BorrowText(string) (Text, error)
-func (b Bytes) Len() int64
-func (b Bytes) At(int64) (byte, error)
-func (b Bytes) Slice(offset, length int64) (Bytes, error)
+func (b Bytes) Len() int
+func (b Bytes) At(int) (byte, error)
+func (b Bytes) Slice(offset, length int) (Bytes, error)
+func (b Bytes) Equal([]byte) (bool, error)          // allocation-free
+func (b Bytes) AppendTo(dst []byte) ([]byte, error) // allocation-free when dst has room
 func (b Bytes) WriteTo(io.Writer) (int64, error)
 func (b Bytes) CopyTo([]byte) (int, error)
 func (b Bytes) Clone() Bytes          // panics with cql.ErrReleased on an expired view
@@ -555,6 +561,8 @@ func (t Text) Bytes() Bytes
 func (t Text) Clone() Text
 func (t Text) Format(fmt.State, rune) // prints the text, or <released>; no String method
 func (t Text) Copy() (string, error)  // the one way to extract an owned string
+func (t Text) Len() int               // in bytes
+func (t Text) Equal(string) (bool, error) // allocation-free
 
 type Entry[K, V any] struct { Key K; Value V }
 func SliceCodec[T any](Codec[T]) Codec[[]T] // list, set or vector, per the column
@@ -679,7 +687,7 @@ func (v Value) Type() DataType
 func (v Value) State() CellState
 func (v Value) Clone() Value
 func (v Value) Bool() (bool, error)
-func (v Value) Int64() (int64, error)
+func (v Value) Int64() (int64, error)          // an integer kind or a varint that fits
 func (v Value) Float64() (float64, error)
 func (v Value) Text() (string, error)            // owned copy of text or ascii
 func (v Value) TextView() (Text, error)          // borrowed view
@@ -695,6 +703,7 @@ func (v Value) Varint() (Varint, error)
 func (v Value) Decimal() (Decimal, error)
 func (v Value) Len() int
 func (v Value) Field(string) (Value, error)     // UDT field
+func (v Value) At(int) (Value, error)           // tuple member, list, set or vector element
 func (v Value) String() string                  // CQL literal, for logs
 func (v Value) Any() (any, error)               // natural Go type per kind; NULL is nil
 func (v Value) Elements() iter.Seq2[Value, error]

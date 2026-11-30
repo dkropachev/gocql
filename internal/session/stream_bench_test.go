@@ -87,7 +87,7 @@ func BenchmarkStream(b *testing.B) {
 							count := 0
 							var view cql.Bytes
 							for rows.NextInto(&view) {
-								if view.Len() != int64(shape.cell) {
+								if view.Len() != int(shape.cell) {
 									b.Fatal("size")
 								}
 								count++
