@@ -49,6 +49,8 @@ type snapshotSource interface {
 	Table(keyspace, name string) (*Table, bool)
 	View(keyspace, name string) (*View, bool)
 	Type(keyspace, name string) (*Type, bool)
+	Function(keyspace, name string, args ...string) (*Function, bool)
+	Aggregate(keyspace, name string, args ...string) (*Aggregate, bool)
 	Replicas(keyspace, table string, token int64) ([]Replica, error)
 	Token(keyspace, table string, key ...cql.Value) (int64, error)
 	TokenRanges(keyspace, table string) ([]TokenRange, bool, error)
@@ -263,6 +265,29 @@ func (s *Snapshot) Type(keyspace, name string) (*Type, bool) {
 		return nil, false
 	}
 	return s.src.Type(keyspace, name)
+}
+
+// Function returns the user-defined function keyspace.name(args), as far as
+// Mode loads it, without copying the rest of the keyspace. args are the
+// argument types as the server writes them, as Keyspace.Function takes
+// them. When it reports false, SchemaLoaded(keyspace) tells a function that
+// does not exist (true) from one not loaded (false).
+func (s *Snapshot) Function(keyspace, name string, args ...string) (*Function, bool) {
+	if s.empty() {
+		return nil, false
+	}
+	return s.src.Function(keyspace, name, args...)
+}
+
+// Aggregate returns the user-defined aggregate keyspace.name(args), as far
+// as Mode loads it, without copying the rest of the keyspace; args are as
+// Function takes them. When it reports false, SchemaLoaded(keyspace) tells
+// an aggregate that does not exist (true) from one not loaded (false).
+func (s *Snapshot) Aggregate(keyspace, name string, args ...string) (*Aggregate, bool) {
+	if s.empty() {
+		return nil, false
+	}
+	return s.src.Aggregate(keyspace, name, args...)
 }
 
 // Index returns the secondary index keyspace.name, as far as Mode loads it,

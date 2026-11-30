@@ -4,6 +4,7 @@
 package metadata_test
 
 import (
+	"net/netip"
 	"slices"
 	"testing"
 
@@ -40,6 +41,15 @@ func TestEmptySnapshot(t *testing.T) {
 		}
 		if _, ok := s.Type("ks", "u"); ok {
 			t.Errorf("%s: Type found a type", name)
+		}
+		if _, ok := s.Function("ks", "f"); ok {
+			t.Errorf("%s: Function found a function", name)
+		}
+		if _, ok := s.Aggregate("ks", "a"); ok {
+			t.Errorf("%s: Aggregate found an aggregate", name)
+		}
+		if _, ok := s.HostByAddr(netip.MustParseAddr("127.0.0.1")); ok {
+			t.Errorf("%s: HostByAddr found a host", name)
 		}
 		if _, ok := s.Host(cql.UUID{1}); ok {
 			t.Errorf("%s: Host found a host", name)
@@ -146,6 +156,51 @@ func TestSnapshotLookups(t *testing.T) {
 	}
 	if _, ok := s.Host(cql.UUID{3}); ok {
 		t.Error("Host found an unknown host")
+	}
+}
+
+// TestSnapshotFunctionAggregate checks Function and Aggregate: a lookup by
+// signature that copies only the object it returns.
+func TestSnapshotFunctionAggregate(t *testing.T) {
+	add := &metadata.Function{Keyspace: "ks", Name: "add", ArgumentNames: []string{"a", "b"}, ArgumentTypes: []string{"int", "int"}, ReturnType: "int"}
+	now := &metadata.Function{Keyspace: "ks", Name: "add", ReturnType: "int"}
+	total := &metadata.Aggregate{Keyspace: "ks", Name: "total", ArgumentTypes: []string{"int"}, StateType: "int", StateFunc: cql.Some(metadata.Function{Name: "add", ArgumentTypes: []string{"int", "int"}})}
+	s, err := routingtest.NewSnapshot(routingtest.Cluster{
+		Keyspaces: map[string]*metadata.Keyspace{"ks": {
+			Name:       "ks",
+			Functions:  map[string]*metadata.Function{"add(int,int)": add, "add()": now},
+			Aggregates: map[string]*metadata.Aggregate{"total(int)": total},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, ok := s.Function("ks", "add", "int", "int")
+	if !ok || f.Name != "add" || len(f.ArgumentTypes) != 2 {
+		t.Fatalf("Function(ks, add, int, int) = %+v, %v", f, ok)
+	}
+	f.ArgumentTypes[0] = "changed"
+	if again, _ := s.Function("ks", "add", "int", "int"); again.ArgumentTypes[0] != "int" {
+		t.Error("Function returned the snapshot's function, not a copy")
+	}
+	if f, ok := s.Function("ks", "add"); !ok || len(f.ArgumentTypes) != 0 {
+		t.Errorf("Function(ks, add) = %+v, %v; want the overload without arguments", f, ok)
+	}
+	for _, miss := range [][]string{{"ks", "add", "int"}, {"other", "add"}, {"ks", "total", "int"}} {
+		if _, ok := s.Function(miss[0], miss[1], miss[2:]...); ok {
+			t.Errorf("Function(%v) found a function", miss)
+		}
+	}
+	a, ok := s.Aggregate("ks", "total", "int")
+	if !ok || a.StateFunc.Value.Name != "add" {
+		t.Fatalf("Aggregate(ks, total, int) = %+v, %v", a, ok)
+	}
+	a.StateFunc.Value.ArgumentTypes[0] = "changed"
+	if again, _ := s.Aggregate("ks", "total", "int"); again.StateFunc.Value.ArgumentTypes[0] != "int" {
+		t.Error("Aggregate returned the snapshot's aggregate, not a copy")
+	}
+	if _, ok := s.Aggregate("ks", "add", "int", "int"); ok {
+		t.Error("Aggregate found a function")
 	}
 }
 

@@ -209,6 +209,31 @@ func (m *MetadataSnapshot) Type(keyspace, name string) (*metadata.Type, bool) {
 	return implMetadata.InternalCloneV2Type(ks.Types[name]), true
 }
 
+// Function returns a copy of the user-defined function keyspace.name(args).
+func (m *MetadataSnapshot) Function(keyspace, name string, args ...string) (*metadata.Function, bool) {
+	if m == nil {
+		return nil, false
+	}
+	f, ok := SnapshotData(m).InternalKeyspaces[keyspace].Function(name, args...)
+	if !ok {
+		return nil, false
+	}
+	return implMetadata.InternalCloneV2Function(f), true
+}
+
+// Aggregate returns a copy of the user-defined aggregate
+// keyspace.name(args).
+func (m *MetadataSnapshot) Aggregate(keyspace, name string, args ...string) (*metadata.Aggregate, bool) {
+	if m == nil {
+		return nil, false
+	}
+	a, ok := SnapshotData(m).InternalKeyspaces[keyspace].Aggregate(name, args...)
+	if !ok {
+		return nil, false
+	}
+	return implMetadata.InternalCloneV2Aggregate(a), true
+}
+
 // TableNames returns the names of the tables of keyspace, sorted.
 func (m *MetadataSnapshot) TableNames(keyspace string) []string {
 	if m == nil {

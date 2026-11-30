@@ -166,6 +166,27 @@ func shallowCloneKeyspace(k *metadata.Keyspace) *metadata.Keyspace {
 	return &r
 }
 
+// InternalCloneV2Function returns a copy of f that shares nothing with it.
+func InternalCloneV2Function(f *metadata.Function) *metadata.Function {
+	if f == nil {
+		return nil
+	}
+	v := cloneV2Function(*f)
+	return &v
+}
+
+// InternalCloneV2Aggregate returns a copy of a that shares nothing with it.
+func InternalCloneV2Aggregate(a *metadata.Aggregate) *metadata.Aggregate {
+	if a == nil {
+		return nil
+	}
+	v := *a
+	v.ArgumentTypes = append([]string(nil), a.ArgumentTypes...)
+	v.FinalFunc.Value = cloneV2Function(a.FinalFunc.Value)
+	v.StateFunc.Value = cloneV2Function(a.StateFunc.Value)
+	return &v
+}
+
 func InternalCloneV2Keyspace(k *metadata.Keyspace) *metadata.Keyspace {
 	if k == nil {
 		return nil
@@ -187,8 +208,7 @@ func InternalCloneV2Keyspace(k *metadata.Keyspace) *metadata.Keyspace {
 			r.Functions[n] = nil
 			continue
 		}
-		v := cloneV2Function(*f)
-		r.Functions[n] = &v
+		r.Functions[n] = InternalCloneV2Function(f)
 	}
 	r.Aggregates = make(map[string]*metadata.Aggregate, len(k.Aggregates))
 	for n, a := range k.Aggregates {
@@ -196,11 +216,7 @@ func InternalCloneV2Keyspace(k *metadata.Keyspace) *metadata.Keyspace {
 			r.Aggregates[n] = nil
 			continue
 		}
-		v := *a
-		v.ArgumentTypes = append([]string(nil), a.ArgumentTypes...)
-		v.FinalFunc.Value = cloneV2Function(a.FinalFunc.Value)
-		v.StateFunc.Value = cloneV2Function(a.StateFunc.Value)
-		r.Aggregates[n] = &v
+		r.Aggregates[n] = InternalCloneV2Aggregate(a)
 	}
 	r.Types = make(map[string]*metadata.Type, len(k.Types))
 	for n, t := range k.Types {
