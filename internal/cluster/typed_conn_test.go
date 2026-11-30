@@ -823,7 +823,7 @@ func TestTypedConn(t *testing.T) {
 		}
 		config := settings.DefaultConfig("localhost")
 		config.Protocol = 5
-		config.Compression = cql.SnappyCompression
+		config.Compression = settings.CompressionSnappy
 		err := config.Validate()
 		if _, ok := errors.AsType[*settings.UnsupportedSettingError](err); !ok {
 			t.Fatal("known protocol/compressor incompatibility not explicit", err)

@@ -1,12 +1,14 @@
 // Copyright 2026 The Gocql Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style license.
 
-package cql
+package config
 
 import (
 	"encoding/json"
 	"errors"
 	"testing"
+
+	"github.com/scylladb/gocql/v2/cql"
 )
 
 // TestCompressionText parses every compression's name in any case,
@@ -31,7 +33,7 @@ func TestCompressionText(t *testing.T) {
 		}
 	}
 	for _, s := range []string{"", "zstd", "Compression(3)"} {
-		var verr *ValidationError
+		var verr *cql.ValidationError
 		if c, err := ParseCompression(s); !errors.As(err, &verr) || verr.Field != "compression" {
 			t.Fatalf("ParseCompression(%q) = %v, %v; want a ValidationError for compression", s, c, err)
 		}
@@ -47,7 +49,7 @@ func TestCompressionText(t *testing.T) {
 		}()
 		MustParseCompression("zstd")
 	}()
-	var verr *ValidationError
+	var verr *cql.ValidationError
 	if _, err := Compression(3).MarshalText(); !errors.As(err, &verr) || verr.Field != "compression" {
 		t.Fatalf("an undefined Compression marshaled with error %v, want a ValidationError", err)
 	}

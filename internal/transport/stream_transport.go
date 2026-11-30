@@ -279,7 +279,7 @@ func (r *InternalExclusiveConn) InternalExchange(ctx context.Context, request *m
 		}
 		writer, ok := r.InternalConn.InternalW.(spanContextWriter)
 		if !ok {
-			return &cql.StreamCapabilityError{Protocol: int(r.InternalConn.InternalVersion), Reason: "writer lacks span support"}
+			return r.InternalConn.streamCapabilityError("writer lacks span support")
 		}
 		if err := r.watchIOContext(ctx); err != nil {
 			return err
@@ -368,7 +368,7 @@ func (r *InternalExclusiveConn) InternalExchange(ctx context.Context, request *m
 				}
 				result.InternalTerminal = true
 			default:
-				return &cql.StreamCapabilityError{Protocol: int(r.InternalConn.InternalVersion), Reason: "streaming execution requires ROWS or VOID result"}
+				return r.InternalConn.streamCapabilityError("streaming execution requires ROWS or VOID result")
 			}
 			if p.Err != nil {
 				return p.Err

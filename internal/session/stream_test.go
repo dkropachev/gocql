@@ -99,7 +99,9 @@ func TestStream(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			_, err := RunStream(ctx, s, b, cql.StreamOneColumn(cql.StreamByteSlice), StreamOptions{Incremental: true})
-			if _, ok := errors.AsType[*cql.StreamCapabilityError](err); !ok {
+			// The error names the connection's protocol and compression as
+			// config.Compression does.
+			if capErr, ok := errors.AsType[*cqlerr.StreamCapabilityError](err); !ok || capErr.Protocol != 4 || capErr.Compression != "snappy" {
 				t.Fatal(err)
 			}
 			if c.InternalStreams.InUse() != 0 {

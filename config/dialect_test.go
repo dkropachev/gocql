@@ -41,7 +41,7 @@ func TestDialect(t *testing.T) {
 	}
 	// Snappy compresses frames, which protocol 5 does not have: the dialect
 	// reveals the conflict, so Build reports it.
-	_, err := New(CassandraV5, "127.0.0.1").WithCompression(cql.SnappyCompression).Build()
+	_, err := New(CassandraV5, "127.0.0.1").WithCompression(SnappyCompression).Build()
 	if _, ok := errors.AsType[*cqlerr.UnsupportedSettingError](err); !ok {
 		t.Fatalf("snappy on protocol 5: %v", err)
 	}

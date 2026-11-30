@@ -252,7 +252,7 @@ func TestConfigBuilder(t *testing.T) {
 			"WithKeyspace none":                         c.Keyspace == "",
 			"WithAuth none":                             c.Auth == nil,
 			"WithTLS plaintext":                         c.TLS == nil && c.TLSSource == nil && c.TLSPort == 0 && !c.TLSFallback,
-			"WithCompression none":                      c.Compression == cql.NoCompression,
+			"WithCompression none":                      c.Compression == implSettings.CompressionNone,
 			"WithStartup CQLVersion 3.0.0":              c.CQLVersion == "3.0.0",
 			"WithLimits MaxFrameBytes 256 MiB":          c.Limits.MaxFrameBytes == 256<<20,
 			"WithLimits MaxDecompressedBytes 256 MiB":   c.Limits.MaxDecompressedBytes == 256<<20,

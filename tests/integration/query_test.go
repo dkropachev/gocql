@@ -804,7 +804,7 @@ func TestQuery(t *testing.T) {
 			streamQuery := codecTestMust(readStream.With(bindOptions(session, execopt.Options{PageSize: 2})).Worker(streamOptions(incremental)))
 			cursor, err := streamQuery.Run(ctx, int32(1))
 			if incremental && *flagProto < 5 && fixtureCompressed() {
-				if _, ok := errors.AsType[*cql.StreamCapabilityError](err); !ok {
+				if _, ok := errors.AsType[*cqlerr.StreamCapabilityError](err); !ok {
 					t.Fatal(err)
 				}
 				streamQuery.Close()

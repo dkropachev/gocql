@@ -269,7 +269,7 @@ func TestZeroValuesUsable(t *testing.T) {
 		new(cqlerr.FunctionFailureError), new(cqlerr.CASWriteUnknownError), new(cqlerr.RateLimitReachedError),
 		new(cqlerr.PartialRefreshError), new(cqlerr.NoHostsError), new(cqlerr.SchemaChangedError),
 		new(cqlerr.UnsupportedSettingError), new(cqlerr.ServerMismatchError), new(cql.ValidationError),
-		new(cql.CodecError), new(cql.ProtocolError), new(cql.StreamCapacityError), new(cql.StreamCapabilityError),
+		new(cql.CodecError), new(cql.ProtocolError), new(cql.StreamCapacityError), new(cqlerr.StreamCapabilityError),
 	} {
 		if err.Error() == "" {
 			t.Errorf("zero %T prints nothing", err)

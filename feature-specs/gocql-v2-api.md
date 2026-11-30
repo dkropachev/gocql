@@ -817,6 +817,10 @@ const (
 )
 func (Dialect) String() string
 func New(dialect Dialect, contactPoints ...string) *ConfigBuilder
+type Compression uint8 // NoCompression (zero), LZ4Compression, SnappyCompression; String, MarshalText, UnmarshalText
+func ParseCompression(string) (Compression, error)
+func MustParseCompression(string) Compression
+func (*ConfigBuilder) WithCompression(Compression) *ConfigBuilder
 
 // package gocql
 type Session struct { /* opaque */ }
@@ -1316,7 +1320,7 @@ type StreamCell struct { Type DataType; State CellState; Bytes []byte }
 var StreamEncoded StreamDecoder[StreamCell]
 
 // package cqlerr
-type StreamCapabilityError struct { Protocol int; Compression config.Compression; Reason string }
+type StreamCapabilityError struct { Protocol int; Compression string; Reason string } // Compression: "none", "lz4" or "snappy"
 type StreamCapacityError struct { Path string; Required, Available int64 }
 func (e *StreamCapabilityError) Error() string
 func (e *StreamCapacityError) Error() string

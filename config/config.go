@@ -214,8 +214,8 @@ func (b *ConfigBuilder) WithTLS(tls TLS) *ConfigBuilder {
 }
 
 // WithCompression sets frame compression. Default none.
-func (b *ConfigBuilder) WithCompression(compression cql.Compression) *ConfigBuilder {
-	b.settings.Compression = compression
+func (b *ConfigBuilder) WithCompression(compression Compression) *ConfigBuilder {
+	b.settings.Compression = uint8(compression)
 	return b
 }
 
@@ -647,7 +647,7 @@ func (c Config) String() string {
 	}
 	s := c.settings
 	var w strings.Builder
-	fmt.Fprintf(&w, "dialect=%v contact points=%v port=%d keyspace=%q compression=%v", Dialect(implSettings.DialectOf(s.Server, s.Protocol)), s.ContactPoints, s.Port, s.Keyspace, s.Compression)
+	fmt.Fprintf(&w, "dialect=%v contact points=%v port=%d keyspace=%q compression=%v", Dialect(implSettings.DialectOf(s.Server, s.Protocol)), s.ContactPoints, s.Port, s.Keyspace, Compression(s.Compression))
 	fmt.Fprintf(&w, " local datacenter=%q local rack=%q", s.LocalDatacenter, s.LocalRack)
 	fmt.Fprintf(&w, " tls=%t tls port=%d tls fallback=%t auth=%t", s.TLS != nil, s.TLSPort, s.TLSFallback, s.Auth != nil)
 	fmt.Fprintf(&w, " address translator=%t client routes=%d", s.AddressTranslator != nil, clientRouteCount(s.ClientRoutes))

@@ -95,7 +95,9 @@ type Config struct {
 	// ChosenSocketOptions are the socket options a setter chose. The others
 	// are applied best-effort.
 	ChosenSocketOptions connectivity.SocketOptions
-	Compression         cql.Compression
+	// Compression is a public config.Compression value (CompressionNone,
+	// CompressionLZ4 or CompressionSnappy).
+	Compression         uint8
 	ReportConfiguration bool
 	Server              Server
 	// ErrorStatementBytes is how much of a statement's CQL text request
@@ -253,10 +255,10 @@ func (config Config) Validate() error {
 	if config.KeepaliveInterval > 0 && config.KeepaliveTimeout == 0 {
 		return cqltype.TypeValidation("WithHeartbeat", "timeout must be positive when the interval is")
 	}
-	if config.Protocol == 5 && config.Compression == cql.SnappyCompression {
+	if config.Protocol == 5 && config.Compression == CompressionSnappy {
 		return &UnsupportedSettingError{Setting: "WithCompression", Reason: "native protocol 5 supports raw or LZ4 segments"}
 	}
-	if config.Compression > cql.SnappyCompression {
+	if config.Compression > CompressionSnappy {
 		return cqltype.TypeValidation("WithCompression", "unknown algorithm %d", config.Compression)
 	}
 	if config.DefaultProfile == nil {

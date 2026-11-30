@@ -161,7 +161,7 @@ func (p *InternalTypedConnPicker) putMode(c *transport.Conn, expected uint64, ch
 	if check && p.generation != expected {
 		p.publishLocked()
 		p.InternalMu.Unlock()
-		return cqltype.TypeValidation("pool generation", "opening attempt belongs to superseded sharder")
+		return connectivity.Superseded("pool generation", "opening attempt belongs to superseded sharder")
 	}
 	if p.closed {
 		p.publishLocked()
@@ -173,7 +173,7 @@ func (p *InternalTypedConnPicker) putMode(c *transport.Conn, expected uint64, ch
 	if initial && p.InternalCount() > 0 && (shards != p.InternalNrShards || implEndpoint.ScyllaHostFeaturesData(&c.InternalScyllaSupported.ScyllaHostFeatures).InternalMsbIgnore != p.msbIgnore) {
 		p.publishLocked()
 		p.InternalMu.Unlock()
-		return cqltype.TypeValidation("pool generation", "late initial opening conflicts with installed sharder")
+		return connectivity.Superseded("pool generation", "late initial opening conflicts with installed sharder")
 	}
 	if shard < 0 || shard >= shards {
 		p.publishLocked()
@@ -448,7 +448,7 @@ func (pool *InternalHostConnPool) InternalReserveStreamWithLimits(ctx context.Co
 				if ctx.Err() != nil {
 					return nil, transport.ContextError(ctx)
 				}
-				if _, ok := errors.AsType[*cql.StreamCapabilityError](err); ok {
+				if _, ok := errors.AsType[*cqlerr.StreamCapabilityError](err); ok {
 					capability = err
 				}
 			}

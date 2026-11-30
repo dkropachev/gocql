@@ -85,9 +85,9 @@ func InternalConnectCluster(ctx context.Context, config implSettings.Config, ini
 		legacy.SslOpts = &transport.SslOptions{Config: config.TLS, EnableHostVerification: !config.TLS.InsecureSkipVerify}
 	}
 	switch config.Compression {
-	case cql.LZ4Compression:
+	case implSettings.CompressionLZ4:
 		legacy.Compressor = wirecompress.LZ4Compressor{}
-	case cql.SnappyCompression:
+	case implSettings.CompressionSnappy:
 		legacy.Compressor = SnappyCompressor{}
 	}
 	if config.HostFilter != nil {
