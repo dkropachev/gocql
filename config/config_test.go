@@ -568,7 +568,7 @@ func TestConfigBuilder(t *testing.T) {
 		if first.settings.Metadata.Keyspaces[0] != "a" {
 			t.Fatal("WithMetadata did not copy its keyspaces")
 		}
-		b.WithMetadata(Metadata{Keyspaces: []string{"b", "c"}}).WithPartitioner("X", routing.Murmur3TokenPartitioner)
+		b.WithMetadata(Metadata{Keyspaces: []string{"b", "c"}}).WithPartitioner("X", routing.Murmur3Partitioner())
 		second := mustBuildConfig(t, b)
 		if len(first.settings.Metadata.Keyspaces) != 1 || first.settings.Partitioners["X"] != nil {
 			t.Fatal("changing the builder changed an already built Config")
@@ -648,7 +648,7 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("PartitionerAddsToBuiltins", func(t *testing.T) {
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithPartitioner("Custom", routing.Murmur3TokenPartitioner)).settings
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithPartitioner("Custom", routing.Murmur3Partitioner())).settings
 		if c.Partitioners["Custom"] == nil || c.Partitioners["Murmur3Partitioner"] == nil {
 			t.Fatalf("partitioners = %v", c.Partitioners)
 		}
@@ -912,12 +912,9 @@ func TestConfigBuilder(t *testing.T) {
 
 	t.Run("InvalidRoutingOptions", func(t *testing.T) {
 		for field, options := range map[string]routing.Options{
-			"Options.MaxRemoteHostsPerDC":        {MaxRemoteHostsPerDC: -1},
+			"Options.Remote.MaxHostsPerDC":       {Remote: routing.RemoteOptions{MaxHostsPerDC: -1}},
 			"Options.Latency.ExclusionThreshold": {Latency: routing.LatencyOptions{Enabled: true, ExclusionThreshold: 0.5}},
-			"Options.Latency.MinimumSamples":     {Latency: routing.LatencyOptions{Enabled: true, MinimumSamples: -1}},
-			"Options.Latency.Scale":              {Latency: routing.LatencyOptions{Enabled: true, Scale: -1}},
 			"Options.Latency.RetryPeriod":        {Latency: routing.LatencyOptions{Enabled: true, RetryPeriod: -1}},
-			"Options.Latency.UpdateInterval":     {Latency: routing.LatencyOptions{Enabled: true, UpdateInterval: -1}},
 		} {
 			policy := routing.NewPolicy(options)
 			profile := NewProfile().WithRouting(policy)
@@ -1134,8 +1131,8 @@ func TestConfigBuilderClone(t *testing.T) {
 		WithDefaultProfile(NewProfile().WithPageSize(7))
 	clone := base.Clone().WithKeyspace("other").WithContactPoints("c").WithMetadata(Metadata{Keyspaces: []string{"other"}}).
 		WithClientRoutes(ClientRoute{ConnectionID: "c2"}).
-		WithPartitioner("custom", routing.Murmur3TokenPartitioner)
-	base.WithPartitioner("base", routing.Murmur3TokenPartitioner)
+		WithPartitioner("custom", routing.Murmur3Partitioner())
+	base.WithPartitioner("base", routing.Murmur3Partitioner())
 	b, c := mustBuildConfig(t, base).settings, mustBuildConfig(t, clone).settings
 	if b.Keyspace != "ks" || !slices.Equal(b.ContactPoints, []string{"a", "b"}) || !slices.Equal(b.Metadata.Keyspaces, []string{"ks"}) ||
 		b.Metadata.StatusEvents || b.ClientRoutes.ConnectionIDs[0] != "c1" || b.Partitioners["custom"] != nil || b.Partitioners["base"] == nil {

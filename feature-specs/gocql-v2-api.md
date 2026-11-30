@@ -1637,7 +1637,10 @@ type Policy interface {
 type PlanFunc func(Info, *metadata.Snapshot) Plan // Policy: Pick returns false, Fallback calls it
 type Validator interface { Validate(*metadata.Snapshot) error } // optional; once per snapshot
 type Learner interface { Learn(AttemptEvent) }                  // optional
+type HostSelector interface { Uses(metadata.HostSnapshot) bool } // optional; the session pools only the hosts the default profile's policy uses
 func PlanOf(routes ...metadata.Route) Plan                         // a plan of routes, in order
+func HostPlan(*metadata.Snapshot) Plan                             // HostRoutes, lazily, without copying the hosts
+func ReplicaPlan(*metadata.Snapshot, Info) Plan                    // ReplicaRoutes, lazily
 func HostRoutes(*metadata.Snapshot) []metadata.Route               // every host, to any shard; filtered-out and down hosts included
 func ReplicaRoutes(*metadata.Snapshot, Info) []metadata.Route      // Info's replicas, from the snapshot's own placement
 func AppendReplicaRoutes(dst []metadata.Route, *metadata.Snapshot, Info) []metadata.Route // ReplicaRoutes into a buffer
@@ -1647,7 +1650,7 @@ func Routes(Plan) iter.Seq[metadata.Route]                         // consumes t
 // Policy combinators; each forwards Validate and Learn to the policies it wraps.
 func Filter(p Policy, keep func(metadata.Route) bool) Policy       // p without the routes keep rejects
 func Prefer(p Policy, prefer func(metadata.Route) bool) Policy     // p's preferred routes first
-func Concat(policies ...Policy) Policy                             // each policy's routes in turn
+func Concat(policies ...Policy) Policy                             // each policy's routes in turn; validates when any policy does
 type AttemptEvent struct {
     AttemptStart // how the attempt began
     Latency time.Duration
@@ -1744,6 +1747,9 @@ type Decision struct { // an invalid decision fails with a ValidationError wrapp
     Action Action
     Consistency cql.Option[cql.Consistency]
     Delay time.Duration
+    // Same/Next after an attempt that may have executed run only for an
+    // idempotent OrdinaryStatement, or when Replay is set; otherwise Stop.
+    Replay bool
 }
 type Policy interface { Decide(Attempt) Decision }
 type PolicyFunc func(Attempt) Decision
@@ -1775,23 +1781,25 @@ one.
 // package routing
 type Options struct { // the zero Options is the default policy
     Datacenter, Rack string // empty: the session's local datacenter and rack; a Rack alone is in the session's datacenter
+    Remote RemoteOptions // zero: requests stay in the local datacenter
+    Latency LatencyOptions
     NoTokenAware bool
-    AllowRemote bool
-    RemoteForLocalConsistency bool // LOCAL_* requests may go remote too; default: they stay local
-    MaxRemoteHostsPerDC int        // per remote datacenter, in a plan; 0: every host
     FixedReplicaOrder bool
     NoLeaderAware bool
-    Latency LatencyOptions
 }
-type LatencyOptions struct {
+type RemoteOptions struct {
+    Allow bool
+    MaxHostsPerDC int        // per remote datacenter, in a plan; 0: every host
+    ForLocalConsistency bool // LOCAL_* requests may go remote too; default: they stay local
+}
+type LatencyOptions struct { // other tuning stays at the driver's defaults
     Enabled bool
     ExclusionThreshold float64
-    MinimumSamples int
-    Scale, RetryPeriod, UpdateInterval time.Duration
+    RetryPeriod time.Duration
 }
 func NewPolicy(Options) *Builtin // Builtin implements Policy, Validator and Learner
 // Invalid Options fail ProfileBuilder.Validate, ConfigBuilder.Build and Validate
-// with a cql.ValidationError of Field "Options.MaxRemoteHostsPerDC" or
+// with a cql.ValidationError of Field "Options.Remote.MaxHostsPerDC" or
 // "Options.Latency.<field>".
 func SingleTarget(metadata.Target) *Builtin
 type PartitionKey struct { /* logical canonical encoded component stream */ }
@@ -1800,8 +1808,8 @@ func (k PartitionKey) ForEach(func(cql.Bytes) error) error
 func (k PartitionKey) WriteTo(io.Writer) (int64, error) // io.WriterTo, for a hash.Hash
 type TokenPartitioner interface { Token(PartitionKey) (int64, error) }
 type TokenPartitionerFunc func(PartitionKey) (int64, error)
-var Murmur3TokenPartitioner TokenPartitioner
-var CDCTokenPartitioner TokenPartitioner
+func Murmur3Partitioner() TokenPartitioner
+func CDCPartitioner() TokenPartitioner
 
 // package routing/routingtest
 type Cluster struct {
@@ -2296,7 +2304,7 @@ connection verifies the name it dials by: a contact point's configured name,
 a DNS name the address translator returns, and otherwise the node's IP
 address. A contact point verified by name therefore says nothing of the
 discovered nodes, which are verified by IP: when no pool opens, `Connect`
-fails with a `cqlerr.ConnectError` (stage "connection pools") carrying each
+fails with a `cqlerr.ConnectError` (`StageConnectionPools`) carrying each
 pool's error, and a certificate that does not name the IP says to set
 `ServerName` or `TLS.Identity`. `ConfigBuilder.WithTLS` copies a
 fixed `TLS.Config`; `TLS.Source` takes a `TLSSource`
@@ -2322,7 +2330,9 @@ graceful close remain separate from user-request timeout.
 Errors live in package `cqlerr` and preserve `errors.Is`/`errors.As` and
 server error codes/details. A failed request returns an `*ExecutionError`,
 which unwraps only the error the request stopped with, lists every failed
-attempt (`AttemptFailure`, whose `ExecutionStatus` is the attempt's) and
+attempt (`AttemptFailure`, whose `ExecutionStatus`, `Speculative` and
+`Latency` are the attempt's; `FinalAttempt()` returns the one whose error
+ended the request, none for a cancellation or a request never sent) and
 reports an `ExecutionStatus` (`NotExecuted`, `MaybeExecuted`,
 `PartiallyExecuted`, and `Executed`, which `ExecutionStatusOf(nil)` returns;
 `ExecutionStatusOf(err)`; compare with `==`, as the
@@ -2333,14 +2343,18 @@ message and warnings a server sends; `ExecutionError.StatementKind` records
 the request's resolved statement kind, and `Keyspace` and `Table` its table,
 which `Error` names when it names no statement. `AttemptAs[T](err)` finds an error of
 type `T` in `err`, then in the attempts, newest first, and `AttemptIs(err,
-target)` is its `errors.Is` counterpart. `ConditionalUnknown(err)` reports a
+target)` is its `errors.Is` counterpart; `FindAttempt[T](err)` also returns
+the attempt that failed with it. An `ExecutionError` literal reports the most
+severe status of its attempts, or `MaybeExecuted`, the zero status. `ConditionalUnknown(err)` reports a
 conditional request that may have applied, whatever ended it; a SERIAL read
 reports `OrdinaryStatement` and is not one. The driver's own timeout ends a request
 with `ErrRequestTimeout`, which matches `context.DeadlineExceeded` and is
 `KindTimeout`; the caller's own deadline, like its cancellation, is
 `KindCanceled`. `KindOf(err)`
 groups any error by `Kind` (`KindTimeout`, `KindUnavailable`, `KindOverloaded`,
-...), and `Kind.Transient` reports whether trying again can help;
+...), including an error of another package that implements
+`interface{ Kind() Kind }`, and a wrapper (`ConnectError`, `NoHostsError`,
+`PartialRefreshError`) reports its most important cause's kind, and `Kind.Transient` reports whether trying again can help;
 `Retryable(err)` adds the execution status, the request's resolved
 idempotence (`ExecutionError.Idempotent`) and statement kind
 (`OrdinaryStatement` only, as `retry.Attempt.Retryable` requires), for the
@@ -2354,12 +2368,15 @@ conditions are sentinels tested with `errors.Is`: among them `ErrBusy`,
 `ErrClosed`, `ErrStaleRows`, `ErrNoKeyspace`,
 `ErrNoTable`, `ErrNoCurrentRow`, `ErrRequestTimeout`, `ErrNoConnections`,
 `ErrConditionalExec`, `ErrPagingNoProgress` and
-`ErrPagingStateLimit`; a released borrowed view reports `cql.ErrReleased`,
+`ErrPagingStateLimit`; `ErrNoKeyspace` and `ErrNoTable` are metadata lookup
+errors that a server's CodeInvalid error for a missing keyspace or table also
+matches, on a best-effort reading of its message; a released borrowed view reports `cql.ErrReleased`,
 which package `cql` defines. Typed driver errors include `ValidationError`,
 `UnsupportedSettingError`, `CodecError` (column/index/nested path and stage),
 `ProtocolError` (offset/stage; one type for frame violations, which have stage
 "frame" and offset -1, and for data that does not decode),
-`SchemaChangedError`, `ServerMismatchError`, `ConnectError`, `HostError`,
+`SchemaChangedError`, `ServerMismatchError`, `ConnectError` (whose `Stage` is
+a `ConnectStage`: `StageControlConnection` or `StageConnectionPools`), `HostError`,
 `PartialRefreshError`, `NoHostsError`, `SchemaAgreementError`, `StreamCapabilityError` and
 `StreamCapacityError`. `cqlerr` exports only sentinels the driver returns.
 

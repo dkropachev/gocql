@@ -27,7 +27,7 @@ func TestSnapshotTokenMatchesPreparedRouting(t *testing.T) {
 	p.InternalMu.Lock()
 	config := p.InternalConfig
 	p.InternalMu.Unlock()
-	config.Partitioners = map[string]routing2.TokenPartitioner{partitioner: routing2.Murmur3TokenPartitioner}
+	config.Partitioners = map[string]routing2.TokenPartitioner{partitioner: routing2.Murmur3Partitioner()}
 	s.ConfigureV2Peripheral(config)
 
 	intType := codecTestMust(cql.ScalarType(cql.KindInt))

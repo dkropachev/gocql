@@ -60,7 +60,7 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 			t.Fatalf("SerialConsistency %v = %v, want a SerialConsistency cql.ValidationError", level, err)
 		}
 	}
-	if _, err := compileOptions(execopt.Options{Routing: routing.NewPolicy(routing.Options{MaxRemoteHostsPerDC: -1})}); err == nil {
+	if _, err := compileOptions(execopt.Options{Routing: routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: -1}})}); err == nil {
 		t.Fatal("a routing policy with invalid options was accepted")
 	}
 	sampled := 0

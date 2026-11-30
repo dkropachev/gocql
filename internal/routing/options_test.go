@@ -152,17 +152,17 @@ func TestPolicyOptions(t *testing.T) {
 		{"datacenter token aware", routing.Options{Datacenter: "a", FixedReplicaOrder: true, NoLeaderAware: true}, vnode, [][]byte{{1, 2}, {4}}},
 		{"rack", routing.Options{Datacenter: "a", Rack: "r1", NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}, vnode, [][]byte{{1, 4}, {2}}},
 		{"rack token aware", routing.Options{Datacenter: "a", Rack: "r1", FixedReplicaOrder: true, NoLeaderAware: true}, vnode, [][]byte{{1}, {2}, {4}}},
-		{"remote", routing.Options{Datacenter: "a", AllowRemote: true, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}, vnode, [][]byte{{1, 2, 4}, {3, 5}}},
+		{"remote", routing.Options{Datacenter: "a", Remote: routing.RemoteOptions{Allow: true}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}, vnode, [][]byte{{1, 2, 4}, {3, 5}}},
 		// A remote replica comes before a local host that is no replica.
-		{"remote token aware", routing.Options{Datacenter: "a", AllowRemote: true, FixedReplicaOrder: true, NoLeaderAware: true}, vnode, [][]byte{{1, 2}, {3}, {4}, {5}}},
-		{"rack remote token aware", routing.Options{Datacenter: "a", Rack: "r1", AllowRemote: true, FixedReplicaOrder: true, NoLeaderAware: true}, vnode, [][]byte{{1}, {2}, {3}, {4}, {5}}},
+		{"remote token aware", routing.Options{Datacenter: "a", Remote: routing.RemoteOptions{Allow: true}, FixedReplicaOrder: true, NoLeaderAware: true}, vnode, [][]byte{{1, 2}, {3}, {4}, {5}}},
+		{"rack remote token aware", routing.Options{Datacenter: "a", Rack: "r1", Remote: routing.RemoteOptions{Allow: true}, FixedReplicaOrder: true, NoLeaderAware: true}, vnode, [][]byte{{1}, {2}, {3}, {4}, {5}}},
 		// Tablets place ks.tt, not the vnode ring, whose replicas are 1, 2 and 3.
-		{"tablet", routing.Options{Datacenter: "a", AllowRemote: true, FixedReplicaOrder: true, NoLeaderAware: true}, tablet, [][]byte{{4}, {5}, {1, 2}, {3}}},
+		{"tablet", routing.Options{Datacenter: "a", Remote: routing.RemoteOptions{Allow: true}, FixedReplicaOrder: true, NoLeaderAware: true}, tablet, [][]byte{{4}, {5}, {1, 2}, {3}}},
 		{"tablet rack", routing.Options{Datacenter: "a", Rack: "r1", FixedReplicaOrder: true, NoLeaderAware: true}, tablet, [][]byte{{4}, {1}, {2}}},
-		{"tablet not token aware", routing.Options{Datacenter: "a", AllowRemote: true, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}, tablet, [][]byte{{1, 2, 4}, {3, 5}}},
+		{"tablet not token aware", routing.Options{Datacenter: "a", Remote: routing.RemoteOptions{Allow: true}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}, tablet, [][]byte{{1, 2, 4}, {3, 5}}},
 		// A token no known tablet holds has no replicas: it does not fall
 		// back to the vnode ring.
-		{"tablet unknown", routing.Options{Datacenter: "a", AllowRemote: true, FixedReplicaOrder: true, NoLeaderAware: true}, outside, [][]byte{{1, 2, 4}, {3, 5}}},
+		{"tablet unknown", routing.Options{Datacenter: "a", Remote: routing.RemoteOptions{Allow: true}, FixedReplicaOrder: true, NoLeaderAware: true}, outside, [][]byte{{1, 2, 4}, {3, 5}}},
 	} {
 		for _, variant := range []struct {
 			name  string
@@ -183,9 +183,15 @@ func TestPolicyOptions(t *testing.T) {
 					options := test.options
 					options.FixedReplicaOrder = !shuffle
 					if variant.slow {
-						options.Latency = routing.LatencyOptions{Enabled: true, MinimumSamples: 1, RetryPeriod: time.Hour, UpdateInterval: time.Hour}
+						options.Latency = routing.LatencyOptions{Enabled: true, RetryPeriod: time.Hour}
 					}
 					policy := routing.NewPolicy(options)
+					if variant.slow {
+						// Two measurements are enough to penalize a host.
+						engine, _ := implRouting.InternalBuiltin(policy)
+						engine.InternalLatency.MinimumSamples = 1
+						engine.InternalLatency.UpdateInterval = time.Hour
+					}
 					m := optionsSnapshot(t, variant.hosts)
 					if err := policy.Validate(m.Public()); err != nil {
 						t.Fatal(err)
@@ -210,7 +216,7 @@ func TestPolicyOptions(t *testing.T) {
 	t.Run("ReplicaShards", func(t *testing.T) {
 		// A tablet replica's route goes to the tablet's shard, then to any
 		// shard of the host; a vnode replica's to the shard owning the token.
-		policy := routing.NewPolicy(routing.Options{Datacenter: "a", AllowRemote: true, FixedReplicaOrder: true, NoLeaderAware: true})
+		policy := routing.NewPolicy(routing.Options{Datacenter: "a", Remote: routing.RemoteOptions{Allow: true}, FixedReplicaOrder: true, NoLeaderAware: true})
 		m := optionsSnapshot(t, nil)
 		routes := planRoutes(policy, tablet, m)
 		if len(routes) < 4 || routes[0] != [2]int{4, 2} || routes[1] != [2]int{4, -1} || routes[2] != [2]int{5, 1} || routes[3] != [2]int{5, -1} {
@@ -272,25 +278,25 @@ func TestPolicyOptions(t *testing.T) {
 
 	t.Run("LocalConsistencyStaysLocal", func(t *testing.T) {
 		local := routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some[int64](1), StatementKind: cql.OrdinaryStatement, Consistency: cql.ConsistencyLocalQuorum}
-		policy := routing.NewPolicy(routing.Options{Datacenter: "a", AllowRemote: true, FixedReplicaOrder: true, NoLeaderAware: true})
+		policy := routing.NewPolicy(routing.Options{Datacenter: "a", Remote: routing.RemoteOptions{Allow: true}, FixedReplicaOrder: true, NoLeaderAware: true})
 		m := optionsSnapshot(t, nil)
 		if hosts := policyHosts(policy, local, m); !inTiers(hosts, [][]byte{{1, 2}, {4}}) {
 			t.Fatalf("LOCAL_QUORUM plan %v, want datacenter a only", hosts)
 		}
-		policy = routing.NewPolicy(routing.Options{Datacenter: "a", AllowRemote: true, RemoteForLocalConsistency: true, FixedReplicaOrder: true, NoLeaderAware: true})
+		policy = routing.NewPolicy(routing.Options{Datacenter: "a", Remote: routing.RemoteOptions{Allow: true, ForLocalConsistency: true}, FixedReplicaOrder: true, NoLeaderAware: true})
 		if hosts := policyHosts(policy, local, m); !inTiers(hosts, [][]byte{{1, 2}, {3}, {4}, {5}}) {
 			t.Fatalf("LOCAL_QUORUM plan with RemoteForLocalConsistency %v, want a's replicas, the remote replica, then the other hosts", hosts)
 		}
 	})
 
 	t.Run("MaxRemoteHostsPerDC", func(t *testing.T) {
-		policy := routing.NewPolicy(routing.Options{Datacenter: "a", AllowRemote: true, MaxRemoteHostsPerDC: 1, FixedReplicaOrder: true, NoLeaderAware: true})
+		policy := routing.NewPolicy(routing.Options{Datacenter: "a", Remote: routing.RemoteOptions{Allow: true, MaxHostsPerDC: 1}, FixedReplicaOrder: true, NoLeaderAware: true})
 		m := optionsSnapshot(t, nil)
 		if hosts := policyHosts(policy, vnode, m); !inTiers(hosts, [][]byte{{1, 2}, {3}, {4}}) {
 			t.Fatalf("plan %v, want a's replicas, one host of b, then a's other host", hosts)
 		}
 		var invalid *cql.ValidationError
-		if err := routing.NewPolicy(routing.Options{MaxRemoteHostsPerDC: -1}).Validate(m.Public()); !errors.As(err, &invalid) || invalid.Field != "Options.MaxRemoteHostsPerDC" {
+		if err := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: -1}}).Validate(m.Public()); !errors.As(err, &invalid) || invalid.Field != "Options.Remote.MaxHostsPerDC" {
 			t.Fatalf("Validate of a negative MaxRemoteHostsPerDC = %v, want a cql.ValidationError of Options.MaxRemoteHostsPerDC", err)
 		}
 	})
@@ -298,7 +304,7 @@ func TestPolicyOptions(t *testing.T) {
 	t.Run("Unreachable", func(t *testing.T) {
 		// Hosts that are down or not connected come after every reachable
 		// host of the plan's tiers, replicas among them.
-		policy := routing.NewPolicy(routing.Options{Datacenter: "a", Rack: "r1", AllowRemote: true, FixedReplicaOrder: true, NoLeaderAware: true})
+		policy := routing.NewPolicy(routing.Options{Datacenter: "a", Rack: "r1", Remote: routing.RemoteOptions{Allow: true}, FixedReplicaOrder: true, NoLeaderAware: true})
 		m := optionsSnapshot(t, func(h []metadata.HostSnapshot) { h[0].Connected, h[1].Up = false, false })
 		if hosts := policyHosts(policy, vnode, m); !inTiers(hosts, [][]byte{{3}, {4}, {5}, {1, 2}}) {
 			t.Fatalf("plan %v, want reachable 3, 4, 5, then 1 and 2", hosts)

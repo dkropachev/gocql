@@ -144,6 +144,12 @@ func init() {
 	link.Set(link.ReplicaRoutes, func(dst []metadata.Route, m *metadata.Snapshot, info routing.Info) []metadata.Route {
 		return PublicRoutes(SnapshotOf(m).AppendReplicaRoutes(EngineRoutes(dst), info))
 	})
+	link.Set(link.HostPlan, func(m *metadata.Snapshot) routing.Plan {
+		return &publicHostPlan{SnapshotOf(m).hostPlan()}
+	})
+	link.Set(link.ReplicaPlan, func(m *metadata.Snapshot, info routing.Info) routing.Plan {
+		return &publicReplicaPlan{SnapshotOf(m).replicaPlan(info)}
+	})
 	link.Set(link.RouteTo, func(m *metadata.Snapshot, id cql.UUID) (metadata.Route, bool) {
 		r, ok := SnapshotOf(m).RouteTo(id)
 		return PublicRoute(r), ok
@@ -279,4 +285,49 @@ func PublicPolicy(p RoutingPolicy) routing.Policy {
 		return v.p
 	}
 	return publicPolicy{p}
+}
+
+// publicHostPlan is routing.HostPlan's plan.
+type publicHostPlan struct{ p hostPlan }
+
+func (v *publicHostPlan) Next() (metadata.Route, bool) {
+	r, ok := v.p.Next()
+	return PublicRoute(r), ok
+}
+
+// publicReplicaPlan is routing.ReplicaPlan's plan.
+type publicReplicaPlan struct{ p replicaPlan }
+
+func (v *publicReplicaPlan) Next() (metadata.Route, bool) {
+	r, ok := v.p.Next()
+	return PublicRoute(r), ok
+}
+
+var policyUsesHost = link.Get[func(routing.Policy, metadata.HostSnapshot, string) bool](link.PolicyUsesHost)
+
+// UsesHost reports whether the engine policy p may route to h, given the
+// session's local datacenter, as routing.HostSelector describes: the
+// built-in policy uses the hosts of its local datacenter unless it allows
+// remote ones, a single target its host, and an application's policy what
+// its Uses reports, or every host when it does not implement HostSelector.
+// The session opens pools only for the hosts its default profile's policy
+// uses.
+func UsesHost(p RoutingPolicy, h metadata.HostSnapshot, localDatacenter string) bool {
+	switch v := p.(type) {
+	case *InternalRoutingPolicy:
+		o := &v.InternalOptions
+		if o.Remote.Allow {
+			return true
+		}
+		dc := o.Datacenter
+		if dc == "" {
+			dc = localDatacenter
+		}
+		return dc == "" || h.Datacenter == dc
+	case *singleTargetRouting:
+		return h.HostID == v.target.HostID
+	case *applicationPolicy:
+		return policyUsesHost(v.p, h, localDatacenter)
+	}
+	return true
 }

@@ -10,11 +10,11 @@ leader-aware with shuffled replicas, and `WithRouting(nil)` restores it.
 datacenter/rack preference, remote fallback, latency ordering, and turns off
 token awareness (`NoTokenAware`), replica shuffling (`FixedReplicaOrder`) or
 leader-aware routing (`NoLeaderAware`). The zero `routing.Options` is the
-default policy. Invalid options, such as a negative `MaxRemoteHostsPerDC`,
+default policy. Invalid options, such as a negative `Remote.MaxHostsPerDC`,
 fail `ProfileBuilder.Validate`, `ConfigBuilder.Build` and
 `Session.CompileOptions` with a
 `cql.ValidationError` whose `Field` names the option
-(`Options.MaxRemoteHostsPerDC`, `Options.Latency.ExclusionThreshold`), and
+(`Options.Remote.MaxHostsPerDC`, `Options.Latency.ExclusionThreshold`), and
 so does the policy's `Validate`. `routing.SingleTarget` pins a typed
 host/shard target.
 
@@ -24,7 +24,7 @@ host/shard target.
 datacenter, and `WithLocalRack(rack)` optionally its rack. Every built-in policy whose `routing.Options`
 name no `Datacenter` of their own takes it: the default profile's, and those
 of every profile built with `config.NewProfile`. Such a policy prefers
-replicas in that datacenter and, unless `AllowRemote` is set, routes only
+replicas in that datacenter and, unless `Remote.Allow` is set, routes only
 there. A `routing.Options` with a `Rack` but no `Datacenter` prefers that
 rack of the session's local datacenter. The default consistency, `LOCAL_QUORUM`, is local to the datacenter of
 the coordinator, so set it on a cluster with more than one datacenter.
@@ -38,7 +38,33 @@ cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
 	Build()
 ```
 
-## Custom policies
+## Connection pools follow the default policy
+
+The session opens connection pools only for the hosts its default profile's
+routing policy uses. A policy reports them through the optional
+`routing.HostSelector` interface, `Uses(metadata.HostSnapshot) bool`; one
+that does not implement it uses every host. The built-in policy uses the
+hosts of its local datacenter, its own `Datacenter` or else the session's,
+and every host with `Remote.Allow` or without a local datacenter;
+`routing.SingleTarget` uses its target's host. `routing.Filter` and
+`routing.Prefer` use what the policy they wrap uses, and `routing.Concat`
+what any of its policies uses. So with
+`WithLocalDatacenter("dc1")` and the default policy, a session holds no
+connection to the hosts of other datacenters. The session asks again when a
+host joins, comes up or changes datacenter. The host filter still decides
+first: a host it rejects gets no pool whatever the policy says. A policy
+that uses none of the cluster's hosts, such as one naming a datacenter the
+cluster lacks, fails `Connect` with its validation error.
+
+A request routed to a host that has no pool still runs: an
+`execopt.Options.Routing` policy or an `execopt.Options.HostID` that sends it
+to another datacenter opens that host's pool, which the session then keeps
+and reconnects like any other. While the pool opens, the request goes on to
+the next route of its plan; when no route has a connection, it waits for the
+pool, bounded by its context and the connect timeout, and runs there. Only
+that first request pays for the dial. Requests whose plan has a connection
+never wait and allocate nothing for this.
+
 
 A custom `routing.Policy` implements Pick and Fallback against
 immutable `metadata.Snapshot` and `routing.Info` values. A request pinned to a
@@ -64,10 +90,10 @@ with a `Pick` that returns false and a `Fallback` that calls the function.
 
 ```go
 policy := routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
-	if replicas := routing.ReplicaRoutes(m, info); len(replicas) > 0 {
-		return routing.PlanOf(replicas...)
+	if info.Token.Set {
+		return routing.ReplicaPlan(m, info)
 	}
-	return routing.PlanOf(routing.HostRoutes(m)...)
+	return routing.HostPlan(m)
 })
 ```
 
@@ -113,12 +139,15 @@ perform I/O or mutate inputs. A Route is a host and, optionally, a shard
 connection for exactly that shard of that host, or any connection of the host
 when the route has no shard, and does not move to another shard or host on its own;
 moving on is the plan's next Route. A plan takes routes from the snapshot, with
-`routing.HostRoutes` (every host, in the order of `Hosts`) and
-`routing.ReplicaRoutes` (the replicas of a request's token, each to the shard
-that owns the token when the host's sharding is known; `AppendReplicaRoutes`
-appends them to a buffer the policy reuses, one per concurrent call, as from
-a `sync.Pool`) and `routing.RouteTo` (one host,
-or one shard of it), and narrows them with `WithShardID` and `ShardOf`.
+`routing.HostPlan` (every host, in the order of `Hosts`) and
+`routing.ReplicaPlan` (the replicas of a request's token, each to the shard
+that owns the token when the host's sharding is known), which read the
+snapshot one route per `Next` without copying its hosts, so a plan a request
+abandons after its first route costs little. `routing.HostRoutes` and
+`routing.ReplicaRoutes` return the same routes in a slice, and
+`AppendReplicaRoutes` appends them to a buffer the policy reuses, one per
+concurrent call, as from a `sync.Pool`. `routing.RouteTo` gives one host,
+or one shard of it, and `WithShardID` and `ShardOf` narrow a route.
 `Route.Datacenter` and `Route.Rack` name a route's locality, from the latest
 snapshot that indexed the host. `Snapshot.Locality()` returns the session's
 own datacenter and rack (`WithLocalDatacenter`, `WithLocalRack`), so a
@@ -133,7 +162,10 @@ Three combinators wrap whole policies, and forward `Validate` and `Learn` to
 the policies they wrap: `routing.Filter(p, keep)` drops the routes `keep`
 rejects from both `Pick` and `Fallback`, `routing.Prefer(p, prefer)` tries
 the routes `prefer` accepts first, and `routing.Concat(p1, p2, ...)` tries
-each policy's routes in turn, skipping repeats:
+each policy's routes in turn, skipping repeats. `Concat` validates when at
+least one of its policies does, since its requests can then take that
+policy's routes, and fails with all their errors, joined, only when none
+does:
 
 ```go
 // notDC2 is the default policy, except that it never routes to a host in
@@ -152,7 +184,7 @@ snapshot it is given, so it is configured once:
 // local routes to the hosts of the session's local datacenter.
 local := routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
 	dc, _ := m.Locality()
-	return routing.FilterPlan(routing.PlanOf(routing.HostRoutes(m)...), func(r metadata.Route) bool {
+	return routing.FilterPlan(routing.HostPlan(m), func(r metadata.Route) bool {
 		return r.Datacenter() == dc
 	})
 })
@@ -171,13 +203,13 @@ choose its first target.
 A plan of `routing.NewPolicy` tries, in order: the tablet's leader when
 leader-aware routing applies, the replicas in the local rack (`Rack`), the other
 replicas in the local datacenter (`Datacenter`, else the session's local
-datacenter, or every datacenter without one), the replicas in other datacenters when `AllowRemote` is set, then the
+datacenter, or every datacenter without one), the replicas in other datacenters when `Remote.Allow` is set, then the
 hosts that are no replicas in the same tiers: local rack, local datacenter,
-other datacenters. So with `AllowRemote` a remote replica comes before a local
+other datacenters. So with `Remote.Allow` a remote replica comes before a local
 host that is no replica. A request at `LOCAL_ONE`, `LOCAL_QUORUM` or
-`LOCAL_SERIAL` stays in the local datacenter even with `AllowRemote`, since a
+`LOCAL_SERIAL` stays in the local datacenter even with `Remote.Allow`, since a
 remote coordinator would count its own datacenter's replicas, unless
-`RemoteForLocalConsistency` is set. `MaxRemoteHostsPerDC`, when positive,
+`Remote.ForLocalConsistency` is set. `Remote.MaxHostsPerDC`, when positive,
 caps how many hosts of each other datacenter a plan tries, replicas included. Hosts that are down or have no connection come after
 every reachable host that latency-aware routing does not hold back.
 The replicas of a tier come in an order random per request, or with
@@ -216,7 +248,7 @@ still answer from them.
 
 `config.ConfigBuilder.WithPartitioner(name, partitioner)` maps a partitioner
 class name to a `routing.TokenPartitioner`, next to the built-in
-`routing.Murmur3TokenPartitioner` and `routing.CDCTokenPartitioner`.
+`routing.Murmur3Partitioner()` and `routing.CDCPartitioner()`.
 `PartitionKey.ForEach` streams canonical encoded components without
 gathering, and `PartitionKey.WriteTo` writes them to an `io.Writer`, such as
 a `hash.Hash`; consume borrowed spans synchronously. Unknown partitioners disable token routing
@@ -251,7 +283,7 @@ tries the leader first, ahead of nearer replicas:
   over V1, which report no leader.
 - The leader is not preferred when the policy would not otherwise use it: a
   host the host filter skips, one outside the local datacenter without
-  `AllowRemote`, or one that is down or has no connection. With
+  `Remote.Allow`, or one that is down or has no connection. With
   `Latency.Enabled`, a leader measured slow is tried last, like any slow
   host. The plan then
   continues as usual and a replica forwards the request. Retries and

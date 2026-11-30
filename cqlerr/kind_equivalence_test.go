@@ -85,7 +85,7 @@ func referenceKindOf(err error) Kind {
 	}
 	switch {
 	case hasType[*ConnectError](err), hasType[*NoHostsError](err), hasType[*PartialRefreshError](err), hasType[net.Error](err),
-		has(ErrNoConnections, ErrNoConnectionsStarted, ErrConnectionClosed, ErrNoStreams,
+		has(ErrNoConnections, ErrConnectionClosed, ErrNoStreams,
 			ErrNoControl, ErrScyllaSourcePortAlreadyInUse, io.EOF, io.ErrUnexpectedEOF, net.ErrClosed):
 		return KindConnection
 	}
@@ -108,7 +108,7 @@ func referenceExecutionStatusOf(err error) ExecutionStatus {
 		return NotExecuted
 	}
 	for _, target := range []error{ErrNoConnections, ErrBusy, ErrConditionalExec,
-		ErrNoStreams, ErrNoConnectionsStarted, ErrUseStmt, context.Canceled, context.DeadlineExceeded} {
+		ErrNoStreams, ErrUseStmt, context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, target) {
 			return NotExecuted
 		}
@@ -136,7 +136,7 @@ func classifiedLeaves() []error {
 		ErrClosed, ErrStaleRows, cql.ErrReleased,
 		ErrUseStmt, ErrNoKeyspace, ErrNoTable, ErrBusy, ErrConditionalExec,
 		ErrFrameTooBig, ErrTimeoutNoResponse, ErrReadHeaderTimeout,
-		ErrNoConnections, ErrNoConnectionsStarted, ErrConnectionClosed, ErrNoStreams,
+		ErrNoConnections, ErrConnectionClosed, ErrNoStreams,
 		io.EOF, io.ErrUnexpectedEOF, net.ErrClosed, ErrNoCurrentRow, ErrPagingStateLimit,
 		ErrPagingNoProgress, ErrNoControl, ErrScyllaSourcePortAlreadyInUse,
 		&NoHostsError{Operation: "o"}, &NoHostsError{Operation: "o", Causes: []error{ErrNoConnections}},

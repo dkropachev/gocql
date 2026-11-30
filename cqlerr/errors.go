@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/scylladb/gocql/v2/cql"
 )
@@ -191,6 +192,16 @@ func (e *serverError) text(code ErrorCode) string {
 	return code.Error() + ": " + e.message
 }
 
+// textOr renders a server error as text does, or, when the server's message
+// is empty, the code's name followed by fields, the error's own detail, in
+// parentheses, so that the message still says what went wrong.
+func (e *serverError) textOr(code ErrorCode, fields func() string) string {
+	if e.message == "" {
+		return code.Error() + " (" + fields() + ")"
+	}
+	return code.Error() + ": " + e.message
+}
+
 // UnavailableError reports that too few replicas were alive to try the
 // request. Nothing was applied.
 //
@@ -208,9 +219,12 @@ type UnavailableError struct {
 // Code returns CodeUnavailable.
 func (e *UnavailableError) Code() ErrorCode { return CodeUnavailable }
 
-// Error returns the code's name, followed by the server's message when it
-// is not empty.
-func (e *UnavailableError) Error() string { return e.text(CodeUnavailable) }
+// Error returns the code's name followed by the server's message or, when
+// the message is empty, by the consistency and the replicas alive of those
+// required in parentheses, as in "unavailable (QUORUM: 1 of 3 alive)".
+func (e *UnavailableError) Error() string {
+	return e.textOr(CodeUnavailable, func() string { return fmt.Sprintf("%v: %d of %d alive", e.Consistency, e.Alive, e.Required) })
+}
 
 // Is reports whether target is CodeUnavailable.
 func (e *UnavailableError) Is(target error) bool { return target == CodeUnavailable }
@@ -375,9 +389,15 @@ type WriteTimeoutError struct {
 // Code returns CodeWriteTimeout.
 func (e *WriteTimeoutError) Code() ErrorCode { return CodeWriteTimeout }
 
-// Error returns the code's name, followed by the server's message when it
-// is not empty.
-func (e *WriteTimeoutError) Error() string { return e.text(CodeWriteTimeout) }
+// Error returns the code's name followed by the server's message or, when
+// the message is empty, by the consistency, the acknowledgements of those
+// required and the write type in parentheses, as in "write timeout (QUORUM:
+// 1 of 2 acknowledged, SIMPLE)".
+func (e *WriteTimeoutError) Error() string {
+	return e.textOr(CodeWriteTimeout, func() string {
+		return fmt.Sprintf("%v: %d of %d acknowledged, %v", e.Consistency, e.Received, e.BlockFor, e.WriteType)
+	})
+}
 
 // Is reports whether target is CodeWriteTimeout.
 func (e *WriteTimeoutError) Is(target error) bool { return target == CodeWriteTimeout }
@@ -408,9 +428,15 @@ type WriteFailureError struct {
 // Code returns CodeWriteFailure.
 func (e *WriteFailureError) Code() ErrorCode { return CodeWriteFailure }
 
-// Error returns the code's name, followed by the server's message when it
-// is not empty.
-func (e *WriteFailureError) Error() string { return e.text(CodeWriteFailure) }
+// Error returns the code's name followed by the server's message or, when
+// the message is empty, by the consistency, the acknowledgements of those
+// required, the failures and the write type in parentheses, as in "write
+// failure (QUORUM: 1 of 2 acknowledged, 1 failed, SIMPLE)".
+func (e *WriteFailureError) Error() string {
+	return e.textOr(CodeWriteFailure, func() string {
+		return fmt.Sprintf("%v: %d of %d acknowledged, %d failed, %v", e.Consistency, e.Received, e.BlockFor, e.NumFailures, e.WriteType)
+	})
+}
 
 // Is reports whether target is CodeWriteFailure.
 func (e *WriteFailureError) Is(target error) bool { return target == CodeWriteFailure }
@@ -433,12 +459,26 @@ type ReadTimeoutError struct {
 	DataPresent bool
 }
 
+// dataText says whether the replica asked for data answered.
+func dataText(present bool) string {
+	if present {
+		return "data present"
+	}
+	return "data not present"
+}
+
 // Code returns CodeReadTimeout.
 func (e *ReadTimeoutError) Code() ErrorCode { return CodeReadTimeout }
 
-// Error returns the code's name, followed by the server's message when it
-// is not empty.
-func (e *ReadTimeoutError) Error() string { return e.text(CodeReadTimeout) }
+// Error returns the code's name followed by the server's message or, when
+// the message is empty, by the consistency, the responses of those required
+// and whether the data was present in parentheses, as in "read timeout
+// (QUORUM: 1 of 2 responses, data not present)".
+func (e *ReadTimeoutError) Error() string {
+	return e.textOr(CodeReadTimeout, func() string {
+		return fmt.Sprintf("%v: %d of %d responses, %s", e.Consistency, e.Received, e.BlockFor, dataText(e.DataPresent))
+	})
+}
 
 // Is reports whether target is CodeReadTimeout.
 func (e *ReadTimeoutError) Is(target error) bool { return target == CodeReadTimeout }
@@ -458,12 +498,26 @@ type AlreadyExistsError struct {
 	serverError
 }
 
+// qualified returns keyspace.name, or the one of them that is set.
+func qualified(keyspace, name string) string {
+	switch {
+	case keyspace == "":
+		return name
+	case name == "":
+		return keyspace
+	}
+	return keyspace + "." + name
+}
+
 // Code returns CodeAlreadyExists.
 func (e *AlreadyExistsError) Code() ErrorCode { return CodeAlreadyExists }
 
-// Error returns the code's name, followed by the server's message when it
-// is not empty.
-func (e *AlreadyExistsError) Error() string { return e.text(CodeAlreadyExists) }
+// Error returns the code's name followed by the server's message or, when
+// the message is empty, by the keyspace, or the keyspace and table in
+// parentheses, as in "already exists (ks.t)".
+func (e *AlreadyExistsError) Error() string {
+	return e.textOr(CodeAlreadyExists, func() string { return qualified(e.Keyspace, e.Table) })
+}
 
 // Is reports whether target is CodeAlreadyExists.
 func (e *AlreadyExistsError) Is(target error) bool { return target == CodeAlreadyExists }
@@ -516,9 +570,15 @@ type ReadFailureError struct {
 // Code returns CodeReadFailure.
 func (e *ReadFailureError) Code() ErrorCode { return CodeReadFailure }
 
-// Error returns the code's name, followed by the server's message when it
-// is not empty.
-func (e *ReadFailureError) Error() string { return e.text(CodeReadFailure) }
+// Error returns the code's name followed by the server's message or, when
+// the message is empty, by the consistency, the responses of those required,
+// the failures and whether the data was present in parentheses, as in "read
+// failure (QUORUM: 1 of 2 responses, 1 failed, data not present)".
+func (e *ReadFailureError) Error() string {
+	return e.textOr(CodeReadFailure, func() string {
+		return fmt.Sprintf("%v: %d of %d responses, %d failed, %s", e.Consistency, e.Received, e.BlockFor, e.NumFailures, dataText(e.DataPresent))
+	})
+}
 
 // Is reports whether target is CodeReadFailure.
 func (e *ReadFailureError) Is(target error) bool { return target == CodeReadFailure }
@@ -542,9 +602,14 @@ type FunctionFailureError struct {
 // Code returns CodeFunctionFailure.
 func (e *FunctionFailureError) Code() ErrorCode { return CodeFunctionFailure }
 
-// Error returns the code's name, followed by the server's message when it
-// is not empty.
-func (e *FunctionFailureError) Error() string { return e.text(CodeFunctionFailure) }
+// Error returns the code's name followed by the server's message or, when
+// the message is empty, by the function and its argument types in
+// parentheses, as in "function failure (ks.f(int))".
+func (e *FunctionFailureError) Error() string {
+	return e.textOr(CodeFunctionFailure, func() string {
+		return qualified(e.Keyspace, e.Function) + "(" + strings.Join(e.ArgumentTypes, ", ") + ")"
+	})
+}
 
 // Is reports whether target is CodeFunctionFailure.
 func (e *FunctionFailureError) Is(target error) bool { return target == CodeFunctionFailure }
@@ -575,9 +640,13 @@ type CASWriteUnknownError struct {
 // Code returns CodeCASWriteUnknown.
 func (e *CASWriteUnknownError) Code() ErrorCode { return CodeCASWriteUnknown }
 
-// Error returns the code's name, followed by the server's message when it
-// is not empty.
-func (e *CASWriteUnknownError) Error() string { return e.text(CodeCASWriteUnknown) }
+// Error returns the code's name followed by the server's message or, when
+// the message is empty, by the consistency and the acknowledgements of those
+// required in parentheses, as in "CAS write unknown (SERIAL: 1 of 2
+// acknowledged)".
+func (e *CASWriteUnknownError) Error() string {
+	return e.textOr(CodeCASWriteUnknown, func() string { return fmt.Sprintf("%v: %d of %d acknowledged", e.Consistency, e.Received, e.BlockFor) })
+}
 
 // Is reports whether target is CodeCASWriteUnknown.
 func (e *CASWriteUnknownError) Is(target error) bool { return target == CodeCASWriteUnknown }
@@ -627,12 +696,23 @@ type RateLimitReachedError struct {
 // Code returns CodeRateLimitReached.
 func (e *RateLimitReachedError) Code() ErrorCode { return CodeRateLimitReached }
 
-// Error returns the code's name, followed by the server's message when it
-// is not empty.
-func (e *RateLimitReachedError) Error() string { return e.text(CodeRateLimitReached) }
+// Error returns the code's name followed by the server's message or, when
+// the message is empty, by the operation and whether the coordinator
+// rejected it in parentheses, as in "rate limit reached (write, rejected by
+// coordinator)".
+func (e *RateLimitReachedError) Error() string {
+	return e.textOr(CodeRateLimitReached, func() string { return rateLimitText(e) })
+}
 
 // Is reports whether target is CodeRateLimitReached.
 func (e *RateLimitReachedError) Is(target error) bool { return target == CodeRateLimitReached }
+
+func rateLimitText(e *RateLimitReachedError) string {
+	if e.RejectedByCoordinator {
+		return e.OpType.String() + ", rejected by coordinator"
+	}
+	return e.OpType.String()
+}
 
 // Kind returns KindRateLimited.
 func (e *RateLimitReachedError) Kind() Kind { return KindRateLimited }
@@ -675,8 +755,22 @@ func (e *OtherServerError) Code() ErrorCode { return e.code }
 // is not empty.
 func (e *OtherServerError) Error() string { return e.text(e.code) }
 
-// Is reports whether target is the error's code.
-func (e *OtherServerError) Is(target error) bool { return target == e.code }
+// Is reports whether target is the error's code. For a CodeInvalid or
+// CodeConfig error it also reports, on a best-effort reading of the server's
+// message, whether target is ErrNoKeyspace for a keyspace that does not exist
+// or ErrNoTable for a table that does not exist; see ErrNoKeyspace.
+func (e *OtherServerError) Is(target error) bool {
+	switch target {
+	case e.code:
+		return true
+	case ErrNoKeyspace, ErrNoTable:
+		if e.code != CodeInvalid && e.code != CodeConfig {
+			return false
+		}
+		return missingSchema(e.message) == target
+	}
+	return false
+}
 
 // Kind returns the Kind that KindOf assigns to the error's code.
 func (e *OtherServerError) Kind() Kind { return codeKind(e.code) }

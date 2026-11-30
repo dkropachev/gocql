@@ -38,13 +38,24 @@ func (s *Core) SelectTypedConn(ctx context.Context, routing routing.Info, plan i
 		return nil, s.noConnection(ctx)
 	}
 	if plan != nil {
+		// demanded holds the routes whose host had no pool because the
+		// default profile's policy does not use it; their pools are opening.
+		var demanded [4]implRouting.Route
+		n := 0
 		for {
 			r, ok := plan.Next()
 			if !ok {
+				if n > 0 {
+					return s.awaitDemanded(ctx, demanded[:n], routing)
+				}
 				return nil, s.noConnection(ctx)
 			}
 			if conn := sessionPickRoute(s, r, routing); conn != nil {
 				return conn, nil
+			}
+			if n < len(demanded) && s.demandHost(r) {
+				demanded[n] = r
+				n++
 			}
 		}
 	}
@@ -53,8 +64,12 @@ func (s *Core) SelectTypedConn(ctx context.Context, routing routing.Info, plan i
 		if routing.ShardID.Set {
 			shard = int32(min(routing.ShardID.Value, math.MaxInt32))
 		}
-		if conn := sessionPickRoute(s, implRouting.InternalNewRoute(s.privateStorage.InternalPool.InternalRoute(routing.HostID.Value), shard), routing); conn != nil {
+		r := implRouting.InternalNewRoute(s.privateStorage.InternalPool.InternalRoute(routing.HostID.Value), shard)
+		if conn := sessionPickRoute(s, r, routing); conn != nil {
 			return conn, nil
+		}
+		if s.demandHost(r) {
+			return s.awaitDemanded(ctx, []implRouting.Route{r}, routing)
 		}
 		return nil, s.noConnection(ctx)
 	}

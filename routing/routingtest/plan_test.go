@@ -146,7 +146,7 @@ func TestPartitionKeyAndPartitioners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := routing.Murmur3TokenPartitioner.Token(routingtest.PartitionKey(one)); err != nil || got != want {
+	if got, err := routing.Murmur3Partitioner().Token(routingtest.PartitionKey(one)); err != nil || got != want {
 		t.Fatalf("Murmur3 token of PartitionKey(1) = %d, %v; snapshot token %d", got, err, want)
 	}
 	composite := routingtest.PartitionKey(one, []byte("x"))
@@ -158,7 +158,7 @@ func TestPartitionKeyAndPartitioners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := routing.Murmur3TokenPartitioner.Token(composite); got != want {
+	if got, _ := routing.Murmur3Partitioner().Token(composite); got != want {
 		t.Fatalf("Murmur3 token of the composite key = %d; snapshot token %d", got, want)
 	}
 	if got, err := m.Token("ks", "custom", cql.IntValue(1)); err != nil || got != 4 {

@@ -126,13 +126,26 @@ func (a Attempt) Retryable() bool {
 }
 
 // Decision is a policy's answer. The zero value stops retrying.
+//
+// The driver replays a request only when that is safe: when the failed
+// attempt did not execute (Attempt.ExecutionStatus is cqlerr.NotExecuted),
+// or the request is idempotent and not a possible lightweight transaction
+// (Attempt.Idempotent, and Attempt.StatementKind is cql.OrdinaryStatement).
+// Otherwise it treats Same and Next as Stop and returns the attempt's error,
+// unless Replay is set.
 type Decision struct {
+	// Delay postpones the next attempt.
+	Delay time.Duration
 	// Action is what the driver does next.
 	Action Action
 	// Consistency, when set, replaces the consistency of the next attempt.
 	Consistency cql.Option[cql.Consistency]
-	// Delay postpones the next attempt.
-	Delay time.Duration
+	// Replay asks the driver to carry out Same or Next even when the
+	// attempt may have executed and the request is not idempotent, or may
+	// be a lightweight transaction: the policy knows the replay is safe,
+	// such as a read that timed out, which changed nothing. Set it only for
+	// such a case; a replayed write may be applied twice.
+	Replay bool
 }
 
 // Policy decides retries. The driver calls it on the request goroutine, so

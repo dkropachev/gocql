@@ -204,7 +204,7 @@ func TestDriverConfigReportFromSettings(t *testing.T) {
 			name: "Locality",
 			edit: func(c *settings.Config) {
 				p := *c.DefaultProfile
-				p.Routing = implRouting.EngineOf(newReportRoutingWith(t, routing.Options{Datacenter: "dc1", Rack: "rack1", AllowRemote: true, Latency: routing.LatencyOptions{Enabled: true}, FixedReplicaOrder: true, NoLeaderAware: true}))
+				p.Routing = implRouting.EngineOf(newReportRoutingWith(t, routing.Options{Datacenter: "dc1", Rack: "rack1", Remote: routing.RemoteOptions{Allow: true}, Latency: routing.LatencyOptions{Enabled: true}, FixedReplicaOrder: true, NoLeaderAware: true}))
 				c.DefaultProfile = &p
 			},
 			want: map[string]any{

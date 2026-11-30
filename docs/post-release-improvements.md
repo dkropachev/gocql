@@ -79,3 +79,19 @@ carry over: a nil `dst` is rejected, and the stream closes when the loop ends.
 
 Deferred because it adds API only, so it fits a minor release, and streams
 are an expert API. Reconsider when users ask for a one-shot stream read.
+
+## Latency-aware routing tuning knobs
+
+`routing.LatencyOptions` had `MinimumSamples` (measurements a host needs
+before it can be penalized, default 50), `Scale` (how older measurements are
+weighed against new ones, default 100ms) and `UpdateInterval` (how often the
+fastest latency is recomputed, default 1s), beside `Enabled`,
+`ExclusionThreshold` and `RetryPeriod`. The thirteenth API review pass kept
+only the last three: the others are internals of the averaging that few users
+can tune without measuring the driver itself, and every other driver either
+hides them or documents them as expert settings. The driver keeps them at
+their defaults (`internal/routing.DefaultLatencyTuning`).
+
+Deferred because adding fields to `LatencyOptions` later is a compatible
+change. Reconsider when a user shows a workload the defaults penalize wrongly,
+such as hosts that answer too rarely to reach 50 samples.

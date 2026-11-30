@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -121,7 +122,7 @@ func TestLocalDatacenter(t *testing.T) {
 		if got := planHosts(t, newPolicy(routing.Options{}), rack); !slices.Equal(got, []byte{2, 1}) {
 			t.Fatalf("local rack r2: %v", got)
 		}
-		if got := planHosts(t, newPolicy(routing.Options{AllowRemote: true}), local); len(got) != 4 || got[0] > 2 || got[1] > 2 {
+		if got := planHosts(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), local); len(got) != 4 || got[0] > 2 || got[1] > 2 {
 			t.Fatalf("local datacenter a, remote allowed: %v", got)
 		}
 		if got := planHosts(t, newPolicy(routing.Options{Datacenter: "b"}), rack); len(got) != 2 || slices.Contains(got, 1) || slices.Contains(got, 2) {
@@ -334,7 +335,7 @@ func TestCombinedPolicies(t *testing.T) {
 	c := cluster()
 	c.LocalDatacenter = "a"
 	m := mustSnapshot(t, c)
-	builtin := routing.NewPolicy(routing.Options{AllowRemote: true})
+	builtin := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}})
 	notOne := func(r metadata.Route) bool { return r.HostID()[15] != 1 }
 	for range 20 {
 		if got := planHosts(t, routing.Filter(builtin, notOne), m); len(got) != 3 || slices.Contains(got, 1) {
@@ -369,8 +370,18 @@ func TestCombinedPolicies(t *testing.T) {
 	if err := routing.Filter(bad, notOne).(routing.Validator).Validate(m); err == nil {
 		t.Fatal("Filter did not forward Validate")
 	}
-	if err := routing.Concat(builtin, bad).(routing.Validator).Validate(m); err == nil {
-		t.Fatal("Concat did not validate every policy")
+	// Concat validates when any member does: its requests can take that
+	// member's routes. It fails, with every member's error, when none does.
+	if err := routing.Concat(builtin, bad).(routing.Validator).Validate(m); err != nil {
+		t.Fatalf("Concat with a valid member: %v", err)
+	}
+	if err := routing.Concat(bad, builtin).(routing.Validator).Validate(m); err != nil {
+		t.Fatalf("Concat with a valid later member: %v", err)
+	}
+	alsoBad := routing.NewPolicy(routing.Options{Datacenter: "nowhere"})
+	err := routing.Concat(bad, alsoBad).(routing.Validator).Validate(m)
+	if err == nil || !strings.Contains(err.Error(), "nowhere") || strings.Count(err.Error(), "\n") != 1 {
+		t.Fatalf("Concat with no valid member: %v, want both errors joined", err)
 	}
 }
 
@@ -464,5 +475,30 @@ func TestSnapshotTopologyLookups(t *testing.T) {
 	m = mustSnapshot(t, c)
 	if _, complete, err := m.TokenRanges("ks", "t"); err != nil || !complete {
 		t.Fatalf("every tablet complete %v, %v", complete, err)
+	}
+}
+
+// TestLazyPlans checks that HostPlan and ReplicaPlan return the routes
+// HostRoutes and ReplicaRoutes do, in order.
+func TestLazyPlans(t *testing.T) {
+	c := cluster()
+	for i := range c.Hosts {
+		c.Hosts[i].Shards = 8
+	}
+	m := mustSnapshot(t, c)
+	if got, want := slices.Collect(routing.Routes(routing.HostPlan(m))), routing.HostRoutes(m); !slices.Equal(got, want) {
+		t.Fatalf("HostPlan = %v, want %v", got, want)
+	}
+	for _, request := range []routing.Info{info, routingtest.Request("ks", "t", -4611686018427387904), {}, routingtest.Request("ks", "missing", 1)} {
+		got, want := slices.Collect(routing.Routes(routing.ReplicaPlan(m, request))), routing.ReplicaRoutes(m, request)
+		if !slices.Equal(got, want) {
+			t.Fatalf("ReplicaPlan(%+v) = %v, want %v", request, got, want)
+		}
+	}
+	if _, ok := routing.HostPlan(nil).Next(); ok {
+		t.Fatal("HostPlan of no snapshot has a route")
+	}
+	if _, ok := routing.ReplicaPlan(nil, info).Next(); ok {
+		t.Fatal("ReplicaPlan of no snapshot has a route")
 	}
 }

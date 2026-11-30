@@ -101,6 +101,7 @@ func newSessionCommonWithRuntime(cfg InternalClusterSettings, typedConfig *implS
 		opaqueStorageValue.privateStorage.InternalLogger = cfg.logger()
 		opaqueStorageValue.privateStorage.InternalAddressTranslator = cfg.AddressTranslator
 		opaqueStorageValue.privateStorage.readyCh = make(chan struct{}, 1)
+		opaqueStorageValue.privateStorage.demanded = new(sync.Map)
 		return opaqueStorageValue
 	}()
 
@@ -242,7 +243,8 @@ func connectSettings(cfg InternalClusterSettings) (*Core, error) {
 	}
 
 	if err = s.init(); err != nil {
-		if err == ErrNoConnectionsStarted { //nolint:errorlint // the bare sentinel is returned as is for compatibility
+		if _, ok := err.(*cqlerr.ConnectError); ok { //nolint:errorlint // init returns it unwrapped
+			// It already says the session could not connect.
 			return nil, err
 		}
 		return nil, fmt.Errorf("gocql: unable to create session: %w", err)
@@ -409,12 +411,26 @@ func (s *Core) init() error {
 	// poolErrs holds why each pool that opened no connection failed.
 	var poolErrsMu sync.Mutex
 	var poolErrs []cqlerr.HostError
+	// Pools open for the hosts the host filter accepts and the default
+	// profile's routing policy uses; a request that routes to another host
+	// opens its pool then. When the policy uses none of them, as for a
+	// datacenter the cluster lacks, every accepted host gets a pool, so that
+	// Connect reports the policy's validation error rather than no pool.
+	var eligible, routable []*implEndpoint.HostInfo
 	for _, host := range hostMap {
 		host := s.privateStorage.InternalHostSource.InternalAddOrUpdate(host)
 		if s.privateStorage.InternalCfg.FilterHost(host) {
 			continue
 		}
-
+		eligible = append(eligible, host)
+		if s.poolable(host) {
+			routable = append(routable, host)
+		}
+	}
+	if len(routable) == 0 {
+		routable = eligible
+	}
+	for _, host := range routable {
 		atomic.AddInt64(&left, 1)
 		go func() {
 			if err := s.privateStorage.InternalPool.InternalAddHost(host); err != nil {
@@ -459,9 +475,10 @@ func (s *Core) init() error {
 	if s.privateStorage.InternalPool.Size() == 0 {
 		if len(poolErrs) > 0 {
 			slices.SortFunc(poolErrs, func(a, b cqlerr.HostError) int { return strings.Compare(a.Address, b.Address) })
-			return &cqlerr.ConnectError{Stage: "connection pools", Hosts: poolErrs}
 		}
-		return ErrNoConnectionsStarted
+		// No host was eligible for a pool, or every pool failed without an
+		// error: the ConnectError lists no host.
+		return &cqlerr.ConnectError{Stage: cqlerr.StageConnectionPools, Hosts: poolErrs}
 	}
 
 	s.privateStorage.InternalSessionStateMu.Lock()

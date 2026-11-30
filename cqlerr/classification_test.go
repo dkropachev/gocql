@@ -23,7 +23,6 @@ var sentinels = map[string]struct {
 	"ErrConnectionClosed":             {ErrConnectionClosed, "gocql: connection closed waiting for response"},
 	"ErrFrameTooBig":                  {ErrFrameTooBig, "gocql: frame length is bigger than the maximum allowed"},
 	"ErrNoConnections":                {ErrNoConnections, "gocql: no connections available"},
-	"ErrNoConnectionsStarted":         {ErrNoConnectionsStarted, "gocql: no connections were made when creating the session"},
 	"ErrNoControl":                    {ErrNoControl, "gocql: no control connection available"},
 	"ErrNoKeyspace":                   {ErrNoKeyspace, "gocql: keyspace not found or not set"},
 	"ErrNoCurrentRow":                 {ErrNoCurrentRow, "gocql: no current row"},

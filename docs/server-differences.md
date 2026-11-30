@@ -77,7 +77,7 @@ when the server reports it, is a documented no-op on the other dialect.
 | `config.PerShard.SourcePorts` | ScyllaV4 | `ConfigBuilder.Build` fails | `applyPool` (`config/pool.go`) |
 | Tablet routing, `routing.Options.NoLeaderAware`, `metadata.Replication.TabletBased`, `InitialTablets` and `ConsistencyMode` (`metadata.ConsistencyGlobal`) | ScyllaV4 | No-op: Cassandra sends no tablet hints and has no tablet keyspaces | `internal/tablets` |
 | LWT routing (conditional and SERIAL statements keep replica order, unshuffled) | Both | Not dialect-only: ScyllaDB marks conditional statements in prepared metadata, and on Cassandra the driver infers it from the CQL | `internal/routing/policy.go` |
-| `routing.CDCTokenPartitioner`, `config.ConfigBuilder.WithPartitioner` | ScyllaV4 for CDC log tables | No-op: chosen by a table's partitioner class, which no Cassandra table names | Metadata |
+| `routing.CDCPartitioner()`, `config.ConfigBuilder.WithPartitioner` | ScyllaV4 for CDC log tables | No-op: chosen by a table's partitioner class, which no Cassandra table names | Metadata |
 | `cqlerr.RateLimitReachedError` | ScyllaV4 | Never returned: Cassandra does not send it | Error parsing |
 | `event.KindClientRoute` events | ScyllaV4 | Never delivered | Events |
 | Shard and shard-aware port outputs (`endpoint.DialTarget.ShardID`, `endpoint.Peer.ShardAwarePort`, `endpoint.ConvictionEvent.ShardID`, `metadata.HostSnapshot.Shards` and `ShardingIgnoreMSB`, `metadata.Route.ShardID`, `routing.Info.ShardID` when no option sets it, `cqlerr.AttemptFailure.ShardID`, `cqlerr.ErrScyllaSourcePortAlreadyInUse`) | ScyllaV4 | Unset, zero or never returned; `metadata.Route.ShardOf` returns shard 0, since a Cassandra node counts as one shard | Pool and metadata |

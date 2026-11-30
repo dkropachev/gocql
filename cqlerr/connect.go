@@ -20,13 +20,37 @@ type HostError struct {
 	Address string
 }
 
-// ConnectError reports that no host was reachable while a session was
-// connecting; it matches ErrNoConnectionsStarted.
+// ConnectStage names the step of connecting a session that a ConnectError
+// reports. Later releases may add values, so a switch over them needs a
+// default case.
+type ConnectStage string
+
+const (
+	// StageControlConnection: no host accepted the control connection, so
+	// the session could not discover the cluster. Hosts lists each
+	// contact point tried.
+	StageControlConnection ConnectStage = "control connection"
+	// StageConnectionPools: the control connection opened, but no host's
+	// connection pool opened a connection to run requests on. Hosts lists
+	// each pool's last error; it is empty when no host was eligible for a
+	// pool, such as when the host filter or the routing policy left none.
+	StageConnectionPools ConnectStage = "connection pools"
+)
+
+// ConnectError reports that Connect reached no host at one stage of
+// connecting a session. Find it with errors.As:
+//
+//	var connect *cqlerr.ConnectError
+//	if errors.As(err, &connect) && connect.Stage == cqlerr.StageControlConnection {
+//		for _, h := range connect.Hosts {
+//			log.Printf("%s: %v", h.Address, h.Err)
+//		}
+//	}
 //
 // The driver returns it filled in; its zero value has no detail.
 type ConnectError struct {
-	// Stage names the step that failed, such as "protocol discovery".
-	Stage string
+	// Stage names the step that failed.
+	Stage ConnectStage
 	// Hosts lists every host tried, in the order they were tried.
 	Hosts []HostError
 }
@@ -47,19 +71,28 @@ func (e *ConnectError) Error() string {
 		} else {
 			b.WriteString("; ")
 		}
-		fmt.Fprintf(&b, "%s: %v", h.Address, h.Err)
+		b.WriteString(h.Address)
+		b.WriteString(": ")
+		writeNested(&b, h.Err)
 	}
 	return b.String()
 }
 
-// Kind returns KindConnection. KindOf reports a host's server error instead,
-// such as KindUnauthorized for rejected credentials.
-func (e *ConnectError) Kind() Kind { return KindConnection }
+// Kind returns the kind of the most important host error, as KindOf ranks
+// them, such as KindUnauthorized for rejected credentials, and
+// KindConnection when no host error is classified. KindOf reports the same.
+func (e *ConnectError) Kind() Kind {
+	if len(e.Hosts) == 0 {
+		return KindConnection
+	}
+	return causesKind(e.Unwrap()...)
+}
 
-// Unwrap returns ErrNoConnectionsStarted followed by each host's error.
+func (*ConnectError) wrapsCauses() {}
+
+// Unwrap returns each host's error.
 func (e *ConnectError) Unwrap() []error {
-	out := make([]error, 0, 1+len(e.Hosts))
-	out = append(out, ErrNoConnectionsStarted)
+	out := make([]error, 0, len(e.Hosts))
 	for _, h := range e.Hosts {
 		out = append(out, h.Err)
 	}

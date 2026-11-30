@@ -119,7 +119,8 @@ type retryOnce struct{}
 
 func (retryOnce) Decide(e retry.Attempt) retry.Decision {
 	if e.Attempt == 1 {
-		return retry.Decision{Action: retry.Same}
+		// The tests' requests are reads: replaying one is safe.
+		return retry.Decision{Action: retry.Same, Replay: true}
 	}
 	return retry.Decision{}
 }

@@ -40,9 +40,17 @@ const (
 	rankNone
 )
 
+// rankOf ranks a kind an error reports through its Kind method: every kind
+// but KindUnknown. KindCanceled ranks as the caller's cancellation, and the
+// kinds of the server's answers (KindUnauthorized, KindUnavailable,
+// KindOverloaded, KindRateLimited and KindServer) as a server error, so an
+// error of another package that reports one is not dropped for a driver
+// error of lower rank, such as the connection it closed.
 func rankOf(k Kind) rank {
 	switch k {
-	case KindUnauthorized:
+	case KindCanceled:
+		return rankCanceled
+	case KindUnauthorized, KindUnavailable, KindOverloaded, KindRateLimited, KindServer:
 		// A provider's refusal to authenticate, such as auth.ErrNotAllowed,
 		// ranks as the server's rejection of the credentials would.
 		return rankServer
@@ -79,13 +87,13 @@ func sentinelKind(err error) Kind {
 	case ErrClosed, ErrStaleRows, cql.ErrReleased: //nolint:errorlint // one node of a tree walkErrors walks
 		return KindClosed
 	case ErrUseStmt, ErrNoKeyspace, ErrNoTable, ErrBusy, ErrConditionalExec,
-		ErrPagingStateLimit, ErrNoCurrentRow:
+		ErrPagingStateLimit, ErrNoCurrentRow, cql.ErrNull:
 		return KindInvalid
 	case ErrFrameTooBig, ErrPagingNoProgress:
 		return KindProtocol
 	case ErrTimeoutNoResponse, ErrReadHeaderTimeout:
 		return KindTimeout
-	case ErrNoConnections, ErrNoConnectionsStarted, ErrConnectionClosed, ErrNoStreams,
+	case ErrNoConnections, ErrConnectionClosed, ErrNoStreams,
 		ErrNoControl, ErrScyllaSourcePortAlreadyInUse, io.EOF, io.ErrUnexpectedEOF, net.ErrClosed:
 		return KindConnection
 	}
@@ -98,6 +106,45 @@ type kindWalk struct {
 	network net.Error
 	kind    Kind
 	rank    rank
+	// wrapper is set once the walk met a causeWrapper.
+	wrapper bool
+}
+
+// causeWrapper is an error that reports the kind of its causes:
+// ConnectError, NoHostsError and PartialRefreshError. KindOf does not rank
+// the wrapper itself, only what it wraps, and reports KindConnection when
+// nothing it wraps is classified, so that the wrapper's Kind and KindOf
+// agree.
+type causeWrapper interface {
+	error
+	wrapsCauses()
+}
+
+// causesKind classifies causes as KindOf classifies a tree that holds them
+// all, in order, and returns KindConnection when none is classified: the Kind
+// of a causeWrapper.
+func causesKind(causes ...error) Kind {
+	w := kindWalk{kind: KindUnknown, rank: rankNone, wrapper: true}
+	for _, cause := range causes {
+		if !walkErrors(cause, &w, nil) {
+			break
+		}
+	}
+	return w.result()
+}
+
+// result is the kind the walk found.
+func (w *kindWalk) result() Kind {
+	if w.network != nil && w.rank > rankTimeout {
+		if w.network.Timeout() {
+			return KindTimeout
+		}
+		return KindConnection
+	}
+	if w.kind == KindUnknown && w.wrapper {
+		return KindConnection
+	}
+	return w.kind
 }
 
 // visit classifies one error of the tree, not what it wraps, and reports
@@ -147,6 +194,9 @@ func (w *kindWalk) visit(err error) bool {
 			}
 		case *cql.ProtocolError:
 			k = KindProtocol
+		case causeWrapper:
+			// What it wraps decides; see causesKind.
+			w.wrapper = true
 		case kinded:
 			k = typed.Kind()
 		}
@@ -170,8 +220,10 @@ func (w *kindWalk) visit(err error) bool {
 //
 // When err wraps several errors, a cancellation wins over the driver's
 // timeout, that over the caller's deadline, a deadline over a server error,
-// and a server error over the driver's own errors, so a ConnectError whose host rejected the credentials reports
-// KindUnauthorized. A cql.CodecError reports KindProtocol when it wraps a
+// and a server error over the driver's own errors, so a ConnectError whose
+// host rejected the credentials reports KindUnauthorized. An error of
+// another package that has a Kind method ranks as the driver's errors of
+// that kind; see Kind. A cql.CodecError reports KindProtocol when it wraps a
 // cql.ProtocolError, as for a malformed cell, and KindInvalid otherwise; an
 // error it wraps that ranks higher, such as cql.ErrReleased (KindClosed) or a
 // cql.ValidationError (KindInvalid), decides instead.
@@ -184,13 +236,7 @@ func KindOf(err error) Kind {
 	}
 	w := kindWalk{kind: KindUnknown, rank: rankNone}
 	walkErrors(err, &w, nil)
-	if w.network != nil && w.rank > rankTimeout {
-		if w.network.Timeout() {
-			return KindTimeout
-		}
-		return KindConnection
-	}
-	return w.kind
+	return w.result()
 }
 
 // walkErrors calls kinds.visit, or statuses.visit when kinds is nil, for err

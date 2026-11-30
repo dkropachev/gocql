@@ -17,7 +17,7 @@ func TestRoutingPolicy(t *testing.T) {
 	t.Run("Plan", func(t *testing.T) {
 		t.Run("OrderAndIndependence", func(t *testing.T) {
 			m := v2TestMetadata()
-			policy, err := NewRoutingPolicy(routing.Options{Datacenter: "a", Rack: "r1", AllowRemote: true, NoLeaderAware: true})
+			policy, err := NewRoutingPolicy(routing.Options{Datacenter: "a", Rack: "r1", Remote: routing.RemoteOptions{Allow: true}, NoLeaderAware: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -117,7 +117,7 @@ func TestRoutingPolicy(t *testing.T) {
 			m := v2TestMetadata()
 			info := routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.ConsistencyQuorum, StatementKind: cql.OrdinaryStatement}
 			t.Run("rack replica first", func(t *testing.T) {
-				p := codecTestMust(NewRoutingPolicy(routing.Options{Datacenter: "a", Rack: "r1", AllowRemote: true, NoLeaderAware: true})).(*InternalRoutingPolicy)
+				p := codecTestMust(NewRoutingPolicy(routing.Options{Datacenter: "a", Rack: "r1", Remote: routing.RemoteOptions{Allow: true}, NoLeaderAware: true})).(*InternalRoutingPolicy)
 				var storage InternalLazyRoutingPlan
 				for range 200 {
 					hosts := planHosts(p.InternalPlanInto(info, m, &storage))

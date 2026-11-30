@@ -36,7 +36,7 @@ func tokenTestSnapshot() *MetadataSnapshot {
 	return NewMetadataSnapshot(SnapshotState{
 		InternalKeyspaces:    map[string]*metadata.Keyspace{"ks": ks},
 		InternalPartitioner:  "org.apache.cassandra.dht.Murmur3Partitioner",
-		InternalPartitioners: map[string]routing.TokenPartitioner{"org.apache.cassandra.dht.Murmur3Partitioner": routing.Murmur3TokenPartitioner},
+		InternalPartitioners: map[string]routing.TokenPartitioner{"org.apache.cassandra.dht.Murmur3Partitioner": routing.Murmur3Partitioner()},
 	})
 }
 
@@ -80,7 +80,7 @@ func TestSnapshotToken(t *testing.T) {
 			t.Fatal(err)
 		}
 		cells := []model.EncodedCell{routingCell(t, intType, cql.Int32Codec, int32(7)), routingCell(t, textType, cql.StringCodec, "key")}
-		want, err := InternalComputeRoutingToken(cells, []int{0, 1}, routing.Murmur3TokenPartitioner)
+		want, err := InternalComputeRoutingToken(cells, []int{0, 1}, routing.Murmur3Partitioner())
 		if err != nil || !want.Set {
 			t.Fatal(want, err)
 		}

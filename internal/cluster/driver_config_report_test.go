@@ -314,7 +314,7 @@ func TestDriverConfigReport(t *testing.T) {
 			},
 			{
 				name:   "token-aware, shuffled, remote allowed",
-				policy: builtin(publicRouting.Options{AllowRemote: true, NoLeaderAware: true}),
+				policy: builtin(publicRouting.Options{Remote: publicRouting.RemoteOptions{Allow: true}, NoLeaderAware: true}),
 				want:   queryLoadBalancingReport{Policy: tokenAware("shuffle", true)},
 			},
 			{

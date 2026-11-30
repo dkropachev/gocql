@@ -37,11 +37,26 @@ var (
 	// ErrNoConnections reports that no connection in the pool could take
 	// the request.
 	ErrNoConnections = errors.New("gocql: no connections available")
-	// ErrNoKeyspace reports a missing keyspace: an empty keyspace name, or
-	// one the loaded metadata does not have.
+)
+
+// Metadata lookup errors. The driver returns them, wrapped in a
+// cql.ValidationError, when it looks a keyspace or table up in its own
+// metadata, such as metadata.Snapshot's Token or Replicas, and finds an empty
+// name or one the loaded snapshot does not have.
+//
+// A query on a keyspace or table that does not exist is rejected by the
+// server instead, with a CodeInvalid OtherServerError (CodeConfig for some
+// DDL statements on older servers) whose message names it. As a best effort,
+// such an error also matches ErrNoKeyspace or ErrNoTable through errors.Is
+// when its message is one ScyllaDB or Cassandra are known to send, such as
+// "Keyspace ks does not exist" or "unconfigured table t"; a server that
+// words it otherwise matches only its code:
+//
+//	if errors.Is(err, cqlerr.ErrNoTable) { ... } // driver lookup or, best effort, the server
+var (
+	// ErrNoKeyspace reports a missing keyspace.
 	ErrNoKeyspace = errors.New("gocql: keyspace not found or not set")
-	// ErrNoTable reports a missing table: an empty table name, or one the
-	// loaded metadata does not have.
+	// ErrNoTable reports a missing table.
 	ErrNoTable = errors.New("gocql: table not found or not set")
 )
 

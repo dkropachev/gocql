@@ -157,7 +157,7 @@ func TestCompactPermutation(t *testing.T) {
 								root = root.Put(1, &InternalTabletRange{InternalSpan: Span{Start: -1, End: 1, Replicas: replicas}, InternalVersion: cql.Option[uint64]{Set: true}})
 								var placements *tabletPlacementTree
 								SnapshotData(m).InternalPlacements = placements.Put(InternalMetadataTable{InternalKeyspace: "ks", InternalTable: "table"}, InternalTabletPlacement{InternalRanges: root})
-								policy := &InternalRoutingPolicy{InternalOptions: routing.Options{NoLeaderAware: !leader, Datacenter: "local", Rack: "rack", AllowRemote: remote, FixedReplicaOrder: true}}
+								policy := &InternalRoutingPolicy{InternalOptions: routing.Options{NoLeaderAware: !leader, Datacenter: "local", Rack: "rack", Remote: routing.RemoteOptions{Allow: remote}, FixedReplicaOrder: true}}
 								if slow {
 									policy.InternalDecisions.Store(&InternalRoutingDecisions{InternalSlow: map[cql.UUID]time.Time{hosts[2].HostID: time.Now().Add(time.Hour)}})
 								}

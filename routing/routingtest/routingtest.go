@@ -268,10 +268,10 @@ func PartitionKey(components ...[]byte) routing.PartitionKey {
 const murmur3 = "org.apache.cassandra.dht.Murmur3Partitioner"
 
 var partitioners = map[string]routing.TokenPartitioner{
-	murmur3:                           routing.Murmur3TokenPartitioner,
-	"Murmur3Partitioner":              routing.Murmur3TokenPartitioner,
-	"com.scylladb.dht.CDCPartitioner": routing.CDCTokenPartitioner,
-	"CDCPartitioner":                  routing.CDCTokenPartitioner,
+	murmur3:                           routing.Murmur3Partitioner(),
+	"Murmur3Partitioner":              routing.Murmur3Partitioner(),
+	"com.scylladb.dht.CDCPartitioner": routing.CDCPartitioner(),
+	"CDCPartitioner":                  routing.CDCPartitioner(),
 }
 
 // sorted returns a copy of ranges in token order.

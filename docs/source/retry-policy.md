@@ -24,18 +24,38 @@ decision the driver cannot carry out, an unknown `Action`, an invalid
 `cql.ValidationError` that wraps the attempt's error, so `errors.Is` and
 `errors.As` still find why the attempt failed.
 
+The driver itself enforces the replay rule. After an attempt that may have
+executed (its `ExecutionStatus` is not `cqlerr.NotExecuted`), it carries out
+`Same` or `Next` only for a request that is idempotent and an ordinary
+statement (`Attempt.Idempotent`, and `StatementKind` is
+`cql.OrdinaryStatement`); for any other request it treats the decision as
+`Stop` and returns the attempt's error, so a custom policy cannot replay a
+write that may have applied by mistake. A policy that knows a replay is safe
+anyway, such as a read that timed out, sets `Decision.Replay`:
+
 `execopt.Options.Retry == nil` inherits the selected profile's retry policy. Use
 `execopt.Options{Retry: retry.NeverRetry{}}` to stop after the first failed attempt without
 replacing other profile settings. In a profile, `ProfileBuilder.WithRetry(nil)`
 restores the default, `retry.Safe{MaxAttempts: 3}`;
 `WithRetry(retry.NeverRetry{})` disables retries.
 
+```go
+policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
+	if a.Attempt < 3 && cqlerr.KindOf(a.Err) == cqlerr.KindTimeout {
+		// This profile runs only reads, which change nothing.
+		return retry.Decision{Action: retry.Next, Replay: true}
+	}
+	return retry.Safe{}.Decide(a)
+})
+```
+
 `retry.Safe` bounds the page's attempts (`MaxAttempts`, the first included;
 zero means three; it stops once `Started` reaches the bound, so attempts still
 in flight count) and retries only when replay is safe. Among server errors, it moves to
 the next host on Unavailable, Overloaded and Bootstrapping, which it treats as
 not executed, except for a non-idempotent unlogged or counter batch (below);
-retries in place a read timeout that had enough replicas but no data, and an
+retries in place a read timeout that had enough replicas but no data, with
+`Replay` set for an ordinary statement since a read changed nothing, and an
 idempotent logged batch whose batch log write timed out
 (`cqlerr.WriteTypeBatchLog`); and moves an idempotent ordinary request
 (`StatementKind` is `cql.OrdinaryStatement`) on after a coordinator server

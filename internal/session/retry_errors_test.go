@@ -73,7 +73,7 @@ func TestAttemptAsAfterTimeout(t *testing.T) {
 		t.Run(map[bool]string{false: "Direct", true: "General"}[general], func(t *testing.T) {
 			profile := settings.InternalDefaultProfile()
 			profile.Retry = retry.PolicyFunc(func(retry.Attempt) retry.Decision {
-				return retry.Decision{Action: retry.Same, Delay: time.Hour}
+				return retry.Decision{Action: retry.Same, Delay: time.Hour, Replay: true}
 			})
 			if general {
 				profile.Speculation = neverSpeculate{}

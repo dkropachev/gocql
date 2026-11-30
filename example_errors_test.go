@@ -87,11 +87,10 @@ func Example_connectErrors() {
 		log.Fatal(err)
 	}
 	_, err = gocql.Connect(context.Background(), cfg)
-	if errors.Is(err, cqlerr.ErrNoConnectionsStarted) {
-		if connect, ok := errors.AsType[*cqlerr.ConnectError](err); ok {
-			for _, host := range connect.Hosts {
-				log.Printf("%s: %v", host.Address, host.Err)
-			}
+	if connect, ok := errors.AsType[*cqlerr.ConnectError](err); ok {
+		log.Printf("connect failed at the %s stage (%v)", connect.Stage, connect.Kind())
+		for _, host := range connect.Hosts {
+			log.Printf("%s: %v", host.Address, host.Err)
 		}
 	}
 }

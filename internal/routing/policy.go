@@ -146,49 +146,73 @@ type InternalRoutingPolicy struct {
 	fixed             *[17][16]uint8
 	InternalLatencies syncx.Map[cql.UUID, *InternalRoutingLatency]
 	InternalOptions   routing2.Options
-	seed              uint64
-	round             atomic.Uint64
-	minimumBits       atomic.Uint64
+	// InternalLatency holds the latency-aware routing settings that
+	// routing.LatencyOptions does not expose.
+	InternalLatency InternalLatencyTuning
+	seed            uint64
+	round           atomic.Uint64
+	minimumBits     atomic.Uint64
+}
+
+// InternalLatencyTuning holds the latency-aware routing settings the public
+// routing.LatencyOptions leaves at their defaults: how many measurements a
+// host needs before it can be penalized, how older measurements are weighed
+// against new ones, and how often the fastest latency is recomputed. Tests
+// shorten them.
+type InternalLatencyTuning struct {
+	MinimumSamples int
+	Scale          time.Duration
+	UpdateInterval time.Duration
+}
+
+// DefaultLatencyTuning is the tuning every built-in policy starts with.
+func DefaultLatencyTuning() InternalLatencyTuning {
+	return InternalLatencyTuning{MinimumSamples: 50, Scale: 100 * time.Millisecond, UpdateInterval: time.Second}
+}
+
+// NewTunedRoutingPolicy returns NewRoutingPolicy(o) with tuning's nonzero
+// settings in place of the defaults.
+func NewTunedRoutingPolicy(o routing2.Options, tuning InternalLatencyTuning) (RoutingPolicy, error) {
+	p, err := NewRoutingPolicy(o)
+	if err != nil {
+		return nil, err
+	}
+	policy := p.(*InternalRoutingPolicy)
+	if tuning.MinimumSamples != 0 {
+		policy.InternalLatency.MinimumSamples = tuning.MinimumSamples
+	}
+	if tuning.Scale != 0 {
+		policy.InternalLatency.Scale = tuning.Scale
+	}
+	if tuning.UpdateInterval != 0 {
+		policy.InternalLatency.UpdateInterval = tuning.UpdateInterval
+	}
+	return policy, nil
 }
 
 // NewRoutingPolicy returns the policy routing.NewPolicy describes, with the
 // latency defaults applied, or a cql.ValidationError naming the invalid
 // routing.Options field.
 func NewRoutingPolicy(o routing2.Options) (RoutingPolicy, error) {
-	if o.MaxRemoteHostsPerDC < 0 {
-		return nil, cqltype.TypeValidation("Options.MaxRemoteHostsPerDC", "must not be negative, got %d", o.MaxRemoteHostsPerDC)
+	if o.Remote.MaxHostsPerDC < 0 {
+		return nil, cqltype.TypeValidation("Options.Remote.MaxHostsPerDC", "must not be negative, got %d", o.Remote.MaxHostsPerDC)
 	}
 	if o.Latency.Enabled {
 		l := &o.Latency
 		if l.ExclusionThreshold == 0 {
 			l.ExclusionThreshold = 2
 		}
-		if l.MinimumSamples == 0 {
-			l.MinimumSamples = 50
-		}
-		if l.Scale == 0 {
-			l.Scale = 100 * time.Millisecond
-		}
 		if l.RetryPeriod == 0 {
 			l.RetryPeriod = 10 * time.Second
-		}
-		if l.UpdateInterval == 0 {
-			l.UpdateInterval = time.Second
 		}
 		switch {
 		case l.ExclusionThreshold < 1 || math.IsNaN(l.ExclusionThreshold) || math.IsInf(l.ExclusionThreshold, 0):
 			return nil, cqltype.TypeValidation("Options.Latency.ExclusionThreshold", "must be a finite number of at least 1, got %v", l.ExclusionThreshold)
-		case l.MinimumSamples < 1:
-			return nil, cqltype.TypeValidation("Options.Latency.MinimumSamples", "must be positive, got %d", l.MinimumSamples)
-		case l.Scale <= 0:
-			return nil, cqltype.TypeValidation("Options.Latency.Scale", "must be positive, got %v", l.Scale)
 		case l.RetryPeriod <= 0:
 			return nil, cqltype.TypeValidation("Options.Latency.RetryPeriod", "must be positive, got %v", l.RetryPeriod)
-		case l.UpdateInterval <= 0:
-			return nil, cqltype.TypeValidation("Options.Latency.UpdateInterval", "must be positive, got %v", l.UpdateInterval)
 		}
 	}
-	p := &InternalRoutingPolicy{InternalOptions: o, seed: rand.Uint64()}
+	p := &InternalRoutingPolicy{InternalOptions: o, InternalLatency: DefaultLatencyTuning(), seed: rand.Uint64()}
 	if o.FixedReplicaOrder {
 		p.fixed = new([17][16]uint8)
 		for n := range p.fixed {
@@ -529,7 +553,7 @@ func (p *InternalRoutingPolicy) planWith(info routing2.Info, m *MetadataSnapshot
 		plan.replicas, _ = m.lookupReplicas(lookup, info.Keyspace, info.Table, info.Token.Value)
 	}
 	plan.conditional = info.StatementKind != cql.OrdinaryStatement || info.Consistency == cql.ConsistencySerial || info.Consistency == cql.ConsistencyLocalSerial
-	plan.remote = o.AllowRemote && (o.RemoteForLocalConsistency || !localConsistency(info.Consistency))
+	plan.remote = o.Remote.Allow && (o.Remote.ForLocalConsistency || !localConsistency(info.Consistency))
 	if !o.NoLeaderAware {
 		plan.leader = p.leader(info, m, lookup)
 	}
@@ -736,9 +760,9 @@ func localConsistency(c cql.Consistency) bool {
 }
 
 // remoteFull reports whether the plan already routed to as many hosts of
-// remote host h's datacenter as the policy's MaxRemoteHostsPerDC allows.
+// remote host h's datacenter as the policy's Remote.MaxHostsPerDC allows.
 func (p *InternalLazyRoutingPlan) remoteFull(h *HostSnapshot) bool {
-	limit := p.policy.InternalOptions.MaxRemoteHostsPerDC
+	limit := p.policy.InternalOptions.Remote.MaxHostsPerDC
 	if limit <= 0 {
 		return false
 	}
@@ -959,7 +983,7 @@ func (p *InternalRoutingPolicy) Learn(e routing2.AttemptEvent) {
 	weight := 1.0
 	if v.InternalSamples > 0 {
 		elapsed := max(now.Sub(v.InternalUpdated), 0)
-		weight = 1 - math.Exp(-float64(elapsed)/float64(p.InternalOptions.Latency.Scale))
+		weight = 1 - math.Exp(-float64(elapsed)/float64(p.InternalLatency.Scale))
 	}
 	v.InternalValue += weight * (float64(e.Latency) - v.InternalValue)
 	v.InternalSamples++
@@ -967,7 +991,7 @@ func (p *InternalRoutingPolicy) Learn(e routing2.AttemptEvent) {
 	v.nextProbe = now.Add(p.InternalOptions.Latency.RetryPeriod)
 	value, samples := v.InternalValue, v.InternalSamples
 	v.mu.Unlock()
-	if samples >= p.InternalOptions.Latency.MinimumSamples {
+	if samples >= p.InternalLatency.MinimumSamples {
 		for {
 			bits := p.minimumBits.Load()
 			if bits != 0 && value >= math.Float64frombits(bits) {
@@ -986,7 +1010,7 @@ func (p *InternalRoutingPolicy) Learn(e routing2.AttemptEvent) {
 	minimum := math.Inf(1)
 	for _, v := range p.InternalLatencies.All() {
 		v.mu.Lock()
-		if v.InternalSamples >= p.InternalOptions.Latency.MinimumSamples && v.InternalValue > 0 {
+		if v.InternalSamples >= p.InternalLatency.MinimumSamples && v.InternalValue > 0 {
 			minimum = min(minimum, v.InternalValue)
 		}
 		v.mu.Unlock()
@@ -994,7 +1018,7 @@ func (p *InternalRoutingPolicy) Learn(e routing2.AttemptEvent) {
 	decisions := &InternalRoutingDecisions{InternalSlow: make(map[cql.UUID]time.Time)}
 	for key, v := range p.InternalLatencies.All() {
 		v.mu.Lock()
-		if v.InternalSamples >= p.InternalOptions.Latency.MinimumSamples && v.InternalValue > minimum*p.InternalOptions.Latency.ExclusionThreshold {
+		if v.InternalSamples >= p.InternalLatency.MinimumSamples && v.InternalValue > minimum*p.InternalOptions.Latency.ExclusionThreshold {
 			decisions.InternalSlow[key] = v.InternalUpdated.Add(p.InternalOptions.Latency.RetryPeriod)
 		}
 		v.mu.Unlock()
@@ -1010,7 +1034,7 @@ func (p *InternalRoutingPolicy) claimLatencyUpdate(clock time.Time) bool {
 	if due != nil && clock.Before(*due) {
 		return false
 	}
-	next := clock.Add(p.InternalOptions.Latency.UpdateInterval)
+	next := clock.Add(p.InternalLatency.UpdateInterval)
 	return p.updateAfter.CompareAndSwap(due, &next)
 }
 

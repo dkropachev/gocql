@@ -97,6 +97,57 @@ func (m *MetadataSnapshot) HostRoutes() []Route {
 	return out
 }
 
+// hostPlan returns a plan of HostRoutes that reads the snapshot's host index
+// one route per Next, without copying it.
+func (m *MetadataSnapshot) hostPlan() hostPlan {
+	if m == nil {
+		return hostPlan{}
+	}
+	return hostPlan{routes: m.routingIndex().routes}
+}
+
+type hostPlan struct{ routes []*pool.HostRoute }
+
+func (p *hostPlan) Next() (Route, bool) {
+	if len(p.routes) == 0 {
+		return Route{}, false
+	}
+	r := Route{host: p.routes[0], shard: AnyShard}
+	p.routes = p.routes[1:]
+	return r, true
+}
+
+// replicaPlan returns a plan of ReplicaRoutes(info) that resolves one
+// replica per Next, without building the routes up front.
+func (m *MetadataSnapshot) replicaPlan(info routing.Info) replicaPlan {
+	if m == nil || !info.Token.Set || info.Keyspace == "" || info.Table == "" {
+		return replicaPlan{}
+	}
+	replicas, _ := m.placementReplicas(info.Keyspace, info.Table, info.Token.Value)
+	return replicaPlan{snapshot: m, index: m.routingIndex(), replicas: replicas, token: info.Token.Value}
+}
+
+type replicaPlan struct {
+	snapshot *MetadataSnapshot
+	index    *InternalRoutingHostIndex
+	replicas []Target
+	token    int64
+}
+
+func (p *replicaPlan) Next() (Route, bool) {
+	for len(p.replicas) > 0 {
+		hosts := SnapshotData(p.snapshot).InternalHosts
+		t := p.replicas[0]
+		p.replicas = p.replicas[1:]
+		i, ok := p.index.host(t.HostID)
+		if !ok || i >= len(hosts) {
+			continue
+		}
+		return replicaRoute(p.index.routes[i], t, &hosts[i], cql.Option[uint32]{}, p.token), true
+	}
+	return Route{}, false
+}
+
 // ReplicaRoutes returns a route to each replica of info's token, to its
 // shard: the one tablet placement names, or for a vnode replica the shard
 // that owns the token on its host. A route goes to any shard when the host's

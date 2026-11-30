@@ -165,7 +165,7 @@ func TestExecutionErrorAttempts(t *testing.T) {
 	t.Run("LastAttemptIsCause", func(t *testing.T) {
 		err := NewExecutionError(timeout, MaybeExecuted, attempts...)
 		got := err.Error()
-		if !strings.HasPrefix(got, "gocql: request: #2 10.0.0.2:9042/shard3: gocql: no response from server") || strings.Count(got, "no response from server") != 1 || !strings.Contains(got, "earlier attempts: #1 10.0.0.1:9042: overloaded") {
+		if !strings.HasPrefix(got, "gocql: request: #2 10.0.0.2:9042/shard3: no response from server") || strings.Count(got, "no response from server") != 1 || !strings.Contains(got, "earlier attempts: #1 10.0.0.1:9042: overloaded") {
 			t.Fatalf("message %q", got)
 		}
 	})
@@ -173,7 +173,7 @@ func TestExecutionErrorAttempts(t *testing.T) {
 	t.Run("Cancelled", func(t *testing.T) {
 		err := NewExecutionError(context.Canceled, MaybeExecuted, attempts...)
 		got := err.Error()
-		if !strings.HasPrefix(got, "gocql: request: context canceled (maybe executed); earlier attempts: #1") || !strings.Contains(got, "#2 10.0.0.2:9042/shard3:") {
+		if !strings.HasPrefix(got, "gocql: request: context canceled (maybe executed); attempts: #1") || !strings.Contains(got, "#2 10.0.0.2:9042/shard3:") {
 			t.Fatalf("message %q", got)
 		}
 		if !errors.Is(err, context.Canceled) {
@@ -228,7 +228,7 @@ func TestExecutionErrorTable(t *testing.T) {
 		{"ks", "t", "", "; table ks.t"},
 		{"ks", "", "", "; keyspace ks"},
 		{"", "t", "", "; table t"},
-		{"", "", "", "gocql: request: " + ErrNoConnections.Error()},
+		{"", "", "", "gocql: request: no connections available"},
 		{"ks", "t", "SELECT 1", `; statement "SELECT 1"`},
 	} {
 		e := NewExecutionError(ErrNoConnections, NotExecuted)

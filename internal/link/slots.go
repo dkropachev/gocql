@@ -149,6 +149,17 @@ var (
 	// RouteTo holds func(*metadata.Snapshot, cql.UUID) (metadata.Route,
 	// bool): a route to any shard of the host with the ID.
 	RouteTo = NewSlot("routing.routeTo")
+	// HostPlan holds func(*metadata.Snapshot) routing.Plan: a lazy plan of
+	// HostRoutes.
+	HostPlan = NewSlot("routing.hostPlan")
+	// PolicyUsesHost holds func(routing.Policy, metadata.HostSnapshot,
+	// localDatacenter string) bool: whether the policy may route to the
+	// host, given the session's local datacenter. Package routing fills
+	// it.
+	PolicyUsesHost = NewSlot("routing.policyUsesHost")
+	// ReplicaPlan holds func(*metadata.Snapshot, routing.Info)
+	// routing.Plan: a lazy plan of ReplicaRoutes.
+	ReplicaPlan = NewSlot("routing.replicaPlan")
 	// RouteHost holds func(host unsafe.Pointer) (id cql.UUID, usable bool):
 	// what a metadata.Route's host reports.
 	RouteHost = NewSlot("metadata.routeHost")

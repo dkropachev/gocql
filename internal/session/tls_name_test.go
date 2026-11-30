@@ -86,7 +86,7 @@ func TestTLSNameOfDiscoveredNode(t *testing.T) {
 		}
 		var connectErr *cqlerr.ConnectError
 		var hostnameErr x509.HostnameError
-		if !errors.As(err, &connectErr) || !errors.Is(err, cqlerr.ErrNoConnectionsStarted) || !errors.As(err, &hostnameErr) {
+		if !errors.As(err, &connectErr) || connectErr.Stage != cqlerr.StageConnectionPools || !errors.As(err, &hostnameErr) {
 			t.Fatalf("Connect = %v, want a cqlerr.ConnectError wrapping an x509.HostnameError", err)
 		}
 		if msg := err.Error(); !strings.Contains(msg, "ServerName") || !strings.Contains(msg, "TLS.Identity") {

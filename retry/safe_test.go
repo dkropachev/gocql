@@ -93,8 +93,14 @@ func TestSafe(t *testing.T) {
 					want = tc.want.idempotent
 				}
 				a := attempt(tc.err, tc.sent, idempotent)
-				if got := (retry.Safe{}).Decide(a); got.Action != want || got.Delay != 0 || got.Consistency.Set {
+				got := (retry.Safe{}).Decide(a)
+				if got.Action != want || got.Delay != 0 || got.Consistency.Set {
 					t.Errorf("idempotent=%t status=%v: %+v, want %v", idempotent, a.ExecutionStatus, got, want)
+				}
+				// Safe asks for a replay only for a read timeout, which
+				// changed nothing.
+				if _, read := errors.AsType[*cqlerr.ReadTimeoutError](a.Err); got.Replay != (read && want != retry.Stop) {
+					t.Errorf("idempotent=%t: Replay = %t", idempotent, got.Replay)
 				}
 				// Wrapping the error further must not change the decision.
 				a.Err = fmt.Errorf("wrapped: %w", a.Err)
