@@ -144,6 +144,13 @@ func (s *Core) Subscribe(filter event.Filter) (*Subscription, error) {
 	if filter.Capacity == 0 {
 		filter.Capacity = 64
 	}
+	for _, c := range filter.Keyspace {
+		// A keyspace name is ASCII letters, digits and underscores, in the
+		// case the server stores it in.
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_') {
+			return nil, cqltype.TypeValidation("event filter", "Keyspace %q is not a keyspace name: it takes the internal name, as metadata.Name returns it", filter.Keyspace)
+		}
+	}
 	for _, kind := range filter.Kinds {
 		if kind == event.KindUnknown || kind > event.KindOverflow {
 			return nil, cqltype.TypeValidation("event filter", "unknown event kind")
@@ -364,7 +371,12 @@ func (s *Core) publishV2EventMode(source oldevents.Event, invalidate, deliver bo
 			// The ring update has already dropped a removed node.
 			snapshots[0], snapshots[1] = prev, snapshots[0]
 		}
-		e.HostID = eventHostID(e.Address, snapshots...)
+		if host, ok := eventHost(e.Address, snapshots...); ok {
+			e.HostID = host.HostID
+			if e.Kind == event.KindTopology || e.Kind == event.KindStatus {
+				e.Datacenter, e.Rack = host.Datacenter, host.Rack
+			}
+		}
 	}
 	p.InternalMu.Lock()
 	subs := make([]*Subscription, 0, len(p.InternalSubscribers))
@@ -385,13 +397,13 @@ func (s *Core) publishV2EventMode(source oldevents.Event, invalidate, deliver bo
 	}
 }
 
-// eventHostID returns the ID of the host at addr in the first snapshot that
-// has one, or the zero UUID. addr is the address the server reports in a
-// topology or status event: the host's untranslated RPC address, which a
-// host's connect address differs from behind an address translator, client
-// routes or a Unix socket. A host matches by its RPC address and port, else
-// by the IP of its RPC or broadcast address.
-func eventHostID(addr netip.AddrPort, snapshots ...*routing.MetadataSnapshot) cql.UUID {
+// eventHost returns the host at addr in the first snapshot that has one, and
+// false when none has. addr is the address the server reports in a topology
+// or status event: the host's untranslated RPC address, which a host's
+// connect address differs from behind an address translator, client routes
+// or a Unix socket. A host matches by its RPC address and port, else by the
+// IP of its RPC or broadcast address.
+func eventHost(addr netip.AddrPort, snapshots ...*routing.MetadataSnapshot) (metadata.HostSnapshot, bool) {
 	for _, m := range snapshots {
 		if m == nil {
 			continue
@@ -399,17 +411,17 @@ func eventHostID(addr netip.AddrPort, snapshots ...*routing.MetadataSnapshot) cq
 		hosts := routing.SnapshotData(m).InternalHosts
 		for _, host := range hosts {
 			if host.RPCAddress == addr {
-				return host.HostID
+				return host, true
 			}
 		}
 		ip := addr.Addr().Unmap()
 		for _, host := range hosts {
 			if host.RPCAddress.Addr() == ip || host.BroadcastAddress == ip {
-				return host.HostID
+				return host, true
 			}
 		}
 	}
-	return cql.UUID{}
+	return metadata.HostSnapshot{}, false
 }
 
 func (s *Core) PublishV2LocalEvent(event event.Event) {

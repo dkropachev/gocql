@@ -4,24 +4,32 @@
 package cluster
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/event"
+	"github.com/scylladb/gocql/v2/internal/endpoint"
 	oldevents "github.com/scylladb/gocql/v2/internal/events"
 	"github.com/scylladb/gocql/v2/internal/routing"
 )
 
-// TestNodeEventHostID checks that a node event carries the node's host ID:
-// from the current snapshot, or, for a REMOVED_NODE the ring refresh has
-// already dropped, from the snapshot before it.
+// eventHostID returns the ID of eventHost's host, or the zero UUID.
+func eventHostID(addr netip.AddrPort, snapshots ...*routing.MetadataSnapshot) cql.UUID {
+	h, _ := eventHost(addr, snapshots...)
+	return h.HostID
+}
+
+// TestNodeEventHostID checks that a node event carries the node's host ID,
+// datacenter and rack: from the current snapshot, or, for a REMOVED_NODE the
+// ring refresh has already dropped, from the snapshot before it.
 func TestNodeEventHostID(t *testing.T) {
 	t.Parallel()
 	addr := netip.MustParseAddrPort("127.0.10.1:9042")
 	id := cql.RandomUUID()
-	prev := routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []routing.HostSnapshot{{Address: addr, RPCAddress: addr, HostID: id}}})
+	prev := routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []routing.HostSnapshot{{Address: addr, RPCAddress: addr, HostID: id, Datacenter: "dc1", Rack: "r1"}}})
 
 	for _, tc := range []struct {
 		source oldevents.Event
@@ -37,8 +45,8 @@ func TestNodeEventHostID(t *testing.T) {
 		}
 		s.emitV2NodeEvent(tc.source, prev)
 		got := <-sub.Events()
-		if got.Kind != tc.kind || got.HostID != id {
-			t.Errorf("%T: got %v %v, want %v %v", tc.source, got.Kind, got.HostID, tc.kind, id)
+		if got.Kind != tc.kind || got.HostID != id || got.Datacenter != "dc1" || got.Rack != "r1" {
+			t.Errorf("%T: got %v %v in %s/%s, want %v %v in dc1/r1", tc.source, got.Kind, got.HostID, got.Datacenter, got.Rack, tc.kind, id)
 		}
 		sub.Close()
 		s.CloseV2Peripheral()
@@ -110,5 +118,44 @@ func TestNodeEventHostIDTranslated(t *testing.T) {
 	}
 	if _, ok := public.HostByAddr(netip.MustParseAddr("127.0.99.1")); ok {
 		t.Error("HostByAddr of an unknown address reported a host")
+	}
+}
+
+// TestPoolEventLocation checks that a Pool event carries its host's
+// datacenter and rack.
+func TestPoolEventLocation(t *testing.T) {
+	t.Parallel()
+	s := new(Core)
+	defer s.CloseV2Peripheral()
+	sub, err := s.Subscribe(event.Filter{Capacity: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := endpoint.HostInfoBuilder{HostId: cql.RandomUUID().String(), DataCenter: "dc2", Rack: "r3", ConnectAddress: net.ParseIP("127.0.10.5"), Port: 9042}.Build()
+	s.publishPoolEvent(event.ChangePoolDown, &host)
+	if got := <-sub.Events(); got.Kind != event.KindPool || got.Datacenter != "dc2" || got.Rack != "r3" {
+		t.Errorf("Pool event = %+v, want dc2/r3", got)
+	}
+}
+
+// TestSubscribeKeyspaceName checks that Subscribe takes a keyspace's
+// internal name and rejects one no keyspace can have, such as a quoted
+// identifier.
+func TestSubscribeKeyspaceName(t *testing.T) {
+	t.Parallel()
+	s := new(Core)
+	defer s.CloseV2Peripheral()
+	for _, name := range []string{"", "app", "MyApp", "app_2"} {
+		sub, err := s.Subscribe(event.Filter{Keyspace: name})
+		if err != nil {
+			t.Errorf("Keyspace %q: %v", name, err)
+			continue
+		}
+		sub.Close()
+	}
+	for _, name := range []string{`"MyApp"`, "app.events", "my-app", "app "} {
+		if _, err := s.Subscribe(event.Filter{Keyspace: name}); !errors.As(err, new(*cql.ValidationError)) {
+			t.Errorf("Keyspace %q: %v, want a ValidationError", name, err)
+		}
 	}
 }

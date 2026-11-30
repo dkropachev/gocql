@@ -180,6 +180,14 @@ type Event struct {
 	// a Schema event, and is empty for a keyspace. It is the server's
 	// internal name, as metadata.Snapshot lookups take it.
 	Object string
+	// Datacenter and Rack are the location of the node of a Topology,
+	// Status or Pool event, as metadata.HostSnapshot reports it, taken from
+	// the snapshot that knew the host: for a REMOVED_NODE event the one
+	// before the removal, since no later snapshot holds the host. They are
+	// empty for other kinds and when the driver does not know the node's
+	// location, as for a Topology or Status event whose HostID is zero. A
+	// subscriber reads them instead of looking the host up in a snapshot.
+	Datacenter, Rack string
 	// ArgumentTypes lists the argument types of a changed function or
 	// aggregate, and is nil otherwise.
 	ArgumentTypes []string
@@ -272,7 +280,15 @@ func (e Event) String() string {
 // queue of 64 events.
 type Filter struct {
 	// Keyspace, when not empty, delivers only the Schema events of that
-	// keyspace. It narrows Schema events alone: the other kinds, which
+	// keyspace. It is the keyspace's internal name, as Event.Keyspace and
+	// system_schema hold it, compared case-sensitively: an unquoted CQL
+	// identifier folded to lower case, a quoted one without its quotes.
+	// metadata.Name converts a CQL identifier, so "App" names no keyspace
+	// an unquoted CREATE KEYSPACE App made, and metadata.Name("App") does.
+	// gocql.Session.Subscribe rejects a name with a character no keyspace
+	// name has, anything but ASCII letters, digits and underscores, such as
+	// a quoted identifier, with a cql.ValidationError. It narrows Schema
+	// events alone: the other kinds, which
 	// concern no keyspace, are delivered as Kinds selects them, so
 	// Filter{Keyspace: "app", Kinds: []Kind{KindSchema, KindPool}} receives
 	// app's Schema events and every Pool event. Overflow events are always
