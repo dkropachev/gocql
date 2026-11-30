@@ -55,6 +55,7 @@ func errorTypes() map[string]error {
 		"SchemaAgreementError":    &SchemaAgreementError{Err: ErrRequestTimeout},
 		"SchemaChangedError":      &SchemaChangedError{Statement: "SELECT"},
 		"ServerMismatchError":     &ServerMismatchError{Want: "ScyllaDB", Got: "Cassandra"},
+		"StreamCapabilityError":   &StreamCapabilityError{Reason: "r", Compression: "snappy", Protocol: 4},
 		"UnavailableError":        &UnavailableError{Required: 2, Alive: 1},
 		"UnpreparedError":         &UnpreparedError{StatementID: []byte{1}},
 		"UnsupportedSettingError": &UnsupportedSettingError{Setting: "s", Reason: "r"},

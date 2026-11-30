@@ -25,3 +25,7 @@ type StreamCapabilityError struct {
 func (e *StreamCapabilityError) Error() string {
 	return fmt.Sprintf("gocql: streaming protocol %d/compression %s: %s", e.Protocol, e.Compression, e.Reason)
 }
+
+// Kind returns KindInvalid: the query asks for a streaming mode the
+// connection's settings do not support, which trying again does not change.
+func (e *StreamCapabilityError) Kind() Kind { return KindInvalid }
