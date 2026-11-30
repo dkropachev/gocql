@@ -359,6 +359,8 @@ package cql
 		cql.CodecError method (*T) Error() string
 		cql.CodecError method (*T) Unwrap() error
 	func cql.CodecOf[T any](opts ...cql.StructOption) (cql.Codec[T], error)
+	type cql.CodecProvider[T any] interface
+		cql.CodecProvider method CQLCodec() cql.Codec[T]
 	type cql.CodecStage string
 	const cql.CodecStageCompile cql.CodecStage = "compile"
 	const cql.CodecStageDecode cql.CodecStage = "decode"
@@ -473,10 +475,12 @@ package cql
 	func cql.DurationValue(d cql.Duration) cql.Value
 	var cql.DynamicParams cql.ParamEncoder[[]cql.Value]
 	type cql.DynamicRow struct
+		cql.DynamicRow method (T) All() iter.Seq2[cql.ValueField, error]
 		cql.DynamicRow method (T) At(index int) (cql.Value, error)
 		cql.DynamicRow method (T) Clone() cql.DynamicRow
 		cql.DynamicRow method (T) Columns() cql.Columns
 		cql.DynamicRow method (T) Get(name string) (cql.Value, error)
+		cql.DynamicRow method (T) Map() (map[string]any, error)
 	var cql.DynamicRows cql.RowDecoder[cql.DynamicRow]
 	type cql.EmptyParams struct
 		cql.EmptyParams method (T) Compile(columns cql.Columns) (cql.CompiledParams[cql.EmptyParams], error)
@@ -490,6 +494,8 @@ package cql
 		cql.Entry field Value V
 	var cql.ErrNull error
 	var cql.ErrReleased error
+	type cql.FieldMapper[T any] interface
+		cql.FieldMapper method CQLFields() cql.StructFields[T]
 	var cql.Float32Codec cql.Codec[float32]
 	var cql.Float64Codec cql.Codec[float64]
 	var cql.FloatType cql.DataType
@@ -559,13 +565,10 @@ package cql
 	func cql.MaybeEmptyCodec[T any](base cql.Codec[T]) cql.Codec[cql.MaybeEmpty[T]]
 	func cql.MinTimeUUID(t time.Time) cql.TimeUUID
 	func cql.MustCodecOf[T any](opts ...cql.StructOption) cql.Codec[T]
-	func cql.MustParamsOf[P any](opts ...cql.StructOption) cql.ParamEncoder[P]
 	func cql.MustParseConsistency(s string) cql.Consistency
 	func cql.MustParseDataType(s string) cql.DataType
 	func cql.MustParseTimeUUID(input string) cql.TimeUUID
 	func cql.MustParseUUID(input string) cql.UUID
-	func cql.MustRowOf[R any](opts ...cql.StructOption) cql.RowDecoder[R]
-	func cql.MustStreamRowOf[R any](opts ...cql.StructOption) cql.StreamRowDecoder[R]
 	var cql.NamedDynamicParams cql.ParamEncoder[[]cql.ValueField]
 	func cql.NewColumns(columns ...cql.ColumnSpec) cql.Columns
 	func cql.NewStatement[P, R any](text string, params cql.ParamEncoder[P], rows cql.RowDecoder[R]) cql.Statement[P, R]
@@ -616,7 +619,7 @@ package cql
 	type cql.ParamWriter struct
 		cql.ParamWriter method (*T) WriteParam[T any](encoder cql.Encoder[T], value T) error
 	func cql.Params[P any](fields ...cql.InputField[P]) cql.ParamEncoder[P]
-	func cql.ParamsOf[P any](opts ...cql.StructOption) (cql.ParamEncoder[P], error)
+	func cql.ParamsOf[P any](opts ...cql.StructOption) cql.ParamEncoder[P]
 	func cql.ParseCompression(s string) (cql.Compression, error)
 	func cql.ParseConsistency(s string) (cql.Consistency, error)
 	func cql.ParseDataType(s string) (cql.DataType, error)
@@ -657,11 +660,11 @@ package cql
 	type cql.RowDecoder[R any] interface
 		cql.RowDecoder method Clone(R) R
 		cql.RowDecoder method Compile(cql.Columns) (cql.CompiledRow[R], error)
-	func cql.RowInto[R any](reset func(*R), fields ...cql.OutputField[R]) cql.RowDecoder[R]
-	func cql.RowOf[R any](opts ...cql.StructOption) (cql.RowDecoder[R], error)
+	func cql.RowOf[R any](opts ...cql.StructOption) cql.RowDecoder[R]
 	type cql.RowReader struct
 		cql.RowReader method (*T) ReadColumn[T any](decoder cql.Decoder[T]) (T, error)
 		cql.RowReader method (*T) SkipColumn() error
+	func cql.RowWithReset[R any](reset func(*R), fields ...cql.OutputField[R]) cql.RowDecoder[R]
 	func cql.ScalarCodec[T any](kinds []cql.Kind, encode func(*cql.ValueWriter, T) error, decode func(b []byte) (T, error)) cql.Codec[T]
 	func cql.ScalarType(kind cql.Kind) (cql.DataType, error)
 	func cql.Select[P, R any](text string, params cql.ParamEncoder[P], rows cql.RowDecoder[R]) cql.Statement[P, R]
@@ -739,13 +742,13 @@ package cql
 	func cql.StreamRow[R any](fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
 	type cql.StreamRowDecoder[R any] interface
 		cql.StreamRowDecoder method Compile(cql.Columns) (cql.CompiledStreamRow[R], error)
-	func cql.StreamRowInto[R any](reset func(*R), fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
-	func cql.StreamRowOf[R any](opts ...cql.StructOption) (cql.StreamRowDecoder[R], error)
+	func cql.StreamRowOf[R any](opts ...cql.StructOption) cql.StreamRowDecoder[R]
 	type cql.StreamRowReader struct
 		cql.StreamRowReader method (*T) Context() context.Context
 		cql.StreamRowReader method (*T) ReadColumn[T any](plan cql.CompiledStreamValue[T], dst *T) error
 		cql.StreamRowReader method (*T) RequireEnd() error
 		cql.StreamRowReader method (*T) SkipColumn() error
+	func cql.StreamRowWithReset[R any](reset func(*R), fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
 	func cql.StreamSet[T any](child cql.StreamDecoder[T]) cql.StreamDecoder[[]T]
 	func cql.StreamSlice[T any](child cql.StreamDecoder[T]) cql.StreamDecoder[[]T]
 	type cql.StreamStatement[P any, R any] struct
@@ -784,6 +787,7 @@ package cql
 	type cql.StructFields[P any] struct
 		cql.StructFields field Params []cql.InputField[P]
 		cql.StructFields field Columns []cql.OutputField[P]
+		cql.StructFields field StreamColumns []cql.StreamOutputField[P]
 	type cql.StructOption interface (sealed)
 	type cql.Text struct
 		cql.Text method (T) Bytes() cql.Bytes
@@ -958,6 +962,7 @@ package cql
 	func cql.VectorValue(element cql.DataType, values ...cql.Value) cql.Value
 	func cql.WithCodec[V any](codec cql.Codec[V]) cql.StructOption
 	func cql.WithEncoder[V any](encoder cql.Encoder[V]) cql.StructOption
+	func cql.WithNamedCodec[V any](name string, codec cql.Codec[V]) cql.StructOption
 	func cql.WithStreamDecoder[V any](decoder cql.StreamDecoder[V]) cql.StructOption
 	func cql.Write[P any](text string, params cql.ParamEncoder[P]) cql.Statement[P, cql.EmptyRow]
 
@@ -1461,7 +1466,7 @@ package execopt
 		execopt.StreamLimits field ReadAheadBytes int
 		execopt.StreamLimits field DiscardBytes int
 		execopt.StreamLimits field MaxTransformBytes int64
-		execopt.StreamLimits field MaxGrowBytes int64
+		execopt.StreamLimits field MaxGrowBytes cql.Option[int64]
 	type execopt.StreamOptions struct
 		execopt.StreamOptions field Limits execopt.StreamLimits
 		execopt.StreamOptions field Incremental bool
