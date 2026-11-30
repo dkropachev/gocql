@@ -435,14 +435,15 @@ func (c mappedParams[A, B]) compileUDT(columns Columns, options udtOptions) (Com
 	return compiledMappedParams[A, B]{plan: plan, mapValue: c.mapValue}, nil
 }
 func (c mappedRows[A, B]) compileUDT(columns Columns, options udtOptions) (CompiledRow[B], error) {
-	if c.mapValue == nil || c.cloneValue == nil {
+	// A nil cloneValue detaches each A with codec.Clone, as Compile does.
+	if c.codec == nil || c.mapValue == nil {
 		return nil, typeValidation("decoder", "nil UDT row mapping")
 	}
 	plan, err := compileUDTRowDecoder(c.codec, columns, options)
 	if err != nil {
 		return nil, err
 	}
-	return compiledMappedRow[A, B]{plan: plan, mapValue: c.mapValue, cloneValue: c.cloneValue}, nil
+	return compiledMappedRow[A, B]{plan: plan, codec: c.codec, mapValue: c.mapValue, cloneValue: c.cloneValue}, nil
 }
 func (c pairedParams[A, B]) compileUDT(columns Columns, options udtOptions) (CompiledParams[Pair[A, B]], error) {
 	left, right, err := pairSplit(c.a, columns)
