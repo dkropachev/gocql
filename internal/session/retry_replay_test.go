@@ -5,12 +5,15 @@ package session
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/settings"
+	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/retry"
 )
 
@@ -82,3 +85,45 @@ func TestSafeReplaysReadTimeout(t *testing.T) {
 		}
 	}
 }
+
+// TestRetryHookSeesEffectiveDecision checks that observe.Hooks.Retry sees
+// each failed attempt with the decision the driver carries out: Stop where
+// it refused a replay, and Stop without a retry policy.
+func TestRetryHookSeesEffectiveDecision(t *testing.T) {
+	t.Parallel()
+	type call struct {
+		attempt  int
+		decision retry.Action
+		span     any
+	}
+	var calls []call
+	hooks := observe.Hooks{Retry: func(ctx context.Context, a retry.Attempt, d retry.Decision) {
+		calls = append(calls, call{a.Attempt, d.Action, ctx.Value(spanKey{})})
+	}}
+	ctx := context.WithValue(context.Background(), spanKey{}, "request span")
+	request := func(policy retry.Policy) *InternalExecutionRequest {
+		profile := settings.InternalDefaultProfile()
+		profile.Retry = policy
+		r := &InternalExecutionRequest{options: &InternalResolvedOptions{InternalProfile: profile}}
+		r.routing.StatementKind = cql.OrdinaryStatement
+		r.InternalLogical = &logicalExecution{hooks: &hooks, rt: &InternalSessionRuntime{Core: new(implCluster.Core)}, observerCtx: ctx}
+		return r
+	}
+	timeout := &cqlerr.WriteTimeoutError{WriteType: cqlerr.WriteTypeSimple}
+	same := retry.PolicyFunc(func(retry.Attempt) retry.Decision { return retry.Decision{Action: retry.Same} })
+	if got := decideRetry(context.Background(), request(same), nil, timeout, 1, cql.ConsistencyOne, cqlerr.NotExecuted, time.Time{}, false, 0, 1); got.Action != retry.Same {
+		t.Fatalf("decideRetry = %v, want Same", got.Action)
+	}
+	if got := decideRetry(context.Background(), request(same), nil, timeout, 2, cql.ConsistencyOne, cqlerr.MaybeExecuted, time.Time{}, false, 0, 2); got.Action != retry.Stop {
+		t.Fatalf("decideRetry of a refused replay = %v, want Stop", got.Action)
+	}
+	if got := decideRetry(context.Background(), request(nil), nil, timeout, 3, cql.ConsistencyOne, cqlerr.NotExecuted, time.Time{}, false, 0, 3); got.Action != retry.Stop {
+		t.Fatalf("decideRetry without a policy = %v, want Stop", got.Action)
+	}
+	want := []call{{1, retry.Same, "request span"}, {2, retry.Stop, "request span"}, {3, retry.Stop, "request span"}}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("Retry hook calls %v, want %v", calls, want)
+	}
+}
+
+type spanKey struct{}

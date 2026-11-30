@@ -604,7 +604,10 @@ type logicalExecution struct {
 	rt             *InternalSessionRuntime
 	request        *InternalExecutionRequest
 	lifetime       executionLifetime
-	id             uint64
+	// requestStart is what the Request hook received, which the request's
+	// observe.RequestEvent carries; it is kept only with a Request hook.
+	requestStart observe.RequestStart
+	id           uint64
 	// waited sums, in nanoseconds, the latencies recordPage recorded and the
 	// time failed pages waited (failPage), for observe.RequestEvent.Waited.
 	// Pages add to it as they end, which a prefetched page does on its own
@@ -640,8 +643,10 @@ func (l *logicalExecution) InternalFinish(result cql.Result, err error) {
 	}
 	if end := l.requestEnd; end != nil {
 		perfAdd(0, 1)
-		event := observe.RequestEvent{Result: codec.CloneResult(result), Err: err, Finished: time.Now(), Waited: time.Duration(l.waited.Load()), Pages: int(l.pages.Load())}
+		event := observe.RequestEvent{RequestStart: l.requestStart, Result: codec.CloneResult(result), Err: err, Finished: time.Now(), Waited: time.Duration(l.waited.Load()), Pages: int(l.pages.Load())}
 		rt.ObserveSafely(l.observerCtx, func() { end(event) })
+		// The start's values are borrowed from the request: drop them.
+		l.requestStart = observe.RequestStart{}
 	}
 }
 
@@ -694,6 +699,9 @@ func (l *logicalExecution) startRequest(ctx context.Context) {
 		}
 		l.requestEnd = end
 	})
+	if l.requestEnd != nil {
+		l.requestStart = start
+	}
 }
 
 // logContext returns the context the request's log records carry: the
@@ -1227,7 +1235,8 @@ func (s *InternalSessionRuntime) beginAttempt(request *InternalExecutionRequest,
 	if !request.InternalLogical.observesAttempts() {
 		return target, started, nil
 	}
-	end := request.InternalLogical.startAttempt(routing2.AttemptStart{RequestID: requestID, Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Consistency: consistency, Started: started, Speculative: speculative})
+	location := conn.InternalLocation()
+	end := request.InternalLogical.startAttempt(routing2.AttemptStart{RequestID: requestID, Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative})
 	return target, started, end
 }
 
@@ -1238,7 +1247,8 @@ func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionReques
 	if request.InternalLogical != nil {
 		requestID = request.InternalLogical.id
 	}
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Consistency: consistency, Started: started, Speculative: speculative}, Latency: time.Since(started), Err: err, CQLTraceID: responseTraceID(response)}
+	location := conn.InternalLocation()
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative}, Latency: time.Since(started), Err: err, CQLTraceID: responseTraceID(response)}
 	attemptEnded(&event, request.partialBatch())
 	s.countAttemptEnd(request, conn, err)
 	if end != nil {

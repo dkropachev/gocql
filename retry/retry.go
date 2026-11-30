@@ -57,6 +57,11 @@ type Attempt struct {
 	Err error
 	// Keyspace and Table name the statement's table, when known.
 	Keyspace, Table string
+	// Datacenter and Rack are the location of the host the failed attempt
+	// was sent to, as in routing.AttemptStart, so that a policy can, say,
+	// retry in the local datacenter only. They are empty when Target is
+	// zero or the host has not reported a location.
+	Datacenter, Rack string
 	// Attempt is the 1-based number of the failed attempt among the page's
 	// attempts, speculative attempts included.
 	Attempt int

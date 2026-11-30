@@ -43,17 +43,17 @@ type queryState struct {
 	// historyInline is the inline paging history storage the query's
 	// iterator lends its history.
 	historyInline [paging.InternalInlineHistory]cql.PageState
-	inlineLogical logicalExecution
 	request       InternalExecutionRequest
 	execOwner     inputOwner // per-execution owner, reset each generation
 	// response holds an execution's first response page. The next execution
 	// can begin only after this one released it.
-	response     transport.InternalResponsePage
-	routing      routing.InternalLazyRoutingPlan
-	generation   atomic.Uint64 // advanced in begin under mu; read without it by cursors
-	mu           sync.Mutex
-	pageCtxBusy  atomic.Bool // a page holds pageCtx
-	busy, closed bool
+	response      transport.InternalResponsePage
+	routing       routing.InternalLazyRoutingPlan
+	inlineLogical logicalExecution
+	generation    atomic.Uint64 // advanced in begin under mu; read without it by cursors
+	mu            sync.Mutex
+	pageCtxBusy   atomic.Bool // a page holds pageCtx
+	busy, closed  bool
 	// perCall reports that each execution brings its own options instead of
 	// using resolved.
 	perCall bool

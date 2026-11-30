@@ -26,7 +26,9 @@ import (
 //go:noinline
 func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *transport.Conn, err error, number int, consistency cql.Consistency, status cqlerr.ExecutionStatus, first time.Time, speculative bool, inFlight, started int) retry.Decision {
 	policy := request.options.InternalProfile.Retry
-	if policy == nil {
+	l := request.InternalLogical
+	observed := l != nil && l.hooks != nil && l.hooks.Retry != nil
+	if policy == nil && !observed {
 		return retry.Decision{}
 	}
 	attempt := retry.Attempt{
@@ -46,18 +48,36 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 	}
 	if conn != nil {
 		attempt.Target = attemptTarget(request, conn)
+		location := conn.InternalLocation()
+		attempt.Datacenter, attempt.Rack = location.Datacenter, location.Rack
 	}
 	if !first.IsZero() {
 		attempt.Elapsed = time.Since(first)
 	}
-	decision := policy.Decide(attempt)
+	var decision retry.Decision
+	if policy != nil {
+		decision = policy.Decide(attempt)
+	}
 	if (decision.Action == retry.Same || decision.Action == retry.Next) && !decision.Replay && !replaySafe(attempt) && checkDecision(decision, err) == nil {
 		// The attempt may have been applied and the request is not safe to
 		// send again: give up with the attempt's error, as Stop does. An
 		// invalid decision still fails as checkDecision reports.
-		return retry.Decision{}
+		decision = retry.Decision{}
+	}
+	if observed {
+		observeRetry(l, attempt, decision)
 	}
 	return decision
+}
+
+// observeRetry tells the request's Retry hook the decision the driver
+// carries out after attempt. It stays out of line, off the retry path of an
+// execution without the hook.
+//
+//go:noinline
+func observeRetry(l *logicalExecution, attempt retry.Attempt, decision retry.Decision) {
+	ctx := l.logContext()
+	l.rt.ObserveSafely(ctx, func() { l.hooks.Retry(ctx, attempt, decision) })
 }
 
 // replaySafe reports whether a request may be sent again after attempt

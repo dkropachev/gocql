@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/retry"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -22,7 +23,8 @@ import (
 // concurrent use. The driver calls Request on the caller's goroutine, and
 // the end function it returns on the goroutine that ends the request, which
 // may be another one, such as the one that closes its Rows. Attempt and its
-// end function run on the goroutine that sends the attempt: a retry or a
+// end function, and Retry, run on the goroutine that sends the attempt or
+// handles its failure: a retry or a
 // later page may run on another goroutine than the attempt before it, and
 // the speculative attempts of a page run on goroutines of their own,
 // concurrently with the page's first attempt and with each other, so their
@@ -63,10 +65,22 @@ type Hooks struct {
 	// session's hooks (config.ConfigBuilder.WithObserver) see PREPAREs; an
 	// execution's execopt.Options.Observer does not.
 	Prepare func(ctx context.Context, start PrepareStart) func(PrepareEvent)
+	// Retry is called after each failed attempt once the driver decided
+	// what to do next, with the context Request returned, or the caller's
+	// context without a Request hook, the attempt as the retry policy saw
+	// it, and the decision the driver carries out: the policy's, or Stop
+	// where the driver refused to replay an attempt that may have executed
+	// (see retry.Decision.Replay), or where the execution has no policy. A
+	// decision the driver cannot carry out, which fails the request with a
+	// cql.ValidationError, is passed as the policy returned it. The driver
+	// calls it before it waits a decision's Delay.
+	Retry func(ctx context.Context, attempt retry.Attempt, decision retry.Decision)
 }
 
 // IsZero reports whether h has no hook.
-func (h Hooks) IsZero() bool { return h.Request == nil && h.Attempt == nil && h.Prepare == nil }
+func (h Hooks) IsZero() bool {
+	return h.Request == nil && h.Attempt == nil && h.Prepare == nil && h.Retry == nil
+}
 
 // RequestStart describes a request as it is admitted, before its first attempt.
 //
@@ -124,8 +138,10 @@ type BatchStatement struct {
 	Values BoundValues
 }
 
-// RequestEvent describes how a request ended. What the request ran is in
-// the RequestStart its Request hook received.
+// RequestEvent describes how a request ended: the RequestStart its Request
+// hook received, and its outcome. Since the event carries its start, a
+// Request hook can return one end function built once, instead of a
+// closure per request that captures the start.
 //
 // The driver fills it; its zero value is empty.
 type RequestEvent struct {
@@ -138,6 +154,10 @@ type RequestEvent struct {
 	Finished time.Time
 	// Result describes the execution, also when it failed.
 	Result cql.Result
+	// RequestStart is what the request ran, as its Request hook received
+	// it. Its Values and BatchStatements stay borrowed: they are valid
+	// until the end function returns.
+	RequestStart
 	// Waited is how long the request waited for the cluster: the sum, over
 	// its pages, of the time from sending the page's first attempt to the
 	// response that served it, retries and speculative attempts included,
