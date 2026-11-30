@@ -6,6 +6,9 @@ package session
 import (
 	"errors"
 	"unicode/utf8"
+
+	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 )
 
 // describeStatement records request's resolved idempotence, statement
@@ -68,6 +71,18 @@ func (rt *InternalSessionRuntime) describe(err error, statement string, entries 
 	}
 	failure.Statement = truncateStatement(statement, limit)
 	failure.BatchSize = count
+}
+
+// schemaChanged returns the SchemaChangedError for statement, carrying the
+// statement's text under the rule and limit describe applies to an
+// ExecutionError: only when the session reports statements in errors, cut to
+// the configured limit.
+func (rt *InternalSessionRuntime) schemaChanged(statement string, reason cqlerr.SchemaChangedReason, previous, current cql.Columns) *cqlerr.SchemaChangedError {
+	failure := &cqlerr.SchemaChangedError{Reason: reason, Previous: previous, Current: current}
+	if rt != nil && rt.config.ErrorStatementBytes > 0 {
+		failure.Statement = truncateStatement(statement, rt.config.ErrorStatementBytes)
+	}
+	return failure
 }
 
 // truncateStatement returns statement cut to at most limit bytes at a
