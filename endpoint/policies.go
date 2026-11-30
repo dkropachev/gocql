@@ -112,7 +112,11 @@ func (b Backoff) bounds() (minDelay, maxDelay time.Duration) {
 // must not return nil. Connections already open keep the configuration they
 // were dialed with. Pass a source as config.TLS.Source to
 // config.ConfigBuilder.WithTLS; config.TLSFileSource is a ready-made one. Use
-// config.TLS.Config for a fixed configuration.
+// config.TLS.Config for a fixed configuration. When the source also has an
+// Err() error method, as config.TLSFileSource does, the driver calls it after
+// TLSConfig on each dial and logs a rate-limited warning on the session's
+// logger whenever it returns a non-nil error other than the one it returned
+// last, such as a reload that failed and kept the previous files.
 type TLSSource interface {
 	// TLSConfig returns the configuration for the next connection. It is
 	// called on every dial, from many goroutines; the result is copied and

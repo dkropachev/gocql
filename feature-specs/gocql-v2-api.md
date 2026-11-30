@@ -2312,7 +2312,7 @@ connection; open connections keep theirs, and a nil result
 fails the dial. Build validates the source's config at that time. `TLSFileSource` (`NewTLSFileSource(base, TLSFiles, interval)`) loads the client
 certificate/key and CA from files over base, fails if they cannot be loaded,
 and rechecks them during a dial once interval has passed, keeping the current
-files when a check fails. Context-taking hooks honor cancellation; synchronous callbacks are
+files when a check fails; a session logs a rate-limited warning on a dial whose source reports a new error from an `Err() error` method, as `TLSFileSource` does. Context-taking hooks honor cancellation; synchronous callbacks are
 prompt/nonblocking and cannot reenter blocking Close/Wait. Client
 routes supply per-connection-ID endpoint overrides and disable advanced shard
 awareness (shard selection by source port through the shard-aware port), which

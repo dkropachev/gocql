@@ -26,8 +26,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
+	"reflect"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -39,6 +41,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/connectivity"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
+	"github.com/scylladb/gocql/v2/internal/logging"
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
@@ -50,7 +53,13 @@ type InternalV2TLSHostDialer struct {
 	InternalKnownHosts func() []cql.UUID
 	// answered holds the keys (tlsHostKey) of the nodes that answered TLS,
 	// guarded by mu; allTLS is set once every known node is among them.
-	answered       map[string]struct{}
+	answered map[string]struct{}
+	// InternalLogger receives a warning when the TLS source reports a new
+	// error from an Err() error method, such as a TLSFileSource reload that
+	// failed; the session's logger rate-limits it. Nil logs nothing.
+	InternalLogger *slog.Logger
+	// sourceErr is the last error the TLS source reported, guarded by mu.
+	sourceErr      error
 	InternalConfig connectivity.Config
 	mu             sync.Mutex
 	allTLS         atomic.Bool
@@ -248,12 +257,38 @@ func (d *InternalV2TLSHostDialer) selectedTLS(ctx context.Context, host metadata
 		if c = source.TLSConfig(); c == nil {
 			return nil, cqltype.TypeValidation("TLS source", "returned no config")
 		}
+		if reporter, ok := source.(interface{ Err() error }); ok {
+			d.noteSourceErr(reporter.Err())
+		}
 	}
 	if c != nil {
 		c = connectivity.CloneTLSConfig(c)
 	}
 	return c, nil
 }
+// noteSourceErr logs a warning when err, the TLS source's Err(), is not nil
+// and is not the error it reported last, so a reload that keeps failing is
+// logged once per failed check rather than once per dial.
+func (d *InternalV2TLSHostDialer) noteSourceErr(err error) {
+	d.mu.Lock()
+	changed := !sameError(err, d.sourceErr)
+	d.sourceErr = err
+	d.mu.Unlock()
+	if changed && err != nil && d.InternalLogger != nil {
+		d.InternalLogger.Warn("TLS source failed to reload; new connections keep its current configuration", logging.Err(err))
+	}
+}
+
+// sameError reports whether a and b are the same error value, without
+// panicking on an error type that is not comparable.
+func sameError(a, b error) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	t := reflect.TypeOf(a)
+	return t == reflect.TypeOf(b) && t.Comparable() && a == b
+}
+
 func (d *InternalV2TLSHostDialer) raw(ctx context.Context, target endpoint.DialTarget) (net.Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

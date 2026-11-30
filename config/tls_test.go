@@ -109,6 +109,8 @@ func (f *tlsTestFiles) trusts(config *tls.Config, serial int64) bool {
 }
 
 func TestTLSSource(t *testing.T) {
+	// A session logs the reload errors of a source with this method.
+	var _ interface{ Err() error } = (*TLSFileSource)(nil)
 	t.Run("Files/Arguments", func(t *testing.T) {
 		pki := TLSFiles{CertFile: "../testdata/pki/gocql.crt", KeyFile: "../testdata/pki/gocql.key", CAFile: "../testdata/pki/ca.crt"}
 		getCert := &tls.Config{GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return nil, nil }}

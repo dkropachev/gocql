@@ -37,7 +37,9 @@ type TLSFiles struct {
 // configuration, and reloads them when their content changes. It runs no
 // goroutine: a dial checks the files when the interval given to
 // NewTLSFileSource has passed since the last check, so a change reaches the first connection dialed after it. A check
-// that fails keeps the current files. It is safe for concurrent use.
+// that fails keeps the current files; Err reports it, and a session dialing
+// with the source logs it as a rate-limited warning. It is safe for
+// concurrent use.
 //
 // Start one with NewTLSFileSource. A zero TLSFileSource names no files: its
 // TLSConfig returns nil, so ConfigBuilder.Build rejects it with a

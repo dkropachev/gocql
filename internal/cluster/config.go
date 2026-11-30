@@ -95,7 +95,7 @@ func InternalConnectCluster(ctx context.Context, config implSettings.Config, ini
 			return err == nil && config.HostFilter(snapshot)
 		})
 	}
-	hostDialer := &transport.InternalV2TLSHostDialer{InternalConfig: config.Connectivity()}
+	hostDialer := &transport.InternalV2TLSHostDialer{InternalConfig: config.Connectivity(), InternalLogger: config.Logger}
 	legacy.HostDialer = hostDialer
 	var typedSession *Core
 	if config.TLSFallback {
