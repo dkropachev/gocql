@@ -4,10 +4,13 @@
 package cql
 
 import (
+	"bytes"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/scylladb/gocql/v2/internal/wire"
 )
 
 type deriveStatus string
@@ -184,5 +187,34 @@ func TestDeriveErrors(t *testing.T) {
 	}
 	if _, err := ParamsOf[asciiValues](); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// nullFieldEncoder binds NULL for a UDT field no struct field maps, of
+// whatever type the field is.
+func TestNullFieldEncoder(t *testing.T) {
+	integer, text := rowTestType(t, KindInt), rowTestType(t, KindText)
+	udt := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: text}))
+	encoder := Encoder[struct{}](nullFieldEncoder{})
+	for _, typ := range []DataType{integer, text, udt} {
+		if err := encoder.CheckType(typ); err != nil {
+			t.Fatalf("CheckType(%s) = %v, want nil", typ, err)
+		}
+		columns := NewColumns(ColumnSpec{Name: "v", Type: typ})
+		builder := wire.NewBuilder(8)
+		w := newParamWriter(builder, columns, false)
+		if err := w.WriteParam(encoder, struct{}{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := finishParamWriter(w); err != nil {
+			t.Fatal(err)
+		}
+		chain, err := builder.Freeze()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := chainBytes(t, chain); !bytes.Equal(got, []byte{0xff, 0xff, 0xff, 0xff}) {
+			t.Fatalf("%s: encoded %x, want NULL", typ, got)
+		}
 	}
 }

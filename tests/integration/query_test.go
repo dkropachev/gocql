@@ -288,7 +288,7 @@ func TestQuery(t *testing.T) {
 			if err := session.UnpreparedAddToBatch(batch, insert, cql.EmptyParams{}); err != nil {
 				t.Fatal(err)
 			}
-			result, err = session.ExecBatch(context.Background(), batch, bindOptions(session, options))
+			result, err = batch.Exec(context.Background(), bindOptions(session, options))
 			if err != nil {
 				t.Fatalf("query failed: %v", err)
 			}
@@ -755,10 +755,10 @@ func TestQuery(t *testing.T) {
 		}
 		state := cql.StartPage()
 		pageRows := 0
-		var stalePage *gocql.Page[record]
+		var stalePage gocql.Page[record]
 		for {
 			page := codecTestMust(q.RunPage(ctx, int32(1), state, 0))
-			if stalePage != nil {
+			if stalePage != (gocql.Page[record]{}) {
 				_ = stalePage.Close()
 			}
 			var dst record
@@ -832,12 +832,12 @@ func TestQuery(t *testing.T) {
 		}
 		batch := gocql.Batch{Kind: cql.UnloggedBatch}
 		for i := int32(0); i < 3; i++ {
-			if err := w.AddToBatch(&batch, record{K: 2, C: i, P: payload}); err != nil {
+			if err := write.AddToBatch(&batch, record{K: 2, C: i, P: payload}); err != nil {
 				t.Fatal(err)
 			}
 		}
 		payload[0] = 99
-		if _, err := session.ExecBatch(ctx, &batch); err != nil {
+		if _, err := batch.Exec(ctx); err != nil {
 			t.Fatal(err)
 		}
 		rows := codecTestMust(q.Run(ctx, int32(2)))

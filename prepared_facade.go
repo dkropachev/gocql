@@ -56,7 +56,7 @@ func (p *Prepared[P, R]) Exec(ctx context.Context, value P, options ...execopt.C
 }
 
 // Apply executes a conditional statement, an INSERT, UPDATE or DELETE with
-// IF, and reports whether its condition applied, as Session.ApplyBatch does
+// IF, and reports whether its condition applied, as Batch.Apply does
 // for a conditional batch: it reads only the [applied] column of the first
 // row, through cql.CASApplied, whatever R is, and releases the response
 // before it returns. The Result is that of the execution, and with an error
@@ -170,13 +170,17 @@ func (p *Prepared[P, R]) Run(ctx context.Context, value P, options ...execopt.Co
 // whole result. It serves stateless pagination from concurrent handlers: keep
 // Page.State, not the page, or its Cursor string. A complete state returns an
 // empty page whose State is complete, without sending a request, so a client
-// that sends the last cursor back reads no rows rather than an error. The page holds one of the statement's pooled
-// queries until it is closed, as Run's rows do. RunPage is safe for concurrent
-// use; each Page is not. At most one execopt.CompiledOptions may be passed.
-func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int, options ...execopt.CompiledOptions) (*Page[R], error) {
+// that sends the last cursor back reads no rows rather than an error.
+// Page.State resumes after the whole page, not after the last row read, so
+// request the page size you will serve and read the page to the end; rows
+// left unread, which Page.Remaining counts, are skipped by the next page. The
+// page holds one of the statement's pooled queries until it is closed, as
+// Run's rows do. RunPage is safe for concurrent use; each Page is not. At
+// most one execopt.CompiledOptions may be passed.
+func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int, options ...execopt.CompiledOptions) (Page[R], error) {
 	size, err := pageSize32(pageSize)
 	if err != nil {
-		return nil, err
+		return Page[R]{}, err
 	}
 	var o implSession.CompiledOptions
 	switch len(options) {
@@ -184,10 +188,10 @@ func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageSta
 	case 1:
 		o = implSession.CompiledOptions(options[0])
 	default:
-		return nil, tooManyOptions()
+		return Page[R]{}, tooManyOptions()
 	}
 	page, err := p.internal().RunPage(ctx, value, cql.PageState(state), size, o)
-	return (*Page[R])(page), err
+	return Page[R](implSession.InternalPageHandle(page)), err
 }
 
 // Worker creates a reusable execution of the statement, owned by one
@@ -230,9 +234,8 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 // are laid over the session's profile: each field the call's options set
 // wins, and the fields they leave unset keep the view's. A view that
 // speculates and a call that adds execopt.Options.CQLTrace thus run with both.
-// The order, lowest first, is the session's default profile, the profile an
-// execopt.Options.Profile names (the call's, or else the view's), the view's
-// other fields, then the call's. execopt.Options describes when each field is
+// The order, lowest first, is the session's default profile, the view's
+// fields, then the call's. execopt.Options describes when each field is
 // set. A zero execopt.CompiledOptions passed to a call counts as none.
 //
 // Laying options over a view's defaults compiles the combination once and

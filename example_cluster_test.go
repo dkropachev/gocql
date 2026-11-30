@@ -130,7 +130,8 @@ func TestClusterExamples(t *testing.T) {
 		{name: "Example", run: Example, want: []string{uuid + " hello world"}},
 		{name: "Paging", run: Example_paging, want: []string{"5", "1", "2", "4", "3"}},
 		{name: "DynamicColumns", run: Example_dynamicColumns, want: []string{"id int", "name (text|varchar)", "score double", "1 first 1.5 "}},
-		{name: "SessionExecBatch", run: ExampleSession_ExecBatch, want: []string{"1 2 1.2", "1 3 1.3", "1 4 1.4", "1 5 1.5"}},
+		{name: "BatchExec", run: ExampleBatch_Exec, want: []string{"1 2 1.2", "1 3 1.3", "1 4 1.4", "1 5 1.5"}},
+		{name: "Collect", run: ExampleCollect, want: []string{"4 items", "2 1.2", "3 1.3", "4 1.4", "5 1.5"}},
 		{
 			// The insert succeeds, so the example inspects a nil error.
 			name: "Errors", run: Example_errors,
@@ -155,7 +156,7 @@ func TestClusterExamples(t *testing.T) {
 			want: []string{"applied: false", "ck1 1", "applied: false", "ck2 1"},
 		},
 		{
-			name: "SessionApplyBatch", run: ExampleSession_ApplyBatch,
+			name: "BatchApply", run: ExampleBatch_Apply,
 			setup: []string{
 				"UPDATE example.my_lwt_batch_table SET version = 2 WHERE pk = 'pk1' AND ck = 'ck1'",
 				"UPDATE example.my_lwt_batch_table SET version = 2 WHERE pk = 'pk1' AND ck = 'ck2'",

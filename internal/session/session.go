@@ -53,8 +53,8 @@ func (s *Session) Prepare[P, R any](ctx context.Context, statement binding.State
 
 // CompileOptions validates options and resolves them for s into CompiledOptions,
 // for one-shot executions; the zero Options gives the zero CompiledOptions. The
-// custom payload and the profile are copied, so later changes to options do
-// not reach the result. CompiledOptions executed on another session are resolved
+// custom payload is copied, so later changes to options do not reach the
+// result. CompiledOptions executed on another session are resolved
 // again for it on each execution.
 func (s *Session) CompileOptions(options Options) (CompiledOptions, error) {
 	if s == nil {
@@ -76,10 +76,21 @@ func (s *Session) ExecBatch(ctx context.Context, batch *Batch, options CompiledO
 		err := notSent(cqltype.TypeValidation("session", "nil session"))
 		return InternalExecutionErrorResult(err), err
 	}
+	return execBatch(ctx, s.Core(), batch, options)
+}
+
+// Exec sends b as one CQL BATCH of b.Kind on the session its members belong
+// to, as Session.ExecBatch does. A batch with no members fails with the
+// cql.ValidationError of an empty batch.
+func (b *Batch) Exec(ctx context.Context, options CompiledOptions) (cql.Result, error) {
+	return execBatch(ctx, b.core(), b, options)
+}
+
+// execBatch sends batch on s; see Session.ExecBatch.
+func execBatch(ctx context.Context, core *implCluster.Core, batch *Batch, options CompiledOptions) (cql.Result, error) {
 	if err := batchPagingError(options); err != nil {
 		return InternalExecutionErrorResult(err), err
 	}
-	core := s.Core()
 	q, err := beginBatch(ctx, core, batch)
 	if err != nil {
 		return InternalExecutionErrorResult(err), err

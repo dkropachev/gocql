@@ -81,7 +81,7 @@ func TestRunPagePageSizeDoesNotLeak(t *testing.T) {
 	})
 	t.Run("CompiledOptions", func(t *testing.T) {
 		profile := settings.InternalDefaultProfile()
-		options, err := NewCompiledOptions(s, Options{Profile: &profile})
+		options, err := NewCompiledOptions(s, withProfile(Options{}, &profile))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,8 +132,7 @@ func TestStreamOptionsOverrideIsolated(t *testing.T) {
 		isolated(t, "default", &rt.defaultOptions)
 	})
 	t.Run("Compiled", func(t *testing.T) {
-		own := profile
-		options, err := NewCompiledOptions(s, Options{Profile: &own})
+		options, err := NewCompiledOptions(s, Options{Consistency: cql.Some(cql.ConsistencyOne)})
 		if err != nil {
 			t.Fatal(err)
 		}

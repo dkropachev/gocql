@@ -52,7 +52,7 @@ func TestRequestTimeoutCause(t *testing.T) {
 				go typedTestReadRequest(t, conns[0], peers[0]) // never answered
 				bound := runtimeQuery(t)
 				defer bound.Close()
-				page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(Options{Profile: new(profile)}))
+				page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{}, new(profile))))
 				if page != nil {
 					page.Close()
 				}

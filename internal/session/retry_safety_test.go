@@ -90,7 +90,7 @@ func TestRetrySafety(t *testing.T) {
 					serverRead(peers[0])
 					peers[0].Close()
 				}()
-				err := run(&Options{Profile: profileFor(routes)})
+				err := run(new(withProfile(Options{}, profileFor(routes))))
 				if err == nil {
 					t.Fatal("request succeeded")
 				}
@@ -122,7 +122,7 @@ func TestRetrySafety(t *testing.T) {
 					}
 					_, _ = peers[1].Write(typedTestResponse(t, 4, stream, runtimeRowsBody(nil, "row")))
 				}()
-				if err := run(&Options{Profile: profileFor(routes), Idempotent: cql.Some(true)}); err != nil {
+				if err := run(new(withProfile(Options{Idempotent: cql.Some(true)}, profileFor(routes)))); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -144,7 +144,7 @@ func TestRetrySafety(t *testing.T) {
 				}()
 				profile := profileFor(routes)
 				profile.Idempotent = true
-				if err := run(&Options{Profile: profile}); err != nil {
+				if err := run(new(withProfile(Options{}, profile))); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -167,7 +167,7 @@ func TestRetrySafety(t *testing.T) {
 					}
 					_, _ = peers[1].Write(typedTestResponse(t, 4, stream, runtimeRowsBody(nil, "row")))
 				}()
-				if err := run(&Options{Profile: profileFor(routes)}); err != nil {
+				if err := run(new(withProfile(Options{}, profileFor(routes)))); err != nil {
 					t.Fatal(err)
 				}
 				if n := len(routes.observed()); n != 2 {
@@ -187,7 +187,7 @@ func TestRetrySafety(t *testing.T) {
 					}
 					_, _ = peers[0].Write(serverError(t, stream, cqlerr.CodeWriteTimeout, writeTimeoutBody(0, "SIMPLE")))
 				}()
-				err := run(&Options{Profile: profileFor(routes)})
+				err := run(new(withProfile(Options{}, profileFor(routes))))
 				if _, ok := errors.AsType[*cqlerr.WriteTimeoutError](err); !ok {
 					t.Fatalf("want the write timeout: %v", err)
 				}

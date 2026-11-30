@@ -75,7 +75,7 @@ func ExampleCASBatchRows() {
 			log.Fatal(err)
 		}
 	}
-	rows, err := session.RunConditionalBatch(ctx, &batch, statement.Rows)
+	rows, err := batch.RunConditional(ctx, statement.Rows)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -92,9 +92,9 @@ func ExampleCASBatchRows() {
 	}
 }
 
-// ExampleSession_ApplyBatch reports whether a conditional batch applied,
+// ExampleBatch_Apply reports whether a conditional batch applied,
 // with nothing to close.
-func ExampleSession_ApplyBatch() {
+func ExampleBatch_Apply() {
 	// Assumes example.my_lwt_batch_table(pk text, ck text, version int, value text,
 	// PRIMARY KEY(pk, ck)), with rows (pk1,ck1) and (pk1,ck2) at version 2.
 	ctx := context.Background()
@@ -128,7 +128,7 @@ func ExampleSession_ApplyBatch() {
 			log.Fatal(err)
 		}
 	}
-	applied, _, err := session.ApplyBatch(ctx, &batch)
+	applied, _, err := batch.Apply(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}

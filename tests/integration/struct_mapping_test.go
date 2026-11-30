@@ -22,14 +22,10 @@ import (
 // Prepared, Query, unprepared queries, batches, conditional statements and row
 // streams.
 func TestStructMapping(t *testing.T) {
-	// Worker.AddToBatch with Session.ExecBatch, and a counter table updated through a struct.
+	// Prepared.AddToBatch with Batch.Exec, and a counter table updated through a struct.
 	t.Run("Batch", func(t *testing.T) {
 		ctx, f := newSMFixture(t)
-		insert, err := f.insert(t, ctx).Worker()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer insert.Close()
+		insert := f.insert(t, ctx)
 		var batch gocql.Batch
 		var want []smRecord
 		for i := range 3 {
@@ -39,7 +35,7 @@ func TestStructMapping(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := f.session.ExecBatch(ctx, &batch); err != nil {
+		if _, err := batch.Exec(ctx); err != nil {
 			t.Fatal(err)
 		}
 		var got smRecord
@@ -68,22 +64,17 @@ func TestStructMapping(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		add, err := addPrepared.Worker()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer add.Close()
 		if err := truncateTable(t, f.session, counters); err != nil {
 			t.Fatal(err)
 		}
 		batch.Reset()
 		batch.Kind = cql.CounterBatch
 		for _, h := range []hit{{K: 1, Hits: 2}, {K: 1, Hits: 3}} {
-			if err := add.AddToBatch(&batch, h); err != nil {
+			if err := addPrepared.AddToBatch(&batch, h); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if _, err := f.session.ExecBatch(ctx, &batch); err != nil {
+		if _, err := batch.Exec(ctx); err != nil {
 			t.Fatal(err)
 		}
 		readPrepared, err := f.session.Prepare(ctx, cql.Statement[int32, hit]{
@@ -149,16 +140,11 @@ func TestStructMapping(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		update, err := updatePrepared.Worker()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer update.Close()
 		var batch gocql.Batch
-		if err := update.AddToBatch(&batch, guard{Bucket: 7, ID: r.ID, Name: "batched", Big: r.Big}); err != nil {
+		if err := updatePrepared.AddToBatch(&batch, guard{Bucket: 7, ID: r.ID, Name: "batched", Big: r.Big}); err != nil {
 			t.Fatal(err)
 		}
-		rows, err := f.session.RunConditionalBatch(ctx, &batch, updateRows)
+		rows, err := batch.RunConditional(ctx, updateRows)
 		if err != nil {
 			t.Fatal(err)
 		}

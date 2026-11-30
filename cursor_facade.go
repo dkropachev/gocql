@@ -78,7 +78,7 @@ func (r Rows[R]) Clone() (R, error) { return (implSession.Rows[R])(r).Clone() }
 func (r Rows[R]) Result() cql.Result { return (implSession.Rows[R])(r).Info() }
 
 // CASBatchRows are the rows of a conditional batch sent with
-// Session.RunConditionalBatch. Each row reports whether the batch applied, and
+// Batch.RunConditional. Each row reports whether the batch applied, and
 // Applied reports it over all of them, which is the same rule on Cassandra and
 // ScyllaDB. Which rows the server returns differs: on ScyllaDB row i belongs
 // to statement i, and its Previous comes from the row the server found for
@@ -143,49 +143,68 @@ func (r CASBatchRows[X]) Result() cql.Result { return (implSession.CASBatchRows[
 
 // Page iterates exactly one response page. Borrowed fields expire on
 // advancement or Close unless Retain pins the page. State remains available
-// after Close to resume explicit paging. A Page must not be copied or used concurrently.
+// after Close to resume explicit paging.
+//
+// State resumes after the whole page, not after the last row read: rows the
+// caller leaves unread are skipped by the next page. Request the page size
+// you will serve and read the page to the end; Remaining says how many rows
+// are left.
+//
+// Page is a small value, as Rows is: copies share the page. Each RunPage
+// returns a page of its own, which the driver never reuses, so a Page cannot
+// go stale. A Page must not be used concurrently.
 //
 // The zero Page has no rows, and its State is complete.
-type Page[R any] implSession.Page[R]
+type Page[R any] implSession.PageHandle[R]
 
 // Retain keeps the current row's physical page alive until the lease closes.
 // With no current row it returns cqlerr.ErrNoCurrentRow.
-func (r *Page[R]) Retain() (*PageLease, error) {
-	lease, err := (*implSession.Page[R])(r).Retain()
+func (r Page[R]) Retain() (*PageLease, error) {
+	lease, err := (implSession.PageHandle[R])(r).Retain()
 	return (*PageLease)(lease), err
 }
 
 // NextInto decodes the next row into dst, reporting whether one exists.
-func (r *Page[R]) NextInto(dst *R) bool { return (*implSession.Page[R])(r).NextInto(dst) }
+func (r Page[R]) NextInto(dst *R) bool { return (implSession.PageHandle[R])(r).NextInto(dst) }
 
 // All returns an iterator over the page's remaining rows, as Rows.All does:
 // dst is reused for every row, and with a nil dst each yielded row is an
 // owned copy, as Clone returns it, which the caller may keep after the page
 // closes. The page is closed when the loop ends; State remains available to
-// resume from.
-func (r *Page[R]) All(dst *R) iter.Seq2[*R, error] { return (*implSession.Page[R])(r).All(dst) }
+// resume from. State resumes after the whole page, so a loop that breaks
+// early skips the rows it left, which Remaining counts.
+func (r Page[R]) All(dst *R) iter.Seq2[*R, error] { return (implSession.PageHandle[R])(r).All(dst) }
 
 // Err returns the terminal iteration error, if any.
-func (r *Page[R]) Err() error { return (*implSession.Page[R])(r).Err() }
+func (r Page[R]) Err() error { return (implSession.PageHandle[R])(r).Err() }
 
 // Close stops iteration and releases this execution. It is idempotent and
 // returns the same error each time: the error that ended iteration, if any,
 // or cqlerr.ErrClosed when Worker.Close or Session.Close stopped the execution
 // first.
-func (r *Page[R]) Close() error { return (*implSession.Page[R])(r).Close() }
+func (r Page[R]) Close() error { return (implSession.PageHandle[R])(r).Close() }
 
 // Columns returns the current page's actual immutable result metadata.
-func (r *Page[R]) Columns() cql.Columns { return (*implSession.Page[R])(r).Columns() }
+func (r Page[R]) Columns() cql.Columns { return (implSession.PageHandle[R])(r).Columns() }
 
 // Clone returns an owned copy of the current row, recursively detaching views.
 // With no current row it returns cqlerr.ErrNoCurrentRow.
-func (r *Page[R]) Clone() (R, error) { return (*implSession.Page[R])(r).Clone() }
+func (r Page[R]) Clone() (R, error) { return (implSession.PageHandle[R])(r).Clone() }
 
 // Result returns the page's execution result, as Rows.Result does.
-func (r *Page[R]) Result() cql.Result { return (*implSession.Page[R])(r).Info() }
+func (r Page[R]) Result() cql.Result { return (implSession.PageHandle[R])(r).Info() }
 
-// State returns the paging state, which remains available after Close.
-func (r *Page[R]) State() cql.PageState { return cql.PageState((*implSession.Page[R])(r).State()) }
+// State returns the paging state after the whole page, which remains
+// available after Close. Resuming from it starts at the next page, whether
+// or not every row of this one was read.
+func (r Page[R]) State() cql.PageState {
+	return cql.PageState((implSession.PageHandle[R])(r).State())
+}
+
+// Remaining returns how many rows of the page NextInto has not yet returned:
+// the rows that resuming from State would skip. It keeps its value after
+// Close, and is zero for the zero Page.
+func (r Page[R]) Remaining() int { return (implSession.PageHandle[R])(r).Remaining() }
 
 // RowStream decodes into seeded caller-owned storage. Only a true NextInto
 // publishes a complete row; errors can leave partial destination contents. Buffer
@@ -254,6 +273,29 @@ func (r *RowStream[R]) Result() cql.Result { return (*implSession.RowStream[R])(
 // can be run again into the same storage. The zero RowStream reports false.
 func (r *RowStream[R]) OutputStarted() bool {
 	return (*implSession.RowStream[R])(r).OutputStarted()
+}
+
+// Collect reads every row seq yields into a slice, as slices.Collect does for
+// an iter.Seq, and stops at the first error, returning the rows read before
+// it with the error. seq is the All of a call or a handle, such as
+// Prepared.All, Rows.All or Page.All, and its execution is released when
+// Collect returns.
+//
+// Pass a nil dst to that All, so that each yielded row is an owned copy:
+// with a dst, every row is decoded into dst and its borrowed fields, such as
+// cql.Text and cql.Bytes values, and slices it reused, alias the response or
+// the next row, so the collected rows would share storage.
+//
+//	users, err := gocql.Collect(listUsers.All(ctx, cql.NoParams, nil))
+func Collect[R any](seq iter.Seq2[*R, error]) ([]R, error) {
+	var rows []R
+	for row, err := range seq {
+		if err != nil {
+			return rows, err
+		}
+		rows = append(rows, *row)
+	}
+	return rows, nil
 }
 
 // nilStreamDestination is the error of RowStream.All given a nil dst.

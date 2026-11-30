@@ -7,19 +7,18 @@
 // # Which setting wins
 //
 // A request starts from the session's default profile
-// (config.ConfigBuilder.WithDefaultProfile). Options.Profile, when set,
-// replaces that profile whole, and then each Options field that is set
-// overrides the matching field of the profile: a cql.Option whose Set is
-// true, a non-nil Profile, Retry or Speculation, a non-empty Keyspace or
-// CustomPayload, and a non-zero PageSize. Idempotent, when set,
-// overrides the statement's cql.Statement.Idempotent and the profile's
-// Idempotent.
+// (config.ConfigBuilder.WithDefaultProfile), and each Options field that is
+// set overrides the matching field of that profile: a cql.Option whose Set
+// is true, a non-nil Retry, Speculation, Routing or CQLTraceSampler, a
+// non-empty Keyspace or CustomPayload, and a non-zero PageSize. A field left
+// unset keeps the session's value, so options never reset a setting they do
+// not name. Idempotent, when set, overrides the statement's
+// cql.Statement.Idempotent and the profile's Idempotent.
 //
 // The options of a call to a view made by gocql.Prepared.With are laid over
 // the view's defaults by the same rule, field by field, before they are laid
 // over the profile, so the order, lowest first, is: the session's default
-// profile, Options.Profile (the call's, or else the view's), the view's other
-// fields, and the call's. Observers join, the view's first, and a HostID
+// profile, the view's fields, and the call's. Observers join, the view's first, and a HostID
 // brings its ShardID and AnyShardFallback with it. The cql.Option flags,
 // CQLTrace, NoSessionObserver and AnyShardFallback among them, let a call
 // clear what a view sets: cql.Some(false) replaces the view's cql.Some(true).
@@ -46,12 +45,12 @@ package execopt
 import (
 	"time"
 
-	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	implRouting "github.com/scylladb/gocql/v2/internal/routing"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
-	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/retry"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 // Options overrides execution settings. Its zero value uses session defaults.
@@ -60,17 +59,6 @@ import (
 // or give them to a statement with Prepared.With. Use context deadlines for
 // request time limits without rebuilding options.
 type Options struct { //nolint:govet // field order is the reading order of the API spec, not memory layout
-	// Profile, when not nil, replaces the session's default profile whole
-	// before the other fields override it: a setting the builder did not
-	// choose keeps the driver's default, the one config.NewProfile starts
-	// from, not the session's. Start from Session.DefaultProfile().Builder()
-	// to change a few of the session's settings. Session.CompileOptions
-	// copies the builder, so later calls on it do not reach the compiled
-	// options, and validates it as config.ConfigBuilder.WithDefaultProfile
-	// does: the cql.ValidationError names the builder's setter, such as
-	// "WithPageSize", in its Field, and a zero ProfileBuilder fails with
-	// Field "Profile".
-	Profile *config.ProfileBuilder
 	// Consistency replaces the profile's consistency level when set.
 	Consistency cql.Option[cql.Consistency]
 	// SerialConsistency, when set, replaces the profile's
@@ -124,6 +112,10 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// client-side instrumentation such as OpenTelemetry, which uses
 	// observe.Hooks.
 	CQLTrace cql.Option[bool]
+	// CQLTraceSampler replaces the profile's sampler,
+	// config.ProfileBuilder.WithCQLTraceSampler, for the execution; nil
+	// keeps it. A set CQLTrace still wins over it.
+	CQLTraceSampler func(routing.Info) bool
 	// CustomPayload is copied, including borrowed payload bytes, when compiled.
 	CustomPayload []cql.PayloadEntry
 	// HostID sends the request to the host with this host ID when set,
@@ -150,6 +142,12 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// Retry replaces the profile's retry policy; nil keeps it. Use
 	// retry.NeverRetry{} to disable retries.
 	Retry retry.Policy
+	// Routing replaces the profile's routing policy,
+	// config.ProfileBuilder.WithRouting, for the execution; nil keeps it.
+	// A routing.NewPolicy built with invalid options fails
+	// Session.CompileOptions with its error. HostID, when set, still pins
+	// the request without consulting it.
+	Routing routing.Policy
 	// Speculation replaces the profile's speculation policy; nil keeps it.
 	// Use retry.NoSpeculation{} to disable speculation. Set it on a
 	// statement with Prepared.With to speculate only that statement's
@@ -275,7 +273,8 @@ type StreamLimits struct {
 
 func publicOptions(o implSession.Options) Options {
 	v := Options{
-		Retry: o.Retry, Speculation: o.Speculation, Observer: o.Observer, Keyspace: o.Keyspace,
+		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.PublicPolicy(o.Routing),
+		CQLTraceSampler: o.CQLTraceSampler, Observer: o.Observer, Keyspace: o.Keyspace,
 		CustomPayload: o.CustomPayload, Timeout: o.Timeout, PageTimeout: o.PageTimeout,
 		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, ShardID: o.ShardID,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
@@ -284,9 +283,6 @@ func publicOptions(o implSession.Options) Options {
 	}
 	if o.Now.Set {
 		v.Now = cql.Some(time.Unix(int64(o.Now.Value), 0).UTC())
-	}
-	if o.Profile != nil {
-		v.Profile = implSettings.InternalProfileToPublic[config.Profile](*o.Profile).Builder()
 	}
 	return v
 }

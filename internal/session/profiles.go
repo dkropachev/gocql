@@ -8,19 +8,25 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
+	"github.com/scylladb/gocql/v2/internal/routing"
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/internal/transport"
 	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/retry"
+	routing2 "github.com/scylladb/gocql/v2/routing"
 )
 
 // Options lists execution overrides. Query constructors resolve them once;
 // Session.CompileOptions resolves recurring overrides for one-shot calls.
 type Options struct {
-	Retry                retry.Policy
-	Speculation          retry.SpeculationPolicy
-	Observer             observe.Hooks
-	Profile              *settings.Profile
+	Retry       retry.Policy
+	Speculation retry.SpeculationPolicy
+	Observer    observe.Hooks
+	// Routing replaces the profile's routing policy; nil keeps it.
+	Routing routing.RoutingPolicy
+	// CQLTraceSampler replaces the profile's CQL trace sampler; nil keeps
+	// it.
+	CQLTraceSampler      func(routing2.Info) bool
 	privateStorage       OptionsStorage
 	Keyspace             string
 	CustomPayload        []cql.PayloadEntry
@@ -68,11 +74,14 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 	if base != nil {
 		p = *base
 	}
-	if options.Profile != nil {
-		if err := (*options.Profile).ValidateProfile(); err != nil {
+	if options.Routing != nil {
+		if err := routing.OptionsError(options.Routing); err != nil {
 			return InternalResolvedOptions{}, err
 		}
-		p = *options.Profile
+		p.Routing = options.Routing
+	}
+	if options.CQLTraceSampler != nil {
+		p.CQLTraceSampler = options.CQLTraceSampler
 	}
 	if options.Consistency.Set {
 		p.Consistency = options.Consistency.Value

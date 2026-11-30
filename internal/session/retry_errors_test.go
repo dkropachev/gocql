@@ -30,7 +30,7 @@ func runUnavailable(t *testing.T, profile settings.Profile, timeout time.Duratio
 	defer bound.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(Options{Profile: new(profile)}))
+	page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{}, new(profile))))
 	if page != nil {
 		page.Close()
 	}

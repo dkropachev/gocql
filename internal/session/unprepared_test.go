@@ -75,7 +75,7 @@ func TestUnpreparedCalls(t *testing.T) {
 		entered, release := make(chan struct{}), make(chan struct{})
 		defer close(release)
 		observer := &execVoidObserver{onAttempt: func(routing2.AttemptEvent) { close(entered); <-release }}
-		options := testOptions(Options{Observer: hooksOf(observer), Profile: generalPathProfile()})
+		options := testOptions(withProfile(Options{Observer: hooksOf(observer)}, generalPathProfile()))
 		served := make(chan struct{})
 		go func() {
 			defer close(served)

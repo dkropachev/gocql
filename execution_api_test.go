@@ -11,10 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
+	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/retry"
 )
 
@@ -118,7 +120,7 @@ func waitPooledIdle(t *testing.T, s *Session, what string) {
 	}
 }
 
-// TestApplyBatch sends conditional batches with ApplyBatch: one that applied,
+// TestApplyBatch sends conditional batches with Batch.Apply: one that applied,
 // one that did not, on Cassandra's one row or ScyllaDB's row per statement,
 // and one whose rows disagree, then a result with no rows and a cancelled
 // context, which fail. Each call releases its pooled query before it
@@ -156,12 +158,12 @@ func TestApplyBatch(t *testing.T) {
 		{"rows disagree", casAppliedBody(true, false), 2, false},
 	} {
 		answer.Store(&c.body)
-		applied, result, err := s.ApplyBatch(ctx, &batch)
+		applied, result, err := batch.Apply(ctx)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		if applied != c.applied || result.Attempts != 1 || result.FetchedRows != c.rows {
-			t.Fatalf("%s: ApplyBatch = %v, %+v; want %v from %d rows of one attempt", c.name, applied, result, c.applied, c.rows)
+			t.Fatalf("%s: Batch.Apply = %v, %+v; want %v from %d rows of one attempt", c.name, applied, result, c.applied, c.rows)
 		}
 		waitPooledIdle(t, s, c.name)
 	}
@@ -169,18 +171,18 @@ func TestApplyBatch(t *testing.T) {
 	// cancelled context; either way the call releases its pooled query.
 	empty := casAppliedBody()
 	answer.Store(&empty)
-	if applied, result, err := s.ApplyBatch(ctx, &batch); err == nil || applied || result.Attempts != 1 {
-		t.Fatalf("ApplyBatch of a result with no rows = %v, %+v, %v; want an error after one attempt", applied, result, err)
+	if applied, result, err := batch.Apply(ctx); err == nil || applied || result.Attempts != 1 {
+		t.Fatalf("Batch.Apply of a result with no rows = %v, %+v, %v; want an error after one attempt", applied, result, err)
 	}
 	waitPooledIdle(t, s, "no rows")
 	cancelled, cancelNow := context.WithCancel(ctx)
 	cancelNow()
-	if applied, _, err := s.ApplyBatch(cancelled, &batch); !errors.Is(err, context.Canceled) || applied {
-		t.Fatalf("ApplyBatch with a cancelled context = %v, %v; want context.Canceled", applied, err)
+	if applied, _, err := batch.Apply(cancelled); !errors.Is(err, context.Canceled) || applied {
+		t.Fatalf("Batch.Apply with a cancelled context = %v, %v; want context.Canceled", applied, err)
 	}
 	waitPooledIdle(t, s, "cancelled")
-	if _, _, err := s.ApplyBatch(ctx, &batch, execopt.CompiledOptions{}, execopt.CompiledOptions{}); !errors.As(err, new(*cql.ValidationError)) {
-		t.Fatalf("ApplyBatch with two options = %v, want a cql.ValidationError", err)
+	if _, _, err := batch.Apply(ctx, execopt.CompiledOptions{}, execopt.CompiledOptions{}); !errors.As(err, new(*cql.ValidationError)) {
+		t.Fatalf("Batch.Apply with two options = %v, want a cql.ValidationError", err)
 	}
 
 	ordinary, err := s.Prepare(ctx, gridUpdate(cql.OrdinaryStatement))
@@ -192,11 +194,11 @@ func TestApplyBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent := len(srv.sent())
-	if _, _, err := s.ApplyBatch(ctx, &plain); !errors.As(err, new(*cql.ValidationError)) {
-		t.Fatalf("ApplyBatch of an ordinary batch = %v, want a cql.ValidationError", err)
+	if _, _, err := plain.Apply(ctx); !errors.As(err, new(*cql.ValidationError)) {
+		t.Fatalf("Batch.Apply of an ordinary batch = %v, want a cql.ValidationError", err)
 	}
 	if len(srv.sent()) != sent {
-		t.Fatal("ApplyBatch sent an ordinary batch")
+		t.Fatal("Batch.Apply sent an ordinary batch")
 	}
 	// A BATCH response is a single page: paging options are rejected, naming
 	// the field, before anything is sent.
@@ -205,11 +207,11 @@ func TestApplyBatch(t *testing.T) {
 		"Prefetch": {Prefetch: cql.Some(false)},
 	} {
 		compiled := s.MustCompileOptions(options)
-		if _, _, err := s.ApplyBatch(ctx, &batch, compiled); !isValidationField(err, field) {
-			t.Fatalf("ApplyBatch with %s = %v, want a %s cql.ValidationError", field, err, field)
+		if _, _, err := batch.Apply(ctx, compiled); !isValidationField(err, field) {
+			t.Fatalf("Batch.Apply with %s = %v, want a %s cql.ValidationError", field, err, field)
 		}
-		if _, err := s.ExecBatch(ctx, &plain, compiled); !isValidationField(err, field) {
-			t.Fatalf("ExecBatch with %s = %v, want a %s cql.ValidationError", field, err, field)
+		if _, err := plain.Exec(ctx, compiled); !isValidationField(err, field) {
+			t.Fatalf("Batch.Exec with %s = %v, want a %s cql.ValidationError", field, err, field)
 		}
 	}
 	if len(srv.sent()) != sent {
@@ -238,8 +240,26 @@ func TestApplyBatch(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.ApplyBatch(ctx, &batch); !errors.Is(err, cqlerr.ErrClosed) {
-		t.Fatalf("ApplyBatch after Close = %v, want cqlerr.ErrClosed", err)
+	if _, _, err := batch.Apply(ctx); !errors.Is(err, cqlerr.ErrClosed) {
+		t.Fatalf("Batch.Apply after Close = %v, want cqlerr.ErrClosed", err)
+	}
+}
+
+// TestEmptyBatch sends a batch with no members, which belongs to no session:
+// every send fails with the batch's cql.ValidationError before anything is
+// sent, and a nil batch does too.
+func TestEmptyBatch(t *testing.T) {
+	ctx := context.Background()
+	for _, batch := range []*Batch{new(Batch), nil} {
+		if _, err := batch.Exec(ctx); !isValidationField(err, "batch") {
+			t.Errorf("Exec of %v = %v, want a batch cql.ValidationError", batch, err)
+		}
+		if applied, _, err := batch.Apply(ctx); !isValidationField(err, "batch") || applied {
+			t.Errorf("Apply of %v = %v, %v, want a batch cql.ValidationError", batch, applied, err)
+		}
+		if _, err := batch.RunConditional(ctx, cql.CASApplied); !isValidationField(err, "batch") {
+			t.Errorf("RunConditional of %v = %v, want a batch cql.ValidationError", batch, err)
+		}
 	}
 }
 
@@ -496,6 +516,40 @@ func TestUnpreparedCommand(t *testing.T) {
 	}
 	if len(srv.sent()) != 1 {
 		t.Fatal("UnpreparedCommand with two options sent a request")
+	}
+}
+
+// TestSessionDefaultProfile reads back the default profile a session was
+// configured with, as a copy, and the driver's default for a zero Session.
+func TestSessionDefaultProfile(t *testing.T) {
+	if got, want := new(Session).DefaultProfile(), defaultProfile(); got.PageSize != want.PageSize || got.Consistency != want.Consistency || got.Timeout != want.Timeout {
+		t.Fatalf("zero Session.DefaultProfile() = %+v, want the driver's default %+v", got, want)
+	}
+	cfg, err := config.New(config.ScyllaV4, "127.0.0.1").
+		WithDefaultProfile(config.NewProfile().WithPageSize(10).WithConsistency(cql.ConsistencyLocalOne).WithTimeout(3 * time.Second)).
+		Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := implSettings.InternalResolvePublic(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _, _ := runtimeTestSession(t, 1)
+	defer func() { _ = s.Close() }()
+	runtimeFor(s).InternalSetProfile(resolved.DefaultProfile)
+	profile := s.DefaultProfile()
+	if profile.PageSize != 10 || profile.Consistency != cql.ConsistencyLocalOne || profile.Timeout != 3*time.Second {
+		t.Fatalf("Session.DefaultProfile() = %+v, want page size 10, LOCAL_ONE, 3s", profile)
+	}
+	// The profile is a copy, and one the driver returned: a builder derived
+	// from it validates, and changing it leaves the session's alone.
+	if err := profile.Builder().WithPageSize(20).Validate(); err != nil {
+		t.Fatalf("Builder of Session.DefaultProfile(): %v", err)
+	}
+	profile.PageSize = 20
+	if again := s.DefaultProfile(); again.PageSize != 10 {
+		t.Fatalf("Session.DefaultProfile().PageSize = %d after changing a copy, want 10", again.PageSize)
 	}
 }
 

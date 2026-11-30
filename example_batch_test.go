@@ -34,8 +34,8 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 )
 
-// ExampleSession_ExecBatch builds a batch one statement at a time and sends it.
-func ExampleSession_ExecBatch() {
+// ExampleBatch_Exec builds a batch one statement at a time and sends it.
+func ExampleBatch_Exec() {
 	// Assumes example.batches(pk int, ck int, description text, PRIMARY KEY(pk, ck)).
 	ctx := context.Background()
 	cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithKeyspace("example").Build()
@@ -72,7 +72,7 @@ func ExampleSession_ExecBatch() {
 			log.Fatal(err)
 		}
 	}
-	if _, err := session.ExecBatch(ctx, &batch); err != nil {
+	if _, err := batch.Exec(ctx); err != nil {
 		log.Fatal(err)
 	}
 	var row item

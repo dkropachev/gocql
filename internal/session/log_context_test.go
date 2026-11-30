@@ -60,7 +60,7 @@ func TestRequestLogContext(t *testing.T) {
 		want    []any
 	}{
 		{"Direct", Options{Observer: panics}, []any{"caller"}},
-		{"General", Options{Observer: panics, Profile: generalPathProfile()}, []any{"caller"}},
+		{"General", withProfile(Options{Observer: panics}, generalPathProfile()), []any{"caller"}},
 		{"RequestHook", Options{Observer: withRequest}, []any{"request", "request"}},
 	} {
 		handler.mu.Lock()

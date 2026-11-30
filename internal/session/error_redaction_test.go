@@ -133,7 +133,7 @@ func TestErrorsDoNotLeakBoundValues(t *testing.T) {
 					defer bound.Close()
 					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 					defer cancel()
-					opts := Options{Profile: new(profile), Idempotent: cql.Some(true), Observer: hooksOf(panickingObserver{})}
+					opts := withProfile(Options{Idempotent: cql.Some(true), Observer: hooksOf(panickingObserver{})}, new(profile))
 					if tc.timeout > 0 {
 						opts.Timeout = cql.Some(tc.timeout)
 					}

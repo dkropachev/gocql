@@ -6,7 +6,7 @@ commitment; reconsider each one after the release, with user feedback.
 
 ## Register held pooled queries once
 
-`Prepared.Run` and `Session.RunConditionalBatch` register the pooled query their rows
+`Prepared.Run` and `Batch.RunConditional` register the pooled query their rows
 hold, so that `Session.Close` stops open rows and dropped rows release their
 query (`internal/session/query_registry.go`). The registration allocates a
 registry entry and a GC cleanup on every call: three allocations, the only

@@ -10,37 +10,28 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/settings"
+	routing2 "github.com/scylladb/gocql/v2/routing"
 )
 
 // TestOptionPrecedence pins the order the config and execopt package docs
-// describe: the session's default profile, then Options.Profile replacing it
-// whole, then each set Options field.
+// describe: the session's default profile, then each set Options field, while
+// a field left unset keeps the session's value.
 func TestOptionPrecedence(t *testing.T) {
 	session := settings.InternalDefaultProfile()
 	session.Consistency = cql.ConsistencyOne
 	session.PageTimeout = 5 * time.Second
 	session.Timeout = time.Second
+	sessionRouting := goroutineRouting{settings.DefaultConfig("localhost").DefaultProfile.Routing}
+	session.Routing = sessionRouting
+	sessionSampled := false
+	session.CQLTraceSampler = func(routing2.Info) bool { sessionSampled = true; return false }
 
 	r, err := resolveOptionValues(&session, Options{})
 	if err != nil || r.InternalProfile.Consistency != cql.ConsistencyOne || r.InternalProfile.PageTimeout != 5*time.Second {
 		t.Fatalf("session profile not applied: %+v, %v", r.InternalProfile, err)
 	}
 
-	replacement := settings.InternalDefaultProfile()
-	replacement.Consistency = cql.ConsistencyTwo
-	r, err = resolveOptionValues(&session, Options{Profile: &replacement})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r.InternalProfile.Consistency != cql.ConsistencyTwo {
-		t.Errorf("Options.Profile consistency = %v, want TWO", r.InternalProfile.Consistency)
-	}
-	if r.InternalProfile.PageTimeout != replacement.PageTimeout || r.InternalProfile.Timeout != replacement.Timeout {
-		t.Errorf("Options.Profile merged with the session profile instead of replacing it: %+v", r.InternalProfile)
-	}
-
 	r, err = resolveOptionValues(&session, Options{
-		Profile:     &replacement,
 		Consistency: cql.Some(cql.ConsistencyThree),
 		Timeout:     cql.Some(2 * time.Second),
 	})
@@ -49,6 +40,29 @@ func TestOptionPrecedence(t *testing.T) {
 	}
 	if r.InternalProfile.Consistency != cql.ConsistencyThree || r.InternalProfile.Timeout != 2*time.Second {
 		t.Errorf("Options fields did not override the profile: %+v", r.InternalProfile)
+	}
+	if r.InternalProfile.PageTimeout != 5*time.Second || r.InternalProfile.Routing != sessionRouting || r.InternalProfile.CQLTraceSampler == nil {
+		t.Errorf("unset Options fields did not keep the session's: %+v", r.InternalProfile)
+	}
+
+	// Routing and CQLTraceSampler replace the session's when set.
+	ownRouting := goroutineRouting{settings.DefaultConfig("localhost").DefaultProfile.Routing}
+	ownSampled := false
+	r, err = resolveOptionValues(&session, Options{
+		Routing:         &ownRouting,
+		CQLTraceSampler: func(routing2.Info) bool { ownSampled = true; return true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.InternalProfile.Routing != &ownRouting {
+		t.Errorf("Options.Routing did not replace the session's: %v", r.InternalProfile.Routing)
+	}
+	if !r.InternalProfile.CQLTraceSampler(routing2.Info{}) || !ownSampled || sessionSampled {
+		t.Error("Options.CQLTraceSampler did not replace the session's")
+	}
+	if r.InternalProfile.Consistency != cql.ConsistencyOne {
+		t.Errorf("Options.Routing reset the session's consistency: %v", r.InternalProfile.Consistency)
 	}
 
 	// A zero PageSize keeps the profile's; any other replaces it.
@@ -88,7 +102,7 @@ func TestOptionTimeoutsReplace(t *testing.T) {
 				options Options
 			}{
 				{name: "SessionProfile", session: &profile},
-				{name: "OptionsProfile", options: Options{Profile: &profile}},
+				{name: "OptionsOverProfile", session: &profile, options: Options{Consistency: cql.Some(cql.ConsistencyOne)}},
 			} {
 				options := base.options
 				options.Timeout, options.PageTimeout = cql.Some(tc.option), cql.Some(tc.option)

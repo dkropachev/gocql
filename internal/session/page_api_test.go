@@ -46,9 +46,18 @@ func TestPageAPI(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if n := page.Remaining(); n != 1 {
+				t.Fatalf("Remaining before reading = %d, want 1", n)
+			}
 			var view cql.Bytes
 			if !page.NextInto(&view) {
 				t.Fatal(page.Err())
+			}
+			if n := page.Remaining(); n != 0 {
+				t.Fatalf("Remaining after reading = %d, want 0", n)
+			}
+			if n := (publicPage[cql.Bytes]{}).Remaining(); n != 0 {
+				t.Fatalf("Remaining of the zero Page = %d, want 0", n)
 			}
 			clone, err := page.Clone()
 			if err != nil {

@@ -129,7 +129,7 @@ func TestBatch(t *testing.T) {
 				cassandraAdd(t, batch, insert, []cql.Value{cql.IntValue(1)})
 				cassandraAdd(t, batch, insert, []cql.Value{cql.IntValue(2)})
 				require.Equal(t, 2, batch.Len())
-				result, err := session.ExecBatch(ctx, batch, bindOptions(session, options))
+				result, err := batch.Exec(ctx, bindOptions(session, options))
 				require.NoError(t, err)
 				require.Equal(t, 1, result.Attempts)
 				require.Greater(t, result.AttemptLatency, time.Duration(0))
@@ -203,7 +203,7 @@ func TestBatch(t *testing.T) {
 				Params:      cql.DynamicParams,
 				BindMarkers: cql.NewColumns(cql.ColumnSpec{Name: "val", Type: inet}),
 			}, []cql.Value{cql.NullValue()}))
-			_, err := session.ExecBatch(ctx, batch)
+			_, err := batch.Exec(ctx)
 			require.Error(t, err, "expected to get error for invalid query in batch")
 			var server cqlerr.ServerError
 			require.ErrorAs(t, err, &server)
@@ -264,7 +264,7 @@ func TestBatch(t *testing.T) {
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
 			cassandraAdd(t, batch, prepared, []cql.Value{cql.IntValue(1), cql.TextValue("val1")})
 			cassandraAdd(t, batch, prepared, []cql.Value{cql.IntValue(2), cql.TextValue("val2")})
-			_, err = session.ExecBatch(ctx, batch, bindOptions(session, execopt.Options{Keyspace: keyspace}))
+			_, err = batch.Exec(ctx, bindOptions(session, execopt.Options{Keyspace: keyspace}))
 			require.NoError(t, err)
 			rows, err := v2Query(ctx, session, "SELECT id, value FROM "+keyspace+".batch_keyspace")
 			require.NoError(t, err)
@@ -293,7 +293,7 @@ func TestBatch(t *testing.T) {
 			require.NoError(t, v2CreateTable(ctx, session, fmt.Sprintf(`CREATE TABLE %s (id int primary key, val text)`, table)))
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
 			cassandraAdd(t, batch, cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s (id, val) VALUES (?, ?) USING TTL 20", table), execopt.PrepareOptions{}), []cql.Value{cql.IntValue(1), cql.TextValue("val")})
-			_, err := session.ExecBatch(ctx, batch, bindOptions(session, execopt.Options{Now: cql.Some(time.Unix(0, 0))}))
+			_, err := batch.Exec(ctx, bindOptions(session, execopt.Options{Now: cql.Some(time.Unix(0, 0))}))
 			require.NoError(t, err)
 
 			prepared, err := session.Prepare(ctx, cql.Statement[int32, int32]{CQL: fmt.Sprintf(`SELECT TTL(val) FROM %s WHERE id = ?`, table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.Int32Codec)}, execopt.PrepareOptions{})
@@ -319,7 +319,7 @@ func TestBatch(t *testing.T) {
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
 			cassandraAdd(t, batch, insert, []cql.Value{cql.IntValue(1), cql.TextValue("val")})
 			cassandraAdd(t, batch, insert, []cql.Value{cql.IntValue(2), cql.TextValue("val")})
-			_, err := session.ExecBatch(ctx, batch)
+			_, err := batch.Exec(ctx)
 			require.NoError(t, err)
 			for _, id := range []int32{1, 2} {
 				row, err := v2ReadOne(ctx, session, fmt.Sprintf((`SELECT writetime(val) AS written FROM `+fixtureKeyspace("")+`.%s WHERE id = ?`), table), cql.IntValue(id))

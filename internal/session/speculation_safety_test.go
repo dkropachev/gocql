@@ -42,7 +42,7 @@ func TestSpeculationSafety(t *testing.T) {
 			time.Sleep(50 * time.Millisecond) // well past the 1ms speculation delay
 			_, _ = peers[0].Write(typedTestResponse(t, 4, stream, runtimeRowsBody(nil, "row")))
 		}()
-		if err := run(&Options{Profile: profileFor(routes, retry.Safe{})}); err != nil {
+		if err := run(new(withProfile(Options{}, profileFor(routes, retry.Safe{})))); err != nil {
 			t.Fatal(err)
 		}
 		peers[1].Close()
@@ -70,7 +70,7 @@ func TestSpeculationSafety(t *testing.T) {
 			}
 			_, _ = peers[1].Write(typedTestResponse(t, 4, stream, runtimeRowsBody(nil, "row")))
 		}()
-		if err := run(&Options{Profile: profileFor(routes, retry.NeverRetry{}), Idempotent: cql.Some(true)}); err != nil {
+		if err := run(new(withProfile(Options{Idempotent: cql.Some(true)}, profileFor(routes, retry.NeverRetry{})))); err != nil {
 			t.Fatal(err)
 		}
 		deadline := time.Now().Add(5 * time.Second)
@@ -121,7 +121,7 @@ func TestSpeculationSafety(t *testing.T) {
 			_, _ = peers[1].Write(serverError(t, stream, cqlerr.CodeOverloaded, nil))
 			close(release)
 		}()
-		err := run(&Options{Profile: profileFor(routes, retry.NeverRetry{}), Idempotent: cql.Some(true)})
+		err := run(new(withProfile(Options{Idempotent: cql.Some(true)}, profileFor(routes, retry.NeverRetry{}))))
 		failure, ok := errors.AsType[*cqlerr.ExecutionError](err)
 		if !ok {
 			t.Fatalf("not an ExecutionError: %v", err)
@@ -160,7 +160,7 @@ func TestSpeculationSafety(t *testing.T) {
 		ctx, cancel := context.WithCancel(bounded)
 		defer cancel()
 		go func() { wg.Wait(); cancel() }()
-		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(Options{Profile: profileFor(routes, retry.NeverRetry{}), Idempotent: cql.Some(true)}))
+		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: cql.Some(true)}, profileFor(routes, retry.NeverRetry{}))))
 		if page != nil {
 			page.Close()
 		}
@@ -215,7 +215,7 @@ func TestSpeculationSafety(t *testing.T) {
 			}
 			_, _ = peers[2].Write(typedTestResponse(t, 4, stream, runtimeRowsBody(nil, "row")))
 		}()
-		if err := run(&Options{Profile: profileFor(routes, retry.Safe{}), Idempotent: cql.Some(true)}); err != nil {
+		if err := run(new(withProfile(Options{Idempotent: cql.Some(true)}, profileFor(routes, retry.Safe{})))); err != nil {
 			t.Fatal(err)
 		}
 		deadline := time.Now().Add(5 * time.Second)

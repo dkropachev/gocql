@@ -761,7 +761,7 @@ fallback.
 Package-level functions exist only where a method cannot express them. Go 1.27
 methods may declare their own type parameters, so the generic operations are
 methods on the type that owns them (`Session.Prepare`, `Session.PrepareStream`,
-`Session.RunConditionalBatch`, `Session.Unprepared*`, `Prepared.Worker`,
+`Batch.RunConditional`, `Session.Unprepared*`, `Prepared.Worker`,
 `PreparedStream.Worker`). Settings that only refine a builder are methods of
 the builder, not values made by a function: pool size and a fixed TLS
 configuration are `ConfigBuilder` methods. Client routes are plain
@@ -848,7 +848,7 @@ func (p *Prepared[P, R]) One(context.Context, P, *R, ...execopt.CompiledOptions)
 func (p *Prepared[P, R]) Each(context.Context, P, *R, func(*R) error, ...execopt.CompiledOptions) (Result, error)
 func (p *Prepared[P, R]) All(context.Context, P, *R, ...execopt.CompiledOptions) iter.Seq2[*R, error]
 func (p *Prepared[P, R]) Run(context.Context, P, ...execopt.CompiledOptions) (Rows[R], error)                // holds a pooled query until closed
-func (p *Prepared[P, R]) RunPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) (*Page[R], error) // 0..cql.Unpaged
+func (p *Prepared[P, R]) RunPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) (Page[R], error) // 0..cql.Unpaged
 func (p *Prepared[P, R]) AddToBatch(*Batch, P) error
 func (p *Prepared[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error)
 func (p *Prepared[P, R]) With(execopt.CompiledOptions) *Prepared[P, R] // a view with its own defaults, sharing the preparation and pool; call options are laid over them field by field
@@ -868,21 +868,20 @@ func (w *Worker[P, R]) One(context.Context, P, *R) (bool, Result, error)
 func (w *Worker[P, R]) Apply(context.Context, P) (applied bool, Result, error)
 func (w *Worker[P, R]) All(context.Context, P, *R) iter.Seq2[*R, error]
 func (w *Worker[P, R]) Run(context.Context, P) (Rows[R], error)
-func (w *Worker[P, R]) RunPage(context.Context, P, cql.PageState, int) (*Page[R], error) // page size: 0 resolved, cql.Unpaged
-func (w *Worker[P, R]) AddToBatch(*Batch, P) error
+func (w *Worker[P, R]) RunPage(context.Context, P, cql.PageState, int) (Page[R], error) // page size: 0 resolved, cql.Unpaged
 func (w *Worker[P, R]) Close() error                 // stop at once; returns nil
 func (w *Worker[P, R]) Wait(context.Context) error   // join the drain
 
-func (s *Session) ExecBatch(context.Context, *Batch, ...execopt.CompiledOptions) (Result, error)          // sends batch.Kind; PageSize and Prefetch rejected
-func (s *Session) ApplyBatch(context.Context, *Batch, ...execopt.CompiledOptions) (bool, Result, error)
-func (s *Session) RunConditionalBatch[X any](context.Context, *Batch, cql.RowDecoder[cql.CASResult[X]], ...execopt.CompiledOptions) (CASBatchRows[X], error) // cql.CASApplied: [applied] alone
+// A batch sends itself on the session of its members; an empty batch is rejected.
+func (b *Batch) Exec(context.Context, ...execopt.CompiledOptions) (Result, error)          // sends b.Kind; PageSize and Prefetch rejected
+func (b *Batch) Apply(context.Context, ...execopt.CompiledOptions) (bool, Result, error)
+func (b *Batch) RunConditional[X any](context.Context, cql.RowDecoder[cql.CASResult[X]], ...execopt.CompiledOptions) (CASBatchRows[X], error) // cql.CASApplied: [applied] alone
 ```
 
 A view made by Prepared.With keeps its execopt.CompiledOptions as defaults, and
 the options a call passes are laid over them field by field, as options are
 laid over a profile: the order, lowest first, is the session's default
-profile, execopt.Options.Profile (the call's, else the view's), the view's other
-fields, then the call's. Observers join, view first; a HostID brings its
+profile, the view's fields, then the call's. Observers join, view first; a HostID brings its
 ShardID and AnyShardFallback. The combination is compiled once and cached in a
 few atomic slots on the view, keyed by the call's compiled options, so a warm
 call allocates nothing, also when one set of options is shared by many views.
@@ -942,8 +941,8 @@ replacement never changes an active execution's retry or continuation options.
 A worker call while a Rows, Page or RowStream of the worker is open, or while another
 goroutine's call runs, returns cqlerr.ErrBusy. Cancellation may return while accepted
 transport writes or callbacks still drain; the worker's next execution waits for
-that drain within its own context instead of returning ErrBusy. AddToBatch
-uses storage of its own and works during the drain. Close() stops
+that drain within its own context instead of returning ErrBusy.
+Prepared.AddToBatch uses storage of its own and works during a worker's drain. Close() stops
 the worker, cancels a running call (which returns an error matching
 context.Canceled), stops an open handle with cqlerr.ErrClosed, and returns at once; Wait(ctx) joins the drain, returning ctx.Err() when ctx ends
 first, and Session.Close joins the rest. The session refers to an open worker
@@ -1018,16 +1017,17 @@ func (r Rows[R]) Clone() (R, error)
 func (r Rows[R]) Result() Result
 func (r Rows[R]) Columns() cql.Columns
 
-type Page[R any] struct { /* exactly one response page */ }
-func (p *Page[R]) NextInto(dst *R) bool
-func (p *Page[R]) All(dst *R) iter.Seq2[*R, error] // closes the page; State stays readable
-func (p *Page[R]) Err() error
-func (p *Page[R]) Close() error
-func (p *Page[R]) Retain() (*PageLease, error)
-func (p *Page[R]) Clone() (R, error)
-func (p *Page[R]) State() cql.PageState
-func (p *Page[R]) Result() Result
-func (p *Page[R]) Columns() cql.Columns
+type Page[R any] struct { /* value handle: exactly one response page, never reused */ }
+func (p Page[R]) NextInto(dst *R) bool
+func (p Page[R]) All(dst *R) iter.Seq2[*R, error] // closes the page; State stays readable
+func (p Page[R]) Err() error
+func (p Page[R]) Close() error
+func (p Page[R]) Retain() (*PageLease, error)
+func (p Page[R]) Clone() (R, error)
+func (p Page[R]) State() cql.PageState // after the whole page, read or not
+func (p Page[R]) Remaining() int       // rows not yet read; kept after Close
+func (p Page[R]) Result() Result
+func (p Page[R]) Columns() cql.Columns
 
 type PageLease struct { /* stable shared reference to receive storage */ }
 func (l *PageLease) Close() error // returns nil
@@ -1476,7 +1476,6 @@ type CompiledOptions struct { /* frozen, resolved options */ }
 func (CompiledOptions) Values() Options          // a copy, to derive other options
 
 type Options struct {
-    Profile *config.ProfileBuilder                // replaces the session profile whole; validated and copied when compiled
     Consistency cql.Option[cql.Consistency]
     SerialConsistency cql.Option[cql.Consistency] // cql.ConsistencySerial or cql.ConsistencyLocalSerial; unset inherits
     Timeout cql.Option[time.Duration]             // replaces the profile timeout; Some(0): no limit
@@ -1492,6 +1491,8 @@ type Options struct {
     ShardID cql.Option[uint32]                    // strict unless AnyShardFallback
     AnyShardFallback cql.Option[bool]             // Some(true) requires ShardID: may use another shard of HostID
     Retry retry.Policy                            // nil inherits; retry.NeverRetry{} disables
+    Routing routing.Policy                        // nil inherits; invalid routing.NewPolicy options fail compiling
+    CQLTraceSampler func(routing.Info) bool       // nil inherits; a set CQLTrace wins
     Speculation retry.SpeculationPolicy           // nil inherits; retry.NoSpeculation{} disables
     Observer observe.Hooks                        // joined after the session's hooks
     NoSessionObserver cql.Option[bool]            // Some(true) leaves the session's observer out
@@ -1514,7 +1515,7 @@ type Profile struct {
     /* unexported built mark */
 }
 func NewProfile() *ProfileBuilder // starts from the driver's defaults, not a session's
-func (*ProfileBuilder) Validate() error // as WithDefaultProfile and Options.Profile validate it
+func (*ProfileBuilder) Validate() error // as WithDefaultProfile validates it
 // With* setters: WithConsistency, WithSerialConsistency, WithTimeout,
 // WithPageTimeout, WithPageSize, WithPrefetch, WithRetry, WithRouting,
 // WithSpeculation, WithIdempotent; zero turns WithTimeout off and
@@ -1570,14 +1571,10 @@ no tracing/timestamp/keyspace override. Override validation returns typed
 errors, not panics. A profile is a plain value, made by `ProfileBuilder.Build`:
 it carries an unexported built mark, so a `Profile{...}` literal, whose unset
 fields would be zero rather than the defaults, fails `WithDefaultProfile` at
-Build, and its `Builder()` fails `execopt.Options.Profile` at compile time. A
-copy of a built profile stays built. `execopt.Options.Profile` takes a
-`*config.ProfileBuilder`, which compiling copies and validates as
-`WithDefaultProfile` does: the `cql.ValidationError` names the builder's
-setter in its `Field`, and a zero `ProfileBuilder` fails with `Field`
-`Profile`. Build copies the default profile and compiling copies the
-execopt.Options.Profile builder, so changing a builder or Profile after it
-was handed over has no effect. Admission validates nothing and
+Build. A copy of a built profile stays built. execopt.Options has no profile:
+each of its fields overrides one setting of the session's profile, and a field
+left unset keeps the session's value. Build copies the default profile, so
+changing a builder or Profile after it was handed over has no effect. Admission validates nothing and
 shares the resolved options across attempts/pages; CustomPayload is copied once,
 when the options are compiled.
 Defaults:

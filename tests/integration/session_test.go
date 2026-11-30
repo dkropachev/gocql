@@ -363,8 +363,6 @@ func TestSession(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
 			// The default profile already prefetches one page.
-			profile := config.NewProfile().WithConsistency(cql.ConsistencyAll).WithPageSize(100)
-			require.NoError(t, profile.Validate())
 			// Session setters are replaced by atomic profile snapshots. Fractional
 			// prefetch became a bounded count of zero or one physical page.
 			session := func() *gocql.Session {
@@ -372,7 +370,7 @@ func TestSession(t *testing.T) {
 				(*implSession.Session)(opaqueStorageValue).Data().InternalLogger = logging.Nop()
 				return opaqueStorageValue
 			}()
-			profileOptions, err := resolveOptions(session, execopt.Options{Profile: profile})
+			profileOptions, err := resolveOptions(session, execopt.Options{Consistency: cql.Some(cql.ConsistencyAll), PageSize: 100})
 			require.NoError(t, err)
 			runtimeFor(session).InternalSetProfile(&profileOptions.InternalProfile)
 			defer session.Close()
@@ -395,12 +393,12 @@ func TestSession(t *testing.T) {
 			var row cql.EmptyRow
 			_, err = session.UnpreparedEach(ctx, statement, int32(1), &row, func(*cql.EmptyRow) error { return nil })
 			require.ErrorIs(t, err, cqlerr.ErrNoConnections)
-			_, err = session.ExecBatch(ctx, batch)
+			_, err = batch.Exec(ctx)
 			require.ErrorIs(t, err, cqlerr.ErrNoConnections)
 			require.NoError(t, session.Close())
 			require.True(t, session.Closed())
 			require.NoError(t, session.Close())
-			_, err = session.ExecBatch(ctx, batch)
+			_, err = batch.Exec(ctx)
 			require.ErrorIs(t, err, cqlerr.ErrClosed)
 			_, err = session.UnpreparedExec(ctx, statement, int32(1))
 			require.ErrorIs(t, err, cqlerr.ErrClosed)

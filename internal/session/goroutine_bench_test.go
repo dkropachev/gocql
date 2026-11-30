@@ -62,11 +62,11 @@ func BenchmarkGoroutines(b *testing.B) {
 					// A delay no loopback read reaches: the timer never fires.
 					profile := settings.InternalDefaultProfile()
 					profile.Speculation = constantSpeculation{delay: 50 * time.Millisecond}
-					values.Profile = &profile
+					values = withProfile(values, &profile)
 					values.Idempotent = cql.Some(true)
 				case "retrydelay":
 					// Delayed retries wait in the general execution loop.
-					values.Profile = generalPathProfile()
+					values = withProfile(values, generalPathProfile())
 					values.Retry = delayRetry{delay: 20 * time.Microsecond}
 				}
 				options := testOptions(values)

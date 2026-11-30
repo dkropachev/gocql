@@ -154,7 +154,7 @@ func runtimeSpeculativeLoserWriterKeepsInput(t *testing.T, pageTimeout time.Dura
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	bound := runtimeQuery(t)
-	page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(Options{Profile: handle, Idempotent: cql.Some(true), CustomPayload: []cql.PayloadEntry{{Key: "borrowed", Value: []byte("per-call-payload")}}}))
+	page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: cql.Some(true), CustomPayload: []cql.PayloadEntry{{Key: "borrowed", Value: []byte("per-call-payload")}}}, handle)))
 	if err != nil {
 		t.Fatal(err)
 	}

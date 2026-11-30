@@ -68,7 +68,7 @@ func TestOptions(t *testing.T) {
 				t.Fatalf("empty values bound to %+v, %v; want the zero CompiledOptions", zero.p, err)
 			}
 			set, err := InternalCompileOptions(s, Options{Idempotent: cql.Some(true)})
-			if err != nil || set.p == nil || !set.p.bound {
+			if err != nil || set.p == nil || set.p.rt == nil {
 				t.Fatalf("values not bound to the session: %+v, %v", set.p, err)
 			}
 			if _, err := InternalCompileOptions(nil, Options{Idempotent: cql.Some(true)}); err == nil {
@@ -80,9 +80,7 @@ func TestOptions(t *testing.T) {
 	t.Run("NewOptions", func(t *testing.T) {
 		t.Run("FreezesValues", func(t *testing.T) {
 			payload := []byte("value")
-			profile := settings.InternalDefaultProfile()
-			profile.PageSize = 10
-			values := Options{Profile: &profile, CustomPayload: []cql.PayloadEntry{{Key: "k", Value: payload}}}
+			values := Options{PageSize: 10, CustomPayload: []cql.PayloadEntry{{Key: "k", Value: payload}}}
 			o, err := NewCompiledOptions(nil, values)
 			if err != nil {
 				t.Fatal(err)
@@ -90,12 +88,12 @@ func TestOptions(t *testing.T) {
 			payload[0] = 'X'
 			values.CustomPayload[0].Key = "changed"
 			got := o.Values()
-			if got.Profile.PageSize != 10 || got.CustomPayload[0].Key != "k" || string(got.CustomPayload[0].Value) != "value" {
-				t.Fatalf("frozen options changed: page size %d, payload %q=%q", got.Profile.PageSize, got.CustomPayload[0].Key, got.CustomPayload[0].Value)
+			if got.PageSize != 10 || got.CustomPayload[0].Key != "k" || string(got.CustomPayload[0].Value) != "value" {
+				t.Fatalf("frozen options changed: page size %d, payload %q=%q", got.PageSize, got.CustomPayload[0].Key, got.CustomPayload[0].Value)
 			}
-			got.Profile.PageSize = 30
+			got.PageSize = 30
 			got.CustomPayload[0].Key = "other"
-			if again := o.Values(); again.Profile.PageSize != 10 || again.CustomPayload[0].Key != "k" {
+			if again := o.Values(); again.PageSize != 10 || again.CustomPayload[0].Key != "k" {
 				t.Fatal("Values exposed frozen storage")
 			}
 		})
@@ -110,7 +108,6 @@ func TestOptions(t *testing.T) {
 				"host":         {HostID: cql.Option[cql.UUID]{Set: true}},
 				"shard":        {ShardID: cql.Option[uint32]{Set: true}},
 				"payload keys": {CustomPayload: []cql.PayloadEntry{{Key: "k"}, {Key: "k"}}},
-				"profile":      {Profile: &settings.Profile{}},
 			}
 			for name, values := range invalid {
 				if _, err := NewCompiledOptions(nil, values); err == nil {
@@ -152,13 +149,6 @@ func TestOptions(t *testing.T) {
 				t.Fatal("zero options do not use the session default", r.InternalProfile.PageSize)
 			}
 
-			own := settings.InternalDefaultProfile()
-			own.PageSize = 9
-			fixed := testOptions(Options{Profile: &own})
-			if r := fixed.resolve(rt, &scratch); r != &fixed.p.resolved || r.InternalProfile.PageSize != 9 {
-				t.Fatal("options with a profile not resolved at creation")
-			}
-
 			overrides := Options{Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.ConsistencyOne}}
 			bound, err := NewCompiledOptions(s, overrides)
 			if err != nil {
@@ -182,11 +172,6 @@ func TestOptions(t *testing.T) {
 			if r := bound.resolveFixed(other); r == &bound.p.resolved || r.InternalProfile.PageSize != 11 || r.templates == nil {
 				t.Fatal("bound options not fixed for another session", r.InternalProfile)
 			}
-			// Options that name their own profile and were built without a
-			// session hold on every session.
-			if r := fixed.resolve(other, &scratch); r != &fixed.p.resolved {
-				t.Fatal("profile options resolved again on another session")
-			}
 			unbound := testOptions(overrides)
 			scratch = InternalResolvedOptions{}
 			if r := unbound.resolve(rt, &scratch); r != &scratch || r.InternalProfile.PageSize != 7 {
@@ -199,7 +184,7 @@ func TestOptions(t *testing.T) {
 		t.Run("EncodedAtResolution", func(t *testing.T) {
 			own := settings.InternalDefaultProfile()
 			own.PageSize = 10
-			o := testOptions(Options{Profile: &own, Keyspace: "ks"})
+			o := testOptions(withProfile(Options{Keyspace: "ks"}, &own))
 			resolved := o.p.resolved
 			if resolved.templates == nil {
 				t.Fatal("options resolved without templates")

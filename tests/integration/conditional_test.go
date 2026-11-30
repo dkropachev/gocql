@@ -49,9 +49,8 @@ func TestConditional(t *testing.T) {
 		table := testTableName(t)
 		cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY, v int)", table))
 		insert := cassandraCASPrepared(t, session, fmt.Sprintf("INSERT INTO %s(id,v) VALUES (?,?) IF NOT EXISTS", table), cql.DynamicRows)
-		// A per-call profile derived from the session's keeps its settings.
-		profile := session.DefaultProfile().Builder().WithSerialConsistency(cql.ConsistencySerial)
-		options := session.MustCompileOptions(execopt.Options{Profile: profile})
+		// A per-call override keeps the session's other settings.
+		options := session.MustCompileOptions(execopt.Options{SerialConsistency: cql.Some(cql.ConsistencySerial)})
 		values := []cql.Value{cql.IntValue(1), cql.IntValue(2)}
 		applied, _, err := insert.Apply(t.Context(), values, options)
 		require.NoError(t, err)
@@ -112,7 +111,7 @@ func TestConditional(t *testing.T) {
 		}
 		runCASBatch := func(batch *gocql.Batch, wantApplied bool, wantRows int) {
 			t.Helper()
-			rows, err := session.RunConditionalBatch(context.Background(), batch, cql.CASRows(cql.DynamicRows))
+			rows, err := batch.RunConditional(context.Background(), cql.CASRows(cql.DynamicRows))
 			require.NoError(t, err)
 			defer rows.Close()
 			count := 0
@@ -154,7 +153,7 @@ func TestConditional(t *testing.T) {
 		_, err = session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASResult[cql.DynamicRow]]{CQL: fmt.Sprintf("SELECT revid FROM %s WHERE title=?", table), Params: cql.DynamicParams, Rows: cql.CASRows(cql.DynamicRows)}, execopt.PrepareOptions{})
 		require.Error(t, err)
 		for i := 0; i < 2; i++ {
-			rows, err := session.RunConditionalBatch(context.Background(), seed, cql.CASRows(cql.DynamicRows))
+			rows, err := seed.RunConditional(context.Background(), cql.CASRows(cql.DynamicRows))
 			rows.Close()
 			require.Error(t, err)
 		}
@@ -165,7 +164,7 @@ func TestConditional(t *testing.T) {
 			if batch {
 				b := &gocql.Batch{Kind: cql.LoggedBatch}
 				cassandraAdd(t, b, cassandraDynamicPrepared(t, session, updateCQL, execopt.PrepareOptions{}), updateValues)
-				rows, e := session.RunConditionalBatch(context.Background(), b, badDecoder)
+				rows, e := b.RunConditional(context.Background(), badDecoder)
 				rows.Close()
 				require.Error(t, e)
 			} else {

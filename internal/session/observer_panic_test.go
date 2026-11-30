@@ -151,7 +151,7 @@ func TestObserverPanicsLogged(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		bound := runtimeQuery(t)
-		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(Options{Profile: new(profile), Idempotent: cql.Some(true), Observer: hooks}))
+		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: cql.Some(true), Observer: hooks}, new(profile))))
 		if err != nil {
 			t.Fatal(err)
 		}

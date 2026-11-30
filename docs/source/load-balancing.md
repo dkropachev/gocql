@@ -2,17 +2,17 @@
 
 Set `Profile.Routing` to a typed `routing.Policy` with
 `ProfileBuilder.WithRouting`, in the session's default profile
-(`config.ConfigBuilder.WithDefaultProfile`) or in
-the `execopt.Options.Profile` of an execution, which you derive from the
-session's with `session.DefaultProfile().Builder().WithRouting(policy)` so
-that its other settings stay the session's. The default is token-aware and
+(`config.ConfigBuilder.WithDefaultProfile`), or set `execopt.Options.Routing`
+to route some executions by another policy while their other settings stay
+the session's. The default is token-aware and
 leader-aware with shuffled replicas, and `WithRouting(nil)` restores it.
 `routing.NewPolicy(routing.Options{...})` configures
 datacenter/rack preference, remote fallback, latency ordering, and turns off
 token awareness (`NoTokenAware`), replica shuffling (`FixedReplicaOrder`) or
 leader-aware routing (`NoLeaderAware`). The zero `routing.Options` is the
 default policy. Invalid options, such as a negative `MaxRemoteHostsPerDC`,
-fail `ProfileBuilder.Validate` and `ConfigBuilder.Build` with a
+fail `ProfileBuilder.Validate`, `ConfigBuilder.Build` and
+`Session.CompileOptions` with a
 `cql.ValidationError` whose `Field` names the option
 (`Options.MaxRemoteHostsPerDC`, `Options.Latency.ExclusionThreshold`), and
 so does the policy's `Validate`. `routing.SingleTarget` pins a typed

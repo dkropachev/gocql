@@ -71,7 +71,7 @@ Write portable code this way:
 
 ## Conditional batches
 
-`session.RunConditionalBatch` returns the rows of a conditional batch:
+`batch.RunConditional` returns the rows of a conditional batch:
 
 | Outcome | Cassandra | ScyllaDB |
 |---|---|---|
@@ -80,10 +80,10 @@ Write portable code this way:
 
 A batch is applied only when all its conditions hold. The portable test is: the
 batch was applied if and only if every row reports `Applied`.
-`session.RunConditionalBatch` returns `CASBatchRows`, whose `Applied` makes
+`batch.RunConditional` returns `CASBatchRows`, whose `Applied` makes
 that test for you, reading any rows you have not, and returns an error rather
 than an answer when it cannot tell, for example after the rows were closed
-early. `session.ApplyBatch` makes the same test and returns only its answer,
+early. `batch.Apply` makes the same test and returns only its answer,
 with no rows to close. Both reject a batch whose members are all known not
 to be conditional before sending it.
 

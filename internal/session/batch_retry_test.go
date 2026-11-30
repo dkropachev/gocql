@@ -96,7 +96,7 @@ func testBatchRejected(t *testing.T, kind cql.BatchKind, code cqlerr.ErrorCode, 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err = InternalWrapSession(s).ExecBatch(ctx, &batch, testOptions(Options{Profile: new(profile)}))
+	_, err = InternalWrapSession(s).ExecBatch(ctx, &batch, testOptions(withProfile(Options{}, new(profile))))
 	if len(policy.attempts) == 0 {
 		t.Fatalf("the retry policy saw no attempt: %v", err)
 	}

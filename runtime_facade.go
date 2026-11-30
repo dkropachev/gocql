@@ -8,22 +8,25 @@ import (
 
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/execopt"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
+	"github.com/scylladb/gocql/v2/internal/codec"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 )
 
 // Batch collects statements, each with its values, to send as one CQL
-// BATCH request. Prepared.AddToBatch, Worker.AddToBatch and
-// Session.UnpreparedAddToBatch append a statement; Session.ExecBatch sends
-// the batch, and Session.ApplyBatch or Session.RunConditionalBatch sends a
-// conditional one and reports whether it applied, or returns its rows.
-// Reset empties it for reuse. Once a batch has grown to its working size,
+// BATCH request. Prepared.AddToBatch and Session.UnpreparedAddToBatch append
+// a statement; Exec sends the batch, and Apply or RunConditional sends a
+// conditional one and reports whether it applied, or returns its rows. The
+// batch sends itself on the session its members belong to, as a prepared
+// statement executes on the session that prepared it. Reset empties it for
+// reuse. Once a batch has grown to its working size,
 // appending allocates nothing. A Batch is not safe for
 // concurrent use and must not be copied.
 //
-// Every member must come from the session that sends the batch; members may
-// write tables of different keyspaces. The batch routes by its first member
+// Every member must come from one session, which AddToBatch checks; members
+// may write tables of different keyspaces. The batch routes by its first member
 // whose partition key is known, which needs a prepared member; a batch of
 // unprepared members only has no replica to route to. A batch holds at most
 // MaxBatchStatements statements.
@@ -62,6 +65,74 @@ func (b *Batch) Size() int { return (*implSession.Batch)(b).Size() }
 // Reset clears statements while preserving the batch's reusable capacity and
 // its Kind.
 func (b *Batch) Reset() { (*implSession.Batch)(b).Reset() }
+
+// Exec sends b as one CQL BATCH request of b.Kind on the session its members
+// belong to. A batch with no members is rejected with a cql.ValidationError
+// before anything is sent. A batch known to be conditional is rejected with
+// cqlerr.ErrConditionalExec before it is sent; send it with Apply, or with
+// RunConditional to read its rows. At most one execopt.CompiledOptions may
+// be passed. A BATCH response is a single page, so options that set paging,
+// execopt.Options.PageSize or Prefetch, are rejected with a
+// cql.ValidationError naming the field before anything is sent. Options are
+// compiled once with Session.CompileOptions and reused, for a one-off batch
+// too, so that sending resolves nothing. Do not modify b until the call
+// returns. A reused batch sends without allocating.
+func (b *Batch) Exec(ctx context.Context, options ...execopt.CompiledOptions) (cql.Result, error) {
+	o, ok := oneOption(options)
+	if !ok {
+		return tooManyOptionsResult()
+	}
+	return (*implSession.Batch)(b).Exec(ctx, o)
+}
+
+// RunConditional sends a conditional batch as one CQL BATCH request of b.Kind
+// and returns its rows as CASBatchRows, whose Applied reports whether the
+// batch applied. decoder is a cql.CASRows decoder, typically the Rows of a
+// member's statement; it maps the previous values of the columns it names
+// and skips the rest. To read [applied] alone, pass cql.CASApplied (X is
+// then cql.EmptyRow); Apply does that with nothing to close. A nil decoder
+// does the same, but Go cannot infer X from it, so it needs an explicit type
+// argument. Which rows the server returns differs between Cassandra and
+// ScyllaDB: on ScyllaDB row i belongs to statement i, on Cassandra rows
+// belong to rows of the partition. A batch without a conditional member,
+// declared or inferred (see cql.UnknownStatement), is rejected before it is
+// sent: it has no [applied] to report, so send it with Exec. An empty batch,
+// execopt.CompiledOptions and batch ownership are as for Exec. The rows hold
+// a pooled query until they are closed, as Prepared.Run's do. Once they are
+// closed, a batch sent again with the same X and decoder reuses their
+// storage and allocates nothing.
+func (b *Batch) RunConditional[X any](ctx context.Context, decoder cql.RowDecoder[cql.CASResult[X]], options ...execopt.CompiledOptions) (CASBatchRows[X], error) {
+	o, ok := oneOption(options)
+	if !ok {
+		return CASBatchRows[X]{}, tooManyOptions()
+	}
+	rows, err := (*implSession.Batch)(b).RunConditional(ctx, decoder, o)
+	return CASBatchRows[X](rows), err
+}
+
+// Apply sends a conditional batch as one CQL BATCH request of b.Kind and
+// reports whether it applied, as RunConditional's CASBatchRows.Applied does,
+// without the rows to close: it reads only the [applied] column, through
+// cql.CASApplied, and releases the response before it returns. The Result is
+// that of the execution, and with an error that of the failed execution, as
+// for Exec. A batch whose members are all known not to be conditional is
+// rejected before it is sent, as by RunConditional. An empty batch,
+// execopt.CompiledOptions and batch ownership are as for Exec.
+func (b *Batch) Apply(ctx context.Context, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
+	rows, err := b.RunConditional(ctx, codec.CASApplied, options...)
+	if err != nil {
+		return false, implSession.InternalExecutionErrorResult(err), err
+	}
+	applied, err := rows.Applied()
+	result := rows.Result()
+	if closeErr := rows.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return false, result, err
+	}
+	return applied, result, nil
+}
 
 // MaxBatchStatements is the most statements one Batch can hold: the native
 // protocol counts a BATCH request's statements in an unsigned 16-bit field.

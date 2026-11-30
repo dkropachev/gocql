@@ -8,14 +8,14 @@ conditional: a SELECT or other statement decoded with `CASRows` fails with a
 `cql.ValidationError` before it is sent. When the server returns result
 metadata at prepare time, as ScyllaDB does, `Prepare` also fails if it lacks
 the leading `[applied]` column `CASRows` needs, or if ScyllaDB reports the
-statement is not a lightweight transaction. `Exec` and
-`ExecBatch` reject a statement or batch known to be conditional with
+statement is not a lightweight transaction. `prepared.Exec` and
+`batch.Exec` reject a statement or batch known to be conditional with
 `cqlerr.ErrConditionalExec` before sending it, because the result of a
 conditional write reports whether it applied. `prepared.Apply(ctx, params)`
-returns `(applied, result, err)` for a statement, as `session.ApplyBatch`
+returns `(applied, result, err)` for a statement, as `batch.Apply`
 does for a batch, whatever the statement's row decoder; `Apply` rejects a
 statement known not to be conditional before sending it. Read the previous
-values with `One`, `Each`, `All`, `Run` or `RunConditionalBatch` and a
+values with `One`, `Each`, `All`, `Run` or `batch.RunConditional` and a
 `cql.CASRows` decoder. `One` with a nil destination on a conditional
 statement fails before sending: the row exists whether or not the write
 applied, so it reports nothing. ScyllaDB marks conditional statements in
@@ -46,9 +46,9 @@ own `Idempotent` or `execopt.Options.Idempotent` still does.
 Use `CASRows(decoder)` to decode the applied flag and the returned row through a
 typed `CASResult[R]`. `cql.CASApplied`, which is `CASRows[cql.EmptyRow](nil)`,
 decodes the applied flag alone and skips the returned row. A conditional
-batch is sent with `session.ApplyBatch`, which reports whether it applied
+batch is sent with `batch.Apply`, which reports whether it applied
 and leaves nothing to close, or, to read its rows, with
-`session.RunConditionalBatch`, whose rows iterate like `Rows` and whose
+`batch.RunConditional`, whose rows iterate like `Rows` and whose
 `Applied` reports whether the batch applied. Both reject a batch whose
 members are all known not to be conditional.
 The ordinary `execopt.Options` carries regular and serial consistency; profile defaults

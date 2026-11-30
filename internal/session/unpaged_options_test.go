@@ -33,7 +33,7 @@ func TestUnpagedPageSize(t *testing.T) {
 	if r, err = resolveOptionValues(&profile, Options{PageSize: 100}); err != nil || r.InternalProfile.PageSize != 100 {
 		t.Fatal("override", r.InternalProfile.PageSize, err)
 	}
-	if r, err = resolveOptionValues(nil, Options{Profile: &profile}); err != nil || r.InternalProfile.PageSize != 0 {
+	if r, err = resolveOptionValues(nil, withProfile(Options{}, &profile)); err != nil || r.InternalProfile.PageSize != 0 {
 		t.Fatal("options profile", r.InternalProfile.PageSize, err)
 	}
 	unpaged.Prefetch = cql.Some(1)

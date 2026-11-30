@@ -261,6 +261,16 @@ func (p *Page[R]) State() cql.PageState {
 	}
 	return p.privateStorage.response.State
 }
+
+// Remaining returns how many rows of the page NextInto has not returned, zero
+// for a nil or zero page. It keeps its value after Close.
+func (p *Page[R]) Remaining() int {
+	if p == nil || p.privateStorage.response == nil {
+		return 0
+	}
+	return int(p.privateStorage.response.RowCount - p.privateStorage.index)
+}
+
 func (p *Page[R]) Info() cql.Result {
 	if p == nil || p.privateStorage.response == nil {
 		return cql.Result{}

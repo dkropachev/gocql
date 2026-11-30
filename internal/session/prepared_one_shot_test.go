@@ -314,7 +314,7 @@ func TestPreparedOneShot(t *testing.T) {
 				}
 				call := make(chan error, 1)
 				go func() {
-					_, _, err := p.One(context.Background(), 1, nil, testOptions(Options{Profile: &profile}))
+					_, _, err := p.One(context.Background(), 1, nil, testOptions(withProfile(Options{}, &profile)))
 					call <- err
 				}()
 				r := <-requests

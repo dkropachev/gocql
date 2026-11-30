@@ -49,7 +49,7 @@ values it set.
 ### Dialect-only features
 
 No package holds dialect-only functions: `scylla.BatchStatement`, the last
-one, was replaced by `Session.RunConditionalBatch`, and the `scylla` package
+one, was replaced by `Batch.RunConditional`, and the `scylla` package
 went with it (`docs/package-layout.md`, Dialect packages). Every
 dialect-only feature is a setting or a server behaviour, so none can be gated
 at compile time. A setting that cannot work on another dialect fails there
@@ -161,15 +161,15 @@ the partition.
 Driver handling:
 
 - The same `CASRows` path as a single statement, run through
-  `Session.RunConditionalBatch`, which returns `CASBatchRows`: rows that
+  `Batch.RunConditional`, which returns `CASBatchRows`: rows that
   iterate like `Rows`, plus `Applied`, which applies the rule above
-  (`internal/session/cas_batch.go`). `ExecBatch` rejects a batch known
+  (`internal/session/cas_batch.go`). `Batch.Exec` rejects a batch known
   to be conditional before sending it (`cqlerr.ErrConditionalExec`), and
-  `RunConditionalBatch` one known to have no conditional member, whose VOID
+  `Batch.RunConditional` one known to have no conditional member, whose VOID
   result has no `[applied]`.
 - On ScyllaDB row i is member i, so the caller's row counter is the member
   index; the driver adds no mapping API. The `CASBatchRows` and
-  `RunConditionalBatch` docs state the rule and that it does not hold on Cassandra. An all-NULL
+  `Batch.RunConditional` docs state the rule and that it does not hold on Cassandra. An all-NULL
   previous row, which ScyllaDB sends when no row was found, decodes as no
   previous row. A found row carries at least its partition key, so it decodes
   as one, with NULL clustering columns when it is the static row.
@@ -179,7 +179,7 @@ row count of applied and not-applied batches, `Previous.Set` on applied
 single statements, the previous value of a not-applied one, and no previous
 row for a missing one. On ScyllaDB (2026.3.6) it also asserts that every row
 of a not-applied batch, the ordinary member's included, has `[applied] =
-false`, and that `RunConditionalBatch`'s `Applied` agrees with the rows on
+false`, and that `Batch.RunConditional`'s `Applied` agrees with the rows on
 both servers. It passes against ScyllaDB 2026.3.6 and Cassandra 5.0.9. It
 asserts the ScyllaDB batch row counts exactly, but only that Cassandra's
 not-applied batch has rows. No test covers a batch on an absent partition:
@@ -201,7 +201,7 @@ INSERT, UPDATE, DELETE or BATCH that is declared conditional or decoded with
 decoder's leading `[applied]` column against ScyllaDB's prepared metadata,
 and fails when ScyllaDB reports the statement is not a lightweight
 transaction; Cassandra omits that metadata, so the check waits for EXECUTE.
-`Exec` and `ExecBatch` reject a conditional request before sending it
+`Exec` and `Batch.Exec` reject a conditional request before sending it
 (`cqlerr.ErrConditionalExec`).
 A statement executed with SERIAL or LOCAL_SERIAL consistency is a Paxos read,
 not a conditional statement: `Exec` does not reject it up front, and fails on

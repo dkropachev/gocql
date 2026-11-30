@@ -135,7 +135,7 @@ func TestSessionCloseStopsPrefetch(t *testing.T) {
 	}()
 	b := runtimeQuery(t)
 	defer b.Close()
-	rows := codecTestMust(Run(context.Background(), s, b, testOptions(Options{Profile: handle})))
+	rows := codecTestMust(Run(context.Background(), s, b, testOptions(withProfile(Options{}, handle))))
 	var row cql.Bytes
 	if !rows.NextInto(&row) {
 		t.Fatal("first row", rows.Err())

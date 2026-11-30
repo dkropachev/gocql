@@ -12,21 +12,21 @@ import (
 )
 
 // gridRow is a statement kind of the execution grid in docs/api-surface.md:
-// the type that holds its methods, the prefix and suffix they carry, the
-// options parameter each of them ends in ("" for none), and, for a row whose
-// verbs differ from gridVerbs, its own verbs per column.
+// the type that holds its methods, the prefix they carry, the options
+// parameter each of them ends in ("" for none), and, for a row whose verbs
+// differ from gridVerbs, its own verbs per column.
 type gridRow struct {
-	typ, prefix, suffix, options string
-	verbs                        map[string][]string
+	typ, prefix, options string
+	verbs                map[string][]string
 }
 
 var gridRows = map[string]gridRow{
 	"Throwaway":    {typ: "Session", prefix: "Unprepared", options: "options ...execopt.CompiledOptions"},
 	"Worker-owned": {typ: "Worker"},
 	"Shared":       {typ: "Prepared", options: "options ...execopt.CompiledOptions"},
-	// A batch's one row is whether it applied, and its rows are those of a
-	// conditional batch, so the batch row names those verbs.
-	"Batch": {typ: "Session", suffix: "Batch", options: "options ...execopt.CompiledOptions", verbs: map[string][]string{
+	// A batch sends itself. Its one row is whether it applied, and its rows
+	// are those of a conditional batch, so the batch row names those verbs.
+	"Batch": {typ: "Batch", options: "options ...execopt.CompiledOptions", verbs: map[string][]string{
 		"None": {"Exec"}, "One row": {"Apply"}, "Many rows": {"RunConditional"},
 	}},
 }
@@ -48,7 +48,8 @@ var gridNonExecution = map[string][]string{
 		"HostMetrics", "ID", "Metadata", "Metrics", "MustCompileOptions", "Observer", "Prepare", "PrepareStream",
 		"RefreshMetadata", "Subscribe", "UnpreparedAddToBatch", "UnpreparedApply", "UnpreparedCommand", "Wait",
 	},
-	"Worker":   {"AddToBatch", "Apply", "Close", "Wait"},
+	"Worker":   {"Apply", "Close", "Wait"},
+	"Batch":    {"Len", "Reset", "Size"},
 	"Prepared": {"AddToBatch", "Apply", "BindMarkers", "Columns", "Info", "Routing", "With", "Worker"},
 }
 
@@ -58,7 +59,7 @@ var gridNonExecution = map[string][]string{
 var gridExceptions = map[string]string{
 	// The throwaway none cell for a statement with nothing to bind.
 	"Session.UnpreparedCommand": "options ...execopt.CompiledOptions",
-	// The one-row shape of a conditional statement, as ApplyBatch is of a
+	// The one-row shape of a conditional statement, as Batch.Apply is of a
 	// conditional batch.
 	"Prepared.Apply":          "options ...execopt.CompiledOptions",
 	"Worker.Apply":            "",
@@ -72,7 +73,7 @@ var apiMethod = regexp.MustCompile(`^\t\tgocql\.(\w+) method \(\*?T\) (\w+)(.*)$
 // TestExecutionGrid checks the grid of docs/api-surface.md against the public
 // API: every documented cell method exists, uses its column's verb and its
 // row's prefix, and ends in its row's options form; every other exported
-// method of Session, Worker and Prepared is either in the grid or listed in
+// method of Session, Worker, Prepared and Batch is either in the grid or listed in
 // gridNonExecution, so a new execution method fails until the grid documents
 // it. The throwaway and batch pages cells are empty by design, and the
 // throwaway many-rows cell lacks Run because Run returns a handle.
@@ -116,9 +117,8 @@ func TestExecutionGrid(t *testing.T) {
 					t.Errorf("%s row: %s is not a method of %s", row, method, spec.typ)
 				}
 				verb, ok := strings.CutPrefix(name, spec.prefix)
-				verb, okSuffix := strings.CutSuffix(verb, spec.suffix)
-				if !ok || !okSuffix || !slices.Contains(verbs, verb) {
-					t.Errorf("%s/%s: %s is not one of the verbs %v with the prefix %q and suffix %q", row, col, method, verbs, spec.prefix, spec.suffix)
+				if !ok || !slices.Contains(verbs, verb) {
+					t.Errorf("%s/%s: %s is not one of the verbs %v with the prefix %q", row, col, method, verbs, spec.prefix)
 				}
 				p, ok := params[method]
 				if !ok {

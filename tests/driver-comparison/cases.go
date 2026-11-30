@@ -287,7 +287,7 @@ func (a *v2Adapter) Case(name string, id, n int) (op, error) {
 				}
 			}
 			batch.Kind = kind
-			_, err := a.s.ExecBatch(ctx, &batch)
+			_, err := batch.Exec(ctx)
 			return err
 		}, nil
 	case "F1":
