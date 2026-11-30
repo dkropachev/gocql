@@ -11,7 +11,6 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/event"
 	"github.com/scylladb/gocql/v2/execopt"
-	"github.com/scylladb/gocql/v2/internal/codec"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/metadata"
@@ -208,88 +207,13 @@ func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement cql.Sta
 	return s.internal().UnpreparedAll(ctx, internalStatement(statement), value, dst, o)
 }
 
-// ExecBatch sends batch as one CQL BATCH request of batch.Kind. A batch known to be
-// conditional is rejected with cqlerr.ErrConditionalExec before it is sent;
-// send it with ApplyBatch, or with RunConditionalBatch to read its rows. At
-// most one execopt.CompiledOptions may be passed. A BATCH response is a
-// single page, so options that set paging, execopt.Options.PageSize or
-// Prefetch, are rejected with a cql.ValidationError naming the field before
-// anything is sent. Options are compiled once with CompileOptions and reused, for a
-// one-off batch too, so that sending resolves nothing. Do not modify batch
-// until the call returns. A reused batch sends without allocating.
-func (s *Session) ExecBatch(ctx context.Context, batch *Batch, options ...execopt.CompiledOptions) (cql.Result, error) {
-	var o implSession.CompiledOptions
-	switch len(options) {
-	case 0:
-	case 1:
-		o = implSession.CompiledOptions(options[0])
-	default:
-		return tooManyOptionsResult()
-	}
-	return s.internal().ExecBatch(ctx, (*implSession.Batch)(batch), o)
-}
-
-// RunConditionalBatch sends a conditional batch as one CQL BATCH request of
-// batch.Kind and returns its rows as CASBatchRows, whose Applied reports
-// whether the batch applied. decoder is a cql.CASRows decoder, typically the
-// Rows of a member's statement; it maps the previous values of the columns it
-// names and skips the rest. To read [applied] alone, pass cql.CASApplied
-// (X is then cql.EmptyRow); ApplyBatch does that with nothing to close. A nil
-// decoder does the same, but Go cannot infer X from it, so it needs an
-// explicit type argument. Which rows the server returns differs between
-// Cassandra and ScyllaDB: on ScyllaDB row i belongs to statement i, on
-// Cassandra rows belong to rows of the partition. A batch without a
-// conditional member, declared or inferred (see cql.UnknownStatement), is
-// rejected before it is sent: it has no [applied] to report, so send it with
-// ExecBatch. execopt.CompiledOptions and batch ownership are as for ExecBatch.
-// The rows hold a pooled query until they are closed, as
-// Prepared.Run's do. Once they are closed, a batch sent again with the same X
-// and decoder reuses their storage and allocates nothing.
-func (s *Session) RunConditionalBatch[X any](ctx context.Context, batch *Batch, decoder cql.RowDecoder[cql.CASResult[X]], options ...execopt.CompiledOptions) (CASBatchRows[X], error) {
-	var o implSession.CompiledOptions
-	switch len(options) {
-	case 0:
-	case 1:
-		o = implSession.CompiledOptions(options[0])
-	default:
-		return CASBatchRows[X]{}, tooManyOptions()
-	}
-	rows, err := s.internal().RunConditionalBatch(ctx, (*implSession.Batch)(batch), decoder, o)
-	return CASBatchRows[X](rows), err
-}
-
-// ApplyBatch sends a conditional batch as one CQL BATCH request of
-// batch.Kind and reports whether it applied, as RunConditionalBatch's
-// CASBatchRows.Applied does, without the rows to close: it reads only the
-// [applied] column, through cql.CASApplied, and releases the response before
-// it returns. The Result is that of the execution, and with an error that
-// of the failed execution, as for ExecBatch. A batch whose members are all
-// known not to be conditional is rejected before it is sent, as by
-// RunConditionalBatch. execopt.CompiledOptions and batch ownership are as for
-// ExecBatch.
-func (s *Session) ApplyBatch(ctx context.Context, batch *Batch, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
-	rows, err := s.RunConditionalBatch(ctx, batch, codec.CASApplied, options...)
-	if err != nil {
-		return false, implSession.InternalExecutionErrorResult(err), err
-	}
-	applied, err := rows.Applied()
-	result := rows.Result()
-	if closeErr := rows.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return false, result, err
-	}
-	return applied, result, nil
-}
-
 // UnpreparedAddToBatch appends an occasional statement with value to batch
 // without preparing it. Parameters are described by statement.BindMarkers, as
 // for UnpreparedExec. The statement is validated and its parameters compiled on
 // every call, so a statement added often is prepared once and added with
 // Prepared.AddToBatch. A member added this way gives the batch no routing
 // token; the batch routes by its first prepared member's token. Options for
-// sending the batch are compiled once with CompileOptions, as for ExecBatch.
+// sending the batch are compiled once with CompileOptions, as for Batch.Exec.
 func (s *Session) UnpreparedAddToBatch[P, R any](batch *Batch, statement cql.Statement[P, R], value P) error {
 	return s.internal().UnpreparedAddToBatch((*implSession.Batch)(batch), internalStatement(statement), value)
 }

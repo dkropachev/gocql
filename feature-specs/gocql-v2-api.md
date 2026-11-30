@@ -761,7 +761,7 @@ fallback.
 Package-level functions exist only where a method cannot express them. Go 1.27
 methods may declare their own type parameters, so the generic operations are
 methods on the type that owns them (`Session.Prepare`, `Session.PrepareStream`,
-`Session.RunConditionalBatch`, `Session.Unprepared*`, `Prepared.Worker`,
+`Batch.RunConditional`, `Session.Unprepared*`, `Prepared.Worker`,
 `PreparedStream.Worker`). Settings that only refine a builder are methods of
 the builder, not values made by a function: pool size and a fixed TLS
 configuration are `ConfigBuilder` methods. Client routes are plain
@@ -869,13 +869,13 @@ func (w *Worker[P, R]) Apply(context.Context, P) (applied bool, Result, error)
 func (w *Worker[P, R]) All(context.Context, P, *R) iter.Seq2[*R, error]
 func (w *Worker[P, R]) Run(context.Context, P) (Rows[R], error)
 func (w *Worker[P, R]) RunPage(context.Context, P, cql.PageState, int) (*Page[R], error) // page size: 0 resolved, cql.Unpaged
-func (w *Worker[P, R]) AddToBatch(*Batch, P) error
 func (w *Worker[P, R]) Close() error                 // stop at once; returns nil
 func (w *Worker[P, R]) Wait(context.Context) error   // join the drain
 
-func (s *Session) ExecBatch(context.Context, *Batch, ...execopt.CompiledOptions) (Result, error)          // sends batch.Kind; PageSize and Prefetch rejected
-func (s *Session) ApplyBatch(context.Context, *Batch, ...execopt.CompiledOptions) (bool, Result, error)
-func (s *Session) RunConditionalBatch[X any](context.Context, *Batch, cql.RowDecoder[cql.CASResult[X]], ...execopt.CompiledOptions) (CASBatchRows[X], error) // cql.CASApplied: [applied] alone
+// A batch sends itself on the session of its members; an empty batch is rejected.
+func (b *Batch) Exec(context.Context, ...execopt.CompiledOptions) (Result, error)          // sends b.Kind; PageSize and Prefetch rejected
+func (b *Batch) Apply(context.Context, ...execopt.CompiledOptions) (bool, Result, error)
+func (b *Batch) RunConditional[X any](context.Context, cql.RowDecoder[cql.CASResult[X]], ...execopt.CompiledOptions) (CASBatchRows[X], error) // cql.CASApplied: [applied] alone
 ```
 
 A view made by Prepared.With keeps its execopt.CompiledOptions as defaults, and
@@ -941,8 +941,8 @@ replacement never changes an active execution's retry or continuation options.
 A worker call while a Rows, Page or RowStream of the worker is open, or while another
 goroutine's call runs, returns cqlerr.ErrBusy. Cancellation may return while accepted
 transport writes or callbacks still drain; the worker's next execution waits for
-that drain within its own context instead of returning ErrBusy. AddToBatch
-uses storage of its own and works during the drain. Close() stops
+that drain within its own context instead of returning ErrBusy.
+Prepared.AddToBatch uses storage of its own and works during a worker's drain. Close() stops
 the worker, cancels a running call (which returns an error matching
 context.Canceled), stops an open handle with cqlerr.ErrClosed, and returns at once; Wait(ctx) joins the drain, returning ctx.Err() when ctx ends
 first, and Session.Close joins the rest. The session refers to an open worker

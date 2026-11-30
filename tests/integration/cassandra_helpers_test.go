@@ -182,7 +182,7 @@ func cassandraRows[P any, O fixtureOptions](t testing.TB, s *gocql.Session, p *g
 }
 func cassandraBatch[O fixtureOptions](t testing.TB, s *gocql.Session, batch *gocql.Batch, options O) cql.Result {
 	t.Helper()
-	r, e := s.ExecBatch(context.Background(), batch, bindOptions(s, options))
+	r, e := batch.Exec(context.Background(), bindOptions(s, options))
 	if e != nil {
 		t.Fatal(e)
 	}

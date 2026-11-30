@@ -8,6 +8,7 @@ import (
 	"iter"
 
 	"github.com/scylladb/gocql/v2/cql"
+	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 )
 
@@ -138,6 +139,18 @@ func (s *Session) RunConditionalBatch[X any](ctx context.Context, batch *Batch, 
 	if s == nil {
 		return CASBatchRows[X]{}, notSent(cqltype.TypeValidation("session", "nil session"))
 	}
+	return runConditionalBatch(ctx, s.Core(), batch, decoder, options)
+}
+
+// RunConditional sends b on the session its members belong to and returns
+// its rows, as Session.RunConditionalBatch does. A batch with no members
+// fails with the cql.ValidationError of an empty batch.
+func (b *Batch) RunConditional[X any](ctx context.Context, decoder cql.RowDecoder[cql.CASResult[X]], options CompiledOptions) (CASBatchRows[X], error) {
+	return runConditionalBatch(ctx, b.core(), b, decoder, options)
+}
+
+// runConditionalBatch sends batch on core; see Session.RunConditionalBatch.
+func runConditionalBatch[X any](ctx context.Context, core *implCluster.Core, batch *Batch, decoder cql.RowDecoder[cql.CASResult[X]], options CompiledOptions) (CASBatchRows[X], error) {
 	if decoder == nil {
 		// [applied] alone, as cql.CASApplied reads it.
 		decoder = cql.CASRows[X](nil)
@@ -145,7 +158,6 @@ func (s *Session) RunConditionalBatch[X any](ctx context.Context, batch *Batch, 
 	if err := batchPagingError(options); err != nil {
 		return CASBatchRows[X]{}, err
 	}
-	core := s.Core()
 	if err := validateBatch(core, batch); err != nil {
 		err = notSent(err)
 		runtimeOf(core).describeBatch(err, batch)
@@ -155,7 +167,7 @@ func (s *Session) RunConditionalBatch[X any](ctx context.Context, batch *Batch, 
 	// [applied] to report: reject it before sending, as ExecBatch rejects a
 	// conditional one.
 	if batch.routing.StatementKind == cql.OrdinaryStatement {
-		err := notSent(cqltype.TypeValidation("RunConditionalBatch", "batch has no conditional statement; send it with ExecBatch"))
+		err := notSent(cqltype.TypeValidation("RunConditionalBatch", "batch has no conditional statement; send it with Exec"))
 		runtimeOf(core).describeBatch(err, batch)
 		return CASBatchRows[X]{}, err
 	}

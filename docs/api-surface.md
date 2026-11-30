@@ -48,22 +48,24 @@ another dialect, before anything is sent. See `docs/server-differences.md`.
 | Throwaway | `Session.UnpreparedExec` | `Session.UnpreparedOne` | `Session.UnpreparedEach`, `Session.UnpreparedAll` | empty by design |
 | Worker-owned | `Worker.Exec` | `Worker.One` | `Worker.Each`, `Worker.All`, `Worker.Run` | `Worker.RunPage` |
 | Shared | `Prepared.Exec` | `Prepared.One` | `Prepared.Each`, `Prepared.All`, `Prepared.Run` | `Prepared.RunPage` |
-| Batch | `Session.ExecBatch` | `Session.ApplyBatch` | `Session.RunConditionalBatch` | empty by design |
+| Batch | `Batch.Exec` | `Batch.Apply` | `Batch.RunConditional` | empty by design |
 
 Throwaway pages stay empty: a caller that pages through results is executing
 the statement repeatedly, so it prepares the statement. Batch pages stay
 empty because a BATCH response is a single page.
 
-The batch row names its verbs for what a batch returns, so its methods end in
-`Batch` and its one-row and many-rows verbs differ from the other rows':
-`Apply`, whose one row is whether a conditional batch applied, and
-`RunConditional`, whose rows are a conditional batch's.
+A batch sends itself, as a prepared statement does: its members belong to one
+session, which `AddToBatch` checks, so the batch needs no session argument.
+The batch row names its verbs for what a batch returns: its one-row and
+many-rows verbs differ from the other rows', `Apply`, whose one row is
+whether a conditional batch applied, and `RunConditional`, whose rows are a
+conditional batch's.
 
 `TestExecutionGrid` checks this table against the public API
-(`testdata/api.txt`): every cell method exists with its row's prefix or
-suffix, its column's verb and its row's options form, and every other exported method of
-`Session`, `Worker` and `Prepared` is either a cell or on the test's list of
-methods outside the grid. `TestExecutionGridBehavior` runs the same statement
+(`testdata/api.txt`): every cell method exists with its row's prefix, its
+column's verb and its row's options form, and every other exported method of
+`Session`, `Worker`, `Prepared` and `Batch` is either a cell or on the test's
+list of methods outside the grid. `TestExecutionGridBehavior` runs the same statement
 through each row against a fake node and fails if a row misses a case's
 expected outcome, or if the rows differ in rows, error classification, or the
 consistency, page size, value and page state of the requests they send.
@@ -141,7 +143,7 @@ page state. Explicit paging is the pages column only.
   `cql.Unpaged`, as an option, as that argument or as a profile's `PageSize`;
   all three are `int`. Prefetch, in `config.Profile` and `execopt.Options`, is an
   on/off `bool`.
-- The none column (`Exec`, `UnpreparedExec`, `ExecBatch`) rejects a statement
+- The none column (`Exec`, `UnpreparedExec`, `Batch.Exec`) rejects a statement
   or batch the driver knows to be conditional with `cqlerr.ErrConditionalExec`
   before sending it. A conditional result reports whether the write applied,
   and the none shape cannot return that. The driver infers the kind on every
@@ -165,7 +167,9 @@ page state. Explicit paging is the pages column only.
   `Each` with `All` and `Run` (no `Run` in the throwaway row), `RunPage`.
   Throwaway methods carry the `Unprepared` prefix in front of the verb. The
   batch row is the exception described under the grid.
-- `AddToBatch` appears once per reusable form. `Prepared.Routing` reports
+- `AddToBatch` appears once, on `Prepared`, which every reusable form starts
+  from; a worker's statement joins a batch through the `Prepared` it was
+  made from. `Prepared.Routing` reports
   where an execution with the given values and options would go. It lives on
   `Prepared`, which every reusable form starts from, and takes the shared
   form's options, so reading a route needs no worker.
@@ -174,13 +178,12 @@ page state. Explicit paging is the pages column only.
 ## Batches
 
 A batch is a reusable request: it gets the same performance treatment as the
-reusable kinds, and its happy path is a reused `Batch` sent with `ExecBatch`
+reusable kinds, and its happy path is a reused `Batch` sent with `Batch.Exec`
 and no options.
 
 - **Building.** A member joins with `AddToBatch` on the statement that
-  supplies it: one method per reusable form (`Prepared.AddToBatch`,
-  `Worker.AddToBatch`), and `Session.UnpreparedAddToBatch` for a throwaway
-  statement, which compiles its parameters on every call like the other
+  supplies it: `Prepared.AddToBatch` for a prepared statement, and
+  `Session.UnpreparedAddToBatch` for a throwaway statement, which compiles its parameters on every call like the other
   throwaway methods. `AddToBatch` encodes the value straight into storage
   the `Batch` owns and touches no execution state. The zero `Batch` is ready,
   and `Reset` keeps the storage and the kind for the next batch. `Len` and
@@ -191,16 +194,18 @@ and no options.
   once while building. The batch's contents decide the kind (a counter batch
   holds only counter updates; unlogged is chosen because the members share a
   partition), so it is not repeated as an argument on each send.
-- **Sending.** The session sends a batch with the batch's own kind:
-  - None: `Session.ExecBatch`. A batch whose members the driver knows to be
+- **Sending.** The batch sends itself, with its own kind, on the session its
+  members belong to. A batch with no members has no session and is rejected
+  with a `cql.ValidationError` before anything is sent:
+  - None: `Batch.Exec`. A batch whose members the driver knows to be
     conditional is rejected before it is sent, because the result of an
     applied-or-not write cannot be returned as success or error alone.
-  - One row: `Session.ApplyBatch` → `(applied bool, cql.Result, error)`,
+  - One row: `Batch.Apply` → `(applied bool, cql.Result, error)`,
     the one-row shape of a conditional batch: whether it applied, as
-    `CASBatchRows.Applied` reports it. It runs `RunConditionalBatch` with
+    `CASBatchRows.Applied` reports it. It runs `RunConditional` with
     `cql.CASApplied` and closes the rows before it returns, so it leaves no
     handle and keeps no pooled query, and it rejects the same batches.
-  - Rows: `Session.RunConditionalBatch` → `CASBatchRows[X]`, the pull form
+  - Rows: `Batch.RunConditional` → `CASBatchRows[X]`, the pull form
     of the many-rows column with the decoder fixed to `cql.CASRows`: only a
     conditional batch returns rows. The response is a single page with no
     continuation, so there is no page state and no `Page`. Like
@@ -210,7 +215,7 @@ and no options.
     rows are left and reports whether every row applied, the one outcome
     test that holds on Cassandra and ScyllaDB alike. A batch whose members
     are all known not to be conditional is rejected before it is sent, the
-    mirror of `ExecBatch`'s rule. The driver offers no API mapping rows to
+    mirror of `Exec`'s rule. The driver offers no API mapping rows to
     statements: on ScyllaDB the row counter is the statement index, and on
     Cassandra rows are partition rows, so the mapping is documented, not
     computed.
@@ -219,12 +224,12 @@ and no options.
   `Prefetch`, are rejected with a `cql.ValidationError` before sending,
   since a BATCH response is a single page.
 - **Performance contract.** Once a reused batch has reached its working size,
-  appending, `Reset` and `ExecBatch` allocate nothing
+  appending, `Reset` and `Batch.Exec` allocate nothing
   (`internal/session/batch_allocs_test.go`), and `BenchmarkBatch` is the
   gate for changes to the path. To keep that:
-  - `ExecBatch` runs on a pooled session query and takes the void-result
+  - `Batch.Exec` runs on a pooled session query and takes the void-result
     path. It returns no handle, and keeps no pooled query once it returns.
-  - `RunConditionalBatch` keeps its request, plans and iterator on the
+  - `Batch.RunConditional` keeps its request, plans and iterator on the
     `Batch` (`batchRows`), reused once the previous rows are closed, while
     `X` and the decoder stay the same, and the `Batch` keeps the applied
     tally of its latest send, tied to that storage. A warm send allocates
@@ -255,7 +260,7 @@ removes boilerplate from a common call without adding a way to execute.
   throwaway calls, and spelling the statement type and the empty parameters
   out in each one hid the CQL.
 - `Prepared.Apply` and `Worker.Apply` run a conditional statement and return
-  `(applied bool, cql.Result, error)`, as `Session.ApplyBatch` does for a
+  `(applied bool, cql.Result, error)`, as `Batch.Apply` does for a
   batch, reading only `[applied]` whatever the statement's row decoder. They
   take the options form of their row. They are the one-row shape of a
   conditional statement, where `One` would report a row that always exists;

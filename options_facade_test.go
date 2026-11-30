@@ -192,10 +192,13 @@ func TestTooManyOptions(t *testing.T) {
 	check("Run", err)
 	_, err = p.RunPage(ctx, 1, cql.PageState{}, 0, two...)
 	check("RunPage", err)
-	_, err = s.ExecBatch(ctx, nil, two...)
-	check("ExecBatch", err)
-	_, err = s.RunConditionalBatch[[]byte](ctx, nil, nil, two...)
-	check("RunConditionalBatch", err)
+	var batch *Batch
+	_, err = batch.Exec(ctx, two...)
+	check("Batch.Exec", err)
+	_, _, err = batch.Apply(ctx, two...)
+	check("Batch.Apply", err)
+	_, err = batch.RunConditional[[]byte](ctx, nil, two...)
+	check("Batch.RunConditional", err)
 	checkPrepare := func(name string, err error) {
 		t.Helper()
 		if ve, ok := errors.AsType[*cql.ValidationError](err); !ok || ve.Field != "options" || ve.Err.Error() != "at most one PrepareOptions" {

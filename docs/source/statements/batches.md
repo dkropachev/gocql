@@ -1,8 +1,9 @@
 # Batches
 
-Append each typed member with `prepared.AddToBatch(&batch, parameters)` (or
-`worker.AddToBatch`), then send the batch with
-`session.ExecBatch(ctx, &batch)`. Members of several statements of one
+Append each typed member with `prepared.AddToBatch(&batch, parameters)`, then
+send the batch with `batch.Exec(ctx)`. The batch sends itself on the session
+its members belong to; a batch with no members is rejected with a
+`*cql.ValidationError`. Members of several statements of one
 session may share a batch, and may write tables of different keyspaces. A
 member of another session is rejected with a `*cql.ValidationError`, as is
 the statement after `gocql.MaxBatchStatements`:
@@ -18,7 +19,7 @@ for _, r := range rows {
 		return err
 	}
 }
-if _, err := session.ExecBatch(ctx, &batch); err != nil {
+if _, err := batch.Exec(ctx); err != nil {
 	return err
 }
 batch.Reset()
@@ -38,9 +39,10 @@ alone: an unclassified member with an `IF` condition is conditional, which
 makes the batch conditional.
 
 `AddToBatch` encodes the parameters straight into storage the batch owns, so
-later input mutation cannot change the batch. It uses none of the worker's
-execution state: `Worker.AddToBatch` works while the worker runs or has an open
-`Rows`, and `Prepared.AddToBatch` takes no pooled query. `ExecBatch` and `RunConditionalBatch` take at most one
+later input mutation cannot change the batch. `Prepared.AddToBatch` takes no
+pooled query and uses no worker's execution state, so it works while a worker
+of the statement runs or has an open `Rows`. `Exec`, `Apply` and
+`RunConditional` take at most one
 `execopt.CompiledOptions` from `session.CompileOptions`. A batch response is a single
 page, so options that set `PageSize` or `Prefetch` are rejected with a
 `cql.ValidationError` before anything is sent; compile batch options without
@@ -52,7 +54,7 @@ var batch gocql.Batch
 ```go
 idempotent, err := session.CompileOptions(execopt.Options{Idempotent: cql.Some(true)})
 // ...
-_, err = session.ExecBatch(ctx, &batch, idempotent)
+_, err = batch.Exec(ctx, idempotent)
 ```
 
 `batch.Len()` and `batch.Size()` report the statements and the bytes of
@@ -79,12 +81,12 @@ writes. Such a failure therefore reports `cqlerr.MaybeExecuted`, and
 `retry.Safe` does not replay the batch unless it is idempotent; see
 [retries](../retry-policy.md).
 
-`ExecBatch` rejects a batch known to be conditional with
+`batch.Exec` rejects a batch known to be conditional with
 `cqlerr.ErrConditionalExec` before sending it. To learn only whether a
 conditional batch applied, send it with
-`applied, result, err := session.ApplyBatch(ctx, &batch)`, which leaves
+`applied, result, err := batch.Apply(ctx)`, which leaves
 nothing to close. To read the rows the server returns, use
-`session.RunConditionalBatch(ctx, &batch, decoder)`, which takes a
+`batch.RunConditional(ctx, decoder)`, which takes a
 `cql.CASRows` decoder, or nil for `[applied]` alone, and returns
 `CASBatchRows`. Iterate them with
 `NextInto`, like the `Rows` of `prepared.Run`, or call `Applied`, which

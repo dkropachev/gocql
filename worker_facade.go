@@ -106,17 +106,6 @@ func (w *Worker[P, R]) RunPage(ctx context.Context, value P, state cql.PageState
 	return (*Page[R])(page), err
 }
 
-// AddToBatch encodes value straight into storage batch owns. It uses none of
-// the worker's execution state, so it works while the worker runs, drains or has
-// an open handle; a closed worker or session returns cqlerr.ErrClosed. A batch
-// that holds members of another session, or already holds
-// MaxBatchStatements, is rejected with a *cql.ValidationError and left
-// unchanged. Neither the worker nor batch may be used concurrently with this
-// call.
-func (w *Worker[P, R]) AddToBatch(batch *Batch, value P) error {
-	return w.internal().AddToBatch((*implSession.Batch)(batch), value)
-}
-
 // Close stops the worker permanently and returns at once. It may be called
 // from any goroutine: a call running at that moment is cancelled and returns
 // an error matching context.Canceled, with cqlerr.ExecutionStatusOf reporting

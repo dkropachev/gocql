@@ -78,7 +78,7 @@ func (r Rows[R]) Clone() (R, error) { return (implSession.Rows[R])(r).Clone() }
 func (r Rows[R]) Result() cql.Result { return (implSession.Rows[R])(r).Info() }
 
 // CASBatchRows are the rows of a conditional batch sent with
-// Session.RunConditionalBatch. Each row reports whether the batch applied, and
+// Batch.RunConditional. Each row reports whether the batch applied, and
 // Applied reports it over all of them, which is the same rule on Cassandra and
 // ScyllaDB. Which rows the server returns differs: on ScyllaDB row i belongs
 // to statement i, and its Previous comes from the row the server found for

@@ -147,6 +147,14 @@ func (b *Batch) begin() *batchState {
 	return state
 }
 
+// core returns the session of b's members, nil for an empty or nil batch.
+func (b *Batch) core() *implCluster.Core {
+	if b == nil {
+		return nil
+	}
+	return b.session
+}
+
 // request returns the batch's request routing.
 func (b *Batch) requestRouting() routing.Info {
 	return b.routing

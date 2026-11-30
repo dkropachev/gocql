@@ -56,7 +56,7 @@ func (p *Prepared[P, R]) Exec(ctx context.Context, value P, options ...execopt.C
 }
 
 // Apply executes a conditional statement, an INSERT, UPDATE or DELETE with
-// IF, and reports whether its condition applied, as Session.ApplyBatch does
+// IF, and reports whether its condition applied, as Batch.Apply does
 // for a conditional batch: it reads only the [applied] column of the first
 // row, through cql.CASApplied, whatever R is, and releases the response
 // before it returns. The Result is that of the execution, and with an error
