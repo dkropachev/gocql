@@ -9,7 +9,9 @@ statement's or the profile's, or `execopt.Options.Idempotent` when set), its
 batch member is conditional), the kind of batch it sends (`Batch`, unset for a
 single statement), `ExecutionStatus`, which reports whether the attempt
 may have changed data (see [Errors](errors.md)), the `Target` host and shard
-it went to, the statement's `Keyspace` and `Table`, `Elapsed`, the time
+it went to, the connection's `Address` and `AddrPort`, the host's
+`Datacenter` and `Rack`, the `RequestID` and `Page` the observer's
+`routing.AttemptStart` reports for it, the statement's `Keyspace` and `Table`, `Elapsed`, the time
 since the page's first attempt started, `Speculative`, which reports that the
 failed attempt was a speculative one, `InFlight`, the page's other
 attempts still pending, and `Started`, the page's attempts started so far plus
@@ -41,13 +43,21 @@ restores the default, `retry.Safe{MaxAttempts: 3}`;
 
 ```go
 policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
-	if a.Attempt < 3 && cqlerr.KindOf(a.Err) == cqlerr.KindTimeout {
-		// This profile runs only reads, which change nothing.
+	readTimeout := errors.Is(a.Err, cqlerr.CodeReadTimeout) || errors.Is(a.Err, cqlerr.ErrTimeoutNoResponse)
+	if a.Attempt < 3 && a.StatementKind == cql.OrdinaryStatement && readTimeout {
+		// This profile runs only reads, which change nothing. A possible
+		// lightweight transaction is left to Safe: its read may be the
+		// Paxos round of a write.
 		return retry.Decision{Action: retry.Next, Replay: true}
 	}
 	return retry.Safe{}.Decide(a)
 })
 ```
+
+It replays a read timeout or an attempt that got no response, not every
+`KindTimeout`: a write timeout or a `cqlerr.CASWriteUnknownError` reports a
+write, so a statement that reached this profile by mistake would be applied
+twice.
 
 `retry.Safe` bounds the page's attempts (`MaxAttempts`, the first included;
 zero means three; it stops once `Started` reaches the bound, so attempts still
@@ -79,8 +89,18 @@ or an overloaded replica more work only adds load; an application loop can
 back off first.
 
 A custom policy is easiest to build by wrapping `retry.Safe` and adjusting
-its decision, so the replay rules above still apply. `retry.PolicyFunc`
-adapts a function; this one backs off before retrying an overloaded
+its decision, so the replay rules above still apply. `retry.Backoff` wraps a
+policy and delays the retries it decides without a delay of its own
+exponentially: `Min` before the first retry (zero is 100ms), doubling up to
+`Max` (zero is 2s), drawn at random from half the delay up to it unless
+`NoJitter` is set. A nil `Policy` is `retry.Safe{}`:
+
+```go
+policy := retry.Backoff{Policy: retry.Safe{MaxAttempts: 5}, Min: 50 * time.Millisecond, Max: time.Second}
+```
+
+The delay counts against the execution's deadline. `retry.PolicyFunc`
+adapts a function; this one backs off only before retrying an overloaded
 coordinator:
 
 ```go

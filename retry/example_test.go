@@ -4,6 +4,7 @@
 package retry_test
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -43,8 +44,10 @@ func ExamplePolicyFunc() {
 // and the request is not idempotent, so it returns the error instead.
 func ExampleDecision_replay() {
 	reads := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
-		if a.Attempt < 3 && a.StatementKind == cql.OrdinaryStatement && cqlerr.KindOf(a.Err) == cqlerr.KindTimeout {
-			// Reads change nothing, so sending one again is safe.
+		readTimeout := errors.Is(a.Err, cqlerr.CodeReadTimeout) || errors.Is(a.Err, cqlerr.ErrTimeoutNoResponse)
+		if a.Attempt < 3 && a.StatementKind == cql.OrdinaryStatement && readTimeout {
+			// Reads change nothing, so sending one again is safe. A write
+			// timeout reports a write and is left to Safe.
 			return retry.Decision{Action: retry.Next, Replay: true}
 		}
 		return retry.Safe{}.Decide(a)
@@ -59,4 +62,26 @@ func ExampleDecision_replay() {
 	fmt.Println(d.Action, d.Replay)
 	// Output:
 	// next true
+}
+
+// Backoff delays the retries of the policy it wraps exponentially, here
+// without jitter so that the delays are exact. The policy still decides
+// whether to retry: Safe stops at its MaxAttempts.
+func ExampleBackoff() {
+	policy := retry.Backoff{Policy: retry.Safe{MaxAttempts: 4}, Min: 50 * time.Millisecond, Max: 150 * time.Millisecond, NoJitter: true}
+	unavailable := retry.Attempt{
+		Err:             &cqlerr.UnavailableError{Required: 2, Alive: 1},
+		StatementKind:   cql.OrdinaryStatement,
+		ExecutionStatus: cqlerr.NotExecuted,
+	}
+	for attempt := 1; attempt <= 4; attempt++ {
+		unavailable.Attempt = attempt
+		d := policy.Decide(unavailable)
+		fmt.Println(d.Action, d.Delay)
+	}
+	// Output:
+	// next 50ms
+	// next 100ms
+	// next 150ms
+	// stop 0s
 }

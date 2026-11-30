@@ -51,7 +51,9 @@ rest.
 transient, which rules out the caller's own cancellation or deadline, and the
 request was not executed, or is idempotent and an ordinary statement
 (`ExecutionError.StatementKind` is `cql.OrdinaryStatement`), so not an LWT
-that may have applied. This is the rule `retry.Attempt.Retryable()` applies.
+that may have applied. A schema change the server applied whose schema
+agreement then failed is not retryable (see [Schema agreement](#schema-agreement)).
+This is the rule `retry.Attempt.Retryable()` applies.
 The idempotence is the one the driver
 resolved for the request (`execopt.Options.Idempotent`, else the
 statement's or the profile's), kept in `ExecutionError.Idempotent`, so the
@@ -143,7 +145,8 @@ last attempt's error, the caller's cancellation, or a failure before any
 attempt. `FinalAttempt()` returns the attempt whose error is `Err`, and
 reports false when the caller's context or the driver's timeout ended the
 request, or nothing was sent. `Attempts` lists every failed attempt with its
-host address, shard, consistency, execution status, whether it was
+host address (`Address`, and `AddrPort` as an IP address and port), host and
+shard (`Target`), the host's `Datacenter` and `Rack`, consistency, execution status, whether it was
 speculative, how long it ran (`Latency`), error and, when the request ran with
 `execopt.Options.CQLTrace`, the `CQLTraceID` of the server's trace session,
 which `AttemptFailure.CQLTrace()` returns as the reference `cqltrace.Fetch`
@@ -155,7 +158,7 @@ then ran out of its `PageTimeout` stops with `ErrRequestTimeout`, and
 `cqlerr.AttemptAs[*cqlerr.UnavailableError](err)` still finds the
 Unavailable. `cqlerr.AttemptIs(err, target)` is its `errors.Is` counterpart:
 `cqlerr.AttemptIs(err, cqlerr.CodeUnavailable)` holds too.
-`cqlerr.FindAttempt[*cqlerr.UnavailableError](err)` also returns the attempt
+`cqlerr.AttemptFailureAs[*cqlerr.UnavailableError](err)` also returns the attempt
 that failed with it, so you can tell which host answered Unavailable. A retry decision the driver cannot carry out fails the request
 with a `*cql.ValidationError` that wraps the attempt's error the same way.
 
@@ -179,12 +182,9 @@ _, err := insert.Exec(ctx, row)
 if failure, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
 	log.Printf("stopped: %v (%s)", failure.Err, failure.ExecutionStatus())
 	for _, a := range failure.Attempts {
-		shard := "-"
-		if a.Target.ShardID.Set {
-			shard = strconv.FormatUint(uint64(a.Target.ShardID.Value), 10)
-		}
-		log.Printf("attempt %d: host %s (%s) shard %s at %s: %s: %v",
-			a.Attempt, a.Target.HostID, a.Address, shard, a.Consistency, a.ExecutionStatus, a.Err)
+		// Target prints as "<host ID>/shard3", or the host ID alone.
+		log.Printf("attempt %d: %s (%s) in %s/%s at %s: %s: %v",
+			a.Attempt, a.Target, a.Address, a.Datacenter, a.Rack, a.Consistency, a.ExecutionStatus, a.Err)
 	}
 }
 ```
@@ -239,7 +239,10 @@ a down host the host filter accepts counts, and one that does not come back
 holds agreement until the timeout. For a schema
 change statement `Applied` is set and the request reports
 `PartiallyExecuted`: the server applied the change, so do not send it again
-as if it had not.
+as if it had not. `cqlerr.Retryable` and `retry.Attempt.Retryable()` report
+false for it even when it is idempotent, such as `CREATE TABLE IF NOT
+EXISTS`: sending it again does not make the nodes agree. Call
+`Session.AwaitSchemaAgreement` instead, until it succeeds.
 
 To test code that handles a call's error, such as a retry loop over
 `cqlerr.Retryable` or a check of `cqlerr.ConditionalUnknown`, build one with

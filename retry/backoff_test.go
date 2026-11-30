@@ -1,0 +1,71 @@
+// Copyright 2026 The Gocql Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license.
+
+package retry_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
+	"github.com/scylladb/gocql/v2/retry"
+)
+
+func TestBackoff(t *testing.T) {
+	t.Parallel()
+	unavailable := func(n int) retry.Attempt {
+		return retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: n, StatementKind: cql.OrdinaryStatement, ExecutionStatus: cqlerr.NotExecuted}
+	}
+	t.Run("Exponential", func(t *testing.T) {
+		b := retry.Backoff{Policy: retry.Safe{MaxAttempts: 100}, Min: 10 * time.Millisecond, Max: 50 * time.Millisecond, NoJitter: true}
+		for n, want := range []time.Duration{10, 20, 40, 50, 50} {
+			d := b.Decide(unavailable(n + 1))
+			if d.Action != retry.Next || d.Delay != want*time.Millisecond {
+				t.Errorf("attempt %d: %+v, want next after %v", n+1, d, want*time.Millisecond)
+			}
+		}
+		// A far attempt does not overflow.
+		if d := b.Decide(unavailable(99)); d.Delay != 50*time.Millisecond {
+			t.Errorf("attempt 99: %v", d.Delay)
+		}
+	})
+	t.Run("Defaults", func(t *testing.T) {
+		b := retry.Backoff{NoJitter: true}
+		if d := b.Decide(unavailable(1)); d.Action != retry.Next || d.Delay != 100*time.Millisecond {
+			t.Errorf("first retry: %+v", d)
+		}
+		// The zero Backoff wraps Safe{}, which stops at three attempts.
+		if d := b.Decide(unavailable(3)); d.Action != retry.Stop || d.Delay != 0 {
+			t.Errorf("third attempt: %+v", d)
+		}
+		big := retry.Backoff{Policy: retry.Safe{MaxAttempts: 100}, NoJitter: true}
+		if d := big.Decide(unavailable(50)); d.Delay != 2*time.Second {
+			t.Errorf("capped delay: %v", d.Delay)
+		}
+		if d := (retry.Backoff{Min: time.Second, Max: time.Millisecond, NoJitter: true}).Decide(unavailable(2)); d.Delay != time.Second {
+			t.Errorf("Max below Min: %v", d.Delay)
+		}
+	})
+	t.Run("Jitter", func(t *testing.T) {
+		b := retry.Backoff{Policy: retry.Safe{MaxAttempts: 100}, Min: 10 * time.Millisecond}
+		for range 100 {
+			d := b.Decide(unavailable(3))
+			if d.Delay < 20*time.Millisecond || d.Delay >= 40*time.Millisecond {
+				t.Fatalf("jittered delay %v, want in [20ms, 40ms)", d.Delay)
+			}
+		}
+	})
+	t.Run("KeepsPolicyDecision", func(t *testing.T) {
+		own := retry.Backoff{Policy: retry.PolicyFunc(func(retry.Attempt) retry.Decision {
+			return retry.Decision{Action: retry.Same, Delay: time.Minute, Replay: true, Consistency: cql.Some(cql.ConsistencyOne)}
+		}), NoJitter: true}
+		if d := own.Decide(unavailable(1)); d.Delay != time.Minute || d.Action != retry.Same || !d.Replay || d.Consistency != cql.Some(cql.ConsistencyOne) {
+			t.Errorf("policy's own delay replaced: %+v", d)
+		}
+		stop := retry.Backoff{Policy: retry.NeverRetry{}}
+		if d := stop.Decide(unavailable(1)); d != (retry.Decision{}) {
+			t.Errorf("stop delayed: %+v", d)
+		}
+	})
+}
