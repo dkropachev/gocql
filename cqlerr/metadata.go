@@ -36,13 +36,13 @@ func (e *PartialRefreshError) Error() string {
 	sort.Strings(names)
 	var details []string
 	for _, name := range names {
-		details = append(details, fmt.Sprintf("%s: %v", name, e.Keyspaces[name]))
+		details = append(details, name+": "+nestedText(e.Keyspaces[name]))
 	}
 	if e.Topology != nil {
-		details = append(details, "topology: "+e.Topology.Error())
+		details = append(details, "topology: "+nestedText(e.Topology))
 	}
 	if e.ClientRoutes != nil {
-		details = append(details, "client routes: "+e.ClientRoutes.Error())
+		details = append(details, "client routes: "+nestedText(e.ClientRoutes))
 	}
 	return fmt.Sprintf("gocql: metadata generation %d retained stale data (%s)", e.Generation, strings.Join(details, "; "))
 }
@@ -68,10 +68,13 @@ func (e *PartialRefreshError) Unwrap() []error {
 	return out
 }
 
-// Kind returns KindConnection: the refresh did not complete, and refreshing
-// again can. A cause of a more specific kind, such as a server error or a
-// timeout, decides KindOf.
-func (e *PartialRefreshError) Kind() Kind { return KindConnection }
+// Kind returns the kind of the most important error it wraps, as KindOf
+// ranks them, such as KindTimeout for a topology refresh that timed out, and
+// KindConnection, transient, when none is classified: the refresh did not
+// complete, and refreshing again can. KindOf reports the same.
+func (e *PartialRefreshError) Kind() Kind { return causesKind(e.Unwrap()...) }
+
+func (*PartialRefreshError) wrapsCauses() {}
 
 // NoHostsError reports that an operation found no host to run on. Schema
 // agreement returns it, inside a SchemaAgreementError, when no host the
@@ -92,9 +95,12 @@ func (e *NoHostsError) Error() string { return "gocql: no eligible hosts for " +
 // Unwrap returns a copy of Causes.
 func (e *NoHostsError) Unwrap() []error { return append([]error(nil), e.Causes...) }
 
-// Kind returns KindConnection: no host could serve the operation. A cause
-// of a more specific kind, such as a server error, decides KindOf.
-func (e *NoHostsError) Kind() Kind { return KindConnection }
+// Kind returns the kind of the most important of Causes, as KindOf ranks
+// them, such as KindUnauthorized, and KindConnection when none is
+// classified: no host could serve the operation. KindOf reports the same.
+func (e *NoHostsError) Kind() Kind { return causesKind(e.Causes...) }
+
+func (*NoHostsError) wrapsCauses() {}
 
 // SchemaAgreementError reports that waiting for the nodes' schema versions
 // to agree, or the metadata refresh that follows a schema change, failed.
@@ -151,7 +157,7 @@ func (e *SchemaAgreementError) Error() string {
 	}
 	if e.Err != nil {
 		b.WriteString(": ")
-		b.WriteString(e.Err.Error())
+		writeNested(&b, e.Err)
 	}
 	return b.String()
 }

@@ -36,7 +36,6 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
-	"github.com/scylladb/gocql/v2/cqlerr"
 	endpoint2 "github.com/scylladb/gocql/v2/endpoint"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	"github.com/scylladb/gocql/v2/internal/endpoint"
@@ -567,8 +566,7 @@ var (
 	// ErrNoHosts reports cluster settings that name no hosts. The public
 	// configuration rejects an empty contact point list first, so a session
 	// never returns it.
-	ErrNoHosts              = errors.New("gocql: no hosts provided")
-	ErrNoConnectionsStarted = cqlerr.ErrNoConnectionsStarted
+	ErrNoHosts = errors.New("gocql: no hosts provided")
 )
 
 func setupTLSConfig(sslOpts *transport.SslOptions, logger *slog.Logger) (*tls.Config, error) {

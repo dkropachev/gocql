@@ -35,6 +35,7 @@ that kind a caller sees are:
   one `execopt.Options` set, ran out. It also matches `context.DeadlineExceeded`.
 - `cqlerr.ErrTimeoutNoResponse`: an attempt got no response from its
   connection in time.
+- `cqlerr.ErrReadHeaderTimeout`: a frame header did not arrive in time.
 - The server's `*cqlerr.ReadTimeoutError`, `*cqlerr.WriteTimeoutError` and
   `*cqlerr.CASWriteUnknownError`.
 - A network error that reports `Timeout()`, such as a dial timeout.
@@ -80,7 +81,18 @@ driver's timeout, then the caller's deadline, then a server error, then the
 driver's own errors. A `Connect` that
 failed because a host rejected the credentials therefore reports
 `KindUnauthorized`, not `KindConnection`. Server errors and the driver's error
-types also report their own kind with a `Kind` method.
+types also report their own kind with a `Kind` method; a wrapper of other
+errors, `*cqlerr.ConnectError`, `*cqlerr.NoHostsError` or
+`*cqlerr.PartialRefreshError`, reports the kind of its most important cause,
+and `KindConnection` when none is classified, so its `Kind()` and `KindOf`
+always agree.
+
+An error of your own package joins the classification by implementing
+`interface{ Kind() cqlerr.Kind }`: `KindOf` reports its kind wherever it sits
+in the tree, ranked as the driver's errors of that kind, so an authentication
+provider's refusal reports `KindUnauthorized` and a custom limiter's
+rejection `KindRateLimited` even when the driver also closed a connection.
+A bare `cql.ErrNull` is `KindInvalid`.
 
 ## Server errors
 
@@ -106,14 +118,33 @@ A read or write failure on protocol 5 maps each failed replica to a
 as one of ScyllaDB's own, prints as a number.
 
 Messages start with the code's name, e.g.
-`write timeout: Operation timed out ...`.
+`write timeout: Operation timed out ...`. When the server sent no message,
+the code's name is followed by the error's own fields, such as
+`unavailable (QUORUM: 1 of 3 alive)` or
+`read timeout (QUORUM: 1 of 2 responses, data not present)`.
+
+`cqlerr.ErrNoKeyspace` and `cqlerr.ErrNoTable` are metadata lookup errors:
+the driver returns them when its own metadata snapshot has no such keyspace
+or table, such as from `metadata.Snapshot.Token`. A query on a keyspace or
+table that does not exist is rejected by the server instead, with
+`CodeInvalid` (`CodeConfig` for some DDL on older servers) and a message that
+names it. As a best effort, such an `*OtherServerError` also matches
+`ErrNoKeyspace` or `ErrNoTable` through `errors.Is` when its message is one
+ScyllaDB or Cassandra are known to send: `Keyspace ks does not exist`,
+`unconfigured table t`, ScyllaDB's `Can't find a keyspace ks` and
+`Can't find a column family t in keyspace ks`, `Cannot drop non existing
+table ...` and Cassandra 4's `Table 'ks.t' doesn't exist`. A server that
+words it otherwise matches only its code.
 
 ## Attempts
 
 A failed request returns `*cqlerr.ExecutionError`. `Err` is why it stopped: the
 last attempt's error, the caller's cancellation, or a failure before any
-attempt. `Attempts` lists every failed attempt with its host address, shard,
-consistency, execution status, error and, when the request ran with
+attempt. `FinalAttempt()` returns the attempt whose error is `Err`, and
+reports false when the caller's context or the driver's timeout ended the
+request, or nothing was sent. `Attempts` lists every failed attempt with its
+host address, shard, consistency, execution status, whether it was
+speculative, how long it ran (`Latency`), error and, when the request ran with
 `execopt.Options.CQLTrace`, the `CQLTraceID` of the server's trace session,
 which `AttemptFailure.CQLTrace()` returns as the reference `cqltrace.Fetch`
 reads. The error wraps `Err` only, so `errors.Is` and `errors.As` see why the request
@@ -123,7 +154,9 @@ and then the attempts, newest first: a request that failed Unavailable and
 then ran out of its `PageTimeout` stops with `ErrRequestTimeout`, and
 `cqlerr.AttemptAs[*cqlerr.UnavailableError](err)` still finds the
 Unavailable. `cqlerr.AttemptIs(err, target)` is its `errors.Is` counterpart:
-`cqlerr.AttemptIs(err, cqlerr.CodeUnavailable)` holds too. A retry decision the driver cannot carry out fails the request
+`cqlerr.AttemptIs(err, cqlerr.CodeUnavailable)` holds too.
+`cqlerr.FindAttempt[*cqlerr.UnavailableError](err)` also returns the attempt
+that failed with it, so you can tell which host answered Unavailable. A retry decision the driver cannot carry out fails the request
 with a `*cql.ValidationError` that wraps the attempt's error the same way.
 
 `failure.StatementKind` is the request's statement kind as the driver
@@ -156,9 +189,11 @@ if failure, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
 }
 ```
 
-The message names the last attempt's address (its host ID when the address is
+The message names the final attempt's address (its host ID when the address is
 unknown) and shard, its error, the execution status and up to three earlier
-attempts. It never holds a bound value. By default it does not name the
+attempts. A request the context or the driver's timeout ended blames no
+attempt: the message starts with the context's error and lists the attempts
+it stopped waiting for. Nested errors drop their own `gocql: ` prefix. It never holds a bound value. By default it does not name the
 statement either: CQL text can carry literals the application wrote into it,
 and error messages often reach logs that are not cleared for application data.
 Opt in per session with `config.New(...).WithErrorStatementText(maxBytes)`:
@@ -208,7 +243,9 @@ as if it had not.
 
 To test code that handles a call's error, such as a retry loop over
 `cqlerr.Retryable` or a check of `cqlerr.ConditionalUnknown`, build one with
-`cqlerr.NewExecutionError(err, status, attempts...)`. A `retry.Policy` never
+`cqlerr.NewExecutionError(err, status, attempts...)`; an `ExecutionError`
+literal, which sets no status, reports the most severe status of its
+`Attempts`, or `MaybeExecuted`, the zero status, without any. A `retry.Policy` never
 sees an `ExecutionError`; test it with a `retry.Attempt` whose `Err` is the
 attempt's own error. Build a server error with its type or
 `cqlerr.NewOtherServerError(code, message)`, and give it the message and
@@ -219,10 +256,22 @@ in `Result.HostID`; an `observe.Hooks` attempt hook sees the shard of every atte
 
 ## Connecting
 
-When no host can be reached, `Connect` returns an error matching
-`cqlerr.ErrNoConnectionsStarted`. `errors.As` into `*cqlerr.ConnectError` lists
-each host tried and its cause, such as a `*net.OpError`. An invalid cluster
-config returns a `*cql.ValidationError` naming the field.
+When no host can be reached, `Connect` returns a `*cqlerr.ConnectError`.
+Its `Stage` is `cqlerr.StageControlConnection` when no contact point accepted
+the control connection, and `cqlerr.StageConnectionPools` when the control
+connection opened but no host's pool did; `Hosts` lists each host tried and
+its cause, such as a `*net.OpError`, and `Kind()` the kind of the most
+important cause:
+
+```go
+if connect, ok := errors.AsType[*cqlerr.ConnectError](err); ok {
+	for _, h := range connect.Hosts {
+		log.Printf("%s: %s: %v", connect.Stage, h.Address, h.Err)
+	}
+}
+```
+
+An invalid cluster config returns a `*cql.ValidationError` naming the field.
 
 ## Decoding
 

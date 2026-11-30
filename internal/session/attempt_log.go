@@ -5,6 +5,7 @@ package session
 
 import (
 	"errors"
+	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
@@ -48,13 +49,14 @@ func statusSeverity(s cqlerr.ExecutionStatus) int {
 }
 
 // fail records a failed attempt and returns its execution status; partial
-// reports a batch a server may apply in part (see partialBatch). It stays out
-// of line so the request loops keep their happy-path frame small.
+// reports a batch a server may apply in part (see partialBatch), speculative
+// a speculative attempt, and latency how long it ran. It stays out of line
+// so the request loops keep their happy-path frame small.
 //
 //go:noinline
-func (l *attemptLog) fail(err error, conn *transport.Conn, number int, consistency cql.Consistency, trace cql.Option[cql.UUID], partial bool) cqlerr.ExecutionStatus {
+func (l *attemptLog) fail(err error, conn *transport.Conn, number int, consistency cql.Consistency, trace cql.Option[cql.UUID], partial, speculative bool, latency time.Duration) cqlerr.ExecutionStatus {
 	status := attemptStatus(err, partial)
-	l.record(AttemptFailure{Err: err, Attempt: number, Consistency: consistency, ExecutionStatus: status, CQLTraceID: trace}, conn)
+	l.record(AttemptFailure{Err: err, Attempt: number, Consistency: consistency, ExecutionStatus: status, CQLTraceID: trace, Speculative: speculative, Latency: latency}, conn)
 	return status
 }
 
@@ -145,9 +147,11 @@ func (l *attemptLog) merge(err error, result cql.Result) error {
 
 // inflightAttempt is an attempt whose outcome its execution has not received.
 type inflightAttempt struct {
+	started     time.Time
 	conn        *transport.Conn
 	number      int
 	consistency cql.Consistency
+	speculative bool
 }
 
 // removeInflight drops attempt number from attempts.
@@ -160,9 +164,9 @@ func removeInflight(attempts []inflightAttempt, number int) []inflightAttempt {
 	return attempts
 }
 
-// abandon records an attempt its execution stopped waiting for because err,
-// the execution's context error, ended it. The attempt may have been sent,
-// so it may have been applied.
-func (l *attemptLog) abandon(err error, conn *transport.Conn, number int, consistency cql.Consistency) {
-	l.record(AttemptFailure{Err: err, Attempt: number, Consistency: consistency, ExecutionStatus: cqlerr.MaybeExecuted}, conn)
+// abandon records attempt a, which its execution stopped waiting for because
+// err, the execution's context error, ended it. The attempt may have been
+// sent, so it may have been applied.
+func (l *attemptLog) abandon(err error, a inflightAttempt) {
+	l.record(AttemptFailure{Err: err, Attempt: a.number, Consistency: a.consistency, ExecutionStatus: cqlerr.MaybeExecuted, Speculative: a.speculative, Latency: time.Since(a.started)}, a.conn)
 }

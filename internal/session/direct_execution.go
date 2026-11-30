@@ -157,7 +157,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 				if log == nil {
 					log = new(attemptLog)
 				}
-				log.fail(err, conn, attempt, consistency, trace, request.partialBatch())
+				log.fail(err, conn, attempt, consistency, trace, request.partialBatch(), false, latency)
 				log.raise(cqlerr.PartiallyExecuted)
 				return failure(schemaChangeFailure(err))
 			}
@@ -165,7 +165,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		if log == nil {
 			log = new(attemptLog)
 		}
-		attemptStatus := log.fail(err, conn, attempt, consistency, trace, request.partialBatch())
+		attemptStatus := log.fail(err, conn, attempt, consistency, trace, request.partialBatch(), false, latency)
 		if ctxErr := transport.ContextError(ctx); ctxErr != nil {
 			// The context ended before the attempt failed. A cancellation, such
 			// as Session.Close's, and the failure it causes (the closed

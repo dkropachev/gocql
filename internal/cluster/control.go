@@ -234,7 +234,7 @@ func (c *InternalControlConn) InternalConnect(hosts []*implEndpoint.HostInfo) er
 	cfg := sessionControlConnConfig(c.InternalSession)
 
 	var conn *transport.Conn
-	failure := &cqlerr.ConnectError{Stage: "control connection"}
+	failure := &cqlerr.ConnectError{Stage: cqlerr.StageControlConnection}
 	for _, host := range hosts {
 		var err error
 		conn, err = sessionDial(c.InternalSession, c.InternalSession.privateStorage.InternalCtx, host, cfg, c)

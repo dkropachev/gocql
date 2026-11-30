@@ -1517,7 +1517,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 		startedCount++
 		active++
 		index := startedCount
-		inflight = append(inflight, inflightAttempt{conn: conn, number: index, consistency: consistency})
+		inflight = append(inflight, inflightAttempt{conn: conn, number: index, consistency: consistency, speculative: speculative, started: time.Now()})
 		request.InternalOwner.retain()
 		s.countAttempt(request, conn)
 		if speculative && request.InternalLogical.tracked() {
@@ -1621,9 +1621,9 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 					spec.winner.response.Owner.Release()
 				}
 				aggregate.Attempts = startedCount
-				log.abandon(specErr, conn, 1, consistency)
+				log.abandon(specErr, inflightAttempt{conn: conn, number: 1, consistency: consistency, started: started})
 				for _, a := range inflight {
-					log.abandon(specErr, a.conn, a.number, a.consistency)
+					log.abandon(specErr, a)
 				}
 				return nil, log.error(specErr, aggregate)
 			}
@@ -1655,7 +1655,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 				// It ended without reaching the loop: record it as the
 				// loop records a failed attempt.
 				active--
-				log.fail(inline.err, conn, 1, consistency, inline.event.CQLTraceID, request.partialBatch())
+				log.fail(inline.err, conn, 1, consistency, inline.event.CQLTraceID, request.partialBatch(), false, inline.event.Latency)
 				ended = true
 			default:
 				firstOutcome = &inline
@@ -1687,7 +1687,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 	specFailed := func(err error) (*transport.InternalResponsePage, error) {
 		aggregate.Attempts = startedCount
 		for _, a := range inflight {
-			log.abandon(err, a.conn, a.number, a.consistency)
+			log.abandon(err, a)
 		}
 		return nil, log.error(err, aggregate)
 	}
@@ -1715,7 +1715,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 		failure := transport.ContextError(ctx)
 		// An abandoned in-flight attempt may have been applied.
 		for _, a := range inflight {
-			log.abandon(failure, a.conn, a.number, a.consistency)
+			log.abandon(failure, a)
 		}
 		if request.InternalLogical != nil {
 			if coordinator := request.InternalLogical.ddlCoordinator.Load(); coordinator != nil {
@@ -1815,12 +1815,12 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 			// Automatic post-DDL work cannot cause a successful statement to replay.
 			if response != nil && response.SchemaChange() {
 				response.Owner.Release()
-				log.fail(attemptErr, outcome.conn, outcome.event.Attempt, outcome.consistency, outcome.event.CQLTraceID, request.partialBatch())
+				log.fail(attemptErr, outcome.conn, outcome.event.Attempt, outcome.consistency, outcome.event.CQLTraceID, request.partialBatch(), outcome.event.Speculative, outcome.event.Latency)
 				log.raise(cqlerr.PartiallyExecuted)
 				return nil, log.error(schemaChangeFailure(attemptErr), aggregate)
 			}
 			lastErr = attemptErr
-			attemptStatus := log.fail(attemptErr, outcome.conn, outcome.event.Attempt, outcome.consistency, outcome.event.CQLTraceID, request.partialBatch())
+			attemptStatus := log.fail(attemptErr, outcome.conn, outcome.event.Attempt, outcome.consistency, outcome.event.CQLTraceID, request.partialBatch(), outcome.event.Speculative, outcome.event.Latency)
 			if response != nil {
 				response.Owner.Release()
 			}

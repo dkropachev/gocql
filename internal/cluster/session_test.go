@@ -361,8 +361,8 @@ func TestSession(t *testing.T) {
 					t.Fatalf("connectSettings() = %v, want %q", err, tt.wantErr)
 				}
 				if tt.allowed > 1 {
-					if _, ok := errors.AsType[*net.OpError](err); !errors.Is(err, ErrNoConnectionsStarted) || !ok {
-						t.Fatalf("connectSettings() = %v, want ErrNoConnectionsStarted wrapping a dial error", err)
+					if _, ok := errors.AsType[*net.OpError](err); !hasType[*cqlerr.ConnectError](err) || !ok {
+						t.Fatalf("connectSettings() = %v, want a cqlerr.ConnectError wrapping a dial error", err)
 					}
 				}
 			})
@@ -385,8 +385,8 @@ func TestSession(t *testing.T) {
 			s.Close()
 			t.Fatal("connectSettings() = nil error, want one")
 		}
-		if !errors.Is(err, ErrNoConnectionsStarted) || !reflect.DeepEqual(asked, []int{1, 2, 3}) {
-			t.Fatalf("connectSettings() = %v after asking for attempts %v, want ErrNoConnectionsStarted after 1, 2 and 3", err, asked)
+		if !hasType[*cqlerr.ConnectError](err) || !reflect.DeepEqual(asked, []int{1, 2, 3}) {
+			t.Fatalf("connectSettings() = %v after asking for attempts %v, want a cqlerr.ConnectError after 1, 2 and 3", err, asked)
 		}
 
 		for err, want := range map[error]bool{
@@ -677,4 +677,10 @@ type ipv4OnlyResolver struct{}
 
 func (ipv4OnlyResolver) LookupNetIP(ctx context.Context, _, host string) ([]netip.Addr, error) {
 	return net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
+}
+
+// hasType reports whether err's tree holds an error of type T.
+func hasType[T error](err error) bool {
+	_, ok := errors.AsType[T](err)
+	return ok
 }

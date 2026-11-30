@@ -242,7 +242,8 @@ func connectSettings(cfg InternalClusterSettings) (*Core, error) {
 	}
 
 	if err = s.init(); err != nil {
-		if err == ErrNoConnectionsStarted { //nolint:errorlint // the bare sentinel is returned as is for compatibility
+		if _, ok := err.(*cqlerr.ConnectError); ok { //nolint:errorlint // init returns it unwrapped
+			// It already says the session could not connect.
 			return nil, err
 		}
 		return nil, fmt.Errorf("gocql: unable to create session: %w", err)
@@ -459,9 +460,10 @@ func (s *Core) init() error {
 	if s.privateStorage.InternalPool.Size() == 0 {
 		if len(poolErrs) > 0 {
 			slices.SortFunc(poolErrs, func(a, b cqlerr.HostError) int { return strings.Compare(a.Address, b.Address) })
-			return &cqlerr.ConnectError{Stage: "connection pools", Hosts: poolErrs}
 		}
-		return ErrNoConnectionsStarted
+		// No host was eligible for a pool, or every pool failed without an
+		// error: the ConnectError lists no host.
+		return &cqlerr.ConnectError{Stage: cqlerr.StageConnectionPools, Hosts: poolErrs}
 	}
 
 	s.privateStorage.InternalSessionStateMu.Lock()

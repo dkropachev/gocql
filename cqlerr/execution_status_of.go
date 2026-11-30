@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/metadata"
@@ -51,7 +52,7 @@ func unsent(err error) bool {
 	}
 	switch err {
 	case ErrNoConnections, ErrBusy, ErrConditionalExec, //nolint:errorlint // one node of a tree walkErrors walks
-		ErrNoStreams, ErrNoConnectionsStarted, ErrUseStmt,
+		ErrNoStreams, ErrUseStmt,
 		context.Canceled, context.DeadlineExceeded, ErrRequestTimeout:
 		return true
 	}
@@ -106,19 +107,26 @@ type AttemptFailure struct {
 	CQLTraceID cql.Option[cql.UUID]
 	// ExecutionStatus reports what the attempt may have done on the cluster.
 	ExecutionStatus ExecutionStatus
+	// Speculative reports that the attempt was a speculative one, started
+	// by the speculation policy while an earlier attempt of the same page
+	// was still running, as retry.Attempt.Speculative does.
+	Speculative bool
+	// Latency is how long the attempt ran: from when it was sent until its
+	// failure arrived or, for an attempt the request stopped waiting for,
+	// until the request gave up on it.
+	Latency time.Duration
 }
 
 // CQLTrace returns the reference to the attempt's CQL trace session for
 // cqltrace.Fetch: the session ID, the target host as its coordinator, the
-// attempt number and Failed set. An AttemptFailure records neither the page
-// nor whether the attempt was speculative, so Page is zero and Speculative
-// false; the reference cql.Result.CQLTraces lists for the same session has
-// both. It returns false when CQLTraceID is unset.
+// attempt number, Speculative and Failed set. An AttemptFailure does not
+// record the page, so Page is zero; the reference cql.Result.CQLTraces lists
+// for the same session has it. It returns false when CQLTraceID is unset.
 func (a AttemptFailure) CQLTrace() (cql.CQLTraceRef, bool) {
 	if !a.CQLTraceID.Set {
 		return cql.CQLTraceRef{}, false
 	}
-	return cql.CQLTraceRef{ID: a.CQLTraceID.Value, HostID: a.Target.HostID, Attempt: a.Attempt, Failed: true}, true
+	return cql.CQLTraceRef{ID: a.CQLTraceID.Value, HostID: a.Target.HostID, Attempt: a.Attempt, Speculative: a.Speculative, Failed: true}, true
 }
 
 // String returns the attempt's number, its host, its shard on a shard-aware
@@ -126,8 +134,19 @@ func (a AttemptFailure) CQLTrace() (cql.CQLTraceRef, bool) {
 func (a AttemptFailure) String() string {
 	var b strings.Builder
 	a.writeTarget(&b)
-	fmt.Fprintf(&b, ": %v", a.Err)
+	b.WriteString(": ")
+	a.writeErr(&b)
 	return b.String()
+}
+
+// writeErr writes the attempt's error, without the "gocql: " prefix of the
+// message that encloses it.
+func (a AttemptFailure) writeErr(b *strings.Builder) {
+	if a.Err == nil {
+		b.WriteString("<nil>")
+		return
+	}
+	writeNested(b, a.Err)
 }
 
 // writeTarget writes the attempt's number and where it ran: "#2 host:port",
@@ -148,10 +167,16 @@ const maxRenderedAttempts = 3
 
 // ExecutionError is returned when a request fails after all its attempts.
 // It wraps Err only: errors.Is and errors.As see why the request stopped,
-// not what an earlier attempt failed with. Read Attempts for those.
+// not what an earlier attempt failed with. Read Attempts for those, or
+// FinalAttempt for the attempt Err came from; FindAttempt finds the attempt
+// that failed with an error of a given type.
 //
 // The driver returns it filled in; NewExecutionError builds one for tests.
-// Its zero value is an error without detail.
+// Its zero value is an error without detail. Its execution status is set by
+// the driver and by NewExecutionError; one built as a literal has none set,
+// and ExecutionStatus then reports the most severe status of its Attempts,
+// or MaybeExecuted, the zero ExecutionStatus and the safe assumption, when
+// it has none.
 type ExecutionError struct {
 	// Err is the reason the request stopped: the last attempt's error, the
 	// caller's cancellation, or a failure before any attempt.
@@ -160,7 +185,7 @@ type ExecutionError struct {
 	// the order the request received their failures. When the caller's
 	// context ended the request, the attempts it stopped waiting for come
 	// last, in the order they started, with the context's error and
-	// MaybeExecuted. Error names the last attempt's host with Err.
+	// MaybeExecuted. Error names FinalAttempt's host with Err.
 	Attempts []AttemptFailure
 	// Statement is the CQL text of the request's statement, or of a batch's
 	// first statement, when the session was configured with
@@ -195,6 +220,7 @@ type ExecutionError struct {
 	// ConditionalUnknown reads it.
 	StatementKind cql.StatementKind
 	status        ExecutionStatus
+	statusSet     bool
 }
 
 // NewExecutionError returns the failure of a request that stopped with err
@@ -205,47 +231,117 @@ type ExecutionError struct {
 // StatementKind directly. A retry.Policy never sees one: it reads
 // retry.Attempt, whose Err is the attempt's own error.
 func NewExecutionError(err error, status ExecutionStatus, attempts ...AttemptFailure) *ExecutionError {
-	return &ExecutionError{Err: err, status: status, Attempts: attempts}
+	return &ExecutionError{Err: err, status: status, statusSet: true, Attempts: attempts}
 }
 
-// Error returns Err, prefixed with the last attempt's target when Err is that
-// attempt's failure, followed by the execution status when Err does not
-// already report it, the statement when Statement is set, else the
-// keyspace and table when set, and at most three earlier attempts.
+// FinalAttempt returns the attempt whose failure ended the request: the
+// newest attempt whose Err is Err. It reports false when no attempt's
+// failure ended it: the caller's context or the driver's timeout ended the
+// request, so the attempts it stopped waiting for did not fail on their
+// own, or the request failed before any attempt was sent, such as when no
+// host had a connection.
+func (e *ExecutionError) FinalAttempt() (AttemptFailure, bool) {
+	if i := e.finalAttempt(); i >= 0 {
+		return e.Attempts[i], true
+	}
+	return AttemptFailure{}, false
+}
+
+// finalAttempt returns the index of FinalAttempt's attempt, or -1.
+func (e *ExecutionError) finalAttempt() int {
+	if e.Err == nil || errors.Is(e.Err, context.Canceled) || errors.Is(e.Err, context.DeadlineExceeded) {
+		return -1
+	}
+	for i := len(e.Attempts) - 1; i >= 0; i-- {
+		if a := e.Attempts[i].Err; a != nil && errors.Is(e.Err, a) {
+			return i
+		}
+	}
+	return -1
+}
+
+// FindAttempt finds the newest attempt of the request that failed with err
+// whose error holds one of type T, as errors.AsType finds it, and returns
+// that error and the attempt. It reports false when err holds no
+// ExecutionError or no attempt failed with a T. Unlike AttemptAs, which also
+// searches err's own tree, it reports which attempt failed, so a caller can
+// tell the host that answered Unavailable from the one that timed out:
+//
+//	if unavailable, attempt, ok := cqlerr.FindAttempt[*cqlerr.UnavailableError](err); ok {
+//		log.Printf("%s: %d of %d replicas alive", attempt.Address, unavailable.Alive, unavailable.Required)
+//	}
+func FindAttempt[T error](err error) (T, AttemptFailure, bool) {
+	if request, ok := errors.AsType[*ExecutionError](err); ok {
+		for i := len(request.Attempts) - 1; i >= 0; i-- {
+			if found, ok := errors.AsType[T](request.Attempts[i].Err); ok {
+				return found, request.Attempts[i], true
+			}
+		}
+	}
+	var zero T
+	return zero, AttemptFailure{}, false
+}
+
+// Error returns Err, prefixed with FinalAttempt's target when there is one,
+// followed by the execution status when Err does not already report it, the
+// statement when Statement is set, else the keyspace and table when set,
+// and at most three other attempts. A request the caller's context or the
+// driver's timeout ended names no attempt with Err: the attempts it stopped
+// waiting for are listed with the others.
 func (e *ExecutionError) Error() string {
 	var b strings.Builder
 	b.WriteString("gocql: request: ")
 	attempts := e.Attempts
-	if n := len(attempts); n > 0 && e.Err != nil && errors.Is(e.Err, attempts[n-1].Err) {
-		// Err is the last attempt's failure: name where it ran.
-		attempts[n-1].writeTarget(&b)
+	final := e.finalAttempt()
+	if final >= 0 {
+		// Err is that attempt's failure: name where it ran.
+		attempts[final].writeTarget(&b)
 		b.WriteString(": ")
-		attempts = attempts[:n-1]
 	}
 	if e.Err != nil {
-		b.WriteString(e.Err.Error())
+		writeNested(&b, e.Err)
 	} else {
 		b.WriteString("unknown failure") // a zero ExecutionError
 	}
 	// A single attempt's error already names its own status.
-	if ExecutionStatusOf(e.Err) != e.status {
-		b.WriteString(executionSuffix(e.status))
+	status := e.ExecutionStatus()
+	if ExecutionStatusOf(e.Err) != status {
+		b.WriteString(executionSuffix(status))
 	}
 	e.writeStatement(&b)
-	if len(attempts) == 0 {
+	others := len(attempts)
+	if final >= 0 {
+		others--
+	}
+	if others == 0 {
 		return b.String()
 	}
-	b.WriteString("; earlier attempts:")
-	if skipped := len(attempts) - maxRenderedAttempts; skipped > 0 {
-		fmt.Fprintf(&b, " (%d not shown)", skipped)
-		attempts = attempts[skipped:]
+	if final >= 0 {
+		b.WriteString("; earlier attempts:")
+	} else {
+		b.WriteString("; attempts:")
 	}
+	skipped := others - maxRenderedAttempts
+	if skipped > 0 {
+		fmt.Fprintf(&b, " (%d not shown)", skipped)
+	}
+	written := 0
 	for i, a := range attempts {
-		if i > 0 {
+		if i == final {
+			continue
+		}
+		if skipped > 0 {
+			skipped--
+			continue
+		}
+		if written > 0 {
 			b.WriteByte(';')
 		}
+		written++
 		b.WriteByte(' ')
-		b.WriteString(a.String())
+		a.writeTarget(&b)
+		b.WriteString(": ")
+		a.writeErr(&b)
 	}
 	return b.String()
 }
@@ -282,8 +378,42 @@ func (e *ExecutionError) writeTable(b *strings.Builder) {
 // errors.Is and errors.As agree with KindOf, which classifies Err.
 func (e *ExecutionError) Unwrap() error { return e.Err }
 
-// ExecutionStatus reports the most severe status among all attempts.
-func (e *ExecutionError) ExecutionStatus() ExecutionStatus { return e.status }
+// ExecutionStatus reports what the request may have done on the cluster:
+// the most severe status among all attempts, or what the driver learned
+// after them, such as a schema change that applied. For an ExecutionError
+// built as a literal, which has no status set, it is the most severe status
+// of Attempts, NotExecuted, then MaybeExecuted, then PartiallyExecuted, and
+// MaybeExecuted when Attempts is empty.
+func (e *ExecutionError) ExecutionStatus() ExecutionStatus {
+	if e.statusSet {
+		return e.status
+	}
+	if len(e.Attempts) == 0 {
+		return MaybeExecuted
+	}
+	worst := e.Attempts[0].ExecutionStatus
+	for _, a := range e.Attempts[1:] {
+		if severity(a.ExecutionStatus) > severity(worst) {
+			worst = a.ExecutionStatus
+		}
+	}
+	return worst
+}
+
+// severity orders statuses NotExecuted < MaybeExecuted < PartiallyExecuted
+// < Executed; an undefined status counts as MaybeExecuted.
+func severity(s ExecutionStatus) int {
+	switch s {
+	case NotExecuted:
+		return 0
+	case PartiallyExecuted:
+		return 2
+	case Executed:
+		return 3
+	default:
+		return 1
+	}
+}
 
 // ConditionalUnknown reports whether err is the failure of a conditional
 // request (ExecutionError.StatementKind is cql.ConditionalStatement) that may
@@ -298,5 +428,5 @@ func (e *ExecutionError) ExecutionStatus() ExecutionStatus { return e.status }
 // CAS timeout may be an earlier attempt's.
 func ConditionalUnknown(err error) bool {
 	request, ok := errors.AsType[*ExecutionError](err)
-	return ok && request.StatementKind == cql.ConditionalStatement && request.status != NotExecuted
+	return ok && request.StatementKind == cql.ConditionalStatement && request.ExecutionStatus() != NotExecuted
 }

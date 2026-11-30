@@ -35,6 +35,7 @@ type executionErrorRep struct {
 	Idempotent    bool
 	StatementKind cql.StatementKind
 	status        cqlerr.ExecutionStatus
+	statusSet     bool
 }
 
 var (
@@ -52,7 +53,7 @@ func NewQueryError(state QueryErrorState) error {
 // after attempts, with status describing what it may have done.
 func NewExecutionError(err error, result cql.Result, status cqlerr.ExecutionStatus, attempts []cqlerr.AttemptFailure) *cqlerr.ExecutionError {
 	e := new(cqlerr.ExecutionError)
-	*link.Mirror[executionErrorRep](e) = executionErrorRep{Err: err, Attempts: attempts, Result: result, status: status}
+	*link.Mirror[executionErrorRep](e) = executionErrorRep{Err: err, Attempts: attempts, Result: result, status: status, statusSet: true}
 	return e
 }
 

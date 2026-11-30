@@ -409,17 +409,17 @@ func TestClusterSettings(t *testing.T) {
 					NumRetries:               1,
 					ProtoVersion:             implProtocol.ProtoVersion4,
 					ExpectedGetIntervalCalls: nil,
-					ExpectedErr:              "gocql: unable to create session: gocql: no host reachable during control connection: "},
+					ExpectedErr:              "gocql: no host reachable during control connection: "},
 				{
 					NumRetries:               2,
 					ProtoVersion:             implProtocol.ProtoVersion4,
 					ExpectedGetIntervalCalls: []int{1},
-					ExpectedErr:              "gocql: unable to create session: gocql: no host reachable during control connection: "},
+					ExpectedErr:              "gocql: no host reachable during control connection: "},
 				{
 					NumRetries:               3,
 					ProtoVersion:             implProtocol.ProtoVersion4,
 					ExpectedGetIntervalCalls: []int{1, 2},
-					ExpectedErr:              "gocql: unable to create session: gocql: no host reachable during control connection: "},
+					ExpectedErr:              "gocql: no host reachable during control connection: "},
 			}
 
 			for id := range tcase {
@@ -547,7 +547,7 @@ func TestClusterSettings(t *testing.T) {
 				t.Fatal("ConnectTimeout is not respected")
 			}
 
-			if !errors.Is(err, implCluster.ErrNoConnectionsStarted) {
+			if _, ok := errors.AsType[*cqlerr.ConnectError](err); !ok {
 				t.Fatalf("Expected to receive no connections error - got '%s'", err)
 			}
 

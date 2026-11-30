@@ -179,9 +179,10 @@ func TestSpeculationSafety(t *testing.T) {
 				t.Fatalf("attempt %d: %+v", i+1, a)
 			}
 		}
-		// The message names both attempts, the last one with the cause.
+		// The message names both attempts, and blames neither for the
+		// cancellation.
 		msg := err.Error()
-		if !strings.HasPrefix(msg, "gocql: request: #2 "+routes.targets[1].HostID.String()+": context canceled") || !strings.Contains(msg, "earlier attempts: #1 "+routes.targets[0].HostID.String()+": context canceled") {
+		if !strings.HasPrefix(msg, "gocql: request: context canceled (maybe executed); attempts: #1 "+routes.targets[0].HostID.String()+": context canceled; #2 "+routes.targets[1].HostID.String()+": context canceled") {
 			t.Fatalf("message %q", msg)
 		}
 	})

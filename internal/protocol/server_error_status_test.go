@@ -6,6 +6,7 @@ package protocol
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cqlerr"
@@ -51,7 +52,7 @@ func TestServerErrorCodes(t *testing.T) {
 		{&cqlerr.RateLimitReachedError{}, cqlerr.CodeRateLimitReached},
 		{cqlerr.NewOtherServerError(cqlerr.CodeOverloaded, ""), cqlerr.CodeOverloaded},
 	} {
-		if test.err.Code() != test.code || !errors.Is(test.err, test.code) || test.err.Error() != test.code.Error() {
+		if test.err.Code() != test.code || !errors.Is(test.err, test.code) || !strings.HasPrefix(test.err.Error(), test.code.Error()) {
 			t.Errorf("%T: code %v, want %v", test.err, test.err.Code(), test.code)
 		}
 	}

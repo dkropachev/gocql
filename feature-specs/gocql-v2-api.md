@@ -2296,7 +2296,7 @@ connection verifies the name it dials by: a contact point's configured name,
 a DNS name the address translator returns, and otherwise the node's IP
 address. A contact point verified by name therefore says nothing of the
 discovered nodes, which are verified by IP: when no pool opens, `Connect`
-fails with a `cqlerr.ConnectError` (stage "connection pools") carrying each
+fails with a `cqlerr.ConnectError` (`StageConnectionPools`) carrying each
 pool's error, and a certificate that does not name the IP says to set
 `ServerName` or `TLS.Identity`. `ConfigBuilder.WithTLS` copies a
 fixed `TLS.Config`; `TLS.Source` takes a `TLSSource`
@@ -2322,7 +2322,9 @@ graceful close remain separate from user-request timeout.
 Errors live in package `cqlerr` and preserve `errors.Is`/`errors.As` and
 server error codes/details. A failed request returns an `*ExecutionError`,
 which unwraps only the error the request stopped with, lists every failed
-attempt (`AttemptFailure`, whose `ExecutionStatus` is the attempt's) and
+attempt (`AttemptFailure`, whose `ExecutionStatus`, `Speculative` and
+`Latency` are the attempt's; `FinalAttempt()` returns the one whose error
+ended the request, none for a cancellation or a request never sent) and
 reports an `ExecutionStatus` (`NotExecuted`, `MaybeExecuted`,
 `PartiallyExecuted`, and `Executed`, which `ExecutionStatusOf(nil)` returns;
 `ExecutionStatusOf(err)`; compare with `==`, as the
@@ -2333,14 +2335,18 @@ message and warnings a server sends; `ExecutionError.StatementKind` records
 the request's resolved statement kind, and `Keyspace` and `Table` its table,
 which `Error` names when it names no statement. `AttemptAs[T](err)` finds an error of
 type `T` in `err`, then in the attempts, newest first, and `AttemptIs(err,
-target)` is its `errors.Is` counterpart. `ConditionalUnknown(err)` reports a
+target)` is its `errors.Is` counterpart; `FindAttempt[T](err)` also returns
+the attempt that failed with it. An `ExecutionError` literal reports the most
+severe status of its attempts, or `MaybeExecuted`, the zero status. `ConditionalUnknown(err)` reports a
 conditional request that may have applied, whatever ended it; a SERIAL read
 reports `OrdinaryStatement` and is not one. The driver's own timeout ends a request
 with `ErrRequestTimeout`, which matches `context.DeadlineExceeded` and is
 `KindTimeout`; the caller's own deadline, like its cancellation, is
 `KindCanceled`. `KindOf(err)`
 groups any error by `Kind` (`KindTimeout`, `KindUnavailable`, `KindOverloaded`,
-...), and `Kind.Transient` reports whether trying again can help;
+...), including an error of another package that implements
+`interface{ Kind() Kind }`, and a wrapper (`ConnectError`, `NoHostsError`,
+`PartialRefreshError`) reports its most important cause's kind, and `Kind.Transient` reports whether trying again can help;
 `Retryable(err)` adds the execution status, the request's resolved
 idempotence (`ExecutionError.Idempotent`) and statement kind
 (`OrdinaryStatement` only, as `retry.Attempt.Retryable` requires), for the
@@ -2354,12 +2360,15 @@ conditions are sentinels tested with `errors.Is`: among them `ErrBusy`,
 `ErrClosed`, `ErrStaleRows`, `ErrNoKeyspace`,
 `ErrNoTable`, `ErrNoCurrentRow`, `ErrRequestTimeout`, `ErrNoConnections`,
 `ErrConditionalExec`, `ErrPagingNoProgress` and
-`ErrPagingStateLimit`; a released borrowed view reports `cql.ErrReleased`,
+`ErrPagingStateLimit`; `ErrNoKeyspace` and `ErrNoTable` are metadata lookup
+errors that a server's CodeInvalid error for a missing keyspace or table also
+matches, on a best-effort reading of its message; a released borrowed view reports `cql.ErrReleased`,
 which package `cql` defines. Typed driver errors include `ValidationError`,
 `UnsupportedSettingError`, `CodecError` (column/index/nested path and stage),
 `ProtocolError` (offset/stage; one type for frame violations, which have stage
 "frame" and offset -1, and for data that does not decode),
-`SchemaChangedError`, `ServerMismatchError`, `ConnectError`, `HostError`,
+`SchemaChangedError`, `ServerMismatchError`, `ConnectError` (whose `Stage` is
+a `ConnectStage`: `StageControlConnection` or `StageConnectionPools`), `HostError`,
 `PartialRefreshError`, `NoHostsError`, `SchemaAgreementError`, `StreamCapabilityError` and
 `StreamCapacityError`. `cqlerr` exports only sentinels the driver returns.
 

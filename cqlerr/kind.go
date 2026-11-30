@@ -9,6 +9,16 @@ import "fmt"
 // driver's error types report theirs with a Kind method; KindOf classifies any
 // error. The zero Kind is KindUnknown. Later releases may add values, so a
 // switch over them needs a default case.
+//
+// An error of another package joins the classification by implementing
+//
+//	interface{ Kind() cqlerr.Kind }
+//
+// which is the supported extension point: KindOf reports the kind of such an
+// error, wherever it sits in the tree, ranked as the driver's errors of that
+// kind are. An authentication provider can report KindUnauthorized, a
+// dialer KindConnection or a custom rate limiter KindRateLimited.
+// KindUnknown is ignored, as if the method were missing.
 type Kind uint8
 
 const (
@@ -16,9 +26,10 @@ const (
 	KindUnknown Kind = iota
 	// KindTimeout: the server or the driver gave up waiting. The driver's
 	// errors of this kind that reach a caller are ErrRequestTimeout (the
-	// profile's or execopt.Options' ExecutionTimeout or PageTimeout ran out) and
+	// profile's or execopt.Options' ExecutionTimeout or PageTimeout ran out),
 	// ErrTimeoutNoResponse (an attempt got no response from its connection
-	// in time); the server's are ReadTimeoutError, WriteTimeoutError and
+	// in time) and ErrReadHeaderTimeout (a frame header did not arrive in
+	// time); the server's are ReadTimeoutError, WriteTimeoutError and
 	// CASWriteUnknownError; a network error that reports Timeout, such as a
 	// dial timeout, is one too. The caller's own deadline is KindCanceled.
 	KindTimeout
@@ -29,6 +40,8 @@ const (
 	// KindRateLimited: the request exceeded a per-partition rate limit.
 	KindRateLimited
 	// KindInvalid: the request or its values are wrong; retrying cannot help.
+	// A bare cql.ErrNull, a NULL read into a destination that cannot hold
+	// one, is one too.
 	KindInvalid
 	// KindUnauthorized: authentication failed or permission was denied.
 	KindUnauthorized
