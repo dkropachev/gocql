@@ -14,11 +14,11 @@ import "fmt"
 type StreamCapabilityError struct {
 	// Reason says what cannot be streamed.
 	Reason string
-	// Protocol is the connection's protocol version.
-	Protocol int
 	// Compression is the connection's compression, as config.Compression
 	// names it: "none", "lz4" or "snappy".
 	Compression string
+	// Protocol is the connection's protocol version.
+	Protocol int
 }
 
 // Error names the protocol version, the compression and the reason.
