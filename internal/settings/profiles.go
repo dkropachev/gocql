@@ -101,6 +101,28 @@ func (p Profile) ValidateProfile() error {
 	if err := routing.OptionsError(p.Routing); err != nil {
 		return err
 	}
+	return SpeculationError(p.Speculation)
+}
+
+// SpeculationError reports a speculation policy the driver refuses before
+// running it: a retry.FixedSpeculation whose After is not positive, which
+// would start every speculative attempt at once.
+func SpeculationError(s retry.SpeculationPolicy) error {
+	var after time.Duration
+	switch f := s.(type) {
+	case retry.FixedSpeculation:
+		after = f.After
+	case *retry.FixedSpeculation:
+		if f == nil {
+			return nil
+		}
+		after = f.After
+	default:
+		return nil
+	}
+	if after <= 0 {
+		return cqltype.TypeValidation("FixedSpeculation.After", "must be positive, got %v; use time.Nanosecond to hedge at once", after)
+	}
 	return nil
 }
 func InternalValidConsistency(c cql.Consistency) bool {

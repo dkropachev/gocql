@@ -119,6 +119,26 @@ func TestErrorStatementTruncated(t *testing.T) {
 	}
 }
 
+// TestErrorStatementTable checks that a failure names the statement's
+// keyspace and table even with statement text off, and that Error shows
+// them only while it shows no statement.
+func TestErrorStatementTable(t *testing.T) {
+	rt := &InternalSessionRuntime{}
+	request := &InternalExecutionRequest{statement: "SELECT * FROM ks.t"}
+	request.routing.Keyspace, request.routing.Table = "ks", "t"
+	err := newExecutionError(cqlerr.ErrNoConnections, cql.Result{}, cqlerr.NotExecuted, nil)
+	rt.describeStatement(err, request)
+	if err.Keyspace != "ks" || err.Table != "t" || !strings.HasSuffix(err.Error(), "; table ks.t") {
+		t.Errorf("message %q, Keyspace %q, Table %q: want ks.t", err, err.Keyspace, err.Table)
+	}
+	rt.config.ErrorStatementBytes = 100
+	named := newExecutionError(cqlerr.ErrNoConnections, cql.Result{}, cqlerr.NotExecuted, nil)
+	rt.describeStatement(named, request)
+	if named.Table != "t" || strings.Contains(named.Error(), "; table") {
+		t.Errorf("message %q, Table %q: want the statement instead of the table", named, named.Table)
+	}
+}
+
 // secretQuery binds redactionSecret to an unprepared statement of kind.
 func secretQuery(t *testing.T, kind cql.StatementKind) *Bound[cql.Bytes] {
 	t.Helper()

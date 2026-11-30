@@ -31,6 +31,28 @@ type HostRoute struct {
 	// latest metadata snapshot indexed, as shards<<8 | msbIgnore, which
 	// ShardOf uses while the host has no typed pool.
 	sharding atomic.Uint64
+	// detachedUsable is what Usable reports for a route that belongs to no
+	// session: detachedUnset (false), detachedDown or detachedUp. Tests set
+	// it with SetDetachedUsable.
+	detachedUsable atomic.Uint32
+}
+
+// Usable states of a route that belongs to no session.
+const (
+	detachedUnset uint32 = iota
+	detachedDown
+	detachedUp
+)
+
+// SetDetachedUsable sets what Usable reports for a route that belongs to no
+// session and has no pool, as routingtest snapshots do. A session's route
+// reads its pool and ignores it.
+func (r *HostRoute) SetDetachedUsable(usable bool) {
+	if usable {
+		r.detachedUsable.Store(detachedUp)
+	} else {
+		r.detachedUsable.Store(detachedDown)
+	}
 }
 
 // hostLocality is a host's datacenter and rack, and whether the host filter
@@ -176,9 +198,13 @@ func (r *HostRoute) ShardOf(token int64) int32 {
 }
 
 // Usable reports whether the route's host is up and its pool has connections.
+// A route that belongs to no session reports what SetDetachedUsable set.
 func (r *HostRoute) Usable() bool {
 	pool := r.Pool()
-	if pool == nil || pool.InternalHost == nil || !pool.InternalHost.IsUp() {
+	if pool == nil {
+		return r.owner == nil && r.detachedUsable.Load() == detachedUp
+	}
+	if pool.InternalHost == nil || !pool.InternalHost.IsUp() {
 		return false
 	}
 	if t := pool.typedPicker(); t != nil {

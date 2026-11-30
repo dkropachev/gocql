@@ -46,7 +46,9 @@ func (r Route) HostID() cql.UUID {
 // Usable reports whether the route's host is up and has connections, as its
 // connection pool reports it now. It can differ from the HostSnapshot.Up and
 // Connected of the snapshot the route came from, which hold the host's state
-// when that snapshot was published.
+// when that snapshot was published. A route of a routingtest snapshot,
+// which has no pool, reports its host's Up && Connected, or what
+// routingtest.SetUsable set since.
 func (r Route) Usable() bool {
 	if r.host == nil {
 		return false

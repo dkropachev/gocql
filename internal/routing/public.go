@@ -68,6 +68,57 @@ func PlanFor(p routing.Policy, info routing.Info, m *metadata.Snapshot) routing.
 	return publicPlan{NewPlan(EngineOf(p), info, SnapshotOf(m))}
 }
 
+// PlanRoutes returns the routes a session tries, in order, for a request
+// described by info under the application's policy p, given m: as routePlan
+// does, p is validated against m first, unless info pins a host, and then
+// its plan is Pick's route followed by Fallback's without it.
+func PlanRoutes(p routing.Policy, info routing.Info, m *metadata.Snapshot) ([]metadata.Route, error) {
+	engine, s := EngineOf(p), SnapshotOf(m)
+	var plan QueryPlan
+	if info.HostID.Set {
+		plan = PinnedPlan(info, s, new(InternalLazyRoutingPlan))
+	} else {
+		if err := engine.Validate(s); err != nil {
+			return nil, err
+		}
+		plan = NewPlan(engine, info, s)
+	}
+	var routes []metadata.Route
+	for {
+		r, ok := plan.Next()
+		if !ok {
+			return routes, nil
+		}
+		routes = append(routes, PublicRoute(r))
+	}
+}
+
+// InternalBuildDetachedHostIndex indexes hosts with routes that belong to
+// no session, whose Usable reports each host's Up && Connected.
+func InternalBuildDetachedHostIndex(hosts []HostSnapshot) *InternalRoutingHostIndex {
+	byID := make(map[cql.UUID]bool, len(hosts))
+	for _, h := range hosts {
+		byID[h.HostID] = h.Up && h.Connected
+	}
+	return InternalBuildRoutingHostIndexWith(hosts, func(id cql.UUID) *pool.HostRoute {
+		r := pool.NewHostRoute(id)
+		r.SetDetachedUsable(byID[id])
+		return r
+	})
+}
+
+// SetDetachedUsable sets what Route.Usable reports for the routes of the
+// host with id in m, and reports false when m has no such host or its
+// routes belong to a session.
+func SetDetachedUsable(m *metadata.Snapshot, id cql.UUID, usable bool) bool {
+	r, ok := SnapshotOf(m).RouteTo(id)
+	if !ok || r.host.Bound() {
+		return false
+	}
+	r.host.SetDetachedUsable(usable)
+	return true
+}
+
 // InternalBuiltin returns the session's default policy behind p, if p is one.
 func InternalBuiltin(p routing.Policy) (*InternalRoutingPolicy, bool) {
 	b, ok := EngineOf(p).(*InternalRoutingPolicy)

@@ -1038,6 +1038,8 @@ package cqlerr
 		cqlerr.ExecutionError field Err error
 		cqlerr.ExecutionError field Attempts []cqlerr.AttemptFailure
 		cqlerr.ExecutionError field Statement string
+		cqlerr.ExecutionError field Keyspace string
+		cqlerr.ExecutionError field Table string
 		cqlerr.ExecutionError field Result cql.Result
 		cqlerr.ExecutionError field BatchSize int
 		cqlerr.ExecutionError field Idempotent bool
@@ -1573,6 +1575,7 @@ package metadata
 		metadata.Snapshot method (*T) Index(keyspace string, name string) (*metadata.Index, bool)
 		metadata.Snapshot method (*T) Keyspace(name string) (*metadata.Keyspace, bool)
 		metadata.Snapshot method (*T) KeyspaceNames() []string
+		metadata.Snapshot method (*T) Locality() (datacenter string, rack string)
 		metadata.Snapshot method (*T) Mode() metadata.Mode
 		metadata.Snapshot method (*T) PartitionReplicas(keyspace string, table string, key ...cql.Value) ([]metadata.Replica, error)
 		metadata.Snapshot method (*T) Replicas(keyspace string, table string, token int64) ([]metadata.Replica, error)
@@ -1876,11 +1879,15 @@ package routing/routingtest
 		routing/routingtest.Cluster field Tablets map[routing/routingtest.Table][]metadata.TokenRange
 		routing/routingtest.Cluster field LocalDatacenter string
 		routing/routingtest.Cluster field LocalRack string
+		routing/routingtest.Cluster field Partitioners map[string]routing.TokenPartitioner
 		routing/routingtest.Cluster field Hosts []metadata.HostSnapshot
 		routing/routingtest.Cluster field Generation uint64
 	func routing/routingtest.Host(id cql.UUID, datacenter string, rack string) metadata.HostSnapshot
 	func routing/routingtest.NewSnapshot(c routing/routingtest.Cluster) (*metadata.Snapshot, error)
+	func routing/routingtest.PartitionKey(components ...[]byte) routing.PartitionKey
+	func routing/routingtest.Plan(p routing.Policy, info routing.Info, m *metadata.Snapshot) ([]metadata.Route, error)
 	func routing/routingtest.Request(keyspace string, table string, token int64) routing.Info
+	func routing/routingtest.SetUsable(m *metadata.Snapshot, id cql.UUID, usable bool) bool
 	type routing/routingtest.Table struct
 		routing/routingtest.Table field Keyspace string
 		routing/routingtest.Table field Name string

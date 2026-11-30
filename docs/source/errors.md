@@ -48,8 +48,10 @@ rest.
 
 `cqlerr.Retryable(err)` puts the two questions together: the error is
 transient, which rules out the caller's own cancellation or deadline, and the
-request was not executed, or is idempotent and not an LWT that may have
-applied (`ConditionalUnknown`). The idempotence is the one the driver
+request was not executed, or is idempotent and an ordinary statement
+(`ExecutionError.StatementKind` is `cql.OrdinaryStatement`), so not an LWT
+that may have applied. This is the rule `retry.Attempt.Retryable()` applies.
+The idempotence is the one the driver
 resolved for the request (`execopt.Options.Idempotent`, else the
 statement's or the profile's), kept in `ExecutionError.Idempotent`, so the
 caller does not restate it. It reads the error a call returns; a retry
@@ -173,6 +175,13 @@ reports its statement count in `failure.BatchSize` and its first
 statement in `failure.Statement`, rendered as
 `batch of 3 statements, first "INSERT ..."`. Bound values are left out in
 every mode; only literals written into the CQL text itself appear.
+
+`failure.Keyspace` and `failure.Table` name the statement's table when the
+driver knows it, from a prepared statement's metadata; unprepared CQL text
+may report only the keyspace it was sent with. Schema names hold no values, so they are set in
+every mode, and the message names them, as `; table ks.t`, when it names no
+statement. Count or log failures per table from them rather than from the
+statement text.
 
 `failure.Result` holds what the execution gathered before it failed, such as
 its attempt count and latency. Its `Warnings` are the authoritative copy of

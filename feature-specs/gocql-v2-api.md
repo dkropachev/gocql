@@ -1682,7 +1682,7 @@ type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe
 type SpeculationPolicy interface { Delay(Speculation) (time.Duration, bool) }
 type SpeculationPolicyFunc func(Speculation) (time.Duration, bool)
 type NoSpeculation struct{} // for execopt.Options.Speculation: disables it
-type FixedSpeculation struct { After time.Duration; MaxAttempts int } // attempts, the first included; 0 = 2
+type FixedSpeculation struct { After time.Duration; MaxAttempts int } // After > 0, validated; attempts, the first included; 0 = 2
 // A negative delay fails the execution with a cql.ValidationError.
 type Speculation struct {
     Context context.Context // the execution's; carries the caller's values and deadline
@@ -1818,7 +1818,8 @@ type Cluster struct {
     Tables []Table // added without columns; Keyspaces is not modified
     TokenRanges map[string][]metadata.TokenRange // of each replica, Host.HostID and ShardID are read
     Tablets map[Table][]metadata.TokenRange
-    LocalDatacenter, LocalRack string
+    LocalDatacenter, LocalRack string // metadata.Snapshot.Locality
+    Partitioners map[string]routing.TokenPartitioner // next to the built-in ones
     Hosts []metadata.HostSnapshot
     Generation uint64
 }
@@ -1826,6 +1827,9 @@ type Table struct { Keyspace, Name string }
 func NewSnapshot(Cluster) (*metadata.Snapshot, error) // links the built-in policies' engine; rejects duplicate hosts, unknown replicas, overlapping tablets
 func Host(id cql.UUID, datacenter, rack string) metadata.HostSnapshot // enabled, up, connected
 func Request(keyspace, table string, token int64) routing.Info        // StatementKind OrdinaryStatement
+func Plan(p routing.Policy, info routing.Info, m *metadata.Snapshot) ([]metadata.Route, error) // Validate, Pick, then Fallback without the pick
+func SetUsable(m *metadata.Snapshot, id cql.UUID, usable bool) bool // Route.Usable starts as Up && Connected
+func PartitionKey(components ...[]byte) routing.PartitionKey // composite encoding for several components
 ```
 
 Tablet v2 takes precedence over v1 when both are negotiated. Every EXECUTE on a
@@ -2020,6 +2024,7 @@ func (m *Snapshot) Token(keyspace, table string, key ...cql.Value) (int64, error
 var ErrPlacementUnknown error
 func Name(cqlIdent string) string // a CQL identifier's internal name, as lookups take it
 func (m *Snapshot) Diagnostics() []error
+func (m *Snapshot) Locality() (datacenter, rack string) // the session's WithLocalDatacenter/WithLocalRack
 func (m *Snapshot) Generation() uint64
 type Replica struct { Host HostSnapshot; ShardID cql.Option[uint32] } // placement
 func (r Replica) Target() Target
@@ -2331,7 +2336,8 @@ numeric order is not the severity order). `NewExecutionError(err, status,
 attempts...)` builds one for tests of code that handles a call's error, and
 `WithServerMessage(err, message, warnings...)` gives a server error the
 message and warnings a server sends; `ExecutionError.StatementKind` records
-the request's resolved statement kind. `AttemptAs[T](err)` finds an error of
+the request's resolved statement kind, and `Keyspace` and `Table` its table,
+which `Error` names when it names no statement. `AttemptAs[T](err)` finds an error of
 type `T` in `err`, then in the attempts, newest first, and `AttemptIs(err,
 target)` is its `errors.Is` counterpart. `ConditionalUnknown(err)` reports a
 conditional request that may have applied, whatever ended it; a SERIAL read
@@ -2342,7 +2348,8 @@ with `ErrRequestTimeout`, which matches `context.DeadlineExceeded` and is
 groups any error by `Kind` (`KindTimeout`, `KindUnavailable`, `KindOverloaded`,
 ...), and `Kind.Transient` reports whether trying again can help;
 `Retryable(err)` adds the execution status, the request's resolved
-idempotence (`ExecutionError.Idempotent`) and `ConditionalUnknown`, for the
+idempotence (`ExecutionError.Idempotent`) and statement kind
+(`OrdinaryStatement` only, as `retry.Attempt.Retryable` requires), for the
 error a call returns; a retry policy reads `retry.Attempt.Retryable()`.
 Schema agreement, explicit or after a schema change statement, fails with
 `SchemaAgreementError{Applied, Versions, Unreachable, Err}`: `Applied` for a

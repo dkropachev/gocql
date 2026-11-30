@@ -28,6 +28,8 @@ type executionErrorRep struct {
 	Err           error
 	Attempts      []cqlerr.AttemptFailure
 	Statement     string
+	Keyspace      string
+	Table         string
 	Result        cql.Result
 	BatchSize     int
 	Idempotent    bool

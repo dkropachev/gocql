@@ -18,6 +18,12 @@ func TestRetryable(t *testing.T) {
 	failed := func(err error, status ExecutionStatus, idempotent bool) error {
 		e := NewExecutionError(err, status)
 		e.Idempotent = idempotent
+		e.StatementKind = cql.OrdinaryStatement
+		return e
+	}
+	unknownKind := func(status ExecutionStatus) error {
+		e := NewExecutionError(writeTimeout, status)
+		e.Idempotent = true
 		return e
 	}
 	conditional := func(status ExecutionStatus) error {
@@ -51,6 +57,9 @@ func TestRetryable(t *testing.T) {
 		{"closed", ErrClosed, false},
 		{"conditional idempotent maybe applied", conditional(MaybeExecuted), false},
 		{"conditional idempotent not executed", conditional(NotExecuted), true},
+		{"unknown kind idempotent maybe executed", unknownKind(MaybeExecuted), false},
+		{"unknown kind idempotent partially executed", unknownKind(PartiallyExecuted), false},
+		{"unknown kind idempotent not executed", unknownKind(NotExecuted), true},
 	}
 	for _, c := range cases {
 		if got := Retryable(c.err); got != c.want {
