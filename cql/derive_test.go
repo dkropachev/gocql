@@ -159,19 +159,23 @@ func TestDeriveErrors(t *testing.T) {
 	if err := mappingErr(ParamsOf[wrongTag]()); err == nil || !strings.Contains(err.Error(), "TimestampCodec") {
 		t.Fatalf("a tag naming no leaf of the type: %v", err)
 	}
-	// A cmd/cqlgen codec expression, which reflection cannot evaluate,
-	// gives way to the type's CQLCodec method.
+	// A cmd/cqlgen codec expression, which reflection cannot evaluate, is
+	// rejected rather than ignored, even when the type has a CQLCodec
+	// method, unless WithNamedCodec names it.
 	type expression struct {
 		Home []deriveAddress `cql:"home,codec=cql.SliceCodec(addressCodec)"`
 	}
-	if err := mappingErr(ParamsOf[expression]()); err != nil {
+	if err := mappingErr(ParamsOf[expression]()); err == nil || !strings.Contains(err.Error(), "cmd/cqlgen") || !strings.Contains(err.Error(), "FieldMapper") || !strings.Contains(err.Error(), "WithNamedCodec") {
+		t.Fatalf("an expression tag: %v", err)
+	}
+	if err := mappingErr(ParamsOf[expression](WithNamedCodec("cql.SliceCodec(addressCodec)", deriveAddressCodec))); err != nil {
 		t.Fatal(err)
 	}
 	type unresolved struct {
 		Point structPoint `cql:"point,codec=pointCodec{}"`
 	}
-	if err := mappingErr(ParamsOf[unresolved]()); err == nil || !strings.Contains(err.Error(), "CQLCodec method") {
-		t.Fatalf("an unresolvable expression: %v", err)
+	if err := mappingErr(ParamsOf[unresolved](WithCodec[structPoint](pointCodec{}))); err == nil || !strings.Contains(err.Error(), "cmd/cqlgen") {
+		t.Fatalf("an expression tag with WithCodec: %v", err)
 	}
 	// A named []byte maps like []byte, also as an element.
 	type blobs struct {

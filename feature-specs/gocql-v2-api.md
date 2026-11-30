@@ -300,6 +300,7 @@ func MustCodecOf[T any](...StructOption) Codec[T]
 func OneParamOf[T any](...StructOption) ParamEncoder[T] // OneParam(derived); errors at Compile
 func OneColumnOf[T any](...StructOption) RowDecoder[T]  // OneColumn(derived); errors at Compile
 func WithCodec[V any](Codec[V]) StructOption
+func WithNamedCodec[V any](name string, c Codec[V]) StructOption // resolves `codec=name` tags for reflection
 func WithEncoder[V any](Encoder[V]) StructOption
 func ReuseBuffers() StructOption
 func IgnoreUnknownFields() StructOption    // RowOf, StreamRowOf, CodecOf, UDTs: skip unmapped database fields

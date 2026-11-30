@@ -103,10 +103,11 @@ type CodecProvider[T any] interface {
 // IgnoreUnknownFields or AllowMissingFields to WithCodec, or return UDTCodec
 // from a CQLCodec method, to relax that or check the UDT's name. A `codec=` tag naming a leaf
 // codec, such as `codec=ASCIIStringCodec`, applies to the leaves of the
-// field's type it maps; a tag holding a Go expression, which only cmd/cqlgen
-// evaluates, is honoured by reflection only through the codec derived from
-// WithCodec or a CQLCodec method. WithCodec maps a type wherever it
-// appears, and overrides its default.
+// field's type it maps, and so does one naming a codec WithNamedCodec
+// gives. Any other tag is a Go expression, which only cmd/cqlgen evaluates
+// into the struct's FieldMapper: reflection rejects it rather than ignore
+// it. WithCodec maps a type wherever it appears, and overrides its default
+// and a generated expression, but not a codec a tag names.
 //
 // A nil pointer, slice or map binds NULL, and a non-nil empty slice or map
 // an empty collection, unless the field's tag has nilunset,

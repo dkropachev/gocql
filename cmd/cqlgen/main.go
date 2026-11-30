@@ -12,7 +12,8 @@
 // other struct with cql.MustCodecOf, which maps it as a UDT or a tuple,
 // whichever the column is, as reflection does. A
 // field type with no built-in or derived codec needs a tag naming a Go
-// expression, such as `cql:"location,codec=geo.PointCodec"`. The buffered mapping (ParamsOf,
+// expression, such as `cql:"location,codec=geo.PointCodec"`, which
+// reflection rejects unless cql.WithNamedCodec names it. The buffered mapping (ParamsOf,
 // RowOf) and the streaming one (cql.StreamRowOf) are each generated when every
 // field has a codec for it. Structs embedded by value are flattened as
 // reflection flattens them.

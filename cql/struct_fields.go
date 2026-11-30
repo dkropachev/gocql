@@ -37,7 +37,7 @@ func builtinFieldTypes() []structmap.BuiltinFieldType {
 // of them, and the others reject it with a ValidationError rather than
 // ignore it:
 //
-//   - WithCodec: ParamsOf, RowOf and CodecOf.
+//   - WithCodec and WithNamedCodec: ParamsOf, RowOf and CodecOf.
 //   - WithEncoder and NilAsUnset: ParamsOf.
 //   - ReuseBuffers: RowOf.
 //   - NullAsZero: RowOf, StreamRowOf and CodecOf.
@@ -88,6 +88,8 @@ func (t structTarget) String() string {
 // its struct type.
 type structOptionSet struct {
 	codecs  map[reflect.Type]derived
+	named   namedCodecs
+	invalid error // an option that cannot apply, such as a bad codec name
 	streams map[reflect.Type]erasedStreamEntry
 	udt     udtOptions
 	// bare names the options passed alone, outside a Types group.
@@ -99,6 +101,7 @@ type structOptionSet struct {
 
 type structConfig[P any] struct {
 	codecs        map[reflect.Type]derived
+	named         namedCodecs
 	streams       map[reflect.Type]streamBuiltinField[P]
 	erasedStreams map[reflect.Type]erasedStreamEntry // streams, for erasedBase
 	udt           udtOptions
@@ -307,14 +310,54 @@ func (o codecOption[V]) apply(c *structOptionSet) {
 // values, and nested forms such as [][]V or map[string][]V. Use it for a type
 // with no built-in codec and no CQLCodec method, such as a UDT from another
 // package, or to replace V's default. V is inferred from codec, as in
-// WithCodec(statusCodec). Recognized built-in codec tags take precedence. The
-// option also applies to generated mappings; other generated
-// custom-expression codecs remain defaults. ParamsOf, RowOf and CodecOf
+// WithCodec(statusCodec). A codec a tag names, built-in or given by
+// WithNamedCodec, takes precedence. The option also applies to generated
+// mappings, where it replaces a generated expression's codec of type V;
+// other generated custom-expression codecs remain defaults. ParamsOf, RowOf and CodecOf
 // apply it; StreamRowOf decodes with stream
 // decoders, so it rejects it alone and ignores it in a Types group: use
 // WithStreamDecoder.
 func WithCodec[V any](codec Codec[V]) StructOption {
 	return codecOption[V]{enc: codec, codec: codec, name: "WithCodec"}
+}
+
+type namedCodecOption[V any] struct {
+	codec Codec[V]
+	name  string
+}
+
+func (o namedCodecOption[V]) option() (string, structTarget) {
+	return "WithNamedCodec", targetParams | targetRows | targetValue
+}
+
+func (o namedCodecOption[V]) apply(c *structOptionSet) {
+	switch {
+	case o.name == "":
+		c.invalid = typeValidation("WithNamedCodec", "empty codec name")
+	case builtinTag(o.name):
+		c.invalid = typeValidation("WithNamedCodec", "%q names a built-in codec", o.name)
+	case o.codec == nil:
+		c.invalid = typeValidation("WithNamedCodec", "nil codec for %q", o.name)
+	default:
+		c.named[o.name] = namedCodec{typ: reflect.TypeFor[V](), d: deriveCodec(o.codec)}
+	}
+}
+
+// WithNamedCodec maps the struct's fields tagged `codec=name` with codec,
+// so that reflection resolves a tag that cmd/cqlgen reads as a Go
+// expression, such as `cql:"location,codec=geo.PointCodec"`, by passing
+// WithNamedCodec("geo.PointCodec", geo.PointCodec). As a built-in codec
+// tag does, it maps the field's V, or the V its type is derived from, such
+// as the elements of a []V field; a field whose type is not derived from V
+// fails. Reflection rejects a `codec=` tag that is neither a built-in codec
+// nor named by this option, rather than ignore it. name must not be a
+// built-in codec's name, so the old names `InetCodec`, `InetIPCodec` and
+// `DynamicCodec` keep mapping AddrCodec, IPCodec and ValueCodec. ParamsOf,
+// RowOf and CodecOf apply it, to a generated mapping too, where it replaces
+// the generated codec of the tagged fields; StreamRowOf rejects it alone
+// and ignores it in a Types group.
+func WithNamedCodec[V any](name string, codec Codec[V]) StructOption {
+	return namedCodecOption[V]{name: name, codec: codec}
 }
 
 // WithEncoder maps the parameter fields whose type is V, or derived from V,
@@ -398,8 +441,15 @@ func generatedStructOptions[P any](fields StructFields[P], config structConfig[P
 		// An option replaces the generated codec of a field whose type is
 		// derived from the option's, unless a built-in tag selects the
 		// codec; a custom expression is replaced by the derived codec.
-		if len(config.codecs) != 0 && derivesFrom(sf.Type, config.codecs) {
-			d, err := deriveField(sf.Type, tag.Codec, config.codecs)
+		_, named := config.named[tag.Codec]
+		if named || len(config.codecs) != 0 && derivesFrom(sf.Type, config.codecs) {
+			// A tag holding a Go expression is the generated default, which
+			// the option replaces.
+			codecTag := tag.Codec
+			if !named && !builtinTag(codecTag) {
+				codecTag = ""
+			}
+			d, err := deriveField(sf.Type, codecTag, config.codecs, config.named)
 			if err != nil {
 				return err
 			}
@@ -765,7 +815,7 @@ type reflectedField[P any] struct {
 func reflectFields[P any](config structConfig[P]) ([]reflectedField[P], error) {
 	var fields []reflectedField[P]
 	err := eachStructField(reflect.TypeFor[P](), func(sf reflect.StructField, tag structmap.FieldTag) error {
-		d, err := deriveField(sf.Type, tag.Codec, config.codecs)
+		d, err := deriveField(sf.Type, tag.Codec, config.codecs, config.named)
 		if err == nil {
 			fields = append(fields, reflectedField[P]{sf: sf, tag: tag, entry: bindEntry[P](d.fieldEntry())})
 		}
@@ -786,7 +836,7 @@ func structOptions[P any](target structTarget, opts []StructOption) (structConfi
 	if err != nil {
 		return config, err
 	}
-	config.codecs, config.erasedStreams = set.codecs, set.streams
+	config.codecs, config.named, config.erasedStreams = set.codecs, set.named, set.streams
 	for typ, e := range set.streams {
 		column := e.column
 		config.streams[typ] = streamBuiltinField[P]{column: func(name string, offset uintptr) StreamOutputField[P] {
@@ -800,7 +850,7 @@ func structOptions[P any](target structTarget, opts []StructOption) (structConfi
 // applyOptions applies opts for the target constructor of what, which
 // rejects an option it does not apply.
 func applyOptions(target structTarget, what string, opts []StructOption) (structOptionSet, error) {
-	set := structOptionSet{codecs: map[reflect.Type]derived{}, streams: map[reflect.Type]erasedStreamEntry{}}
+	set := structOptionSet{codecs: map[reflect.Type]derived{}, named: namedCodecs{}, streams: map[reflect.Type]erasedStreamEntry{}}
 	for _, opt := range opts {
 		if opt == nil {
 			return set, typeValidation("StructOption", "nil option for %s of %s", target, what)
@@ -823,7 +873,7 @@ func applyOptions(target structTarget, what string, opts []StructOption) (struct
 		set.bare = append(set.bare, name)
 		opt.apply(&set)
 	}
-	return set, nil
+	return set, set.invalid
 }
 
 // typesOption is a Types group, which applyOptions applies part by part.
@@ -847,10 +897,11 @@ func groupable(opt StructOption) bool {
 }
 
 func (codecOption[V]) typeOverride()       {}
+func (namedCodecOption[V]) typeOverride()  {}
 func (streamCodecOption[V]) typeOverride() {}
 
-// Types groups type overrides, WithCodec, WithEncoder and WithStreamDecoder,
-// and the null rules, NullAsZero and NilAsUnset, into one option that every
+// Types groups type overrides, WithCodec, WithNamedCodec, WithEncoder and
+// WithStreamDecoder, and the null rules, NullAsZero and NilAsUnset, into one option that every
 // struct mapping and CodecOf accept. Each applies the parts it uses and
 // ignores the others, so one list serves the ParamsOf, RowOf and StreamRowOf
 // mappings of a struct, or of every struct of an application:
@@ -874,7 +925,7 @@ func Types(opts ...StructOption) StructOption {
 		}
 		if !groupable(opt) {
 			name, _ := opt.option()
-			group.err = typeValidation("Types", "a group holds WithCodec, WithEncoder, WithStreamDecoder, NullAsZero and NilAsUnset, not %s; pass it to the mapping alone", name)
+			group.err = typeValidation("Types", "a group holds WithCodec, WithNamedCodec, WithEncoder, WithStreamDecoder, NullAsZero and NilAsUnset, not %s; pass it to the mapping alone", name)
 			break
 		}
 	}

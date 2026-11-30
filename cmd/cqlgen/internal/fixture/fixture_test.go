@@ -149,17 +149,25 @@ type (
 	reflectedStreamFixture StreamFixture
 )
 
+// expressionCodecs names the codecs of Fixture's Go-expression tags, which
+// cmd/cqlgen evaluates and reflection resolves only by name.
+var expressionCodecs = cql.Types(
+	cql.WithNamedCodec("PointCodec", PointCodec),
+	cql.WithNamedCodec("cql.NullableCodec(PointCodec)", PointCodec),
+	cql.WithNamedCodec("cql.MapEntriesCodec(cql.StringCodec, cql.Int64Codec)", cql.MapEntriesCodec(cql.StringCodec, cql.Int64Codec)),
+)
+
 // reflectParams is Fixture's parameter mapping built by reflection.
 func reflectParams(t *testing.T, opts ...cql.StructOption) cql.ParamEncoder[Fixture] {
 	t.Helper()
-	params := cql.ParamsOf[reflectedFixture](opts...)
+	params := cql.ParamsOf[reflectedFixture](append([]cql.StructOption{expressionCodecs}, opts...)...)
 	return cql.ConvertParams(params, func(v Fixture) (reflectedFixture, error) { return reflectedFixture(v), nil })
 }
 
 // reflectRows is Fixture's row mapping built by reflection.
 func reflectRows(t *testing.T, opts ...cql.StructOption) cql.RowDecoder[Fixture] {
 	t.Helper()
-	rows := cql.RowOf[reflectedFixture](opts...)
+	rows := cql.RowOf[reflectedFixture](append([]cql.StructOption{expressionCodecs}, opts...)...)
 	return cql.ConvertRows(rows, func(v reflectedFixture) (Fixture, error) { return Fixture(v), nil },
 		func(v Fixture) Fixture { return Fixture(rows.Clone(reflectedFixture(v))) })
 }

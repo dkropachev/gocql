@@ -57,7 +57,9 @@ type smKey struct {
 
 const smColumns = "bucket, id, name, ascii_name, flag, tiny, small, big, float, double, blob, addr, time_id, day, clock, span, maybe, tags, scores, attrs, created_at, updated_at"
 
-var smAttrs = cql.WithCodec(cql.MapEntriesCodec(cql.StringCodec, cql.Int64Codec))
+// smAttrs names the codec of smRecord's Attrs tag, a Go expression that
+// reflection resolves only through WithNamedCodec.
+var smAttrs = cql.WithNamedCodec("cql.MapEntriesCodec(cql.StringCodec, cql.Int64Codec)", cql.MapEntriesCodec(cql.StringCodec, cql.Int64Codec))
 
 type smFixture struct {
 	session *gocql.Session

@@ -52,6 +52,11 @@ func TestGeneratedMappingCodecOptions(t *testing.T) {
 	if !bytes.Equal(again, expectedFirst) || bytes.Equal(again, original) {
 		t.Fatal("mapping options leaked into shared registration")
 	}
+	// WithNamedCodec replaces the generated codec of a tagged expression;
+	// naming the codec the expression evaluates to changes nothing.
+	if _, named := encode(t, cols, cql.ParamsOf[Fixture](expressionCodecs), input); !bytes.Equal(named, original) {
+		t.Fatal("named codecs changed the generated encoding")
+	}
 	// Compare against reflection with the custom-expression types supplied explicitly.
 	reflected := reflectParams(t, cql.WithCodec(codecFor("first/")), cql.WithCodec(PointCodec),
 		cql.WithCodec(cql.MapEntriesCodec(cql.StringCodec, cql.Int64Codec)))

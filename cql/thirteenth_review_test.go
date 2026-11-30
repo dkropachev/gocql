@@ -458,3 +458,57 @@ func TestDynamicRowAllAndMap(t *testing.T) {
 		t.Fatalf("All with duplicate names yielded %d columns", count)
 	}
 }
+
+func TestWithNamedCodec(t *testing.T) {
+	type row struct {
+		N  int32   `cql:"n,codec=myInt"`
+		Ns []int32 `cql:"ns,codec=myInt"`
+		A  netip.Addr `cql:"a,codec=InetCodec"`
+	}
+	cols := NewColumns(ColumnSpec{Name: "n", Type: IntType}, ColumnSpec{Name: "ns", Type: ListType(IntType)}, ColumnSpec{Name: "a", Type: InetType})
+	named := WithNamedCodec("myInt", Int32Codec)
+	if _, err := ParamsOf[row]().Compile(cols); err == nil || !strings.Contains(err.Error(), "cmd/cqlgen") || !strings.Contains(err.Error(), "field N") {
+		t.Fatalf("an unnamed expression tag: %v", err)
+	}
+	value := row{N: 1, Ns: []int32{2, 3}, A: netip.MustParseAddr("10.0.0.1")}
+	chain := encodeTestParams(t, cols, ParamsOf[row](named), value)
+	got := decodeTestRow(t, cols, RowOf[row](named), chain)
+	if !reflect.DeepEqual(got, value) {
+		t.Fatalf("round trip: %+v", got)
+	}
+	// A Types group carries it to every mapping, and StreamRowOf ignores it there.
+	group := Types(named)
+	if err := mappingErr(RowOf[row](group)); err != nil {
+		t.Fatal(err)
+	}
+	if err := mappingErr(StreamRowOf[struct{ N int32 }](named)); err == nil || !strings.Contains(err.Error(), "WithNamedCodec") {
+		t.Fatalf("StreamRowOf with WithNamedCodec alone: %v", err)
+	}
+	for name, opt := range map[string]StructOption{
+		"from which field type": WithNamedCodec("myInt", StringCodec),
+		"built-in codec":        WithNamedCodec("Int32Codec", Int32Codec),
+		"empty codec name":      WithNamedCodec("", Int32Codec),
+	} {
+		if err := mappingErr(RowOf[row](opt)); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	// CodecOf resolves a named tag inside the struct it maps as a UDT.
+	type udt struct {
+		N int32 `cql:"n,codec=myInt"`
+	}
+	typ, err := UDTType("ks", "u", ColumnSpec{Name: "n", Type: IntType})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CodecOf[udt](); err == nil || !strings.Contains(err.Error(), "WithNamedCodec") {
+		t.Fatalf("CodecOf with an unnamed expression tag: %v", err)
+	}
+	codec, err := CodecOf[udt](named)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := codec.CheckType(typ); err != nil {
+		t.Fatal(err)
+	}
+}

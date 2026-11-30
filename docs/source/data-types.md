@@ -175,7 +175,12 @@ struct maps a UDT or a tuple, whichever the column is; see below. A
 `codec=` tag naming a leaf codec, such as `codec=ASCIIStringCodec`, applies
 to the leaves it maps; `codec=InetCodec`, `codec=InetIPCodec` and
 `codec=DynamicCodec` still name `AddrCodec`, `IPCodec` and `ValueCodec`, and
-a `stream=` tag takes `Addr` and `IP` beside `Inet` and `InetIP`. A `BindValue[V]` field binds a `V`, NULL or UNSET;
+a `stream=` tag takes `Addr` and `IP` beside `Inet` and `InetIP`. Any other
+`codec=` tag is a Go expression, such as `codec=geo.PointCodec`, which
+`cmd/cqlgen` evaluates into the struct's generated `cql.FieldMapper`;
+reflection rejects it rather than ignore it, unless
+`cql.WithNamedCodec("geo.PointCodec", geo.PointCodec)` names it, which then
+applies to the leaves of type `V` it maps, as a built-in tag does. A `BindValue[V]` field binds a `V`, NULL or UNSET;
 it only binds parameters, so `RowOf` rejects it, and it is only ever a
 field's own type. `cql.Bind(v)`, `cql.BindNull[T]()` and `cql.BindUnset[T]()`
 build one and `Get` reads it; its zero value binds UNSET, so a struct of
@@ -248,13 +253,13 @@ fields. A tuple field maps by position without a codec, or with
 
 Options are not generic: `cql.WithCodec(statusCodec)` infers the field type
 from the codec. They honor generated and reflected mappings alike. A
-recognized built-in field tag takes precedence over a type-wide override; the
-override takes precedence over the generated/default codec, including a
-custom-expression default. Other generated expressions keep their codecs.
+codec a field tag names, built-in or given by `cql.WithNamedCodec`, takes
+precedence over a type-wide override; the override takes precedence over the
+generated/default codec, including a custom-expression default. Other generated expressions keep their codecs.
 Each call constructs an independent mapping; options never mutate generated
 defaults. Each option applies to some constructors, and the others reject it
-with a `ValidationError`: `WithCodec` applies to `ParamsOf`, `RowOf`,
-and `CodecOf`; `WithEncoder` and `NilAsUnset` to
+with a `ValidationError`: `WithCodec` and `WithNamedCodec` apply to
+`ParamsOf`, `RowOf` and `CodecOf`; `WithEncoder` and `NilAsUnset` to
 `ParamsOf`; `ReuseBuffers` to `RowOf`, keeping slice field storage between
 rows (`cql.StreamRowOf` always reuses that storage); `NullAsZero` to
 `RowOf`, `cql.StreamRowOf` and `CodecOf`;
@@ -265,8 +270,8 @@ column or UDT field, so `SELECT *` keeps working after `ALTER TABLE ADD`;
 `UDTDecoder` and `cql.StreamUDT`; and `cql.WithStreamDecoder` to
 `cql.StreamRowOf`.
 
-`cql.Types` groups the type overrides, `WithCodec`, `WithEncoder` and
-`cql.WithStreamDecoder`, and the null rules, `NullAsZero` and `NilAsUnset`,
+`cql.Types` groups the type overrides, `WithCodec`, `WithNamedCodec`,
+`WithEncoder` and `cql.WithStreamDecoder`, and the null rules, `NullAsZero` and `NilAsUnset`,
 into one option that every mapping accepts. Each applies the parts it uses
 and ignores the others, so one list serves a struct's INSERT, SELECT and
 streamed mappings, or every struct of an application. An option passed
