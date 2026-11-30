@@ -459,6 +459,23 @@ func TestOptionIsNotAColumnType(t *testing.T) {
 	}
 }
 
+// TestOptionGetOr checks Option's accessors on a set and an unset value,
+// a set zero included.
+func TestOptionGetOr(t *testing.T) {
+	if v, ok := Some(int32(7)).Get(); v != 7 || !ok {
+		t.Errorf("Some(7).Get() = %v, %v", v, ok)
+	}
+	if v, ok := (Option[int32]{}).Get(); v != 0 || ok {
+		t.Errorf("unset Get() = %v, %v", v, ok)
+	}
+	if v := Some(int32(0)).Or(5); v != 0 {
+		t.Errorf("Some(0).Or(5) = %v", v)
+	}
+	if v := (Option[string]{}).Or("default"); v != "default" {
+		t.Errorf("unset Or = %q", v)
+	}
+}
+
 // TestByteSliceNilElement checks that a nil []byte in a collection, which
 // cannot hold NULL, encodes an empty blob, and in a tuple stays NULL.
 func TestByteSliceNilElement(t *testing.T) {

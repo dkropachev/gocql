@@ -75,6 +75,7 @@ func (t DataType) Dimension() (uint16, bool)
 func (c Columns) Len() int
 func (c Columns) At(index int) (ColumnSpec, bool)
 func (c Columns) Equal(other Columns) bool
+func (c Columns) Specs() []ColumnSpec // a copy, for WithBindMarkers(prepared.BindMarkers().Specs()...)
 
 type Encoder[T any] interface {
     CheckType(DataType) error
@@ -373,6 +374,8 @@ type CellState uint8
 const (CellPresent CellState = iota; CellNull; CellUnset; CellEmpty)
 type Option[T any] struct { Value T; Set bool }
 func Some[T any](T) Option[T]
+func (Option[T]) Get() (T, bool)
+func (Option[T]) Or(def T) T
 type Nullable[T any] struct { Value T; Valid bool }
 func NonNull[T any](T) Nullable[T]
 var ErrNull error
@@ -1057,6 +1060,7 @@ func (p PageState) Complete() bool
 func (p PageState) MarshalBinary() ([]byte, error)  // empty for the start; else kind byte, then a continuation's token
 func (p *PageState) UnmarshalBinary([]byte) error
 func (p PageState) MarshalText() ([]byte, error)    // unpadded URL-safe base64 of the binary form
+func (p PageState) Format(fmt.State, rune)            // every verb prints start, complete or more(<n> bytes), never the token
 func (p *PageState) UnmarshalText([]byte) error
 
 // package cql

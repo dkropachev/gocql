@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -321,6 +322,13 @@ func (c Columns) At(index int) (ColumnSpec, bool) {
 	}
 	return c.columns[index], true
 }
+
+// Specs returns a copy of the columns, in order, which the caller may
+// change: NewColumns(c.Specs()...) equals c. It passes a prepared
+// statement's markers to another statement:
+//
+//	cql.NewStatement(text, params, rows).WithBindMarkers(prepared.BindMarkers().Specs()...)
+func (c Columns) Specs() []ColumnSpec { return slices.Clone(c.columns) }
 
 // All yields each column with its index, in order.
 func (c Columns) All() iter.Seq2[int, ColumnSpec] {

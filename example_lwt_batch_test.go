@@ -83,8 +83,8 @@ func ExampleCASBatchRows() {
 	var value cql.CASResult[previous]
 	for rows.NextInto(&value) {
 		fmt.Println("applied:", value.Applied)
-		if value.Previous.Set {
-			fmt.Println(value.Previous.Value.CK, value.Previous.Value.Version)
+		if prev, ok := value.Previous.Get(); ok {
+			fmt.Println(prev.CK, prev.Version)
 		}
 	}
 	if err := rows.Err(); err != nil {

@@ -36,6 +36,20 @@ func TestStatementConstructors(t *testing.T) {
 	if m := w.WithBindMarkers(ColumnSpec{Name: "k", Type: IntType}); m.BindMarkers.Len() != 1 || w.BindMarkers.Len() != 0 {
 		t.Errorf("WithBindMarkers = %+v, original %+v", m, w)
 	}
+	// Specs copies metadata the driver returned into another statement's
+	// markers, and changing the copy leaves the Columns unchanged.
+	markers := NewColumns(ColumnSpec{Keyspace: "ks", Table: "t", Name: "k", Type: IntType}, ColumnSpec{Name: "v", Type: TextType})
+	if m := w.WithBindMarkers(markers.Specs()...); !m.BindMarkers.Equal(markers) {
+		t.Errorf("WithBindMarkers(Specs()) = %+v, want %+v", m.BindMarkers, markers)
+	}
+	specs := markers.Specs()
+	specs[0].Name = "changed"
+	if c, _ := markers.At(0); c.Name != "k" {
+		t.Errorf("changing Specs() changed the Columns: %+v", c)
+	}
+	if got := (Columns{}).Specs(); len(got) != 0 {
+		t.Errorf("zero Columns Specs() = %+v", got)
+	}
 	stream := StreamSelect("SELECT v FROM t WHERE k=?", params, StreamOneColumn(StreamInt32))
 	// A stream of a SELECT reads rows, so StreamSelect marks it idempotent,
 	// as Select does; NewStreamStatement does not, as NewStatement does not.

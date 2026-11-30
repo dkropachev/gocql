@@ -23,3 +23,16 @@ type Option[T any] struct {
 // Some returns an Option set to v, for a setting or a result; a nullable
 // column value is a *T or a Nullable[T] (see Option).
 func Some[T any](v T) Option[T] { return Option[T]{Value: v, Set: true} }
+
+// Get returns Value and Set, for an if statement:
+//
+//	if prev, ok := result.Previous.Get(); ok { ... }
+func (o Option[T]) Get() (T, bool) { return o.Value, o.Set }
+
+// Or returns Value when Set, and def otherwise.
+func (o Option[T]) Or(def T) T {
+	if o.Set {
+		return o.Value
+	}
+	return def
+}
