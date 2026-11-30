@@ -1153,6 +1153,31 @@ func TestConfigBuilderClone(t *testing.T) {
 	}
 }
 
+// TestProfileBuilderClone specializes a clone and checks that neither the
+// clone nor the base sees the other's later settings, that a clone keeps
+// the base's earlier error, and that the clone of a nil or zero builder
+// fails Validate.
+func TestProfileBuilderClone(t *testing.T) {
+	base := NewProfile().WithPageSize(7).WithConsistency(cql.ConsistencyQuorum)
+	clone := base.Clone().WithPageSize(9).WithExecutionTimeout(time.Second)
+	base.WithConsistency(cql.ConsistencyOne)
+	b, c := base.mustSnapshot(), clone.mustSnapshot()
+	if b.PageSize() != 7 || b.Consistency() != cql.ConsistencyOne || b.ExecutionTimeout() != 0 {
+		t.Fatalf("the clone's settings reached the base: %+v", b)
+	}
+	if c.PageSize() != 9 || c.Consistency() != cql.ConsistencyQuorum || c.ExecutionTimeout() != time.Second {
+		t.Fatalf("the clone lost settings or saw the base's later ones: %+v", c)
+	}
+	if err := NewProfile().WithPageSize(-1).Clone().Validate(); err == nil {
+		t.Fatal("the clone of a builder with an invalid setting validated")
+	}
+	for name, builder := range map[string]*ProfileBuilder{"nil": nil, "zero": new(ProfileBuilder)} {
+		if err := builder.Clone().Validate(); err == nil {
+			t.Errorf("Validate accepted the clone of a %s ProfileBuilder", name)
+		}
+	}
+}
+
 // snapshot validates p and returns the Profile the driver would report for
 // it, so tests can read a builder's values back.
 func (p *ProfileBuilder) snapshot() (Profile, error) {
