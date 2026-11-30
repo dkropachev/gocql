@@ -393,7 +393,7 @@ func TestPreparedWith(t *testing.T) {
 		return err
 	})
 	// Options that set neither field keep both of the view's.
-	timeout := f.s.MustCompileOptions(execopt.Options{Timeout: cql.Some(time.Minute)})
+	timeout := f.s.MustCompileOptions(execopt.Options{ExecutionTimeout: cql.Some(time.Minute)})
 	sent("view.One with a timeout", cql.ConsistencyQuorum, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, timeout); return err })
 	sent("p.One", cql.ConsistencyLocalQuorum, 5000, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst); return err })
 	sent("p.One with options", cql.ConsistencyOne, 5000, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst, one); return err })
@@ -520,13 +520,13 @@ func TestUnpreparedCommand(t *testing.T) {
 }
 
 // TestSessionDefaultProfile reads back the default profile a session was
-// configured with, as a copy, and the driver's default for a zero Session.
+// configured with, and the driver's default for a zero Session.
 func TestSessionDefaultProfile(t *testing.T) {
-	if got, want := new(Session).DefaultProfile(), defaultProfile(); got.PageSize != want.PageSize || got.Consistency != want.Consistency || got.Timeout != want.Timeout {
+	if got, want := new(Session).DefaultProfile(), defaultProfile(); got.PageSize() != want.PageSize() || got.Consistency() != want.Consistency() || got.ExecutionTimeout() != want.ExecutionTimeout() {
 		t.Fatalf("zero Session.DefaultProfile() = %+v, want the driver's default %+v", got, want)
 	}
 	cfg, err := config.New(config.ScyllaV4, "127.0.0.1").
-		WithDefaultProfile(config.NewProfile().WithPageSize(10).WithConsistency(cql.ConsistencyLocalOne).WithTimeout(3 * time.Second)).
+		WithDefaultProfile(config.NewProfile().WithPageSize(10).WithConsistency(cql.ConsistencyLocalOne).WithExecutionTimeout(3 * time.Second)).
 		Build()
 	if err != nil {
 		t.Fatal(err)
@@ -539,17 +539,16 @@ func TestSessionDefaultProfile(t *testing.T) {
 	defer func() { _ = s.Close() }()
 	runtimeFor(s).InternalSetProfile(resolved.DefaultProfile)
 	profile := s.DefaultProfile()
-	if profile.PageSize != 10 || profile.Consistency != cql.ConsistencyLocalOne || profile.Timeout != 3*time.Second {
+	if profile.PageSize() != 10 || profile.Consistency() != cql.ConsistencyLocalOne || profile.ExecutionTimeout() != 3*time.Second {
 		t.Fatalf("Session.DefaultProfile() = %+v, want page size 10, LOCAL_ONE, 3s", profile)
 	}
-	// The profile is a copy, and one the driver returned: a builder derived
-	// from it validates, and changing it leaves the session's alone.
+	// The profile is one the driver returned, so a builder derived from it
+	// validates; what the builder changes leaves the session's alone.
 	if err := profile.Builder().WithPageSize(20).Validate(); err != nil {
 		t.Fatalf("Builder of Session.DefaultProfile(): %v", err)
 	}
-	profile.PageSize = 20
-	if again := s.DefaultProfile(); again.PageSize != 10 {
-		t.Fatalf("Session.DefaultProfile().PageSize = %d after changing a copy, want 10", again.PageSize)
+	if again := s.DefaultProfile(); again.PageSize() != 10 {
+		t.Fatalf("Session.DefaultProfile().PageSize() = %d after changing a derived builder, want 10", again.PageSize())
 	}
 }
 

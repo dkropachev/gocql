@@ -26,13 +26,13 @@ type Options struct {
 	Routing routing.RoutingPolicy
 	// CQLTraceSampler replaces the profile's CQL trace sampler; nil keeps
 	// it.
-	CQLTraceSampler      func(routing2.Info) bool
-	privateStorage       OptionsStorage
-	Keyspace             string
-	CustomPayload        []cql.PayloadEntry
-	Timeout, PageTimeout cql.Option[time.Duration]
-	Prefetch             cql.Option[int]
-	PageSize             int
+	CQLTraceSampler               func(routing2.Info) bool
+	privateStorage                OptionsStorage
+	Keyspace                      string
+	CustomPayload                 []cql.PayloadEntry
+	ExecutionTimeout, PageTimeout cql.Option[time.Duration]
+	Prefetch                      cql.Option[int]
+	PageSize                      int
 	// Now is the server's current time in seconds since the Unix epoch,
 	// sent as now_in_seconds.
 	Now         cql.Option[int32]
@@ -93,8 +93,8 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 		p.SerialConsistency = options.SerialConsistency
 	}
 	// A set timeout replaces the profile's, and a set zero removes it.
-	if options.Timeout.Set {
-		p.Timeout = options.Timeout.Value
+	if options.ExecutionTimeout.Set {
+		p.ExecutionTimeout = options.ExecutionTimeout.Value
 	}
 	if options.PageTimeout.Set {
 		p.PageTimeout = options.PageTimeout.Value
@@ -125,7 +125,7 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 	if options.Consistency.Set && !settings.InternalValidConsistency(p.Consistency) {
 		return InternalResolvedOptions{}, cqltype.TypeValidation("consistency", "invalid consistency")
 	}
-	if options.Timeout.Set && options.Timeout.Value < 0 || options.PageTimeout.Set && options.PageTimeout.Value < 0 {
+	if options.ExecutionTimeout.Set && options.ExecutionTimeout.Value < 0 || options.PageTimeout.Set && options.PageTimeout.Value < 0 {
 		return InternalResolvedOptions{}, cqltype.TypeValidation("timeout", "must not be negative")
 	}
 	if p.PageSize == cql.Unpaged {

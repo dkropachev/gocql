@@ -118,7 +118,7 @@ func BenchmarkReusableQuery(b *testing.B) {
 						}
 						served <- nil
 					}()
-					options := testOptions(Options{PageSize: 32, Prefetch: cql.Option[int]{Set: true, Value: 0}, Timeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}})
+					options := testOptions(Options{PageSize: 32, Prefetch: cql.Option[int]{Set: true, Value: 0}, ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}})
 					statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 					var query *Query[cql.EmptyParams, []byte]
 					var streaming *StreamQuery[cql.EmptyParams, []byte]
@@ -210,7 +210,7 @@ func BenchmarkReusableQuery(b *testing.B) {
 	// BenchmarkReusableQuery/Loopback measures per-request fixed cost under
 	// concurrency. ns/op is wall time per completed operation across all workers.
 	b.Run("Loopback", func(b *testing.B) {
-		options := testOptions(Options{Timeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}})
+		options := testOptions(Options{ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}})
 		value := loopbackValue
 		for _, workload := range []string{"read", "write", "pread", "pwrite", "pone", "preadctx", "page", "pageall", "pagectx", "pagepto", "pageb"} {
 			workerCounts := []int{1, 8, 64}
@@ -226,7 +226,7 @@ func BenchmarkReusableQuery(b *testing.B) {
 						case "pageb":
 							// Borrowed column values, valid until the callback returns: no
 							// per-row copy. Measurement only; master's client copies.
-							pageOptions := testOptions(Options{PageSize: loopbackPageRows, Prefetch: cql.Option[int]{Set: true, Value: 0}, Timeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}})
+							pageOptions := testOptions(Options{PageSize: loopbackPageRows, Prefetch: cql.Option[int]{Set: true, Value: 0}, ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}})
 							statement := binding.Statement[cql.EmptyParams, cql.Bytes]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.OneColumn(cql.BytesViewCodec)}
 							query := codecTestMust(unpreparedQuery(s, statement, pageOptions.Values()))
 							b.Cleanup(query.Close)
@@ -249,7 +249,7 @@ func BenchmarkReusableQuery(b *testing.B) {
 								return nil
 							}
 						case "pageall":
-							pageOptions := testOptions(Options{PageSize: loopbackPageRows, Prefetch: cql.Option[int]{Set: true, Value: 0}, Timeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}})
+							pageOptions := testOptions(Options{PageSize: loopbackPageRows, Prefetch: cql.Option[int]{Set: true, Value: 0}, ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}})
 							statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 							query := codecTestMust(unpreparedQuery(s, statement, pageOptions.Values()))
 							b.Cleanup(query.Close)
@@ -271,7 +271,7 @@ func BenchmarkReusableQuery(b *testing.B) {
 								return nil
 							}
 						case "page", "pagectx", "pagepto":
-							pageValues := Options{PageSize: loopbackPageRows, Prefetch: cql.Option[int]{Set: true, Value: 0}, Timeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}}
+							pageValues := Options{PageSize: loopbackPageRows, Prefetch: cql.Option[int]{Set: true, Value: 0}, ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}}
 							if workload == "pagepto" {
 								pageValues.PageTimeout = cql.Option[time.Duration]{Set: true, Value: 2 * time.Second}
 							}

@@ -25,18 +25,18 @@
 // gocql.Prepared.With on a view lays its options over the view's defaults by
 // the same rule.
 //
-// Options.Timeout, when set, replaces the profile's Timeout, so it can
+// Options.ExecutionTimeout, when set, replaces the profile's ExecutionTimeout, so it can
 // lengthen the limit as well as shorten it, and cql.Some(time.Duration(0))
 // removes it. The resulting limit and the call's context both bound the whole
 // execution, retries, every page Rows fetches and the time the caller spends
 // between pages included, and whichever expires first ends it.
 // Options.PageTimeout replaces the profile's PageTimeout the same way; it
 // bounds each page fetch on its own, within the execution's deadline. The
-// default profile sets a 30s PageTimeout and no Timeout.
+// default profile sets a 30s PageTimeout and no ExecutionTimeout.
 //
 // Preparation takes no Options. Session.Prepare and Session.PrepareStream are
 // bounded, as a one-page execution is, by their context and the session's
-// default profile PageTimeout and Timeout, whichever expires first. A
+// default profile PageTimeout and ExecutionTimeout, whichever expires first. A
 // statement the driver prepares again during an execution, after an
 // UNPREPARED error or on a host that has not seen it, is bounded by the
 // deadlines of that execution and its page.
@@ -66,10 +66,10 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// statements; unset keeps it. It must be cql.ConsistencySerial or cql.ConsistencyLocalSerial:
 	// another level is rejected with a cql.ValidationError.
 	SerialConsistency cql.Option[cql.Consistency]
-	// Timeout, when set, replaces the profile's Timeout: it bounds the whole
+	// ExecutionTimeout, when set, replaces the profile's ExecutionTimeout: it bounds the whole
 	// execution, retries, pages and the time between pages included. A set
 	// zero means no limit.
-	Timeout cql.Option[time.Duration]
+	ExecutionTimeout cql.Option[time.Duration]
 	// PageTimeout, when set, replaces the profile's PageTimeout: it bounds
 	// each page fetch, retries included. A set zero means no limit.
 	PageTimeout cql.Option[time.Duration]
@@ -219,7 +219,7 @@ type PrepareOptions struct {
 // never in the background, so a slow consumer keeps its reserved connection
 // and lets the transport's flow control hold back the server.
 //
-// The profile's Timeout bounds the whole stream, and PageTimeout each page:
+// The profile's ExecutionTimeout bounds the whole stream, and PageTimeout each page:
 // by default only the page, by 30s. A buffered stream's page ends when its
 // response has arrived. An incremental stream reads its page as NextInto
 // decodes it, so the page lasts until the stream moves to the next one, and
@@ -275,7 +275,7 @@ func publicOptions(o implSession.Options) Options {
 	v := Options{
 		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.PublicPolicy(o.Routing),
 		CQLTraceSampler: o.CQLTraceSampler, Observer: o.Observer, Keyspace: o.Keyspace,
-		CustomPayload: o.CustomPayload, Timeout: o.Timeout, PageTimeout: o.PageTimeout,
+		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout,
 		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, ShardID: o.ShardID,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
 		HostID: o.HostID, Idempotent: o.Idempotent, CQLTrace: o.CQLTrace,

@@ -44,7 +44,7 @@ func (s *Session) Dialect() config.Dialect {
 // immutable and safe to share between goroutines. At most one execopt.PrepareOptions
 // may be passed; omitting it uses the session keyspace and any eligible host.
 // Prepare is bounded, as a one-page execution is, by ctx and the session's
-// default profile PageTimeout (30s by default) and Timeout, whichever expires
+// default profile PageTimeout (30s by default) and ExecutionTimeout, whichever expires
 // first. Concurrent calls for the same statement and
 // keyspace share one PREPARE; a call never fails because another caller's
 // context ended.

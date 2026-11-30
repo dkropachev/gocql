@@ -20,18 +20,14 @@ type Profile struct {
 	Speculation retry.SpeculationPolicy
 	// CQLTraceSampler chooses, per request, whether to ask for a CQL trace
 	// session; nil traces only what execopt.Options.CQLTrace asks for.
-	CQLTraceSampler      func(routing2.Info) bool
-	Timeout, PageTimeout time.Duration
-	Prefetch             int
-	PageSize             int32
-	SerialConsistency    cql.Option[cql.Consistency]
-	Consistency          cql.Consistency
+	CQLTraceSampler               func(routing2.Info) bool
+	ExecutionTimeout, PageTimeout time.Duration
+	Prefetch                      int
+	PageSize                      int32
+	SerialConsistency             cql.Option[cql.Consistency]
+	Consistency                   cql.Consistency
 	// Idempotent marks every statement the profile runs idempotent.
 	Idempotent bool
-	// unbuilt marks a public Profile that ProfileBuilder.Build did not make,
-	// such as a struct literal: its unset fields are zero, not the driver's
-	// defaults, so validation rejects it.
-	unbuilt bool
 	// badPageSize is a public page size that PageSize cannot carry, which
 	// validation rejects; zero when PageSize holds the chosen size.
 	badPageSize int
@@ -49,22 +45,15 @@ func (p *Profile) InternalSetPageSize(rows int) {
 	p.PageSize = int32(rows)
 }
 
-// InternalMarkUnbuilt records that p comes from a public Profile that
-// ProfileBuilder.Build did not make.
-func (p *Profile) InternalMarkUnbuilt() { p.unbuilt = true }
-
-// InternalBuilt reports whether p was not marked by InternalMarkUnbuilt.
-func (p *Profile) InternalBuilt() bool { return !p.unbuilt }
-
 func InternalDefaultProfile() Profile {
 	return Profile{Consistency: cql.ConsistencyLocalQuorum, SerialConsistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyLocalSerial, Set: true}, PageTimeout: 30 * time.Second, PageSize: 5000, Prefetch: 1, Retry: retry.Safe{MaxAttempts: 3}}
 }
 
 // OnePageTimeout is the time limit of a request of one page under p: the
-// shorter of its positive Timeout and PageTimeout, or zero, no limit, when
+// shorter of its positive ExecutionTimeout and PageTimeout, or zero, no limit, when
 // neither is set.
 func (p Profile) OnePageTimeout() time.Duration {
-	timeout := p.Timeout
+	timeout := p.ExecutionTimeout
 	if page := p.PageTimeout; page > 0 && (timeout <= 0 || page < timeout) {
 		timeout = page
 	}
@@ -74,17 +63,14 @@ func (p Profile) OnePageTimeout() time.Duration {
 // ValidateProfile checks the profile. A cql.ValidationError names, in its
 // Field, the config.ProfileBuilder setter that chose the invalid value.
 func (p Profile) ValidateProfile() error {
-	if p.unbuilt {
-		return cqltype.TypeValidation("Profile", "not built: a Profile literal leaves unset fields zero instead of the driver's defaults; build it with config.NewProfile")
-	}
 	if !InternalValidConsistency(p.Consistency) {
 		return cqltype.TypeValidation("WithConsistency", "unknown consistency %v", p.Consistency)
 	}
 	if p.SerialConsistency.Set && p.SerialConsistency.Value != cql.ConsistencySerial && p.SerialConsistency.Value != cql.ConsistencyLocalSerial {
 		return cqltype.TypeValidation("WithSerialConsistency", "must be SERIAL or LOCAL_SERIAL, got %v", p.SerialConsistency.Value)
 	}
-	if p.Timeout < 0 {
-		return cqltype.TypeValidation("WithTimeout", "must not be negative, got %v", p.Timeout)
+	if p.ExecutionTimeout < 0 {
+		return cqltype.TypeValidation("WithExecutionTimeout", "must not be negative, got %v", p.ExecutionTimeout)
 	}
 	if p.PageTimeout < 0 {
 		return cqltype.TypeValidation("WithPageTimeout", "must not be negative, got %v", p.PageTimeout)

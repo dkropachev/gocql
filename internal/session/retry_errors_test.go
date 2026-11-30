@@ -21,7 +21,7 @@ import (
 func runUnavailable(t *testing.T, profile settings.Profile, timeout time.Duration) error {
 	t.Helper()
 	s, conns, peers := runtimeTestSession(t, 1)
-	profile.Timeout = timeout
+	profile.ExecutionTimeout = timeout
 	go func() {
 		stream := typedTestReadRequest(t, conns[0], peers[0])
 		_, _ = peers[0].Write(serverError(t, stream, cqlerr.CodeUnavailable, unavailableBody()))

@@ -36,8 +36,8 @@
 //     own, field by field, first; see package execopt.
 //
 // The default profile bounds each page fetch by 30s (PageTimeout) and sets no
-// limit on the whole execution (Timeout), so a scan whose loop body is slow is
-// not cut off. A set execopt.Options.Timeout replaces the profile's Timeout,
+// limit on the whole execution (ExecutionTimeout), so a scan whose loop body is slow is
+// not cut off. A set execopt.Options.ExecutionTimeout replaces the profile's ExecutionTimeout,
 // longer or shorter, and a set zero removes it. The resulting limit and the
 // context passed to the call both bound the whole execution, retries, every
 // page Rows fetches and the time between pages included, and whichever
@@ -47,7 +47,7 @@
 //
 // Preparation takes no execopt.Options. Session.Prepare and
 // Session.PrepareStream are bounded, as a one-page execution is, by their
-// context and the session's default profile PageTimeout and Timeout,
+// context and the session's default profile PageTimeout and ExecutionTimeout,
 // whichever expires first. A statement the driver prepares again during an
 // execution, after an UNPREPARED error or on a host that has not seen it, is
 // bounded by the deadlines of that execution and its page.

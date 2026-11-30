@@ -70,8 +70,8 @@ func withProfile(o Options, p *settings.Profile) Options {
 	if !o.SerialConsistency.Set && p.SerialConsistency.Set {
 		o.SerialConsistency = p.SerialConsistency
 	}
-	if !o.Timeout.Set {
-		o.Timeout = cql.Some(p.Timeout)
+	if !o.ExecutionTimeout.Set {
+		o.ExecutionTimeout = cql.Some(p.ExecutionTimeout)
 	}
 	if !o.PageTimeout.Set {
 		o.PageTimeout = cql.Some(p.PageTimeout)

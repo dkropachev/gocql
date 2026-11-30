@@ -165,6 +165,17 @@ func applySocket(settings *implSettings.Config, s Socket) error {
 	return nil
 }
 
+// Heartbeat is how a session checks its idle connections, as
+// ConfigBuilder.WithHeartbeat sets. The zero Heartbeat is the default.
+// Build rejects a negative duration.
+type Heartbeat struct {
+	// Interval is how often an idle connection sends a CQL OPTIONS request.
+	// A set zero sends none, turning heartbeats off. Unset is 30s.
+	Interval cql.Option[time.Duration]
+	// Timeout drops a connection whose heartbeat takes longer. Zero is 30s.
+	Timeout time.Duration
+}
+
 // Metadata is what cluster metadata a session loads and how, as
 // ConfigBuilder.WithMetadata sets. The zero Metadata is the default.
 type Metadata struct {

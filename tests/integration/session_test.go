@@ -240,7 +240,7 @@ func TestSession(t *testing.T) {
 		// retained delivered pages, and a late lease cannot repopulate the closed cache.
 		t.Run("PageCacheOwnership", func(t *testing.T) {
 			cfg := mustBuild(t, createV2Cluster(func(c *config.ConfigBuilder) {
-				c.WithPool(config.PerHost{Connections: 1}).WithHeartbeat(0, 0).WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))})
+				c.WithPool(config.PerHost{Connections: 1}).WithHeartbeat(config.Heartbeat{Interval: cql.Some(time.Duration(0))}).WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))})
 			}))
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
@@ -674,7 +674,7 @@ func TestSession(t *testing.T) {
 						{
 							name: "Timeout",
 							getCluster: func() config.Config {
-								return mustBuild(t, editDefaultProfile(createV2ClusterWithout(fixtureTimeout), func(p *config.ProfileBuilder) { p.WithTimeout(lowTimeout) }))
+								return mustBuild(t, editDefaultProfile(createV2ClusterWithout(fixtureTimeout), func(p *config.ProfileBuilder) { p.WithExecutionTimeout(lowTimeout) }))
 							},
 							connect: Pass,
 							// Above 1ns the query can complete before the deadline fires,
@@ -723,7 +723,7 @@ func TestSession(t *testing.T) {
 						{
 							name: "AllTimeouts",
 							getCluster: func() config.Config {
-								return mustBuild(t, editDefaultProfile(createV2ClusterWithout(fixtureTimeout), func(p *config.ProfileBuilder) { p.WithTimeout(lowTimeout) }).
+								return mustBuild(t, editDefaultProfile(createV2ClusterWithout(fixtureTimeout), func(p *config.ProfileBuilder) { p.WithExecutionTimeout(lowTimeout) }).
 									WithReadStallTimeout(lowTimeout).
 									WithWriteStallTimeout(lowTimeout).
 									WithMetadata(config.Metadata{Timeout: lowTimeout}))
@@ -881,7 +881,7 @@ func TestSession(t *testing.T) {
 			c := config.New(testDialect, "unix:"+socketFiles[0]).
 				WithStartup(config.Startup{CQLVersion: *flagCQL}).
 				WithSchemaChange(config.SchemaChange{Poll: 200 * time.Millisecond, Timeout: 2 * time.Minute}).
-				WithDefaultProfile(config.NewProfile().WithConsistency(cql.ConsistencyQuorum).WithTimeout(*flagTimeout).WithRetry(retry.Safe{MaxAttempts: max(1, *flagRetry+1)})).
+				WithDefaultProfile(config.NewProfile().WithConsistency(cql.ConsistencyQuorum).WithExecutionTimeout(*flagTimeout).WithRetry(retry.Safe{MaxAttempts: max(1, *flagRetry+1)})).
 				WithPool(config.PerHost{Connections: 1}).
 				WithDiscovery(false).
 				WithReconnect(unixSocketNoReconnect{}).
@@ -972,7 +972,7 @@ func TestSession(t *testing.T) {
 		// The smoke cluster speaks the dialect the suite is built for.
 		cfg := config.New(testDialect, strings.Split(v2SmokeOption("cluster", "127.0.20.1,127.0.20.2,127.0.20.3"), ",")...).
 			WithConfigReport(false).
-			WithDefaultProfile(config.NewProfile().WithTimeout(30 * time.Second).WithConsistency(cql.ConsistencyLocalQuorum))
+			WithDefaultProfile(config.NewProfile().WithExecutionTimeout(30 * time.Second).WithConsistency(cql.ConsistencyLocalQuorum))
 		switch v2SmokeOption("compressor", "no-compression") {
 		case "lz4":
 			cfg.WithCompression(cql.LZ4Compression)

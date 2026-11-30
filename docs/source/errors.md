@@ -31,7 +31,7 @@ not say whether a retry is safe; combine it with the execution status.
 `KindTimeout` means the server or the driver gave up waiting. The errors of
 that kind a caller sees are:
 
-- `cqlerr.ErrRequestTimeout`: the profile's `PageTimeout` or `Timeout`, or the
+- `cqlerr.ErrRequestTimeout`: the profile's `PageTimeout` or `ExecutionTimeout`, or the
   one `execopt.Options` set, ran out. It also matches `context.DeadlineExceeded`.
 - `cqlerr.ErrTimeoutNoResponse`: an attempt got no response from its
   connection in time.

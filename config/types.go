@@ -5,7 +5,6 @@ package config
 
 import (
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -18,57 +17,76 @@ import (
 
 // Profile is a read-only snapshot of execution defaults, as
 // Config.DefaultProfile and gocql.Session.DefaultProfile return them. Its
-// fields are for reading, and nothing takes a Profile: to run with other
+// methods read its settings, and nothing takes a Profile: to run with other
 // session defaults, derive a ProfileBuilder from it with Builder, or start
 // one with NewProfile, and pass the builder to
 // ConfigBuilder.WithDefaultProfile; to change a setting for some executions,
 // set the matching execopt.Options field. Policy objects stay shared with the
-// profile they came from.
+// profile they came from, and copies of a Profile share its snapshot.
 //
-// The zero Profile, like a literal such as config.Profile{PageSize: 1000},
-// holds zero fields instead of the driver's defaults (consistency ANY, no
-// retries, no prefetch), so a builder derived from it fails
+// The zero Profile, which the zero Config returns, holds no settings: its
+// methods return zero values instead of the driver's defaults (consistency
+// ANY, no retries, no prefetch), and a builder derived from it fails
 // ProfileBuilder.Validate.
 type Profile struct {
-	// Retry is the retry policy; nil is the default, retry.Safe{MaxAttempts:
-	// 3}, as for ProfileBuilder.WithRetry. retry.NeverRetry{} disables retries.
-	Retry retry.Policy
-	// Routing is the routing policy; nil is the default policy, as for
-	// ProfileBuilder.WithRouting.
-	Routing routing.Policy
-	// Speculation is the speculative execution policy; nil disables it.
-	Speculation retry.SpeculationPolicy
-	// CQLTraceSampler, when not nil, is asked once per request, as it is
-	// admitted, whether to record a CQL trace session of its attempts, as
-	// execopt.Options.CQLTrace does for every request it is set on; see
-	// ProfileBuilder.WithCQLTraceSampler.
-	CQLTraceSampler func(routing.Info) bool
-	// Timeout bounds one execution, retries included, and PageTimeout the
-	// fetch of one page. Zero means no limit.
-	Timeout, PageTimeout time.Duration
-	// PageSize is the rows per page, 1 to cql.Unpaged; cql.Unpaged requests
-	// the whole result in one response.
-	PageSize int
-	// SerialConsistency is the serial consistency of conditional statements,
-	// SERIAL or LOCAL_SERIAL; unset is the default, LOCAL_SERIAL. Every
-	// request carries one.
-	SerialConsistency cql.Option[cql.Consistency]
-	// Consistency is the consistency level.
-	Consistency cql.Consistency
-	// Idempotent marks every ordinary statement the profile runs safe to
-	// run more than once, as cql.Statement.Idempotent marks one; false
-	// leaves each statement's own. It does not mark a conditional
-	// statement, a SERIAL or LOCAL_SERIAL read, or a counter write, which
-	// replaying could apply twice: only the statement's own Idempotent or
-	// execopt.Options.Idempotent marks those. execopt.Options.Idempotent
-	// overrides it for one execution.
-	Idempotent bool
-	// Prefetch makes Rows request the next page as soon as a page arrives,
-	// as ProfileBuilder.WithPrefetch describes.
-	Prefetch bool
-	// built reports that the driver returned the profile.
-	built bool
+	p *implSettings.Profile
 }
+
+// get returns the snapshot of p, the zero settings for the zero Profile.
+func (p Profile) get() *implSettings.Profile {
+	if p.p == nil {
+		return &zeroProfile
+	}
+	return p.p
+}
+
+// zeroProfile is the settings of the zero Profile.
+var zeroProfile implSettings.Profile
+
+// Retry returns the retry policy, nil for the zero Profile. See
+// ProfileBuilder.WithRetry.
+func (p Profile) Retry() retry.Policy { return p.get().Retry }
+
+// Routing returns the routing policy, nil for the zero Profile. See
+// ProfileBuilder.WithRouting.
+func (p Profile) Routing() routing.Policy { return implRouting.PublicPolicy(p.get().Routing) }
+
+// Speculation returns the speculative execution policy; nil disables it.
+func (p Profile) Speculation() retry.SpeculationPolicy { return p.get().Speculation }
+
+// CQLTraceSampler returns the function asked once per request, as it is
+// admitted, whether to record a CQL trace session of its attempts, or nil;
+// see ProfileBuilder.WithCQLTraceSampler.
+func (p Profile) CQLTraceSampler() func(routing.Info) bool { return p.get().CQLTraceSampler }
+
+// ExecutionTimeout returns the bound on one execution, retries, pages and
+// the time between pages included; zero means no limit. See
+// ProfileBuilder.WithExecutionTimeout.
+func (p Profile) ExecutionTimeout() time.Duration { return p.get().ExecutionTimeout }
+
+// PageTimeout returns the bound on fetching one page, retries included;
+// zero means no limit. See ProfileBuilder.WithPageTimeout.
+func (p Profile) PageTimeout() time.Duration { return p.get().PageTimeout }
+
+// PageSize returns the rows per page, 1 to cql.Unpaged; cql.Unpaged
+// requests the whole result in one response.
+func (p Profile) PageSize() int { return int(p.get().PageSize) }
+
+// SerialConsistency returns the serial consistency of conditional
+// statements, SERIAL or LOCAL_SERIAL. Every request carries one.
+func (p Profile) SerialConsistency() cql.Consistency { return p.get().SerialConsistency.Value }
+
+// Consistency returns the consistency level.
+func (p Profile) Consistency() cql.Consistency { return p.get().Consistency }
+
+// Idempotent reports whether every ordinary statement the profile runs is
+// marked safe to run more than once, as cql.Statement.Idempotent marks one;
+// false leaves each statement's own. See ProfileBuilder.WithIdempotent.
+func (p Profile) Idempotent() bool { return p.get().Idempotent }
+
+// Prefetch reports whether Rows request the next page as soon as a page
+// arrives, as ProfileBuilder.WithPrefetch describes.
+func (p Profile) Prefetch() bool { return p.get().Prefetch != 0 }
 
 // Builder returns a ProfileBuilder that starts from p's values, so a profile
 // can be derived from another, such as gocql.Session.DefaultProfile:
@@ -76,11 +94,14 @@ type Profile struct {
 //	profile := session.DefaultProfile().Builder().WithPageSize(1000)
 //	cfg, err := config.New(config.ScyllaV4, "10.0.0.1").WithDefaultProfile(profile).Build()
 //
-// Changes to the builder do not reach p. A builder derived from a Profile
-// the driver did not return, such as a literal or the zero Profile, fails
-// ProfileBuilder.Validate, and WithDefaultProfile rejects it the same way.
+// Changes to the builder do not reach p. The builder of the zero Profile is
+// a zero ProfileBuilder, which ProfileBuilder.Validate and WithDefaultProfile
+// reject.
 func (p Profile) Builder() *ProfileBuilder {
-	return &ProfileBuilder{profile: internalProfile(p), started: true}
+	if p.p == nil {
+		return &ProfileBuilder{}
+	}
+	return &ProfileBuilder{profile: *p.p, started: true}
 }
 
 // Limits caps what a session accepts from servers and keeps for paging, as
@@ -179,39 +200,8 @@ func (h SchemaAgreementHosts) String() string {
 	}
 }
 
-// defaultRouting is the policy of a Profile whose Routing was set to nil
-// after the driver returned it, shared so that converting such a profile allocates none.
-var defaultRouting = sync.OnceValue(implSettings.DefaultRouting)
-
-func internalProfile(p Profile) implSettings.Profile {
-	v := implSettings.Profile{Retry: p.Retry, Routing: implRouting.EngineOf(p.Routing), Speculation: p.Speculation,
-		Timeout: p.Timeout, PageTimeout: p.PageTimeout, Prefetch: prefetchPages(p.Prefetch),
-		SerialConsistency: p.SerialConsistency, Consistency: p.Consistency, Idempotent: p.Idempotent,
-		CQLTraceSampler: p.CQLTraceSampler}
-	if !v.SerialConsistency.Set {
-		v.SerialConsistency = cql.Some(cql.ConsistencyLocalSerial)
-	}
-	v.InternalSetPageSize(p.PageSize)
-	if v.Retry == nil {
-		v.Retry = defaultRetry
-	}
-	if v.Routing == nil {
-		v.Routing = defaultRouting()
-	}
-	if !p.built {
-		v.InternalMarkUnbuilt()
-	}
-	return v
-}
-
-// defaultRetry is the retry policy of a Profile whose Retry is nil.
-var defaultRetry = implSettings.InternalDefaultProfile().Retry
-
 func publicProfile(p implSettings.Profile) Profile {
-	return Profile{Retry: p.Retry, Routing: implRouting.PublicPolicy(p.Routing), Speculation: p.Speculation,
-		Timeout: p.Timeout, PageTimeout: p.PageTimeout, Prefetch: p.Prefetch != 0,
-		PageSize: int(p.PageSize), SerialConsistency: p.SerialConsistency, Consistency: p.Consistency,
-		Idempotent: p.Idempotent, CQLTraceSampler: p.CQLTraceSampler, built: p.InternalBuilt()}
+	return Profile{p: &p}
 }
 
 // prefetchPages is the internal prefetch depth of the public flag.

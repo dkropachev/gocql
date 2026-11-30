@@ -80,6 +80,9 @@ func TestScyllaOnlySettings(t *testing.T) {
 		"ShardAwareSourcePorts": {"WithPool", func(b *ConfigBuilder) *ConfigBuilder {
 			return b.WithPool(PerShard{SourcePorts: PortRange{First: 50000, Last: 60000}})
 		}},
+		"ShardAwarePort": {"WithPool", func(b *ConfigBuilder) *ConfigBuilder {
+			return b.WithPool(PerShard{ShardAwarePort: cql.Some(true)})
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, d := range []Dialect{CassandraV4, CassandraV5} {
@@ -95,8 +98,11 @@ func TestScyllaOnlySettings(t *testing.T) {
 			mustBuildConfig(t, tc.choose(New(ScyllaV4, "127.0.0.1")))
 		})
 	}
-	// A zero server timeout sends none, so Cassandra accepts it.
+	// A zero server timeout sends none, and an unset or false shard-aware
+	// port dials none, so Cassandra accepts them.
 	mustBuildConfig(t, New(CassandraV4, "127.0.0.1").WithMetadata(Metadata{ServerTimeout: cql.Some(time.Duration(0))}))
+	mustBuildConfig(t, New(CassandraV4, "127.0.0.1").WithPool(PerShard{ShardAwarePort: cql.Some(false)}))
+	mustBuildConfig(t, New(CassandraV4, "127.0.0.1").WithPool(PerShard{}))
 }
 
 // TestDialectText parses every dialect's name in any case, round-trips it

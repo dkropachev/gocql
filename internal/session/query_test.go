@@ -558,7 +558,7 @@ func TestQuery(t *testing.T) {
 			statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 			profile := settings.InternalDefaultProfile()
 			profile.Retry = eachRetryAfterDelay{}
-			q := codecTestMust(unpreparedQuery(s, statement, withProfile(Options{Timeout: cql.Option[time.Duration]{Set: true, Value: 5 * time.Minute}}, new(profile))))
+			q := codecTestMust(unpreparedQuery(s, statement, withProfile(Options{ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 5 * time.Minute}}, new(profile))))
 			t.Cleanup(q.Close)
 			ctx, cancel := context.WithCancel(context.Background())
 			go func() {
@@ -585,7 +585,7 @@ func TestQuery(t *testing.T) {
 		t.Run("ParentCancelInterruptsWait", func(t *testing.T) {
 			s, _, peers := runtimeTestSession(t, 1)
 			statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
-			q := codecTestMust(unpreparedQuery(s, statement, Options{Timeout: cql.Option[time.Duration]{Set: true, Value: 5 * time.Second}}))
+			q := codecTestMust(unpreparedQuery(s, statement, Options{ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 5 * time.Second}}))
 			t.Cleanup(q.Close)
 			ctx, cancel := context.WithCancel(context.Background())
 			go func() {

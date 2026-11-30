@@ -8,9 +8,9 @@ import "time"
 // Options configures NewPolicy.
 //
 // Invalid options, such as a negative MaxRemoteHostsPerDC or a
-// LatencyOptions field out of range, fail config.ProfileBuilder.Build,
-// config.ConfigBuilder.Build and the policy's Validate with a
-// cql.ValidationError whose Field names the option, such as
+// LatencyOptions field out of range, fail config.ProfileBuilder.Validate,
+// config.ConfigBuilder.Build, gocql.Session.CompileOptions and the policy's
+// Validate with a cql.ValidationError whose Field names the option, such as
 // "Options.MaxRemoteHostsPerDC" or "Options.Latency.ExclusionThreshold".
 //
 // The zero Options is the session's default policy: token-aware, with

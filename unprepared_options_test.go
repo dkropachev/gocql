@@ -23,7 +23,7 @@ func TestUnpreparedCompiledOptions(t *testing.T) {
 	srv := newGridServer(t, peers[0], gridPages(t))
 	defer srv.stop(t, peers[0])
 	defer func() { _ = s.Close() }()
-	if _, err := s.CompileOptions(execopt.Options{Timeout: cql.Some(-time.Second)}); !hasValidation(err) {
+	if _, err := s.CompileOptions(execopt.Options{ExecutionTimeout: cql.Some(-time.Second)}); !hasValidation(err) {
 		t.Fatalf("CompileOptions of a negative timeout = %v, want a ValidationError", err)
 	}
 	options, err := s.CompileOptions(gridOptions)

@@ -122,8 +122,8 @@ func execTestStatement(ctx context.Context, s *cluster.Core, cql string, opts Co
 		return err
 	}
 	defer bound.Close()
-	if v := opts.Values(); !v.Timeout.Set {
-		v.Timeout = implCql.Option[time.Duration]{Set: true, Value: implCluster.SessionData(s).InternalCfg.Timeout}
+	if v := opts.Values(); !v.ExecutionTimeout.Set {
+		v.ExecutionTimeout = implCql.Option[time.Duration]{Set: true, Value: implCluster.SessionData(s).InternalCfg.Timeout}
 		opts = testOptions(v)
 	}
 	_, err = Exec(ctx, s, bound, opts)

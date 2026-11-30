@@ -20,8 +20,8 @@ import (
 // the view's consistency and takes the call's timeout.
 func TestLayeredOptionsSpeculationWithTrace(t *testing.T) {
 	speculation := constantSpeculation{delay: time.Millisecond}
-	view := testOptions(Options{Speculation: speculation, Consistency: cql.Some(cql.ConsistencyQuorum), Timeout: cql.Some(time.Second)})
-	call := testOptions(Options{CQLTrace: cql.Some(true), Timeout: cql.Some(time.Minute)})
+	view := testOptions(Options{Speculation: speculation, Consistency: cql.Some(cql.ConsistencyQuorum), ExecutionTimeout: cql.Some(time.Second)})
+	call := testOptions(Options{CQLTrace: cql.Some(true), ExecutionTimeout: cql.Some(time.Minute)})
 	layered, err := layerOptions(view, call)
 	if err != nil {
 		t.Fatal(err)
@@ -33,8 +33,8 @@ func TestLayeredOptionsSpeculationWithTrace(t *testing.T) {
 	if resolved.InternalProfile.Speculation != speculation || !resolved.InternalOptions.CQLTrace.Value {
 		t.Fatalf("layered options speculate with %v and trace %v, want both", resolved.InternalProfile.Speculation, resolved.InternalOptions.CQLTrace)
 	}
-	if resolved.InternalProfile.Consistency != cql.ConsistencyQuorum || resolved.InternalProfile.Timeout != time.Minute {
-		t.Fatalf("layered options resolve to %v and %v, want QUORUM and the call's minute", resolved.InternalProfile.Consistency, resolved.InternalProfile.Timeout)
+	if resolved.InternalProfile.Consistency != cql.ConsistencyQuorum || resolved.InternalProfile.ExecutionTimeout != time.Minute {
+		t.Fatalf("layered options resolve to %v and %v, want QUORUM and the call's minute", resolved.InternalProfile.Consistency, resolved.InternalProfile.ExecutionTimeout)
 	}
 	// The call disables the view's speculation.
 	off, err := layerOptions(view, testOptions(Options{Speculation: retry.NoSpeculation{}}))

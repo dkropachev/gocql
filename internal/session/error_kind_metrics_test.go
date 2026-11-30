@@ -28,7 +28,7 @@ func TestErrorKindMetrics(t *testing.T) {
 		defer b.Close()
 
 		// The driver's own timeout is a timeout.
-		_, err := Exec(context.Background(), s, b, testOptions(Options{Timeout: implCql.Option[time.Duration]{Value: 20 * time.Millisecond, Set: true}}))
+		_, err := Exec(context.Background(), s, b, testOptions(Options{ExecutionTimeout: implCql.Option[time.Duration]{Value: 20 * time.Millisecond, Set: true}}))
 		if cqlerr.KindOf(err) != cqlerr.KindTimeout {
 			t.Fatalf("driver timeout: %v (%v)", err, cqlerr.KindOf(err))
 		}

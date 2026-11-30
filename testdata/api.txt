@@ -161,7 +161,7 @@ package config
 		config.ConfigBuilder method (*T) WithDialer(dialer endpoint.Dialer) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithDiscovery(on bool) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithErrorStatementText(maxBytes int) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithHeartbeat(interval time.Duration, timeout time.Duration) *config.ConfigBuilder
+		config.ConfigBuilder method (*T) WithHeartbeat(h config.Heartbeat) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithHostFilter(keep func(metadata.HostSnapshot) bool) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithKeyspace(name string) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithLimits(limits config.Limits) *config.ConfigBuilder
@@ -188,6 +188,9 @@ package config
 		config.Dialect method (T) MarshalText() ([]byte, error)
 		config.Dialect method (T) String() string
 		config.Dialect method (*T) UnmarshalText(text []byte) error
+	type config.Heartbeat struct
+		config.Heartbeat field Interval cql.Option[time.Duration]
+		config.Heartbeat field Timeout time.Duration
 	type config.Limits struct
 		config.Limits field MaxFrameBytes int64
 		config.Limits field MaxDecompressedBytes int64
@@ -220,22 +223,24 @@ package config
 		config.PortRange field First uint16
 		config.PortRange field Last uint16
 	type config.Profile struct
-		config.Profile field Retry retry.Policy
-		config.Profile field Routing routing.Policy
-		config.Profile field Speculation retry.SpeculationPolicy
-		config.Profile field CQLTraceSampler func(routing.Info) bool
-		config.Profile field Timeout time.Duration
-		config.Profile field PageTimeout time.Duration
-		config.Profile field PageSize int
-		config.Profile field SerialConsistency cql.Option[cql.Consistency]
-		config.Profile field Consistency cql.Consistency
-		config.Profile field Idempotent bool
-		config.Profile field Prefetch bool
 		config.Profile method (T) Builder() *config.ProfileBuilder
+		config.Profile method (T) CQLTraceSampler() func(routing.Info) bool
+		config.Profile method (T) Consistency() cql.Consistency
+		config.Profile method (T) ExecutionTimeout() time.Duration
+		config.Profile method (T) Idempotent() bool
+		config.Profile method (T) PageSize() int
+		config.Profile method (T) PageTimeout() time.Duration
+		config.Profile method (T) Prefetch() bool
+		config.Profile method (T) Retry() retry.Policy
+		config.Profile method (T) Routing() routing.Policy
+		config.Profile method (T) SerialConsistency() cql.Consistency
+		config.Profile method (T) Speculation() retry.SpeculationPolicy
 	type config.ProfileBuilder struct
+		config.ProfileBuilder method (*T) Clone() *config.ProfileBuilder
 		config.ProfileBuilder method (*T) Validate() error
 		config.ProfileBuilder method (*T) WithCQLTraceSampler(sample func(routing.Info) bool) *config.ProfileBuilder
 		config.ProfileBuilder method (*T) WithConsistency(c cql.Consistency) *config.ProfileBuilder
+		config.ProfileBuilder method (*T) WithExecutionTimeout(d time.Duration) *config.ProfileBuilder
 		config.ProfileBuilder method (*T) WithIdempotent(on bool) *config.ProfileBuilder
 		config.ProfileBuilder method (*T) WithPageSize(rows int) *config.ProfileBuilder
 		config.ProfileBuilder method (*T) WithPageTimeout(d time.Duration) *config.ProfileBuilder
@@ -244,7 +249,6 @@ package config
 		config.ProfileBuilder method (*T) WithRouting(policy routing.Policy) *config.ProfileBuilder
 		config.ProfileBuilder method (*T) WithSerialConsistency(c cql.Consistency) *config.ProfileBuilder
 		config.ProfileBuilder method (*T) WithSpeculation(policy retry.SpeculationPolicy) *config.ProfileBuilder
-		config.ProfileBuilder method (*T) WithTimeout(d time.Duration) *config.ProfileBuilder
 	const config.SchemaAgreementAllHosts config.SchemaAgreementHosts = 1
 	type config.SchemaAgreementHosts uint8
 		config.SchemaAgreementHosts method (T) String() string
@@ -1320,6 +1324,7 @@ package endpoint
 		endpoint.Dialer method DialContext(context.Context, endpoint.DialTarget) (net.Conn, error)
 	type endpoint.DialerFunc func(context.Context, endpoint.DialTarget) (net.Conn, error)
 		endpoint.DialerFunc method (T) DialContext(ctx context.Context, target endpoint.DialTarget) (net.Conn, error)
+	func endpoint.MapTranslator(addrs map[net/netip.Addr]net/netip.Addr) endpoint.Translator
 	type endpoint.Peer struct
 		endpoint.Peer field RPCAddress net/netip.Addr
 		endpoint.Peer field BroadcastAddress net/netip.Addr
@@ -1423,7 +1428,7 @@ package execopt
 	type execopt.Options struct
 		execopt.Options field Consistency cql.Option[cql.Consistency]
 		execopt.Options field SerialConsistency cql.Option[cql.Consistency]
-		execopt.Options field Timeout cql.Option[time.Duration]
+		execopt.Options field ExecutionTimeout cql.Option[time.Duration]
 		execopt.Options field PageTimeout cql.Option[time.Duration]
 		execopt.Options field PageSize int
 		execopt.Options field Prefetch cql.Option[bool]

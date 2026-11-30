@@ -20,7 +20,7 @@ func TestOptionPrecedence(t *testing.T) {
 	session := settings.InternalDefaultProfile()
 	session.Consistency = cql.ConsistencyOne
 	session.PageTimeout = 5 * time.Second
-	session.Timeout = time.Second
+	session.ExecutionTimeout = time.Second
 	sessionRouting := goroutineRouting{settings.DefaultConfig("localhost").DefaultProfile.Routing}
 	session.Routing = sessionRouting
 	sessionSampled := false
@@ -32,13 +32,13 @@ func TestOptionPrecedence(t *testing.T) {
 	}
 
 	r, err = resolveOptionValues(&session, Options{
-		Consistency: cql.Some(cql.ConsistencyThree),
-		Timeout:     cql.Some(2 * time.Second),
+		Consistency:      cql.Some(cql.ConsistencyThree),
+		ExecutionTimeout: cql.Some(2 * time.Second),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.InternalProfile.Consistency != cql.ConsistencyThree || r.InternalProfile.Timeout != 2*time.Second {
+	if r.InternalProfile.Consistency != cql.ConsistencyThree || r.InternalProfile.ExecutionTimeout != 2*time.Second {
 		t.Errorf("Options fields did not override the profile: %+v", r.InternalProfile)
 	}
 	if r.InternalProfile.PageTimeout != 5*time.Second || r.InternalProfile.Routing != sessionRouting || r.InternalProfile.CQLTraceSampler == nil {
@@ -78,7 +78,7 @@ func TestOptionPrecedence(t *testing.T) {
 	}
 }
 
-// TestOptionTimeoutsReplace checks that a set Options.Timeout or
+// TestOptionTimeoutsReplace checks that a set Options.ExecutionTimeout or
 // Options.PageTimeout replaces the profile's limit, longer or shorter, and
 // that a set zero removes it.
 func TestOptionTimeoutsReplace(t *testing.T) {
@@ -95,7 +95,7 @@ func TestOptionTimeoutsReplace(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			profile := settings.InternalDefaultProfile()
-			profile.Timeout, profile.PageTimeout = tc.profile, tc.profile
+			profile.ExecutionTimeout, profile.PageTimeout = tc.profile, tc.profile
 			for _, base := range []struct {
 				name    string
 				session *settings.Profile
@@ -105,24 +105,24 @@ func TestOptionTimeoutsReplace(t *testing.T) {
 				{name: "OptionsOverProfile", session: &profile, options: Options{Consistency: cql.Some(cql.ConsistencyOne)}},
 			} {
 				options := base.options
-				options.Timeout, options.PageTimeout = cql.Some(tc.option), cql.Some(tc.option)
+				options.ExecutionTimeout, options.PageTimeout = cql.Some(tc.option), cql.Some(tc.option)
 				r, err := resolveOptionValues(base.session, options)
 				if err != nil {
 					t.Fatalf("%s: %v", base.name, err)
 				}
-				if r.InternalProfile.Timeout != tc.want || r.InternalProfile.PageTimeout != tc.want {
-					t.Errorf("%s: timeout %v, page timeout %v, want %v", base.name, r.InternalProfile.Timeout, r.InternalProfile.PageTimeout, tc.want)
+				if r.InternalProfile.ExecutionTimeout != tc.want || r.InternalProfile.PageTimeout != tc.want {
+					t.Errorf("%s: timeout %v, page timeout %v, want %v", base.name, r.InternalProfile.ExecutionTimeout, r.InternalProfile.PageTimeout, tc.want)
 				}
 			}
 		})
 	}
 	// An unset option keeps the profile's limit.
 	profile := settings.InternalDefaultProfile()
-	profile.Timeout, profile.PageTimeout = time.Second, 2*time.Second
-	if r, err := resolveOptionValues(&profile, Options{Consistency: cql.Some(cql.ConsistencyOne)}); err != nil || r.InternalProfile.Timeout != time.Second || r.InternalProfile.PageTimeout != 2*time.Second {
+	profile.ExecutionTimeout, profile.PageTimeout = time.Second, 2*time.Second
+	if r, err := resolveOptionValues(&profile, Options{Consistency: cql.Some(cql.ConsistencyOne)}); err != nil || r.InternalProfile.ExecutionTimeout != time.Second || r.InternalProfile.PageTimeout != 2*time.Second {
 		t.Errorf("unset options changed the profile's limits: %+v, %v", r.InternalProfile, err)
 	}
-	for _, options := range []Options{{Timeout: cql.Some(-time.Second)}, {PageTimeout: cql.Some(-time.Second)}} {
+	for _, options := range []Options{{ExecutionTimeout: cql.Some(-time.Second)}, {PageTimeout: cql.Some(-time.Second)}} {
 		if _, err := resolveOptionValues(nil, options); err == nil {
 			t.Errorf("negative option %+v accepted", options)
 		}

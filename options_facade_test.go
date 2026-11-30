@@ -36,9 +36,9 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 	payload := []byte("original")
 	want := execopt.Options{
 		Retry: retry.Safe{MaxAttempts: 7}, Speculation: retry.NoSpeculation{}, Keyspace: "ks",
-		Routing:       snapshotRouting{"own"},
-		CustomPayload: []cql.PayloadEntry{{Key: "key", Value: payload}},
-		Timeout:       cql.Some(time.Second), PageTimeout: cql.Some(2 * time.Second),
+		Routing:          snapshotRouting{"own"},
+		CustomPayload:    []cql.PayloadEntry{{Key: "key", Value: payload}},
+		ExecutionTimeout: cql.Some(time.Second), PageTimeout: cql.Some(2 * time.Second),
 		Prefetch: cql.Some(false), PageSize: 5, Now: cql.Some(time.Unix(456, 0).UTC()),
 		ShardID: cql.Some[uint32](2), AnyShardFallback: cql.Some(true),
 		SerialConsistency: cql.Some(cql.ConsistencySerial), Consistency: cql.Some(cql.ConsistencyOne),
@@ -129,8 +129,23 @@ func roundTripOptions(t *testing.T, o execopt.Options) execopt.Options {
 // Keep public records and their implementation counterparts synchronized as
 // settings are added. Private execution hooks deliberately stay internal.
 func TestPublicOptionFields(t *testing.T) {
+	// config.Profile reads each setting with a method of the field's name.
+	profile, internalProfile := reflect.TypeFor[config.Profile](), reflect.TypeFor[implSettings.Profile]()
+	for i := range internalProfile.NumField() {
+		if f := internalProfile.Field(i); f.IsExported() {
+			if _, ok := profile.MethodByName(f.Name); !ok {
+				t.Errorf("%s has no method %s", profile, f.Name)
+			}
+		}
+	}
+	for i := range profile.NumMethod() {
+		if m := profile.Method(i); m.Name != "Builder" {
+			if _, ok := internalProfile.FieldByName(m.Name); !ok {
+				t.Errorf("%s is missing %s", internalProfile, m.Name)
+			}
+		}
+	}
 	for _, pair := range [][2]reflect.Type{
-		{reflect.TypeFor[config.Profile](), reflect.TypeFor[implSettings.Profile]()},
 		{reflect.TypeFor[execopt.Options](), reflect.TypeFor[implSession.Options]()},
 		{reflect.TypeFor[execopt.PrepareOptions](), reflect.TypeFor[implSession.PrepareOptions]()},
 		// execopt.StreamOptions has no Options: a stream's overrides come

@@ -213,7 +213,7 @@ func attemptEnded(event *routing2.AttemptEvent, partial bool) {
 }
 
 // prepareTyped prepares statement for Session.Prepare, bounded by ctx and, as
-// a one-page execution is, by the session's default profile Timeout and
+// a one-page execution is, by the session's default profile ExecutionTimeout and
 // PageTimeout, whichever expires first. Concurrent calls for the same
 // statement share one PREPARE. A caller that joined another's PREPARE does not
 // inherit that caller's cancellation or deadline: when the shared PREPARE ends
@@ -855,10 +855,10 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	// One clock reading starts both the execution and its deadline.
 	started := time.Now()
 	if inline && query.execCtx != nil {
-		runctx, cancel = query.execCtx.beginAt(ctx, resolved.InternalProfile.Timeout, started)
+		runctx, cancel = query.execCtx.beginAt(ctx, resolved.InternalProfile.ExecutionTimeout, started)
 		stop = query.execCtx.cancelFunc
 	} else {
-		runctx, cancel = InternalExecutionContext(ctx, resolved.InternalProfile.Timeout)
+		runctx, cancel = InternalExecutionContext(ctx, resolved.InternalProfile.ExecutionTimeout)
 		stop = cancel
 	}
 	var logical *logicalExecution

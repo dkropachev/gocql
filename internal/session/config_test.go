@@ -87,7 +87,7 @@ func TestConfig(t *testing.T) {
 		t.Run("ZeroSemantics", func(t *testing.T) {
 			c := settings.DefaultConfig("localhost")
 			p := *c.DefaultProfile
-			if c.Metadata.PeriodicRefresh != time.Minute || c.Metadata.RequestTimeout != 31*time.Second || p.Timeout != 0 || p.PageTimeout != 30*time.Second || p.Prefetch != 1 || p.PageSize != 5000 || p.Consistency != implCql.ConsistencyLocalQuorum {
+			if c.Metadata.PeriodicRefresh != time.Minute || c.Metadata.RequestTimeout != 31*time.Second || p.ExecutionTimeout != 0 || p.PageTimeout != 30*time.Second || p.Prefetch != 1 || p.PageSize != 5000 || p.Consistency != implCql.ConsistencyLocalQuorum {
 				t.Fatal(c.Metadata, p)
 			}
 			for _, edit := range []func(*settings.Config){func(c *settings.Config) { c.Metadata.AgreementTimeout = 0 }, func(c *settings.Config) { c.Metadata.AgreementPoll = 0 }, func(c *settings.Config) {
@@ -120,13 +120,13 @@ func TestConfig(t *testing.T) {
 			}()
 
 			InternalRuntimeFor(s).InternalSetProfile(c.DefaultProfile)
-			options := testOptions(Options{Timeout: implCql.Option[time.Duration]{Set: true}, PageTimeout: implCql.Option[time.Duration]{Set: true}, SerialConsistency: implCql.Some(implCql.ConsistencyLocalSerial), Prefetch: implCql.Option[int]{Set: true}, Now: implCql.Option[int32]{Set: true}})
+			options := testOptions(Options{ExecutionTimeout: implCql.Option[time.Duration]{Set: true}, PageTimeout: implCql.Option[time.Duration]{Set: true}, SerialConsistency: implCql.Some(implCql.ConsistencyLocalSerial), Prefetch: implCql.Option[int]{Set: true}, Now: implCql.Option[int32]{Set: true}})
 			resolved, err := resolveOptions(s, options)
 			if err != nil {
 				t.Fatal(err)
 			}
 			// A set zero timeout option removes the profile's limit.
-			if resolved.InternalProfile.Timeout != 0 || resolved.InternalProfile.PageTimeout != 0 || resolved.InternalProfile.Prefetch != 0 || resolved.InternalProfile.SerialConsistency != implCql.Some(implCql.ConsistencyLocalSerial) || !resolved.InternalOptions.Now.Set {
+			if resolved.InternalProfile.ExecutionTimeout != 0 || resolved.InternalProfile.PageTimeout != 0 || resolved.InternalProfile.Prefetch != 0 || resolved.InternalProfile.SerialConsistency != implCql.Some(implCql.ConsistencyLocalSerial) || !resolved.InternalOptions.Now.Set {
 				t.Fatal(resolved)
 			}
 		})

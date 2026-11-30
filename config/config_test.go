@@ -48,14 +48,6 @@ func comparable(c implSettings.Config) implSettings.Config {
 	return c
 }
 
-// editedProfile returns the default built profile changed by edit, which
-// Build validates when the profile is the default one.
-func editedProfile(edit func(*Profile)) Profile {
-	p := NewProfile().mustSnapshot()
-	edit(&p)
-	return p
-}
-
 // TestConfigReadBack reads a built configuration's default profile and
 // observer back, and derives a profile from it.
 func TestConfigReadBack(t *testing.T) {
@@ -72,14 +64,14 @@ func TestConfigReadBack(t *testing.T) {
 		t.Fatal("Observer() = nil, want the configured observer")
 	}
 	p := cfg.DefaultProfile()
-	if p.Consistency != cql.ConsistencyQuorum || p.PageSize != 7 || p.Retry != (retry.NeverRetry{}) || p.Routing == nil {
+	if p.Consistency() != cql.ConsistencyQuorum || p.PageSize() != 7 || p.Retry() != (retry.NeverRetry{}) || p.Routing() == nil {
 		t.Fatalf("DefaultProfile() = %+v", p)
 	}
 	derived := p.Builder().WithConsistency(cql.ConsistencyOne).mustSnapshot()
-	if derived.Consistency != cql.ConsistencyOne || derived.PageSize != 7 || derived.Retry != (retry.NeverRetry{}) || p.Consistency != cql.ConsistencyQuorum {
+	if derived.Consistency() != cql.ConsistencyOne || derived.PageSize() != 7 || derived.Retry() != (retry.NeverRetry{}) || p.Consistency() != cql.ConsistencyQuorum {
 		t.Fatalf("derived %+v from %+v", derived, p)
 	}
-	if again := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultProfile(derived.Builder())).DefaultProfile(); again.Consistency != cql.ConsistencyOne || again.PageSize != 7 {
+	if again := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultProfile(derived.Builder())).DefaultProfile(); again.Consistency() != cql.ConsistencyOne || again.PageSize() != 7 {
 		t.Fatalf("a derived profile did not round-trip: %+v", again)
 	}
 	if _, err := (Profile{}).Builder().snapshot(); err == nil {
@@ -209,7 +201,7 @@ func TestConfigBuilder(t *testing.T) {
 
 	t.Run("ExclusiveOptionsReplace", func(t *testing.T) {
 		c := mustBuildConfig(t, New(ScyllaV4, "h").
-			WithHeartbeat(time.Second, time.Second).WithHeartbeat(0, 0).
+			WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: time.Second}).WithHeartbeat(Heartbeat{Interval: cql.Some(time.Duration(0))}).
 			WithPool(PerHost{Connections: 4}).WithPool(PerShard{Connections: 2, ShardAwarePort: cql.Some(false)}).
 			WithMetadata(Metadata{Refresh: cql.Some(time.Second)}).WithMetadata(Metadata{Refresh: cql.Some(time.Duration(0))}).
 			WithPreparedCacheSize(10).WithPreparedCacheSize(0).
@@ -227,7 +219,7 @@ func TestConfigBuilder(t *testing.T) {
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithTimestampGenerator(nil)).settings; c.Timestamps.Mode() != implSettings.ServerTimestampMode {
 			t.Fatalf("a nil timestamp generator: mode %d", c.Timestamps.Mode())
 		}
-		c = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(0, 0).WithHeartbeat(time.Second, 2*time.Second).WithPool(PerShard{Connections: 2}).WithPool(PerHost{Connections: 4})).settings
+		c = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some(time.Duration(0))}).WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: 2 * time.Second}).WithPool(PerShard{Connections: 2}).WithPool(PerHost{Connections: 4})).settings
 		if c.KeepaliveInterval != time.Second || c.KeepaliveTimeout != 2*time.Second || c.Pool.ConnectionsPerHost != 4 {
 			t.Fatalf("reverse order: %+v", c)
 		}
@@ -310,7 +302,7 @@ func TestConfigBuilder(t *testing.T) {
 			"WithErrorStatementText off":                                                 c.ErrorStatementBytes == 0,
 			"Profile WithConsistency LOCAL_QUORUM":                                       p.Consistency == cql.ConsistencyLocalQuorum,
 			"Profile WithSerialConsistency LOCAL_SERIAL":                                 p.SerialConsistency == cql.Some(cql.ConsistencyLocalSerial),
-			"Profile WithTimeout none":                                                   p.Timeout == 0,
+			"Profile WithExecutionTimeout none":                                          p.ExecutionTimeout == 0,
 			"Profile WithPageTimeout 30s":                                                p.PageTimeout == 30*time.Second,
 			"Profile WithPageSize 5000":                                                  p.PageSize == 5000,
 			"Profile WithPrefetch one":                                                   p.Prefetch == 1,
@@ -325,19 +317,13 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("ProfileExclusiveOptionsReplace", func(t *testing.T) {
-		p := codecTestMust(NewProfile().WithSerialConsistency(cql.ConsistencyLocalSerial).WithSerialConsistency(cql.ConsistencySerial).WithTimeout(0).WithTimeout(time.Second).WithPrefetch(false).WithPrefetch(true).snapshot())
-		if p.SerialConsistency != cql.Some(cql.ConsistencySerial) || p.Timeout != time.Second || !p.Prefetch {
+		p := codecTestMust(NewProfile().WithSerialConsistency(cql.ConsistencyLocalSerial).WithSerialConsistency(cql.ConsistencySerial).WithExecutionTimeout(0).WithExecutionTimeout(time.Second).WithPrefetch(false).WithPrefetch(true).snapshot())
+		if p.SerialConsistency() != cql.ConsistencySerial || p.ExecutionTimeout() != time.Second || !p.Prefetch() {
 			t.Fatalf("a later call did not replace an earlier one: %+v", p)
 		}
-		p = codecTestMust(NewProfile().WithSerialConsistency(cql.ConsistencySerial).WithTimeout(time.Second).WithTimeout(0).WithPrefetch(true).WithPrefetch(false).snapshot())
-		if p.Timeout != 0 || p.Prefetch {
+		p = codecTestMust(NewProfile().WithSerialConsistency(cql.ConsistencySerial).WithExecutionTimeout(time.Second).WithExecutionTimeout(0).WithPrefetch(true).WithPrefetch(false).snapshot())
+		if p.ExecutionTimeout() != 0 || p.Prefetch() {
 			t.Fatalf("a later clearing call did not replace an earlier one: %+v", p)
-		}
-		// An unset SerialConsistency on a built Profile is the default,
-		// LOCAL_SERIAL: there is no way to send none.
-		p.SerialConsistency = cql.Option[cql.Consistency]{}
-		if got := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultProfile(p.Builder())).settings.DefaultProfile.SerialConsistency; got != cql.Some(cql.ConsistencyLocalSerial) {
-			t.Fatalf("unset SerialConsistency = %v, want LOCAL_SERIAL", got)
 		}
 	})
 
@@ -372,7 +358,7 @@ func TestConfigBuilder(t *testing.T) {
 
 	t.Run("CorrectionsAndResets", func(t *testing.T) {
 		b := New(ScyllaV4).WithContactPoints("h").
-			WithHeartbeat(-time.Second, -time.Second).WithHeartbeat(0, 0).
+			WithHeartbeat(Heartbeat{Interval: cql.Some(-time.Second), Timeout: -time.Second}).WithHeartbeat(Heartbeat{}).
 			WithMetadata(Metadata{IgnoreEvents: []event.Kind{event.KindOverflow}, Keyspaces: []string{""}}).WithMetadata(Metadata{IgnoreEvents: []event.Kind{event.KindStatus}}).
 			WithTLS(TLS{Source: staticTLS{}}).WithTLS(TLS{}).
 			WithClientRoutes(ClientRoute{ConnectionID: "c1", Hostname: "a"}).WithClientRoutes().
@@ -381,7 +367,7 @@ func TestConfigBuilder(t *testing.T) {
 			WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWaitNone)}).WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWaitRefresh)}).
 			WithDefaultProfile(NewProfile().WithPageSize(0).WithPageSize(42).WithPrefetch(false).WithPrefetch(true))
 		c := mustBuildConfig(t, b).settings
-		if c.TLS != nil || c.ClientRoutes != nil || !c.Metadata.InitialDiscovery || !c.ReportConfiguration ||
+		if c.KeepaliveInterval != 30*time.Second || c.KeepaliveTimeout != 30*time.Second || c.TLS != nil || c.ClientRoutes != nil || !c.Metadata.InitialDiscovery || !c.ReportConfiguration ||
 			!c.Metadata.AutomaticAgreement || !c.Metadata.RefreshAfterAgreement ||
 			!c.Metadata.SchemaEvents || c.Metadata.StatusEvents || c.DefaultProfile.PageSize != 42 || c.DefaultProfile.Prefetch != 1 {
 			t.Fatalf("later settings did not replace previous choices: %+v", c)
@@ -593,19 +579,17 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("DefaultProfileMustBeBuilt", func(t *testing.T) {
-		_, err := New(ScyllaV4, "h").WithDefaultProfile(Profile{PageSize: 1000}.Builder()).Build()
-		if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "Profile" || !strings.Contains(err.Error(), "NewProfile") {
-			t.Fatalf("Build with a Profile literal = %v, want a profile ValidationError naming NewProfile", err)
+		_, err := New(ScyllaV4, "h").WithDefaultProfile(Profile{}.Builder()).Build()
+		if _, ok := errors.AsType[*cql.ValidationError](err); !ok || !strings.Contains(err.Error(), "NewProfile") {
+			t.Fatalf("Build with the zero Profile's builder = %v, want a ValidationError naming NewProfile", err)
 		}
-		if _, err = (Profile{PageSize: 1000}).Builder().WithConsistency(cql.ConsistencyOne).snapshot(); err == nil {
-			t.Fatal("Profile.Builder made a Profile literal acceptable")
+		if _, err = (Profile{}).Builder().WithConsistency(cql.ConsistencyOne).snapshot(); err == nil {
+			t.Fatal("a setter made the zero Profile's builder acceptable")
 		}
 		built := codecTestMust(NewProfile().snapshot())
-		edited := built
-		edited.PageSize = 1000
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultProfile(edited.Builder().WithConsistency(cql.ConsistencyOne))).settings
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultProfile(built.Builder().WithPageSize(1000).WithConsistency(cql.ConsistencyOne))).settings
 		if c.DefaultProfile.PageSize != 1000 || c.DefaultProfile.Consistency != cql.ConsistencyOne || c.DefaultProfile.Retry == nil {
-			t.Fatalf("edited copy of a built profile: %+v", *c.DefaultProfile)
+			t.Fatalf("profile derived from a built one: %+v", *c.DefaultProfile)
 		}
 	})
 
@@ -613,7 +597,6 @@ func TestConfigBuilder(t *testing.T) {
 		profile := codecTestMust(NewProfile().WithConsistency(cql.ConsistencyQuorum).WithPageSize(7).WithPageTimeout(0).snapshot())
 		b := New(ScyllaV4, "h").WithDefaultProfile(profile.Builder())
 		other := New(ScyllaV4, "h").WithDefaultProfile(profile.Builder())
-		profile.PageSize = 99
 		first := mustBuildConfig(t, b).settings
 		if first.DefaultProfile.PageSize != 7 || first.DefaultProfile.PageTimeout != 0 {
 			t.Fatal("WithDefaultProfile did not snapshot the complete profile")
@@ -627,9 +610,7 @@ func TestConfigBuilder(t *testing.T) {
 		if replaced.Consistency != cql.ConsistencyOne || replaced.PageSize != 5000 || replaced.PageTimeout == 0 {
 			t.Fatalf("WithDefaultProfile merged instead of replacing: %+v", replaced)
 		}
-		invalid := replacement
-		invalid.PageSize = 0
-		if _, err := b.WithDefaultProfile(invalid.Builder()).Build(); err == nil {
+		if _, err := b.WithDefaultProfile(replacement.Builder().WithPageSize(0)).Build(); err == nil {
 			t.Fatal("invalid profile accepted")
 		}
 		mustBuildConfig(t, b.WithDefaultProfile(replacement.Builder()))
@@ -656,7 +637,7 @@ func TestConfigBuilder(t *testing.T) {
 		if c.DefaultProfile.Consistency != cql.ConsistencyQuorum || c.DefaultProfile.PageSize != 7 {
 			t.Fatalf("profile = %+v", *c.DefaultProfile)
 		}
-		if p := base.DefaultProfile(); p.PageSize != 5000 || p.Consistency != cql.ConsistencyQuorum {
+		if p := base.DefaultProfile(); p.PageSize() != 5000 || p.Consistency() != cql.ConsistencyQuorum {
 			t.Fatalf("deriving changed the base profile: %+v", p)
 		}
 		if _, err := derived.WithPageSize(0).snapshot(); err == nil {
@@ -688,19 +669,23 @@ func TestConfigBuilder(t *testing.T) {
 	// flag or file would pass it.
 	t.Run("ZeroBoundIsDefault", func(t *testing.T) {
 		c := mustBuildConfig(t, New(ScyllaV4, "h").WithConnectTimeout(time.Second).WithConnectTimeout(0).
-			WithDNSTimeout(time.Second).WithDNSTimeout(0).WithHeartbeat(10*time.Second, 0).
+			WithDNSTimeout(time.Second).WithDNSTimeout(0).WithHeartbeat(Heartbeat{Interval: cql.Some(10 * time.Second)}).
 			WithMetadata(Metadata{}).WithSchemaChange(SchemaChange{})).settings
 		if c.ConnectTimeout != 5*time.Second || c.DNSTimeout != 5*time.Second || c.KeepaliveInterval != 10*time.Second || c.KeepaliveTimeout != 30*time.Second ||
 			c.Metadata.RequestTimeout != 31*time.Second || c.Metadata.AgreementTimeout != 60*time.Second || c.Metadata.AgreementPoll != 200*time.Millisecond {
 			t.Fatalf("a zero bound did not take its default: %+v", c)
 		}
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(0, 0)).settings; c.KeepaliveInterval != 0 {
-			t.Fatalf("WithHeartbeat(0, 0) left heartbeats on: interval %v", c.KeepaliveInterval)
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some(time.Duration(0))})).settings; c.KeepaliveInterval != 0 {
+			t.Fatalf("a set zero Heartbeat.Interval left heartbeats on: interval %v", c.KeepaliveInterval)
+		}
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{})).settings; c.KeepaliveInterval != 30*time.Second || c.KeepaliveTimeout != 30*time.Second {
+			t.Fatalf("the zero Heartbeat is not the default: interval %v, timeout %v", c.KeepaliveInterval, c.KeepaliveTimeout)
 		}
 		for name, b := range map[string]*ConfigBuilder{
-			"ConnectTimeout":   New(ScyllaV4, "h").WithConnectTimeout(-time.Second),
-			"DNSTimeout":       New(ScyllaV4, "h").WithDNSTimeout(-time.Second),
-			"HeartbeatTimeout": New(ScyllaV4, "h").WithHeartbeat(time.Second, -time.Second),
+			"ConnectTimeout":    New(ScyllaV4, "h").WithConnectTimeout(-time.Second),
+			"DNSTimeout":        New(ScyllaV4, "h").WithDNSTimeout(-time.Second),
+			"HeartbeatTimeout":  New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Timeout: -time.Second}),
+			"HeartbeatInterval": New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some(-time.Second)}),
 		} {
 			if _, err := b.Build(); err == nil {
 				t.Errorf("%s: Build accepted a negative duration", name)
@@ -729,7 +714,7 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("DisableMethods", func(t *testing.T) {
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(0, 0).WithMetadata(Metadata{Refresh: cql.Some(time.Duration(0))}).WithPreparedCacheSize(0).WithTimestampGenerator(nil).
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some(time.Duration(0))}).WithMetadata(Metadata{Refresh: cql.Some(time.Duration(0))}).WithPreparedCacheSize(0).WithTimestampGenerator(nil).
 			WithConfigReport(false).WithDiscovery(false).WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWaitNone)}).WithPool(PerShard{ShardAwarePort: cql.Some(false)}).WithSocket(Socket{Nagle: cql.Some(true)})).settings
 		if c.KeepaliveInterval != 0 || c.Metadata.PeriodicRefresh != 0 || c.PreparedCacheSize != 0 || c.Timestamps.Mode() != implSettings.ServerTimestampMode ||
 			c.ReportConfiguration || c.Metadata.InitialDiscovery || c.Metadata.AutomaticAgreement || c.Metadata.RefreshAfterAgreement || c.Pool.AdvancedShardAwareness.Enabled || c.NoDelay {
@@ -891,8 +876,8 @@ func TestConfigBuilder(t *testing.T) {
 			"SchemaChangeTimeoutNegative":      {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Timeout: -time.Second}), "WithSchemaChange", "SchemaChange.Timeout"},
 			"StartupVersionWithoutName":        {New(ScyllaV4, "h").WithStartup(Startup{ApplicationVersion: "1"}), "WithStartup", "requires Startup.ApplicationName"},
 			"TLSConfigAndSource":               {New(ScyllaV4, "h").WithTLS(TLS{Config: &tls.Config{}, Source: staticTLS{config: &tls.Config{}}}), "WithTLS", "not both"},
-			"ProfilePageSize":                  {New(ScyllaV4, "h").WithDefaultProfile(editedProfile(func(p *Profile) { p.PageSize = -1 }).Builder()), "WithPageSize", "positive"},
-			"ProfileTimeout":                   {New(ScyllaV4, "h").WithDefaultProfile(editedProfile(func(p *Profile) { p.Timeout = -1 }).Builder()), "WithTimeout", "negative"},
+			"ProfilePageSize":                  {New(ScyllaV4, "h").WithDefaultProfile(NewProfile().WithPageSize(-1)), "WithPageSize", "positive"},
+			"ProfileTimeout":                   {New(ScyllaV4, "h").WithDefaultProfile(NewProfile().WithExecutionTimeout(-1)), "WithExecutionTimeout", "negative"},
 			"ProfilePageSizeOverInt32":         {New(ScyllaV4, "h").WithDefaultProfile(NewProfile().WithPageSize(pageSizeOverInt32())), "WithPageSize", "got"},
 			"ProfileBuilderPageSize":           {New(ScyllaV4, "h").WithDefaultProfile(NewProfile().WithPageSize(-3)), "WithPageSize", "positive"},
 			"ZeroProfileBuilder":               {New(ScyllaV4, "h").WithDefaultProfile(&ProfileBuilder{}), "WithDefaultProfile", "zero ProfileBuilder"},
@@ -920,14 +905,8 @@ func TestConfigBuilder(t *testing.T) {
 		if p := c.DefaultProfile; p.Retry != (retry.Safe{MaxAttempts: 3}) || p.Routing == nil {
 			t.Fatalf("nil did not restore the default profile policies: retry %v, routing %v", p.Retry, p.Routing)
 		}
-		if p := codecTestMust(NewProfile().WithRouting(nil).snapshot()); p.Routing == nil {
+		if p := codecTestMust(NewProfile().WithRouting(nil).snapshot()); p.Routing() == nil {
 			t.Fatal("WithRouting(nil) built a profile without a routing policy")
-		}
-		// A built profile copied with nil policies converts to the defaults.
-		edited := codecTestMust(NewProfile().WithRetry(retry.NeverRetry{}).snapshot())
-		edited.Retry, edited.Routing = nil, nil
-		if p := internalProfile(edited); p.Retry != (retry.Safe{MaxAttempts: 3}) || p.Routing == nil {
-			t.Fatalf("a nil Profile policy did not convert to the default: retry %v, routing %v", p.Retry, p.Routing)
 		}
 	})
 
@@ -1062,14 +1041,14 @@ func TestConfigBuilder(t *testing.T) {
 	t.Run("ProfileSettersStoreValues", func(t *testing.T) {
 		speculation := fixedSpeculation{delay: 50 * time.Millisecond}
 		p := codecTestMust(NewProfile().WithPageTimeout(2 * time.Second).WithSpeculation(speculation).snapshot())
-		if p.PageTimeout != 2*time.Second || p.Speculation != retry.SpeculationPolicy(speculation) {
+		if p.PageTimeout() != 2*time.Second || p.Speculation() != retry.SpeculationPolicy(speculation) {
 			t.Fatalf("profile = %+v", p)
 		}
-		if d, ok := p.Speculation.Delay(retry.Speculation{Started: 1}); !ok || d != 50*time.Millisecond {
+		if d, ok := p.Speculation().Delay(retry.Speculation{Started: 1}); !ok || d != 50*time.Millisecond {
 			t.Fatalf("Speculation.Delay = %v, %v", d, ok)
 		}
-		if p := codecTestMust(NewProfile().WithSpeculation(speculation).WithSpeculation(nil).snapshot()); p.Speculation != nil {
-			t.Fatalf("WithSpeculation(nil) kept %v", p.Speculation)
+		if p := codecTestMust(NewProfile().WithSpeculation(speculation).WithSpeculation(nil).snapshot()); p.Speculation() != nil {
+			t.Fatalf("WithSpeculation(nil) kept %v", p.Speculation())
 		}
 		if _, err := NewProfile().WithPageTimeout(-time.Second).snapshot(); err == nil {
 			t.Fatal("negative page timeout accepted")
@@ -1078,15 +1057,15 @@ func TestConfigBuilder(t *testing.T) {
 		if c.DefaultProfile.PageTimeout != time.Second {
 			t.Fatalf("default profile PageTimeout = %v", c.DefaultProfile.PageTimeout)
 		}
-		if NewProfile().mustSnapshot().Idempotent {
+		if NewProfile().mustSnapshot().Idempotent() {
 			t.Fatal("a profile is idempotent by default")
 		}
 		idempotent := NewProfile().WithIdempotent(true).mustSnapshot()
 		cfg := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultProfile(idempotent.Builder()))
-		if !idempotent.Idempotent || !cfg.settings.DefaultProfile.Idempotent || !cfg.DefaultProfile().Idempotent {
+		if !idempotent.Idempotent() || !cfg.settings.DefaultProfile.Idempotent || !cfg.DefaultProfile().Idempotent() {
 			t.Fatal("WithIdempotent(true) was not kept")
 		}
-		if p := idempotent.Builder().WithIdempotent(false).mustSnapshot(); p.Idempotent {
+		if p := idempotent.Builder().WithIdempotent(false).mustSnapshot(); p.Idempotent() {
 			t.Fatal("WithIdempotent(false) did not clear it")
 		}
 	})
@@ -1096,7 +1075,7 @@ func TestConfigBuilder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.Consistency != cql.ConsistencyOne || p.SerialConsistency != cql.Some(cql.ConsistencySerial) || p.Prefetch || p.Routing == nil {
+		if p.Consistency() != cql.ConsistencyOne || p.SerialConsistency() != cql.ConsistencySerial || p.Prefetch() || p.Routing() == nil {
 			t.Fatalf("profile = %+v", p)
 		}
 		if _, err := NewProfile().WithSerialConsistency(cql.ConsistencyQuorum).snapshot(); err == nil {
@@ -1174,6 +1153,31 @@ func TestConfigBuilderClone(t *testing.T) {
 	}
 }
 
+// TestProfileBuilderClone specializes a clone and checks that neither the
+// clone nor the base sees the other's later settings, that a clone keeps
+// the base's earlier error, and that the clone of a nil or zero builder
+// fails Validate.
+func TestProfileBuilderClone(t *testing.T) {
+	base := NewProfile().WithPageSize(7).WithConsistency(cql.ConsistencyQuorum)
+	clone := base.Clone().WithPageSize(9).WithExecutionTimeout(time.Second)
+	base.WithConsistency(cql.ConsistencyOne)
+	b, c := base.mustSnapshot(), clone.mustSnapshot()
+	if b.PageSize() != 7 || b.Consistency() != cql.ConsistencyOne || b.ExecutionTimeout() != 0 {
+		t.Fatalf("the clone's settings reached the base: %+v", b)
+	}
+	if c.PageSize() != 9 || c.Consistency() != cql.ConsistencyQuorum || c.ExecutionTimeout() != time.Second {
+		t.Fatalf("the clone lost settings or saw the base's later ones: %+v", c)
+	}
+	if err := NewProfile().WithPageSize(-1).Clone().Validate(); err == nil {
+		t.Fatal("the clone of a builder with an invalid setting validated")
+	}
+	for name, builder := range map[string]*ProfileBuilder{"nil": nil, "zero": new(ProfileBuilder)} {
+		if err := builder.Clone().Validate(); err == nil {
+			t.Errorf("Validate accepted the clone of a %s ProfileBuilder", name)
+		}
+	}
+}
+
 // snapshot validates p and returns the Profile the driver would report for
 // it, so tests can read a builder's values back.
 func (p *ProfileBuilder) snapshot() (Profile, error) {
@@ -1207,10 +1211,10 @@ func TestProfileValidate(t *testing.T) {
 		builder *ProfileBuilder
 		field   string
 	}{
-		"setting": {NewProfile().WithPageSize(-1), "WithPageSize"},
-		"nil":     {nil, "Profile"},
-		"zero":    {new(ProfileBuilder), "Profile"},
-		"literal": {Profile{PageSize: 1000}.Builder(), "Profile"},
+		"setting":      {NewProfile().WithPageSize(-1), "WithPageSize"},
+		"nil":          {nil, "Profile"},
+		"zero":         {new(ProfileBuilder), "Profile"},
+		"zero Profile": {Profile{}.Builder(), "Profile"},
 	} {
 		err := tc.builder.Validate()
 		if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != tc.field {
@@ -1328,12 +1332,12 @@ func TestProfileCQLTraceSampler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.CQLTraceSampler == nil || !p.CQLTraceSampler(routing.Info{}) || !sampled {
+	if p.CQLTraceSampler() == nil || !p.CQLTraceSampler()(routing.Info{}) || !sampled {
 		t.Fatal("WithCQLTraceSampler did not set the sampler")
 	}
 	p, err = p.Builder().WithCQLTraceSampler(nil).snapshot()
-	if err != nil || p.CQLTraceSampler != nil {
-		t.Fatalf("nil sampler: %v, %v", p.CQLTraceSampler != nil, err)
+	if err != nil || p.CQLTraceSampler() != nil {
+		t.Fatalf("nil sampler: %v, %v", p.CQLTraceSampler() != nil, err)
 	}
 }
 

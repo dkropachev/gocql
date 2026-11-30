@@ -2,7 +2,7 @@
 
 Speculation starts another attempt of a request on the next host of its plan
 when the first one is slow, and returns whichever answers first. It is off by
-default. Set `Profile.Speculation`, with `ProfileBuilder.WithSpeculation`, to a
+default. Set a profile's policy with `ProfileBuilder.WithSpeculation` to a
 `retry.SpeculationPolicy`; nil disables it. `Delay` receives a
 `retry.Speculation` and returns how long to wait before starting another
 attempt and whether to start one at all. The `Speculation` holds the attempts
