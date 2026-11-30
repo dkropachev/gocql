@@ -19,15 +19,15 @@ func TestBackoff(t *testing.T) {
 		want    time.Duration
 		again   bool
 	}{
-		{"FirstIsMin", Backoff{Min: 100 * time.Millisecond, Max: time.Second}, 1, 100 * time.Millisecond, true},
-		{"Doubles", Backoff{Min: 100 * time.Millisecond, Max: time.Second}, 3, 400 * time.Millisecond, true},
-		{"Capped", Backoff{Min: 100 * time.Millisecond, Max: time.Second}, 10, time.Second, true},
-		{"ZeroIsDefault", Backoff{}, 1, time.Second, true},
-		{"ZeroCapIs32s", Backoff{}, 100, 32 * time.Second, true},
-		{"MaxBelowMin", Backoff{Min: 2 * time.Second, Max: time.Second}, 5, 2 * time.Second, true},
-		{"WithinAttempts", Backoff{Min: time.Second, MaxAttempts: 2}, 2, 2 * time.Second, true},
-		{"PastAttempts", Backoff{Min: time.Second, MaxAttempts: 2}, 3, 0, false},
-		{"HugeMax", Backoff{Min: time.Second, Max: 1<<63 - 1}, 200, 1<<63 - 1, true},
+		{"FirstIsMin", Backoff{Min: 100 * time.Millisecond, Max: time.Second, NoJitter: true}, 1, 100 * time.Millisecond, true},
+		{"Doubles", Backoff{Min: 100 * time.Millisecond, Max: time.Second, NoJitter: true}, 3, 400 * time.Millisecond, true},
+		{"Capped", Backoff{Min: 100 * time.Millisecond, Max: time.Second, NoJitter: true}, 10, time.Second, true},
+		{"ZeroBoundsAreDefault", Backoff{NoJitter: true}, 1, time.Second, true},
+		{"ZeroCapIs32s", Backoff{NoJitter: true}, 100, 32 * time.Second, true},
+		{"MaxBelowMin", Backoff{Min: 2 * time.Second, Max: time.Second, NoJitter: true}, 5, 2 * time.Second, true},
+		{"WithinAttempts", Backoff{Min: time.Second, MaxAttempts: 2, NoJitter: true}, 2, 2 * time.Second, true},
+		{"PastAttempts", Backoff{Min: time.Second, MaxAttempts: 2, NoJitter: true}, 3, 0, false},
+		{"HugeMax", Backoff{Min: time.Second, Max: 1<<63 - 1, NoJitter: true}, 200, 1<<63 - 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, again := tc.b.Delay(tc.attempt)
@@ -36,14 +36,16 @@ func TestBackoff(t *testing.T) {
 			}
 		})
 	}
-	// The default policy: jittered from half the delay up to it.
-	b := Backoff{Min: time.Second, Max: 32 * time.Second, Jitter: true}
-	for attempt := 1; attempt <= 10; attempt++ {
-		full := min(time.Second<<(attempt-1), 32*time.Second)
-		for range 20 {
-			got, again := b.Delay(attempt)
-			if !again || got < full/2 || got >= full {
-				t.Fatalf("Delay(%d) = %v, %v; want [%v, %v)", attempt, got, again, full/2, full)
+	// The zero Backoff is the default policy, jittered from half the delay
+	// up to it, and setting only MaxAttempts keeps the jitter.
+	for _, b := range []Backoff{{}, {MaxAttempts: 10}} {
+		for attempt := 1; attempt <= 10; attempt++ {
+			full := min(time.Second<<(attempt-1), 32*time.Second)
+			for range 20 {
+				got, again := b.Delay(attempt)
+				if !again || got < full/2 || got >= full {
+					t.Fatalf("%+v.Delay(%d) = %v, %v; want [%v, %v)", b, attempt, got, again, full/2, full)
+				}
 			}
 		}
 	}

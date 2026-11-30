@@ -201,9 +201,9 @@ func TestConfigBuilder(t *testing.T) {
 
 	t.Run("ExclusiveOptionsReplace", func(t *testing.T) {
 		c := mustBuildConfig(t, New(ScyllaV4, "h").
-			WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: time.Second}).WithHeartbeat(Heartbeat{Interval: cql.Some(time.Duration(0))}).
+			WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: time.Second}).WithHeartbeat(Heartbeat{Interval: Off()}).
 			WithPool(PerHost{Connections: 4}).WithPool(PerShard{Connections: 2, ShardAwarePort: cql.Some(false)}).
-			WithMetadata(Metadata{Refresh: cql.Some(time.Second)}).WithMetadata(Metadata{Refresh: cql.Some(time.Duration(0))}).
+			WithMetadata(Metadata{Refresh: cql.Some(time.Second)}).WithMetadata(Metadata{Refresh: Off()}).
 			WithPreparedCacheSize(10).WithPreparedCacheSize(0).
 			WithTimestampGenerator(func() time.Time { return time.UnixMicro(1) }).WithTimestampGenerator(nil)).settings
 		if c.KeepaliveInterval != 0 || c.Pool.ConnectionsPerHost != 0 || c.Pool.ConnectionsPerShard != 2 || c.Pool.AdvancedShardAwareness.Enabled ||
@@ -219,7 +219,7 @@ func TestConfigBuilder(t *testing.T) {
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithTimestampGenerator(nil)).settings; c.Timestamps.Mode() != implSettings.ServerTimestampMode {
 			t.Fatalf("a nil timestamp generator: mode %d", c.Timestamps.Mode())
 		}
-		c = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some(time.Duration(0))}).WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: 2 * time.Second}).WithPool(PerShard{Connections: 2}).WithPool(PerHost{Connections: 4})).settings
+		c = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: 2 * time.Second}).WithPool(PerShard{Connections: 2}).WithPool(PerHost{Connections: 4})).settings
 		if c.KeepaliveInterval != time.Second || c.KeepaliveTimeout != 2*time.Second || c.Pool.ConnectionsPerHost != 4 {
 			t.Fatalf("reverse order: %+v", c)
 		}
@@ -279,7 +279,7 @@ func TestConfigBuilder(t *testing.T) {
 			"WithHostFilter all nodes":                  c.HostFilter == nil,
 			"WithAddressTranslator identity":            c.AddressTranslator == nil,
 			"WithClientRoutes none":                     c.ClientRoutes == nil,
-			"WithReconnect jittered backoff":            c.Reconnect == endpoint.Backoff{Min: time.Second, Max: 32 * time.Second, Jitter: true},
+			"WithReconnect jittered backoff":            c.Reconnect == endpoint.Backoff{},
 			"WithConviction SimpleConvictionPolicy":     c.Conviction == nil,
 			"WithMetadata Mode ModeFull":                c.Metadata.Mode == metadata.ModeFull,
 			"WithMetadata Keyspaces all":                len(c.Metadata.Keyspaces) == 0,
@@ -675,7 +675,10 @@ func TestConfigBuilder(t *testing.T) {
 			c.Metadata.RequestTimeout != 31*time.Second || c.Metadata.AgreementTimeout != 60*time.Second || c.Metadata.AgreementPoll != 200*time.Millisecond {
 			t.Fatalf("a zero bound did not take its default: %+v", c)
 		}
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some(time.Duration(0))})).settings; c.KeepaliveInterval != 0 {
+		if Off() != cql.Some(time.Duration(0)) {
+			t.Fatalf("Off() = %+v, want a set zero", Off())
+		}
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()})).settings; c.KeepaliveInterval != 0 {
 			t.Fatalf("a set zero Heartbeat.Interval left heartbeats on: interval %v", c.KeepaliveInterval)
 		}
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{})).settings; c.KeepaliveInterval != 30*time.Second || c.KeepaliveTimeout != 30*time.Second {
@@ -714,7 +717,7 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("DisableMethods", func(t *testing.T) {
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some(time.Duration(0))}).WithMetadata(Metadata{Refresh: cql.Some(time.Duration(0))}).WithPreparedCacheSize(0).WithTimestampGenerator(nil).
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithMetadata(Metadata{Refresh: Off()}).WithPreparedCacheSize(0).WithTimestampGenerator(nil).
 			WithConfigReport(false).WithDiscovery(false).WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWaitNone)}).WithPool(PerShard{ShardAwarePort: cql.Some(false)}).WithSocket(Socket{Nagle: cql.Some(true)})).settings
 		if c.KeepaliveInterval != 0 || c.Metadata.PeriodicRefresh != 0 || c.PreparedCacheSize != 0 || c.Timestamps.Mode() != implSettings.ServerTimestampMode ||
 			c.ReportConfiguration || c.Metadata.InitialDiscovery || c.Metadata.AutomaticAgreement || c.Metadata.RefreshAfterAgreement || c.Pool.AdvancedShardAwareness.Enabled || c.NoDelay {

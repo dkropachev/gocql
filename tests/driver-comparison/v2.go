@@ -59,7 +59,7 @@ func connect(hosts []string) (adapter, error) {
 	if *metadataRefresh > 0 {
 		builder.WithMetadata(config.Metadata{Refresh: cql.Some(*metadataRefresh)})
 	} else {
-		builder.WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))})
+		builder.WithMetadata(config.Metadata{Refresh: config.Off()})
 	}
 	c, e := builder.Build()
 	if e != nil {

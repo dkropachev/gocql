@@ -460,11 +460,11 @@ func (config Config) Snapshot() Config {
 	return config
 }
 
-// DefaultReconnect returns the reconnect policy DefaultConfig installs: a
-// jittered endpoint.Backoff from DefaultReconnectBase to DefaultReconnectMax
-// without an attempt limit.
+// DefaultReconnect returns the reconnect policy DefaultConfig installs: the
+// zero endpoint.Backoff, jittered from DefaultReconnectBase to
+// DefaultReconnectMax without an attempt limit.
 func DefaultReconnect() ReconnectPolicy {
-	return endpoint.Backoff{Min: DefaultReconnectBase, Max: DefaultReconnectMax, Jitter: true}
+	return endpoint.Backoff{}
 }
 
 // DefaultRouting returns a new routing policy of the default profile.
@@ -506,5 +506,11 @@ const (
 // IsDefaultReconnect reports whether p is the policy DefaultConfig installs.
 func IsDefaultReconnect(p ReconnectPolicy) bool {
 	b, ok := p.(endpoint.Backoff)
+	if b.Min == DefaultReconnectBase {
+		b.Min = 0
+	}
+	if b.Max == DefaultReconnectMax {
+		b.Max = 0
+	}
 	return ok && b == DefaultReconnect()
 }

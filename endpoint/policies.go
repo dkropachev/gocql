@@ -45,12 +45,14 @@ func (f ReconnectFunc) Delay(attempt int) (time.Duration, bool) { return f(attem
 
 // Backoff is an exponential ReconnectPolicy: attempt n waits Min doubled n-1
 // times, capped at Max, for config.ConfigBuilder.WithReconnect and
-// WithConnectRetry. The default reconnect policy is
+// WithConnectRetry. The zero Backoff is the default reconnect policy,
 //
-//	endpoint.Backoff{Min: time.Second, Max: 32 * time.Second, Jitter: true}
+//	endpoint.Backoff{}
 //
-// A zero Min is 1s and a zero Max is 32s, so the zero Backoff is that policy
-// without jitter; a Max below Min waits Min every time. A negative Min is a
+// jittered backoff from 1s to 32s without an attempt limit: a zero Min is 1s,
+// a zero Max is 32s and jitter is on unless NoJitter, so setting only
+// MaxAttempts keeps the rest of the default. A Max below Min waits Min every
+// time. A negative Min is a
 // negative delay, which gives up, and which WithReconnect's Build rejects.
 type Backoff struct {
 	// Min is the delay before the first attempt. Zero is 1s.
@@ -60,9 +62,10 @@ type Backoff struct {
 	// MaxAttempts, when positive, gives up after that many attempts: Delay
 	// returns false for a later one. Zero or less never gives up.
 	MaxAttempts int
-	// Jitter waits a random delay from half the computed one up to it, so
-	// that clients reconnecting together spread out.
-	Jitter bool
+	// NoJitter waits exactly the computed delay. By default each delay is a
+	// random one from half the computed delay up to it, so that clients
+	// reconnecting together spread out.
+	NoJitter bool
 }
 
 // Delay returns the wait before the attempt-th attempt, 1-based, and false
@@ -85,7 +88,7 @@ func (b Backoff) Delay(attempt int) (time.Duration, bool) {
 		delay *= 2
 	}
 	delay = min(delay, hi)
-	if b.Jitter && delay > 1 {
+	if !b.NoJitter && delay > 1 {
 		delay = delay/2 + rand.N(delay-delay/2)
 	}
 	return delay, true

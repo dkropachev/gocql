@@ -78,9 +78,10 @@ Related settings are grouped into one value per setter, as `WithPool` and
 and `WithStartup(config.Startup{...})`. Each call replaces the whole setting,
 the zero value is the default, and a field left zero or unset keeps its
 default. Where zero would be a value of its own, the field is a `cql.Option`:
-`Metadata{Refresh: cql.Some(time.Duration(0))}` stops periodic metadata
-reloads, `Heartbeat{Interval: cql.Some(time.Duration(0))}` sends no
-heartbeats, `Metadata{Mode: cql.Some(metadata.ModeNone)}` loads no schema, and
+`Metadata{Refresh: config.Off()}` stops periodic metadata
+reloads, `Heartbeat{Interval: config.Off()}` sends no
+heartbeats (`config.Off()` is `cql.Some(time.Duration(0))`, a set zero; it
+does not fit `Socket.Linger`, whose set zero resets connections on close), `Metadata{Mode: cql.Some(metadata.ModeNone)}` loads no schema, and
 `Socket{Nagle: cql.Some(true)}` turns Nagle's algorithm on. A set `Socket`
 option is required of a custom dialer's connection, an unset one is applied
 best-effort. `SchemaChange.Wait` chooses what a schema change waits for before
@@ -111,7 +112,7 @@ its default while unset, and a set zero turns it off. So a value left unset in a
 variable or a file can be passed as is. `Build` rejects a negative duration.
 A nil provider or policy restores
 the driver's default: `WithReconnect(nil)` the default backoff,
-`endpoint.Backoff{Min: time.Second, Max: 32 * time.Second, Jitter: true}`, `ProfileBuilder.WithRetry(nil)` `retry.Safe{MaxAttempts: 3}`
+`endpoint.Backoff{}`, `ProfileBuilder.WithRetry(nil)` `retry.Safe{MaxAttempts: 3}`
 and `WithRouting(nil)` the default routing policy. Turning a policy off takes
 an explicit value: `retry.NeverRetry{}`, or a reconnect policy (`endpoint.ReconnectFunc` adapts a function) whose `Delay` returns
 false. `endpoint.Backoff` is a ready-made exponential policy, with an attempt

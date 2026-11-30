@@ -103,6 +103,21 @@ func applyTLS(settings *implSettings.Config, t TLS) error {
 	return nil
 }
 
+// Off is a set zero duration, cql.Some(time.Duration(0)), for a
+// cql.Option[time.Duration] whose set zero turns something off while unset
+// keeps a default: Heartbeat.Interval (no heartbeats), Metadata.Refresh (no
+// periodic reloads), Metadata.ServerTimeout (no USING TIMEOUT),
+// Socket.Keepalive (no TCP keepalive probes), and execopt.Options
+// ExecutionTimeout and PageTimeout (no limit):
+//
+//	config.New(config.ScyllaV4, hosts).
+//		WithHeartbeat(config.Heartbeat{Interval: config.Off()}).
+//		WithMetadata(config.Metadata{Refresh: config.Off()})
+//
+// It does not fit Socket.Linger, where a set zero is not off but resets
+// connections on close; leave Linger unset to keep the OS's behavior.
+func Off() cql.Option[time.Duration] { return cql.Some(time.Duration(0)) }
+
 // Socket is the TCP socket options of every connection, as
 // ConfigBuilder.WithSocket sets. The zero Socket is the default.
 //
@@ -118,11 +133,11 @@ type Socket struct {
 	// is off, best-effort.
 	Nagle cql.Option[bool]
 	// Keepalive enables TCP keepalive probes with its period; a set zero
-	// turns them off. Unset is off, best-effort.
+	// (Off) turns them off. Unset is off, best-effort.
 	Keepalive cql.Option[time.Duration]
 	// Linger sets SO_LINGER, which counts whole seconds: a fraction of a
 	// second rounds up, so 1500ms lingers for 2s. A set zero resets
-	// connections on close. Unset keeps the OS's.
+	// connections on close, so it is not Off. Unset keeps the OS's.
 	Linger cql.Option[time.Duration]
 	// ReceiveBuffer and SendBuffer set SO_RCVBUF and SO_SNDBUF in bytes;
 	// zero keeps the OS's.
@@ -170,7 +185,7 @@ func applySocket(settings *implSettings.Config, s Socket) error {
 // Build rejects a negative duration.
 type Heartbeat struct {
 	// Interval is how often an idle connection sends a CQL OPTIONS request.
-	// A set zero sends none, turning heartbeats off. Unset is 30s.
+	// A set zero (Off) sends none, turning heartbeats off. Unset is 30s.
 	Interval cql.Option[time.Duration]
 	// Timeout drops a connection whose heartbeat takes longer. Zero is 30s.
 	Timeout time.Duration
@@ -188,13 +203,13 @@ type Metadata struct {
 	// event.KindTopology, event.KindStatus, event.KindSchema or
 	// event.KindClientRoute. Empty listens for all.
 	IgnoreEvents []event.Kind
-	// Refresh reloads metadata at this interval. A set zero turns periodic
+	// Refresh reloads metadata at this interval. A set zero (Off) turns periodic
 	// reloads off; events and schema agreement still refresh it. Unset is
 	// 60s.
 	Refresh cql.Option[time.Duration]
 	// ServerTimeout asks ScyllaDB to bound metadata queries with USING
 	// TIMEOUT, which counts whole milliseconds: a fraction of a millisecond
-	// rounds up. A set zero sends none. It must be below Timeout, so that
+	// rounds up. A set zero (Off) sends none. It must be below Timeout, so that
 	// the server gives up first and answers with its own error. Cassandra
 	// has no USING TIMEOUT, so Build with a Cassandra dialect fails on a
 	// positive value with a cqlerr.UnsupportedSettingError. Unset is one

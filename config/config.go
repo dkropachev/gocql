@@ -319,8 +319,8 @@ func (b *ConfigBuilder) WithWriteStallTimeout(d time.Duration) *ConfigBuilder {
 // WithHeartbeat sets the heartbeats that check idle connections, as
 // Heartbeat describes. Each call replaces the whole setting, and the zero
 // Heartbeat is the default: an OPTIONS request every 30s, answered within
-// 30s. WithHeartbeat(config.Heartbeat{Interval: cql.Some(time.Duration(0))})
-// turns heartbeats off.
+// 30s. WithHeartbeat(config.Heartbeat{Interval: config.Off()}) turns
+// heartbeats off.
 func (b *ConfigBuilder) WithHeartbeat(h Heartbeat) *ConfigBuilder {
 	defaults := implSettings.DefaultConfig()
 	b.settings.KeepaliveInterval = defaults.KeepaliveInterval
@@ -435,8 +435,8 @@ func (b *ConfigBuilder) WithClientRoutes(routes ...ClientRoute) *ConfigBuilder {
 //
 //	endpoint.ReconnectFunc(func(int) (time.Duration, bool) { return 0, false })
 //
-// Default endpoint.Backoff{Min: time.Second, Max: 32 * time.Second, Jitter:
-// true}: jittered backoff from 1s to 32s, without an attempt limit.
+// Default endpoint.Backoff{}: jittered backoff from 1s to 32s, without an
+// attempt limit.
 func (b *ConfigBuilder) WithReconnect(policy endpoint.ReconnectPolicy) *ConfigBuilder {
 	if policy == nil {
 		policy = implSettings.DefaultReconnect()

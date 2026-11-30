@@ -2164,9 +2164,13 @@ are: `WithTLS(config.TLS)`, `WithSocket(config.Socket)`,
 `WithStartup(config.Startup)`. Each call replaces the whole setting, the zero
 value is the default, a zero field keeps its default, and a field whose zero
 is a value of its own is a `cql.Option` (`Heartbeat.Interval`, `Metadata.Refresh`,
-`Metadata.ServerTimeout`, `Metadata.Mode`, `SchemaChange.Wait`, and the
+`Metadata.ServerTimeout`, `Metadata.Mode`, and the
 `Socket` options, where a set option is required of a custom dialer's
-connection and an unset one applied best-effort). Cross rules are checked
+connection and an unset one applied best-effort). `config.Off()` is the set
+zero duration, `cql.Some(time.Duration(0))`, that turns off a heartbeat,
+periodic refresh, server timeout, TCP keepalive or an `execopt.Options`
+timeout; it does not fit `Socket.Linger`, whose set zero resets connections
+on close. Cross rules are checked
 within the one value, and the error's `Field` names the setter and its
 message the field. An on/off setting takes a bool (`WithDiscovery(false)`),
 and a size or interval whose zero has no other meaning turns its feature off
@@ -2215,7 +2219,7 @@ func (*ConfigBuilder) WithPool(Pool) *ConfigBuilder // PerShard or PerHost; nil:
 func (*ConfigBuilder) WithConnectRetry(endpoint.ReconnectPolicy) *ConfigBuilder // nil: Connect tries once
 func (*ConfigBuilder) WithTLS(TLS) *ConfigBuilder               // zero: plaintext
 func (*ConfigBuilder) WithSocket(Socket) *ConfigBuilder         // zero: the defaults
-func (*ConfigBuilder) WithHeartbeat(Heartbeat) *ConfigBuilder   // zero: 30s interval and timeout; Interval cql.Some(0): off
+func (*ConfigBuilder) WithHeartbeat(Heartbeat) *ConfigBuilder   // zero: 30s interval and timeout; Interval Off(): off
 func (*ConfigBuilder) WithMetadata(Metadata) *ConfigBuilder     // zero: the defaults
 func (*ConfigBuilder) WithSchemaChange(SchemaChange) *ConfigBuilder // zero: the defaults
 func (*ConfigBuilder) WithStartup(Startup) *ConfigBuilder       // zero: the defaults
@@ -2269,6 +2273,7 @@ type PerShard struct {
 type PerHost struct{ Connections int } // 0: 1; never the shard-aware port
 type PortRange struct{ First, Last uint16 }
 func NewProfile() *ProfileBuilder
+func Off() cql.Option[time.Duration] // cql.Some(time.Duration(0))
 func NewTLSFileSource(base *tls.Config, files TLSFiles, interval time.Duration) (*TLSFileSource, error) // 0: one minute
 type ClientRoute struct { ConnectionID, Hostname string }
 
@@ -2438,10 +2443,10 @@ type PortKind uint8 // PortCQL, PortTLS, PortShardAware, PortShardAwareTLS
 type Address struct { Host string; Port uint16 } // Host: an IP address or a DNS name
 func AddressOf(netip.AddrPort) Address
 func (Address) String() string
-type Backoff struct { // a ReconnectPolicy; the default is {time.Second, 32 * time.Second, 0, true}
+type Backoff struct { // a ReconnectPolicy; the zero Backoff is the default
     Min, Max    time.Duration // 0: 1s, 32s
     MaxAttempts int           // 0: unlimited
-    Jitter      bool          // a delay from half the computed one up to it
+    NoJitter    bool          // the computed delay, not one from half of it up to it
 }
 
 // package auth

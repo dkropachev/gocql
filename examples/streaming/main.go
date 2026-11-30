@@ -57,8 +57,8 @@ func run() (resultErr error) {
 	flag.Parse()
 	builder := config.New(d, strings.Split(*hosts, ",")...).
 		WithPool(config.PerHost{Connections: 1}).
-		WithHeartbeat(config.Heartbeat{Interval: cql.Some(time.Duration(0))}).
-		WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))})
+		WithHeartbeat(config.Heartbeat{Interval: config.Off()}).
+		WithMetadata(config.Metadata{Refresh: config.Off()})
 	if *password == "" {
 		*password = os.Getenv("GOCQL_PASSWORD")
 	}

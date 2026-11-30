@@ -241,7 +241,7 @@ func TestSession(t *testing.T) {
 		// retained delivered pages, and a late lease cannot repopulate the closed cache.
 		t.Run("PageCacheOwnership", func(t *testing.T) {
 			cfg := mustBuild(t, createV2Cluster(func(c *config.ConfigBuilder) {
-				c.WithPool(config.PerHost{Connections: 1}).WithHeartbeat(config.Heartbeat{Interval: cql.Some(time.Duration(0))}).WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))})
+				c.WithPool(config.PerHost{Connections: 1}).WithHeartbeat(config.Heartbeat{Interval: config.Off()}).WithMetadata(config.Metadata{Refresh: config.Off()})
 			}))
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
