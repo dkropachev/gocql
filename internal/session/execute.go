@@ -302,7 +302,7 @@ func (s *InternalSessionRuntime) prepareTypedOnce(ctx context.Context, statement
 		}
 		wireKeyspace = ""
 	}
-	endPrepare := s.startPrepare(ctx, conn, statement, keyspace, false)
+	endPrepare := s.startPrepare(ctx, conn, statement, keyspace, false, 0)
 	page, err := conn.InternalExecuteTyped(ctx, &model.AttemptRequest{Statement: statement, Keyspace: wireKeyspace, Prepare: true})
 	endPrepare(err)
 	if page != nil {
@@ -354,6 +354,13 @@ func (s *InternalSessionRuntime) prepareOnConn(ctx context.Context, conn *transp
 	return s.prepareOnConnExpected(ctx, conn, state, values, force, nil)
 }
 func (s *InternalSessionRuntime) prepareOnConnExpected(ctx context.Context, conn *transport.Conn, state *InternalPreparedState, values model.EncodedValues, force bool, failed *InternalHostPrepared) (*InternalHostPrepared, error) {
+	return s.prepareForRequest(ctx, conn, state, values, force, failed, 0)
+}
+
+// prepareForRequest is prepareOnConnExpected for the request requestID,
+// which the Prepare hook sees in observe.PrepareStart.RequestID when this
+// call starts the PREPARE; zero names no request.
+func (s *InternalSessionRuntime) prepareForRequest(ctx context.Context, conn *transport.Conn, state *InternalPreparedState, values model.EncodedValues, force bool, failed *InternalHostPrepared, requestID uint64) (*InternalHostPrepared, error) {
 	if err := transport.ContextError(ctx); err != nil {
 		return nil, err
 	}
@@ -393,7 +400,7 @@ func (s *InternalSessionRuntime) prepareOnConnExpected(ctx context.Context, conn
 			timeout := s.config.Metadata.RequestTimeout
 			sharedCtx, cancel := InternalExecutionContext(conn.InternalCtx, timeout)
 			defer cancel()
-			result, err := s.prepareHost(sharedCtx, ctx, conn, state, parameters, flight)
+			result, err := s.prepareHost(sharedCtx, ctx, conn, state, parameters, flight, requestID)
 			state.InternalMu.Lock()
 			flight.result = result
 			flight.err = err
@@ -415,9 +422,9 @@ func (s *InternalSessionRuntime) prepareOnConnExpected(ctx context.Context, conn
 }
 
 // prepareHost prepares state's statement again on conn's host, bounded by
-// ctx. hookCtx, the context of the call that started it, is the one the
-// Prepare hook sees.
-func (s *InternalSessionRuntime) prepareHost(ctx, hookCtx context.Context, conn *transport.Conn, state *InternalPreparedState, parameters cql.Columns, flight *hostPrepareFlight) (entry *InternalHostPrepared, err error) {
+// ctx. hookCtx and requestID, the context and request of the call that
+// started it, are the ones the Prepare hook sees.
+func (s *InternalSessionRuntime) prepareHost(ctx, hookCtx context.Context, conn *transport.Conn, state *InternalPreparedState, parameters cql.Columns, flight *hostPrepareFlight, requestID uint64) (entry *InternalHostPrepared, err error) {
 	conflict := false
 	defer func() {
 		if conflict {
@@ -430,7 +437,7 @@ func (s *InternalSessionRuntime) prepareHost(ctx, hookCtx context.Context, conn 
 	if !conn.InternalWire().QueryKeyspace {
 		wireKeyspace = ""
 	}
-	endPrepare := s.startPrepare(hookCtx, conn, state.InternalStatement, state.InternalKeyspace, true)
+	endPrepare := s.startPrepare(hookCtx, conn, state.InternalStatement, state.InternalKeyspace, true, requestID)
 	page, err := conn.InternalExecuteTyped(ctx, &model.AttemptRequest{Statement: state.InternalStatement, Keyspace: wireKeyspace, Prepare: true})
 	endPrepare(err)
 	if page != nil {
@@ -654,7 +661,7 @@ func (l *logicalExecution) InternalFinish(result cql.Result, err error) {
 	if end := l.requestEnd; end != nil {
 		perfAdd(0, 1)
 		event := observe.RequestEvent{RequestStart: *l.requestStart, Result: codec.CloneResult(result), Err: err, Finished: time.Now(), Waited: time.Duration(l.waited.Load()), Pages: int(l.pages.Load())}
-		rt.ObserveSafely(l.observerCtx, func() { end(event) })
+		rt.ObserveSafely(l.observerCtx, implCluster.HookRequestEnd, l.id, func() { end(event) })
 		// The start's values are borrowed from the request: drop them.
 		*l.requestStart = observe.RequestStart{}
 	}
@@ -702,7 +709,7 @@ func (l *logicalExecution) startRequest(ctx context.Context) {
 	} else {
 		start.BatchStatements = request.batch.boundStatements()
 	}
-	l.rt.ObserveSafely(ctx, func() {
+	l.rt.ObserveSafely(ctx, implCluster.HookRequest, l.id, func() {
 		observerCtx, end := l.hooks.Request(ctx, start)
 		if observerCtx != nil {
 			l.observerCtx = observerCtx
@@ -730,12 +737,29 @@ func (l *logicalExecution) observesAttempts() bool {
 
 // startAttempt calls the observer's StartAttempt, returning the function to
 // call with the completed attempt, or nil.
+// requestID returns l's request ID, or zero without a logical execution.
+func (l *logicalExecution) requestID() uint64 {
+	if l == nil {
+		return 0
+	}
+	return l.id
+}
+
+// sessionID returns the ID of the session that runs l, or the zero UUID
+// without a logical execution.
+func (l *logicalExecution) sessionID() cql.UUID {
+	if l == nil || l.rt == nil {
+		return cql.UUID{}
+	}
+	return l.rt.ID()
+}
+
 func (l *logicalExecution) startAttempt(start routing2.AttemptStart) func(routing2.AttemptEvent) {
 	if l == nil || l.hooks == nil || l.hooks.Attempt == nil {
 		return nil
 	}
 	var end func(routing2.AttemptEvent)
-	l.rt.ObserveSafely(l.observerCtx, func() { end = l.hooks.Attempt(l.observerCtx, start) })
+	l.rt.ObserveSafely(l.observerCtx, implCluster.HookAttempt, l.id, func() { end = l.hooks.Attempt(l.observerCtx, start) })
 	return end
 }
 
@@ -1249,7 +1273,7 @@ func (s *InternalSessionRuntime) beginAttempt(request *InternalExecutionRequest,
 		return target, started, nil
 	}
 	location := conn.InternalLocation()
-	end := request.InternalLogical.startAttempt(routing2.AttemptStart{RequestID: requestID, Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative})
+	end := request.InternalLogical.startAttempt(routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative})
 	return target, started, end
 }
 
@@ -1261,15 +1285,15 @@ func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionReques
 		requestID = request.InternalLogical.id
 	}
 	location := conn.InternalLocation()
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative}, Latency: time.Since(started), Err: err, CQLTraceID: responseTraceID(response)}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative}, Latency: time.Since(started), Err: err, CQLTraceID: responseTraceID(response)}
 	attemptEnded(&event, request.partialBatch())
 	s.countAttemptEnd(request, conn, err)
 	if end != nil {
 		perfAdd(1, 1)
-		s.Core.ObserveSafely(request.InternalLogical.logContext(), func() { end(event) })
+		s.Core.ObserveSafely(request.InternalLogical.logContext(), implCluster.HookAttemptEnd, event.RequestID, func() { end(event) })
 	}
 	if policy := request.options.InternalProfile.Routing; policy != nil {
-		s.Core.ObserveSafely(request.InternalLogical.logContext(), func() { policy.Learn(event) })
+		s.Core.ObserveSafely(request.InternalLogical.logContext(), implCluster.HookLearn, event.RequestID, func() { policy.Learn(event) })
 	}
 	return typedAttemptOutcome{response: response, err: err, conn: conn, event: event, consistency: consistency}
 }
@@ -1932,13 +1956,13 @@ func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *
 		return nil, err
 	}
 	source := request.source()
-	prepared, err := source.onConn(ctx, s, conn, request.InternalValues, false, nil)
+	prepared, err := source.onConn(ctx, s, conn, request.InternalValues, false, nil, request.InternalLogical.requestID())
 	if err != nil {
 		return nil, err
 	}
 	setPrepared(wireRequest, prepared, conn)
 	if request.batch != nil {
-		wireRequest.Batch, err = s.prepareBatchAttempt(ctx, conn, request.batch, nil)
+		wireRequest.Batch, err = s.prepareBatchAttempt(ctx, conn, request.batch, nil, request.InternalLogical.requestID())
 		defer request.batch.releaseAttempt(wireRequest.Batch)
 		if err != nil {
 			return nil, err
@@ -1974,7 +1998,7 @@ func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *
 				response.Owner.Release()
 			}
 			if source.rejected(unprepared.StatementID, wireRequest.PreparedID) {
-				prepared, err = source.onConn(ctx, s, conn, request.InternalValues, true, prepared)
+				prepared, err = source.onConn(ctx, s, conn, request.InternalValues, true, prepared, request.InternalLogical.requestID())
 				if err != nil {
 					return nil, err
 				}
@@ -1982,10 +2006,10 @@ func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *
 				continue
 			}
 			if request.batch != nil {
-				if err = s.repairBatch(ctx, conn, request.batch, unprepared.StatementID); err != nil {
+				if err = s.repairBatch(ctx, conn, request.batch, unprepared.StatementID, request.InternalLogical.requestID()); err != nil {
 					return nil, err
 				}
-				wireRequest.Batch, err = s.prepareBatchAttempt(ctx, conn, request.batch, wireRequest.Batch)
+				wireRequest.Batch, err = s.prepareBatchAttempt(ctx, conn, request.batch, wireRequest.Batch, request.InternalLogical.requestID())
 				if err != nil {
 					return nil, err
 				}

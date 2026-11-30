@@ -231,6 +231,7 @@ func (p *InternalPolicyConnPool) AppendHostMetrics(dst []metrics.Host, hosts []m
 		if c != nil {
 			h.Attempts = c.Attempts.Load()
 			h.Errors = c.Errors.Load()
+			h.Canceled = c.Canceled.Load()
 			h.Timeouts = c.Timeouts.Load()
 			h.ConnectAttempts = c.ConnectAttempts.Load()
 			h.ConnectErrors = c.ConnectErrors.Load()
@@ -367,8 +368,8 @@ func (p *InternalPolicyConnPool) InternalRemoveHost(hostID cql.UUID) {
 // HostCounters are the per-host counters metrics.Host reports. Executions
 // add to them as their attempts end.
 type HostCounters struct {
-	Attempts, Errors, Timeouts     atomic.Uint64
-	ConnectAttempts, ConnectErrors atomic.Uint64
+	Attempts, Errors, Canceled, Timeouts atomic.Uint64
+	ConnectAttempts, ConnectErrors       atomic.Uint64
 }
 
 // CountersOf returns the counters of the pool conn belongs to, or nil for a

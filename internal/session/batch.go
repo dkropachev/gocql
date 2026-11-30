@@ -488,7 +488,7 @@ func (e *batchEntry) encoded() model.EncodedValues {
 // refills request when given one, and otherwise takes the state's own wire
 // batch unless another attempt holds it; the caller releases that with
 // releaseAttempt.
-func (s *InternalSessionRuntime) prepareBatchAttempt(ctx context.Context, conn *transport.Conn, batch *batchState, request *model.TypedBatchRequest) (*model.TypedBatchRequest, error) {
+func (s *InternalSessionRuntime) prepareBatchAttempt(ctx context.Context, conn *transport.Conn, batch *batchState, request *model.TypedBatchRequest, requestID uint64) (*model.TypedBatchRequest, error) {
 	if request == nil {
 		if batch.attemptBusy.CompareAndSwap(false, true) {
 			request = &batch.attempt
@@ -504,7 +504,7 @@ func (s *InternalSessionRuntime) prepareBatchAttempt(ctx context.Context, conn *
 	for i := range batch.entries {
 		entry := &batch.entries[i]
 		item := model.TypedBatchItem{Statement: entry.statement, Values: wire.ChainOf(batch.values[entry.start:entry.end]), ValueCount: entry.count}
-		prepared, err := entry.sourceOrText().onConn(ctx, s, conn, entry.encoded(), false, nil)
+		prepared, err := entry.sourceOrText().onConn(ctx, s, conn, entry.encoded(), false, nil, requestID)
 		if err != nil {
 			return request, err
 		}
@@ -524,7 +524,7 @@ func (batch *batchState) releaseAttempt(request *model.TypedBatchRequest) {
 	}
 }
 
-func (s *InternalSessionRuntime) repairBatch(ctx context.Context, conn *transport.Conn, batch *batchState, id []byte) error {
+func (s *InternalSessionRuntime) repairBatch(ctx context.Context, conn *transport.Conn, batch *batchState, id []byte, requestID uint64) error {
 	for i := range batch.entries {
 		entry := &batch.entries[i]
 		state := entry.sourceOrText().prepared()
@@ -533,7 +533,7 @@ func (s *InternalSessionRuntime) repairBatch(ctx context.Context, conn *transpor
 		}
 		cached := state.host(conn.InternalHostID())
 		if cached != nil && bytes.Equal(cached.InternalId, id) {
-			_, err := entry.sourceOrText().onConn(ctx, s, conn, entry.encoded(), true, nil)
+			_, err := entry.sourceOrText().onConn(ctx, s, conn, entry.encoded(), true, nil, requestID)
 			return err
 		}
 	}

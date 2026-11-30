@@ -1656,6 +1656,7 @@ type AttemptEvent struct {
 func (AttemptEvent) CQLTrace() (cql.CQLTraceRef, bool) // the reference cqltrace.Fetch takes; false without CQLTraceID
 type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe imports routing
     RequestID uint64
+    SessionID cql.UUID // as RequestStart.SessionID
     Page int    // 1-based, within the request
     Attempt int // 1-based, within the page
     Target metadata.Target
@@ -2081,7 +2082,7 @@ type Host struct {
     Address string
     Datacenter, Rack string
     AddrPort netip.AddrPort
-    Attempts, Errors, Timeouts uint64 // per-pool atomic counters
+    Attempts, Errors, Canceled, Timeouts uint64 // per-pool atomic counters, per attempt; Errors includes Canceled (speculation losers, caller cancellations)
     Connections, InFlight int
 }
 

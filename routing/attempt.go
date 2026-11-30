@@ -60,6 +60,10 @@ type AttemptStart struct {
 	AddrPort netip.AddrPort
 	// RequestID is the ID of the attempt's request.
 	RequestID uint64
+	// SessionID identifies the session that runs the attempt, as
+	// observe.RequestStart.SessionID does, so that RequestIDs, unique only
+	// within a session, can be told apart across sessions.
+	SessionID cql.UUID
 	// Page is the 1-based number of the page the attempt fetches within its
 	// request: a statement that returns rows over several pages sends each
 	// page's attempts in turn.

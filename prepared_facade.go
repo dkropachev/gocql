@@ -43,6 +43,11 @@ func (p *Prepared[P, R]) internal() *implSession.Prepared[P, R] {
 // conditional statement is rejected with cqlerr.ErrConditionalExec: use
 // Apply. Exec is safe for concurrent use. At most one execopt.CompiledOptions
 // may be passed.
+//
+// A failed execution returns its Result alongside the error: the one the
+// error's cqlerr.ExecutionError carries, whose CQLTraces lists the trace
+// sessions of the attempts that failed, or the zero Result for an error
+// that is not one.
 func (p *Prepared[P, R]) Exec(ctx context.Context, value P, options ...execopt.CompiledOptions) (cql.Result, error) {
 	var o implSession.CompiledOptions
 	switch len(options) {

@@ -132,9 +132,16 @@ type Host struct {
 	HostID cql.UUID
 	// Attempts counts the attempts sent to the host, retries and
 	// speculative attempts included. Errors counts those of them that
-	// failed, and Timeouts those of the failures whose error is
-	// cqlerr.KindTimeout.
-	Attempts, Errors, Timeouts uint64
+	// ended with an error, Canceled included; Canceled counts those of
+	// the failures whose error is cqlerr.KindCanceled, such as a
+	// speculative attempt the driver canceled because another one won, or
+	// an attempt cut short by the caller's context; and Timeouts those
+	// whose error is cqlerr.KindTimeout.
+	//
+	// These counters count attempts, while Snapshot's Errors, Canceled
+	// and Timeouts count executions: one execution that a retry or a
+	// speculative attempt rescued adds to Errors here and not there.
+	Attempts, Errors, Canceled, Timeouts uint64
 	// ConnectAttempts counts the connections the session tried to open to
 	// the host, each retry of a failed dial included, and ConnectErrors
 	// those of them that failed: to dial, in TLS, in authentication or in

@@ -526,7 +526,7 @@ func (s *RowStream[R]) acquire(plan implRouting.QueryPlan) error {
 			return err
 		}
 		s.privateStorage.reservation = nil
-		s.privateStorage.prepared, err = request.source().onConn(s.privateStorage.ctx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, false, nil)
+		s.privateStorage.prepared, err = request.source().onConn(s.privateStorage.ctx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, false, nil, request.InternalLogical.requestID())
 		if err != nil {
 			return err
 		}
@@ -608,7 +608,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 				return err
 			}
 			s.privateStorage.reservation = nil
-			prepared, err := request.source().onConn(pagectx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, false, nil)
+			prepared, err := request.source().onConn(pagectx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, false, nil, request.InternalLogical.requestID())
 			if err != nil {
 				return err
 			}
@@ -631,7 +631,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		}
 		started := time.Now()
 		location := conn.InternalLocation()
-		start := routing.AttemptStart{RequestID: request.InternalLogical.id, Page: int(request.page), Attempt: attempt, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}
+		start := routing.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}
 		var end func(routing.AttemptEvent)
 		if request.InternalLogical.observesAttempts() {
 			end = request.InternalLogical.startAttempt(start)
@@ -651,10 +651,10 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		rt.countAttempt(request, conn)
 		rt.countAttemptEnd(request, conn, err)
 		if end != nil {
-			s.privateStorage.session.ObserveSafely(request.InternalLogical.logContext(), func() { end(event) })
+			s.privateStorage.session.ObserveSafely(request.InternalLogical.logContext(), implCluster.HookAttemptEnd, event.RequestID, func() { end(event) })
 		}
 		if policy := request.options.InternalProfile.Routing; policy != nil {
-			s.privateStorage.session.ObserveSafely(request.InternalLogical.logContext(), func() { policy.Learn(event) })
+			s.privateStorage.session.ObserveSafely(request.InternalLogical.logContext(), implCluster.HookLearn, event.RequestID, func() { policy.Learn(event) })
 		}
 		s.privateStorage.mu.Lock()
 		s.privateStorage.info.Result.Attempts++
@@ -749,7 +749,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			}
 			s.privateStorage.reservation = nil
 			s.privateStorage.retryTarget = &metadata.Target{HostID: conn.InternalHostID(), ShardID: cql.Option[uint32]{Set: implEndpoint.ScyllaHostFeaturesData(&conn.InternalScyllaSupported.ScyllaHostFeatures).InternalNrShards > 0, Value: uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard)}}
-			s.privateStorage.prepared, err = request.source().onConn(pagectx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, true, s.privateStorage.prepared)
+			s.privateStorage.prepared, err = request.source().onConn(pagectx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, true, s.privateStorage.prepared, request.InternalLogical.requestID())
 			if err != nil {
 				return err
 			}

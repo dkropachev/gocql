@@ -131,6 +131,8 @@ func (s *Session) MustCompileOptions(options execopt.Options) execopt.CompiledOp
 // type without a default fails with a cql.ValidationError before anything is
 // sent; set BindMarkers with WithBindMarkers. At most one
 // execopt.CompiledOptions may be passed; omitting it uses the session defaults.
+// A failed execution returns its Result alongside the error, as
+// Prepared.Exec does.
 func (s *Session) UnpreparedExec[P any](ctx context.Context, statement cql.Statement[P, cql.EmptyRow], value P, options ...execopt.CompiledOptions) (cql.Result, error) {
 	o, ok := oneOption(options)
 	if !ok {
