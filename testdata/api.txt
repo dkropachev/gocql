@@ -565,6 +565,7 @@ package cql
 	func cql.MaybeEmptyCodec[T any](base cql.Codec[T]) cql.Codec[cql.MaybeEmpty[T]]
 	func cql.MinTimeUUID(t time.Time) cql.TimeUUID
 	func cql.MustCodecOf[T any](opts ...cql.StructOption) cql.Codec[T]
+	func cql.MustParseCompression(s string) cql.Compression
 	func cql.MustParseConsistency(s string) cql.Consistency
 	func cql.MustParseDataType(s string) cql.DataType
 	func cql.MustParseTimeUUID(input string) cql.TimeUUID
@@ -650,10 +651,11 @@ package cql
 		cql.Result field Attempts int
 		cql.Result field AttemptLatency time.Duration
 		cql.Result field FetchedRows int64
-		cql.Result field AchievedConsistency cql.Consistency
+		cql.Result field AchievedConsistency cql.Option[cql.Consistency]
 		cql.Result field SpeculationSkipped cql.SpeculationSkip
 		cql.Result method (T) CQLTraces() []cql.CQLTraceRef
 		cql.Result method (T) CustomPayload() []cql.PayloadEntry
+		cql.Result method (T) CustomPayloadValue(key string) ([]byte, bool)
 		cql.Result method (T) Warnings() []string
 	func cql.ReuseBuffers() cql.StructOption
 	func cql.Row[R any](fields ...cql.OutputField[R]) cql.RowDecoder[R]
