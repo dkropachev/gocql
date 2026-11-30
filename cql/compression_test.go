@@ -36,6 +36,17 @@ func TestCompressionText(t *testing.T) {
 			t.Fatalf("ParseCompression(%q) = %v, %v; want a ValidationError for compression", s, c, err)
 		}
 	}
+	if got := MustParseCompression("LZ4"); got != LZ4Compression {
+		t.Fatalf("MustParseCompression(LZ4) = %v", got)
+	}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("MustParseCompression of an unknown name did not panic")
+			}
+		}()
+		MustParseCompression("zstd")
+	}()
 	var verr *ValidationError
 	if _, err := Compression(3).MarshalText(); !errors.As(err, &verr) || verr.Field != "compression" {
 		t.Fatalf("an undefined Compression marshaled with error %v, want a ValidationError", err)

@@ -296,24 +296,21 @@ func (p PageState) MarshalBinary() ([]byte, error) {
 	return b, nil
 }
 
-// UnmarshalBinary decodes a state MarshalBinary encoded, copying its token.
-// Empty input is the start state, as is the single zero byte earlier
-// releases encoded it as. Any other input is rejected with a
+// UnmarshalBinary decodes a state MarshalBinary encoded, copying its token:
+// empty input is the start state. Any other input is rejected with a
 // ValidationError.
 func (p *PageState) UnmarshalBinary(data []byte) error {
-	if len(data) == 0 {
+	switch {
+	case len(data) == 0:
 		*p = PageState{}
-		return nil
-	}
-	switch kind := data[0]; {
-	case kind == 1:
+	case data[0] == 1:
 		*p = pageStateFromToken(data[1:])
-	case kind > 2:
-		return typeValidation("page state", "unknown kind %d", kind)
-	case len(data) > 1:
-		return typeValidation("page state", "token after a start or complete state")
+	case data[0] == 2 && len(data) == 1:
+		*p = completePageState()
+	case data[0] == 2:
+		return typeValidation("page state", "token after a complete state")
 	default:
-		*p = PageState{kind: kind}
+		return typeValidation("page state", "unknown kind %d", data[0])
 	}
 	return nil
 }
@@ -337,8 +334,7 @@ func (p PageState) Cursor() string {
 }
 
 // UnmarshalText decodes a state MarshalText encoded. Empty text is the start
-// state, so a request without a cursor starts paging, and "AA", the start
-// state of earlier releases, still decodes to it. Any other input is
+// state, so a request without a cursor starts paging. Any other input is
 // rejected with a ValidationError.
 func (p *PageState) UnmarshalText(text []byte) error {
 	b, err := base64.RawURLEncoding.AppendDecode(nil, text)
