@@ -9,7 +9,7 @@ read from metadata.
 Text and varchar are one CQL type, `KindText`: a column declared either way
 has that kind. `CustomType("com.example.MyType")` is a custom type of a
 server-side class, kind `KindCustom`, whose values are opaque bytes:
-`ByteSliceCodec`, `BytesViewCodec` and `DynamicCodec` read and write them,
+`ByteSliceCodec`, `BytesViewCodec` and `ValueCodec` read and write them,
 `DataType.CustomClass` returns the class, `String` quotes it and
 `ParseDataType` parses it quoted. Result metadata maps the classes of native
 types, such as `DurationType`, and vectors to those types, and any other
@@ -45,8 +45,8 @@ NULL. In a stream, `cql.StreamByteSlice` reads a NULL blob as an empty slice
 that keeps its capacity, the same as an empty blob; streaming code that must
 tell them apart uses `cql.StreamNullable(cql.StreamByteSlice)` (a
 `Nullable[[]byte]` field in `cql.StreamRowOf`) or `cql.StreamEncoded`, whose
-`StreamCell` carries the cell state. `InetIPCodec` maps inet to `net.IP`, nil for NULL;
-`InetCodec` maps it to `netip.Addr`. The text codecs, `StreamTextBytes` included, map both text and
+`StreamCell` carries the cell state. `IPCodec` maps inet to `net.IP`, nil for NULL;
+`AddrCodec` maps it to `netip.Addr`. The text codecs, `StreamTextBytes` included, map both text and
 ascii, and check a value is valid UTF-8 for text and ASCII for ascii.
 `UUIDCodec` maps uuid and timeuuid; it rejects encoding a UUID that is not
 version 1 into a timeuuid. Collection decoders eagerly produce slices whose payload elements may borrow pages;
@@ -54,10 +54,13 @@ nullable/empty wrappers distinguish null, empty and present values. Unset is
 an explicit binding state and is invalid in results.
 
 Dynamic values (`cql.DynamicParams`, `cql.DynamicRows`, `cql.Value`)
-and `EncodedValue` support metadata-driven
-applications. Scalar constructors such as `cql.TextValue("a")` return a
+support metadata-driven applications. Scalar constructors such as `cql.TextValue("a")` return a
 `Value` with no error, so a parameter list is written inline; an invalid
-payload, such as a `TextValue` that is not UTF-8, fails when it is bound.
+payload, such as a `TextValue` that is not UTF-8 or a `TimestampValue` of a
+`time.Time` outside the millisecond range, fails when it is bound.
+`TimeOfDayValue` builds a time value and `TimestampValue` a timestamp from a
+`time.Time`, as `Value.TimeOfDay` and `Value.Time` read them; `DateValue`
+takes a `Date`, which `DateFromTime` converts from a `time.Time`.
 `BigIntValue` also binds a counter. `NullValue()` and `UnsetValue()` have no
 type: they bind NULL or UNSET of whatever type the marker has. Accessors such
 as `Int64`, `Float64`, `Text` and `Time` read a present value; `Text` copies
@@ -65,11 +68,22 @@ text into a string and `TextView` borrows it; `Len` and
 `Field(name)` read a collection's size and a UDT's field, and `Elements`,
 `Entries` and `Fields` return an `iter.Seq2` that ranges over every member,
 ending with an error for a malformed member or a value of another kind.
+`Any` returns a value as the natural Go type of its kind, such as `int32`
+for an int, `time.Time` for a timestamp, `cql.Date` for a date, `[]any` for
+a list, set, vector or tuple, `map[string]any` for a UDT and
+`[]cql.Entry[any, any]` for a map, whose keys may be blobs or collections a Go
+map cannot hold; NULL is nil.
 `ListValue`, `SetValue` and `VectorValue` take the element type and the
 values: `cql.ListValue(cql.TextType, cql.TextValue("a"))`; `MapValue` takes
 the key and value types and the entries, and `TupleValue` and `UDTValue` the
 type and the members. `UDTValue` may name some of the fields, in any order;
-the others bind NULL. A dynamic value binds a marker or member by the rules
+the others bind NULL. These constructors, `EmptyValue`, and `ListType`,
+`SetType`, `MapType`, `TupleType` and `VectorType` return no error either: a
+value or type they cannot build, such as a list of an element of another
+type, is invalid, of `KindInvalid`, and binding it, its accessors and
+`ValueAs` fail with the reason, which `String` prints as
+`<invalid: reason>`. `UDTType` still returns an error for an empty or
+repeated name. A dynamic value binds a marker or member by the rules
 of the typed codecs: an integer binds any integer type and a float either
 float type, checking the range when it is encoded; text and ascii bind each
 other, validated for the marker's kind; and a UDT value binds its UDT after
@@ -84,15 +98,17 @@ so a `Decimal`, owns its bytes: a decoded one outlives its response, and two
 of one integer are `==`; `VarintViewCodec` reads a varint's bytes without
 copying them. `ParseDecimal` reads a decimal as `Decimal.String` prints it, and
 `Decimal.Rat` returns its exact value. `Duration.TimeDuration` and
-`DurationFromTime` convert a duration without months or days to and from
-`time.Duration`. A vector type has kind `KindVector`, the
-driver's own kind: the protocol sends a vector as a custom type. Standalone
-`EncodeValue`, which copies caller payloads, and `DecodeValue` use the same
-codec implementation as execution; `NewEncodedValue` wraps an encoded body,
-borrowing it. A decoder sees an empty value as a response holds
-it, CellPresent with an empty body, including one `DecodeValue` reads from an
-`EncodedValue` in `CellEmpty`. Explicit owned
-conversion/Clone detaches payloads. Custom codecs use checked reader/writer
+`DurationFromTimeDuration` convert a duration without months or days to and
+from `time.Duration`. `DateFromTime`, which takes the calendar date in the
+time's own location, and `TimestampFromTime` do not fail: a time outside the
+CQL range saturates at its nearest end, where `TimestampTimeCodec` and
+`TimestampValue` reject it. A vector type has kind `KindVector`, the
+driver's own kind: the protocol sends a vector as a custom type. Outside a
+session, `ValueOf(typ, enc, v)` encodes a typed value into a dynamic `Value`
+and `ValueAs(v, dec)` decodes one with a typed decoder, with the codec
+implementation execution uses; a `Value` owns what `ValueOf` encodes. A
+decoder sees an empty value as a response holds it, CellPresent with an empty
+body. Explicit owned conversion/Clone detaches payloads. Custom codecs use checked reader/writer
 interfaces and preserve metadata validation and lifetime rules.
 
 Streaming has separate `cql.StreamDecoder` and `cql.StreamRowDecoder` plans; these
@@ -125,18 +141,19 @@ field, marshals as the nil UUID, which unmarshals back to it; any other
 non-version-1 UUID fails to marshal, and CQL binding requires version 1; use
 `Nullable` or a pointer for NULL.
 
-Struct mappings (`ParamsOf`, `RowOf`, `cql.StreamRowOf`, `UDTCodecOf`) name
+Struct mappings (`ParamsOf`, `RowOf`, `cql.StreamRowOf`, `CodecOf`) name
 a field's column by its `cql:"name"` tag or, untagged, by its name in
 snake_case as gocqlx does: `CreatedAt` maps `created_at` and `UserID`
 `user_id`. A field's codec is derived from its Go type, recursively. A leaf
 type has a built-in codec: `cql.Value` (a column of any type, with
-`DynamicCodec`), the Go scalars, `string`, `[]byte`, `cql.Text`
+`ValueCodec`), the Go scalars, `string`, `[]byte`, `cql.Text`
 and `cql.Bytes` (borrowed views, `TextViewCodec` and `BytesViewCodec`), the
-cql scalar types, `netip.Addr`, `net.IP` (an inet with `InetIPCodec`, nil
+cql scalar types, `netip.Addr`, `net.IP` (an inet with `IPCodec`, nil
 for NULL, not a blob), `*big.Int`, `time.Time` (a timestamp or a date with
 `TimestampTimeCodec`, which decodes a UTC time, or midnight UTC of a date,
-encodes the instant truncated to the millisecond, or into a date only a time
-at midnight UTC, and rejects the zero `time.Time`, almost always a field left
+encodes the instant truncated to the millisecond, or into a date a time at
+midnight in its own location as that calendar date, as `DateFromTime` takes
+it, or a time at midnight UTC as its UTC date, and rejects the zero `time.Time`, almost always a field left
 unset; bind a `Nullable[time.Time]` or nil `*time.Time` for NULL; an empty
 value, which v1 wrote for the zero time, decodes as the zero time) and
 `time.Duration` (a CQL duration with `TimeDurationCodec`, never a bigint,
@@ -156,7 +173,9 @@ set, `cql.Pair[A, B]` a two-member tuple (`PairCodec`), and the forms nest:
 `[][]int32`, `map[string][]Status` or `*Nullable[[]string]`. Any other
 struct maps a UDT or a tuple, whichever the column is; see below. A
 `codec=` tag naming a leaf codec, such as `codec=ASCIIStringCodec`, applies
-to the leaves it maps. A `BindValue[V]` field binds a `V`, NULL or UNSET;
+to the leaves it maps; `codec=InetCodec`, `codec=InetIPCodec` and
+`codec=DynamicCodec` still name `AddrCodec`, `IPCodec` and `ValueCodec`, and
+a `stream=` tag takes `Addr` and `IP` beside `Inet` and `InetIP`. A `BindValue[V]` field binds a `V`, NULL or UNSET;
 it only binds parameters, so `RowOf` rejects it, and it is only ever a
 field's own type. `cql.Bind(v)`, `cql.BindNull[T]()` and `cql.BindUnset[T]()`
 build one and `Get` reads it; its zero value binds UNSET, so a struct of
@@ -186,8 +205,8 @@ statement is prepared rather than bind one field to both. Name them, as in
 A struct field with no codec of its own maps a UDT or a tuple, whichever
 the column is when the statement is prepared, as `cql.SliceCodec` picks a
 list, a set or a vector. A UDT maps by field name, with the `cql` tag or
-snake_case as for rows, and a tuple by position, as `UDTCodecOf` and
-`TupleCodecOf` map them; every UDT field or tuple member needs a struct
+snake_case as for rows, and a tuple by position, as `CodecOf` maps
+them; every UDT field or tuple member needs a struct
 field and every struct field one of them. This also covers `[]Address`,
 `*Address`, map values and the other derived forms, `CodecOf[Address]`, and
 `cql.OneParamOf[Address]()` for one UDT marker. `cql.StreamRowOf` maps a
@@ -209,18 +228,23 @@ users := cql.MustRowOf[User]()
 _ = users
 ```
 
-For the UDT options, map the type with its `CQLCodec` method, which
-`go run github.com/scylladb/gocql/v2/cmd/cqlgen -udt=Address` generates, or
-with `cql.WithCodec(cql.MustUDTCodecOf[Address](cql.UDTName("", "address")))`.
-`UDTCodecOf` maps the UDT's fields to the struct's as `RowOf` maps columns;
-`UDTName(keyspace, name)` names the UDT it expects, an empty keyspace
-matching the UDT in any keyspace and an empty name a UDT of any name.
+For the UDT options, pass `CodecOf` with them to `cql.WithCodec`, as in
+`cql.WithCodec(cql.MustCodecOf[Address](cql.UDTName("", "address")))`, or
+give the type a `CQLCodec` method returning
+`cql.UDTCodec(cql.MustParamsOf[Address](), cql.MustRowOf[Address](), opts...)`,
+which `go run github.com/scylladb/gocql/v2/cmd/cqlgen -udt=Address`
+generates. `UDTName(keyspace, name)` names the UDT the codec expects, an
+empty keyspace matching the UDT in any keyspace and an empty name a UDT of
+any name, and makes `CodecOf` reject a tuple column.
 `cql.IgnoreUnknownFields()` accepts UDT fields the struct lacks, and
-`cql.AllowMissingFields()` struct fields the UDT lacks. Either way the codec
-also maps `[]Address`, `*Address` and map values of `Address`. A tuple field
-maps by position without a codec, or with
-`cql.WithCodec(cql.MustTupleCodecOf[Point]())`, `cql.PairCodec(a, b)` for a
-two-member tuple, or `cql.TupleCodec(params, rows)`.
+`cql.AllowMissingFields()` struct fields the UDT lacks; neither relaxes a
+tuple, which `CodecOf` matches by position. `cql.NullAsZero()` decodes a
+NULL tuple member as zero, as a UDT field always decodes. Either way the
+codec also maps `[]Address`, `*Address` and map values of `Address`; the
+options apply to the struct the codec maps, not to the structs of its
+fields. A tuple field maps by position without a codec, or with
+`cql.PairCodec(a, b)` for a two-member tuple, or
+`cql.TupleCodec(params, rows)`.
 
 Options are not generic: `cql.WithCodec(statusCodec)` infers the field type
 from the codec. They honor generated and reflected mappings alike. A
@@ -230,14 +254,14 @@ custom-expression default. Other generated expressions keep their codecs.
 Each call constructs an independent mapping; options never mutate generated
 defaults. Each option applies to some constructors, and the others reject it
 with a `ValidationError`: `WithCodec` applies to `ParamsOf`, `RowOf`,
-`UDTCodecOf`, `TupleCodecOf` and `CodecOf`; `WithEncoder` and `NilAsUnset` to
+and `CodecOf`; `WithEncoder` and `NilAsUnset` to
 `ParamsOf`; `ReuseBuffers` to `RowOf`, keeping slice field storage between
 rows (`cql.StreamRowOf` always reuses that storage); `NullAsZero` to
-`RowOf`, `cql.StreamRowOf`, `UDTCodecOf` and `TupleCodecOf`;
-`IgnoreUnknownFields` to `RowOf`, `cql.StreamRowOf`, `UDTCodecOf` and the UDT
+`RowOf`, `cql.StreamRowOf` and `CodecOf`;
+`IgnoreUnknownFields` to `RowOf`, `cql.StreamRowOf`, `CodecOf` and the UDT
 encoder and decoders, which otherwise require a field for every result
 column or UDT field, so `SELECT *` keeps working after `ALTER TABLE ADD`;
-`UDTName` and `AllowMissingFields` to `UDTCodecOf`, `UDTEncoder`,
+`UDTName` and `AllowMissingFields` to `CodecOf`, `UDTCodec`, `UDTEncoder`,
 `UDTDecoder` and `cql.StreamUDT`; and `cql.WithStreamDecoder` to
 `cql.StreamRowOf`.
 

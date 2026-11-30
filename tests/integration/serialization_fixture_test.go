@@ -273,7 +273,7 @@ func assertSerializationValue(t testing.TB, want, got cql.Value) {
 			t.Fatalf("map cardinality: %d %d %v %v", len(a), len(b), e, f)
 		}
 		key := func(v cql.Value) string {
-			encoded, e := cql.EncodeValue(v.Type(), cql.DynamicCodec, v)
+			encoded, e := serializationEncode(v.Type(), cql.ValueCodec, v)
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -312,7 +312,7 @@ func assertSerializationValue(t testing.TB, want, got cql.Value) {
 		}
 		if wk == cql.KindSet {
 			key := func(v cql.Value) string {
-				x, e := cql.EncodeValue(v.Type(), cql.DynamicCodec, v)
+				x, e := serializationEncode(v.Type(), cql.ValueCodec, v)
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -470,9 +470,9 @@ func serializationFixtureValue(kind cql.Kind, input any) (cql.Value, error) {
 		case cql.KindVarint:
 			return cql.VarintValue(cql.VarintFromBigInt(big.NewInt(v))), nil
 		case cql.KindTime:
-			return cql.TimeValue(cql.TimeOfDay(v)), nil
+			return cql.TimeOfDayValue(cql.TimeOfDay(v)), nil
 		case cql.KindTimestamp:
-			return cql.TimestampValue(cql.Timestamp(v)), nil
+			return cql.TimestampValue(cql.Timestamp(v).Time()), nil
 		case cql.KindDuration:
 			const day = int64(24 * time.Hour)
 			return cql.DurationValue(cql.Duration{Days: int32(v / day), Nanoseconds: v % day}), nil
@@ -501,17 +501,9 @@ func serializationFixtureValue(kind cql.Kind, input any) (cql.Value, error) {
 		return cql.InetValue(a.Unmap()), nil
 	case time.Time:
 		if kind == cql.KindDate {
-			d, e := cql.DateFromTime(v)
-			if e != nil {
-				return cql.Value{}, e
-			}
-			return cql.DateValue(d), nil
+			return cql.DateValue(cql.DateFromTime(v)), nil
 		}
-		n, e := cql.TimestampFromTime(v)
-		if e != nil {
-			return cql.Value{}, e
-		}
-		return cql.TimestampValue(n), nil
+		return cql.TimestampValue(cql.TimestampFromTime(v).Time()), nil
 	case cql.Duration:
 		return cql.DurationValue(v), nil
 	case string:
@@ -577,10 +569,7 @@ func serializationFixtureValue(kind cql.Kind, input any) (cql.Value, error) {
 			if e != nil {
 				return cql.Value{}, e
 			}
-			date, e := cql.DateFromTime(time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC))
-			if e != nil {
-				return cql.Value{}, e
-			}
+			date := cql.DateFromTime(time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC))
 			return cql.DateValue(date), nil
 		case cql.KindDuration:
 			d, e := serializationDurationLiteral(v)
@@ -644,21 +633,54 @@ func serializationDurationLiteral(s string) (cql.Duration, error) {
 	return cql.Duration{Months: int32(m), Days: int32(d), Nanoseconds: n}, nil
 }
 
+// serializationRaw is one cell's type, state and body, copied.
+type serializationRaw struct {
+	typ   cql.DataType
+	body  []byte
+	state cql.CellState
+}
+
+func (v serializationRaw) Bytes() cql.Bytes     { return cql.BorrowBytes(v.body) }
+func (v serializationRaw) State() cql.CellState { return v.state }
+
+// serializationRawDecoder reads a cell's raw body.
 type serializationRawDecoder struct{}
 
 func (serializationRawDecoder) CheckType(t cql.DataType) error {
-	return cql.DynamicCodec.CheckType(t)
+	return cql.ValueCodec.CheckType(t)
 }
-func (serializationRawDecoder) Decode(r cql.ValueReader) (cql.EncodedValue, error) {
+func (serializationRawDecoder) Decode(r cql.ValueReader) (serializationRaw, error) {
 	body, err := r.Bytes().Copy()
 	if err != nil {
-		return cql.EncodedValue{}, err
+		return serializationRaw{}, err
 	}
-	return cql.NewEncodedValue(r.Type(), r.State(), body)
+	return serializationRaw{typ: r.Type(), state: r.State(), body: body}, nil
 }
-func (serializationRawDecoder) Clone(v cql.EncodedValue) cql.EncodedValue { return v.Clone() }
-func (serializationRawDecoder) DecodeNull(t cql.DataType) (cql.EncodedValue, error) {
-	return cql.NewEncodedValue(t, cql.CellNull, nil)
+func (serializationRawDecoder) Clone(v serializationRaw) serializationRaw { return v }
+func (serializationRawDecoder) DecodeNull(t cql.DataType) (serializationRaw, error) {
+	return serializationRaw{typ: t, state: cql.CellNull}, nil
+}
+
+// serializationRawEncoder writes a raw body, or NULL for nil.
+type serializationRawEncoder struct{}
+
+func (serializationRawEncoder) CheckType(cql.DataType) error { return nil }
+func (serializationRawEncoder) Encode(w *cql.ValueWriter, body []byte) error {
+	if body == nil {
+		return w.Null()
+	}
+	_, err := w.Write(body)
+	return err
+}
+
+// serializationEncode encodes v with enc as raw bytes, as a Value of typ
+// re-encodes them.
+func serializationEncode[T any](typ cql.DataType, enc cql.Encoder[T], v T) (serializationRaw, error) {
+	value, err := cql.ValueOf(typ, enc, v)
+	if err != nil {
+		return serializationRaw{}, err
+	}
+	return cql.ValueAs(value, cql.Decoder[serializationRaw](serializationRawDecoder{}))
 }
 
 // The shared typed session intentionally preserves its keyspace. Names include

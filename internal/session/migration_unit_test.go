@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
+	cqltest "github.com/scylladb/gocql/v2/internal/tests"
 	"github.com/scylladb/gocql/v2/retry"
 )
 
@@ -38,11 +39,7 @@ func scalarParity[T any](t *testing.T, kind cql.Kind, buffered cql.Decoder[T], i
 	for _, body := range bodies {
 		for length := 0; length <= len(body); length++ {
 			prefix := body[:length]
-			encoded, err := cql.NewEncodedValue(typ, cql.CellPresent, prefix)
-			if err != nil {
-				t.Fatal(err)
-			}
-			want, wantErr := cql.DecodeValue(encoded, buffered)
+			want, wantErr := cqltest.DecodeValue(typ, prefix, buffered)
 			for step := 1; step <= len(prefix)+4; step++ {
 				var got T
 				err := streamDecodeFixture(t, typ, incremental, streamCell(prefix), &got, step)

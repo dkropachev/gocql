@@ -172,25 +172,18 @@ func TestTypes(t *testing.T) {
 								if err != nil {
 									t.Fatal(err)
 								}
-								for _, owned := range []bool{false, true} {
-									var encoded cql.EncodedValue
-									if owned {
-										encoded, err = cql.EncodeValue(typ, cql.DynamicCodec, value)
-									} else {
-										encoded, err = cql.EncodeValue(typ, cql.DynamicCodec, value)
-									}
-									if (err != nil) != lc.ErrInsert {
-										t.Fatalf("encode error: %v (expected error %t)", err, lc.ErrInsert)
-									}
-									if err != nil {
-										continue
-									}
-									if !bytes.Equal(vc.Data, ownedBytesForTest(encoded.Bytes())) {
-										t.Fatalf("binary fixture: expected %x, got %x", vc.Data, ownedBytesForTest(encoded.Bytes()))
-									}
-									if (vc.Data == nil) != (encoded.State() == cql.CellNull) {
-										t.Fatalf("null/present distinction lost: %s", vc.Name)
-									}
+								encoded, err := serializationEncode(typ, cql.ValueCodec, value)
+								if (err != nil) != lc.ErrInsert {
+									t.Fatalf("encode error: %v (expected error %t)", err, lc.ErrInsert)
+								}
+								if err != nil {
+									return
+								}
+								if !bytes.Equal(vc.Data, encoded.body) {
+									t.Fatalf("binary fixture: expected %x, got %x", vc.Data, encoded.body)
+								}
+								if (vc.Data == nil) != (encoded.State() == cql.CellNull) {
+									t.Fatalf("null/present distinction lost: %s", vc.Name)
 								}
 							})
 						}
@@ -212,11 +205,11 @@ func TestTypes(t *testing.T) {
 								if vc.Data == nil {
 									state = cql.CellNull
 								}
-								encoded, err := cql.NewEncodedValue(typ, state, vc.Data)
-								if err != nil {
-									t.Fatal(err)
+								body := vc.Data
+								if state == cql.CellPresent && body == nil {
+									body = []byte{}
 								}
-								actual, err := cql.DecodeValue(encoded, cql.DynamicCodec)
+								actual, err := cql.ValueOf(typ, cql.Encoder[[]byte](serializationRawEncoder{}), body)
 								if (err != nil) != lc.ErrSelect {
 									t.Fatalf("decode error: %v (expected error %t)", err, lc.ErrSelect)
 								}

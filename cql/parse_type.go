@@ -151,23 +151,23 @@ func (p *typeParser) parse(depth int) (DataType, error) {
 		}
 		switch name {
 		case "list":
-			return ListType(params[0])
+			return checkedType(ListType(params[0]))
 		case "set":
-			return SetType(params[0])
+			return checkedType(SetType(params[0]))
 		}
 		return params[0].WithFrozen(true), nil
 	case "map":
 		if err := arity(2); err != nil {
 			return DataType{}, err
 		}
-		return MapType(params[0], params[1])
+		return checkedType(MapType(params[0], params[1]))
 	case "vector":
 		if dimension == 0 || len(params) != 1 {
 			return DataType{}, p.fail("vector takes a type and a dimension")
 		}
-		return VectorType(params[0], uint16(dimension))
+		return checkedType(VectorType(params[0], uint16(dimension)))
 	default:
-		return TupleType(params...)
+		return checkedType(TupleType(params...))
 	}
 }
 

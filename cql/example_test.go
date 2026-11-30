@@ -13,16 +13,13 @@ import (
 // A map<text, bigint> column round-trips through a Go map. Struct mappings
 // pick MapCodec for a map[string]int64 field without configuration.
 func ExampleMapCodec() {
-	typ, err := cql.MapType(cql.TextType, cql.BigIntType)
-	if err != nil {
-		log.Fatal(err)
-	}
+	typ := cql.MapType(cql.TextType, cql.BigIntType)
 	counts := cql.MapCodec(cql.StringCodec, cql.Int64Codec)
-	encoded, err := cql.EncodeValue(typ, counts, map[string]int64{"views": 10, "likes": 3})
+	encoded, err := cql.ValueOf(typ, counts, map[string]int64{"views": 10, "likes": 3})
 	if err != nil {
 		log.Fatal(err)
 	}
-	decoded, err := cql.DecodeValue(encoded, counts)
+	decoded, err := cql.ValueAs(encoded, counts)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -37,22 +34,22 @@ type Address struct {
 	ZipCode int32
 }
 
-// A UDT maps to a struct with UDTCodecOf. Passed to WithCodec, the codec maps
-// Address fields of an enclosing struct; an empty Keyspace matches the UDT
-// in any keyspace.
-func ExampleUDTCodecOf() {
+// UDTName makes CodecOf map a struct as that UDT only. Passed to WithCodec,
+// the codec maps Address fields of an enclosing struct; an empty keyspace
+// matches the UDT in any keyspace.
+func ExampleCodecOf_udtName() {
 	typ, err := cql.UDTType("app", "address",
 		cql.ColumnSpec{Name: "street", Type: cql.TextType},
 		cql.ColumnSpec{Name: "zip_code", Type: cql.IntType})
 	if err != nil {
 		log.Fatal(err)
 	}
-	address := cql.MustUDTCodecOf[Address](cql.UDTName("", "address"))
-	encoded, err := cql.EncodeValue(typ, address, Address{Street: "Main St", ZipCode: 12345})
+	address := cql.MustCodecOf[Address](cql.UDTName("", "address"))
+	encoded, err := cql.ValueOf(typ, address, Address{Street: "Main St", ZipCode: 12345})
 	if err != nil {
 		log.Fatal(err)
 	}
-	decoded, err := cql.DecodeValue(encoded, address)
+	decoded, err := cql.ValueAs(encoded, address)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -76,17 +73,14 @@ func ExampleCodecOf_struct() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	tuple, err := cql.TupleType(cql.TextType, cql.IntType)
-	if err != nil {
-		log.Fatal(err)
-	}
+	tuple := cql.TupleType(cql.TextType, cql.IntType)
 	codec := cql.MustCodecOf[Address]()
 	for _, typ := range []cql.DataType{udt, tuple} {
-		encoded, err := cql.EncodeValue(typ, codec, Address{Street: "Main St", ZipCode: 12345})
+		encoded, err := cql.ValueOf(typ, codec, Address{Street: "Main St", ZipCode: 12345})
 		if err != nil {
 			log.Fatal(err)
 		}
-		decoded, err := cql.DecodeValue(encoded, codec)
+		decoded, err := cql.ValueAs(encoded, codec)
 		if err != nil {
 			log.Fatal(err)
 		}

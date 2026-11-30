@@ -69,7 +69,7 @@ func BenchmarkStream(b *testing.B) {
 	})
 	b.Run("NestedElements", func(b *testing.B) {
 		integer := IntType
-		typ := CodecTestMust(ListType(integer))
+		typ := ListType(integer)
 		cols := NewColumns(ColumnSpec{Name: "list", Type: typ})
 		plan := CodecTestMust(StreamOneColumn(StreamList(StreamInt32)).Compile(cols))
 		for _, count := range []int{16, 1024} {

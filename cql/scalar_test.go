@@ -193,38 +193,44 @@ func TestScalar(t *testing.T) {
 	})
 	t.Run("CalendarBoundaries", func(t *testing.T) {
 		for _, d := range []Date{math.MinInt32, -1, 0, 1, math.MaxInt32} {
-			actual, err := DateFromTime(d.Time())
-			if err != nil || actual != d {
-				t.Fatalf("date %d roundtrip: %d %v", d, actual, err)
+			if actual := DateFromTime(d.Time()); actual != d {
+				t.Fatalf("date %d roundtrip: %d", d, actual)
 			}
 		}
 		local := time.Date(1970, 1, 1, 0, 30, 0, 0, time.FixedZone("east", 3600))
-		d, err := DateFromTime(local)
-		if err != nil || d != 0 {
+		if d := DateFromTime(local); d != 0 {
 			t.Fatal("DateFromTime lost calendar location")
 		}
-		if _, err := DateFromTime(time.Date(6_000_000, 1, 1, 0, 0, 0, 0, time.UTC)); err == nil {
-			t.Fatal("accepted out-of-range calendar date")
+		// Out of range, DateFromTime saturates and ParseDate fails.
+		if d := DateFromTime(time.Date(6_000_000, 1, 1, 0, 0, 0, 0, time.UTC)); d != math.MaxInt32 {
+			t.Fatalf("out-of-range calendar date: %d", d)
+		}
+		if d := DateFromTime(time.Date(-6_000_000, 1, 1, 0, 0, 0, 0, time.UTC)); d != math.MinInt32 {
+			t.Fatalf("out-of-range calendar date: %d", d)
+		}
+		if _, err := ParseDate("+6000000-01-01"); err == nil {
+			t.Fatal("ParseDate accepted out-of-range calendar date")
 		}
 		for _, ms := range []Timestamp{math.MinInt64, -1001, -1000, -1, 0, 1, math.MaxInt64} {
-			actual, err := TimestampFromTime(ms.Time())
-			if err != nil || actual != ms {
-				t.Fatalf("timestamp %d roundtrip: %d %v", ms, actual, err)
+			if actual := TimestampFromTime(ms.Time()); actual != ms {
+				t.Fatalf("timestamp %d roundtrip: %d", ms, actual)
 			}
 		}
 		for _, test := range []struct {
 			time time.Time
 			want Timestamp
 		}{{time.Unix(-1, 999_999_999), -1}, {time.Unix(-1, 1), -1000}, {time.Unix(0, 999_999), 0}} {
-			actual, err := TimestampFromTime(test.time)
-			if err != nil || actual != test.want {
-				t.Fatalf("timestamp floor: %d %v", actual, err)
+			if actual := TimestampFromTime(test.time); actual != test.want {
+				t.Fatalf("timestamp floor: %d", actual)
 			}
 		}
 		minTime, maxTime := Timestamp(math.MinInt64).Time(), Timestamp(math.MaxInt64).Time()
-		for _, calendar := range []time.Time{minTime.Add(-time.Millisecond), maxTime.Add(time.Millisecond)} {
-			if _, err := TimestampFromTime(calendar); err == nil {
-				t.Fatal("timestamp overflow accepted")
+		for i, calendar := range []time.Time{minTime.Add(-time.Millisecond), maxTime.Add(time.Millisecond)} {
+			if got, want := TimestampFromTime(calendar), []Timestamp{math.MinInt64, math.MaxInt64}[i]; got != want {
+				t.Fatalf("timestamp overflow: %d, want %d", got, want)
+			}
+			if _, err := TimestampValue(calendar).Time(); err == nil {
+				t.Fatal("TimestampValue accepted an overflow")
 			}
 		}
 	})
@@ -306,16 +312,16 @@ func TestScalar(t *testing.T) {
 		}
 		for _, duration := range []Duration{{}, {Months: math.MaxInt32, Days: math.MaxInt32, Nanoseconds: math.MaxInt64}, {Months: math.MinInt32, Days: math.MinInt32, Nanoseconds: math.MinInt64}} {
 			typ := DurationType
-			encoded := CodecTestMust(EncodeValue(typ, DurationCodec, duration))
-			if got := CodecTestMust(DecodeValue(encoded, DurationCodec)); got != duration {
+			encoded := CodecTestMust(encodeValueOwned(typ, DurationCodec, duration))
+			if got := CodecTestMust(decodeValue(encoded, DurationCodec)); got != duration {
 				t.Fatal(got, duration)
 			}
 		}
 		typ := InetType
 		for _, address := range []string{"127.0.0.1", "2001:db8::1"} {
 			v := netip.MustParseAddr(address)
-			encoded := CodecTestMust(EncodeValue(typ, InetCodec, v))
-			if got := CodecTestMust(DecodeValue(encoded, InetCodec)); got != v {
+			encoded := CodecTestMust(encodeValueOwned(typ, AddrCodec, v))
+			if got := CodecTestMust(decodeValue(encoded, AddrCodec)); got != v {
 				t.Fatal(got, v)
 			}
 		}
@@ -371,13 +377,13 @@ func TestScalar(t *testing.T) {
 			scalarGolden(t, TimeUUIDCodec, KindTimeUUID, TimeUUID{0, 1, 2, 3, 4, 5, 0x16, 7, 8, 9, 10, 11, 12, 13, 14, 15}, "000102030405160708090a0b0c0d0e0f")
 		})
 		t.Run("ipv4", func(t *testing.T) {
-			scalarGolden(t, InetCodec, KindInet, netip.MustParseAddr("192.0.2.1"), "c0000201")
+			scalarGolden(t, AddrCodec, KindInet, netip.MustParseAddr("192.0.2.1"), "c0000201")
 		})
 		t.Run("ipv6", func(t *testing.T) {
-			scalarGolden(t, InetCodec, KindInet, netip.MustParseAddr("2001:db8::1"), "20010db8000000000000000000000001")
+			scalarGolden(t, AddrCodec, KindInet, netip.MustParseAddr("2001:db8::1"), "20010db8000000000000000000000001")
 		})
 		t.Run("ipv4_mapped", func(t *testing.T) {
-			scalarGolden(t, InetCodec, KindInet, netip.MustParseAddr("::ffff:192.0.2.1"), "00000000000000000000ffffc0000201")
+			scalarGolden(t, AddrCodec, KindInet, netip.MustParseAddr("::ffff:192.0.2.1"), "00000000000000000000ffffc0000201")
 		})
 		t.Run("duration", func(t *testing.T) {
 			scalarGolden(t, DurationCodec, KindDuration, Duration{Months: 1, Days: 2, Nanoseconds: 3}, "020406")
@@ -420,7 +426,7 @@ func TestScalar(t *testing.T) {
 			t.Fatal("encoded invalid timeuuid")
 		}
 		for _, v := range []netip.Addr{{}, netip.MustParseAddr("fe80::1%eth0")} {
-			if _, err := scalarEncode(t, InetCodec, KindInet, v); err == nil {
+			if _, err := scalarEncode(t, AddrCodec, KindInet, v); err == nil {
 				t.Fatal("encoded invalid inet")
 			}
 		}
@@ -428,7 +434,7 @@ func TestScalar(t *testing.T) {
 			if n == 4 || n == 16 {
 				continue
 			}
-			if _, err := InetCodec.Decode(ScalarReader(t, KindInet, CellPresent, make([]byte, n))); err == nil {
+			if _, err := AddrCodec.Decode(ScalarReader(t, KindInet, CellPresent, make([]byte, n))); err == nil {
 				t.Fatalf("inet accepted %d bytes", n)
 			}
 		}
@@ -522,16 +528,16 @@ func TestScalar(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			owned, err := EncodeValue(typ, ByteSliceCodec, source)
+			owned, err := encodeValueOwned(typ, ByteSliceCodec, source)
 			if err != nil {
 				t.Fatal(err)
 			}
 			source[0] = 4
-			borrowedBytes, err := DecodeValue(borrowed, BytesViewCodec)
+			borrowedBytes, err := decodeValue(borrowed, BytesViewCodec)
 			if err != nil {
 				t.Fatal(err)
 			}
-			ownedBytes, err := DecodeValue(owned, BytesViewCodec)
+			ownedBytes, err := decodeValue(owned, BytesViewCodec)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -545,11 +551,11 @@ func TestScalar(t *testing.T) {
 			if err != nil || empty.State() != CellEmpty || empty.Bytes().Len() != 0 {
 				t.Fatalf("explicit Empty state lost: %v", err)
 			}
-			decoded, err := DecodeValue(empty, MaybeEmptyCodec(Int32Codec))
+			decoded, err := decodeValue(empty, MaybeEmptyCodec(Int32Codec))
 			if err != nil || !decoded.Empty {
 				t.Fatal("explicit Empty did not decode")
 			}
-			if _, err := DecodeValue(empty, Int32Codec); err == nil {
+			if _, err := decodeValue(empty, Int32Codec); err == nil {
 				t.Fatal("nonempty decoder accepted Empty")
 			}
 			if _, err := newEncodedValue(typ, CellEmpty, Bytes{}); err == nil {
@@ -563,15 +569,12 @@ func TestScalar(t *testing.T) {
 	t.Run("StringCodec", func(t *testing.T) {
 		t.Run("DecodesCollectionElements", func(t *testing.T) {
 			text := TextType
-			typ, err := ListType(text)
+			typ := ListType(text)
+			encoded, err := encodeValueOwned(typ, ListEncoder(StringCodec), []string{"a", "bc"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			encoded, err := EncodeValue(typ, ListEncoder(StringCodec), []string{"a", "bc"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			values, err := DecodeValue(encoded, ListDecoder(StringCodec))
+			values, err := decodeValue(encoded, ListDecoder(StringCodec))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -582,11 +585,11 @@ func TestScalar(t *testing.T) {
 		})
 		t.Run("DecodesOwned", func(t *testing.T) {
 			typ := TextType
-			encoded, err := EncodeValue(typ, StringCodec, "héllo")
+			encoded, err := encodeValueOwned(typ, StringCodec, "héllo")
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := DecodeValue(encoded, StringCodec)
+			got, err := decodeValue(encoded, StringCodec)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -597,10 +600,10 @@ func TestScalar(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := DecodeValue(null, StringCodec); err == nil {
+			if _, err := decodeValue(null, StringCodec); err == nil {
 				t.Fatal("null decoded into a string")
 			}
-			if v, err := DecodeValue(null, NullableCodec(StringCodec)); err != nil || v.Valid {
+			if v, err := decodeValue(null, NullableCodec(StringCodec)); err != nil || v.Valid {
 				t.Fatalf("nullable null = %+v, %v", v, err)
 			}
 		})

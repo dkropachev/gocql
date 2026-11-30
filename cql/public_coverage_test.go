@@ -107,10 +107,7 @@ func TestInterfaceOnlyMethods(t *testing.T) {
 		}
 		n = new(int32)
 		cp.Reset(&n)
-		mt, err := MapType(textType, intType)
-		if err != nil {
-			t.Fatal(err)
-		}
+		mt := MapType(textType, intType)
 		cm, err := StreamMap(StreamString, StreamInt32).Compile(mt)
 		if err != nil {
 			t.Fatal(err)
@@ -124,7 +121,7 @@ func TestInterfaceOnlyMethods(t *testing.T) {
 
 	t.Run("StreamDecode", func(t *testing.T) {
 		durType := rowTestType(t, KindDuration)
-		enc, err := EncodeValue(durType, DurationCodec, Duration{Nanoseconds: int64(1500 * time.Millisecond)})
+		enc, err := encodeValueOwned(durType, DurationCodec, Duration{Nanoseconds: int64(1500 * time.Millisecond)})
 		if err != nil {
 			t.Fatal(err)
 		}

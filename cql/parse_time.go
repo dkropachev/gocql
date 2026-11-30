@@ -23,7 +23,11 @@ func ParseDate(s string) (Date, error) {
 	if t.Day() != day || int(t.Month()) != month {
 		return 0, fmt.Errorf("gocql: invalid date %q: no such day", s)
 	}
-	return DateFromTime(t)
+	d, ok := dateFromTime(t)
+	if !ok {
+		return 0, errDateRange
+	}
+	return d, nil
 }
 
 func parseDateParts(s string) (year, month, day int, ok bool) {
@@ -146,7 +150,11 @@ func ParseTimestamp(s string) (Timestamp, error) {
 		if t.Nanosecond()%int(time.Millisecond) != 0 {
 			return bad("finer than a millisecond")
 		}
-		return TimestampFromTime(t)
+		ts, ok := timestampFromTime(t)
+		if !ok {
+			return 0, errTimestampRange
+		}
+		return ts, nil
 	}
 	return bad("want YYYY-MM-DD[(T| )HH:MM[:SS[.fff]]][Z|(+|-)HH[:]MM]")
 }

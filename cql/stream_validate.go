@@ -335,7 +335,7 @@ func compileStreamScalarValidation(t DataType) (func(*StreamValueReader) error, 
 	case KindTimeUUID:
 		return streamScalarValidation(t, StreamTimeUUID)
 	case KindInet:
-		return streamScalarValidation(t, StreamInet)
+		return streamScalarValidation(t, StreamAddr)
 	// Variable-byte types have specialized incremental validation in skip.
 	case KindBlob, KindCustom, KindVarint, KindDecimal, KindText, KindASCII:
 		return nil, nil

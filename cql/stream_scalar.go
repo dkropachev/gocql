@@ -253,8 +253,8 @@ var (
 		return v, nil
 	})
 
-	// StreamInet decodes inet into netip.Addr.
-	StreamInet StreamDecoder[netip.Addr] = streamScalarCodec[netip.Addr]{kind: KindInet, minimum: 4, maximum: 16, decode: func(r *StreamValueReader) (netip.Addr, error) {
+	// StreamAddr decodes inet into netip.Addr.
+	StreamAddr StreamDecoder[netip.Addr] = streamScalarCodec[netip.Addr]{kind: KindInet, minimum: 4, maximum: 16, decode: func(r *StreamValueReader) (netip.Addr, error) {
 		n := r.Remaining()
 		if n != 4 && n != 16 {
 			return netip.Addr{}, typeValidation("inet", "requires 4 or 16 bytes")

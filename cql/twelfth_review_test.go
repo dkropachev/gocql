@@ -83,8 +83,8 @@ func (p streamSecsPlan) DecodeInto(r *StreamValueReader, dst *secs) error {
 // MaybeEmpty field tells it apart.
 func TestEmptyTimestamp(t *testing.T) {
 	for _, typ := range []DataType{TimestampType, DateType} {
-		empty := CodecTestMust(NewEncodedValue(typ, CellEmpty, nil))
-		got, err := DecodeValue(empty, TimestampTimeCodec)
+		empty := CodecTestMust(encodedBody(typ, CellEmpty, nil))
+		got, err := decodeValue(empty, TimestampTimeCodec)
 		if err != nil || !got.IsZero() {
 			t.Fatalf("%s: %v, %v", typ, got, err)
 		}
@@ -112,11 +112,11 @@ func TestEmptyTimestamp(t *testing.T) {
 	}
 	// Encoding still rejects the zero time, so v2 never writes an empty
 	// cell for it.
-	if _, err := EncodeValue(TimestampType, TimestampTimeCodec, time.Time{}); err == nil {
+	if _, err := encodeValueOwned(TimestampType, TimestampTimeCodec, time.Time{}); err == nil {
 		t.Fatal("encoded the zero time.Time")
 	}
 	// An empty int names MaybeEmpty.
-	_, err := DecodeValue(CodecTestMust(NewEncodedValue(IntType, CellEmpty, nil)), Int32Codec)
+	_, err := decodeValue(CodecTestMust(encodedBody(IntType, CellEmpty, nil)), Int32Codec)
 	if err == nil || !strings.Contains(err.Error(), "MaybeEmpty") {
 		t.Fatalf("empty int: %v", err)
 	}
@@ -134,7 +134,7 @@ func TestMaybeEmptyField(t *testing.T) {
 		}
 	}
 	codec := MustCodecOf[MaybeEmpty[int32]]()
-	got, err := DecodeValue(CodecTestMust(EncodeValue(IntType, codec, MaybeEmpty[int32]{Empty: true})), codec)
+	got, err := decodeValue(CodecTestMust(encodeValueOwned(IntType, codec, MaybeEmpty[int32]{Empty: true})), codec)
 	if err != nil || !got.Empty {
 		t.Fatalf("CodecOf: %+v, %v", got, err)
 	}
@@ -165,11 +165,11 @@ type twelfthPoint struct{ X, Y float64 }
 // field name, or a tuple by position, whichever the column is.
 func TestRecordAutoMapping(t *testing.T) {
 	udt := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "postal_code", Type: IntType}))
-	tuple := CodecTestMust(TupleType(DoubleType, DoubleType))
+	tuple := TupleType(DoubleType, DoubleType)
 	columns := NewColumns(
 		ColumnSpec{Name: "name", Type: TextType},
 		ColumnSpec{Name: "home", Type: udt},
-		ColumnSpec{Name: "spots", Type: CodecTestMust(ListType(udt))},
+		ColumnSpec{Name: "spots", Type: ListType(udt)},
 		ColumnSpec{Name: "point", Type: tuple},
 	)
 	want := twelfthUser{Name: "a", Home: twelfthAddress{"Main", 10}, Spots: []twelfthAddress{{"B", 1}, {"C", 2}}, Point: twelfthPoint{1.5, -2}}
@@ -177,11 +177,12 @@ func TestRecordAutoMapping(t *testing.T) {
 	if got := decodeTestRow(t, columns, MustRowOf[twelfthUser](), chain); !reflect.DeepEqual(got, want) {
 		t.Fatalf("RowOf: %+v", got)
 	}
-	// The mapping matches the codecs UDTCodecOf and TupleCodecOf build.
+	// The mapping matches the codecs UDTCodec and TupleCodec build from the
+	// structs' own mappings.
 	explicit := encodeTestParams(t, columns, MustParamsOf[twelfthUser](
-		WithCodec(MustUDTCodecOf[twelfthAddress]()), WithCodec(MustTupleCodecOf[twelfthPoint]())), want)
+		WithCodec(UDTCodec(MustParamsOf[twelfthAddress](), MustRowOf[twelfthAddress]()))), want)
 	if !reflect.DeepEqual(chainBytes(t, chain), chainBytes(t, explicit)) {
-		t.Fatal("auto mapping differs from UDTCodecOf and TupleCodecOf")
+		t.Fatal("auto mapping differs from UDTCodec")
 	}
 	type streamed struct {
 		Name  []byte `cql:"name,stream=Text"`
@@ -204,7 +205,7 @@ func TestRecordAutoMapping(t *testing.T) {
 	if got := decodeTestRow(t, one, OneColumnOf[twelfthAddress](), homeChain); got != want.Home {
 		t.Fatalf("OneColumnOf: %+v", got)
 	}
-	// A UDT field the struct lacks fails, as UDTCodecOf does by default.
+	// A UDT field the struct lacks fails, as CodecOf does by default.
 	wide := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "postal_code", Type: IntType}, ColumnSpec{Name: "city", Type: TextType}))
 	if _, err := OneParamOf[twelfthAddress]().Compile(NewColumns(ColumnSpec{Name: "home", Type: wide})); err == nil {
 		t.Fatal("mapped a UDT with an unmapped field")
@@ -244,8 +245,8 @@ type twelfthNode struct {
 // compiling follows the column type, which is finite, and fails where the
 // struct needs a field the type does not have.
 func TestRecursiveRecord(t *testing.T) {
-	leaf := CodecTestMust(UDTType("ks", "leaf", ColumnSpec{Name: "name", Type: TextType}, ColumnSpec{Name: "kids", Type: CodecTestMust(ListType(TextType))}))
-	node := CodecTestMust(UDTType("ks", "node", ColumnSpec{Name: "name", Type: TextType}, ColumnSpec{Name: "kids", Type: CodecTestMust(ListType(leaf))}))
+	leaf := CodecTestMust(UDTType("ks", "leaf", ColumnSpec{Name: "name", Type: TextType}, ColumnSpec{Name: "kids", Type: ListType(TextType)}))
+	node := CodecTestMust(UDTType("ks", "node", ColumnSpec{Name: "name", Type: TextType}, ColumnSpec{Name: "kids", Type: ListType(leaf)}))
 	columns := NewColumns(ColumnSpec{Name: "n", Type: node})
 	// The leaf's kids are a list of text, which a twelfthNode cannot be.
 	if _, err := OneParamOf[twelfthNode]().Compile(columns); err == nil || !strings.Contains(err.Error(), "twelfthNode") {
@@ -278,7 +279,7 @@ func TestTypesGroup(t *testing.T) {
 	if _, err := CodecOf[fieldTag](group); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UDTCodecOf[row](group); err != nil {
+	if _, err := CodecOf[row](group); err != nil {
 		t.Fatal(err)
 	}
 	var verr *ValidationError
@@ -299,9 +300,9 @@ type fieldTag string
 func TestNilCollectionsBindNull(t *testing.T) {
 	frozen := func(typ DataType) DataType { return typ.WithFrozen(true) }
 	columns := NewColumns(
-		ColumnSpec{Name: "list", Type: frozen(CodecTestMust(ListType(IntType)))},
-		ColumnSpec{Name: "m", Type: frozen(CodecTestMust(MapType(TextType, IntType)))},
-		ColumnSpec{Name: "set", Type: frozen(CodecTestMust(SetType(TextType)))},
+		ColumnSpec{Name: "list", Type: frozen(ListType(IntType))},
+		ColumnSpec{Name: "m", Type: frozen(MapType(TextType, IntType))},
+		ColumnSpec{Name: "set", Type: frozen(SetType(TextType))},
 	)
 	type row struct {
 		List []int32
@@ -315,15 +316,15 @@ func TestNilCollectionsBindNull(t *testing.T) {
 			t.Fatalf("%#v round-tripped as %#v", want, got)
 		}
 	}
-	for name, enc := range map[string]func() EncodedValue{
-		"ListCodec": func() EncodedValue {
-			return CodecTestMust(EncodeValue(CodecTestMust(ListType(IntType)), ListCodec(Int32Codec), nil))
+	for name, enc := range map[string]func() encodedValue{
+		"ListCodec": func() encodedValue {
+			return CodecTestMust(encodeValueOwned(ListType(IntType), ListCodec(Int32Codec), nil))
 		},
-		"MapCodec": func() EncodedValue {
-			return CodecTestMust(EncodeValue(CodecTestMust(MapType(TextType, IntType)), MapCodec(StringCodec, Int32Codec), nil))
+		"MapCodec": func() encodedValue {
+			return CodecTestMust(encodeValueOwned(MapType(TextType, IntType), MapCodec(StringCodec, Int32Codec), nil))
 		},
-		"MapEntriesCodec": func() EncodedValue {
-			return CodecTestMust(EncodeValue(CodecTestMust(MapType(TextType, IntType)), MapEntriesCodec(StringCodec, Int32Codec), nil))
+		"MapEntriesCodec": func() encodedValue {
+			return CodecTestMust(encodeValueOwned(MapType(TextType, IntType), MapEntriesCodec(StringCodec, Int32Codec), nil))
 		},
 	} {
 		if v := enc(); v.State() != CellNull {
@@ -331,9 +332,9 @@ func TestNilCollectionsBindNull(t *testing.T) {
 		}
 	}
 	// A nil element of a collection is still an empty collection.
-	nested := CodecTestMust(ListType(frozen(CodecTestMust(ListType(IntType)))))
-	v := CodecTestMust(EncodeValue(nested, MustCodecOf[[][]int32](), [][]int32{nil}))
-	got := CodecTestMust(DecodeValue(v, MustCodecOf[[][]int32]()))
+	nested := ListType(frozen(ListType(IntType)))
+	v := CodecTestMust(encodeValueOwned(nested, MustCodecOf[[][]int32](), [][]int32{nil}))
+	got := CodecTestMust(decodeValue(v, MustCodecOf[[][]int32]()))
 	if len(got) != 1 || got[0] == nil || len(got[0]) != 0 {
 		t.Fatalf("nil element: %#v", got)
 	}
@@ -342,14 +343,14 @@ func TestNilCollectionsBindNull(t *testing.T) {
 // TestSetMapField checks map[T]struct{} as a set, and that it rejects a
 // list.
 func TestSetMapField(t *testing.T) {
-	set := CodecTestMust(SetType(IntType))
+	set := SetType(IntType)
 	codec := MustCodecOf[map[int32]struct{}]()
 	want := map[int32]struct{}{1: {}, 2: {}}
-	got := CodecTestMust(DecodeValue(CodecTestMust(EncodeValue(set, codec, want)), codec))
+	got := CodecTestMust(decodeValue(CodecTestMust(encodeValueOwned(set, codec, want)), codec))
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("set: %v", got)
 	}
-	if err := codec.CheckType(CodecTestMust(ListType(IntType))); err == nil {
+	if err := codec.CheckType(ListType(IntType)); err == nil {
 		t.Fatal("map[T]struct{} accepted a list")
 	}
 }
@@ -374,7 +375,7 @@ func TestValueField(t *testing.T) {
 // TestNullValueMessage checks that a NULL Value accessor error has one
 // "gocql:" prefix and still matches ErrNull.
 func TestNullValueMessage(t *testing.T) {
-	null := CodecTestMust(DecodeValue(CodecTestMust(NewEncodedValue(IntType, CellNull, nil)), DynamicCodec))
+	null := CodecTestMust(decodeValue(CodecTestMust(encodedBody(IntType, CellNull, nil)), ValueCodec))
 	_, err := null.Int64()
 	if !errors.Is(err, ErrNull) || strings.Count(err.Error(), "gocql:") != 1 {
 		t.Fatalf("NULL Int64: %v", err)

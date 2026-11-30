@@ -68,20 +68,12 @@ func serializationVectorGate(t *testing.T, allTypes bool) {
 
 var serializationBlob = cql.ConvertCodec(cql.BytesViewCodec, func(v []byte) (cql.Bytes, error) { return cql.BorrowBytes(v), nil }, func(v cql.Bytes) ([]byte, error) { return ownedBytesForTest(v), nil })
 var serializationTimestamp = cql.ConvertCodec(cql.TimestampCodec, func(v time.Time) (cql.Timestamp, error) {
-	n, e := cql.TimestampFromTime(v)
-	if e != nil {
-		panic(e)
-	}
-	return n, nil
+	return cql.TimestampFromTime(v), nil
 }, func(v cql.Timestamp) (time.Time, error) {
 	return v.Time(), nil
 })
 var serializationDate = cql.ConvertCodec(cql.DateCodec, func(v time.Time) (cql.Date, error) {
-	n, e := cql.DateFromTime(v)
-	if e != nil {
-		panic(e)
-	}
-	return n, nil
+	return cql.DateFromTime(v), nil
 }, func(v cql.Date) (time.Time, error) {
 	return v.Time(), nil
 })
@@ -310,7 +302,7 @@ func TestVector(t *testing.T) {
 				vectorCase("varchar", "varchar", serializationString, []string{"abc", "def", "ghi"}, nil),
 				vectorCase("varint", "varint", uintVarint, []uint64{1234, 123498765, 18446744073709551615}, nil),
 				vectorCase("timeuuid", "timeuuid", cql.TimeUUIDCodec, []cql.TimeUUID{cql.TimeUUID(cql.NewTimeUUID()), cql.TimeUUID(cql.NewTimeUUID()), cql.TimeUUID(cql.NewTimeUUID())}, nil),
-				vectorCase("inet", "inet", cql.InetCodec, []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("192.168.1.1"), netip.MustParseAddr("8.8.8.8")}, nil),
+				vectorCase("inet", "inet", cql.AddrCodec, []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("192.168.1.1"), netip.MustParseAddr("8.8.8.8")}, nil),
 				vectorCase("date", "date", serializationDate, dates, nil),
 				vectorCase("time", "timestamp", serializationTimestamp, times, nil),
 				vectorCase("smallint", "smallint", cql.Int16Codec, []int16{127, 256, -1234}, nil),

@@ -32,17 +32,18 @@ func builtinFieldTypes() []structmap.BuiltinFieldType {
 }
 
 // StructOption configures a struct mapping: ParamsOf, RowOf, StreamRowOf,
-// UDTCodecOf or TupleCodecOf, or the UDT a UDTEncoder, UDTDecoder or
-// StreamUDT expects. Each option applies to some of them, and the others
-// reject it with a ValidationError rather than ignore it:
+// CodecOf (with OneParamOf and OneColumnOf), or the UDT a UDTCodec,
+// UDTEncoder, UDTDecoder or StreamUDT expects. Each option applies to some
+// of them, and the others reject it with a ValidationError rather than
+// ignore it:
 //
-//   - WithCodec: ParamsOf, RowOf, UDTCodecOf and TupleCodecOf.
+//   - WithCodec: ParamsOf, RowOf and CodecOf.
 //   - WithEncoder and NilAsUnset: ParamsOf.
 //   - ReuseBuffers: RowOf.
-//   - NullAsZero: RowOf, StreamRowOf, UDTCodecOf and TupleCodecOf.
-//   - IgnoreUnknownFields: RowOf, StreamRowOf, UDTCodecOf and the UDT
+//   - NullAsZero: RowOf, StreamRowOf and CodecOf.
+//   - IgnoreUnknownFields: RowOf, StreamRowOf, CodecOf and the UDT
 //     constructors.
-//   - UDTName and AllowMissingFields: UDTCodecOf and the UDT constructors.
+//   - UDTName and AllowMissingFields: CodecOf and the UDT constructors.
 //   - WithStreamDecoder: StreamRowOf.
 //
 // Types groups the type overrides and the null rules into one option that
@@ -64,10 +65,8 @@ const (
 	targetParams structTarget = 1 << iota
 	targetRows
 	targetStream
-	targetUDT
-	targetTuple
-	targetUDTValue // UDTEncoder, UDTDecoder and StreamUDT
-	targetValue    // CodecOf
+	targetUDTValue // UDTCodec, UDTEncoder, UDTDecoder and StreamUDT
+	targetValue    // CodecOf, OneParamOf and OneColumnOf
 )
 
 func (t structTarget) String() string {
@@ -78,23 +77,21 @@ func (t structTarget) String() string {
 		return "RowOf"
 	case targetStream:
 		return "StreamRowOf"
-	case targetTuple:
-		return "TupleCodecOf"
 	case targetUDTValue:
-		return "UDTEncoder, UDTDecoder or StreamUDT"
-	case targetValue:
-		return "CodecOf"
+		return "UDTCodec, UDTEncoder, UDTDecoder or StreamUDT"
 	default:
-		return "UDTCodecOf"
+		return "CodecOf"
 	}
 }
 
 // structOptionSet is the options of one mapping, before they are bound to
 // its struct type.
 type structOptionSet struct {
-	codecs       map[reflect.Type]derived
-	streams      map[reflect.Type]erasedStreamEntry
-	udt          udtOptions
+	codecs  map[reflect.Type]derived
+	streams map[reflect.Type]erasedStreamEntry
+	udt     udtOptions
+	// bare names the options passed alone, outside a Types group.
+	bare         []string
 	reuseBuffers bool
 	nullZero     bool
 	nilUnset     bool
@@ -293,7 +290,7 @@ func (o codecOption[V]) option() (string, structTarget) {
 	if o.codec == nil {
 		return o.name, targetParams
 	}
-	return o.name, targetParams | targetRows | targetUDT | targetTuple | targetValue
+	return o.name, targetParams | targetRows | targetValue
 }
 
 func (o codecOption[V]) apply(c *structOptionSet) {
@@ -312,8 +309,8 @@ func (o codecOption[V]) apply(c *structOptionSet) {
 // package, or to replace V's default. V is inferred from codec, as in
 // WithCodec(statusCodec). Recognized built-in codec tags take precedence. The
 // option also applies to generated mappings; other generated
-// custom-expression codecs remain defaults. ParamsOf, RowOf, UDTCodecOf,
-// TupleCodecOf and CodecOf apply it; StreamRowOf decodes with stream
+// custom-expression codecs remain defaults. ParamsOf, RowOf and CodecOf
+// apply it; StreamRowOf decodes with stream
 // decoders, so it rejects it alone and ignores it in a Types group: use
 // WithStreamDecoder.
 func WithCodec[V any](codec Codec[V]) StructOption {
@@ -652,40 +649,46 @@ func ReuseBuffers() StructOption { return reuseBuffersOption{} }
 type ignoreUnknownFieldsOption struct{}
 
 func (ignoreUnknownFieldsOption) option() (string, structTarget) {
-	return "IgnoreUnknownFields", targetRows | targetStream | targetUDT | targetUDTValue
+	return "IgnoreUnknownFields", targetRows | targetStream | targetValue | targetUDTValue
 }
 func (ignoreUnknownFieldsOption) apply(c *structOptionSet) { c.udt.allowExtra = true }
 
 // IgnoreUnknownFields skips database fields that no struct field maps: a
 // result column in RowOf and StreamRowOf, so that SELECT * keeps working
-// after ALTER TABLE ADD, and a UDT field in UDTCodecOf, UDTEncoder,
+// after ALTER TABLE ADD, and a UDT field in CodecOf, UDTCodec, UDTEncoder,
 // UDTDecoder and StreamUDT, so that a UDT keeps decoding after ALTER TYPE
-// ADD; such a UDT field is bound as NULL. Without it every database field
+// ADD; such a UDT field is bound as NULL. CodecOf applies it to a struct it
+// maps as a UDT; a struct mapped as a tuple still needs a field for every
+// member. Without it every database field
 // needs a struct field, which catches a misspelled tag.
 func IgnoreUnknownFields() StructOption { return ignoreUnknownFieldsOption{} }
 
 type allowMissingFieldsOption struct{}
 
 func (allowMissingFieldsOption) option() (string, structTarget) {
-	return "AllowMissingFields", targetUDT | targetUDTValue
+	return "AllowMissingFields", targetValue | targetUDTValue
 }
 func (allowMissingFieldsOption) apply(c *structOptionSet) { c.udt.allowMissing = true }
 
 // AllowMissingFields accepts struct fields that the UDT does not have, in
-// UDTCodecOf, UDTEncoder, UDTDecoder and StreamUDT. It concerns fields absent
-// from the UDT's metadata, not NULL or absent serialized values, which decode
-// as zero.
+// CodecOf, UDTCodec, UDTEncoder, UDTDecoder and StreamUDT. It concerns
+// fields absent from the UDT's metadata, not NULL or absent serialized
+// values, which decode as zero. CodecOf applies it to a struct it maps as a
+// UDT; a struct mapped as a tuple still needs a member for every field.
 func AllowMissingFields() StructOption { return allowMissingFieldsOption{} }
 
 type udtNameOption struct{ keyspace, name string }
 
-func (udtNameOption) option() (string, structTarget) { return "UDTName", targetUDT | targetUDTValue }
-func (o udtNameOption) apply(c *structOptionSet)     { c.udt.keyspace, c.udt.name = o.keyspace, o.name }
+func (udtNameOption) option() (string, structTarget) { return "UDTName", targetValue | targetUDTValue }
+func (o udtNameOption) apply(c *structOptionSet) {
+	c.udt.keyspace, c.udt.name, c.udt.named = o.keyspace, o.name, true
+}
 
-// UDTName names the UDT that UDTCodecOf, UDTEncoder, UDTDecoder or StreamUDT
-// expects. An empty keyspace matches the UDT in any keyspace, and an empty
-// name a UDT of any name; without the option the UDT matches by fields
-// alone.
+// UDTName names the UDT that CodecOf, UDTCodec, UDTEncoder, UDTDecoder or
+// StreamUDT expects. An empty keyspace matches the UDT in any keyspace, and
+// an empty name a UDT of any name; without the option the UDT matches by
+// fields alone. CodecOf with UDTName maps a struct as a UDT only, and
+// rejects a tuple column.
 func UDTName(keyspace, name string) StructOption {
 	return udtNameOption{keyspace: keyspace, name: name}
 }
@@ -703,17 +706,18 @@ func UDTNameOf(typ DataType) (StructOption, error) {
 type nullAsZeroOption struct{}
 
 func (nullAsZeroOption) option() (string, structTarget) {
-	return "NullAsZero", targetRows | targetStream | targetUDT | targetTuple
+	return "NullAsZero", targetRows | targetStream | targetValue
 }
 func (nullAsZeroOption) apply(c *structOptionSet) { c.nullZero = true }
 
-// NullAsZero makes RowOf, StreamRowOf and TupleCodecOf leave a field at its
-// zero value for a NULL cell, or a tuple member the server left out, instead
-// of failing with an error matching ErrNull. The `cql:"name,nullzero"` tag
-// does the same for one field. A UDT's fields always decode so: the server
-// sends NULL for every field added by ALTER TYPE ADD since the value was
-// written, so UDTCodecOf accepts the option but needs none. A Nullable or
-// pointer field already decodes NULL, as invalid or nil.
+// NullAsZero makes RowOf and StreamRowOf leave a field at its zero value for
+// a NULL cell instead of failing with an error matching ErrNull, and CodecOf
+// do so for a NULL member of a struct it maps as a tuple. The
+// `cql:"name,nullzero"` tag does the same for one field. A UDT's fields
+// always decode so: the server sends NULL for every field added by ALTER
+// TYPE ADD since the value was written, so CodecOf accepts the option for a
+// UDT but needs none. A Nullable or pointer field already decodes NULL, as
+// invalid or nil.
 func NullAsZero() StructOption { return nullAsZeroOption{} }
 
 type nilAsUnsetOption struct{}
@@ -796,10 +800,6 @@ func structOptions[P any](target structTarget, opts []StructOption) (structConfi
 		}}
 	}
 	config.udt, config.reuseBuffers, config.nullZero, config.nilUnset = set.udt, set.reuseBuffers, set.nullZero, set.nilUnset
-	if target == targetUDT {
-		// A UDT's fields decode NULL as zero; see NullAsZero.
-		config.nullZero = true
-	}
 	return config, nil
 }
 
@@ -822,9 +822,11 @@ func applyOptions(target structTarget, what string, opts []StructOption) (struct
 			}
 			continue
 		}
-		if name, targets := opt.option(); targets&target == 0 {
+		name, targets := opt.option()
+		if targets&target == 0 {
 			return set, typeValidation(name, "%s does not apply it", target)
 		}
+		set.bare = append(set.bare, name)
 		opt.apply(&set)
 	}
 	return set, nil
@@ -1085,8 +1087,10 @@ func erasedStreamBuiltins() []erasedStreamBuiltin {
 	add(streamBuiltin(StreamVarintBytes, "[]byte", "VarintBytes", "Varint", false, "VarintBytes")...)
 	add(streamBuiltin(StreamUUID, "cql.UUID", "UUID", "UUID", true)...)
 	add(streamBuiltin(StreamTimeUUID, "cql.TimeUUID", "TimeUUID", "TimeUUID", true)...)
-	add(streamBuiltin(StreamInet, "netip.Addr", "Inet", "Inet", true)...)
-	add(streamBuiltin(StreamInetIP, "net.IP", "InetIP", "InetIP", true)...)
+	// A stream= tag names the CQL type: Inet and InetIP, with the
+	// decoders' names, Addr and IP, as aliases.
+	add(streamBuiltin(StreamAddr, "netip.Addr", "Addr", "Inet", true, "Addr")...)
+	add(streamBuiltin(StreamIP, "net.IP", "IP", "InetIP", true, "IP")...)
 	add(streamBuiltin(StreamDecimalParts, "cql.DecimalParts", "DecimalParts", "Decimal", true, "DecimalParts")...)
 	add(streamBuiltin(StreamDate, "cql.Date", "Date", "Date", true)...)
 	add(streamBuiltin(StreamTimeOfDay, "cql.TimeOfDay", "TimeOfDay", "Time", true, "TimeOfDay")...)
@@ -1105,7 +1109,7 @@ func erasedStreamBuiltins() []erasedStreamBuiltin {
 // MaybeEmpty entry.
 var streamEmptyCapable = map[string]bool{
 	"Bool": true, "Int8": true, "Int16": true, "Int32": true, "Int64": true, "Float32": true, "Float64": true,
-	"VarintBytes": true, "UUID": true, "TimeUUID": true, "Inet": true, "InetIP": true, "DecimalParts": true,
+	"VarintBytes": true, "UUID": true, "TimeUUID": true, "Addr": true, "IP": true, "DecimalParts": true,
 	"Date": true, "TimeOfDay": true, "Timestamp": true, "TimestampTime": true, "TimeDuration": true, "Decimal": true,
 }
 

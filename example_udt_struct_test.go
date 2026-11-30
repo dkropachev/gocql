@@ -38,7 +38,7 @@ type address struct {
 	Number int32  `cql:"number"`
 }
 
-var addressCodec = cql.MustUDTCodecOf[address](cql.UDTName("example", "address"))
+var addressCodec = cql.UDTCodec(cql.MustParamsOf[address](), cql.MustRowOf[address](), cql.UDTName("example", "address"))
 
 func (address) CQLCodec() cql.Codec[address] { return addressCodec }
 
@@ -47,26 +47,23 @@ func Example_userDefinedTypes() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	encoded, err := cql.EncodeValue(typ, addressCodec, address{"Main Street", 42})
+	encoded, err := cql.ValueOf(typ, addressCodec, address{"Main Street", 42})
 	if err != nil {
 		log.Fatal(err)
 	}
 	// CodecOf derives the codec of a type built from address, as a struct
 	// field of that type is mapped.
-	list, err := cql.ListType(typ)
-	if err != nil {
-		log.Fatal(err)
-	}
+	list := cql.ListType(typ)
 	listCodec := cql.MustCodecOf[[]address]()
-	encodedList, err := cql.EncodeValue(list, listCodec, []address{{"High Street", 7}})
+	encodedList, err := cql.ValueOf(list, listCodec, []address{{"High Street", 7}})
 	if err != nil {
 		log.Fatal(err)
 	}
-	value, err := cql.DecodeValue(encoded, addressCodec)
+	value, err := cql.ValueAs(encoded, addressCodec)
 	if err != nil {
 		log.Fatal(err)
 	}
-	values, err := cql.DecodeValue(encodedList, listCodec)
+	values, err := cql.ValueAs(encodedList, listCodec)
 	if err != nil {
 		log.Fatal(err)
 	}

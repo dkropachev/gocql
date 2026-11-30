@@ -59,10 +59,7 @@ func TestSessionStatementColumns(t *testing.T) {
 			t.Fatalf("ScyllaDB statement lacks %s: %s", column, scylla.CQL)
 		}
 	}
-	parameters, err := cql.MapType(cql.TextType, cql.TextType)
-	if err != nil {
-		t.Fatal(err)
-	}
+	parameters := cql.MapType(cql.TextType, cql.TextType)
 	types := map[string]cql.DataType{
 		"coordinator": cql.InetType, "client": cql.InetType, "started_at": cql.TimestampType,
 		"duration": cql.IntType, "command": cql.TextType, "request": cql.TextType, "parameters": parameters,

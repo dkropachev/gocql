@@ -21,41 +21,79 @@ type Timestamp int64
 
 // DateFromTime converts a time to a CQL date: the calendar date of t in t's
 // own location, as t.Date returns it, not of the instant in UTC. Convert t
-// first, with t.UTC() or t.In(loc), for the date in another location. It
-// rejects a date outside the CQL date range.
-func DateFromTime(t time.Time) (Date, error) {
+// first, with t.UTC() or t.In(loc), for the date in another location. A
+// date outside the CQL date range, about 5.8 million years either side of
+// 1970, saturates at the nearest end of the range; TimestampTimeCodec,
+// which writes a time to a date column, rejects it instead.
+func DateFromTime(t time.Time) Date {
+	d, ok := dateFromTime(t)
+	if !ok {
+		if t.Year() < 1970 {
+			return math.MinInt32
+		}
+		return math.MaxInt32
+	}
+	return d
+}
+
+// dateFromTime is DateFromTime, false outside the CQL date range.
+func dateFromTime(t time.Time) (Date, bool) {
 	y, m, d := t.Date()
 	// Guard Unix against overflow for dates outside the CQL calendar's range.
 	if y < -6_000_000 || y > 6_000_000 {
-		return 0, errors.New("gocql: calendar date outside CQL date range")
+		return 0, false
 	}
 	days := time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Unix() / 86400
 	if days < math.MinInt32 || days > math.MaxInt32 {
-		return 0, errors.New("gocql: calendar date outside CQL date range")
+		return 0, false
 	}
-	return Date(days), nil
+	return Date(days), true
 }
+
+// errDateRange is the error for a date outside the CQL date range.
+var errDateRange = errors.New("gocql: calendar date outside CQL date range")
 
 // Time returns midnight UTC of the date.
 func (d Date) Time() time.Time { return time.Unix(int64(d)*86400, 0).UTC() }
 
-// TimestampFromTime converts a time to a CQL millisecond timestamp, rejecting overflow.
-func TimestampFromTime(t time.Time) (Timestamp, error) {
+// TimestampFromTime converts a time to a CQL millisecond timestamp,
+// truncating it to the millisecond. A time outside the int64 millisecond
+// range, about 292 million years either side of 1970, saturates at the
+// nearest end of the range; TimestampTimeCodec and TimestampValue reject it
+// instead.
+func TimestampFromTime(t time.Time) Timestamp {
+	ts, ok := timestampFromTime(t)
+	if !ok {
+		if t.Year() < 1970 {
+			return math.MinInt64
+		}
+		return math.MaxInt64
+	}
+	return ts
+}
+
+// errTimestampRange is the error for a time outside the int64 millisecond
+// range.
+var errTimestampRange = errors.New("gocql: timestamp outside int64 millisecond range")
+
+// timestampFromTime is TimestampFromTime, false outside the int64
+// millisecond range.
+func timestampFromTime(t time.Time) (Timestamp, bool) {
 	y := t.Year()
 	if y < -300_000_000 || y > 300_000_000 {
-		return 0, errors.New("gocql: timestamp outside int64 millisecond range")
+		return 0, false
 	}
 	seconds := t.Unix()
 	fraction := int64(t.Nanosecond() / 1_000_000)
 	const minSecond = math.MinInt64/1000 - 1
 	const minFraction = 1000 + math.MinInt64%1000
 	if seconds < minSecond || seconds > math.MaxInt64/1000 || (seconds == minSecond && fraction < minFraction) || (seconds == math.MaxInt64/1000 && fraction > math.MaxInt64%1000) {
-		return 0, errors.New("gocql: timestamp outside int64 millisecond range")
+		return 0, false
 	}
 	if seconds == minSecond {
-		return Timestamp(math.MinInt64 + (fraction - minFraction)), nil
+		return Timestamp(math.MinInt64 + (fraction - minFraction)), true
 	}
-	return Timestamp(seconds*1000 + fraction), nil
+	return Timestamp(seconds*1000 + fraction), true
 }
 
 // Time returns the timestamp as a UTC time.

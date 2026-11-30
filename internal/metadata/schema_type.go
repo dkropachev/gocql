@@ -150,15 +150,15 @@ func (p *schemaTypeBuilder) constructor(name string, depth int) (cql.DataType, e
 	}
 	switch name {
 	case "list":
-		return cql.ListType(params[0])
+		return cqltype.Checked(cql.ListType(params[0]))
 	case "set":
-		return cql.SetType(params[0])
+		return cqltype.Checked(cql.SetType(params[0]))
 	case "map":
-		return cql.MapType(params[0], params[1])
+		return cqltype.Checked(cql.MapType(params[0], params[1]))
 	case "tuple":
-		return cql.TupleType(params...)
+		return cqltype.Checked(cql.TupleType(params...))
 	case "vector":
-		return cql.VectorType(params[0], uint16(dimension))
+		return cqltype.Checked(cql.VectorType(params[0], uint16(dimension)))
 	default: // frozen
 		return params[0].WithFrozen(true), nil
 	}

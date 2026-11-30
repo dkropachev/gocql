@@ -28,6 +28,7 @@ type dataTypeRep struct{ descriptor *DataTypeDescriptor }
 // DataTypeDescriptor mirrors the descriptor a cql.DataType points to. The
 // engine reads its exported fields and uses its address as an identity.
 type DataTypeDescriptor struct {
+	err            error
 	Element, Key   cql.DataType
 	Keyspace, Name string
 	Fields         cql.Columns
@@ -35,6 +36,19 @@ type DataTypeDescriptor struct {
 	Dimension      uint16
 	frozen         bool
 	frozenKnown    bool
+}
+
+// Checked returns t, or the error of an invalid t: the zero DataType, or
+// one a constructor such as cql.ListType could not build.
+func Checked(t cql.DataType) (cql.DataType, error) {
+	d := link.Mirror[dataTypeRep](&t).descriptor
+	if d == nil {
+		return cql.DataType{}, TypeValidation("type", "invalid zero DataType")
+	}
+	if d.err != nil {
+		return cql.DataType{}, d.err
+	}
+	return t, nil
 }
 
 // pageStateRep mirrors cql.PageState.

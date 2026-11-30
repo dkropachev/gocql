@@ -53,7 +53,7 @@ type StructFields[P any] struct {
 // BytesViewCodec), UUID, TimeUUID, netip.Addr, Varint, *big.Int, Decimal,
 // Date, TimeOfDay, Timestamp, Duration, time.Time (timestamp,
 // TimestampTimeCodec), time.Duration (duration, TimeDurationCodec) and
-// cql.Value (a column of any type, DynamicCodec). A
+// cql.Value (a column of any type, ValueCodec). A
 // named type defined from one of the predeclared ones, such as type Status
 // string, maps like it, and [16]byte maps a uuid or timeuuid like UUID. A
 // type with a CQLCodec method, func (T) CQLCodec() cql.Codec[T] or the same
@@ -67,11 +67,11 @@ type StructFields[P any] struct {
 // UNSET as a parameter only, so RowOf rejects it; the forms nest, as in
 // [][]int32, map[string][]string or *Nullable[[]Status]. Any other struct
 // maps a UDT or a tuple, whichever the column is when the statement is
-// prepared: a UDT by field name, as UDTCodecOf maps it, and a tuple by
-// position, as TupleCodecOf maps it, with the same tags as a row. Every UDT
-// field needs a struct field and every struct field a UDT field; pass
-// UDTCodecOf to WithCodec, or return it from a CQLCodec method, for
-// UDTName, IgnoreUnknownFields or AllowMissingFields. A `codec=` tag naming a leaf
+// prepared: a UDT by field name and a tuple by position, with the same tags
+// as a row, as CodecOf maps it. Every UDT field needs a struct field and
+// every struct field a UDT field; pass CodecOf with UDTName,
+// IgnoreUnknownFields or AllowMissingFields to WithCodec, or return UDTCodec
+// from a CQLCodec method, to relax that or check the UDT's name. A `codec=` tag naming a leaf
 // codec, such as `codec=ASCIIStringCodec`, applies to the leaves of the
 // field's type it maps; a tag holding a Go expression, which only cmd/cqlgen
 // evaluates, is honoured by reflection only through the codec derived from
@@ -122,51 +122,6 @@ func MustParamsOf[P any](opts ...StructOption) ParamEncoder[P] {
 
 // MustRowOf is RowOf that panics on error, for package-level variables.
 func MustRowOf[R any](opts ...StructOption) RowDecoder[R] { return must(RowOf[R](opts...)) }
-
-// UDTCodecOf maps a UDT's fields to the fields of struct T by name, as
-// ParamsOf and RowOf map columns, for a UDT column or a UDT inside a
-// collection. Every UDT field needs a struct field and every struct field a
-// UDT field, unless IgnoreUnknownFields or AllowMissingFields relaxes it; a UDT
-// field the struct leaves out is bound as NULL. UDTName names the UDT it
-// expects; without it the UDT matches by fields alone.
-//
-// A NULL UDT field decodes as the struct field's zero value, and so does a
-// trailing field the server leaves out of a value written before ALTER TYPE
-// ADD added the field, so a UDT keeps decoding after its type grows; a
-// Nullable or pointer field holds such a field as invalid or nil.
-//
-// A struct field of type T maps a UDT column this way without the codec. Pass
-// the codec to WithCodec to map fields of type T, and []T, *T and map values
-// of T, in an enclosing struct with its options, or return it from T's
-// CQLCodec method, as cmd/cqlgen -udt generates, to map T wherever it
-// appears without an option. UDTCodecOf applies WithCodec, for T's own
-// fields, UDTName, IgnoreUnknownFields, AllowMissingFields and NullAsZero,
-// and the parts of a Types group it uses, and rejects other options.
-func UDTCodecOf[T any](opts ...StructOption) (Codec[T], error) {
-	config, err := structOptions[T](targetUDT, opts)
-	if err != nil {
-		return nil, err
-	}
-	fields := generatedFields[T]()
-	params, err := generatedParams(fields, targetUDT, opts...)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := generatedRow(fields, targetUDT, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return recordCodec[T]{
-		recordEncoder: recordEncoder[T]{kind: KindUDT, codec: params, options: config.udt},
-		recordDecoder: recordDecoder[T]{kind: KindUDT, codec: rows, options: config.udt},
-	}, nil
-}
-
-// MustUDTCodecOf is UDTCodecOf that panics on error, for package-level
-// variables.
-func MustUDTCodecOf[T any](opts ...StructOption) Codec[T] {
-	return must(UDTCodecOf[T](opts...))
-}
 
 // generatedFields returns the mapping of P's CQLFields method, with a value
 // or pointer receiver, or the zero StructFields, which reflects P.

@@ -1329,21 +1329,54 @@ func serializationMap[K comparable, V any](k cql.Codec[K], v cql.Codec[V]) cql.C
 	return serializationMapCodec[K, V]{k, v}
 }
 
+// serializationRaw is one cell's type, state and body, copied.
+type serializationRaw struct {
+	typ   cql.DataType
+	body  []byte
+	state cql.CellState
+}
+
+func (v serializationRaw) Bytes() cql.Bytes     { return cql.BorrowBytes(v.body) }
+func (v serializationRaw) State() cql.CellState { return v.state }
+
+// serializationRawDecoder reads a cell's raw body.
 type serializationRawDecoder struct{}
 
 func (serializationRawDecoder) CheckType(t cql.DataType) error {
-	return cql.DynamicCodec.CheckType(t)
+	return cql.ValueCodec.CheckType(t)
 }
-func (serializationRawDecoder) Decode(r cql.ValueReader) (cql.EncodedValue, error) {
+func (serializationRawDecoder) Decode(r cql.ValueReader) (serializationRaw, error) {
 	body, err := r.Bytes().Copy()
 	if err != nil {
-		return cql.EncodedValue{}, err
+		return serializationRaw{}, err
 	}
-	return cql.NewEncodedValue(r.Type(), r.State(), body)
+	return serializationRaw{typ: r.Type(), state: r.State(), body: body}, nil
 }
-func (serializationRawDecoder) Clone(v cql.EncodedValue) cql.EncodedValue { return v.Clone() }
-func (serializationRawDecoder) DecodeNull(t cql.DataType) (cql.EncodedValue, error) {
-	return cql.NewEncodedValue(t, cql.CellNull, nil)
+func (serializationRawDecoder) Clone(v serializationRaw) serializationRaw { return v }
+func (serializationRawDecoder) DecodeNull(t cql.DataType) (serializationRaw, error) {
+	return serializationRaw{typ: t, state: cql.CellNull}, nil
+}
+
+// serializationRawEncoder writes a raw body, or NULL for nil.
+type serializationRawEncoder struct{}
+
+func (serializationRawEncoder) CheckType(cql.DataType) error { return nil }
+func (serializationRawEncoder) Encode(w *cql.ValueWriter, body []byte) error {
+	if body == nil {
+		return w.Null()
+	}
+	_, err := w.Write(body)
+	return err
+}
+
+// serializationEncode encodes v with enc as raw bytes, as a Value of typ
+// re-encodes them.
+func serializationEncode[T any](typ cql.DataType, enc cql.Encoder[T], v T) (serializationRaw, error) {
+	value, err := cql.ValueOf(typ, enc, v)
+	if err != nil {
+		return serializationRaw{}, err
+	}
+	return cql.ValueAs(value, cql.Decoder[serializationRaw](serializationRawDecoder{}))
 }
 
 // The shared typed session intentionally preserves its keyspace. Names include
@@ -1576,11 +1609,7 @@ func (p person) String() string {
 
 var serializationBlob = cql.ConvertCodec(cql.BytesViewCodec, func(v []byte) (cql.Bytes, error) { return cql.BorrowBytes(v), nil }, func(v cql.Bytes) ([]byte, error) { return ownedBytesForTest(v), nil })
 var serializationTimestamp = cql.ConvertCodec(cql.TimestampCodec, func(v time.Time) (cql.Timestamp, error) {
-	n, e := cql.TimestampFromTime(v)
-	if e != nil {
-		panic(e)
-	}
-	return n, nil
+	return cql.TimestampFromTime(v), nil
 }, func(v cql.Timestamp) (time.Time, error) {
 	return v.Time(), nil
 })

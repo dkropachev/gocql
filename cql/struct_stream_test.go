@@ -23,8 +23,8 @@ type streamFixture struct {
 
 func streamFixtureColumns(t testing.TB) Columns {
 	t.Helper()
-	blobs := CodecTestMust(ListType(rowTestType(t, KindBlob)))
-	ints := CodecTestMust(SetType(rowTestType(t, KindInt)))
+	blobs := ListType(rowTestType(t, KindBlob))
+	ints := SetType(rowTestType(t, KindInt))
 	return NewColumns(
 		ColumnSpec{Name: "payload", Type: rowTestType(t, KindBlob)},
 		ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)},
@@ -89,9 +89,9 @@ func TestStreamRowOfElementListTag(t *testing.T) {
 		Counts [][]byte `cql:"counts,stream=Varint"`
 	}
 	columns := NewColumns(
-		ColumnSpec{Name: "names", Type: CodecTestMust(ListType(rowTestType(t, KindText)))},
-		ColumnSpec{Name: "codes", Type: CodecTestMust(ListType(rowTestType(t, KindASCII)))},
-		ColumnSpec{Name: "counts", Type: CodecTestMust(ListType(rowTestType(t, KindVarint)))},
+		ColumnSpec{Name: "names", Type: ListType(rowTestType(t, KindText))},
+		ColumnSpec{Name: "codes", Type: ListType(rowTestType(t, KindASCII))},
+		ColumnSpec{Name: "counts", Type: ListType(rowTestType(t, KindVarint))},
 	)
 	type source struct{ Names, Codes []string }
 	params := Params(
@@ -122,7 +122,7 @@ func TestStreamRowOfNamedElements(t *testing.T) {
 		Maybe Nullable[code]
 	}
 	columns := NewColumns(
-		ColumnSpec{Name: "codes", Type: CodecTestMust(SetType(rowTestType(t, KindInt)))},
+		ColumnSpec{Name: "codes", Type: SetType(rowTestType(t, KindInt))},
 		ColumnSpec{Name: "maybe", Type: rowTestType(t, KindInt)},
 	)
 	type source struct{ Codes []int32 }

@@ -15,6 +15,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	model "github.com/scylladb/gocql/v2/internal/model"
 	"github.com/scylladb/gocql/v2/internal/murmur"
+	cqltest "github.com/scylladb/gocql/v2/internal/tests"
 	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/routing"
 )
@@ -44,11 +45,11 @@ func tokenTestSnapshot() *MetadataSnapshot {
 // parameters are encoded, for comparison with Token.
 func routingCell[T any](t *testing.T, typ cql.DataType, encoder cql.Encoder[T], value T) model.EncodedCell {
 	t.Helper()
-	encoded, err := cql.EncodeValue(typ, encoder, value)
+	body, state, err := cqltest.EncodeValue(typ, encoder, value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return model.EncodedCell{Typ: typ, Body: cqltype.BytesChain(encoded.Bytes()), State: encoded.State()}
+	return model.EncodedCell{Typ: typ, Body: cqltype.BytesChain(cql.BorrowBytes(body)), State: state}
 }
 
 func TestSnapshotToken(t *testing.T) {
@@ -89,15 +90,9 @@ func TestSnapshotToken(t *testing.T) {
 		}
 	})
 	t.Run("FrozenTuple", func(t *testing.T) {
-		tupleType, err := cql.TupleType(intType, textType)
-		if err != nil {
-			t.Fatal(err)
-		}
+		tupleType := cql.TupleType(intType, textType)
 		text := cql.TextValue("x")
-		tuple, err := cql.TupleValue(tupleType.WithFrozen(true), cql.IntValue(1), text)
-		if err != nil {
-			t.Fatal(err)
-		}
+		tuple := cql.TupleValue(tupleType.WithFrozen(true), cql.IntValue(1), text)
 		if _, err := m.Token("ks", "tupled", tuple); err != nil {
 			t.Fatal(err)
 		}

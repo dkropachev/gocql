@@ -34,28 +34,21 @@ type fieldTypes struct {
 }
 
 func TestStructFieldTypes(t *testing.T) {
-	must := func(typ cql.DataType, err error) cql.DataType {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return typ
-	}
 	columns := cql.NewColumns(
-		cql.ColumnSpec{Name: "set", Type: must(cql.SetType(cql.IntType))},
-		cql.ColumnSpec{Name: "vector", Type: must(cql.VectorType(cql.FloatType, 2))},
-		cql.ColumnSpec{Name: "list", Type: must(cql.ListType(cql.TextType))},
+		cql.ColumnSpec{Name: "set", Type: cql.SetType(cql.IntType)},
+		cql.ColumnSpec{Name: "vector", Type: cql.VectorType(cql.FloatType, 2)},
+		cql.ColumnSpec{Name: "list", Type: cql.ListType(cql.TextType)},
 		cql.ColumnSpec{Name: "status", Type: cql.ASCIIType},
-		cql.ColumnSpec{Name: "tags", Type: must(cql.SetType(cql.TextType))},
+		cql.ColumnSpec{Name: "tags", Type: cql.SetType(cql.TextType)},
 		cql.ColumnSpec{Name: "count", Type: cql.BigIntType},
 		cql.ColumnSpec{Name: "n", Type: cql.CounterType},
 		cql.ColumnSpec{Name: "name", Type: cql.TextType},
 		cql.ColumnSpec{Name: "missing", Type: cql.TextType},
 		cql.ColumnSpec{Name: "big", Type: cql.VarintType},
 		cql.ColumnSpec{Name: "text", Type: cql.TextType},
-		cql.ColumnSpec{Name: "ints", Type: must(cql.ListType(cql.BigIntType))},
-		cql.ColumnSpec{Name: "counts", Type: must(cql.MapType(cql.TextType, cql.BigIntType))},
-		cql.ColumnSpec{Name: "by_n", Type: must(cql.MapType(cql.BigIntType, cql.TextType))},
+		cql.ColumnSpec{Name: "ints", Type: cql.ListType(cql.BigIntType)},
+		cql.ColumnSpec{Name: "counts", Type: cql.MapType(cql.TextType, cql.BigIntType)},
+		cql.ColumnSpec{Name: "by_n", Type: cql.MapType(cql.BigIntType, cql.TextType)},
 	)
 	name := "n"
 	big := new(big.Int).Lsh(big.NewInt(1), 80)
@@ -98,7 +91,7 @@ func TestStructFieldTypes(t *testing.T) {
 		t.Fatal("encoded non-ASCII into ascii")
 	}
 	// A slice field takes the column's kind, so a map column is an error.
-	wrong := cql.NewColumns(cql.ColumnSpec{Name: "set", Type: must(cql.MapType(cql.IntType, cql.IntType))})
+	wrong := cql.NewColumns(cql.ColumnSpec{Name: "set", Type: cql.MapType(cql.IntType, cql.IntType)})
 	type onlySet struct{ Set []int32 }
 	if _, err := cql.MustRowOf[onlySet]().Compile(wrong); err == nil {
 		t.Fatal("a slice field compiled for a map column")
@@ -132,22 +125,15 @@ type namedFieldTypes struct {
 }
 
 func TestStructNamedElementTypes(t *testing.T) {
-	must := func(typ cql.DataType, err error) cql.DataType {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return typ
-	}
 	columns := cql.NewColumns(
-		cql.ColumnSpec{Name: "list", Type: must(cql.ListType(cql.ASCIIType))},
-		cql.ColumnSpec{Name: "set", Type: must(cql.SetType(cql.TextType))},
-		cql.ColumnSpec{Name: "named", Type: must(cql.VectorType(cql.TextType, 2))},
+		cql.ColumnSpec{Name: "list", Type: cql.ListType(cql.ASCIIType)},
+		cql.ColumnSpec{Name: "set", Type: cql.SetType(cql.TextType)},
+		cql.ColumnSpec{Name: "named", Type: cql.VectorType(cql.TextType, 2)},
 		cql.ColumnSpec{Name: "ptr", Type: cql.TextType},
 		cql.ColumnSpec{Name: "nil", Type: cql.TextType},
 		cql.ColumnSpec{Name: "maybe", Type: cql.TextType},
-		cql.ColumnSpec{Name: "counts", Type: must(cql.MapType(cql.TextType, cql.BigIntType))},
-		cql.ColumnSpec{Name: "by_count", Type: must(cql.MapType(cql.BigIntType, cql.TextType))},
+		cql.ColumnSpec{Name: "counts", Type: cql.MapType(cql.TextType, cql.BigIntType)},
+		cql.ColumnSpec{Name: "by_count", Type: cql.MapType(cql.BigIntType, cql.TextType)},
 	)
 	ok := fieldStatus("ok")
 	value := namedFieldTypes{
@@ -180,7 +166,7 @@ func TestStructNamedElementTypes(t *testing.T) {
 	type setOnly struct {
 		Set []fieldStatus `cql:"set,codec=SetCodec"`
 	}
-	list := cql.NewColumns(cql.ColumnSpec{Name: "set", Type: must(cql.ListType(cql.TextType))})
+	list := cql.NewColumns(cql.ColumnSpec{Name: "set", Type: cql.ListType(cql.TextType)})
 	if _, err := cql.MustRowOf[setOnly]().Compile(list); err == nil {
 		t.Fatal("codec=SetCodec compiled for a list")
 	}
@@ -197,7 +183,7 @@ func TestStructNamedElementTypes(t *testing.T) {
 	upper := cql.WithCodec(cql.ConvertCodec(cql.StringCodec,
 		func(v fieldStatus) (string, error) { return string(v) + "!", nil }, func(v string) (fieldStatus, error) { return fieldStatus(v), nil }))
 	type listOnly struct{ List []fieldStatus }
-	lists := cql.NewColumns(cql.ColumnSpec{Name: "list", Type: must(cql.ListType(cql.TextType))})
+	lists := cql.NewColumns(cql.ColumnSpec{Name: "list", Type: cql.ListType(cql.TextType)})
 	got := ruleDecode(t, lists, cql.MustRowOf[listOnly](), ruleEncode(t, lists, cql.MustParamsOf[listOnly](upper), listOnly{List: []fieldStatus{"a"}}))
 	if len(got.List) != 1 || got.List[0] != "a!" {
 		t.Fatalf("WithCodec: %v", got.List)

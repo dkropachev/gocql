@@ -74,7 +74,7 @@ func TestGenerator(t *testing.T) {
 			out := string(got)
 			for _, want := range []string{
 				`func (Addr) CQLCodec() cql.Codec[Addr] { return cqlgenUDTAddr() }`,
-				`var cqlgenUDTAddr = sync.OnceValue(func() cql.Codec[Addr] { return cql.MustUDTCodecOf[Addr]() })`,
+				`return cql.UDTCodec(cql.MustParamsOf[Addr](), cql.MustRowOf[Addr]())`,
 				`func (Addr) CQLFields() cql.StructFields[Addr]`,
 				`cql.Param("home", new(Addr).CQLCodec(), func(v T) Addr { return v.Home })`,
 				`cql.Column("all", cql.SliceCodec(new(Addr).CQLCodec()), func(v *T) *[]Addr { return &v.All })`,

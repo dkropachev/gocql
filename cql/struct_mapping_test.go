@@ -169,7 +169,7 @@ func TestStructMapping(t *testing.T) {
 			}
 			columns := NewColumns(
 				ColumnSpec{Name: "id", Type: rowTestType(t, KindBigInt)},
-				ColumnSpec{Name: "blobs", Type: CodecTestMust(ListType(rowTestType(t, KindBlob)))},
+				ColumnSpec{Name: "blobs", Type: ListType(rowTestType(t, KindBlob))},
 			)
 			chain := encodeTestParams(t, columns, MustParamsOf[blobsRow](), blobsRow{ID: 1, Blobs: [][]byte{{1, 2}, {3}}})
 			allocs := func(rows RowDecoder[blobsRow]) (float64, blobsRow) {
@@ -619,7 +619,7 @@ func TestStructMapping(t *testing.T) {
 			columns := NewColumns(
 				ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)},
 				ColumnSpec{Name: "hits", Type: rowTestType(t, KindBigInt)},
-				ColumnSpec{Name: "seen", Type: CodecTestMust(SetType(rowTestType(t, KindBigInt)))},
+				ColumnSpec{Name: "seen", Type: SetType(rowTestType(t, KindBigInt))},
 			)
 			type source struct {
 				ID   int32

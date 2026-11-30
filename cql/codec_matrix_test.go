@@ -303,7 +303,7 @@ func TestCodecMatrix(t *testing.T) {
 	f64.equal = floatEq64
 	timeOfDay := matrixOf("time/TimeOfDay", cql.KindTime, cql.TimeOfDayCodec, cql.KindBigInt, 0, cql.TimeOfDay(24*3600*1e9-1))
 	timeOfDay.badValues = []cql.TimeOfDay{-1, cql.TimeOfDay(24 * 3600 * 1e9)}
-	inet := matrixOf("inet/netip.Addr", cql.KindInet, cql.InetCodec, cql.KindBlob, netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("::1"))
+	inet := matrixOf("inet/netip.Addr", cql.KindInet, cql.AddrCodec, cql.KindBlob, netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("::1"))
 	inet.badValues = []netip.Addr{{}}
 	duration := matrixOf("duration/Duration", cql.KindDuration, cql.DurationCodec, cql.KindBigInt,
 		cql.Duration{}, cql.Duration{Months: math.MaxInt32, Days: math.MaxInt32, Nanoseconds: math.MaxInt64},
@@ -319,26 +319,26 @@ func TestCodecMatrix(t *testing.T) {
 	i32.paths = matrixDecoders[int32]
 	counter := matrixOf("counter/int64", cql.KindCounter, cql.Int64Codec, cql.KindDouble, int64(math.MinInt64), 0, math.MaxInt64)
 	counter.noEmptyCodec = true
-	list := matrixOfType("list<int>/[]int32", mustMatrixType(cql.ListType(intType)), cql.ListCodec(cql.Int32Codec), mustMatrixType(cql.SetType(intType)), []int32{}, []int32{1, math.MinInt32})
+	list := matrixOfType("list<int>/[]int32", cql.ListType(intType), cql.ListCodec(cql.Int32Codec), cql.SetType(intType), []int32{}, []int32{1, math.MinInt32})
 	list.noEmptyCodec, list.nullDecodes, list.equal = true, true, nilAsEmptyEqual[int32]
 	list.paths = matrixDecoders[[]int32]
-	set := matrixOfType("set<text>/[]string", mustMatrixType(cql.SetType(textType)), cql.SetCodec(cql.StringCodec), mustMatrixType(cql.ListType(textType)), []string{"a", "b"})
+	set := matrixOfType("set<text>/[]string", cql.SetType(textType), cql.SetCodec(cql.StringCodec), cql.ListType(textType), []string{"a", "b"})
 	set.noEmptyCodec, set.nullDecodes, set.equal = true, true, nilAsEmptyEqual[string]
-	vector := matrixOfType("vector<float,3>/[]float32", mustMatrixType(cql.VectorType(matrixType(cql.KindFloat), 3)), cql.VectorCodec(cql.Float32Codec), mustMatrixType(cql.ListType(matrixType(cql.KindFloat))), []float32{1, -2, 3})
+	vector := matrixOfType("vector<float,3>/[]float32", cql.VectorType(matrixType(cql.KindFloat), 3), cql.VectorCodec(cql.Float32Codec), cql.ListType(matrixType(cql.KindFloat)), []float32{1, -2, 3})
 	vector.noEmptyCodec = true
 	vector.badValues = [][]float32{{1, 2}, {1, 2, 3, 4}}
-	entries := matrixOfType("map<int,text>/[]Entry", mustMatrixType(cql.MapType(intType, textType)), cql.MapEntriesCodec(cql.Int32Codec, cql.StringCodec), mustMatrixType(cql.ListType(intType)), []cql.Entry[int32, string]{{Key: 1, Value: "a"}})
+	entries := matrixOfType("map<int,text>/[]Entry", cql.MapType(intType, textType), cql.MapEntriesCodec(cql.Int32Codec, cql.StringCodec), cql.ListType(intType), []cql.Entry[int32, string]{{Key: 1, Value: "a"}})
 	entries.noEmptyCodec, entries.nullDecodes, entries.equal = true, true, nilAsEmptyEqual[cql.Entry[int32, string]]
-	goMap := matrixOfType("map<int,text>/map", mustMatrixType(cql.MapType(intType, textType)), cql.MapCodec(cql.Int32Codec, cql.StringCodec), mustMatrixType(cql.ListType(intType)), map[int32]string{1: "a", 2: "b"})
+	goMap := matrixOfType("map<int,text>/map", cql.MapType(intType, textType), cql.MapCodec(cql.Int32Codec, cql.StringCodec), cql.ListType(intType), map[int32]string{1: "a", 2: "b"})
 	goMap.noEmptyCodec, goMap.nullDecodes = true, true
 	goMap.equal = func(a, b map[int32]string) bool { return len(a) == 0 && len(b) == 0 || reflect.DeepEqual(a, b) }
-	tupleType := mustMatrixType(cql.TupleType(intType, textType))
+	tupleType := cql.TupleType(intType, textType)
 	tupleRow := cql.Row(cql.ColumnAt(0, cql.Int32Codec, func(p *cql.Pair[int32, string]) *int32 { return &p.First }),
 		cql.ColumnAt(1, cql.StringCodec, func(p *cql.Pair[int32, string]) *string { return &p.Second }))
 	tupleParams := cql.Params(cql.ParamAt(0, cql.Int32Codec, func(p cql.Pair[int32, string]) int32 { return p.First }),
 		cql.ParamAt(1, cql.StringCodec, func(p cql.Pair[int32, string]) string { return p.Second }))
 	tuple := codecMatrix[cql.Pair[int32, string]]{
-		label: "tuple<int,text>/Pair", typ: tupleType, wrongType: mustMatrixType(cql.TupleType(intType)),
+		label: "tuple<int,text>/Pair", typ: tupleType, wrongType: cql.TupleType(intType),
 		enc: cql.TupleEncoder(tupleParams), dec: cql.TupleDecoder(tupleRow),
 		values: []cql.Pair[int32, string]{{First: 1, Second: "a"}},
 		paths:  matrixDecoders[cql.Pair[int32, string]],

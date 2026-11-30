@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/scylladb/gocql/v2/internal/wire"
 )
@@ -53,7 +54,7 @@ func dynamicTestHex(s string) []byte { return dynamicTestMust(hex.DecodeString(s
 func dynamicTestDecode(t *testing.T, typ DataType, body []byte) Value {
 	t.Helper()
 	encoded := dynamicTestMust(newEncodedValue(typ, CellPresent, BorrowBytes(body)))
-	v, err := DecodeValue(encoded, DynamicCodec)
+	v, err := decodeValue(encoded, ValueCodec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,21 +62,21 @@ func dynamicTestDecode(t *testing.T, typ DataType, body []byte) Value {
 }
 func dynamicTestRoundTrip(t *testing.T, value Value, golden string) Value {
 	t.Helper()
-	encoded, err := encodeValueBorrowed(value.Type(), DynamicCodec, value)
+	encoded, err := encodeValueBorrowed(value.Type(), ValueCodec, value)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := hex.EncodeToString(encoded.Bytes().ownedBytes()); got != golden {
 		t.Fatalf("wire body: got %s, want %s", got, golden)
 	}
-	decoded, err := DecodeValue(encoded, DynamicCodec)
+	decoded, err := decodeValue(encoded, ValueCodec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !decoded.Type().Equal(value.Type()) || decoded.State() != value.State() {
 		t.Fatalf("type/state changed: %s/%d", decoded.Type(), decoded.State())
 	}
-	reencoded, err := encodeValueBorrowed(decoded.Type(), DynamicCodec, decoded)
+	reencoded, err := encodeValueBorrowed(decoded.Type(), ValueCodec, decoded)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,9 +172,9 @@ func TestDynamic(t *testing.T) {
 	t.Run("Rows", func(t *testing.T) {
 		t.Run("ComposeWithTypedRecords", func(t *testing.T) {
 			integer, text := dynamicTestType(KindInt), dynamicTestType(KindText)
-			tuple := dynamicTestMust(TupleType(integer, text))
+			tuple := TupleType(integer, text)
 			encoded := dynamicTestMust(newEncodedValue(tuple, CellPresent, BorrowBytes(dynamicTestHex("0000000400000001"))))
-			tupleRow := dynamicTestMust(DecodeValue(encoded, TupleDecoder(DynamicRows)))
+			tupleRow := dynamicTestMust(decodeValue(encoded, TupleDecoder(DynamicRows)))
 			trailing := dynamicTestMust(tupleRow.At(1))
 			if trailing.State() != CellNull || !trailing.Type().Equal(text) {
 				t.Fatal("dynamic tuple row lost omitted trailing null")
@@ -183,7 +184,7 @@ func TestDynamic(t *testing.T) {
 			lease := wire.NewLease(bytesChain(encoded.Bytes()), nil)
 			encoded.body = bytesView(bytesChain(encoded.body), wire.RefOf(lease))
 			codec := UDTDecoder(DynamicRows, UDTName("ks", "record"))
-			row := dynamicTestMust(DecodeValue(encoded, codec))
+			row := dynamicTestMust(decodeValue(encoded, codec))
 			clone := codec.Clone(row)
 			lease.Release()
 			if _, err := row.Get("s"); !errors.Is(err, ErrReleased) {
@@ -325,9 +326,9 @@ func TestDynamic(t *testing.T) {
 		})
 		t.Run("PhysicalSchemaLazyAccessAndClone", func(t *testing.T) {
 			integer, text := dynamicTestType(KindInt), dynamicTestType(KindText)
-			tuple := dynamicTestMust(TupleType(integer, text))
+			tuple := TupleType(integer, text)
 			cols := NewColumns(ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "same", Type: integer}, ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "same", Type: text}, ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "pair", Type: tuple})
-			source := dynamicTestRowBody(t, cols, []Value{IntValue(7), TextValue("hello"), dynamicTestMust(TupleValue(tuple, IntValue(8), TextValue("nested")))})
+			source := dynamicTestRowBody(t, cols, []Value{IntValue(7), TextValue("hello"), TupleValue(tuple, IntValue(8), TextValue("nested"))})
 			data := (bytesView(source, wire.Ref{})).ownedBytes()
 			spans := make([]wire.Span, len(data))
 			for i := range data {
@@ -386,7 +387,7 @@ func TestDynamic(t *testing.T) {
 				t.Fatalf("text access after release: %v", err)
 			}
 			// Binding skips revalidating decoded text but still checks its page.
-			if _, err := encodeValueBorrowed(second.Type(), DynamicCodec, second); !errors.Is(err, ErrReleased) {
+			if _, err := encodeValueBorrowed(second.Type(), ValueCodec, second); !errors.Is(err, ErrReleased) {
 				t.Fatalf("text bind after release: %v", err)
 			}
 			if iterator.Next() || !errors.Is(iterator.Err(), ErrReleased) {
@@ -425,23 +426,23 @@ func TestDynamic(t *testing.T) {
 	t.Run("Value", func(t *testing.T) {
 		t.Run("AggregateWireAndMetadata", func(t *testing.T) {
 			integer, text := dynamicTestType(KindInt), dynamicTestType(KindText)
-			tuple := dynamicTestMust(TupleType(text, integer))
+			tuple := TupleType(text, integer)
 			udt := dynamicTestMust(UDTType("ks", "record", ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "number", Type: integer}))
-			fixed := dynamicTestMust(VectorType(integer, 2))
-			pair := dynamicTestMust(VectorValue(integer, IntValue(1), IntValue(2)))
+			fixed := VectorType(integer, 2)
+			pair := VectorValue(integer, IntValue(1), IntValue(2))
 			tests := []struct {
 				name  string
 				value Value
 				wire  string
 			}{
-				{"list", dynamicTestMust(ListValue(integer, IntValue(1), IntValue(2))), "0000000200000004000000010000000400000002"},
-				{"set", dynamicTestMust(SetValue(text, TextValue("a"), TextValue(""))), "00000002000000016100000000"},
-				{"map", dynamicTestMust(MapValue(text, integer, ValueEntry{Key: TextValue("k"), Value: IntValue(1)})), "00000001000000016b0000000400000001"},
-				{"tuple", dynamicTestMust(TupleValue(tuple, TextValue("a"), IntValue(1))), "00000001610000000400000001"},
-				{"UDT", dynamicTestMust(UDTValue(udt, ValueField{Name: "number", Value: IntValue(1)}, ValueField{Name: "name", Value: TextValue("a")})), "00000001610000000400000001"},
+				{"list", ListValue(integer, IntValue(1), IntValue(2)), "0000000200000004000000010000000400000002"},
+				{"set", SetValue(text, TextValue("a"), TextValue("")), "00000002000000016100000000"},
+				{"map", MapValue(text, integer, ValueEntry{Key: TextValue("k"), Value: IntValue(1)}), "00000001000000016b0000000400000001"},
+				{"tuple", TupleValue(tuple, TextValue("a"), IntValue(1)), "00000001610000000400000001"},
+				{"UDT", UDTValue(udt, ValueField{Name: "number", Value: IntValue(1)}, ValueField{Name: "name", Value: TextValue("a")}), "00000001610000000400000001"},
 				{"fixed vector", pair, "0000000100000002"},
-				{"variable vector", dynamicTestMust(VectorValue(text, TextValue("a"), TextValue(""))), "016100"},
-				{"nested vector", dynamicTestMust(VectorValue(fixed, pair, pair)), "00000001000000020000000100000002"},
+				{"variable vector", VectorValue(text, TextValue("a"), TextValue("")), "016100"},
+				{"nested vector", VectorValue(fixed, pair, pair), "00000001000000020000000100000002"},
 			}
 			for _, test := range tests {
 				t.Run(test.name, func(t *testing.T) {
@@ -470,36 +471,36 @@ func TestDynamic(t *testing.T) {
 					}
 				})
 			}
-			if _, err := ListValue(integer, TextValue("x")); err == nil {
+			if err := buildErr(ListValue(integer, TextValue("x"))); err == nil {
 				t.Fatal("wrong list child type accepted")
 			}
-			if _, err := TupleValue(tuple, TextValue("x")); err == nil {
+			if err := buildErr(TupleValue(tuple, TextValue("x"))); err == nil {
 				t.Fatal("short tuple accepted")
 			}
-			if _, err := VectorValue(integer); err == nil {
+			if err := buildErr(VectorValue(integer)); err == nil {
 				t.Fatal("empty vector accepted")
 			}
-			if v := dynamicTestMust(VectorValue(integer, IntValue(1))); !v.Type().Equal(dynamicTestMust(VectorType(integer, 1))) {
+			if v := VectorValue(integer, IntValue(1)); !v.Type().Equal(VectorType(integer, 1)) {
 				t.Fatal("vector dimension is not the value count")
 			}
-			if _, err := UDTValue(udt, ValueField{Name: "name", Value: TextValue("a")}, ValueField{Name: "name", Value: TextValue("b")}); err == nil {
+			if err := buildErr(UDTValue(udt, ValueField{Name: "name", Value: TextValue("a")}, ValueField{Name: "name", Value: TextValue("b")})); err == nil {
 				t.Fatal("duplicate UDT input name accepted")
 			}
-			if _, err := UDTValue(udt, ValueField{Name: "name", Value: TextValue("a")}, ValueField{Name: "unknown", Value: IntValue(1)}); err == nil {
+			if err := buildErr(UDTValue(udt, ValueField{Name: "name", Value: TextValue("a")}, ValueField{Name: "unknown", Value: IntValue(1)})); err == nil {
 				t.Fatal("unknown UDT field accepted")
 			}
 			other := dynamicTestMust(UDTType("ks", "other", ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "number", Type: integer}))
 			value := tests[4].value
-			if _, err := encodeValueBorrowed(other, DynamicCodec, value); err == nil {
+			if _, err := encodeValueBorrowed(other, ValueCodec, value); err == nil {
 				t.Fatal("wrong UDT identity accepted")
 			}
-			if _, err := encodeValueBorrowed(dynamicTestMust(ListType(text)), DynamicCodec, tests[1].value); err == nil {
+			if _, err := encodeValueBorrowed(ListType(text), ValueCodec, tests[1].value); err == nil {
 				t.Fatal("set variant encoded as list")
 			}
 		})
 		t.Run("BorrowingAndOwnedClone", func(t *testing.T) {
 			text := dynamicTestType(KindText)
-			list := dynamicTestMust(ListType(text))
+			list := ListType(text)
 			body := dynamicTestHex("0000000200000003e282ac0000000178")
 			parts := make([]wire.Span, len(body))
 			for i := range body {
@@ -507,7 +508,7 @@ func TestDynamic(t *testing.T) {
 			}
 			chain := dynamicTestMust(wire.NewChain(parts...))
 			lease := wire.NewLease(chain, nil)
-			value, err := DynamicCodec.Decode(valueReaderFromLease(list, CellPresent, chain, lease))
+			value, err := ValueCodec.Decode(valueReaderFromLease(list, CellPresent, chain, lease))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -556,13 +557,13 @@ func TestDynamic(t *testing.T) {
 				t.Fatal("scalar Clone did not detach")
 			}
 			blob := dynamicTestType(KindBlob)
-			blobs := dynamicTestMust(ListType(blob))
+			blobs := ListType(blob)
 			payload := []byte("payload")
 			descriptors := []Value{BlobValue(payload)}
-			input := dynamicTestMust(ListValue(blob, descriptors...))
+			input := ListValue(blob, descriptors...)
 			inputClone := input.Clone()
-			borrowed := dynamicTestMust(encodeValueBorrowed(blobs, DynamicCodec, input))
-			owned := dynamicTestMust(EncodeValue(blobs, DynamicCodec, input))
+			borrowed := dynamicTestMust(encodeValueBorrowed(blobs, ValueCodec, input))
+			owned := dynamicTestMust(encodeValueOwned(blobs, ValueCodec, input))
 			payload[0] = 'X'
 			descriptors[0] = BlobValue([]byte("replaced"))
 			clonedInputValues := dynamicTestDetach(inputClone.Elements(), cloneValue)
@@ -570,28 +571,28 @@ func TestDynamic(t *testing.T) {
 			if string(cloneBytes.ownedBytes()) != "payload" {
 				t.Fatal("input Clone kept borrowed descriptors or payload")
 			}
-			ownedValues := dynamicTestDetach(dynamicTestMust(DecodeValue(owned, DynamicCodec)).Elements(), cloneValue)
+			ownedValues := dynamicTestDetach(dynamicTestMust(decodeValue(owned, ValueCodec)).Elements(), cloneValue)
 			if b, _ := ownedValues[0].BytesView(); string(b.ownedBytes()) != "payload" {
 				t.Fatal("owned encoding retained caller payload")
 			}
-			borrowedValues := dynamicTestDetach(dynamicTestMust(DecodeValue(borrowed, DynamicCodec)).Elements(), cloneValue)
+			borrowedValues := dynamicTestDetach(dynamicTestMust(decodeValue(borrowed, ValueCodec)).Elements(), cloneValue)
 			if b, _ := borrowedValues[0].BytesView(); string(b.ownedBytes()) != "Xayload" {
 				t.Fatal("borrowed encoding did not retain source payload")
 			}
 		})
 		t.Run("ChecksTypeWithoutPayload", func(t *testing.T) {
 			for _, value := range []Value{NullValue(), UnsetValue()} {
-				if _, err := encodeValueBorrowed(DataType{}, DynamicCodec, value); err == nil {
+				if _, err := encodeValueBorrowed(DataType{}, ValueCodec, value); err == nil {
 					t.Fatal("invalid column type accepted for payload-free value")
 				}
 			}
-			large := dynamicTestMust(VectorType(dynamicTestType(KindDouble), 65535))
-			tooWide := dynamicTestMust(VectorType(large, 65535))
-			if err := DynamicCodec.CheckType(tooWide); err == nil {
+			large := VectorType(dynamicTestType(KindDouble), 65535)
+			tooWide := VectorType(large, 65535)
+			if err := ValueCodec.CheckType(tooWide); err == nil {
 				t.Fatal("vector aggregate width overflow was accepted")
 			}
 			for _, value := range []Value{NullValue(), UnsetValue()} {
-				if _, err := encodeValueBorrowed(tooWide, DynamicCodec, value); err == nil {
+				if _, err := encodeValueBorrowed(tooWide, ValueCodec, value); err == nil {
 					t.Fatal("invalid vector type bypassed by null/unset")
 				}
 			}
@@ -606,11 +607,11 @@ func TestDynamic(t *testing.T) {
 			integer := dynamicTestType(KindInt)
 			boolean := dynamicTestType(KindBoolean)
 			text := dynamicTestType(KindText)
-			list := dynamicTestMust(ListType(integer))
-			mapping := dynamicTestMust(MapType(text, integer))
-			tuple := dynamicTestMust(TupleType(integer))
-			fixed := dynamicTestMust(VectorType(integer, 2))
-			variable := dynamicTestMust(VectorType(text, 2))
+			list := ListType(integer)
+			mapping := MapType(text, integer)
+			tuple := TupleType(integer)
+			fixed := VectorType(integer, 2)
+			variable := VectorType(text, 2)
 			tests := []struct {
 				typ  DataType
 				body string
@@ -625,13 +626,13 @@ func TestDynamic(t *testing.T) {
 			for _, test := range tests {
 				t.Run(test.typ.String()+"/"+test.body, func(t *testing.T) {
 					encoded := dynamicTestMust(newEncodedValue(test.typ, CellPresent, BorrowBytes(dynamicTestHex(test.body))))
-					if v, err := DecodeValue(encoded, DynamicCodec); err == nil {
+					if v, err := decodeValue(encoded, ValueCodec); err == nil {
 						t.Fatalf("malformed body published a value: %s state %d", v.Type(), v.State())
 					}
 				})
 			}
 			// Enclosing framing is valid, but child scalar checks happen when requested.
-			listBool := dynamicTestMust(ListType(boolean))
+			listBool := ListType(boolean)
 			lazy := dynamicTestDecode(t, listBool, dynamicTestHex("0000000200000001010000000102"))
 			it := dynamicTestMust(lazy.iterElements())
 			if !it.Next() {
@@ -646,7 +647,7 @@ func TestDynamic(t *testing.T) {
 			if descriptorOf(it.Value().Type()) != nil {
 				t.Fatal("partial malformed value was published")
 			}
-			if _, err := encodeValueBorrowed(listBool, DynamicCodec, lazy); err == nil {
+			if _, err := encodeValueBorrowed(listBool, ValueCodec, lazy); err == nil {
 				t.Fatal("binding forwarded an unvalidated malformed child")
 			}
 			if values, err := dynamicTestCollect(lazy.Elements(), cloneValue); err == nil || values != nil {
@@ -677,8 +678,8 @@ func TestDynamic(t *testing.T) {
 				{"inet4", InetValue(netip.MustParseAddr("127.0.0.1")), "7f000001"},
 				{"inet6", InetValue(netip.MustParseAddr("::1")), "00000000000000000000000000000001"},
 				{"date", DateValue(-1), "7fffffff"},
-				{"time", TimeValue(42), "000000000000002a"},
-				{"timestamp", TimestampValue(-1), "ffffffffffffffff"},
+				{"time", TimeOfDayValue(42), "000000000000002a"},
+				{"timestamp", TimestampValue(time.UnixMilli(-1)), "ffffffffffffffff"},
 				{"duration", DurationValue(Duration{Months: 1, Days: 2, Nanoseconds: 3}), "020406"},
 				{"varint", VarintValue(integer), "ff7f"},
 				{"decimal", DecimalValue(Decimal{Scale: -2, Unscaled: integer}), "fffffffeff7f"},
@@ -748,11 +749,11 @@ func TestDynamic(t *testing.T) {
 				})
 			}
 			legacy := dynamicTestType(Kind(0x000A))
-			encoded, err := encodeValueBorrowed(legacy, DynamicCodec, TextValue("v"))
+			encoded, err := encodeValueBorrowed(legacy, ValueCodec, TextValue("v"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			value, err := DecodeValue(encoded, DynamicCodec)
+			value, err := decodeValue(encoded, ValueCodec)
 			if err != nil || value.Type().Kind() != KindText {
 				t.Fatal("legacy text ID did not decode as text", err)
 			}
@@ -769,10 +770,10 @@ func TestDynamic(t *testing.T) {
 				"invalid UTF-8":        TextValue(string([]byte{0xff})),
 				"wrong UUID version":   TimeUUIDValue(TimeUUID(uuid)),
 				"invalid inet":         InetValue(netip.Addr{}),
-				"time outside one day": TimeValue(TimeOfDay(nanosecondsPerDay)),
+				"time outside one day": TimeOfDayValue(TimeOfDay(nanosecondsPerDay)),
 				"mixed duration signs": DurationValue(Duration{Months: 1, Days: -1}),
 			} {
-				if _, err := EncodeValue(v.Type(), DynamicCodec, v); err == nil {
+				if _, err := encodeValueOwned(v.Type(), ValueCodec, v); err == nil {
 					t.Fatalf("%s accepted at encode", name)
 				}
 			}
@@ -782,27 +783,27 @@ func TestDynamic(t *testing.T) {
 		})
 		t.Run("StatesAndTrailingFields", func(t *testing.T) {
 			integer, text := dynamicTestType(KindInt), dynamicTestType(KindText)
-			list := dynamicTestMust(ListType(integer))
+			list := ListType(integer)
 			for _, typ := range []DataType{integer, text, list} {
-				encoded, err := encodeValueBorrowed(typ, DynamicCodec, NullValue())
+				encoded, err := encodeValueBorrowed(typ, ValueCodec, NullValue())
 				if err != nil {
 					t.Fatal(err)
 				}
-				decoded, err := DecodeValue(encoded, DynamicCodec)
+				decoded, err := decodeValue(encoded, ValueCodec)
 				if err != nil || decoded.State() != CellNull {
 					t.Fatal("null state lost", err)
 				}
-				unset, err := encodeValueBorrowed(typ, DynamicCodec, UnsetValue())
+				unset, err := encodeValueBorrowed(typ, ValueCodec, UnsetValue())
 				if err != nil || unset.State() != CellUnset {
 					t.Fatal("standalone unset failed", err)
 				}
-				if _, err := DecodeValue(unset, DynamicCodec); err == nil {
+				if _, err := decodeValue(unset, ValueCodec); err == nil {
 					t.Fatal("result unset accepted")
 				}
 			}
 			for _, kind := range []Kind{KindBoolean, KindTinyInt, KindSmallInt, KindInt, KindBigInt, KindFloat, KindDouble, KindDate, KindTime, KindTimestamp, KindUUID, KindTimeUUID, KindInet, KindVarint, KindDecimal} {
 				typ := dynamicTestType(kind)
-				empty := dynamicTestMust(EmptyValue(typ))
+				empty := EmptyValue(typ)
 				dynamicTestRoundTrip(t, empty, "")
 				got := dynamicTestDecode(t, typ, nil)
 				if got.State() != CellEmpty {
@@ -810,21 +811,21 @@ func TestDynamic(t *testing.T) {
 				}
 			}
 			for _, kind := range []Kind{KindCounter, KindDuration, KindASCII, KindText, KindBlob} {
-				if _, err := EmptyValue(dynamicTestType(kind)); err == nil {
+				if err := buildErr(EmptyValue(dynamicTestType(kind))); err == nil {
 					t.Fatalf("unsupported Empty for %s accepted", kind)
 				}
 			}
 			for _, value := range []Value{TextValue(""), BlobValue(nil), ASCIIValue("")} {
 				dynamicTestRoundTrip(t, value, "")
 			}
-			dynamicTestRoundTrip(t, dynamicTestMust(ListValue(integer)), "00000000")
-			if _, err := ListValue(integer, UnsetValue()); err == nil {
+			dynamicTestRoundTrip(t, ListValue(integer), "00000000")
+			if err := buildErr(ListValue(integer, UnsetValue())); err == nil {
 				t.Fatal("nested unset accepted")
 			}
-			if _, err := ListValue(integer, NullValue()); err == nil {
+			if err := buildErr(ListValue(integer, NullValue())); err == nil {
 				t.Fatal("null collection element accepted")
 			}
-			tuple := dynamicTestMust(TupleType(integer, text))
+			tuple := TupleType(integer, text)
 			truncated := dynamicTestDecode(t, tuple, dynamicTestHex("0000000400000001"))
 			values, err := dynamicTestCollect(truncated.Elements(), cloneValue)
 			if err != nil || len(values) != 2 || values[1].State() != CellNull || !values[1].Type().Equal(text) {
@@ -836,42 +837,42 @@ func TestDynamic(t *testing.T) {
 			if err != nil || len(fields) != 2 || fields[0].Value.State() != CellNull || fields[1].Value.State() != CellNull {
 				t.Fatal("omitted UDT trailing fields", err)
 			}
-			if _, err := TupleValue(tuple, IntValue(1), UnsetValue()); err == nil {
+			if err := buildErr(TupleValue(tuple, IntValue(1), UnsetValue())); err == nil {
 				t.Fatal("unset tuple member accepted")
 			}
 		})
 	})
 }
 
-// TestDynamicCodecContracts runs the Codec methods of DynamicCodec and of the
+// TestDynamicCodecContracts runs the Codec methods of ValueCodec and of the
 // plans it compiles that the encode and decode paths skip: a caller's own
-// codec that wraps DynamicCodec reaches Encode, and Clone and CheckType are
+// codec that wraps ValueCodec reaches Encode, and Clone and CheckType are
 // part of every Decoder and Encoder.
 func TestDynamicCodecContracts(t *testing.T) {
 	blob, integer := dynamicTestType(KindBlob), dynamicTestType(KindInt)
 	t.Run("WrappedEncode", func(t *testing.T) {
-		// The wrapper hides DynamicCodec's compiled form, so EncodeValue
+		// The wrapper hides ValueCodec's compiled form, so EncodeValue
 		// checks the type and calls Encode on every value.
-		wrapped := struct{ Codec[Value] }{DynamicCodec}
-		encoded := dynamicTestMust(EncodeValue(integer, wrapped, IntValue(7)))
+		wrapped := struct{ Codec[Value] }{ValueCodec}
+		encoded := dynamicTestMust(encodeValueOwned(integer, wrapped, IntValue(7)))
 		if got := hex.EncodeToString(encoded.Bytes().ownedBytes()); got != "00000007" {
 			t.Fatalf("wire body %s", got)
 		}
-		if decoded := dynamicTestMust(DecodeValue(encoded, wrapped)); dynamicTestMust(decoded.Int64()) != 7 {
+		if decoded := dynamicTestMust(decodeValue(encoded, wrapped)); dynamicTestMust(decoded.Int64()) != 7 {
 			t.Fatalf("decoded %v", decoded)
 		}
-		if _, err := EncodeValue(integer, wrapped, BlobValue([]byte("x"))); err == nil {
+		if _, err := encodeValueOwned(integer, wrapped, BlobValue([]byte("x"))); err == nil {
 			t.Fatal("Encode accepted a blob value for an int cell")
 		}
-		if err := DynamicCodec.Encode(nil, IntValue(7)); err == nil {
+		if err := ValueCodec.Encode(nil, IntValue(7)); err == nil {
 			t.Fatal("Encode accepted a nil writer")
 		}
 	})
 	t.Run("Clone", func(t *testing.T) {
 		body := []byte("payload")
 		value := dynamicTestDecode(t, blob, body)
-		cloned := DynamicCodec.Clone(value)
-		decoder := dynamicTestMust(compileValueDecoder(DynamicCodec, blob))
+		cloned := ValueCodec.Clone(value)
+		decoder := dynamicTestMust(compileValueDecoder(ValueCodec, blob))
 		compiledClone := decoder.Clone(value)
 		body[0] = 'P'
 		if got := dynamicTestMust(value.BytesView()).ownedBytes(); string(got) != "Payload" {
@@ -884,8 +885,8 @@ func TestDynamicCodecContracts(t *testing.T) {
 		}
 	})
 	t.Run("CompiledCheckType", func(t *testing.T) {
-		decoder := dynamicTestMust(compileValueDecoder(DynamicCodec, integer))
-		encoder := dynamicTestMust(compileValueEncoder(DynamicCodec, integer))
+		decoder := dynamicTestMust(compileValueDecoder(ValueCodec, integer))
+		encoder := dynamicTestMust(compileValueEncoder(ValueCodec, integer))
 		for name, check := range map[string]func(DataType) error{"Decoder": decoder.CheckType, "Encoder": encoder.CheckType} {
 			if err := check(integer); err != nil {
 				t.Errorf("%s CheckType(int) = %v", name, err)

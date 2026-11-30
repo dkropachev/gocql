@@ -26,7 +26,7 @@ func FuzzV2StreamingValues(f *testing.F) {
 	f.Add(byte(2), []byte{0, 0, 0, 4, 0, 0, 0, 0}, uint8(3))
 	f.Add(byte(3), []byte{255, 255, 255, 254}, uint8(1))
 	boolean, text, blob := BooleanType, TextType, BlobType
-	list := CodecTestMust(ListType(blob))
+	list := ListType(blob)
 	f.Fuzz(func(t *testing.T, kind byte, data []byte, chunk uint8) {
 		if len(data) > 4096 {
 			return

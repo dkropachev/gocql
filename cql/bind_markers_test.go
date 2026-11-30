@@ -44,10 +44,10 @@ func TestInferBindMarkers(t *testing.T) {
 	}
 
 	t.Run("Scalars", func(t *testing.T) {
-		list := func(e DataType) DataType { l, _ := ListType(e); return l }
-		set := func(e DataType) DataType { s, _ := SetType(e); return s }
-		m := func(k, v DataType) DataType { r, _ := MapType(k, v); return r }
-		tuple := func(a, b DataType) DataType { r, _ := TupleType(a, b); return r }
+		list := func(e DataType) DataType { l := ListType(e); return l }
+		set := func(e DataType) DataType { s := SetType(e); return s }
+		m := func(k, v DataType) DataType { r := MapType(k, v); return r }
+		tuple := func(a, b DataType) DataType { r := TupleType(a, b); return r }
 		for name, tc := range map[string]struct {
 			encoder any
 			want    DataType
@@ -129,7 +129,7 @@ func TestInferBindMarkers(t *testing.T) {
 			"named Param": Params(Param("id", UUIDCodec, func(r row) UUID { return r.ID })),
 			"ParamsOf":    MustParamsOf[row](),
 			"gap":         Params(ParamAt(1, UUIDCodec, func(r row) UUID { return r.ID })),
-			"dynamic":     OneParam(DynamicCodec),
+			"dynamic":     OneParam(ValueCodec),
 			"struct":      OneParamOf[row](),
 		} {
 			_, ok, err := inferBindMarkers(encoder)

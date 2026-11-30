@@ -27,10 +27,13 @@ import (
 // CQL literal. Clone detaches a decoded value from its
 // page.
 //
-// The constructors do not fail on a scalar payload: an invalid one, such as
-// a TextValue that is not UTF-8 or an InetValue with a zone, fails when the
-// value is bound. The zero Value has no type: binding it, or reading it with
-// an accessor, fails with a ValidationError.
+// The constructors do not return an error: an invalid scalar payload, such
+// as a TextValue that is not UTF-8 or an InetValue with a zone, fails when
+// the value is bound, and a value a constructor cannot build, such as a
+// TimestampValue out of range or a ListValue with an element of another
+// type, has the invalid DataType that holds the reason, which binding it,
+// every accessor and ValueAs return. The zero Value has no type: binding
+// it, or reading it with an accessor, fails with a ValidationError.
 type Value struct {
 	inet        netip.Addr
 	typ         DataType
@@ -107,15 +110,16 @@ func untypedMarker(v Value) bool {
 	return (v.state == CellNull || v.state == CellUnset) && descriptorOf(v.typ) == nil
 }
 
-// EmptyValue constructs an empty cell of t, rejecting types that cannot represent it.
-func EmptyValue(t DataType) (Value, error) {
-	if err := DynamicCodec.CheckType(t); err != nil {
-		return Value{}, err
+// EmptyValue constructs an empty cell of t. A type that cannot represent
+// one makes a Value that fails when it is used, as for ListValue.
+func EmptyValue(t DataType) Value {
+	if err := ValueCodec.CheckType(t); err != nil {
+		return failedValue(err)
 	}
 	if !emptySupported(t) {
-		return Value{}, typeValidation("type", "%s does not support Empty", t)
+		return failedValue(typeValidation("type", "%s does not support Empty", t))
 	}
-	return Value{typ: t, state: CellEmpty}, nil
+	return Value{typ: t, state: CellEmpty}
 }
 
 // BooleanValue constructs a dynamic CQL boolean value.
@@ -205,23 +209,43 @@ func InetValue(a netip.Addr) Value {
 	return v
 }
 
-// DateValue constructs a dynamic CQL date value.
+// DateValue constructs a dynamic CQL date value. Value.Time returns its
+// midnight UTC; build one from a time.Time with DateFromTime, which takes
+// the calendar date in the time's own location.
 func DateValue(n Date) Value { v := dynamicScalar(KindDate); v.bits = uint64(n); return v }
 
-// TimeValue constructs a dynamic CQL time value. A time outside one day fails
-// when the value is bound.
-func TimeValue(n TimeOfDay) Value {
+// TimeOfDayValue constructs a dynamic CQL time value, which Value.TimeOfDay
+// returns. A time outside one day fails when the value is bound.
+func TimeOfDayValue(n TimeOfDay) Value {
 	v := dynamicScalar(KindTime)
 	v.bits = uint64(n)
 	return v
 }
 
-// TimestampValue constructs a dynamic CQL timestamp value.
-func TimestampValue(n Timestamp) Value {
+// TimestampValue constructs a dynamic CQL timestamp value of t truncated to
+// the millisecond, which Value.Time returns as a UTC time. Like
+// TimestampTimeCodec it rejects the zero time.Time and a time outside the
+// int64 millisecond range; the error is deferred, as for TextValue: the
+// value has the invalid DataType that reports it, and binding it or reading
+// it with an accessor fails with it. A Timestamp ts builds the value of
+// TimestampValue(ts.Time()), which is in range.
+func TimestampValue(t time.Time) Value {
+	if t.IsZero() {
+		return failedValue(&ValidationError{Field: "value", Err: errZeroTime})
+	}
+	ts, ok := timestampFromTime(t)
+	if !ok {
+		return failedValue(&ValidationError{Field: "value", Err: errTimestampRange})
+	}
 	v := dynamicScalar(KindTimestamp)
-	v.bits = uint64(n)
+	v.bits = uint64(ts)
 	return v
 }
+
+// failedValue is a Value a constructor could not build: its type is the
+// invalid DataType of err, which binding the value and every accessor
+// return.
+func failedValue(err error) Value { return Value{typ: failedType(err)} }
 
 // DurationValue constructs a dynamic CQL duration value. Components with mixed
 // signs fail when the value is bound.
@@ -437,9 +461,10 @@ func (v Value) Clone() Value {
 	return v
 }
 
-// DynamicCodec checks and serializes the explicit variant selected by
-// Value.Type, and decodes any cell into a Value.
-var DynamicCodec Codec[Value] = dynamicCodec{}
+// ValueCodec checks and serializes the explicit variant selected by
+// Value.Type, and decodes any cell into a Value. A `codec=DynamicCodec`
+// tag, its name before the thirteenth review pass, still names it.
+var ValueCodec Codec[Value] = dynamicCodec{}
 
 type dynamicCodec struct{}
 
@@ -660,7 +685,7 @@ func checkDynamicValue(t DataType, v Value, nested bool) error {
 	return nil
 }
 func dynamicAggregate(t DataType, kind Kind, values []Value) (Value, error) {
-	if err := DynamicCodec.CheckType(t); err != nil {
+	if err := ValueCodec.CheckType(t); err != nil {
 		return Value{}, err
 	}
 	return dynamicAggregateChecked(t, kind, values)
@@ -699,64 +724,66 @@ func dynamicAggregateChecked(t DataType, kind Kind, values []Value) (Value, erro
 	return Value{typ: t, values: values, count: len(values)}, nil
 }
 
+// The aggregate constructors, ListValue, SetValue, TupleValue, VectorValue,
+// MapValue and UDTValue, and EmptyValue do not return an error, so a value
+// is written inline as a scalar is. A value they cannot build, such as an
+// element of another type, a NULL list element or an unknown UDT field, has
+// the invalid DataType that holds the reason, as a TimestampValue out of
+// range does: binding it, its accessors and ValueAs fail with that reason,
+// and String prints it.
+
 // ListValue constructs a dynamic list of element values, validating each
 // against element. The value keeps a slice passed as values..., so it and
 // borrowed values must remain unchanged until captured; Clone detaches them.
-func ListValue(element DataType, values ...Value) (Value, error) {
-	t, err := ListType(element)
-	if err != nil {
-		return Value{}, err
-	}
-	return dynamicAggregate(t, KindList, values)
+func ListValue(element DataType, values ...Value) Value {
+	return builtValue(dynamicAggregate(ListType(element), KindList, values))
 }
 
 // SetValue constructs a dynamic set of element values, validating each
 // against element. The value keeps a slice passed as values..., so it and
 // borrowed values must remain unchanged until captured; Clone detaches them.
-func SetValue(element DataType, values ...Value) (Value, error) {
-	t, err := SetType(element)
-	if err != nil {
-		return Value{}, err
-	}
-	return dynamicAggregate(t, KindSet, values)
+func SetValue(element DataType, values ...Value) Value {
+	return builtValue(dynamicAggregate(SetType(element), KindSet, values))
 }
 
 // TupleValue constructs a dynamic tuple value of type t, validating each
 // member against t. The value keeps a slice passed as values..., so it and
 // borrowed values must remain unchanged until captured; Clone detaches them.
-func TupleValue(t DataType, values ...Value) (Value, error) {
-	return dynamicAggregate(t, KindTuple, values)
+func TupleValue(t DataType, values ...Value) Value {
+	return builtValue(dynamicAggregate(t, KindTuple, values))
 }
 
 // VectorValue constructs a dynamic vector of element values, whose
 // dimension is the number of values, validating each against element.
 // The value keeps a slice passed as values..., so it and borrowed values
 // must remain unchanged until captured; Clone detaches them.
-func VectorValue(element DataType, values ...Value) (Value, error) {
+func VectorValue(element DataType, values ...Value) Value {
 	if len(values) > math.MaxUint16 {
-		return Value{}, typeValidation("dimension", "vector dimension %d exceeds 65535", len(values))
+		return failedValue(typeValidation("dimension", "vector dimension %d exceeds 65535", len(values)))
 	}
-	t, err := VectorType(element, uint16(len(values)))
-	if err != nil {
-		return Value{}, err
-	}
-	return dynamicAggregate(t, KindVector, values)
+	return builtValue(dynamicAggregate(VectorType(element, uint16(len(values))), KindVector, values))
 }
 
 // MapValue constructs a dynamic map of key and value types, validating each
 // entry against them. The value keeps a slice passed as entries..., so it
 // and borrowed values must remain unchanged until captured; Clone detaches
 // them.
-func MapValue(key, value DataType, entries ...ValueEntry) (Value, error) {
-	t, err := MapType(key, value)
-	if err != nil {
-		return Value{}, err
+func MapValue(key, value DataType, entries ...ValueEntry) Value {
+	t := MapType(key, value)
+	if err := ValueCodec.CheckType(t); err != nil {
+		return failedValue(err)
 	}
-	if err := DynamicCodec.CheckType(t); err != nil {
-		return Value{}, err
-	}
-	return mapValueChecked(t, entries)
+	return builtValue(mapValueChecked(t, entries))
 }
+
+// builtValue returns v, or the failed Value of err.
+func builtValue(v Value, err error) Value {
+	if err != nil {
+		return failedValue(err)
+	}
+	return v
+}
+
 func mapValueChecked(t DataType, entries []ValueEntry) (Value, error) {
 	if t.Kind() != KindMap {
 		return Value{}, typeValidation("type", "expected map, got %s", t)
@@ -780,11 +807,11 @@ func mapValueChecked(t DataType, entries []ValueEntry) (Value, error) {
 // value does not name is bound as NULL, as CQL stores a field never set.
 // The value keeps a slice passed as fields..., so it and borrowed values must
 // remain unchanged until captured; Clone detaches them.
-func UDTValue(t DataType, fields ...ValueField) (Value, error) {
-	if err := DynamicCodec.CheckType(t); err != nil {
-		return Value{}, err
+func UDTValue(t DataType, fields ...ValueField) Value {
+	if err := ValueCodec.CheckType(t); err != nil {
+		return failedValue(err)
 	}
-	return udtValueChecked(t, fields)
+	return builtValue(udtValueChecked(t, fields))
 }
 func udtValueChecked(t DataType, fields []ValueField) (Value, error) {
 	if t.Kind() != KindUDT {
@@ -818,7 +845,7 @@ func (dynamicCodec) Encode(w *ValueWriter, v Value) error {
 	if w == nil {
 		return typeValidation("writer", "nil writer")
 	}
-	if err := DynamicCodec.CheckType(w.Type()); err != nil {
+	if err := ValueCodec.CheckType(w.Type()); err != nil {
 		return err
 	}
 	return encodeDynamicChecked(w, v)
@@ -888,7 +915,7 @@ func encodeDynamicChecked(w *ValueWriter, v Value) error {
 	case KindTimeUUID:
 		return encodeDynamicScalar(w, TimeUUIDCodec, TimeUUID(v.uuid))
 	case KindInet:
-		return encodeDynamicScalar(w, InetCodec, v.inet)
+		return encodeDynamicScalar(w, AddrCodec, v.inet)
 	case KindDate:
 		return encodeDynamicScalar(w, DateCodec, Date(v.bits))
 	case KindTime:
@@ -929,7 +956,7 @@ func decodeDynamicScalar[T any](r ValueReader, c Decoder[T], makeValue func(T) V
 	return v, nil
 }
 func (dynamicCodec) Decode(r ValueReader) (Value, error) {
-	if err := DynamicCodec.CheckType(r.Type()); err != nil {
+	if err := ValueCodec.CheckType(r.Type()); err != nil {
 		return Value{}, err
 	}
 	return decodeDynamicChecked(r)
@@ -978,13 +1005,13 @@ func decodeDynamicWithPlan(r ValueReader, shape *streamValidationPlan) (Value, e
 	case KindTimeUUID:
 		return decodeDynamicScalar(r, TimeUUIDCodec, func(u TimeUUID) Value { return Value{uuid: UUID(u)} })
 	case KindInet:
-		return decodeDynamicScalar(r, InetCodec, func(a netip.Addr) Value { return Value{inet: a} })
+		return decodeDynamicScalar(r, AddrCodec, func(a netip.Addr) Value { return Value{inet: a} })
 	case KindDate:
 		return decodeDynamicScalar(r, DateCodec, DateValue)
 	case KindTime:
 		return decodeDynamicScalar(r, TimeOfDayCodec, func(n TimeOfDay) Value { return Value{bits: uint64(n)} })
 	case KindTimestamp:
-		return decodeDynamicScalar(r, TimestampCodec, TimestampValue)
+		return decodeDynamicScalar(r, TimestampCodec, func(n Timestamp) Value { return Value{bits: uint64(n)} })
 	case KindDuration:
 		return decodeDynamicScalar(r, DurationCodec, func(d Duration) Value { return Value{duration: d} })
 	case KindVarint:
@@ -1351,7 +1378,7 @@ type namedDynamicParamsPlan struct {
 
 func checkDynamicColumns(columns Columns) error {
 	for i, c := range columnSlice(columns) {
-		if err := DynamicCodec.CheckType(c.Type); err != nil {
+		if err := ValueCodec.CheckType(c.Type); err != nil {
 			return &CodecError{Column: c.Name, Index: i, Stage: CodecStageCompile, Err: err}
 		}
 	}
@@ -1650,7 +1677,7 @@ func (c checkedDynamicDecoder) Decode(r ValueReader) (Value, error) {
 }
 func (c checkedDynamicDecoder) Clone(v Value) Value { return v.Clone() }
 func (dynamicCodec) compileValueDecoder(t DataType) (Decoder[Value], error) {
-	if err := DynamicCodec.CheckType(t); err != nil {
+	if err := ValueCodec.CheckType(t); err != nil {
 		return nil, err
 	}
 	shape, err := compileStreamValidation(t, 0)
@@ -1684,7 +1711,7 @@ func (c checkedDynamicEncoder) Encode(w *ValueWriter, v Value) error {
 	return encodeDynamicChecked(w, v)
 }
 func (dynamicCodec) compileValueEncoder(t DataType) (Encoder[Value], error) {
-	if err := DynamicCodec.CheckType(t); err != nil {
+	if err := ValueCodec.CheckType(t); err != nil {
 		return nil, err
 	}
 	shape, err := compileStreamValidation(t, 0)

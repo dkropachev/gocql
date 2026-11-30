@@ -11,14 +11,34 @@ import (
 // nil pointer encodes NULL, and NULL decodes to nil. A present value
 // decodes into a newly allocated T. Struct mappings use it for *T fields.
 func PointerCodec[T any](base Codec[T]) Codec[*T] {
-	return pointerCodec[T]{base: base}
+	if base == nil {
+		return pointerCodec[T]{nilBase: true}
+	}
+	return pointerCodec[T]{enc: base, dec: base}
 }
 
+// PointerEncoder encodes a *T with base, as PointerCodec does: a nil
+// pointer encodes NULL.
+func PointerEncoder[T any](base Encoder[T]) Encoder[*T] {
+	return pointerEncoder[T]{c: pointerCodec[T]{enc: base, nilBase: base == nil}}
+}
+
+// PointerDecoder decodes a *T with base, as PointerCodec does: NULL decodes
+// to nil and a present value into a newly allocated T.
+func PointerDecoder[T any](base Decoder[T]) Decoder[*T] {
+	return pointerDecoder[T]{c: pointerCodec[T]{dec: base, nilBase: base == nil}}
+}
+
+// pointerCodec maps a *T with enc and dec, either of which is nil for a
+// PointerDecoder or a PointerEncoder; encoder and decoder are them
+// compiled for typ.
 type pointerCodec[T any] struct {
-	base    Codec[T]
+	enc     Encoder[T]
+	dec     Decoder[T]
 	encoder Encoder[T]
 	decoder Decoder[T]
 	typ     DataType
+	nilBase bool
 }
 
 func (c pointerCodec[T]) CheckType(t DataType) error {
@@ -29,10 +49,14 @@ func (c pointerCodec[T]) CheckType(t DataType) error {
 		}
 		return typeValidation("type", "compiled wrapper metadata changed")
 	}
-	if c.base == nil {
+	if c.nilBase {
 		return errors.New("gocql: nil pointer codec")
 	}
-	return c.base.CheckType(t)
+	// PointerCodec's base is both enc and dec, so checking enc checks it.
+	if c.enc != nil {
+		return c.enc.CheckType(t)
+	}
+	return c.dec.CheckType(t)
 }
 
 func (c pointerCodec[T]) typeGuard(t DataType) error {
@@ -54,7 +78,7 @@ func (c pointerCodec[T]) Encode(w *ValueWriter, v *T) error {
 	}
 	encoder := c.encoder
 	if encoder == nil {
-		encoder = c.base
+		encoder = c.enc
 	}
 	return encoder.Encode(w, *v)
 }
@@ -71,7 +95,7 @@ func (c pointerCodec[T]) Decode(r ValueReader) (*T, error) {
 	}
 	decoder := c.decoder
 	if decoder == nil {
-		decoder = c.base
+		decoder = c.dec
 	}
 	v := new(T)
 	if err := decodeValueInto(decoder, r, v); err != nil {
@@ -85,15 +109,15 @@ func (c pointerCodec[T]) Clone(v *T) *T {
 		return nil
 	}
 	out := new(T)
-	*out = c.base.Clone(*v)
+	*out = c.dec.Clone(*v)
 	return out
 }
 
 func (c pointerCodec[T]) compileValueEncoder(t DataType) (Encoder[*T], error) {
-	if c.base == nil {
+	if c.nilBase {
 		return nil, errors.New("gocql: nil pointer codec")
 	}
-	base, err := compileValueEncoder(Encoder[T](c.base), t)
+	base, err := compileValueEncoder(c.enc, t)
 	if err != nil {
 		return nil, err
 	}
@@ -102,13 +126,43 @@ func (c pointerCodec[T]) compileValueEncoder(t DataType) (Encoder[*T], error) {
 }
 
 func (c pointerCodec[T]) compileValueDecoder(t DataType) (Decoder[*T], error) {
-	if c.base == nil {
+	if c.nilBase {
 		return nil, errors.New("gocql: nil pointer codec")
 	}
-	base, err := compileValueDecoder(Decoder[T](c.base), t)
+	base, err := compileValueDecoder(c.dec, t)
 	if err != nil {
 		return nil, err
 	}
 	c.decoder, c.typ = base, t
 	return c, nil
+}
+
+// pointerEncoder is PointerEncoder's encoder: a pointerCodec with only an
+// encoder.
+type pointerEncoder[T any] struct{ c pointerCodec[T] }
+
+func (e pointerEncoder[T]) CheckType(t DataType) error        { return e.c.CheckType(t) }
+func (e pointerEncoder[T]) Encode(w *ValueWriter, v *T) error { return e.c.Encode(w, v) }
+func (e pointerEncoder[T]) compileValueEncoder(t DataType) (Encoder[*T], error) {
+	c, err := e.c.compileValueEncoder(t)
+	if err != nil {
+		return nil, err
+	}
+	return pointerEncoder[T]{c: c.(pointerCodec[T])}, nil
+}
+
+// pointerDecoder is PointerDecoder's decoder: a pointerCodec with only a
+// decoder.
+type pointerDecoder[T any] struct{ c pointerCodec[T] }
+
+func (d pointerDecoder[T]) CheckType(t DataType) error        { return d.c.CheckType(t) }
+func (d pointerDecoder[T]) Decode(r ValueReader) (*T, error)  { return d.c.Decode(r) }
+func (d pointerDecoder[T]) DecodeNull(t DataType) (*T, error) { return d.c.DecodeNull(t) }
+func (d pointerDecoder[T]) Clone(v *T) *T                     { return d.c.Clone(v) }
+func (d pointerDecoder[T]) compileValueDecoder(t DataType) (Decoder[*T], error) {
+	c, err := d.c.compileValueDecoder(t)
+	if err != nil {
+		return nil, err
+	}
+	return pointerDecoder[T]{c: c.(pointerCodec[T])}, nil
 }

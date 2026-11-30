@@ -5,7 +5,6 @@ package cql_test
 
 import (
 	"fmt"
-	"log"
 
 	"github.com/scylladb/gocql/v2/cql"
 )
@@ -24,11 +23,8 @@ func ExampleStreamRowInto() {
 		cql.StreamColumn("payload", cql.StreamByteSlice, func(r *download) *[]byte { return &r.Payload }),
 		cql.StreamColumn("pieces", cql.StreamList(cql.StreamByteSlice), func(r *download) *[][]byte { return &r.Pieces }),
 	)
-	pieces, err := cql.ListType(cql.BlobType)
-	if err != nil {
-		log.Fatal(err)
-	}
-	_, err = decoder.Compile(cql.NewColumns(
+	pieces := cql.ListType(cql.BlobType)
+	_, err := decoder.Compile(cql.NewColumns(
 		cql.ColumnSpec{Name: "id", Type: cql.IntType},
 		cql.ColumnSpec{Name: "payload", Type: cql.BlobType},
 		cql.ColumnSpec{Name: "pieces", Type: pieces},

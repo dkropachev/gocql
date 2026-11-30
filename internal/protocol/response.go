@@ -317,14 +317,14 @@ func (p *TypedParser) dataType(depth int) cql.DataType {
 	case cql.KindList, cql.KindSet:
 		element := p.dataType(depth + 1)
 		if kind == cql.KindList {
-			result, err = cql.ListType(element)
+			result, err = Checked(cql.ListType(element))
 		} else {
-			result, err = cql.SetType(element)
+			result, err = Checked(cql.SetType(element))
 		}
 	case cql.KindMap:
 		key := p.dataType(depth + 1)
 		element := p.dataType(depth + 1)
-		result, err = cql.MapType(key, element)
+		result, err = Checked(cql.MapType(key, element))
 	case cql.KindTuple:
 		n := int(p.U16())
 		if int64(n) > p.Cursor.Remaining()/2 {
@@ -339,7 +339,7 @@ func (p *TypedParser) dataType(depth int) cql.DataType {
 		for i := range fields {
 			fields[i] = p.dataType(depth + 1)
 		}
-		result, err = cql.TupleType(fields...)
+		result, err = Checked(cql.TupleType(fields...))
 	case cql.KindUDT:
 		keyspace, name := p.Str(), p.Str()
 		n := int(p.U16())
@@ -383,7 +383,7 @@ func (p *TypedParser) dataType(depth int) cql.DataType {
 				err = parseErr
 				break
 			}
-			result, err = cql.VectorType(element, uint16(dim))
+			result, err = Checked(cql.VectorType(element, uint16(dim)))
 		} else {
 			// Any other class is an application type whose values are
 			// opaque bytes.

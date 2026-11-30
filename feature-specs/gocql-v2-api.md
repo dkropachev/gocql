@@ -54,12 +54,12 @@ var ASCIIType, BigIntType, BlobType, BooleanType, CounterType, DecimalType,
     DoubleType, FloatType, IntType, TextType, TimestampType, UUIDType,
     VarintType, TimeUUIDType, InetType, DateType, TimeType,
     SmallIntType, TinyIntType, DurationType DataType // predeclared scalars; treat as constants
-func ListType(element DataType) (DataType, error)
-func SetType(element DataType) (DataType, error)
-func MapType(key, value DataType) (DataType, error)
-func TupleType(fields ...DataType) (DataType, error)
+func ListType(element DataType) DataType // an invalid element makes an invalid type
+func SetType(element DataType) DataType
+func MapType(key, value DataType) DataType
+func TupleType(fields ...DataType) DataType
 func UDTType(keyspace, name string, fields ...ColumnSpec) (DataType, error)
-func VectorType(element DataType, dimension uint16) (DataType, error)
+func VectorType(element DataType, dimension uint16) DataType
 func NewColumns(columns ...ColumnSpec) Columns
 func ParseDataType(string) (DataType, error) // "map<text, frozen<list<int>>>"; no UDTs
 func MustParseDataType(string) DataType
@@ -134,7 +134,7 @@ destination pointers or capture per-call mutable state.
 RowDecoder.Clone is required independently of Compile: it recursively detaches
 the logical Go value using its declared field codecs, without needing actual
 server metadata, a prior successful plan, or retained decode state. This makes
-TupleDecoder/UDTDecoder.Clone correct after standalone DecodeValue as well as
+TupleDecoder/UDTDecoder.Clone correct after standalone ValueAs as well as
 normal row execution. The driver detaches a custom plan's rows with the Clone
 of the RowDecoder that compiled it; a plan has no Clone of its own. Row, OneColumn, PairRows,
 ConvertRows, CASRows, DynamicRows and every custom RowDecoder implement the
@@ -183,7 +183,7 @@ func (r *RowReader) SkipColumn() error
 Native cells have three framing states: present, null (-1), and unset (-2).
 CellEmpty is a logical supported-type state over present zero-length wire
 bytes, never a fourth negative sentinel. A decoder sees one shape for it:
-DecodeValue passes an EncodedValue in CellEmpty as CellPresent with an empty body,
+ValueAs passes a Value in CellEmpty as CellPresent with an empty body,
 as a response holds it. Empty() checks type support, writes no
 body, and cannot coexist with payload/Null/Unset writes. Unknown CellState
 values fail validation. Null/Unset cannot follow or precede payload writes in a
@@ -196,14 +196,14 @@ parameter encoding never sends a request.
 
 ## Standalone serialization
 
-Binary fixtures and applications can use the same checked generic codecs without
-opening a session. EncodedValue holds an immutable descriptor, state and
-segmented body. Its constructor validates state/body consistency, not scalar
-semantics; DecodeValue validates type and payload. NewEncodedValue requires zero
-body for Null/Unset/Empty, validates descriptors and rejects unknown states;
-Empty also requires a MaybeEmptyCodec-supported type. Its logical Empty state is
-normalized to CellPresent zero bytes for ValueReader, so the selected decoder
-determines meaning. Wire readers likewise report CellPresent for length zero;
+Applications can use the same checked generic codecs without opening a
+session, through a dynamic Value: ValueOf encodes a typed value with its
+encoder and decodes the bytes into a Value, which owns them, and ValueAs
+encodes a Value and decodes it with a typed decoder. There is no public
+encoded-bytes type (the thirteenth review pass removed EncodedValue,
+NewEncodedValue, EncodeValue and DecodeValue). A Value's logical Empty state
+is normalized to CellPresent zero bytes for ValueReader, so the selected
+decoder determines meaning. Wire readers likewise report CellPresent for length zero;
 text/blob zero bytes always remain ordinary present values. MaybeEmptyCodec
 interprets supported zero-byte bodies as Empty, while ordinary fixed-width
 codecs reject invalid zero widths. Dynamic Value exposes logical Empty only for
@@ -212,24 +212,13 @@ standalone representation or a top-level binding, never in a result decode.
 
 ```go
 // package cql
-type EncodedValue struct { /* private type, state and Bytes */ }
-func NewEncodedValue(DataType, CellState, []byte) (EncodedValue, error) // borrows the body
-func (v EncodedValue) Type() DataType
-func (v EncodedValue) State() CellState
-func (v EncodedValue) Bytes() Bytes
-func (v EncodedValue) Clone() EncodedValue
-func EncodeValue[T any](DataType, Encoder[T], T) (EncodedValue, error) // owned
-func DecodeValue[T any](EncodedValue, Decoder[T]) (T, error)
+func ValueOf[T any](DataType, Encoder[T], T) (Value, error) // owned
+func ValueAs[T any](Value, Decoder[T]) (T, error)
 ```
 
-Borrowed encoded values require caller payload lifetime and immutability while
-any encoded value/decoded view is used; these synchronous helpers start no
-background work. They do not retain source page leases: the caller must retain
-those leases separately. Original received views detect a released owner, but a
-derived standalone encoded span cannot detect that its externally owned source
-was released. Use EncodeValue or Clone to detach. EncodeValue clones
-caller-backed payload once, sharing already-owned scalar encoding. Clone
-detaches bytes explicitly. These functions call the exact
+These synchronous helpers start no background work and do not retain source
+page leases. ValueOf copies caller-backed payload; Clone detaches a decoded
+Value's bytes explicitly. These functions call the exact
 ValueWriter/ValueReader used in request binding and result decoding; no second
 serialization implementation is permitted.
 
@@ -304,23 +293,20 @@ func ParamsOf[P any](...StructOption) (ParamEncoder[P], error)
 func MustParamsOf[P any](...StructOption) ParamEncoder[P]
 func RowOf[R any](...StructOption) (RowDecoder[R], error)
 func MustRowOf[R any](...StructOption) RowDecoder[R]
-func UDTCodecOf[T any](...StructOption) (Codec[T], error)
-func MustUDTCodecOf[T any](...StructOption) Codec[T]
-func TupleCodecOf[T any](...StructOption) (Codec[T], error) // members by field position
-func MustTupleCodecOf[T any](...StructOption) Codec[T]
+func UDTCodec[T any](ParamEncoder[T], RowDecoder[T], ...StructOption) Codec[T]
 func PairCodec[A, B any](Codec[A], Codec[B]) Codec[Pair[A, B]] // tuple<a, b>
-func CodecOf[T any](...StructOption) (Codec[T], error) // a field's derived codec; WithCodec only
+func CodecOf[T any](...StructOption) (Codec[T], error) // a field's derived codec; a struct maps a UDT or a tuple
 func MustCodecOf[T any](...StructOption) Codec[T]
 func OneParamOf[T any](...StructOption) ParamEncoder[T] // OneParam(derived); errors at Compile
 func OneColumnOf[T any](...StructOption) RowDecoder[T]  // OneColumn(derived); errors at Compile
 func WithCodec[V any](Codec[V]) StructOption
 func WithEncoder[V any](Encoder[V]) StructOption
 func ReuseBuffers() StructOption
-func IgnoreUnknownFields() StructOption    // RowOf, StreamRowOf, UDTs: skip unmapped database fields
-func AllowMissingFields() StructOption   // UDTs: struct fields the UDT lacks
+func IgnoreUnknownFields() StructOption    // RowOf, StreamRowOf, CodecOf, UDTs: skip unmapped database fields
+func AllowMissingFields() StructOption   // CodecOf, UDTs: struct fields the UDT lacks
 func UDTName(keyspace, name string) StructOption
 func UDTNameOf(DataType) (StructOption, error)
-func NullAsZero() StructOption           // RowOf, StreamRowOf, TupleCodecOf: NULL leaves a field zero
+func NullAsZero() StructOption           // RowOf, StreamRowOf, CodecOf: NULL leaves a field zero
 func NilAsUnset() StructOption           // ParamsOf: a nil pointer, slice or map binds UNSET
 func Bind[T any](T) BindValue[T]
 func BindNull[T any]() BindValue[T]
@@ -351,11 +337,12 @@ field of type T derives, and `OneParamOf[T]`/`OneColumnOf[T]` bind or decode one
 value with it. A NULL cell fails a field that
 cannot hold it with `ErrNull` unless the field's tag has `nullzero` or the
 mapping `NullAsZero`; a nil pointer, slice or map binds NULL unless the tag
-has `nilunset` or the mapping `NilAsUnset`, which bind UNSET. `UDTCodecOf`
-maps a UDT's fields to struct T the same way, by name, with `UDTName`,
-`IgnoreUnknownFields` and `AllowMissingFields`; its fields always decode NULL,
-and a trailing field the value predates, as zero. `TupleCodecOf` maps a
-tuple's members to T's fields by position. Options are not generic, so
+has `nilunset` or the mapping `NilAsUnset`, which bind UNSET. `CodecOf`
+maps a UDT's fields to struct T the same way, by name, with `UDTName`
+(which also rejects a tuple), `IgnoreUnknownFields` and
+`AllowMissingFields`; its fields always decode NULL, and a trailing field the
+value predates, as zero. It maps a tuple's members to T's fields by
+position, NULL as zero with `NullAsZero`. Options are not generic, so
 `WithCodec(c)` infers V from c; a constructor rejects an option it does not
 apply with a ValidationError. A struct mapping's parameters reject two
 `?` markers the server names alike, as it names both markers of
@@ -420,8 +407,8 @@ var TimestampTimeCodec Codec[time.Time] // timestamp: UTC, millisecond instant; 
 var DurationCodec Codec[Duration]
 var UUIDCodec Codec[UUID]                     // uuid and timeuuid; version 1 checked into timeuuid
 var TimeUUIDCodec Codec[TimeUUID]
-var InetCodec Codec[netip.Addr]
-var InetIPCodec Codec[net.IP]           // inet; nil is NULL; the net.IP field default
+var AddrCodec Codec[netip.Addr]
+var IPCodec Codec[net.IP]           // inet; nil is NULL; the net.IP field default
 var VarintCodec Codec[Varint]            // decodes an owned Varint
 var VarintViewCodec Codec[Bytes]         // varint body as a borrowed view
 var VarintBigIntCodec Codec[*big.Int]    // varint; nil is NULL
@@ -434,8 +421,9 @@ func ConvertCodec[A, B any](Codec[B], func(A) (B, error), func(B) (A, error)) Co
 func ConvertEncoder[A, B any](Encoder[B], func(A) (B, error)) Encoder[A]
 func ConvertDecoder[A, B any](Decoder[B], func(B) (A, error)) Decoder[A]
 var TimeDurationCodec Codec[time.Duration] // duration without months or days; time in [0, 24h)
-func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode func([]byte) (T, error)) Codec[T]
+func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode func([]byte) (T, error)) Codec[T] // decode borrows
 func TextMarshalerCodec[T any, PT interface{ *T; encoding.TextMarshaler; encoding.TextUnmarshaler }]() Codec[T]
+func BinaryMarshalerCodec[T any, PT interface{ *T; encoding.BinaryMarshaler; encoding.BinaryUnmarshaler }]() Codec[T]
 type NullDecoder[T any] interface{ DecodeNull(DataType) (T, error) } // opts a Decoder in to NULL
 func ValueAs[T any](Value, Decoder[T]) (T, error)
 func ValueOf[T any](DataType, Encoder[T], T) (Value, error)
@@ -458,10 +446,10 @@ func ParseDecimal(string) (Decimal, error) // "12.30", "-7", "1.23E+5"
 func (d Decimal) Rat() *big.Rat
 func VarintFromBytes([]byte) (Varint, error) // copies
 func (d Duration) TimeDuration() (time.Duration, error) // fails with months or days
-func DurationFromTime(time.Duration) Duration
-func DateFromTime(time.Time) (Date, error) // the date in t's own location
+func DurationFromTimeDuration(time.Duration) Duration
+func DateFromTime(time.Time) Date // the date in t's own location; saturates
 func (d Date) Time() time.Time
-func TimestampFromTime(time.Time) (Timestamp, error)
+func TimestampFromTime(time.Time) Timestamp // saturates
 func (t Timestamp) Time() time.Time
 // String on Varint, Decimal, Date, TimeOfDay, Timestamp and Duration;
 // MarshalText/UnmarshalText on each, String's form and the Parse function's
@@ -495,7 +483,7 @@ unmarshals back to it; Nullable represents NULL.
 VectorType has Kind KindVector, a driver-defined kind that is not a native
 protocol type ID, plus Dimension. The zero DataType has Kind KindInvalid,
 also driver-defined. CustomType(class) is a KindCustom type whose values are
-opaque bytes, which ByteSliceCodec, BytesViewCodec and DynamicCodec read;
+opaque bytes, which ByteSliceCodec, BytesViewCodec and ValueCodec read;
 result metadata maps the classes of native types and vectors specially and
 any other class to CustomType. ScalarType(KindCustom) fails.
 
@@ -569,11 +557,17 @@ func (t Text) Copy() (string, error)  // the one way to extract an owned string
 
 type Entry[K, V any] struct { Key K; Value V }
 func SliceCodec[T any](Codec[T]) Codec[[]T] // list, set or vector, per the column
+func SliceEncoder[T any](Encoder[T]) Encoder[[]T]
+func SliceDecoder[T any](Decoder[T]) Decoder[[]T]
 func PointerCodec[T any](Codec[T]) Codec[*T] // nil is NULL
+func PointerEncoder[T any](Encoder[T]) Encoder[*T]
+func PointerDecoder[T any](Decoder[T]) Decoder[*T]
 func ListCodec[T any](Codec[T]) Codec[[]T]
 func SetCodec[T any](Codec[T]) Codec[[]T]
 func MapEntriesCodec[K, V any](Codec[K], Codec[V]) Codec[[]Entry[K, V]]
 func MapCodec[K comparable, V any](Codec[K], Codec[V]) Codec[map[K]V]
+func MapEncoder[K comparable, V any](Encoder[K], Encoder[V]) Encoder[map[K]V]
+func MapDecoder[K comparable, V any](Decoder[K], Decoder[V]) Decoder[map[K]V]
 func VectorCodec[T any](Codec[T]) Codec[[]T]
 func ListEncoder[T any](Encoder[T]) Encoder[[]T]
 func SetEncoder[T any](Encoder[T]) Encoder[[]T]
@@ -588,6 +582,7 @@ func TupleDecoder[T any](RowDecoder[T]) Decoder[T]
 func TupleCodec[T any](ParamEncoder[T], RowDecoder[T]) Codec[T]
 func UDTEncoder[T any](ParamEncoder[T], ...StructOption) Encoder[T] // UDTName, IgnoreUnknownFields, AllowMissingFields
 func UDTDecoder[T any](RowDecoder[T], ...StructOption) Decoder[T]
+func UDTCodec[T any](ParamEncoder[T], RowDecoder[T], ...StructOption) Codec[T]
 ```
 
 MapCodec decodes into a Go map: a repeated key fails decoding, NULL is an
@@ -700,12 +695,13 @@ func (v Value) Decimal() (Decimal, error)
 func (v Value) Len() int
 func (v Value) Field(string) (Value, error)     // UDT field
 func (v Value) String() string                  // CQL literal, for logs
+func (v Value) Any() (any, error)               // natural Go type per kind; NULL is nil
 func (v Value) Elements() iter.Seq2[Value, error]
 func (v Value) Entries() iter.Seq2[Entry, error]
 func (v Value) Fields() iter.Seq2[Field, error]
 func Null() Value  // untyped: NULL of whatever type it binds to
 func Unset() Value // untyped UNSET
-func Empty(DataType) (Value, error)
+func Empty(DataType) Value
 func Bool(bool) Value
 func TinyInt(int8) Value
 func SmallInt(int16) Value
@@ -720,17 +716,17 @@ func UUID(UUID) Value
 func TimeUUID(TimeUUID) Value
 func Inet(netip.Addr) Value
 func Date(Date) Value
-func Time(TimeOfDay) Value
-func Timestamp(Timestamp) Value
+func TimeOfDay(TimeOfDay) Value
+func Timestamp(time.Time) Value                 // range checked at bind
 func Duration(Duration) Value
 func Varint(Varint) Value
 func Decimal(Decimal) Value
-func List(element DataType, values ...Value) (Value, error)
-func Set(element DataType, values ...Value) (Value, error)
-func Map(key, value DataType, entries ...Entry) (Value, error)
-func Tuple(DataType, ...Value) (Value, error)
-func UDT(DataType, ...Field) (Value, error)      // fields in any order; one not named binds NULL
-func Vector(element DataType, values ...Value) (Value, error) // dimension len(values)
+func List(element DataType, values ...Value) Value // a mismatch fails at bind and in accessors
+func Set(element DataType, values ...Value) Value
+func Map(key, value DataType, entries ...Entry) Value
+func Tuple(DataType, ...Value) Value
+func UDT(DataType, ...Field) Value      // fields in any order; one not named binds NULL
+func Vector(element DataType, values ...Value) Value // dimension len(values)
 var Codec cql.Codec[Value]
 var Params cql.ParamEncoder[[]Value]
 var NamedParams cql.ParamEncoder[[]Field]
@@ -1279,7 +1275,7 @@ var StreamTimestamp StreamDecoder[Timestamp]
 var StreamDuration StreamDecoder[Duration]
 var StreamUUID StreamDecoder[UUID] // uuid and timeuuid
 var StreamTimeUUID StreamDecoder[TimeUUID]
-var StreamInet StreamDecoder[netip.Addr]
+var StreamAddr StreamDecoder[netip.Addr]
 var StreamTextBytes StreamDecoder[[]byte] // text and ascii; incremental UTF-8 or ASCII check
 var StreamByteSlice StreamDecoder[[]byte]
 var StreamVarintBytes StreamDecoder[[]byte] // exact signed two's-complement bytes
@@ -2515,7 +2511,8 @@ of T or *T, and a `func (T) CQLStreamColumns() []cql.StreamOutputField[T]`
 method, which cql.StreamRowOf finds, so there is no registry and no dependence on
 package initialization order. Generated struct mappings honor cql.WithCodec and
 cql.WithStreamDecoder at construction. `cqlgen -udt=T` also generates a
-`func (T) CQLCodec() cql.Codec[T]` method returning `cql.MustUDTCodecOf[T]()`,
+`func (T) CQLCodec() cql.Codec[T]` method returning
+`cql.UDTCodec(cql.MustParamsOf[T](), cql.MustRowOf[T]())`,
 built once, so every mapping finds T's codec for fields of T and of types
 derived from it, and emits nested codec expressions, such as
 `cql.SliceCodec(cql.PointerCodec(cql.Int32Codec))`, for derived field types.
@@ -2523,7 +2520,7 @@ Recognized built-in tags take precedence over type overrides; overrides replace
 untagged and custom-expression defaults of the matching Go type. Unaffected
 custom-expression defaults retain their generated implementations. Each mapping
 is independent and generated defaults are never mutated. Option scopes:
-WithCodec applies to ParamsOf, RowOf and UDTCodecOf, WithEncoder to ParamsOf,
+WithCodec applies to ParamsOf, RowOf and CodecOf, WithEncoder to ParamsOf,
 ReuseBuffers to RowOf, IgnoreUnknownFields to RowOf, cql.StreamRowOf and the
 UDT constructors, and cql.WithStreamDecoder to cql.StreamRowOf; the other
 functions reject them with a

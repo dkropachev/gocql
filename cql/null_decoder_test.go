@@ -40,9 +40,9 @@ func checkDecodeNull[T any](t *testing.T, dec any, typ DataType, want T, wantErr
 // TestDecodeNull runs DecodeNull of every null-aware decoder of the package
 // and checks the value its doc comment promises.
 func TestDecodeNull(t *testing.T) {
-	listType := CodecTestMust(ListType(IntType))
-	vectorType := CodecTestMust(VectorType(IntType, 2))
-	mapType := CodecTestMust(MapType(TextType, IntType))
+	listType := ListType(IntType)
+	vectorType := VectorType(IntType, 2)
+	mapType := MapType(TextType, IntType)
 	cases := []struct {
 		name string
 		run  func(*testing.T)
@@ -75,17 +75,17 @@ func TestDecodeNull(t *testing.T) {
 		{"MapCodec", func(t *testing.T) {
 			checkDecodeNull(t, MapCodec(StringCodec, Int32Codec), mapType, map[string]int32(nil), false)
 		}},
-		{"DynamicCodec", func(t *testing.T) {
-			checkDecodeNull(t, DynamicCodec, IntType, CodecTestMust(DynamicCodec.Decode(nullReader(IntType))), false)
-			v := CodecTestMust(DynamicCodec.(NullDecoder[Value]).DecodeNull(IntType))
+		{"ValueCodec", func(t *testing.T) {
+			checkDecodeNull(t, ValueCodec, IntType, CodecTestMust(ValueCodec.Decode(nullReader(IntType))), false)
+			v := CodecTestMust(ValueCodec.(NullDecoder[Value]).DecodeNull(IntType))
 			if !v.IsNull() || !v.Type().Equal(IntType) {
 				t.Fatalf("NULL Value: null=%v type=%s", v.IsNull(), v.Type())
 			}
 		}},
 		{"CompiledDynamic", func(t *testing.T) {
-			dec := CodecTestMust(compileValueDecoder(Decoder[Value](DynamicCodec), IntType))
+			dec := CodecTestMust(compileValueDecoder(Decoder[Value](ValueCodec), IntType))
 			if _, ok := dec.(checkedDynamicDecoder); !ok {
-				t.Fatalf("compiled DynamicCodec is %T", dec)
+				t.Fatalf("compiled ValueCodec is %T", dec)
 			}
 			v := CodecTestMust(dec.(NullDecoder[Value]).DecodeNull(IntType))
 			if !v.IsNull() || !v.Type().Equal(IntType) {
@@ -139,7 +139,7 @@ func TestDecodeNull(t *testing.T) {
 			checkDecodeNull(t, VarintBigIntCodec, VarintType, (*big.Int)(nil), false)
 		}},
 		{"InetIP", func(t *testing.T) {
-			checkDecodeNull(t, InetIPCodec, InetType, net.IP(nil), false)
+			checkDecodeNull(t, IPCodec, InetType, net.IP(nil), false)
 		}},
 	}
 	for _, tc := range cases {
@@ -175,15 +175,15 @@ func TestNullCheckedDecoder(t *testing.T) {
 	}
 }
 
-// TestInetIPCodecMethods runs InetIPCodec's Clone and DecodeNull, and its
+// TestInetIPCodecMethods runs IPCodec's Clone and DecodeNull, and its
 // stream plan's Compile, Reset and DecodeInto.
 func TestInetIPCodecMethods(t *testing.T) {
 	t.Run("Clone", func(t *testing.T) {
-		if got := InetIPCodec.Clone(nil); got != nil {
+		if got := IPCodec.Clone(nil); got != nil {
 			t.Fatalf("Clone(nil) = %#v", got)
 		}
 		ip := net.ParseIP("2001:db8::1")
-		clone := InetIPCodec.Clone(ip)
+		clone := IPCodec.Clone(ip)
 		if !clone.Equal(ip) {
 			t.Fatalf("Clone = %s, want %s", clone, ip)
 		}
@@ -194,20 +194,20 @@ func TestInetIPCodecMethods(t *testing.T) {
 	})
 	t.Run("DecodeValue", func(t *testing.T) {
 		ip := net.ParseIP("192.0.2.7").To4()
-		got := CodecTestMust(DecodeValue(CodecTestMust(EncodeValue(InetType, InetIPCodec, ip)), InetIPCodec))
+		got := CodecTestMust(decodeValue(CodecTestMust(encodeValueOwned(InetType, IPCodec, ip)), IPCodec))
 		if !got.Equal(ip) || len(got) != net.IPv4len {
 			t.Fatalf("decoded %#v, want %#v", got, ip)
 		}
-		null := CodecTestMust(NewEncodedValue(InetType, CellNull, nil))
-		if got := CodecTestMust(DecodeValue(null, InetIPCodec)); got != nil {
+		null := CodecTestMust(encodedBody(InetType, CellNull, nil))
+		if got := CodecTestMust(decodeValue(null, IPCodec)); got != nil {
 			t.Fatalf("NULL decoded as %#v", got)
 		}
 	})
 	t.Run("Stream", func(t *testing.T) {
-		if _, err := StreamInetIP.Compile(TextType); err == nil {
+		if _, err := StreamIP.Compile(TextType); err == nil {
 			t.Fatal("Compile(text): no error")
 		}
-		plan := CodecTestMust(StreamInetIP.Compile(InetType))
+		plan := CodecTestMust(StreamIP.Compile(InetType))
 		dst := net.ParseIP("192.0.2.1")
 		plan.Reset(&dst)
 		if dst != nil {
@@ -215,17 +215,17 @@ func TestInetIPCodecMethods(t *testing.T) {
 		}
 		plan.Reset(nil)
 		dst = net.ParseIP("192.0.2.1")
-		StreamInetIP.Reset(&dst)
+		StreamIP.Reset(&dst)
 		if dst != nil {
 			t.Fatalf("codec Reset left %#v", dst)
 		}
-		StreamInetIP.Reset(nil)
+		StreamIP.Reset(nil)
 
 		for _, want := range []net.IP{net.ParseIP("2001:db8::1"), net.ParseIP("10.1.2.3").To4()} {
-			data := streamEncodedFixture(t, InetType, InetIPCodec, want)
+			data := streamEncodedFixture(t, InetType, IPCodec, want)
 			for step := 1; step <= len(data); step++ {
 				var got net.IP
-				if err := StreamDecodeFixture(t, InetType, StreamInetIP, data, &got, step); err != nil {
+				if err := StreamDecodeFixture(t, InetType, StreamIP, data, &got, step); err != nil {
 					t.Fatalf("%s split %d: %v", want, step, err)
 				}
 				if !reflect.DeepEqual(got, want) {
@@ -234,8 +234,8 @@ func TestInetIPCodecMethods(t *testing.T) {
 			}
 		}
 		got := net.ParseIP("192.0.2.1")
-		null := streamEncodedFixture(t, InetType, InetIPCodec, nil)
-		if err := StreamDecodeFixture(t, InetType, StreamInetIP, null, &got, 1); err != nil {
+		null := streamEncodedFixture(t, InetType, IPCodec, nil)
+		if err := StreamDecodeFixture(t, InetType, StreamIP, null, &got, 1); err != nil {
 			t.Fatalf("NULL: %v", err)
 		}
 		if got != nil {
@@ -252,7 +252,7 @@ func TestScalarCodecClone(t *testing.T) {
 	if got := codec.Clone(42); got != 42 {
 		t.Fatalf("Clone(42) = %d", got)
 	}
-	if got := CodecTestMust(DecodeValue(CodecTestMust(EncodeValue(IntType, codec, 9)), codec)); got != 4 {
+	if got := CodecTestMust(decodeValue(CodecTestMust(encodeValueOwned(IntType, codec, 9)), codec)); got != 4 {
 		t.Fatalf("decoded %d, want 4", got)
 	}
 }

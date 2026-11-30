@@ -31,6 +31,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/metadata"
 	"github.com/scylladb/gocql/v2/internal/model"
 	"github.com/scylladb/gocql/v2/internal/protocol"
+	cqltest "github.com/scylladb/gocql/v2/internal/tests"
 	"github.com/scylladb/gocql/v2/internal/transport"
 )
 
@@ -44,12 +45,9 @@ type nativeResultFixture struct {
 }
 
 func fixtureBody[T any](typ cql.DataType, codec cql.Encoder[T], v T) ([]byte, error) {
-	encoded, err := cql.EncodeValue(typ, codec, v)
-	if err != nil || encoded.State() == cql.CellNull {
-		// A nil slice or map encodes NULL, a nil cell.
-		return nil, err
-	}
-	return ownedBytesForTest(encoded.Bytes()), nil
+	// A nil slice or map encodes NULL, a nil cell.
+	body, _, err := cqltest.EncodeValue(typ, codec, v)
+	return body, err
 }
 func encodeFixtureCell(info cqltype.TypeInfo, value any) ([]byte, error) {
 	typ, err := cqltype.DataTypeFromInfo(info)
@@ -66,7 +64,7 @@ func encodeFixtureCell(info cqltype.TypeInfo, value any) ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			return fixtureBody(typ, cql.InetCodec, ip)
+			return fixtureBody(typ, cql.AddrCodec, ip)
 		}
 		return fixtureBody(typ, cql.StringCodec, v)
 	case net.IP:
@@ -74,7 +72,7 @@ func encodeFixtureCell(info cqltype.TypeInfo, value any) ([]byte, error) {
 		if !ok {
 			return nil, fmt.Errorf("invalid fixture IP")
 		}
-		return fixtureBody(typ, cql.InetCodec, ip.Unmap())
+		return fixtureBody(typ, cql.AddrCodec, ip.Unmap())
 	case cql.UUID:
 		return fixtureBody(typ, cql.UUIDCodec, v)
 	case []byte:

@@ -11,36 +11,46 @@ does need one, pick the smallest tool that fits:
   `cql.ConvertEncoder` and `cql.ConvertDecoder` convert one direction.
 - A type with `MarshalText` and `UnmarshalText` maps a text or ascii column
   with `cql.TextMarshalerCodec[T]()`, which validates the text for the
-  column's kind.
+  column's kind, and one with `MarshalBinary` and `UnmarshalBinary` a blob
+  column with `cql.BinaryMarshalerCodec[T]()`.
 - Any other scalar takes `cql.ScalarCodec(kinds, encode, decode)`: `encode`
   writes the cell's body with the `ValueWriter`, and `decode` reads it from
-  a byte slice it owns. The codec checks the column kind, fails on NULL
-  with an error matching `cql.ErrNull`, and clones values as they are.
+  a byte slice that borrows the response, as `UnmarshalText` and
+  `UnmarshalBinary` get theirs, so it copies whatever part the value keeps.
+  The codec checks the column kind, fails on NULL with an error matching
+  `cql.ErrNull`, and clones values as they are.
+- A collection, pointer or UDT of such a type composes its codec, or one
+  direction of it: `cql.SliceCodec`, `cql.MapCodec`, `cql.PointerCodec` and
+  `cql.UDTCodec`, with `SliceEncoder`/`SliceDecoder`,
+  `MapEncoder`/`MapDecoder` and `PointerEncoder`/`PointerDecoder` for an
+  encoder or a decoder alone, as `ListEncoder` and `ConvertEncoder` do.
 
 <!-- snippet: skip -->
 ```go
-type Cents int64
+// Fixed4 is a fixed-point number stored in a blob column as the 8-byte
+// count of ten-thousandths.
+type Fixed4 struct{ units int64 }
 
-var centsCodec = cql.ScalarCodec([]cql.Kind{cql.KindBigInt},
-    func(w *cql.ValueWriter, v Cents) error { return w.Uint64(uint64(v)) },
-    func(b []byte) (Cents, error) {
+var fixed4Codec = cql.ScalarCodec([]cql.Kind{cql.KindBlob},
+    func(w *cql.ValueWriter, v Fixed4) error { return w.Uint64(uint64(v.units)) },
+    func(b []byte) (Fixed4, error) {
         if len(b) != 8 {
-            return 0, fmt.Errorf("bigint needs 8 bytes, got %d", len(b))
+            return Fixed4{}, fmt.Errorf("fixed4 needs 8 bytes, got %d", len(b))
         }
-        return Cents(binary.BigEndian.Uint64(b)), nil
+        return Fixed4{units: int64(binary.BigEndian.Uint64(b))}, nil
     })
 
-// Struct mappings, CodecOf and OneColumnOf use it for Cents, *Cents,
-// []Cents and map values of Cents.
-func (Cents) CQLCodec() cql.Codec[Cents] { return centsCodec }
+// Struct mappings, CodecOf and OneColumnOf use it for Fixed4, *Fixed4,
+// []Fixed4 and map values of Fixed4.
+func (Fixed4) CQLCodec() cql.Codec[Fixed4] { return fixed4Codec }
 
 type Level int // with MarshalText and UnmarshalText
 
 var levelCodec = cql.TextMarshalerCodec[Level]()
 ```
 
-`ExampleScalarCodec` and `ExampleTextMarshalerCodec` in the `cql` package
-run these. A type that is a field of struct mappings carries its codec in a
+`ExampleScalarCodec`, `ExampleTextMarshalerCodec` and
+`ExampleBinaryMarshalerCodec` in the `cql` package run these. A type that is a field of struct mappings carries its codec in a
 `CQLCodec() cql.Codec[T]` method, as above, which the mappings find for `T`,
 `*T`, `[]T` and map values of `T`. Wrap a codec in `cql.NullableCodec` or
 `cql.PointerCodec` for a column that may be NULL.
@@ -61,9 +71,9 @@ type NullDecoder[T any] interface {
 Then the plan calls `DecodeNull` with the column's type instead, and uses
 the value it returns. The driver's null-aware codecs implement it:
 `NullableCodec`, `PointerCodec`, the collection codecs (NULL is an empty
-collection), `DynamicCodec` (a NULL `Value`), `ByteSliceCodec` and
-`InetIPCodec` (nil), and the wrappers that ask the codec they wrap. The rule
-holds for struct fields, `OneColumn`, collection elements, `DecodeValue`,
+collection), `ValueCodec` (a NULL `Value`), `ByteSliceCodec` and
+`IPCodec` (nil), and the wrappers that ask the codec they wrap. The rule
+holds for struct fields, `OneColumn`, collection elements, `ValueAs`,
 `RowReader.ReadColumn` and the codecs of `CQLCodec` methods. The check is
 one branch on the cell's state and does not allocate.
 

@@ -55,15 +55,15 @@ func dataTypeFromInfoDepth(info TypeInfo, depth int) (cql.DataType, error) {
 		}
 		switch t.Type() {
 		case cql.KindList:
-			return cql.ListType(e)
+			return Checked(cql.ListType(e))
 		case cql.KindSet:
-			return cql.SetType(e)
+			return Checked(cql.SetType(e))
 		case cql.KindMap:
 			k, err := child(t.Key)
 			if err != nil {
 				return cql.DataType{}, err
 			}
-			return cql.MapType(k, e)
+			return Checked(cql.MapType(k, e))
 		}
 		return cql.DataType{}, TypeValidation("type", "invalid collection kind %v", t.Type())
 	case TupleTypeInfo:
@@ -78,7 +78,7 @@ func dataTypeFromInfoDepth(info TypeInfo, depth int) (cql.DataType, error) {
 			}
 			fields[i] = v
 		}
-		return cql.TupleType(fields...)
+		return Checked(cql.TupleType(fields...))
 	case UDTTypeInfo:
 		if len(t.Elements) > math.MaxUint16 {
 			return cql.DataType{}, TypeValidation("fields", "too many UDT fields")
@@ -100,7 +100,7 @@ func dataTypeFromInfoDepth(info TypeInfo, depth int) (cql.DataType, error) {
 		if err != nil {
 			return cql.DataType{}, err
 		}
-		return cql.VectorType(e, uint16(t.Dimensions))
+		return Checked(cql.VectorType(e, uint16(t.Dimensions)))
 	default:
 		return cql.ScalarType(info.Type())
 	}

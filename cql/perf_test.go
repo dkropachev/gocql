@@ -39,7 +39,7 @@ func sequenceWork[T any](t *testing.T, typ DataType, encoder Encoder[[]T], decod
 func oneScalarWrite[T any](t *testing.T, typ DataType, codec Encoder[T], value T) {
 	t.Helper()
 	wire.ResetPerfCounters()
-	encoded := CodecTestMust(EncodeValue(typ, codec, value))
+	encoded := CodecTestMust(encodeValueOwned(typ, codec, value))
 	c := wire.ReadPerfCounters()
 	if c.ScalarWrites != 2 || c.ScalarBytes != encoded.Bytes().Len()+4 || c.CopyBytes != 0 {
 		t.Fatal("framing plus one body write", c)

@@ -102,7 +102,7 @@ func readV2ClientRoutes(ctx context.Context, c InternalControlConnection, table,
 			}
 		}
 		typ, _ := cql.ScalarType(kind)
-		list, _ := cql.ListType(typ)
+		list := cql.ListType(typ)
 		columns[i] = cql.ColumnSpec{Type: list}
 	}
 	timeout := time.Minute

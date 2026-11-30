@@ -46,9 +46,9 @@ func BenchmarkSerialization(b *testing.B) {
 			benchmarkValue(b, scalar(cql.KindTimestamp), cql.TimestampCodec, cql.TimestampCodec, cql.Timestamp(1700000000000))
 		})
 		text, integer := scalar(cql.KindText), scalar(cql.KindInt)
-		list, _ := cql.ListType(text)
-		set, _ := cql.SetType(text)
-		mapping, _ := cql.MapType(text, integer)
+		list := cql.ListType(text)
+		set := cql.SetType(text)
+		mapping := cql.MapType(text, integer)
 		b.Run("List", func(b *testing.B) {
 			benchmarkValue(b, list, cql.ListEncoder(cql.StringCodec), cql.ListDecoder(cql.TextViewCodec), []string{"foo", "bar", "baz"})
 		})
@@ -70,7 +70,7 @@ func BenchmarkSerialization(b *testing.B) {
 		}
 		params := cql.Params(cql.ParamAt(0, cql.UUIDCodec, func(v record) cql.UUID { return v.ID }), cql.ParamAt(1, cql.StringCodec, func(v record) string { return v.Name }), cql.ParamAt(2, cql.Int32Codec, func(v record) int32 { return v.Value }))
 		rows := cql.Row(cql.ColumnAt(0, cql.UUIDCodec, func(v *view) *cql.UUID { return &v.ID }), cql.ColumnAt(1, cql.TextViewCodec, func(v *view) *cql.Text { return &v.Name }), cql.ColumnAt(2, cql.Int32Codec, func(v *view) *int32 { return &v.Value }))
-		tuple, _ := cql.TupleType(scalar(cql.KindUUID), text, integer)
+		tuple := cql.TupleType(scalar(cql.KindUUID), text, integer)
 		b.Run("Tuple", func(b *testing.B) {
 			benchmarkValue(b, tuple, cql.TupleEncoder(params), cql.TupleDecoder(rows), record{Name: "test tuple", Value: 123})
 		})
@@ -79,8 +79,8 @@ func BenchmarkSerialization(b *testing.B) {
 		udtEnc := cql.UDTEncoder(params, opts)
 		udtDec := cql.UDTDecoder(rows, opts)
 		b.Run("UDT", func(b *testing.B) { benchmarkValue(b, udt, udtEnc, udtDec, record{Name: "test udt", Value: 123}) })
-		nestedMap, _ := cql.MapType(text, udt)
-		nested, _ := cql.ListType(nestedMap)
+		nestedMap := cql.MapType(text, udt)
+		nested := cql.ListType(nestedMap)
 		nestedValue := [][]cql.Entry[string, record]{{{Key: "key1", Value: record{Name: "name1", Value: 123}}, {Key: "key2", Value: record{Name: "name2", Value: 456}}}, {{Key: "key3", Value: record{Name: "name3", Value: 789}}}}
 		b.Run("Nested/3-lvl", func(b *testing.B) {
 			benchmarkValue(b, nested, cql.ListEncoder(cql.MapEntriesEncoder(cql.StringCodec, udtEnc)), cql.ListDecoder(cql.MapEntriesDecoder(cql.TextViewCodec, udtDec)), nestedValue)
@@ -90,10 +90,7 @@ func BenchmarkSerialization(b *testing.B) {
 	b.Run("Vector", func(b *testing.B) {
 		for _, dim := range []int{128, 384, 768, 1536} {
 			b.Run(fmt.Sprint(dim), func(b *testing.B) {
-				typ, err := cql.VectorType(scalar(cql.KindFloat), uint16(dim))
-				if err != nil {
-					b.Fatal(err)
-				}
+				typ := cql.VectorType(scalar(cql.KindFloat), uint16(dim))
 				vector := make([]float32, dim)
 				for i := range vector {
 					vector[i] = float32(i) * 0.1
@@ -104,33 +101,26 @@ func BenchmarkSerialization(b *testing.B) {
 	})
 }
 
-// benchmarkValue measures explicit borrowed encoding and borrowed decoding.
-// Owned conversions have separate names so their copy costs remain visible.
+// benchmarkValue measures converting a typed value to a dynamic Value,
+// ValueOf, which encodes it and decodes the bytes back, and the reverse,
+// ValueAs. The codecs' own costs are measured by package cql's benchmarks.
 func benchmarkValue[P, R any](b *testing.B, typ cql.DataType, enc cql.Encoder[P], dec cql.Decoder[R], value P) {
-	encoded, err := cql.EncodeValue(typ, enc, value)
+	dynamic, err := cql.ValueOf(typ, enc, value)
 	if err != nil {
 		b.Fatal(err)
 	}
-	b.Run("EncodeBorrowed", func(b *testing.B) {
+	b.Run("ValueOf", func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
-			if _, err := cql.EncodeValue(typ, enc, value); err != nil {
+			if _, err := cql.ValueOf(typ, enc, value); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
-	b.Run("EncodeOwned", func(b *testing.B) {
+	b.Run("ValueAs", func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
-			if _, err := cql.EncodeValue(typ, enc, value); err != nil {
-				b.Fatal(err)
-			}
-		}
-	})
-	b.Run("DecodeBorrowed", func(b *testing.B) {
-		b.ReportAllocs()
-		for i := 0; i < b.N; i++ {
-			if _, err := cql.DecodeValue(encoded, dec); err != nil {
+			if _, err := cql.ValueAs(dynamic, dec); err != nil {
 				b.Fatal(err)
 			}
 		}

@@ -21,8 +21,8 @@ func TestStreamNullCollectionsPreserveStorage(t *testing.T) {
 		encoder Encoder[[][]byte]
 		decoder StreamDecoder[[][]byte]
 	}{
-		{"list", CodecTestMust(ListType(BlobType)), ListEncoder(ByteSliceCodec), StreamList(StreamByteSlice)},
-		{"set", CodecTestMust(SetType(BlobType)), SetEncoder(ByteSliceCodec), StreamSet(StreamByteSlice)},
+		{"list", ListType(BlobType), ListEncoder(ByteSliceCodec), StreamList(StreamByteSlice)},
+		{"set", SetType(BlobType), SetEncoder(ByteSliceCodec), StreamSet(StreamByteSlice)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := streamEncodedFixture(t, tc.typ, tc.encoder, [][]byte{[]byte("one"), []byte("two")})
@@ -64,8 +64,8 @@ func TestStreamNullCollectionsPreserveStorage(t *testing.T) {
 		})
 	}
 	t.Run("map", func(t *testing.T) {
-		list := CodecTestMust(ListType(BlobType))
-		typ := CodecTestMust(MapType(BlobType, list))
+		list := ListType(BlobType)
+		typ := MapType(BlobType, list)
 		decoder := StreamMapEntries(StreamByteSlice, StreamList(StreamByteSlice))
 		data := streamEncodedFixture(t, typ, MapEntriesEncoder(ByteSliceCodec, ListEncoder(ByteSliceCodec)), []Entry[[]byte, [][]byte]{{Key: []byte("key"), Value: [][]byte{[]byte("value")}}})
 		key, value := make([]byte, 0, 8), make([]byte, 0, 8)
@@ -99,7 +99,7 @@ func TestStreamNullCollectionsPreserveStorage(t *testing.T) {
 		}
 	})
 	t.Run("vector remains nonnullable", func(t *testing.T) {
-		typ := CodecTestMust(VectorType(IntType, 2))
+		typ := VectorType(IntType, 2)
 		dst := make([]int32, 0, 2)
 		if err := StreamDecodeFixture(t, typ, StreamVector(StreamInt32), null, &dst, 1); err == nil {
 			t.Fatal("NULL vector accepted")
@@ -112,11 +112,11 @@ func TestStreamNullCollectionsPreserveStorage(t *testing.T) {
 }
 
 func TestStreamNullCollectionNoAllocation(t *testing.T) {
-	list := CodecTestMust(ListType(BlobType))
+	list := ListType(BlobType)
 	assertNullCollectionNoAllocation(t, list, StreamList(StreamByteSlice), [][]byte{make([]byte, 8)})
-	set := CodecTestMust(SetType(BlobType))
+	set := SetType(BlobType)
 	assertNullCollectionNoAllocation(t, set, StreamSet(StreamByteSlice), [][]byte{make([]byte, 8)})
-	mapped := CodecTestMust(MapType(BlobType, list))
+	mapped := MapType(BlobType, list)
 	assertNullCollectionNoAllocation(t, mapped, StreamMapEntries(StreamByteSlice, StreamList(StreamByteSlice)), []Entry[[]byte, [][]byte]{{Key: make([]byte, 8), Value: [][]byte{make([]byte, 8)}}})
 }
 

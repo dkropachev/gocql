@@ -12,11 +12,13 @@ import (
 // UDTName, IgnoreUnknownFields and AllowMissingFields.
 type udtOptions struct {
 	keyspace, name string
+	named          bool // UDTName was given
 	allowExtra     bool // UDT fields that no struct field maps
 	allowMissing   bool // struct fields the UDT does not have
 }
 
-// udtOptionsOf applies opts for UDTEncoder, UDTDecoder or StreamUDT.
+// udtOptionsOf applies opts for UDTCodec, UDTEncoder, UDTDecoder or
+// StreamUDT.
 func udtOptionsOf(opts []StructOption) (udtOptions, error) {
 	set, err := applyOptions(targetUDTValue, "a UDT", opts)
 	return set.udt, err
@@ -493,7 +495,8 @@ type recordCodec[T any] struct {
 
 // TupleCodec encodes a tuple's members with enc and decodes them with dec,
 // as TupleEncoder and TupleDecoder do, so that one codec serves a tuple
-// field of a struct mapping (see WithCodec).
+// field of a struct mapping (see WithCodec). CodecOf maps a struct as a
+// tuple by position without one.
 func TupleCodec[T any](enc ParamEncoder[T], dec RowDecoder[T]) Codec[T] {
 	return recordCodec[T]{
 		recordEncoder: recordEncoder[T]{kind: KindTuple, codec: enc},
@@ -501,59 +504,18 @@ func TupleCodec[T any](enc ParamEncoder[T], dec RowDecoder[T]) Codec[T] {
 	}
 }
 
-// TupleCodecOf maps a tuple's members to the exported fields of struct T by
-// position: the first mapped field is the first member, and so on, in
-// declaration order with the fields of a struct embedded by value in its
-// place. Field names and column tags do not matter, but a field's
-// `codec=` and nullzero tags and `cql:"-"` apply as in RowOf. Every member
-// needs a field and every field a member. TupleCodecOf applies WithCodec, for
-// T's own fields, and NullAsZero, and rejects other options.
-func TupleCodecOf[T any](opts ...StructOption) (Codec[T], error) {
-	fields := generatedFields[T]()
-	params, err := generatedParams(fields, targetTuple, opts...)
-	if err != nil {
-		return nil, err
+// UDTCodec encodes a UDT's fields with enc and decodes them with dec, as
+// UDTEncoder and UDTDecoder do with opts (UDTName, IgnoreUnknownFields and
+// AllowMissingFields), so that one codec serves a UDT field of a struct
+// mapping (see WithCodec). UDTCodec(MustParamsOf[T](), MustRowOf[T]()) is
+// what cmd/cqlgen -udt returns from a CQLCodec method; CodecOf maps a
+// struct as a UDT by field name without one.
+func UDTCodec[T any](enc ParamEncoder[T], dec RowDecoder[T], opts ...StructOption) Codec[T] {
+	options, err := udtOptionsOf(opts)
+	return recordCodec[T]{
+		recordEncoder: recordEncoder[T]{kind: KindUDT, codec: enc, options: options, optErr: err},
+		recordDecoder: recordDecoder[T]{kind: KindUDT, codec: dec, options: options, optErr: err},
 	}
-	rows, err := generatedRow(fields, targetTuple, opts...)
-	if err != nil {
-		return nil, err
-	}
-	p, r := params.(paramsCodec[T]), rows
-	positionalParams := make([]InputField[T], len(p.fields))
-	for i, f := range p.fields {
-		positionalParams[i] = positionalInput[T]{InputField: f, index: i}
-	}
-	positionalRows := make([]OutputField[T], len(r.fields))
-	for i, f := range r.fields {
-		positionalRows[i] = positionalOutput[T]{OutputField: f, index: i}
-	}
-	return TupleCodec[T](paramsCodec[T]{fields: positionalParams}, rowCodec[T]{fields: positionalRows, reset: r.reset, nullZero: r.nullZero}), nil
-}
-
-// MustTupleCodecOf is TupleCodecOf that panics on error, for package-level
-// variables.
-func MustTupleCodecOf[T any](opts ...StructOption) Codec[T] {
-	return must(TupleCodecOf[T](opts...))
-}
-
-// positionalInput and positionalOutput place a struct field at a tuple
-// member's index; compiling them yields the field's own compiled form.
-type positionalInput[P any] struct {
-	InputField[P]
-	index int
-}
-
-func (f positionalInput[P]) location() fieldLocation {
-	return fieldLocation{index: f.index, positional: true}
-}
-
-type positionalOutput[R any] struct {
-	OutputField[R]
-	index int
-}
-
-func (f positionalOutput[R]) location() fieldLocation {
-	return fieldLocation{index: f.index, positional: true}
 }
 
 // PairCodec maps a tuple of two members to a Pair: a maps the first and b

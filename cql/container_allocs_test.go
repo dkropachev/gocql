@@ -27,8 +27,8 @@ import (
 func TestContainerAllocs(t *testing.T) {
 	t.Run("TupleDecode", func(t *testing.T) {
 		integer := FoundationScalar(t, KindInt)
-		tuple := CodecTestMust(TupleType(integer))
-		list := CodecTestMust(ListType(tuple))
+		tuple := TupleType(integer)
+		list := ListType(tuple)
 		allocated := func(count int) float64 {
 			encoded := CodecTestMust(encodeValueBorrowed(list, ListEncoder(TupleEncoder(OneParam(Int32Codec))), make([]int32, count)))
 			decoder := CodecTestMust(compileValueDecoder(ListDecoder(TupleDecoder(OneColumn(Int32Codec))), list))
