@@ -274,7 +274,7 @@ func cqlCodecMethod(t reflect.Type) (any, bool, error) {
 	}
 	out := reflect.New(t).MethodByName("CQLCodec").Call(nil)[0]
 	if out.IsNil() {
-		return nil, false, typeValidation("CQLCodec", "type %s: CQLCodec returned a nil codec; a package variable it returns is nil until it is initialized, so a variable set from CodecOf[%s] must pass UDTName, IgnoreUnknownFields, AllowMissingFields or NullAsZero, which map %s by its fields without calling CQLCodec", t, t, t)
+		return nil, false, typeValidation("CQLCodec", "type %s: CQLCodec returned a nil codec; a package variable it returns is nil until it is initialized, so a variable set from CodecOf[%s] must pass UDTName, IgnoreUnknownFields, AllowMissingFields or NullAsError, which map %s by its fields without calling CQLCodec", t, t, t)
 	}
 	return out.Interface(), true, nil
 }

@@ -76,7 +76,8 @@
 //
 // Session.PrepareStream prepares a cql.StreamStatement directly for caller
 // storage; its shareable PreparedStream creates a StreamWorker per goroutine.
-// A StreamWorker decodes into seeded caller storage and buffers one response page
+// A StreamWorker decodes into caller storage, reusing it and growing it within
+// execopt.StreamOptions.MaxGrowBytes, and buffers one response page
 // on normal multiplexed connections by default. execopt.StreamOptions.Incremental opts into bounded
 // incremental receive through an exclusive connection reservation.
 // Page-buffered memory scales with concurrent response pages and is bounded by

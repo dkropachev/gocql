@@ -13,11 +13,11 @@ import (
 var ErrReleased = errors.New("gocql: borrowed value has been released")
 
 // ErrNull reports a CQL NULL read into a destination that cannot hold one,
-// such as an int64 field or a Value accessor. v1 decoded NULL as the zero
-// value. To read a nullable column, decode it into a *T (nil for NULL) or a
-// Nullable[T] (unset for NULL), or keep v1's zero value for a struct field:
-// pass NullAsZero() to RowOf, StreamRowOf or CodecOf for every field, or tag
-// one field `cql:"name,nullzero"`.
+// such as a Value accessor, OneColumnOf[int64], or a struct field under
+// NullAsError or a `cql:"name,notnull"` tag; RowOf, StreamRowOf and CodecOf
+// otherwise read NULL into such a field as its zero value, as v1 did. To
+// tell NULL apart, decode it into a *T (nil for NULL) or a Nullable[T]
+// (unset for NULL).
 var ErrNull = errors.New("gocql: value is null")
 
 // errNullWord is ErrNull spelled "null", for a message that has its own

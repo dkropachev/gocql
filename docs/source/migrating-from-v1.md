@@ -342,7 +342,7 @@ prepared metadata. See [batches](statements/batches.md) and
 | `gocql.Marshal(info, v)`, `gocql.Unmarshal(info, data, &v)` | `cql.ValueOf(typ, cql.MustCodecOf[T](), v)` and `cql.ValueAs(value, cql.MustCodecOf[T]())`, through a dynamic `cql.Value` rather than bytes: `CodecOf` derives the codec a struct field of type T maps with |
 | `gocql.UUIDFromBytes` for a timeuuid | `cql.TimeUUIDFromBytes`, which checks it is version 1 |
 | `*T` or `gocql.NullX` for NULL | `cql.NullableCodec` or `cql.Nullable[T]`, and `cql.PointerCodec` for a `*T`, which struct mappings also use; `cql.NonNull(v)` builds a present `Nullable` |
-| NULL scanned into a non-pointer, read as the zero value | an error matching `cql.ErrNull`: a column that may be NULL needs a `cql.Nullable[T]` or `*T` field, a `nullzero` tag or `cql.NullAsZero()`; UDT fields still read NULL as the zero value |
+| NULL scanned into a non-pointer, read as the zero value | the same in `RowOf`, `StreamRowOf` and `CodecOf` fields; `cql.NullAsError()` or a `notnull` tag fails with `cql.ErrNull` instead, and a `cql.Nullable[T]` or `*T` field tells NULL apart. `OneColumnOf[T]` of a non-nullable T fails with `cql.ErrNull` |
 | `int64` for a counter column | `int64`, with `cql.Int64Codec`; `cql.BigIntValue` binds a counter increment |
 | `gocql.UUID.IsEmpty` | `cql.UUID.IsZero`, and `cql.TimeUUID.IsZero` |
 

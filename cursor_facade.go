@@ -207,9 +207,10 @@ func (r Page[R]) State() cql.PageState {
 // Close, and is zero for the zero Page.
 func (r Page[R]) Remaining() int { return (implSession.PageHandle[R])(r).Remaining() }
 
-// RowStream decodes into seeded caller-owned storage. Only a true NextInto
-// publishes a complete row; errors can leave partial destination contents. Buffer
-// capacity must be provisioned before decoding. Output survives Close and is
+// RowStream decodes into caller-owned storage. Only a true NextInto
+// publishes a complete row; errors can leave partial destination contents.
+// Each row reuses the destination's storage, growing it within
+// execopt.StreamOptions.MaxGrowBytes. Output survives Close and is
 // overwritten when its destination is reused. Concurrent NextInto is rejected.
 //
 // The profile's ExecutionTimeout, none by default, bounds the whole stream, the time
@@ -222,14 +223,17 @@ type RowStream[R any] implSession.RowStream[R]
 // NextInto decodes the next row into dst, reporting whether one exists.
 func (r *RowStream[R]) NextInto(dst *R) bool { return (*implSession.RowStream[R])(r).NextInto(dst) }
 
-// All returns an iterator over the stream's rows, decoding each into dst,
-// which must be seeded as for NextInto: the yielded pointer is dst itself,
-// overwritten by the next row. Unlike Rows.All, All takes no nil dst, since
-// a stream decodes only into storage the caller provisioned: a nil dst is
-// yielded as a cql.ValidationError, and the stream is closed. An error is
-// yielded once, as (nil, err), and ends the iteration. The stream is closed
-// when the loop ends, early or not, so breaking out of the loop, or a panic
-// in its body, releases the execution and any reserved connection.
+// All returns an iterator over the stream's rows, decoding each into dst as
+// NextInto does: the yielded pointer is dst itself, overwritten by the next
+// row. A nil dst makes All allocate one R and decode every row into it, so
+// the yielded pointer is the same for every row and its storage, grown
+// within execopt.StreamOptions.MaxGrowBytes, is reused; unlike Rows.All(nil),
+// whose rows are owned copies, copy what must outlive the iteration. With
+// MaxGrowBytes cql.Some(int64(0)) that R has no capacity, and the first row
+// that needs some fails with a cql.StreamCapacityError. An error is yielded
+// once, as (nil, err), and ends the iteration. The stream is closed when
+// the loop ends, early or not, so breaking out of the loop, or a panic in
+// its body, releases the execution and any reserved connection.
 func (r *RowStream[R]) All(dst *R) iter.Seq2[*R, error] {
 	return func(yield func(*R, error) bool) {
 		s := (*implSession.RowStream[R])(r)
@@ -237,8 +241,7 @@ func (r *RowStream[R]) All(dst *R) iter.Seq2[*R, error] {
 		// the loop breaks or its body panics.
 		defer func() { _ = s.Close() }()
 		if dst == nil {
-			yield(nil, nilStreamDestination())
-			return
+			dst = new(R)
 		}
 		for s.NextInto(dst) {
 			if !yield(dst, nil) {
@@ -318,11 +321,4 @@ func Collect[R any](seq iter.Seq2[*R, error]) ([]R, error) {
 //go:noinline
 func collectSharedDestination() error {
 	return &cql.ValidationError{Field: "dst", Err: errors.New("Collect needs the All of a nil dst: rows decoded into one destination would alias each other")}
-}
-
-// nilStreamDestination is the error of RowStream.All given a nil dst.
-//
-//go:noinline
-func nilStreamDestination() error {
-	return &cql.ValidationError{Field: "dst", Err: errors.New("RowStream.All needs a seeded destination, not nil")}
 }

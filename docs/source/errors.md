@@ -279,5 +279,6 @@ An invalid cluster config returns a `*cql.ValidationError` naming the field.
 ## Decoding
 
 A row that does not decode fails with a `*cql.CodecError` naming the column.
-NULL in a column whose destination cannot hold it, such as an `int64` field,
+NULL in a column whose destination cannot hold it, such as `OneColumnOf[int64]`
+or an `int64` struct field under `cql.NullAsError()` or a `notnull` tag,
 matches `cql.ErrNull`; map that column to a `cql.Nullable[T]` field instead.

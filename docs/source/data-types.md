@@ -34,10 +34,11 @@ integer codec also maps varint: it encodes into one losslessly, and decoding
 fails with a `ValidationError` for a value outside its Go type's range.
 `Float64Codec` likewise decodes float, and encodes into it rounding to the
 nearest float32, failing beyond float32's range. A non-nullable destination,
-such as an `int64` field, fails on NULL with an error matching `cql.ErrNull`;
-use `Nullable[T]` or `*T` (or `cql.NonNull(v)` to build a present one) for a column
-that may be NULL, or `cql.NullAsZero()` or a `nullzero` tag to read NULL as
-the zero value. `StringCodec` and `ByteSliceCodec` encode a Go string and []byte and decode
+such as `OneColumnOf[int64]`, fails on NULL with an error matching `cql.ErrNull`;
+a struct mapping reads NULL into such a field as its zero value unless
+`cql.NullAsError()` or a `notnull` tag asks for the error. Use `Nullable[T]` or
+`*T` (or `cql.NonNull(v)` to build a present one) to tell NULL apart.
+`StringCodec` and `ByteSliceCodec` encode a Go string and []byte and decode
 an owned copy; TextViewCodec and BytesViewCodec decode a borrowed Text and Bytes
 without copying. `Text.Equal` and `Bytes.Equal` compare a view with a string
 or a slice, and `Bytes.AppendTo` appends it to a slice with room, without
@@ -208,10 +209,14 @@ the column unchanged.
 mapping rejects an `Option` field. Use `*V` or `Nullable[V]` for a nullable
 column, and `BindValue[V]` for a parameter that may be left unset.
 
-A field that cannot hold NULL fails to decode a NULL cell with an error
-matching `cql.ErrNull`, unless its tag has `nullzero` or the mapping has
-`cql.NullAsZero()`, which leave it at its zero value. A UDT's fields always
-decode NULL so, and so does a trailing field the server leaves out of a value
+A field that cannot hold NULL reads a NULL cell as its zero value, as v1
+and gocqlx read it: a row written through `ParamsOf` with some fields nil or
+unset, or a column added by `ALTER TABLE ADD`, reads back into the same
+struct. `cql.NullAsError()`, for every field, or a `notnull` tag,
+`cql:"name,notnull"`, for one, makes it fail with an error matching
+`cql.ErrNull` instead. A `Nullable`, pointer or `cql.Value` field still
+holds NULL as invalid, nil or a NULL `Value`. A UDT's fields always decode
+NULL as zero, and so does a trailing field the server leaves out of a value
 written before `ALTER TYPE ADD` added it, so a UDT keeps decoding after its
 type grows.
 
@@ -272,8 +277,9 @@ empty keyspace matching the UDT in any keyspace and an empty name a UDT of
 any name, and makes `CodecOf` reject a tuple column.
 `cql.IgnoreUnknownFields()` accepts UDT fields the struct lacks, and
 `cql.AllowMissingFields()` struct fields the UDT lacks; neither relaxes a
-tuple, which `CodecOf` matches by position. `cql.NullAsZero()` decodes a
-NULL tuple member as zero, as a UDT field always decodes. Either way the
+tuple, which `CodecOf` matches by position. A NULL tuple member decodes as
+zero, unless `cql.NullAsError()` or its field's `notnull` tag; a UDT field
+always decodes NULL as zero. Either way the
 codec also maps `[]Address`, `*Address` and map values of `Address`; the
 options apply to the struct the codec maps, not to the structs of its
 fields. A tuple field maps by position without a codec, or with
@@ -290,7 +296,7 @@ defaults. Each option applies to some constructors, and the others reject it
 with a `ValidationError`: `WithCodec` and `WithNamedCodec` apply to
 `ParamsOf`, `RowOf` and `CodecOf`; `WithEncoder` and `NilAsUnset` to
 `ParamsOf`; `ReuseBuffers` to `RowOf`, keeping slice field storage between
-rows (`cql.StreamRowOf` always reuses that storage); `NullAsZero` to
+rows (`cql.StreamRowOf` always reuses that storage); `NullAsError` to
 `RowOf`, `cql.StreamRowOf` and `CodecOf`;
 `IgnoreUnknownFields` to `RowOf`, `cql.StreamRowOf`, `CodecOf` and the UDT
 encoder and decoders, which otherwise require a field for every result
@@ -314,7 +320,7 @@ a struct they cannot map fails when the statement is prepared, with an error
 naming the field.
 
 `cql.Types` groups the type overrides, `WithCodec`, `WithNamedCodec`,
-`WithEncoder` and `cql.WithStreamDecoder`, and the null rules, `NullAsZero` and `NilAsUnset`,
+`WithEncoder` and `cql.WithStreamDecoder`, and the null rules, `NullAsError` and `NilAsUnset`,
 into one option that every mapping accepts. Each applies the parts it uses
 and ignores the others, so one list serves a struct's INSERT, SELECT and
 streamed mappings, or every struct of an application. An option passed
@@ -332,7 +338,7 @@ var moneyCodec cql.Codec[Money]
 var moneyStream cql.StreamDecoder[Money]
 -->
 ```go
-appTypes := cql.Types(cql.WithCodec(moneyCodec), cql.WithStreamDecoder(moneyStream), cql.NullAsZero())
+appTypes := cql.Types(cql.WithCodec(moneyCodec), cql.WithStreamDecoder(moneyStream), cql.NullAsError())
 
 insert := cql.ParamsOf[Order](appTypes)
 query := cql.RowOf[Order](appTypes)

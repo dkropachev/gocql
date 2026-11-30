@@ -10,9 +10,9 @@ import (
 )
 
 // The stream decoders below allocate their result, as the buffered codecs
-// do, instead of writing into storage the caller seeded: they never reuse a
+// do, instead of reusing the destination's storage: they never reuse a
 // buffer between rows, so a value they decode stays valid after the next
-// row. They suit fields an application keeps; the seeded decoders, such as
+// row. They suit fields an application keeps; the reusing decoders, such as
 // StreamTextBytes and StreamMapEntries, suit a scan that copies or aggregates as it
 // goes.
 
@@ -216,7 +216,7 @@ func (p streamDecimalValuePlan) DecodeInto(r *StreamValueReader, dst *Decimal) e
 
 // StreamPointer decodes a value with base into a newly allocated T, and
 // NULL as nil, as PointerCodec does. base decodes into a fresh, reset T, so
-// it must not need seeded capacity: use it with a scalar or an allocating
+// it cannot reuse the destination's storage: use it with a scalar or an allocating
 // decoder, such as StreamString.
 func StreamPointer[T any](base StreamDecoder[T]) StreamDecoder[*T] {
 	return streamPointerCodec[T]{base: base}
@@ -273,10 +273,11 @@ func (p streamPointerPlan[T]) DecodeInto(r *StreamValueReader, dst **T) error {
 
 // StreamMap decodes a map into a Go map, as MapCodec does: a newly
 // allocated one, or the destination's, cleared, when it has one. NULL, how
-// CQL stores an empty map, decodes as an empty map, and a response that
-// repeats a key fails. key and value decode into fresh, reset values, so
-// they must not need seeded capacity: use scalar or allocating decoders,
-// such as StreamString.
+// CQL stores an empty map, decodes as a nil map, as MapCodec decodes it; a
+// response that repeats a key fails. Reset clears the map and keeps it for
+// the next row. key and value decode into fresh, reset values, so they
+// cannot reuse the destination's storage: use scalar or allocating
+// decoders, such as StreamString.
 func StreamMap[K comparable, V any](key StreamDecoder[K], value StreamDecoder[V]) StreamDecoder[map[K]V] {
 	return streamGoMapCodec[K, V]{key: key, value: value}
 }
@@ -301,6 +302,7 @@ func (streamGoMapCodec[K, V]) Reset(dst *map[K]V) {
 		clear(*dst)
 	}
 }
+func (streamGoMapPlan[K, V]) decodesNull() {}
 func (streamGoMapPlan[K, V]) Reset(dst *map[K]V) {
 	if dst != nil {
 		clear(*dst)
@@ -318,6 +320,7 @@ func (p streamGoMapPlan[K, V]) DecodeInto(r *StreamValueReader, dst *map[K]V) er
 	}
 	clear(*dst)
 	if r.state == CellNull {
+		*dst = nil
 		return r.RequireEnd()
 	}
 	if err := r.present(); err != nil {

@@ -23,11 +23,13 @@ import (
 // maps a UDT by field name (`cql` tag or snake_case) or a tuple by position
 // (declaration order, with a struct embedded by value flattened in place),
 // whichever the column is when the plan compiles, with a field's `codec=`
-// and nullzero tags and `cql:"-"` applying as in RowOf. Every UDT field or
-// tuple member needs a struct field and every struct field one. A NULL UDT
-// field, and a trailing field the server leaves out of a value written
-// before ALTER TYPE ADD added it, decodes as the field's zero value; a
-// Nullable or pointer field holds it as invalid or nil.
+// tags and `cql:"-"` applying as in RowOf. Every UDT field or tuple member
+// needs a struct field and every struct field one. A NULL UDT field, and a
+// trailing field the server leaves out of a value written before ALTER TYPE
+// ADD added it, decodes as the field's zero value; a Nullable or pointer
+// field holds it as invalid or nil. A NULL tuple member decodes as RowOf
+// decodes a NULL cell: as zero unless its decoder holds NULL, and with an
+// error matching ErrNull under the notnull tag or NullAsError.
 //
 // These options apply to the struct T maps by its fields, T itself or the
 // struct of a []S, *S, map value or other derived form of it, and not to
@@ -39,12 +41,12 @@ import (
 //     skips it when decoding; AllowMissingFields accepts struct fields the
 //     UDT does not have. Neither relaxes a tuple, which is matched by
 //     position.
-//   - NullAsZero decodes a NULL tuple member as the field's zero value, as
-//     a UDT field always decodes.
+//   - NullAsError fails a NULL tuple member whose field cannot hold NULL
+//     with an error matching ErrNull; a UDT field still decodes as zero.
 //
 // Each fails with a ValidationError when T maps no struct by its fields,
 // such as a []S of a type S with its own CQLCodec method; in a Types group
-// NullAsZero is ignored then. Passed alone, any of them maps a struct T by
+// NullAsError is ignored then. Passed alone, any of them maps a struct T by
 // its fields even when T has a CQLCodec method, which CodecOf then does not
 // call, so the method can return a package variable that CodecOf sets:
 //
@@ -113,7 +115,7 @@ func deriveValue[T any](opts []StructOption) (derived, error) {
 	if err != nil {
 		return derived{}, err
 	}
-	rec := &recordOptions{udt: set.udt, nullZero: set.nullZero}
+	rec := &recordOptions{udt: set.udt, nullError: set.nullError}
 	fieldOption := ""
 	for _, name := range set.bare {
 		if recordOption(name) {
@@ -139,7 +141,7 @@ func deriveValue[T any](opts []StructOption) (derived, error) {
 // CodecOf maps by its fields.
 func recordOption(name string) bool {
 	switch name {
-	case "UDTName", "IgnoreUnknownFields", "AllowMissingFields", "NullAsZero":
+	case "UDTName", "IgnoreUnknownFields", "AllowMissingFields", "NullAsError":
 		return true
 	}
 	return false

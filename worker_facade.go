@@ -133,7 +133,8 @@ func (w *Worker[P, R]) Close() error {
 // the worker's executions whether or not Close was called.
 func (w *Worker[P, R]) Wait(ctx context.Context) error { return w.internal().Wait(ctx) }
 
-// StreamWorker owns reusable state for streaming into seeded caller storage.
+// StreamWorker owns reusable state for streaming into caller storage, which
+// each row reuses, growing it within execopt.StreamOptions.MaxGrowBytes.
 // Close it when done and close each Run cursor before starting another run.
 // Page buffering is the default; execopt.StreamOptions.Incremental reserves a connection
 // for bounded incremental receive. It must not be copied or used concurrently.

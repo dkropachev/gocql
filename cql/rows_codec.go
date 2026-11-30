@@ -207,6 +207,25 @@ func (r *RowReader) skipNullCell() bool {
 	return true
 }
 
+// nullCellNext reports whether the next column's cell is NULL, or missing
+// from a tuple or UDT value that predates its type's last field, without
+// advancing the reader.
+func (r *RowReader) nullCellNext() bool {
+	if r == nil || r.cursor == nil || r.index >= r.columns.Len() {
+		return false
+	}
+	if r.allowMissing && r.cursor.Remaining() == 0 {
+		return true
+	}
+	prefix, ok := r.cursor.PeekHeadUint32()
+	if !ok {
+		c := *r.cursor
+		v, err := c.Uint32()
+		return err == nil && int32(v) == -1
+	}
+	return int32(prefix) == -1
+}
+
 // SkipColumn advances past the next column without decoding it.
 func (r *RowReader) SkipColumn() error {
 	_, err := r.nextValue()
@@ -495,7 +514,6 @@ type rowCodec[R any] struct {
 	fields   []OutputField[R]
 	optional bool // fields without a column are skipped (struct mappings)
 	extra    bool // columns without a field are skipped (IgnoreUnknownFields)
-	nullZero bool // a NULL cell leaves any field zero (NullAsZero)
 }
 type compiledRow[R any] struct {
 	reset   func(*R)
@@ -588,11 +606,6 @@ func (c rowCodec[R]) compile(columns Columns, optional, extra bool) (CompiledRow
 		plan.ordered[index] = compiled
 	}
 	plan.ops = rowOps(plan.ordered)
-	if c.nullZero {
-		for i := range plan.ops {
-			plan.ops[i].nullZero = true
-		}
-	}
 	return plan, nil
 }
 func (p compiledRow[R]) DecodeInto(reader *RowReader, dst *R) error {
@@ -608,8 +621,14 @@ func (p compiledRow[R]) DecodeInto(reader *RowReader, dst *R) error {
 	for i := range p.ops {
 		op := &p.ops[i]
 		at := reader.index
-		if op.nullZero && reader.skipNullCell() {
-			continue
+		null := false
+		switch op.null {
+		case nullSkip:
+			if reader.skipNullCell() {
+				continue
+			}
+		case nullAbsorb:
+			null = reader.nullCellNext()
 		}
 		var err error
 		if op.kind == directNone {
@@ -618,6 +637,10 @@ func (p compiledRow[R]) DecodeInto(reader *RowReader, dst *R) error {
 			err = op.decodeDirect(reader, dst)
 		}
 		if err != nil {
+			// A NULL the field's decoder rejects leaves it zero.
+			if null && reader.index == at+1 && errors.Is(err, ErrNull) {
+				continue
+			}
 			column, _ := reader.columns.At(at)
 			return columnError(CodecStageDecode, at, column.Name, err)
 		}

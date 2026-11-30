@@ -377,9 +377,9 @@ func compileUDTRows[T any](codec rowCodec[T], columns Columns, options udtOption
 	}
 	plan.ops = rowOps(plan.ordered)
 	// A UDT field decodes NULL, and a trailing field the value predates, as
-	// its zero value; see NullAsZero.
+	// its zero value; see NullAsError.
 	for i := range plan.ops {
-		plan.ops[i].nullZero = true
+		plan.ops[i].null = nullSkip
 	}
 	return plan, nil
 }

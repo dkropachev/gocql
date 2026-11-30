@@ -260,7 +260,7 @@ func TestRecursiveRecord(t *testing.T) {
 func TestTypesGroup(t *testing.T) {
 	upper := WithCodec(ConvertCodec(StringCodec, func(s fieldTag) (string, error) { return strings.ToUpper(string(s)), nil },
 		func(s string) (fieldTag, error) { return fieldTag(s), nil }))
-	group := Types(upper, WithStreamDecoder(StreamString), NullAsZero(), NilAsUnset())
+	group := Types(upper, WithStreamDecoder(StreamString), NullAsError(), NilAsUnset())
 	type row struct {
 		Tag fieldTag
 		N   int32
@@ -280,8 +280,8 @@ func TestTypesGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	var verr *ValidationError
-	if err := mappingErr(ParamsOf[row](NullAsZero())); !errors.As(err, &verr) {
-		t.Fatalf("lone NullAsZero: %v", err)
+	if err := mappingErr(ParamsOf[row](NullAsError())); !errors.As(err, &verr) {
+		t.Fatalf("lone NullAsError: %v", err)
 	}
 	for _, bad := range []StructOption{Types(ReuseBuffers()), Types(nil), Types(Types())} {
 		if err := mappingErr(RowOf[row](bad)); !errors.As(err, &verr) || verr.Field != "Types" {

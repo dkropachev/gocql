@@ -292,6 +292,8 @@ type CodecProvider[T any] interface { CQLCodec() Codec[T] }
 type StructOption /* opaque */
 func ParamsOf[P any](...StructOption) ParamEncoder[P] // errors at Compile
 func RowOf[R any](...StructOption) RowDecoder[R] // errors at Compile
+func CheckMapping(any) error // the struct-level error of a RowOf, ParamsOf or StreamRowOf mapping
+func DecodeRow[R any](RowDecoder[R], ...ValueField) (R, error) // one row of Values, through the row path
 func UDTCodec[T any](ParamEncoder[T], RowDecoder[T], ...StructOption) Codec[T]
 func PairCodec[A, B any](Codec[A], Codec[B]) Codec[Pair[A, B]] // tuple<a, b>
 func CodecOf[T any](...StructOption) (Codec[T], error) // a field's derived codec; a struct maps a UDT or a tuple
@@ -306,7 +308,7 @@ func IgnoreUnknownFields() StructOption    // RowOf, StreamRowOf, CodecOf, UDTs:
 func AllowMissingFields() StructOption   // every mapping; implied by ParamsOf, RowOf, StreamRowOf
 func UDTName(keyspace, name string) StructOption
 func UDTNameOf(DataType) (StructOption, error)
-func NullAsZero() StructOption           // RowOf, StreamRowOf, CodecOf: NULL leaves a field zero
+func NullAsError() StructOption          // RowOf, StreamRowOf, CodecOf: NULL fails a field that cannot hold it
 func NilAsUnset() StructOption           // ParamsOf: a nil pointer, slice or map binds UNSET
 func Bind[T any](T) BindValue[T]
 func BindNull[T any]() BindValue[T]
@@ -334,15 +336,15 @@ naming a leaf codec applies to the leaves it maps; `ListCodec`, `SetCodec`
 and `VectorCodec` fix the outermost collection's kind. `WithCodec(c)` maps V
 wherever a field's type is derived from it. `CodecOf[T]` returns the codec a
 field of type T derives, and `OneParamOf[T]`/`OneColumnOf[T]` bind or decode one
-value with it. A NULL cell fails a field that
-cannot hold it with `ErrNull` unless the field's tag has `nullzero` or the
-mapping `NullAsZero`; a nil pointer, slice or map binds NULL unless the tag
+value with it. A NULL cell leaves a field that
+cannot hold it zero, as v1 and gocqlx read it, and fails it with `ErrNull`
+when the field's tag has `notnull` or the mapping `NullAsError`; a nil pointer, slice or map binds NULL unless the tag
 has `nilunset` or the mapping `NilAsUnset`, which bind UNSET. `CodecOf`
 maps a UDT's fields to struct T the same way, by name, with `UDTName`
 (which also rejects a tuple), `IgnoreUnknownFields` and
 `AllowMissingFields`; its fields always decode NULL, and a trailing field the
 value predates, as zero. It maps a tuple's members to T's fields by
-position, NULL as zero with `NullAsZero`. Options are not generic, so
+position, NULL as zero unless `notnull` or `NullAsError`. Options are not generic, so
 `WithCodec(c)` infers V from c; a constructor rejects an option it does not
 apply with a ValidationError. A struct mapping's parameters reject two
 `?` markers the server names alike, as it names both markers of
@@ -635,8 +637,8 @@ does not imply typed lazy collection decoders.
 
 Tuples preserve physical columns: they never expand implicitly into destination
 arguments. Missing serialized trailing tuple/UDT members are null only where the
-protocol permits. A tuple's nonnullable destination rejects them, unless
-NullAsZero; a UDT field decodes them, and NULL, as its zero value through the
+protocol permits. A tuple's nonnullable destination reads them as zero,
+or rejects them under notnull or NullAsError; a UDT field decodes them, and NULL, as its zero value through the
 built-in Row/RowOf mappings, since every field ALTER TYPE ADD adds is missing
 from older values. UDT matching defaults
 to exact field names and full identity/type validation. A non-empty

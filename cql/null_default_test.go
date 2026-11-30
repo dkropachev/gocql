@@ -6,10 +6,15 @@ package cql
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
-func TestNullAsZero(t *testing.T) {
+// TestNullDefault checks the struct mappings' NULL rule: a NULL into a
+// field that cannot hold it leaves the field zero, NullAsError and the
+// notnull tag make it fail with ErrNull, and a field whose decoder holds
+// NULL still decodes it.
+func TestNullDefault(t *testing.T) {
 	integer, text := rowTestType(t, KindInt), rowTestType(t, KindText)
 	columns := NewColumns(ColumnSpec{Name: "id", Type: integer}, ColumnSpec{Name: "name", Type: text})
 	type source struct {
@@ -18,36 +23,86 @@ func TestNullAsZero(t *testing.T) {
 	}
 	chain := encodeTestParams(t, columns, ParamsOf[source](), source{ID: 7})
 
-	// A top-level column keeps ErrNull by default.
-	type strict struct {
+	// The struct ParamsOf wrote a partial row from reads it back.
+	type plain struct {
 		ID   int32
 		Name string
 	}
-	plan := CodecTestMust(RowOf[strict]().Compile(columns))
-	if _, err := decodeRow(plan, newRowReader(columns, chain, nil)); !errors.Is(err, ErrNull) {
-		t.Fatalf("NULL into a string field: %v", err)
+	if got := decodeTestRow(t, columns, RowOf[plain](), chain); got != (plain{ID: 7}) {
+		t.Fatalf("NULL into a string field: %+v", got)
 	}
-	// NullAsZero and the nullzero tag leave the field zero.
-	if got := decodeTestRow(t, columns, RowOf[strict](NullAsZero()), chain); got != (strict{ID: 7}) {
-		t.Fatalf("NullAsZero: %+v", got)
+	// NullAsError and the notnull tag fail with ErrNull.
+	plan := CodecTestMust(RowOf[plain](NullAsError()).Compile(columns))
+	if _, err := decodeRow(plan, newRowReader(columns, chain, nil)); !errors.Is(err, ErrNull) {
+		t.Fatalf("NullAsError: %v", err)
 	}
 	type tagged struct {
 		ID   int32
-		Name string `cql:"name,nullzero"`
+		Name string `cql:"name,notnull"`
 	}
-	if got := decodeTestRow(t, columns, RowOf[tagged](), chain); got != (tagged{ID: 7}) {
-		t.Fatalf("nullzero tag: %+v", got)
+	plan2 := CodecTestMust(RowOf[tagged]().Compile(columns))
+	if _, err := decodeRow(plan2, newRowReader(columns, chain, nil)); !errors.Is(err, ErrNull) {
+		t.Fatalf("notnull tag: %v", err)
 	}
 	// The tag applies to its field only.
 	nullID := encodeTestParams(t, columns, Params(
 		ParamAt(0, NullableEncoder[int32](Int32Codec), func(source) Nullable[int32] { return Nullable[int32]{} }),
 		ParamAt(1, StringCodec, func(source) string { return "x" })), source{})
-	plan2 := CodecTestMust(RowOf[tagged]().Compile(columns))
-	if _, err := decodeRow(plan2, newRowReader(columns, nullID, nil)); !errors.Is(err, ErrNull) {
-		t.Fatalf("NULL into an untagged field: %v", err)
+	if got := decodeTestRow(t, columns, RowOf[tagged](), nullID); got != (tagged{Name: "x"}) {
+		t.Fatalf("NULL into an untagged field: %+v", got)
 	}
-	if err := mappingErr(ParamsOf[strict](NullAsZero())); err == nil {
-		t.Fatal("ParamsOf accepted NullAsZero")
+	// A pointer, Nullable or Value field holds NULL.
+	type holders struct {
+		ID   *int32
+		Name Value
+	}
+	held := decodeTestRow(t, columns, RowOf[holders](), nullID)
+	if held.ID != nil || held.Name.State() != CellPresent {
+		t.Fatalf("pointer field: %+v", held)
+	}
+	type values struct {
+		ID   Nullable[int32]
+		Name Value
+	}
+	got := decodeTestRow(t, columns, RowOf[values](), chain)
+	if !got.ID.Valid || got.ID.Value != 7 || got.Name.State() != CellNull || got.Name.Type().Kind() != KindText {
+		t.Fatalf("Value field: %+v", got)
+	}
+	// A NULL list element is not the field's NULL: it still fails.
+	list := ListType(IntType)
+	listColumns := NewColumns(ColumnSpec{Name: "l", Type: list})
+	nullElement := matrixRaw([]byte{0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0, 1, 0xff, 0xff, 0xff, 0xff})
+	type listRow struct{ L []int32 }
+	listPlan := CodecTestMust(RowOf[listRow]().Compile(listColumns))
+	if _, err := decodeRow(listPlan, newRowReader(listColumns, nullElement, nil)); err == nil {
+		t.Fatal("a NULL list element decoded")
+	}
+
+	if err := mappingErr(ParamsOf[plain](NullAsError())); err == nil {
+		t.Fatal("ParamsOf accepted NullAsError")
+	}
+	type removed struct {
+		Name string `cql:"name,nullzero"`
+	}
+	if err := mappingErr(RowOf[removed]()); err == nil || !strings.Contains(err.Error(), "notnull") {
+		t.Fatalf("nullzero tag: %v", err)
+	}
+	// A tuple member follows the rule too, with its own tag.
+	tuple := TupleType(IntType, TextType)
+	nullMember := TupleValue(tuple, IntValue(1), NullValue())
+	type member struct {
+		A int32
+		B string
+	}
+	if got := CodecTestMust(ValueAs(nullMember, MustCodecOf[member]())); got != (member{A: 1}) {
+		t.Fatalf("NULL tuple member: %+v", got)
+	}
+	type strictMember struct {
+		A int32
+		B string `cql:"b,notnull"`
+	}
+	if _, err := ValueAs(nullMember, MustCodecOf[strictMember]()); !errors.Is(err, ErrNull) {
+		t.Fatalf("notnull tuple member: %v", err)
 	}
 }
 
@@ -112,12 +167,9 @@ func TestUDTAddedField(t *testing.T) {
 	})
 }
 
-func TestStreamNullAsZero(t *testing.T) {
+func TestStreamNullDefault(t *testing.T) {
 	integer := rowTestType(t, KindInt)
-	type row struct {
-		ID   int32
-		Hits int32 `cql:"hits,nullzero"`
-	}
+	type row struct{ ID, Hits int32 }
 	columns := NewColumns(ColumnSpec{Name: "id", Type: integer}, ColumnSpec{Name: "hits", Type: integer})
 	data := append(streamCellBytes([]byte{0, 0, 0, 7}), 0xff, 0xff, 0xff, 0xff)
 	plan := CodecTestMust(StreamRowOf[row]().Compile(columns))
@@ -125,22 +177,37 @@ func TestStreamNullAsZero(t *testing.T) {
 	dst := row{Hits: 5}
 	plan.Reset(&dst)
 	if err := plan.DecodeInto(r, &dst); err != nil || !reflect.DeepEqual(dst, row{ID: 7}) {
-		t.Fatalf("nullzero stream field: %+v, %v", dst, err)
+		t.Fatalf("NULL stream field: %+v, %v", dst, err)
 	}
 	if err := scope.RequireEnd(); err != nil {
 		t.Fatal(err)
 	}
-	type strict struct{ ID, Hits int32 }
-	strictPlan := CodecTestMust(StreamRowOf[strict]().Compile(columns))
-	r, _ = streamReaderFixture(t, columns, &streamChunkSource{data: data, step: 1}, len(data))
-	var s strict
-	if err := strictPlan.DecodeInto(r, &s); !errors.Is(err, ErrNull) {
-		t.Fatalf("NULL into a strict stream field: %v", err)
+	type tagged struct {
+		ID   int32
+		Hits int32 `cql:"hits,notnull"`
 	}
-	zeroPlan := CodecTestMust(StreamRowOf[strict](NullAsZero()).Compile(columns))
+	strictPlan := CodecTestMust(StreamRowOf[tagged]().Compile(columns))
 	r, _ = streamReaderFixture(t, columns, &streamChunkSource{data: data, step: 1}, len(data))
-	s = strict{Hits: 3}
-	if err := zeroPlan.DecodeInto(r, &s); err != nil || s != (strict{ID: 7}) {
-		t.Fatalf("NullAsZero stream: %+v, %v", s, err)
+	var s tagged
+	if err := strictPlan.DecodeInto(r, &s); !errors.Is(err, ErrNull) {
+		t.Fatalf("notnull stream field: %v", err)
+	}
+	errorPlan := CodecTestMust(StreamRowOf[row](NullAsError()).Compile(columns))
+	r, _ = streamReaderFixture(t, columns, &streamChunkSource{data: data, step: 1}, len(data))
+	var e row
+	if err := errorPlan.DecodeInto(r, &e); !errors.Is(err, ErrNull) {
+		t.Fatalf("NullAsError stream: %+v, %v", e, err)
+	}
+
+	// A NULL map decodes as nil, as MapCodec decodes it.
+	mapType := MapType(TextType, IntType)
+	mapColumns := NewColumns(ColumnSpec{Name: "m", Type: mapType})
+	type mapRow struct{ M map[string]int32 }
+	mapPlan := CodecTestMust(StreamRowOf[mapRow](WithStreamDecoder(StreamMap(StreamString, StreamInt32))).Compile(mapColumns))
+	nullCell := []byte{0xff, 0xff, 0xff, 0xff}
+	r, _ = streamReaderFixture(t, mapColumns, &streamChunkSource{data: nullCell, step: 1}, len(nullCell))
+	m := mapRow{M: map[string]int32{"a": 1}}
+	if err := mapPlan.DecodeInto(r, &m); err != nil || m.M != nil {
+		t.Fatalf("NULL stream map: %+v, %v", m, err)
 	}
 }

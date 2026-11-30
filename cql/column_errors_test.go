@@ -49,7 +49,7 @@ func TestColumnErrorPaths(t *testing.T) {
 			Name string
 		}
 		columns := NewColumns(ColumnSpec{Name: "name", Type: textType}, ColumnSpec{Name: "id", Type: intType})
-		rows := RowOf[record]()
+		rows := RowOf[record](NullAsError())
 		chain := matrixRaw([]byte("x"), nil)
 		plan, err := rows.Compile(columns)
 		if err != nil {

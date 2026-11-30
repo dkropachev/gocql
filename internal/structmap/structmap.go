@@ -15,8 +15,9 @@ type FieldTag struct {
 	Column string // column name; the field name in snake_case when untagged
 	Codec  string // codec override: a built-in codec name, or (cqlgen only) a Go expression
 	Stream string // streaming decoder override, like Codec, for StreamRowOf
-	// NullZero decodes a NULL cell as the field's zero value (nullzero).
-	NullZero bool
+	// NotNull fails to decode a NULL cell into the field, with an error
+	// matching cql.ErrNull, instead of leaving it zero (notnull).
+	NotNull bool
 	// NilUnset binds UNSET for a nil pointer, slice or map (nilunset).
 	NilUnset bool
 }
@@ -48,8 +49,10 @@ func ParseFieldTag(fieldName string, exported bool, tag reflect.StructTag) (Fiel
 			result.Codec = val
 		case key == "stream" && val != "":
 			result.Stream = val
+		case option == "notnull":
+			result.NotNull = true
 		case option == "nullzero":
-			result.NullZero = true
+			return FieldTag{}, false, fmt.Errorf("gocql: field %s: cql tag option nullzero was removed: a NULL already decodes as the zero value; tag the field notnull to reject NULL instead", fieldName)
 		case option == "nilunset":
 			result.NilUnset = true
 		default:

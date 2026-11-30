@@ -33,10 +33,11 @@ func newStreamDeriver(options map[reflect.Type]erasedStreamEntry) *streamDeriver
 // built-in its `stream=` tag names, then an option for its type, then the
 // built-in default, or for a struct with neither a record of its fields. A
 // type with a CQLCodec method needs a stream decoder: its codec decodes
-// whole values, not streams.
-func (s *streamDeriver) field(typ reflect.Type, tag structmap.FieldTag) (func(string, uintptr) StreamOutputField[erasedBase], error) {
+// whole values, not streams. The field resets for a NULL its decoder
+// rejects unless its tag has notnull or nullError is set (NullAsError).
+func (s *streamDeriver) field(typ reflect.Type, tag structmap.FieldTag, nullError bool) (func(string, uintptr) StreamOutputField[erasedBase], error) {
 	column, err := s.resolve(typ, tag.Stream)
-	if err != nil || !tag.NullZero {
+	if err != nil || !nullAsZero(tag, nullError) {
 		return column, err
 	}
 	return func(name string, offset uintptr) StreamOutputField[erasedBase] {
@@ -76,7 +77,7 @@ func (s *streamDeriver) record(t reflect.Type) (func(string, uintptr) StreamOutp
 	var dec streamRecordAuto
 	dec.typ = t
 	err := eachStructField(t, func(sf reflect.StructField, tag structmap.FieldTag) error {
-		column, err := s.field(sf.Type, tag)
+		column, err := s.field(sf.Type, tag, false)
 		if err != nil {
 			return err
 		}

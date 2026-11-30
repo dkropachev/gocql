@@ -295,7 +295,7 @@ func TestCodecOf(t *testing.T) {
 	if _, err := CodecOf[chan int](); err == nil {
 		t.Fatal("CodecOf accepted a channel")
 	}
-	if _, err := CodecOf[int32](NullAsZero()); err == nil {
+	if _, err := CodecOf[int32](NullAsError()); err == nil {
 		t.Fatal("CodecOf accepted an option it does not apply")
 	}
 	type status string
