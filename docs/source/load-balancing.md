@@ -38,7 +38,33 @@ cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
 	Build()
 ```
 
-## Custom policies
+## Connection pools follow the default policy
+
+The session opens connection pools only for the hosts its default profile's
+routing policy uses. A policy reports them through the optional
+`routing.HostSelector` interface, `Uses(metadata.HostSnapshot) bool`; one
+that does not implement it uses every host. The built-in policy uses the
+hosts of its local datacenter, its own `Datacenter` or else the session's,
+and every host with `Remote.Allow` or without a local datacenter;
+`routing.SingleTarget` uses its target's host. `routing.Filter` and
+`routing.Prefer` use what the policy they wrap uses, and `routing.Concat`
+what any of its policies uses. So with
+`WithLocalDatacenter("dc1")` and the default policy, a session holds no
+connection to the hosts of other datacenters. The session asks again when a
+host joins, comes up or changes datacenter. The host filter still decides
+first: a host it rejects gets no pool whatever the policy says. A policy
+that uses none of the cluster's hosts, such as one naming a datacenter the
+cluster lacks, fails `Connect` with its validation error.
+
+A request routed to a host that has no pool still runs: an
+`execopt.Options.Routing` policy or an `execopt.Options.HostID` that sends it
+to another datacenter opens that host's pool, which the session then keeps
+and reconnects like any other. While the pool opens, the request goes on to
+the next route of its plan; when no route has a connection, it waits for the
+pool, bounded by its context and the connect timeout, and runs there. Only
+that first request pays for the dial. Requests whose plan has a connection
+never wait and allocate nothing for this.
+
 
 A custom `routing.Policy` implements Pick and Fallback against
 immutable `metadata.Snapshot` and `routing.Info` values. A request pinned to a

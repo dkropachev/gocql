@@ -1637,6 +1637,7 @@ type Policy interface {
 type PlanFunc func(Info, *metadata.Snapshot) Plan // Policy: Pick returns false, Fallback calls it
 type Validator interface { Validate(*metadata.Snapshot) error } // optional; once per snapshot
 type Learner interface { Learn(AttemptEvent) }                  // optional
+type HostSelector interface { Uses(metadata.HostSnapshot) bool } // optional; the session pools only the hosts the default profile's policy uses
 func PlanOf(routes ...metadata.Route) Plan                         // a plan of routes, in order
 func HostPlan(*metadata.Snapshot) Plan                             // HostRoutes, lazily, without copying the hosts
 func ReplicaPlan(*metadata.Snapshot, Info) Plan                    // ReplicaRoutes, lazily

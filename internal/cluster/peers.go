@@ -271,7 +271,7 @@ func (s *Core) refreshRing() error {
 	}
 	s.PublishV2Metadata()
 	for _, h := range added {
-		if enabled[h.HostID()] {
+		if enabled[h.HostID()] && s.poolable(h) {
 			s.startPoolFill(h)
 		}
 	}

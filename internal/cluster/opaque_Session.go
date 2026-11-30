@@ -65,12 +65,17 @@ type SessionStorage struct {
 	InternalConnCfg             *transport.ConnConfig
 	InternalClientRoutesHandler *ClientRoutesHandler
 	driverConfigReporter        *driverConfigReporter
-	closeDone                   chan struct{}
-	InternalCfg                 InternalClusterSettings
-	nextTypedHost               atomic.Uint64
-	InternalSessionStateMu      sync.RWMutex
-	InternalTypedMu             sync.Mutex
-	schemaMu                    sync.Mutex
+	// demanded holds, by host ID, the hosts the default profile's routing
+	// policy does not use whose pools a request opened; see demandHost.
+	// Its values are *atomic.Bool, set while a fill runs. It is nil in a
+	// session made without newSessionCommonWithRuntime.
+	demanded               *sync.Map
+	closeDone              chan struct{}
+	InternalCfg            InternalClusterSettings
+	nextTypedHost          atomic.Uint64
+	InternalSessionStateMu sync.RWMutex
+	InternalTypedMu        sync.Mutex
+	schemaMu               sync.Mutex
 	// id is a globally unique identifier for this session, reported to
 	// the cluster via the SESSION_ID STARTUP option so that all connections
 	// belonging to the same session can be correlated in system.clients.

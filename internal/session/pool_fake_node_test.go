@@ -67,6 +67,9 @@ type fakeNode struct {
 	// route, when set, is the client connection ID system.client_routes
 	// publishes the route port under.
 	route cql.UUID
+	// id and dc are the host ID and datacenter system.local reports.
+	id cql.UUID
+	dc string
 
 	mu        sync.Mutex
 	listeners [listenerKinds]net.Listener
@@ -86,10 +89,18 @@ type fakeNode struct {
 // shard-aware ports, all on loopback; SUPPORTED advertises those it serves.
 func newFakeNode(t testing.TB, shards int, tlsConfig *tls.Config, serve ...listenerKind) *fakeNode {
 	t.Helper()
-	n := &fakeNode{t: t, shards: shards, rpc: net.IPv4(127, 0, 0, 1), tls: tlsConfig, open: make(map[net.Conn]nodeConn)}
-	n.listen(regularPort, "127.0.0.1:0")
+	return newFakeNodeOn(t, net.IPv4(127, 0, 0, 1), nodeHostID, "dc1", shards, tlsConfig, serve...)
+}
+
+// newFakeNodeOn is newFakeNode for a node listening on the loopback address
+// ip, with host ID id in datacenter dc.
+func newFakeNodeOn(t testing.TB, ip net.IP, id cql.UUID, dc string, shards int, tlsConfig *tls.Config, serve ...listenerKind) *fakeNode {
+	t.Helper()
+	n := &fakeNode{t: t, shards: shards, rpc: ip, tls: tlsConfig, id: id, dc: dc, open: make(map[net.Conn]nodeConn)}
+	addr := net.JoinHostPort(ip.String(), "0")
+	n.listen(regularPort, addr)
 	for _, kind := range serve {
-		n.listen(kind, "127.0.0.1:0")
+		n.listen(kind, addr)
 		n.advertise[kind] = true
 	}
 	t.Cleanup(n.stop)
@@ -336,6 +347,7 @@ func (n *fakeNode) query(q string, stream int, resp *protocol.Framer) {
 	case strings.Contains(q, "system.local"):
 		n.mu.Lock()
 		rpc, broadcast := n.rpc.To4(), n.broadcast.To4()
+		id, dc := n.id, n.dc
 		n.mu.Unlock()
 		if broadcast == nil {
 			broadcast = rpc
@@ -349,7 +361,7 @@ func (n *fakeNode) query(q string, stream int, resp *protocol.Framer) {
 			{"release_version", []cql.Kind{cql.KindText}},
 			{"partitioner", []cql.Kind{cql.KindText}},
 			{"tokens", []cql.Kind{cql.KindSet, cql.KindText}},
-		}, [][]byte{nodeHostID[:], []byte("dc1"), []byte("rack1"), rpc, broadcast, []byte("3.0.8"), []byte("org.apache.cassandra.dht.Murmur3Partitioner"), textSet("-100", "100")})
+		}, [][]byte{id[:], []byte(dc), []byte("rack1"), rpc, broadcast, []byte("3.0.8"), []byte("org.apache.cassandra.dht.Murmur3Partitioner"), textSet("-100", "100")})
 	case strings.Contains(q, "system.client_routes"):
 		cols := []column{
 			{"connection_id", []cql.Kind{cql.KindUUID}},
@@ -362,7 +374,7 @@ func (n *fakeNode) query(q string, stream int, resp *protocol.Framer) {
 			writeRows(resp, stream, cols)
 			return
 		}
-		writeRows(resp, stream, cols, [][]byte{n.route[:], nodeHostID[:], []byte("127.0.0.1"), binary.BigEndian.AppendUint32(nil, uint32(n.port(routePort))), nil})
+		writeRows(resp, stream, cols, [][]byte{n.route[:], n.id[:], []byte("127.0.0.1"), binary.BigEndian.AppendUint32(nil, uint32(n.port(routePort))), nil})
 	case strings.Contains(q, "system.peers"):
 		writeRows(resp, stream, []column{
 			{"peer", []cql.Kind{cql.KindInet}},

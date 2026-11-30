@@ -412,7 +412,7 @@ func sessionHandleNodeUp(s *Core, eventIp net.IP, eventPort int) {
 		return
 	}
 
-	if s.privateStorage.InternalCfg.FilterHost(host) {
+	if !s.poolable(host) {
 		return
 	}
 

@@ -12,9 +12,9 @@ import (
 // Filter returns a policy that routes as p does, without the routes keep
 // reports false for: Pick's route when keep rejects it, which sends the
 // request to Fallback, and the routes of Fallback's plan, read lazily as
-// FilterPlan reads them. The policy implements Validator and Learner,
-// forwarding to p when p implements them, so wrapping a *Builtin keeps its
-// validation and latency tracking.
+// FilterPlan reads them. The policy implements Validator, Learner and
+// HostSelector, forwarding to p when p implements them, so wrapping a
+// *Builtin keeps its validation, latency tracking and the hosts it uses.
 func Filter(p Policy, keep func(metadata.Route) bool) Policy {
 	return &filterPolicy{combined: combine(p), keep: keep}
 }
@@ -41,7 +41,7 @@ func (f *filterPolicy) Fallback(info Info, m *metadata.Snapshot) Plan {
 // order. Pick returns p's pick only when prefer accepts it, and otherwise
 // sends the request to Fallback. Fallback's plan reads p's plan lazily,
 // holding back the routes prefer rejects until p's plan has no more. The
-// policy implements Validator and Learner as Filter's does.
+// policy implements Validator, Learner and HostSelector as Filter's does.
 func Prefer(p Policy, prefer func(metadata.Route) bool) Policy {
 	return &preferPolicy{combined: combine(p), prefer: prefer}
 }
@@ -99,7 +99,8 @@ func (p *preferPlan) Next() (metadata.Route, bool) {
 // policy that does not implement Validator always does, since the requests
 // can then take that policy's routes; it fails with the errors of all of them,
 // joined, only when every policy fails. Its Learn feeds every policy that
-// implements Learner. Concat of no policies routes nowhere.
+// implements Learner, and it uses a host, as HostSelector describes, when any
+// of its policies does. Concat of no policies routes nowhere.
 func Concat(policies ...Policy) Policy {
 	return &concatPolicy{combined: combine(policies...)}
 }
@@ -198,6 +199,20 @@ func (c combined) Validate(m *metadata.Snapshot) error {
 	return nil
 }
 
+// usesLocal reports whether any policy uses h; see HostSelector.
+func (c combined) usesLocal(h metadata.HostSnapshot, localDatacenter string) bool {
+	for _, p := range c.policies {
+		if usesHost(p, h, localDatacenter) {
+			return true
+		}
+	}
+	return false
+}
+
+// Uses reports whether any of the combined policies may route to h, as
+// HostSelector describes.
+func (c combined) Uses(h metadata.HostSnapshot) bool { return c.usesLocal(h, "") }
+
 // Learn feeds e to every policy that implements Learner.
 func (c combined) Learn(e AttemptEvent) {
 	for _, p := range c.policies {
@@ -208,7 +223,10 @@ func (c combined) Learn(e AttemptEvent) {
 }
 
 var (
-	_ Validator = (*filterPolicy)(nil)
-	_ Learner   = (*preferPolicy)(nil)
-	_ Validator = (*concatPolicy)(nil)
+	_ Validator    = (*filterPolicy)(nil)
+	_ Learner      = (*preferPolicy)(nil)
+	_ Validator    = (*concatPolicy)(nil)
+	_ HostSelector = (*filterPolicy)(nil)
+	_ HostSelector = (*preferPolicy)(nil)
+	_ HostSelector = (*concatPolicy)(nil)
 )

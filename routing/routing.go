@@ -21,6 +21,7 @@ import (
 	"errors"
 	"iter"
 	"sync"
+	"sync/atomic"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/link"
@@ -41,7 +42,7 @@ type Plan interface {
 // (execopt.Options.HostID) goes there without consulting the policy. Methods
 // may be called concurrently.
 //
-// A Policy may also implement Validator and Learner.
+// A Policy may also implement Validator, Learner and HostSelector.
 type Policy interface {
 	// Pick returns the first route, cheaply: without building a plan and
 	// without allocating. It returns false when it has no cheap answer, and
@@ -77,6 +78,44 @@ func (f PlanFunc) Fallback(info Info, snapshot *metadata.Snapshot) Plan {
 type Validator interface {
 	// Validate checks the policy against a snapshot.
 	Validate(*metadata.Snapshot) error
+}
+
+// HostSelector is implemented by a Policy that routes to only some of the
+// hosts, such as the built-in policy without Remote.Allow, which routes only
+// to its local datacenter. The session opens connection pools only for the
+// hosts the default profile's policy uses; a policy that does not implement
+// HostSelector uses every host. A request routed by another policy, such as
+// an execopt.Options.Routing, to a host that has no pool opens the host's
+// pool when it gets there, and waits for it, bounded by its context and the
+// connect timeout, when its plan has no route with a connection.
+//
+// Filter, Prefer and Concat implement it: Filter and Prefer use what the
+// policy they wrap uses, Concat what any of its policies uses.
+type HostSelector interface {
+	// Uses reports whether the policy may route a request to h. It must
+	// be cheap, must not block, and must answer the same for the same host
+	// while the policy's configuration is unchanged.
+	Uses(h metadata.HostSnapshot) bool
+}
+
+// localSelector is a HostSelector whose answer depends on the session's local
+// datacenter, which a HostSnapshot does not carry. The session asks with its
+// own; localDatacenter is empty when the caller does not know it.
+type localSelector interface {
+	usesLocal(h metadata.HostSnapshot, localDatacenter string) bool
+}
+
+// usesHost reports whether p may route to h, given the session's local
+// datacenter: through localSelector or HostSelector, and true for a policy
+// that implements neither.
+func usesHost(p Policy, h metadata.HostSnapshot, localDatacenter string) bool {
+	switch s := p.(type) {
+	case localSelector:
+		return s.usesLocal(h, localDatacenter)
+	case HostSelector:
+		return s.Uses(h)
+	}
+	return true
 }
 
 // Learner is implemented by a Policy that learns from attempts, such as one
@@ -252,15 +291,19 @@ type emptyPlan struct{}
 func (emptyPlan) Next() (metadata.Route, bool) { return metadata.Route{}, false }
 
 // Builtin is a policy the session implements, from NewPolicy or
-// SingleTarget. It implements Policy, Validator and Learner, so a
-// policy that embeds a *Builtin to override Pick or Fallback keeps the
-// built-in validation and latency tracking without forwarding them.
+// SingleTarget. It implements Policy, Validator, Learner and HostSelector,
+// so a policy that embeds a *Builtin to override Pick or Fallback keeps the
+// built-in validation, latency tracking and pool selection without
+// forwarding them.
 //
 // The zero Builtin is the default policy, as NewPolicy(Options{}) returns. A
 // Builtin builds the session's policy on first use, so one made during package
 // initialization works whatever order packages initialize in. It must not be
 // copied after first use; share a *Builtin instead.
 type Builtin struct {
+	// local is the session's local datacenter, from the snapshot Validate
+	// last checked, for Uses.
+	local   atomic.Pointer[string]
 	impl    Policy
 	options Options
 	target  metadata.Target
@@ -269,12 +312,14 @@ type Builtin struct {
 }
 
 var (
-	_ Policy    = (*Builtin)(nil)
-	_ Validator = (*Builtin)(nil)
-	_ Learner   = (*Builtin)(nil)
+	_ Policy       = (*Builtin)(nil)
+	_ Validator    = (*Builtin)(nil)
+	_ Learner      = (*Builtin)(nil)
+	_ HostSelector = (*Builtin)(nil)
 )
 
 func init() {
+	link.Set(link.PolicyUsesHost, usesHost)
 	link.Set(link.BuiltinPolicy, func(p Policy) (Policy, bool) {
 		b, ok := p.(*Builtin)
 		if !ok {
@@ -303,6 +348,13 @@ var errNoSession = &cql.ValidationError{Field: "routing", Err: errors.New("the b
 // and rack, or the single target, have eligible hosts. In a program without a
 // session it reports a cql.ValidationError.
 func (b *Builtin) Validate(m *metadata.Snapshot) error {
+	if m != nil {
+		if dc, _ := m.Locality(); dc != "" {
+			if old := b.local.Load(); old == nil || *old != dc {
+				b.local.Store(&dc)
+			}
+		}
+	}
 	p := b.policy()
 	if p == nil {
 		return errNoSession
@@ -326,6 +378,34 @@ func (b *Builtin) Fallback(info Info, m *metadata.Snapshot) Plan {
 		return emptyPlan{}
 	}
 	return p.Fallback(info, m)
+}
+
+// Uses reports whether the policy may route to h: for SingleTarget, whether
+// h is its target; for NewPolicy, every host when Remote.Allow is set or no
+// datacenter is local, and otherwise the hosts of the local datacenter, the
+// policy's own Datacenter or else the session's. The session's local
+// datacenter is the one of the snapshot Validate last checked; before that,
+// a policy without a Datacenter of its own uses every host. The session asks
+// with its own local datacenter, so that its pools follow its configuration.
+func (b *Builtin) Uses(h metadata.HostSnapshot) bool { return b.usesLocal(h, "") }
+
+func (b *Builtin) usesLocal(h metadata.HostSnapshot, localDatacenter string) bool {
+	if b.single {
+		return h.HostID == b.target.HostID
+	}
+	if b.options.Remote.Allow {
+		return true
+	}
+	dc := b.options.Datacenter
+	if dc == "" {
+		dc = localDatacenter
+	}
+	if dc == "" {
+		if local := b.local.Load(); local != nil {
+			dc = *local
+		}
+	}
+	return dc == "" || h.Datacenter == dc
 }
 
 // Learn feeds an attempt's outcome to latency-aware routing.

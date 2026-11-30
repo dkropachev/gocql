@@ -349,7 +349,11 @@ func (c *InternalControlConn) setupConn(conn *transport.Conn) error {
 		// We can't start the fill before the session is initialized, otherwise the fill would interfere
 		// with the fill called by Session.init. Session.init needs to wait for its fill to finish and that
 		// would return immediately if we started the fill here.
-		).InternalStartWorker(func() { c.InternalSession.startPoolFill(host) })
+		).InternalStartWorker(func() {
+			if c.InternalSession.poolable(host) {
+				c.InternalSession.startPoolFill(host)
+			}
+		})
 	}
 	return nil
 }
