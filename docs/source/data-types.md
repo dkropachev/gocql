@@ -266,9 +266,23 @@ rows (`cql.StreamRowOf` always reuses that storage); `NullAsZero` to
 `IgnoreUnknownFields` to `RowOf`, `cql.StreamRowOf`, `CodecOf` and the UDT
 encoder and decoders, which otherwise require a field for every result
 column or UDT field, so `SELECT *` keeps working after `ALTER TABLE ADD`;
-`UDTName` and `AllowMissingFields` to `CodecOf`, `UDTCodec`, `UDTEncoder`,
-`UDTDecoder` and `cql.StreamUDT`; and `cql.WithStreamDecoder` to
-`cql.StreamRowOf`.
+`AllowMissingFields` to every mapping; `UDTName` to `CodecOf`, `UDTCodec`,
+`UDTEncoder`, `UDTDecoder` and `cql.StreamUDT`; and `cql.WithStreamDecoder`
+to `cql.StreamRowOf`.
+
+Struct mappings follow one strictness rule. A database field that no struct
+field maps (a result column or a UDT field) is an error unless
+`IgnoreUnknownFields` is given; a bind marker always needs a field. A struct
+field that no database field maps is an error unless `AllowMissingFields` is
+given, and `ParamsOf`, `RowOf` and `cql.StreamRowOf` imply it: a statement
+binds or selects the columns it names, so one struct serves a table's INSERT,
+UPDATE and SELECT statements and a field whose column is not selected stays
+zero, while a misspelled tag still fails as a column without a field.
+`CodecOf` and the UDT codecs do not imply it, since a UDT's fields are its
+whole type. A struct mapped as a tuple matches by position and stays strict.
+`RowOf`, `ParamsOf` and `cql.StreamRowOf` never return an error themselves:
+a struct they cannot map fails when the statement is prepared, with an error
+naming the field.
 
 `cql.Types` groups the type overrides, `WithCodec`, `WithNamedCodec`,
 `WithEncoder` and `cql.WithStreamDecoder`, and the null rules, `NullAsZero` and `NilAsUnset`,

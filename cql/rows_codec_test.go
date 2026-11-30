@@ -167,8 +167,8 @@ func TestRowsCodec(t *testing.T) {
 				return ParamAt(i, Int32Codec, func(v [2]int32) int32 { return v[i] })
 			}
 			for name, left := range map[string]RowDecoder[[2]int32]{
-				"Row":     Row(at(0), at(1)),
-				"RowInto": RowInto(func(*[2]int32) {}, at(1), at(0)),
+				"Row":          Row(at(0), at(1)),
+				"RowWithReset": RowWithReset(func(*[2]int32) {}, at(1), at(0)),
 			} {
 				t.Run(name, func(t *testing.T) {
 					rows := PairRows(left, PairRows(OneColumn(Int32Codec), OneColumn(Int32Codec)))
@@ -621,7 +621,7 @@ func TestRowsCodec(t *testing.T) {
 // argument error Compile reports, not a reason to crash a caller of Clone.
 func TestInvalidRowDecoderClone(t *testing.T) {
 	type row struct{ A string }
-	fields := RowInto[row](nil, nil)
+	fields := RowWithReset[row](nil, nil)
 	if _, err := fields.Compile(NewColumns(ColumnSpec{Name: "a", Type: TextType})); err == nil {
 		t.Fatal("Compile accepted a nil field")
 	}

@@ -13,7 +13,7 @@ import (
 // nil and an empty blob to a non-nil empty slice, so the two round-trip.
 // A list, set, vector or map element cannot be NULL, so there a nil slice
 // encodes an empty blob; a tuple or UDT field keeps nil as NULL.
-// RowInto and ReuseBuffers preserve a seeded slice when its capacity is
+// RowWithReset and ReuseBuffers preserve a seeded slice when its capacity is
 // sufficient. The decoded bytes survive response release, including One
 // returning. Use BytesViewCodec to decode without copying. It also reads
 // and writes a custom type (see CustomType) as its opaque bytes.

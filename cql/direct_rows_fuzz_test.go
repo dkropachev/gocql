@@ -38,7 +38,7 @@ func FuzzDirectRowsMatchCodecs(f *testing.F) {
 	plan := CodecTestMust(directRows.Compile(columns))
 	// The reference decodes every cell through the generic ValueReader path
 	// (nextValue then Decode), which shares no code with scalarColumn.
-	reference := CodecTestMust(RowInto(func(r *directRow) { r.Owned = r.Owned[:0] },
+	reference := CodecTestMust(RowWithReset(func(r *directRow) { r.Owned = r.Owned[:0] },
 		Column("i8", Decoder[int8](genericRowScalar[int8]{Int8Codec}), func(r *directRow) *int8 { return &r.I8 }),
 		Column("i16", Decoder[int16](genericRowScalar[int16]{Int16Codec}), func(r *directRow) *int16 { return &r.I16 }),
 		Column("i32", Decoder[int32](genericRowScalar[int32]{Int32Codec}), func(r *directRow) *int32 { return &r.I32 }),

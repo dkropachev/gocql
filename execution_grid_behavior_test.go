@@ -360,7 +360,7 @@ func gridSelect() cql.Statement[int32, []byte] {
 	return cql.Statement[int32, []byte]{
 		CQL:         "SELECT value FROM ks.tbl WHERE k = ?",
 		Params:      cql.OneParam(cql.Int32Codec),
-		Rows:        cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst })),
+		Rows:        cql.RowWithReset(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst })),
 		BindMarkers: cql.NewColumns(cql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "k", Type: cql.IntType}),
 	}
 }

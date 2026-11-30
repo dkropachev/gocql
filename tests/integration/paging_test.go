@@ -327,7 +327,7 @@ func TestPaging(t *testing.T) {
 			Pieces [][]byte
 			Text   []byte
 		}
-		decoder := cql.StreamRowInto(func(*output) {}, cql.StreamColumn("id", cql.StreamInt32, func(r *output) *int32 { return &r.ID }), cql.StreamColumn("value", cql.StreamByteSlice, func(r *output) *[]byte { return &r.Value }), cql.StreamColumn("pieces", cql.StreamList(cql.StreamByteSlice), func(r *output) *[][]byte { return &r.Pieces }), cql.StreamColumn("txt", cql.StreamTextBytes, func(r *output) *[]byte { return &r.Text }))
+		decoder := cql.StreamRowWithReset(func(*output) {}, cql.StreamColumn("id", cql.StreamInt32, func(r *output) *int32 { return &r.ID }), cql.StreamColumn("value", cql.StreamByteSlice, func(r *output) *[]byte { return &r.Value }), cql.StreamColumn("pieces", cql.StreamList(cql.StreamByteSlice), func(r *output) *[][]byte { return &r.Pieces }), cql.StreamColumn("txt", cql.StreamTextBytes, func(r *output) *[]byte { return &r.Text }))
 		options := execopt.Options{PageSize: 2}
 		streamStatement := cql.StreamStatement[cql.EmptyParams, output]{CQL: statement.CQL, Params: cql.NoParams, Rows: decoder}
 		streamPrepared, err := s.PrepareStream(ctx, streamStatement)

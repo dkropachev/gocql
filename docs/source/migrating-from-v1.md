@@ -255,6 +255,7 @@ column named in one word (`createdat`).
 | a `time.Duration` field | a CQL duration (`cql.TimeDurationCodec`), where v1 wrote a bigint; map a bigint column to an `int64` field. A time column maps the time since midnight, as in v1 |
 | a `net.IP` field | the same: an inet column (`cql.IPCodec`), nil for NULL |
 | a `[]byte` field | the same: nil binds NULL and `[]byte{}` an empty blob (`cql.ByteSliceCodec`); NULL decodes to nil |
+| a `[]byte` field for a text or ascii column | a `string` field, or `cql.Text` for a borrowed view: `RowOf` and `cql.StreamRowOf` map `[]byte` to a blob only and reject a text column at Prepare, where v1 scanned text into `[]byte`; in `cql.StreamRowOf`, tag the field `cql:"name,stream=Text"` to keep `[]byte` |
 | a `cql.Option[T]` field | not a column type: use `*T` or `cql.Nullable[T]` |
 | a `*T` field for a nullable column | the same: nil is NULL (`cql.PointerCodec`); `cql.Nullable[T]` also works |
 | a `[]T` or `map[K]V` field for a collection | the same; the column's kind picks the codec. A nil slice or map binds NULL, as v1 did, and `[]T{}` an empty collection; NULL decodes to nil |

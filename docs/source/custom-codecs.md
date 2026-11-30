@@ -1,6 +1,6 @@
 # Custom codecs
 
-Most applications compose `Params`, `Row`, `cql.StreamRowInto`, or their
+Most applications compose `Params`, `Row`, `cql.StreamRowWithReset`, or their
 struct-mapping counterparts, and need no codec of their own. When a type
 does need one, pick the smallest tool that fits:
 

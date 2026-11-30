@@ -114,8 +114,13 @@ type CodecProvider[T any] interface {
 // `cql:"name,nilunset"`, or NilAsUnset is given: then a nil one binds
 // UNSET, which leaves the column unchanged.
 //
-// ParamsOf applies WithCodec, WithEncoder and NilAsUnset, and the parts of
-// a Types group it uses, and rejects other options.
+// ParamsOf applies WithCodec, WithNamedCodec, WithEncoder, NilAsUnset and
+// AllowMissingFields, its default, and the parts of a Types group it uses,
+// and rejects other options.
+//
+// ParamsOf never fails: a struct it cannot map, or an option it rejects,
+// makes the encoder's Compile fail, at Prepare, with an error naming the
+// field; see the package documentation, Reading rows.
 //
 // When P or *P has a CQLFields method, as cmd/cqlgen generates, its mapping
 // is used; otherwise P is reflected once, here. Either way encoding is
@@ -131,9 +136,11 @@ func ParamsOf[P any](opts ...StructOption) ParamEncoder[P] {
 }
 
 // RowOf decodes rows into struct R by column name, mapped like ParamsOf. A
-// field whose column is not selected stays zero, but every result column
-// needs a field, unless IgnoreUnknownFields is given, and a result with two
-// columns of the same name needs positional Row and ColumnAt instead.
+// field whose column is not selected stays zero (AllowMissingFields is its
+// default), but every result column needs a field, unless
+// IgnoreUnknownFields is given, and a result with two columns of the same
+// name needs positional Row and ColumnAt instead. A []byte field decodes a
+// blob, not text or ascii.
 //
 // A NULL cell fails to decode into a field that cannot hold NULL, with an
 // error matching ErrNull, unless the field's tag has nullzero,
@@ -144,8 +151,10 @@ func ParamsOf[P any](opts ...StructOption) ParamEncoder[P] {
 // Explicit Params and Row are stricter: every field needs a column, and
 // every column a field.
 //
-// RowOf applies WithCodec, ReuseBuffers, IgnoreUnknownFields and NullAsZero,
-// and the parts of a Types group it uses, and rejects other options.
+// RowOf applies WithCodec, WithNamedCodec, ReuseBuffers,
+// IgnoreUnknownFields, AllowMissingFields and NullAsZero, and the parts of a
+// Types group it uses, and rejects other options. Like ParamsOf, it never
+// fails: its errors surface when the decoder is compiled, at Prepare.
 func RowOf[R any](opts ...StructOption) RowDecoder[R] {
 	dec, err := generatedRow(generatedFields[R](), targetRows, opts...)
 	if err != nil {

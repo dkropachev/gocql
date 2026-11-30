@@ -33,7 +33,7 @@ func TestDetachRow(t *testing.T) {
 		body := encodeTestParams(t, columns, encoder, input)
 		lease := wire.NewLease(body, nil)
 		defer lease.Release()
-		plan := CodecTestMust(RowInto(func(*row) {},
+		plan := CodecTestMust(RowWithReset(func(*row) {},
 			Column("view", BytesViewCodec, func(r *row) *Bytes { return &r.View }),
 			Column("owned", ByteSliceCodec, func(r *row) *[]byte { return &r.Owned }),
 			Column("nested", ListCodec(TextViewCodec), func(r *row) *[]Text { return &r.Nested }),

@@ -88,9 +88,9 @@ func matrixDecoders[T any](dec cql.Decoder[T]) map[string]cql.RowDecoder[matrixR
 	k := func(r *matrixRow[T]) *int32 { return &r.K }
 	v := func(r *matrixRow[T]) *T { return &r.V }
 	return map[string]cql.RowDecoder[matrixRow[T]]{
-		"Column":   cql.Row(cql.Column("k", cql.Int32Codec, k), cql.Column("v", dec, v)),
-		"ColumnAt": cql.Row(cql.ColumnAt(0, cql.Int32Codec, k), cql.ColumnAt(1, dec, v)),
-		"RowInto":  cql.RowInto(func(r *matrixRow[T]) { *r = matrixRow[T]{} }, cql.Column("v", dec, v), cql.Column("k", cql.Int32Codec, k)),
+		"Column":       cql.Row(cql.Column("k", cql.Int32Codec, k), cql.Column("v", dec, v)),
+		"ColumnAt":     cql.Row(cql.ColumnAt(0, cql.Int32Codec, k), cql.ColumnAt(1, dec, v)),
+		"RowWithReset": cql.RowWithReset(func(r *matrixRow[T]) { *r = matrixRow[T]{} }, cql.Column("v", dec, v), cql.Column("k", cql.Int32Codec, k)),
 		"Pair": cql.ConvertRows(cql.PairRows(cql.OneColumn(cql.Int32Codec), cql.OneColumn(dec)),
 			func(p cql.Pair[int32, T]) (matrixRow[T], error) { return matrixRow[T]{K: p.First, V: p.Second}, nil },
 			func(r matrixRow[T]) matrixRow[T] { return matrixRow[T]{K: r.K, V: dec.Clone(r.V)} }),

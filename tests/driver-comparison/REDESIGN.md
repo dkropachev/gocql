@@ -59,7 +59,7 @@ remaining bytes before shared reads resume. Streaming-decoder queries are
 page-buffered by default on normal multiplexed connections. Explicit incremental
 mode remains available; the archived bounded native read-ahead and cancellation
 cause fixes were ported. Integer/blob fusion, reusable owned blob output with
-RowInto, exact validated metadata reuse and compiled-plan reuse are implemented.
+RowWithReset, exact validated metadata reuse and compiled-plan reuse are implemented.
 Other built-in scalars retain their checked generic path.
 
 Receive caching now permits 64 objects while retaining the 16 MiB total and 9 MiB

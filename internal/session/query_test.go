@@ -555,7 +555,7 @@ func TestQuery(t *testing.T) {
 		// Cancelling the caller's context interrupts a retry delay.
 		t.Run("ParentCancelInterruptsRetryDelay", func(t *testing.T) {
 			s, _, peers := runtimeTestSession(t, 1)
-			statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+			statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowWithReset(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 			profile := settings.InternalDefaultProfile()
 			profile.Retry = eachRetryAfterDelay{}
 			q := codecTestMust(unpreparedQuery(s, statement, withProfile(Options{ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 5 * time.Minute}}, new(profile))))
@@ -584,7 +584,7 @@ func TestQuery(t *testing.T) {
 		// although the execution context registers no watcher on it.
 		t.Run("ParentCancelInterruptsWait", func(t *testing.T) {
 			s, _, peers := runtimeTestSession(t, 1)
-			statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+			statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowWithReset(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 			q := codecTestMust(unpreparedQuery(s, statement, Options{ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 5 * time.Second}}))
 			t.Cleanup(q.Close)
 			ctx, cancel := context.WithCancel(context.Background())
@@ -1076,7 +1076,7 @@ func TestQuery(t *testing.T) {
 		t.Run("OwnedPreserveDestination", func(t *testing.T) {
 			s, conns, peers := runtimeTestSession(t, 1)
 			type output struct{ Value []byte }
-			decoder := cql.RowInto(func(*output) {}, cql.Column("value", cql.ByteSliceCodec, func(v *output) *[]byte { return &v.Value }))
+			decoder := cql.RowWithReset(func(*output) {}, cql.Column("value", cql.ByteSliceCodec, func(v *output) *[]byte { return &v.Value }))
 			q := codecTestMust(unpreparedQuery(s, binding.Statement[cql.EmptyParams, output]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: decoder}, Options{}))
 			defer q.Close()
 			served := make(chan struct{})

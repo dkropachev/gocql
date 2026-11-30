@@ -61,14 +61,17 @@ func (s StreamStatement[P, R]) WithIdempotent(idempotent bool) StreamStatement[P
 // type has a CQLCodec method needs WithStreamDecoder or a `stream=` tag:
 // that codec decodes whole values, so StreamRowOf rejects the field rather
 // than decode it as its underlying type. Every column needs a field, unless
-// IgnoreUnknownFields is given. A NULL cell fails a field that cannot hold
+// IgnoreUnknownFields is given, and a field whose column is not selected
+// is reset, keeping its storage. A NULL cell fails a field that cannot hold
 // it, with an error matching ErrNull, unless the field's tag has nullzero
 // or NullAsZero is given.
 //
 // When R or *R is a FieldMapper whose StreamColumns are set, as cmd/cqlgen
-// generates, that mapping is used; otherwise R is reflected once, here. StreamRowOf applies
-// WithStreamDecoder, IgnoreUnknownFields and NullAsZero, and the parts of a
-// Types group it uses, and rejects other options.
+// generates, that mapping is used; otherwise R is reflected once, here.
+// StreamRowOf applies WithStreamDecoder, IgnoreUnknownFields,
+// AllowMissingFields (its default) and NullAsZero, and the parts of a Types
+// group it uses, and rejects other options. Like RowOf, it never fails: its
+// errors surface when the decoder is compiled, at PrepareStream.
 func StreamRowOf[R any](opts ...StructOption) StreamRowDecoder[R] {
 	dec, err := generatedStreamRow(generatedFields[R](), opts...)
 	if err != nil {

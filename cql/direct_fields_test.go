@@ -58,7 +58,7 @@ var directParams = Params(
 	}),
 )
 
-var directRows = RowInto(func(r *directRow) { r.Owned = r.Owned[:0] },
+var directRows = RowWithReset(func(r *directRow) { r.Owned = r.Owned[:0] },
 	Column("i8", Int8Codec, func(r *directRow) *int8 { return &r.I8 }),
 	Column("i16", Int16Codec, func(r *directRow) *int16 { return &r.I16 }),
 	Column("i32", Int32Codec, func(r *directRow) *int32 { return &r.I32 }),

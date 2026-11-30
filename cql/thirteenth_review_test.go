@@ -461,8 +461,8 @@ func TestDynamicRowAllAndMap(t *testing.T) {
 
 func TestWithNamedCodec(t *testing.T) {
 	type row struct {
-		N  int32   `cql:"n,codec=myInt"`
-		Ns []int32 `cql:"ns,codec=myInt"`
+		N  int32      `cql:"n,codec=myInt"`
+		Ns []int32    `cql:"ns,codec=myInt"`
 		A  netip.Addr `cql:"a,codec=InetCodec"`
 	}
 	cols := NewColumns(ColumnSpec{Name: "n", Type: IntType}, ColumnSpec{Name: "ns", Type: ListType(IntType)}, ColumnSpec{Name: "a", Type: InetType})
@@ -510,5 +510,60 @@ func TestWithNamedCodec(t *testing.T) {
 	}
 	if err := codec.CheckType(typ); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestStructMappingStrictness checks the one strictness rule: a database
+// field without a struct field fails unless IgnoreUnknownFields; a struct
+// field without a database field fails unless AllowMissingFields, which
+// the statement mappings imply and every mapping accepts.
+func TestStructMappingStrictness(t *testing.T) {
+	type row struct {
+		ID   int32
+		Name string
+	}
+	subset := NewColumns(ColumnSpec{Name: "id", Type: IntType})
+	extra := NewColumns(ColumnSpec{Name: "id", Type: IntType}, ColumnSpec{Name: "name", Type: TextType}, ColumnSpec{Name: "other", Type: IntType})
+	for _, allow := range [][]StructOption{nil, {AllowMissingFields()}} {
+		if _, err := ParamsOf[row](allow...).Compile(subset); err != nil {
+			t.Errorf("ParamsOf %v subset: %v", allow, err)
+		}
+		if _, err := RowOf[row](allow...).Compile(subset); err != nil {
+			t.Errorf("RowOf %v subset: %v", allow, err)
+		}
+		if _, err := StreamRowOf[row](allow...).Compile(subset); err != nil {
+			t.Errorf("StreamRowOf %v subset: %v", allow, err)
+		}
+		if _, err := RowOf[row](allow...).Compile(extra); err == nil {
+			t.Errorf("RowOf %v accepted an unknown column", allow)
+		}
+		if _, err := StreamRowOf[row](allow...).Compile(extra); err == nil {
+			t.Errorf("StreamRowOf %v accepted an unknown column", allow)
+		}
+		if _, err := ParamsOf[row](allow...).Compile(extra); err == nil {
+			t.Errorf("ParamsOf %v accepted a marker without a field", allow)
+		}
+	}
+	if _, err := RowOf[row](IgnoreUnknownFields()).Compile(extra); err != nil {
+		t.Error(err)
+	}
+	if _, err := StreamRowOf[row](IgnoreUnknownFields()).Compile(extra); err != nil {
+		t.Error(err)
+	}
+	narrow, err := UDTType("ks", "r", ColumnSpec{Name: "id", Type: IntType})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := MustCodecOf[row]().CheckType(narrow); err == nil {
+		t.Error("CodecOf accepted a struct field the UDT lacks")
+	}
+	if err := MustCodecOf[row](AllowMissingFields()).CheckType(narrow); err != nil {
+		t.Error(err)
+	}
+	if err := UDTCodec(ParamsOf[row](), RowOf[row]()).CheckType(narrow); err == nil {
+		t.Error("UDTCodec accepted a struct field the UDT lacks")
+	}
+	if err := UDTCodec(ParamsOf[row](), RowOf[row](), AllowMissingFields()).CheckType(narrow); err != nil {
+		t.Error(err)
 	}
 }

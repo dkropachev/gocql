@@ -15,10 +15,10 @@ type download struct {
 	ID      int32
 }
 
-// StreamRowInto maps columns into caller storage; Compile checks the mapping
+// StreamRowWithReset maps columns into caller storage; Compile checks the mapping
 // against the result metadata, as Session.PrepareStream does.
-func ExampleStreamRowInto() {
-	decoder := cql.StreamRowInto(func(*download) {},
+func ExampleStreamRowWithReset() {
+	decoder := cql.StreamRowWithReset(func(*download) {},
 		cql.StreamColumn("id", cql.StreamInt32, func(r *download) *int32 { return &r.ID }),
 		cql.StreamColumn("payload", cql.StreamByteSlice, func(r *download) *[]byte { return &r.Payload }),
 		cql.StreamColumn("pieces", cql.StreamList(cql.StreamByteSlice), func(r *download) *[][]byte { return &r.Pieces }),

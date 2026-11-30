@@ -119,7 +119,7 @@ func BenchmarkReusableQuery(b *testing.B) {
 						served <- nil
 					}()
 					options := testOptions(Options{PageSize: 32, Prefetch: cql.Option[int]{Set: true, Value: 0}, ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}})
-					statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+					statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowWithReset(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 					var query *Query[cql.EmptyParams, []byte]
 					var streaming *StreamQuery[cql.EmptyParams, []byte]
 					if stream {
@@ -250,7 +250,7 @@ func BenchmarkReusableQuery(b *testing.B) {
 							}
 						case "pageall":
 							pageOptions := testOptions(Options{PageSize: loopbackPageRows, Prefetch: cql.Option[int]{Set: true, Value: 0}, ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}})
-							statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+							statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowWithReset(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 							query := codecTestMust(unpreparedQuery(s, statement, pageOptions.Values()))
 							b.Cleanup(query.Close)
 							dst := make([]byte, 0, len(loopbackPageValue))
@@ -276,7 +276,7 @@ func BenchmarkReusableQuery(b *testing.B) {
 								pageValues.PageTimeout = cql.Option[time.Duration]{Set: true, Value: 2 * time.Second}
 							}
 							pageOptions := testOptions(pageValues)
-							statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+							statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowWithReset(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 							query := codecTestMust(unpreparedQuery(s, statement, pageOptions.Values()))
 							b.Cleanup(query.Close)
 							dst := make([]byte, 0, len(loopbackPageValue))
@@ -304,7 +304,7 @@ func BenchmarkReusableQuery(b *testing.B) {
 								return nil
 							}
 						case "pread", "preadctx":
-							statement := binding.Statement[int32, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl WHERE k = ?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+							statement := binding.Statement[int32, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl WHERE k = ?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.RowWithReset(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 							prepared := codecTestMust(Prepare(context.Background(), s, statement, PrepareOptions{}))
 							query := codecTestMust(prepared.Query(options.Values()))
 							b.Cleanup(query.Close)
@@ -334,7 +334,7 @@ func BenchmarkReusableQuery(b *testing.B) {
 								return nil
 							}
 						case "pone":
-							statement := binding.Statement[int32, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl WHERE k = ?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+							statement := binding.Statement[int32, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl WHERE k = ?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.RowWithReset(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 							prepared := codecTestMust(Prepare(context.Background(), s, statement, PrepareOptions{}))
 							query := codecTestMust(prepared.Query(options.Values()))
 							b.Cleanup(query.Close)
@@ -361,7 +361,7 @@ func BenchmarkReusableQuery(b *testing.B) {
 								return err
 							}
 						case "read":
-							statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+							statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowWithReset(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 							query := codecTestMust(unpreparedQuery(s, statement, options.Values()))
 							b.Cleanup(query.Close)
 							dst := make([]byte, 0, len(value))

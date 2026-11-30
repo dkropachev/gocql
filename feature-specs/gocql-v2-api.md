@@ -224,7 +224,7 @@ serialization implementation is permitted.
 
 ## Typed parameter and result composition
 
-Applications compose typed accessors (`Params`, `Row`, `RowInto`), generate
+Applications compose typed accessors (`Params`, `Row`, `RowWithReset`), generate
 them with cmd/cqlgen, or map a struct with `ParamsOf`/`RowOf`, which reflect
 the struct once at construction; encoding and decoding never reflect. Named
 parameters are
@@ -278,7 +278,7 @@ func ColumnAt[R, V any](index int, codec Decoder[V], field func(*R) *V) OutputFi
 func IgnoreColumn[R any](name string) OutputField[R]
 func StreamIgnoreColumn[R any](name string) StreamOutputField[R]
 func Row[R any](fields ...OutputField[R]) RowDecoder[R]
-func RowInto[R any](reset func(*R), fields ...OutputField[R]) RowDecoder[R]
+func RowWithReset[R any](reset func(*R), fields ...OutputField[R]) RowDecoder[R]
 func OneParam[T any](Encoder[T]) ParamEncoder[T]
 func OneColumn[T any](Decoder[T]) RowDecoder[T]
 func PairParams[A, B any](a ParamEncoder[A], b ParamEncoder[B]) ParamEncoder[Pair[A, B]]
@@ -304,7 +304,7 @@ func WithNamedCodec[V any](name string, c Codec[V]) StructOption // resolves `co
 func WithEncoder[V any](Encoder[V]) StructOption
 func ReuseBuffers() StructOption
 func IgnoreUnknownFields() StructOption    // RowOf, StreamRowOf, CodecOf, UDTs: skip unmapped database fields
-func AllowMissingFields() StructOption   // CodecOf, UDTs: struct fields the UDT lacks
+func AllowMissingFields() StructOption   // every mapping; implied by ParamsOf, RowOf, StreamRowOf
 func UDTName(keyspace, name string) StructOption
 func UDTNameOf(DataType) (StructOption, error)
 func NullAsZero() StructOption           // RowOf, StreamRowOf, CodecOf: NULL leaves a field zero
@@ -314,7 +314,7 @@ func BindNull[T any]() BindValue[T]
 func BindUnset[T any]() BindValue[T]
 ```
 
-`RowInto` calls its reset callback before decoding each row; the callback
+`RowWithReset` calls its reset callback before decoding each row; the callback
 clears application state and may keep owned slices for reuse. `ParamsOf` and
 `RowOf` map exported fields by column name: the `cql:"name"` tag or the field
 name in snake_case as gocqlx maps it (`CreatedAt` is `created_at`, `UserID`
@@ -354,7 +354,7 @@ apply with a ValidationError. A struct mapping's parameters reject two
 cloning both reach the same field without reflection. Accessors must return a
 non-nil address belonging to the supplied row; they must not capture an external
 mutable destination. `PairParams`/`PairRows` split Columns at the left side's fixed arity
-(OneParam/OneColumn: one; Params/Row/RowInto of only ParamAt/ColumnAt: the
+(OneParam/OneColumn: one; Params/Row/RowWithReset of only ParamAt/ColumnAt: the
 highest index plus one; a nested pair: the sum of its sides), computed at
 Compile, and concatenate positional plans. Compile rejects any other left side
 with "left side has no fixed arity"; named composition
@@ -1235,8 +1235,8 @@ type StreamOutputField[R any] interface { /* immutable checked field declaration
 func StreamColumn[R, V any](string, StreamDecoder[V], func(*R) *V) StreamOutputField[R]
 func StreamColumnAt[R, V any](int, StreamDecoder[V], func(*R) *V) StreamOutputField[R]
 func StreamIgnoreColumn[R any](string) StreamOutputField[R]
-func StreamRowInto[R any](reset func(*R), fields ...StreamOutputField[R]) StreamRowDecoder[R] // reset may be nil
-func StreamRow[R any](fields ...StreamOutputField[R]) StreamRowDecoder[R] // StreamRowInto(nil, fields...)
+func StreamRowWithReset[R any](reset func(*R), fields ...StreamOutputField[R]) StreamRowDecoder[R] // reset may be nil
+func StreamRow[R any](fields ...StreamOutputField[R]) StreamRowDecoder[R] // StreamRowWithReset(nil, fields...)
 func StreamOneColumn[T any](StreamDecoder[T]) StreamRowDecoder[T]
 func StreamRowOf[R any](...StructOption) StreamRowDecoder[R] // errors at Compile
 func WithStreamDecoder[V any](StreamDecoder[V]) StructOption
@@ -1311,7 +1311,7 @@ func (e *StreamCapacityError) Error() string
 
 cql.StreamOutputField[R] is opaque, as for OutputField[R]. Unmapped physical columns
 are skipped with recursive structural/type validation; no ignore field is
-needed in cql.StreamRowInto.
+needed in cql.StreamRowWithReset.
 Compile validates actual metadata recursively, including children of null and
 empty values, and returns immutable plans safe for independent cursors. Plans
 capture neither readers nor destinations. Scalar rules match the buffered
@@ -1326,7 +1326,7 @@ A streaming execution uses the same parameter encoding, routing, per-host
 prepared IDs, metadata revisions and Close/Wait admission as a buffered Worker.
 Actual streaming response metadata selects this worker's cql.CompiledStreamRow; cache
 reuse is scoped to this decoder and exact metadata. Applications using both modes prepare the statement twice: Session.Prepare with
-an ordinary typed decoder, and Session.PrepareStream with a cql.StreamRowInto decoder.
+an ordinary typed decoder, and Session.PrepareStream with a cql.StreamRowWithReset decoder.
 Session.PrepareStream takes cql.StreamStatement[P,R] (CQL, Params, Rows as a
 cql.StreamRowDecoder, Kind, Idempotent) and returns an immutable PreparedStream[P,R]. Its
 Worker(execopt.StreamOptions) creates a worker-owned StreamWorker. Preparation validates
@@ -1353,8 +1353,8 @@ construction returns normally through the StreamWorker Run method's error result
 Reset is called on a non-nil destination before each active NextInto attempt;
 terminal/exhausted calls return false without touching it. Built-in value Reset
 clears logical values while preserving byte/element slice capacity and nested
-storage. cql.StreamRowInto calls its application reset callback, when not nil, for
-unmapped Go state, then resets mapped fields through child plans. Like RowInto,
+storage. cql.StreamRowWithReset calls its application reset callback, when not nil, for
+unmapped Go state, then resets mapped fields through child plans. Like RowWithReset,
 it requires a field for every column and a column for every field;
 IgnoreColumn skips a column. The callback must
 preserve mapped storage. A custom plan has the same explicit responsibility;
@@ -1366,7 +1366,7 @@ AllowMissingFields accepts any absent field. Mapped fields use
 their compiled cql.CompiledStreamValue.Reset. A custom row declaration used
 as a tuple/UDT composition resets through its own Reset(*R) method, when it
 has one, or is zeroed.
-cql.StreamRowInto's application callback retains responsibility for unmapped Go state
+cql.StreamRowWithReset's application callback retains responsibility for unmapped Go state
 and must preserve mapped storage; this optional capability does not shift that
 responsibility or relax the complete streaming type-support requirements.
 

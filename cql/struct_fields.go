@@ -43,7 +43,9 @@ func builtinFieldTypes() []structmap.BuiltinFieldType {
 //   - NullAsZero: RowOf, StreamRowOf and CodecOf.
 //   - IgnoreUnknownFields: RowOf, StreamRowOf, CodecOf and the UDT
 //     constructors.
-//   - UDTName and AllowMissingFields: CodecOf and the UDT constructors.
+//   - AllowMissingFields: every mapping; ParamsOf, RowOf and StreamRowOf
+//     imply it.
+//   - UDTName: CodecOf and the UDT constructors.
 //   - WithStreamDecoder: StreamRowOf.
 //
 // Types groups the type overrides and the null rules into one option that
@@ -684,7 +686,7 @@ func (reuseBuffersOption) apply(c *structOptionSet)       { c.reuseBuffers = tru
 
 // ReuseBuffers makes RowOf keep the storage of the struct's slice fields,
 // such as []byte and lists, between rows decoded into the same destination,
-// as RowInto does. The next row overwrites that storage, so copy a field that
+// as RowWithReset does. The next row overwrites that storage, so copy a field that
 // must outlive its row. Other fields, maps included, are zeroed as usual.
 // Only RowOf applies it: ParamsOf has no destination, and StreamRowOf always
 // reuses slice storage.
@@ -703,22 +705,30 @@ func (ignoreUnknownFieldsOption) apply(c *structOptionSet) { c.udt.allowExtra = 
 // UDTDecoder and StreamUDT, so that a UDT keeps decoding after ALTER TYPE
 // ADD; such a UDT field is bound as NULL. CodecOf applies it to a struct it
 // maps as a UDT; a struct mapped as a tuple still needs a field for every
-// member. Without it every database field
-// needs a struct field, which catches a misspelled tag.
+// member. Without it every database field needs a struct field, which
+// catches a misspelled tag. ParamsOf rejects it: every bind marker needs a
+// value.
 func IgnoreUnknownFields() StructOption { return ignoreUnknownFieldsOption{} }
 
 type allowMissingFieldsOption struct{}
 
 func (allowMissingFieldsOption) option() (string, structTarget) {
-	return "AllowMissingFields", targetValue | targetUDTValue
+	return "AllowMissingFields", targetParams | targetRows | targetStream | targetValue | targetUDTValue
 }
 func (allowMissingFieldsOption) apply(c *structOptionSet) { c.udt.allowMissing = true }
 
-// AllowMissingFields accepts struct fields that the UDT does not have, in
-// CodecOf, UDTCodec, UDTEncoder, UDTDecoder and StreamUDT. It concerns
-// fields absent from the UDT's metadata, not NULL or absent serialized
-// values, which decode as zero. CodecOf applies it to a struct it maps as a
-// UDT; a struct mapped as a tuple still needs a member for every field.
+// AllowMissingFields accepts struct fields that the database does not
+// have. Every struct mapping accepts it, under one rule (see the package
+// documentation, Struct mapping strictness): a struct field with no
+// database field is an error unless AllowMissingFields is given, and
+// ParamsOf, RowOf and StreamRowOf imply it, since a statement binds or
+// selects the columns it names, so for them it only states the default; a
+// field whose column is not selected stays zero, or in StreamRowOf is reset
+// with its storage kept. CodecOf, UDTCodec, UDTEncoder, UDTDecoder and StreamUDT
+// apply it to a UDT, whose fields are its whole type, so that a struct may
+// hold fields the UDT lacks; a struct mapped as a tuple still needs a
+// member for every field. It concerns fields absent from the metadata, not
+// NULL or absent serialized values, which decode as zero.
 func AllowMissingFields() StructOption { return allowMissingFieldsOption{} }
 
 type udtNameOption struct{ keyspace, name string }
@@ -775,7 +785,7 @@ func (nilAsUnsetOption) apply(c *structOptionSet)       { c.nilUnset = true }
 // BindValue field binds UNSET per value; see Bind, BindNull and BindUnset.
 func NilAsUnset() StructOption { return nilAsUnsetOption{} }
 
-// bufferReset returns the RowInto reset that keeps the storage of R's mapped
+// bufferReset returns the RowWithReset reset that keeps the storage of R's mapped
 // slice fields, or nil, which zeroes the row, when reuse is off or R has none.
 func bufferReset[R any](reuse bool) (func(*R), error) {
 	if !reuse {

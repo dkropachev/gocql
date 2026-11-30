@@ -74,6 +74,6 @@ A page can hold fewer rows than the page size, or none, while `More()` is
 still true, so decide whether to continue with `More()`, never with the
 number of rows on the page.
 
-Use `RowInto` with `ByteSliceCodec` for reusable owned buffered destinations.
+Use `RowWithReset` with `ByteSliceCodec` for reusable owned buffered destinations.
 See [streaming](streaming.md) for storage-reusing streaming decoders and explicit
 incremental receive before a complete page arrives.

@@ -18,7 +18,7 @@ import (
 type lwtArgs struct{ V, K, Cur int32 }
 
 var lwtParams = cql.Params(cql.ParamAt(0, cql.Int32Codec, func(a lwtArgs) int32 { return a.V }), cql.ParamAt(1, cql.Int32Codec, func(a lwtArgs) int32 { return a.K }), cql.ParamAt(2, cql.Int32Codec, func(a lwtArgs) int32 { return a.Cur }))
-var lwtValue = cql.RowInto(func(*int32) {}, cql.Column("v", cql.Int32Codec, func(v *int32) *int32 { return v }))
+var lwtValue = cql.RowWithReset(func(*int32) {}, cql.Column("v", cql.Int32Codec, func(v *int32) *int32 { return v }))
 var lwtRows = cql.CASRows(lwtValue)
 
 // v2Case is the per-worker state of a case: an owned output row and a row

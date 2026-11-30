@@ -509,10 +509,10 @@ func Row[R any](fields ...OutputField[R]) RowDecoder[R] {
 	return rowCodec[R]{fields: append([]OutputField[R](nil), fields...)}
 }
 
-// RowInto maps columns into the actual destination after calling reset. The
+// RowWithReset maps columns into the actual destination after calling reset. The
 // callback clears application state and may preserve owned slices for reuse.
 // Borrowed fields follow the execution's normal lifetime; One detaches them.
-func RowInto[R any](reset func(*R), fields ...OutputField[R]) RowDecoder[R] {
+func RowWithReset[R any](reset func(*R), fields ...OutputField[R]) RowDecoder[R] {
 	return rowCodec[R]{fields: append([]OutputField[R](nil), fields...), reset: reset}
 }
 func (p compiledRow[R]) preserveDestination() bool { return p.reset != nil }
@@ -782,7 +782,7 @@ func splitColumns(columns Columns, split int) (Columns, Columns, error) {
 
 // fixedArity reports how many columns codec, a ParamEncoder or RowDecoder,
 // covers whatever the metadata: 1 for OneParam and OneColumn, the highest
-// index plus one for Params, Row and RowInto built only from ParamAt or
+// index plus one for Params, Row and RowWithReset built only from ParamAt or
 // ColumnAt, and the sum of both sides for a pair. Any other codec, such as a
 // named field or a struct mapping, has none.
 func fixedArity(codec any) (int, bool) {
@@ -916,7 +916,7 @@ type compiledPairedRow[A, B any] struct {
 
 // PairRows combines two decoders: a decodes the leading columns and b the
 // rest. a must cover a fixed number of columns: OneColumn covers one, Row or
-// RowInto built only from ColumnAt fields the highest index plus one, and a
+// RowWithReset built only from ColumnAt fields the highest index plus one, and a
 // PairRows the sum of its sides. Compile rejects any other a, such as named
 // fields or RowOf.
 func PairRows[A, B any](a RowDecoder[A], b RowDecoder[B]) RowDecoder[Pair[A, B]] {

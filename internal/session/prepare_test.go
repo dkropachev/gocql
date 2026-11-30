@@ -160,5 +160,5 @@ func (d valueStreamRows) Compile(columns cql.Columns) (cql.CompiledStreamRow[[]b
 			fields = append(fields, cql.StreamIgnoreColumn[[]byte](column.Name))
 		}
 	}
-	return cql.StreamRowInto(d.reset, fields...).Compile(columns)
+	return cql.StreamRowWithReset(d.reset, fields...).Compile(columns)
 }

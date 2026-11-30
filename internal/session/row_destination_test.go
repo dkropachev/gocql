@@ -107,7 +107,7 @@ func TestBuiltinPlansManageDestination(t *testing.T) {
 			return manages(cql.ConvertRows(single, func(b cql.Bytes) (string, error) { return string(ownedBytesForTest(b)), nil }, func(s string) string { return s }), one)
 		}},
 		{"row", func() (bool, error) { return manages(cql.Row(field), one) }},
-		{"row into", func() (bool, error) { return manages(cql.RowInto(func(*row) {}, field), one) }},
+		{"row into", func() (bool, error) { return manages(cql.RowWithReset(func(*row) {}, field), one) }},
 		{"paired", func() (bool, error) { return manages(cql.PairRows(single, single), two) }},
 		{"CAS", func() (bool, error) { return manages(cql.CASRows(cql.Row(field)), cas) }},
 		{"dynamic", func() (bool, error) { return manages(cql.DynamicRows, one) }},
@@ -169,7 +169,7 @@ func TestBuiltinPlansClearStaleRow(t *testing.T) {
 	})
 	t.Run("row", func(t *testing.T) { clearsStaleRow(t, cql.Row(field), one, oneRows, stale) })
 	t.Run("row into", func(t *testing.T) {
-		clearsStaleRow(t, cql.RowInto(func(r *row) { *r = row{} }, field), one, oneRows, stale)
+		clearsStaleRow(t, cql.RowWithReset(func(r *row) { *r = row{} }, field), one, oneRows, stale)
 	})
 	t.Run("paired", func(t *testing.T) {
 		clearsStaleRow(t, cql.PairRows(single, single), two, twoRows, func(p *cql.Pair[cql.Nullable[cql.Bytes], cql.Nullable[cql.Bytes]]) {
