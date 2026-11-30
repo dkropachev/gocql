@@ -195,7 +195,7 @@ func TestExecution(t *testing.T) {
 		t.Run("KindDeclarationAndServerRefinement", func(t *testing.T) {
 			for _, kind := range []implCql.StatementKind{implCql.UnknownStatement, implCql.OrdinaryStatement, implCql.ConditionalStatement} {
 				for _, cql := range []string{"SELECT value FROM ks.tbl", "INSERT INTO t (x) VALUES (1) IF NOT EXISTS", "SELECT 'IF' FROM t"} {
-					b, err := BindUnpreparedOwned(binding.Statement[implCql.EmptyRow, implCql.EmptyRow]{CQL: cql, Kind: kind, Params: implCql.NoParams}, implCql.NewColumns(), implCql.EmptyRow{})
+					b, err := BindUnpreparedOwned(binding.Statement[implCql.EmptyParams, implCql.EmptyRow]{CQL: cql, Kind: kind, Params: implCql.NoParams}, implCql.NewColumns(), implCql.NoParams)
 					// An unclassified statement takes the kind its CQL
 					// shows; an ordinary one with an IF, or a SELECT
 					// declared conditional, is rejected.
@@ -491,7 +491,7 @@ func TestExecution(t *testing.T) {
 			if err != nil || result.Attempts != 1 || result.FetchedRows != 0 || len(result.CQLTraces()) != 1 || result.CQLTraces()[0] != (implCql.CQLTraceRef{ID: trace, HostID: result.HostID, Page: 1, Attempt: 1}) || len(result.Warnings()) != 1 || result.Warnings()[0] != "warning" {
 				t.Fatalf("result = %+v, %v", result, err)
 			}
-			if len(result.CustomPayload()) != 1 || result.CustomPayload()[0].Key != "key" || string(ownedBytesForTest(result.CustomPayload()[0].Value.Value)) != "val" {
+			if len(result.CustomPayload()) != 1 || result.CustomPayload()[0].Key != "key" || string(result.CustomPayload()[0].Value) != "val" {
 				t.Fatalf("custom payload = %+v", result.CustomPayload())
 			}
 			b.Close()
@@ -508,7 +508,7 @@ func TestExecution(t *testing.T) {
 			if len(requests) != 1 || len(attempts) != 1 || requests[0].Err != nil || requests[0].Result.CQLTraces()[0].ID != trace || requests[0].Result.Warnings()[0] != "warning" {
 				t.Fatalf("observer events = %+v / %+v", requests, attempts)
 			}
-			if len(requests[0].Result.CustomPayload()) != 1 || string(ownedBytesForTest(requests[0].Result.CustomPayload()[0].Value.Value)) != "val" {
+			if len(requests[0].Result.CustomPayload()) != 1 || string(requests[0].Result.CustomPayload()[0].Value) != "val" {
 				t.Fatalf("observer custom payload = %+v", requests[0].Result.CustomPayload())
 			}
 			if m := s.Metrics(); m.Requests != 1 || m.Attempts != 1 || m.InFlight != 0 || m.Errors != 0 {
@@ -786,7 +786,7 @@ func TestExecution(t *testing.T) {
 						time.Sleep(50 * time.Millisecond) // well past the 1ms speculation delay
 						_, _ = peers[0].Write(typedTestResponse(t, 4, stream, runtimeRowsBody(nil, "row")))
 					}()
-					b, err := BindUnpreparedBorrowed(binding.Statement[implCql.EmptyRow, implCql.Bytes]{Kind: tc.kind, CQL: "UPDATE ks.tbl SET value = 0x01 WHERE k = 0", Params: implCql.NoParams, Rows: implCql.OneColumn(implCql.BytesViewCodec)}, implCql.NewColumns(), implCql.EmptyRow{})
+					b, err := BindUnpreparedBorrowed(binding.Statement[implCql.EmptyParams, implCql.Bytes]{Kind: tc.kind, CQL: "UPDATE ks.tbl SET value = 0x01 WHERE k = 0", Params: implCql.NoParams, Rows: implCql.OneColumn(implCql.BytesViewCodec)}, implCql.NewColumns(), implCql.NoParams)
 					if err != nil {
 						t.Fatal(err)
 					}

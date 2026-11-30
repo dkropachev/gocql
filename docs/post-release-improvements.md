@@ -66,3 +66,16 @@ would let a row struct go straight to a JSON API.
 Deferred because it fixes the JSON form of every `Nullable` field for good,
 and adding the methods later is a compatible change. Reconsider when users ask
 for it.
+
+## A shared one-shot read on PreparedStream
+
+`PreparedStream` has only `Worker`. Reading one stream takes `Worker()`, `Run`,
+the loop, closing the `RowStream`, then closing the `StreamWorker`: two
+handles to close, even for one read in a request handler. `Prepared` has a
+shared `All` and `Run` backed by a pool. A `PreparedStream.All(ctx, value,
+dst *R, options ...execopt.StreamOptions) iter.Seq2[*R, error]` on an internal
+pool of stream queries would close that gap. The `RowStream.All` rules would
+carry over: a nil `dst` is rejected, and the stream closes when the loop ends.
+
+Deferred because it adds API only, so it fits a minor release, and streams
+are an expert API. Reconsider when users ask for a one-shot stream read.

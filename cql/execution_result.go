@@ -4,6 +4,7 @@
 package cql
 
 import (
+	"bytes"
 	"encoding/base64"
 	"slices"
 	"strconv"
@@ -130,13 +131,16 @@ func (r Result) CQLTraces() []CQLTraceRef {
 }
 
 // CustomPayload returns the custom payload entries of all responses, as a
-// copy the caller may change; an entry's Value shares the response's bytes,
-// which the driver never writes to.
+// copy the caller may change, values included. A nil Value is null.
 func (r Result) CustomPayload() []PayloadEntry {
 	if r.diag == nil {
 		return nil
 	}
-	return slices.Clone(r.diag.customPayload)
+	out := slices.Clone(r.diag.customPayload)
+	for i := range out {
+		out[i].Value = bytes.Clone(out[i].Value)
+	}
+	return out
 }
 
 // own replaces r's diagnostics with a private copy before a change; slices are
@@ -245,6 +249,12 @@ func (p PageState) More() bool { return p.kind == 1 }
 
 // Complete reports whether the server has finished paging.
 func (p PageState) Complete() bool { return p.kind == 2 }
+
+// IsZero reports whether this is the start state, the zero PageState that
+// StartPage returns: neither More nor Complete. A PageState holds a slice, so
+// it cannot be compared with ==. The json ",omitzero" option uses IsZero, so
+// it leaves a start cursor out.
+func (p PageState) IsZero() bool { return p.kind == 0 }
 
 func completePageState() PageState { return PageState{kind: 2} }
 

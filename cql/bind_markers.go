@@ -162,26 +162,26 @@ func defaultType(t reflect.Type) (DataType, bool) {
 	}
 	switch t.Kind() {
 	case reflect.Bool:
-		return BooleanType, true
+		return scalarTypes[KindBoolean], true
 	case reflect.Int8:
-		return TinyIntType, true
+		return scalarTypes[KindTinyInt], true
 	case reflect.Int16:
-		return SmallIntType, true
+		return scalarTypes[KindSmallInt], true
 	case reflect.Int32:
-		return IntType, true
+		return scalarTypes[KindInt], true
 	case reflect.Int64, reflect.Int:
-		return BigIntType, true
+		return scalarTypes[KindBigInt], true
 	case reflect.Float32:
-		return FloatType, true
+		return scalarTypes[KindFloat], true
 	case reflect.Float64:
-		return DoubleType, true
+		return scalarTypes[KindDouble], true
 	case reflect.String:
-		return TextType, true
+		return scalarTypes[KindText], true
 	case reflect.Pointer:
 		return defaultType(t.Elem())
 	case reflect.Slice, reflect.Array:
 		if t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8 {
-			return BlobType, true
+			return scalarTypes[KindBlob], true
 		}
 		elem, ok := defaultType(t.Elem())
 		if !ok {

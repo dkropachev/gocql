@@ -9,7 +9,6 @@ import (
 	"math"
 
 	"github.com/scylladb/gocql/v2/cqlerr"
-	"github.com/scylladb/gocql/v2/internal/cqltype"
 	frm "github.com/scylladb/gocql/v2/internal/frame"
 	"github.com/scylladb/gocql/v2/internal/model"
 	"github.com/scylladb/gocql/v2/internal/segment"
@@ -166,19 +165,14 @@ func (c *Settings) BuildTypedRequestInto(req *model.AttemptRequest, stream int, 
 		e.U16(uint16(len(req.Payload)))
 		for _, entry := range req.Payload {
 			e.Str(entry.Key, false)
-			if !entry.Value.Valid {
+			if entry.Value == nil {
 				e.U32(math.MaxUint32)
 				continue
 			}
-			value := entry.Value.Value
-			if err := cqltype.CheckBytesAlive(value); err != nil {
-				return wire.Chain{}, false, err
-			}
-			if value.Len() > math.MaxInt32 {
+			if int64(len(entry.Value)) > math.MaxInt32 {
 				return wire.Chain{}, false, cqlerr.ErrFrameTooBig
 			}
-			e.U32(uint32(value.Len()))
-			e.Chain(cqltype.BytesChain(value))
+			e.Bytes(entry.Value, false)
 		}
 	}
 	switch {

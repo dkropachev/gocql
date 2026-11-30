@@ -496,11 +496,11 @@ func TestRouting(t *testing.T) {
 					info := rows.Result()
 					hinted := false
 					for _, entry := range info.CustomPayload() {
-						if (entry.Key != "tablets-routing-v1" && entry.Key != "tablets-routing-v2") || !entry.Value.Valid {
+						if (entry.Key != "tablets-routing-v1" && entry.Key != "tablets-routing-v2") || entry.Value == nil {
 							continue
 						}
 						hinted = true
-						tablet, err := parseTypedTabletPayload(entry.Value.Value, route.Keyspace, table, entry.Key == "tablets-routing-v2")
+						tablet, err := parseTypedTabletPayload(entry.Value, route.Keyspace, table, entry.Key == "tablets-routing-v2")
 						if err != nil {
 							rows.Close()
 							t.Fatalf("failed to extract tablet information: %v", err)
@@ -722,7 +722,7 @@ func TestRouting(t *testing.T) {
 					for _, entry := range result.CustomPayload() {
 						if entry.Key == "tablets-routing-v1" || entry.Key == "tablets-routing-v2" {
 							feedback++
-							hint, parseErr := parseTypedTabletPayload(entry.Value.Value, keyspace, "records", entry.Key == "tablets-routing-v2")
+							hint, parseErr := parseTypedTabletPayload(entry.Value, keyspace, "records", entry.Key == "tablets-routing-v2")
 							if parseErr != nil {
 								t.Fatal("actual tablet feedback", parseErr)
 							}

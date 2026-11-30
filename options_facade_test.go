@@ -26,7 +26,7 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 	payload := []byte("original")
 	want := execopt.Options{
 		Retry: retry.Safe{MaxAttempts: 7}, Speculation: retry.NoSpeculation{}, Keyspace: "ks",
-		CustomPayload: []cql.PayloadEntry{{Key: "key", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes(payload)}}},
+		CustomPayload: []cql.PayloadEntry{{Key: "key", Value: payload}},
 		Timeout:       cql.Some(time.Second), PageTimeout: cql.Some(2 * time.Second),
 		Prefetch: cql.Some(false), PageSize: 5, Now: cql.Some(time.Unix(456, 0).UTC()),
 		ShardID: cql.Some[uint32](2), AnyShardFallback: cql.Some(true),
@@ -55,7 +55,7 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 	builder.WithPageSize(99)
 	payload[0] = 'X'
 	got := bound.Values()
-	if profileValues(got.Profile).PageSize != 11 || string(ownedBytesForTest(got.CustomPayload[0].Value.Value)) != "original" {
+	if profileValues(got.Profile).PageSize != 11 || string(got.CustomPayload[0].Value) != "original" {
 		t.Fatal("bound public options borrowed caller profile builder or payload")
 	}
 	got.Profile.WithPageSize(100)

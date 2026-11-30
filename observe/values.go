@@ -41,6 +41,10 @@ func newBoundValues(columns cql.Columns, n int, src any, at func(src any, i int)
 
 func init() { link.Set(link.NewBoundValues, newBoundValues) }
 
+// dynamicCodec is observe's own copy of cql.DynamicCodec, taken when the
+// package loads, so reassigning the exported variable does not change Format.
+var dynamicCodec = cql.DynamicCodec
+
 // Len returns the number of values.
 func (v BoundValues) Len() int { return v.n }
 
@@ -87,7 +91,7 @@ func (v BoundValues) Format(w io.Writer, redact func(cql.ColumnSpec) bool) error
 		case reader.State() == cql.CellEmpty:
 			buf = append(buf, "empty"...)
 		default:
-			value, err := cql.DynamicCodec.Decode(reader)
+			value, err := dynamicCodec.Decode(reader)
 			if err != nil {
 				buf = append(buf, "<error: "...)
 				buf = append(buf, err.Error()...)

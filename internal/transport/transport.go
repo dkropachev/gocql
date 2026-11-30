@@ -12,7 +12,6 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/internal/connectivity"
-	"github.com/scylladb/gocql/v2/internal/cqltype"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	frm "github.com/scylladb/gocql/v2/internal/frame"
 	"github.com/scylladb/gocql/v2/internal/model"
@@ -57,9 +56,6 @@ type typedExec struct {
 	call     *InternalCallReq
 	closeErr error
 	ticket   *writeTicket
-	// Custom payload views can belong to a previously received page. Each
-	// accepted attempt holds those leases just like canonical bound values.
-	payloadOwners []*wire.Lease
 	// The shared admission and the input reference move to the writer's
 	// request lease once the request is submitted; until then they are ours.
 	// The admission is taken together with the stream.
@@ -100,9 +96,6 @@ func (x *typedExec) cleanup(req *model.AttemptRequest) {
 	if x.ticket != nil {
 		x.ticket.release()
 	}
-	for _, owner := range x.payloadOwners {
-		owner.Release()
-	}
 	if x.inputHeld {
 		req.Lease.Release()
 	}
@@ -125,14 +118,6 @@ func (x *typedExec) run(ctx context.Context, req *model.AttemptRequest, dest *In
 		}
 		// The writer's completion is an explicit input lifetime boundary.
 		x.inputHeld = true
-	}
-	for _, entry := range req.Payload {
-		if owner := cqltype.BytesLease(entry.Value.Value); entry.Value.Valid && !owner.IsZero() {
-			if !owner.Retain() {
-				return nil, runtimeerrors.NewQueryError(runtimeerrors.QueryErrorState{InternalErr: cql.ErrReleased})
-			}
-			x.payloadOwners = append(x.payloadOwners, owner.Lease())
-		}
 	}
 	call := getCallReq(0)
 	call.typed = true
@@ -189,13 +174,13 @@ func (x *typedExec) run(ctx context.Context, req *model.AttemptRequest, dest *In
 		// it, even if cancellation returns to the calling goroutine.
 		t := getTicket()
 		owner := &t.request
-		owner.conn, owner.payloads, owner.scratch = c, x.payloadOwners, scratch
+		owner.conn, owner.scratch = c, scratch
 		if x.inputHeld {
 			owner.input = req.Lease
 		}
 		wire.InitLease(&owner.Lease, packet, owner)
 		lease := &owner.Lease
-		x.sharedHeld, x.inputHeld, x.payloadOwners = false, false, nil
+		x.sharedHeld, x.inputHeld = false, false
 		// The caller does not wait for the write: the response wait below
 		// covers it, and write failures close the connection.
 		ticket, err = c.enqueueTyped(ctx, t, packet, lease)
@@ -339,24 +324,20 @@ func (c *Conn) typedProtocolLimits() connectivity.ProtocolLimits {
 	return limits
 }
 
-// typedRequestLease owns a submitted request's input and payload references
-// and frame buffer until its writer finishes. It is embedded in the request's
+// typedRequestLease owns a submitted request's input reference and frame
+// buffer until its writer finishes. It is embedded in the request's
 // write ticket, which ends the shared-connection admission when its last owner
 // releases it (see writeTicket.release).
 type typedRequestLease struct {
-	conn     *Conn
-	input    *wire.Lease
-	scratch  *wire.BuilderScratch
-	payloads []*wire.Lease
+	conn    *Conn
+	input   *wire.Lease
+	scratch *wire.BuilderScratch
 	wire.Lease
 }
 
 func (r *typedRequestLease) ReleaseLease() {
 	if r.input != nil {
 		r.input.Release()
-	}
-	for _, owner := range r.payloads {
-		owner.Release()
 	}
 	// The writer is done with the frame: its envelope storage can be reused.
 	putFrameScratch(r.scratch)

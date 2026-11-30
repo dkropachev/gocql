@@ -23,7 +23,7 @@ func TestQueryAll(t *testing.T) {
 		served := serve(runtimeRowsBody([]byte{1}, "a", "b"), runtimeRowsBody(nil, "c"))
 		var dst []byte
 		var got []string
-		for row, err := range q.All(ctx, cql.EmptyRow{}, &dst) {
+		for row, err := range q.All(ctx, cql.NoParams, &dst) {
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -44,7 +44,7 @@ func TestQueryAll(t *testing.T) {
 		served := serve(runtimeRowsBody([]byte{1}, "a", "b"))
 		var dst []byte
 		rows := 0
-		for _, err := range q.All(ctx, cql.EmptyRow{}, &dst) {
+		for _, err := range q.All(ctx, cql.NoParams, &dst) {
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -61,7 +61,7 @@ func TestQueryAll(t *testing.T) {
 		// The query is free for its next execution, which the server answers
 		// as a new request, not a continuation.
 		served = serve(runtimeRowsBody(nil, "next"))
-		found, _, err := q.One(ctx, cql.EmptyRow{}, &dst)
+		found, _, err := q.One(ctx, cql.NoParams, &dst)
 		<-served
 		if err != nil || !found || string(dst) != "next" {
 			t.Fatalf("query reuse: %t %q %v", found, dst, err)
@@ -75,7 +75,7 @@ func TestQueryAll(t *testing.T) {
 		served := serve(runtimeRowsBody(nil, "a"))
 		var dst []byte
 		var errs []error
-		for row, err := range q.All(ctx, cql.EmptyRow{}, &dst) {
+		for row, err := range q.All(ctx, cql.NoParams, &dst) {
 			if row != nil {
 				t.Fatal("error yielded with a row")
 			}
@@ -93,7 +93,7 @@ func TestQueryAll(t *testing.T) {
 		q, serve := eachTestQuery(t)
 		served := serve(runtimeRowsBody([]byte{1}, "a", "b"), runtimeRowsBody(nil, "c"))
 		var kept []*[]byte
-		for row, err := range q.All(ctx, cql.EmptyRow{}, nil) {
+		for row, err := range q.All(ctx, cql.NoParams, nil) {
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -104,7 +104,7 @@ func TestQueryAll(t *testing.T) {
 			t.Fatalf("kept rows %v", kept)
 		}
 		served = serve(runtimeRowsBody(nil, "d"))
-		found, _, err := q.One(ctx, cql.EmptyRow{}, nil)
+		found, _, err := q.One(ctx, cql.NoParams, nil)
 		<-served
 		if !found || err != nil {
 			t.Fatalf("One with a nil destination: %v, %v", found, err)
@@ -163,7 +163,7 @@ func TestUnpreparedAll(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	s, conns, peers := runtimeTestSession(t, 1)
-	statement := binding.Statement[cql.EmptyRow, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+	statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 	go func() {
 		for _, body := range [][]byte{runtimeRowsBody([]byte{1}, "a"), runtimeRowsBody(nil, "b")} {
 			stream := typedTestReadRequest(t, conns[0], peers[0])
@@ -176,7 +176,7 @@ func TestUnpreparedAll(t *testing.T) {
 	session := InternalWrapSession(s)
 	var dst []byte
 	var got []string
-	for row, err := range session.UnpreparedAll(ctx, statement, cql.EmptyRow{}, &dst) {
+	for row, err := range session.UnpreparedAll(ctx, statement, cql.NoParams, &dst) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -203,7 +203,7 @@ func TestHandleAll(t *testing.T) {
 	t.Run("Rows", func(t *testing.T) {
 		q, serve := eachTestQuery(t)
 		served := serve(runtimeRowsBody([]byte{1}, "a", "b"), runtimeRowsBody(nil, "c"))
-		rows, err := q.Run(ctx, cql.EmptyRow{})
+		rows, err := q.Run(ctx, cql.NoParams)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -224,7 +224,7 @@ func TestHandleAll(t *testing.T) {
 		}
 		// The loop closed the rows, so the query is free again.
 		served = serve(runtimeRowsBody(nil, "d"))
-		if found, _, err := q.One(ctx, cql.EmptyRow{}, nil); !found || err != nil {
+		if found, _, err := q.One(ctx, cql.NoParams, nil); !found || err != nil {
 			t.Fatalf("query after All: %v, %v", found, err)
 		}
 		<-served
@@ -233,7 +233,7 @@ func TestHandleAll(t *testing.T) {
 	t.Run("RowsBreak", func(t *testing.T) {
 		q, serve := eachTestQuery(t)
 		served := serve(runtimeRowsBody(nil, "a", "b"))
-		rows, err := q.Run(ctx, cql.EmptyRow{})
+		rows, err := q.Run(ctx, cql.NoParams)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -245,7 +245,7 @@ func TestHandleAll(t *testing.T) {
 			t.Fatal(err)
 		}
 		served = serve(runtimeRowsBody(nil, "c"))
-		if found, _, err := q.One(ctx, cql.EmptyRow{}, nil); !found || err != nil {
+		if found, _, err := q.One(ctx, cql.NoParams, nil); !found || err != nil {
 			t.Fatalf("query after break: %v, %v", found, err)
 		}
 		<-served
@@ -254,7 +254,7 @@ func TestHandleAll(t *testing.T) {
 	t.Run("Page", func(t *testing.T) {
 		q, serve := eachTestQuery(t)
 		served := serve(runtimeRowsBody([]byte{1}, "a", "b"))
-		page, err := q.RunPage(ctx, cql.EmptyRow{}, cql.StartPage(), 0)
+		page, err := q.RunPage(ctx, cql.NoParams, cql.StartPage(), 0)
 		if err != nil {
 			t.Fatal(err)
 		}

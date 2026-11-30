@@ -105,10 +105,7 @@ func (p *TypedParser) StreamExtensions(h frm.FrameHeader) cql.Result {
 			for i := range payload {
 				e := &payload[i]
 				e.Key = p.Str()
-				b := p.Bytes()
-				if b != nil {
-					e.Value = cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes(b)}
-				}
+				e.Value = p.PayloadValue()
 			}
 		}
 	}

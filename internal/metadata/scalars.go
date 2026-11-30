@@ -9,15 +9,16 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
 func (InternalV2MetadataText) CheckType(t cql.DataType) error {
-	return cql.TextViewCodec.CheckType(t)
+	return codec.TextView.CheckType(t)
 }
 func (InternalV2MetadataText) Decode(r cql.ValueReader) (string, error) {
-	text, err := cql.TextViewCodec.Decode(r)
+	text, err := codec.TextView.Decode(r)
 	if err != nil {
 		return "", err
 	}
@@ -26,10 +27,10 @@ func (InternalV2MetadataText) Decode(r cql.ValueReader) (string, error) {
 func (InternalV2MetadataText) Clone(v string) string { return v }
 
 func (InternalV2MetadataUUIDString) CheckType(t cql.DataType) error {
-	return cql.UUIDCodec.CheckType(t)
+	return codec.UUID.CheckType(t)
 }
 func (InternalV2MetadataUUIDString) Decode(r cql.ValueReader) (string, error) {
-	v, e := cql.UUIDCodec.Decode(r)
+	v, e := codec.UUID.Decode(r)
 	if e != nil {
 		return "", e
 	}
@@ -37,9 +38,9 @@ func (InternalV2MetadataUUIDString) Decode(r cql.ValueReader) (string, error) {
 }
 func (InternalV2MetadataUUIDString) Clone(v string) string { return v }
 
-func (InternalV2MetadataInt) CheckType(t cql.DataType) error { return cql.Int32Codec.CheckType(t) }
+func (InternalV2MetadataInt) CheckType(t cql.DataType) error { return codec.Int32.CheckType(t) }
 func (InternalV2MetadataInt) Decode(r cql.ValueReader) (int, error) {
-	v, e := cql.Int32Codec.Decode(r)
+	v, e := codec.Int32.Decode(r)
 	return int(v), e
 }
 func (InternalV2MetadataInt) Clone(v int) int { return v }
@@ -48,9 +49,9 @@ func (InternalV2MetadataInt) Clone(v int) int { return v }
 // gc_grace_seconds, as a time.Duration.
 type v2MetadataDuration struct{ unit time.Duration }
 
-func (v2MetadataDuration) CheckType(t cql.DataType) error { return cql.Int32Codec.CheckType(t) }
+func (v2MetadataDuration) CheckType(t cql.DataType) error { return codec.Int32.CheckType(t) }
 func (d v2MetadataDuration) Decode(r cql.ValueReader) (time.Duration, error) {
-	v, e := cql.Int32Codec.Decode(r)
+	v, e := codec.Int32.Decode(r)
 	return time.Duration(v) * d.unit, e
 }
 func (v2MetadataDuration) Clone(v time.Duration) time.Duration { return v }
@@ -95,14 +96,14 @@ func columnOrderFromSchema(order string) metadata.ColumnOrder {
 
 func (v2MetadataStrings) CheckType(t cql.DataType) error {
 	if t.Kind() == cql.KindSet {
-		return cql.SetDecoder[cql.Text](cql.TextViewCodec).CheckType(t)
+		return cql.SetDecoder[cql.Text](codec.TextView).CheckType(t)
 	}
-	return cql.ListDecoder[cql.Text](cql.TextViewCodec).CheckType(t)
+	return cql.ListDecoder[cql.Text](codec.TextView).CheckType(t)
 }
 func (v2MetadataStrings) Decode(r cql.ValueReader) ([]string, error) {
-	decoder := cql.ListDecoder[cql.Text](cql.TextViewCodec)
+	decoder := cql.ListDecoder[cql.Text](codec.TextView)
 	if r.Type().Kind() == cql.KindSet {
-		decoder = cql.SetDecoder[cql.Text](cql.TextViewCodec)
+		decoder = cql.SetDecoder[cql.Text](codec.TextView)
 	}
 	v, err := decoder.Decode(r)
 	if err != nil {
@@ -125,10 +126,10 @@ func (v2MetadataStrings) Clone(v []string) []string { return append([]string(nil
 func (v2MetadataStrings) DecodeNull(cql.DataType) ([]string, error) { return []string{}, nil }
 
 func (v2MetadataStringMap) CheckType(t cql.DataType) error {
-	return cql.MapEntriesDecoder[cql.Text, cql.Text](cql.TextViewCodec, cql.TextViewCodec).CheckType(t)
+	return cql.MapEntriesDecoder[cql.Text, cql.Text](codec.TextView, codec.TextView).CheckType(t)
 }
 func (v2MetadataStringMap) Decode(r cql.ValueReader) (map[string]string, error) {
-	v, err := cql.MapEntriesDecoder[cql.Text, cql.Text](cql.TextViewCodec, cql.TextViewCodec).Decode(r)
+	v, err := cql.MapEntriesDecoder[cql.Text, cql.Text](codec.TextView, codec.TextView).Decode(r)
 	if err != nil {
 		return nil, err
 	}
@@ -155,10 +156,10 @@ func (v2MetadataStringMap) DecodeNull(cql.DataType) (map[string]string, error) {
 }
 
 func (v2MetadataExtensions) CheckType(t cql.DataType) error {
-	return cql.MapEntriesDecoder[cql.Text, cql.Bytes](cql.TextViewCodec, cql.BytesViewCodec).CheckType(t)
+	return cql.MapEntriesDecoder[cql.Text, cql.Bytes](codec.TextView, codec.BytesView).CheckType(t)
 }
 func (v2MetadataExtensions) Decode(r cql.ValueReader) (map[string][]byte, error) {
-	v, err := cql.MapEntriesDecoder[cql.Text, cql.Bytes](cql.TextViewCodec, cql.BytesViewCodec).Decode(r)
+	v, err := cql.MapEntriesDecoder[cql.Text, cql.Bytes](codec.TextView, codec.BytesView).Decode(r)
 	if err != nil {
 		return nil, err
 	}

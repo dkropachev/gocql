@@ -144,11 +144,6 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 			return InternalResolvedOptions{}, cqltype.TypeValidation("custom payload", "invalid or duplicate key")
 		}
 		keys[entry.Key] = true
-		if entry.Value.Valid {
-			if err := cqltype.CheckBytesAlive(entry.Value.Value); err != nil {
-				return InternalResolvedOptions{}, err
-			}
-		}
 	}
 	// The payload is not copied: NewCompiledOptions copied it already, and
 	// a resolution for one execution reads the compiled options' copy.

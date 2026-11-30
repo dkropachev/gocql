@@ -9,6 +9,7 @@
 package codec
 
 import (
+	"net/netip"
 	"reflect"
 	"unsafe"
 
@@ -37,6 +38,8 @@ var (
 	managesRowDestination   = link.Get[func(any) bool](link.ManagesRowDestination)
 	preservesRowDestination = link.Get[func(any) bool](link.PreservesRowDestination)
 	conditionalRows         = link.Get[func(any) bool](link.ConditionalRows)
+	dynamicParams           = link.Get[func(any) bool](link.DynamicParams)
+	builtinCodec            = link.Get[func(reflect.Type) any](link.BuiltinCodec)
 	repeatedMarkers         = link.Get[func(any, cql.Columns) error](link.RepeatedMarkers)
 	inferBindMarkers        = link.Get[func(any) (cql.Columns, bool, error)](link.InferBindMarkers)
 	cloneResult             = link.Get[func(cql.Result) cql.Result](link.CloneResult)
@@ -194,6 +197,68 @@ func PreservesRowDestination[R any](plan cql.CompiledRow[R]) bool {
 // ConditionalRows reports whether decoder is a cql.CASRows decoder, which
 // decodes a conditional statement's result.
 func ConditionalRows(decoder any) bool { return conditionalRows(decoder) }
+
+// DynamicParams reports whether encoder is cql.DynamicParams. It checks the
+// encoder's type, so it does not depend on what the variable now holds.
+func DynamicParams(encoder any) bool { return dynamicParams(encoder) }
+
+// The driver's own copies of package cql's predeclared values. The engine
+// reads these, never the exported variables, which an application may
+// reassign.
+var (
+	// CASApplied is cql.CASApplied.
+	CASApplied = link.Get[func() cql.RowDecoder[cql.CASResult[cql.EmptyRow]]](link.CASApplied)()
+	// Bool is cql.BoolCodec.
+	Bool = builtin[bool]()
+	// Int32 is cql.Int32Codec.
+	Int32 = builtin[int32]()
+	// Float64 is cql.Float64Codec.
+	Float64 = builtin[float64]()
+	// String is cql.StringCodec.
+	String = builtin[string]()
+	// TextView is cql.TextViewCodec.
+	TextView = builtin[cql.Text]()
+	// BytesView is cql.BytesViewCodec.
+	BytesView = builtin[cql.Bytes]()
+	// UUID is cql.UUIDCodec.
+	UUID = builtin[cql.UUID]()
+	// TimeUUID is cql.TimeUUIDCodec.
+	TimeUUID = builtin[cql.TimeUUID]()
+	// Inet is cql.InetCodec.
+	Inet = builtin[netip.Addr]()
+	// Timestamp is cql.TimestampCodec.
+	Timestamp = builtin[cql.Timestamp]()
+	// Dynamic is cql.DynamicCodec.
+	Dynamic = builtin[cql.Value]()
+)
+
+// The driver's own copies of package cql's predeclared scalar types.
+var (
+	// BlobType is cql.BlobType.
+	BlobType = scalarType(cql.KindBlob)
+	// TextType is cql.TextType.
+	TextType = scalarType(cql.KindText)
+	// UUIDType is cql.UUIDType.
+	UUIDType = scalarType(cql.KindUUID)
+)
+
+// builtin returns the driver's own copy of cql's predeclared codec for T.
+func builtin[T any]() cql.Codec[T] {
+	c, ok := builtinCodec(reflect.TypeFor[T]()).(cql.Codec[T])
+	if !ok {
+		panic("gocql: no built-in codec for " + reflect.TypeFor[T]().String())
+	}
+	return c
+}
+
+// scalarType returns cql.ScalarType(kind), which never fails for a scalar kind.
+func scalarType(kind cql.Kind) cql.DataType {
+	t, err := cql.ScalarType(kind)
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
 
 // CloneResult returns a copy of result that shares nothing mutable with it.
 func CloneResult(result cql.Result) cql.Result { return cloneResult(result) }

@@ -50,7 +50,7 @@ func TestOnePreservesOwnedBuffer(t *testing.T) {
 	backing := &dst[:cap(dst)][0]
 	for range 2 {
 		served := serve(runtimeRowsBody(nil, "owned"))
-		if found, _, err := q.One(context.Background(), cql.EmptyRow{}, &dst); err != nil || !found {
+		if found, _, err := q.One(context.Background(), cql.NoParams, &dst); err != nil || !found {
 			t.Fatal(found, err)
 		}
 		<-served

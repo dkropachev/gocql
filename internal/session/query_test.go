@@ -471,13 +471,13 @@ func TestQuery(t *testing.T) {
 			stop := errors.New("stop")
 			calls := 0
 			dst := make([]byte, 0, 8)
-			_, err := q.Each(ctx, cql.EmptyRow{}, &dst, func(*[]byte) error { calls++; return stop })
+			_, err := q.Each(ctx, cql.NoParams, &dst, func(*[]byte) error { calls++; return stop })
 			<-served
 			if !errors.Is(err, stop) || calls != 1 {
 				t.Fatal(calls, err)
 			}
 			served = serve(runtimeRowsBody(nil, "next"))
-			if found, _, err := q.One(ctx, cql.EmptyRow{}, &dst); err != nil || !found || string(dst) != "next" {
+			if found, _, err := q.One(ctx, cql.NoParams, &dst); err != nil || !found || string(dst) != "next" {
 				t.Fatal("query not reusable after a callback error", found, err)
 			}
 			<-served
@@ -490,7 +490,7 @@ func TestQuery(t *testing.T) {
 			served := serve(runtimeRowsBody([]byte{1}, "a", "b"), runtimeRowsBody(nil, "c"))
 			var got []string
 			dst := make([]byte, 0, 8)
-			result, err := q.Each(ctx, cql.EmptyRow{}, &dst, func(row *[]byte) error {
+			result, err := q.Each(ctx, cql.NoParams, &dst, func(row *[]byte) error {
 				got = append(got, string(*row))
 				return nil
 			})
@@ -500,7 +500,7 @@ func TestQuery(t *testing.T) {
 			}
 			// The query is reusable at once: no Close or Wait obligation.
 			served = serve(runtimeRowsBody(nil, "d"))
-			found, _, err := q.One(ctx, cql.EmptyRow{}, &dst)
+			found, _, err := q.One(ctx, cql.NoParams, &dst)
 			<-served
 			if err != nil || !found || string(dst) != "d" {
 				t.Fatal(found, string(dst), err)
@@ -540,12 +540,12 @@ func TestQuery(t *testing.T) {
 			ctx := context.Background()
 			dst := make([]byte, 0, 8)
 			started := time.Now()
-			_, err := q.Each(ctx, cql.EmptyRow{}, &dst, func(*[]byte) error { return nil })
+			_, err := q.Each(ctx, cql.NoParams, &dst, func(*[]byte) error { return nil })
 			if !errors.Is(err, context.DeadlineExceeded) || time.Since(started) > 2*time.Second {
 				t.Fatal("page timeout", err, time.Since(started))
 			}
 			var got string
-			_, err = q.Each(ctx, cql.EmptyRow{}, &dst, func(row *[]byte) error { got += string(*row); return nil })
+			_, err = q.Each(ctx, cql.NoParams, &dst, func(row *[]byte) error { got += string(*row); return nil })
 			<-served
 			if err != nil || got != "cdef" {
 				t.Fatal("each page should get a fresh budget", got, err)
@@ -555,7 +555,7 @@ func TestQuery(t *testing.T) {
 		// Cancelling the caller's context interrupts a retry delay.
 		t.Run("ParentCancelInterruptsRetryDelay", func(t *testing.T) {
 			s, _, peers := runtimeTestSession(t, 1)
-			statement := binding.Statement[cql.EmptyRow, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+			statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 			profile := settings.InternalDefaultProfile()
 			profile.Retry = eachRetryAfterDelay{}
 			q := codecTestMust(unpreparedQuery(s, statement, Options{Profile: new(profile), Timeout: cql.Option[time.Duration]{Set: true, Value: 5 * time.Minute}}))
@@ -574,7 +574,7 @@ func TestQuery(t *testing.T) {
 			}()
 			dst := make([]byte, 0, 8)
 			started := time.Now()
-			_, _, err := q.One(ctx, cql.EmptyRow{}, &dst)
+			_, _, err := q.One(ctx, cql.NoParams, &dst)
 			if !errors.Is(err, context.Canceled) || time.Since(started) > 2*time.Second {
 				t.Fatal("parent cancellation did not end the retry delay", err, time.Since(started))
 			}
@@ -584,7 +584,7 @@ func TestQuery(t *testing.T) {
 		// although the execution context registers no watcher on it.
 		t.Run("ParentCancelInterruptsWait", func(t *testing.T) {
 			s, _, peers := runtimeTestSession(t, 1)
-			statement := binding.Statement[cql.EmptyRow, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+			statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 			q := codecTestMust(unpreparedQuery(s, statement, Options{Timeout: cql.Option[time.Duration]{Set: true, Value: 5 * time.Second}}))
 			t.Cleanup(q.Close)
 			ctx, cancel := context.WithCancel(context.Background())
@@ -596,7 +596,7 @@ func TestQuery(t *testing.T) {
 			}()
 			dst := make([]byte, 0, 8)
 			started := time.Now()
-			found, _, err := q.One(ctx, cql.EmptyRow{}, &dst)
+			found, _, err := q.One(ctx, cql.NoParams, &dst)
 			if found || !errors.Is(err, context.Canceled) || time.Since(started) > time.Second {
 				t.Fatal("parent cancellation did not end the wait", found, err, time.Since(started))
 			}
@@ -622,7 +622,7 @@ func TestQuery(t *testing.T) {
 			}()
 			dst := make([]byte, 0, 8)
 			started := time.Now()
-			_, err := q.Each(ctx, cql.EmptyRow{}, &dst, func(*[]byte) error { return nil })
+			_, err := q.Each(ctx, cql.NoParams, &dst, func(*[]byte) error { return nil })
 			if !errors.Is(err, context.Canceled) || time.Since(started) > 90*time.Millisecond {
 				t.Fatal("parent cancellation did not reach the page", err, time.Since(started))
 			}
@@ -639,7 +639,7 @@ func TestQuery(t *testing.T) {
 			served := serve(runtimeRowsBody([]byte{1}, "a"), runtimeRowsBody([]byte{2, 2, 2}, "b", "c", "d"), runtimeRowsBody([]byte{3}), runtimeRowsBody(nil, "e"))
 			var got []string
 			dst := make([]byte, 0, 8)
-			result, err := q.Each(ctx, cql.EmptyRow{}, &dst, func(row *[]byte) error {
+			result, err := q.Each(ctx, cql.NoParams, &dst, func(row *[]byte) error {
 				got = append(got, string(*row))
 				return nil
 			})
@@ -649,7 +649,7 @@ func TestQuery(t *testing.T) {
 			}
 			got = got[:0]
 			served = serve(runtimeRowsBody([]byte{1}, "a"), runtimeRowsBody([]byte{2, 2}, "b"), runtimeRowsBody([]byte{1}, "c"))
-			_, err = q.Each(ctx, cql.EmptyRow{}, &dst, func(row *[]byte) error {
+			_, err = q.Each(ctx, cql.NoParams, &dst, func(row *[]byte) error {
 				got = append(got, string(*row))
 				return nil
 			})
@@ -658,7 +658,7 @@ func TestQuery(t *testing.T) {
 				t.Fatal(got, err)
 			}
 			served = serve(runtimeRowsBody(nil, "next"))
-			if found, _, err := q.One(ctx, cql.EmptyRow{}, &dst); err != nil || !found || string(dst) != "next" {
+			if found, _, err := q.One(ctx, cql.NoParams, &dst); err != nil || !found || string(dst) != "next" {
 				t.Fatal("query not reusable after a paging failure", found, err)
 			}
 			<-served
@@ -731,7 +731,7 @@ func TestQuery(t *testing.T) {
 			s, conns, peers := runtimeTestSession(t, 1)
 			entered, release := make(chan struct{}), make(chan struct{})
 			observer := &execVoidObserver{onAttempt: func(routing2.AttemptEvent) { close(entered); <-release }}
-			query := codecTestMust(unpreparedQuery(s, binding.Statement[cql.EmptyRow, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "INSERT INTO ks.tbl(k)VALUES(1)", Params: cql.NoParams}, Options{Observer: hooksOf(observer), Profile: generalPathProfile()}))
+			query := codecTestMust(unpreparedQuery(s, binding.Statement[cql.EmptyParams, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "INSERT INTO ks.tbl(k)VALUES(1)", Params: cql.NoParams}, Options{Observer: hooksOf(observer), Profile: generalPathProfile()}))
 			defer query.Close()
 			served := make(chan struct{})
 			go func() {
@@ -746,7 +746,7 @@ func TestQuery(t *testing.T) {
 			}()
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan error, 1)
-			go func() { _, err := query.Exec(ctx, cql.EmptyRow{}); done <- err }()
+			go func() { _, err := query.Exec(ctx, cql.NoParams); done <- err }()
 			<-entered
 			cancel()
 			if err := <-done; !errors.Is(err, context.Canceled) {
@@ -756,7 +756,7 @@ func TestQuery(t *testing.T) {
 			// next execution waits for it within its context.
 			wait, stop := context.WithTimeout(context.Background(), time.Millisecond)
 			defer stop()
-			if _, err := query.Exec(wait, cql.EmptyRow{}); !errors.Is(err, context.DeadlineExceeded) {
+			if _, err := query.Exec(wait, cql.NoParams); !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatal(err)
 			}
 			observer.mu.Lock()
@@ -765,7 +765,7 @@ func TestQuery(t *testing.T) {
 			close(release)
 			joined, finish := context.WithTimeout(context.Background(), time.Second)
 			defer finish()
-			if _, err := query.Exec(joined, cql.EmptyRow{}); err != nil {
+			if _, err := query.Exec(joined, cql.NoParams); err != nil {
 				t.Fatal(err)
 			}
 			<-served
@@ -869,7 +869,7 @@ func TestQuery(t *testing.T) {
 	t.Run("NewUnpreparedQuery", func(t *testing.T) {
 		t.Run("DefaultsEmptyCodecs", func(t *testing.T) {
 			s, _ := attachmentSession()
-			q, err := unpreparedQuery(s, binding.Statement[cql.EmptyRow, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "TRUNCATE ks.t"}, Options{})
+			q, err := unpreparedQuery(s, binding.Statement[cql.EmptyParams, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "TRUNCATE ks.t"}, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -890,7 +890,7 @@ func TestQuery(t *testing.T) {
 			defer cancel()
 			served := serve(runtimeRowsBody(nil))
 			dst := []byte("stale")
-			found, _, err := q.One(ctx, cql.EmptyRow{}, &dst)
+			found, _, err := q.One(ctx, cql.NoParams, &dst)
 			<-served
 			if err != nil || found || dst != nil {
 				t.Fatal(found, dst, err)
@@ -904,7 +904,7 @@ func TestQuery(t *testing.T) {
 			// Only one page is served: One must not request the continuation.
 			served := serve(runtimeRowsBody([]byte{1}, "first", "second"))
 			dst := make([]byte, 0, 8)
-			found, _, err := q.One(ctx, cql.EmptyRow{}, &dst)
+			found, _, err := q.One(ctx, cql.NoParams, &dst)
 			<-served
 			if err != nil || !found || string(dst) != "first" {
 				t.Fatal(found, string(dst), err)
@@ -1014,7 +1014,7 @@ func TestQuery(t *testing.T) {
 		// close.
 		t.Run("HandleGoesStaleOnNextExecution", func(t *testing.T) {
 			s, conns, peers := runtimeTestSession(t, 1)
-			q := codecTestMust(unpreparedQuery(s, binding.Statement[cql.EmptyRow, cql.Bytes]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.OneColumn(cql.BytesViewCodec)}, Options{}))
+			q := codecTestMust(unpreparedQuery(s, binding.Statement[cql.EmptyParams, cql.Bytes]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.OneColumn(cql.BytesViewCodec)}, Options{}))
 			defer q.Close()
 			served := make(chan struct{})
 			go func() {
@@ -1028,7 +1028,7 @@ func TestQuery(t *testing.T) {
 			}()
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			first := codecTestMust(q.Run(ctx, cql.EmptyRow{}))
+			first := codecTestMust(q.Run(ctx, cql.NoParams))
 			var row cql.Bytes
 			if !first.NextInto(&row) || string(ownedBytesForTest(row)) != "first" {
 				t.Fatal(first.Err())
@@ -1037,7 +1037,7 @@ func TestQuery(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The next execution waits for the closed one to drain.
-			second := codecTestMust(q.Run(ctx, cql.EmptyRow{}))
+			second := codecTestMust(q.Run(ctx, cql.NoParams))
 			// The stale handle reports nothing and leaves the new execution alone.
 			if first.NextInto(new(cql.Bytes)) {
 				t.Fatal("stale handle advanced")
@@ -1077,7 +1077,7 @@ func TestQuery(t *testing.T) {
 			s, conns, peers := runtimeTestSession(t, 1)
 			type output struct{ Value []byte }
 			decoder := cql.RowInto(func(*output) {}, cql.Column("value", cql.ByteSliceCodec, func(v *output) *[]byte { return &v.Value }))
-			q := codecTestMust(unpreparedQuery(s, binding.Statement[cql.EmptyRow, output]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: decoder}, Options{}))
+			q := codecTestMust(unpreparedQuery(s, binding.Statement[cql.EmptyParams, output]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: decoder}, Options{}))
 			defer q.Close()
 			served := make(chan struct{})
 			go func() {
@@ -1090,7 +1090,7 @@ func TestQuery(t *testing.T) {
 			}()
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			rows := codecTestMust(q.Run(ctx, cql.EmptyRow{}))
+			rows := codecTestMust(q.Run(ctx, cql.NoParams))
 			defer rows.Close()
 			dst := output{Value: make([]byte, 0, 8)}
 			backing := &dst.Value[:cap(dst.Value)][0]
@@ -1113,7 +1113,7 @@ func TestQuery(t *testing.T) {
 			for _, mode := range modes {
 				t.Run(mode.name, func(t *testing.T) {
 					s, c, peer := fixtureStreamSession(t, mode)
-					query := codecTestMust(unpreparedStreamQuery(s, StreamStatement[cql.EmptyRow, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.StreamOneColumn(cql.StreamByteSlice)}, StreamOptions{}))
+					query := codecTestMust(unpreparedStreamQuery(s, StreamStatement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.StreamOneColumn(cql.StreamByteSlice)}, StreamOptions{}))
 					defer query.Close()
 					served := make(chan struct{})
 					go func() {
@@ -1139,7 +1139,7 @@ func TestQuery(t *testing.T) {
 					}()
 					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 					defer cancel()
-					cursor := codecTestMust(query.Run(ctx, cql.EmptyRow{}))
+					cursor := codecTestMust(query.Run(ctx, cql.NoParams))
 					defer cursor.Close()
 					dst := make([]byte, 0, 16)
 					if !cursor.NextInto(&dst) || string(dst) != "complete" || cursor.NextInto(&dst) || cursor.Err() != nil {
@@ -1152,7 +1152,7 @@ func TestQuery(t *testing.T) {
 
 		t.Run("MultiplexAndReuseSeededStorage", func(t *testing.T) {
 			s, conns, peers := runtimeTestSession(t, 1)
-			statement := StreamStatement[cql.EmptyRow, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.StreamOneColumn(cql.StreamByteSlice)}
+			statement := StreamStatement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.StreamOneColumn(cql.StreamByteSlice)}
 			q := codecTestMust(unpreparedStreamQuery(s, statement, StreamOptions{}))
 			other := codecTestMust(unpreparedStreamQuery(s, statement, StreamOptions{}))
 			defer q.Close()
@@ -1170,11 +1170,11 @@ func TestQuery(t *testing.T) {
 			}()
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			first := codecTestMust(q.Run(ctx, cql.EmptyRow{}))
-			if _, err := q.Run(ctx, cql.EmptyRow{}); !errors.Is(err, ErrBusy) {
+			first := codecTestMust(q.Run(ctx, cql.NoParams))
+			if _, err := q.Run(ctx, cql.NoParams); !errors.Is(err, ErrBusy) {
 				t.Fatal(err)
 			}
-			second := codecTestMust(other.Run(ctx, cql.EmptyRow{})) // shares the one connection
+			second := codecTestMust(other.Run(ctx, cql.NoParams)) // shares the one connection
 			output := make([]byte, 0, 16)
 			backing := &output[:cap(output)][0]
 			if !first.NextInto(&output) || string(output) != "one" {
@@ -1195,7 +1195,7 @@ func TestQuery(t *testing.T) {
 			}
 			// The exhausted first stream finished its execution; the next Run
 			// waits for its drain although first is not closed yet.
-			reused := codecTestMust(q.Run(ctx, cql.EmptyRow{}))
+			reused := codecTestMust(q.Run(ctx, cql.NoParams))
 			if err := first.Close(); err != nil {
 				t.Fatal(err)
 			} // stale cursor cannot cancel reuse
@@ -1217,8 +1217,8 @@ func TestQuery(t *testing.T) {
 
 	t.Run("Validation", func(t *testing.T) {
 		t.Run("Uninitialized", func(t *testing.T) {
-			var q Query[cql.EmptyRow, cql.EmptyRow]
-			if _, err := q.Exec(context.Background(), cql.EmptyRow{}); err == nil {
+			var q Query[cql.EmptyParams, cql.EmptyRow]
+			if _, err := q.Exec(context.Background(), cql.NoParams); err == nil {
 				t.Fatal("zero query executed")
 			}
 			q.Close()

@@ -291,11 +291,11 @@ func (b *Batch) queryExec(dst *InternalExecutionRequest, q *queryState) {
 // batchQueries returns the pool of queries that run rt's batches, created on
 // first use. A batch runs on a pooled query, as a prepared statement's
 // one-shot call does, so that sending a reused batch allocates nothing.
-func (rt *InternalSessionRuntime) batchQueries() (*queryPool[cql.EmptyRow, cql.EmptyRow], error) {
+func (rt *InternalSessionRuntime) batchQueries() (*queryPool[cql.EmptyParams, cql.EmptyRow], error) {
 	rt.batchOnce.Do(func() {
 		s := rt.Core
-		rt.batchPool, rt.batchErr = newQueryPool(s, func(base *queryPoolBase) (*Query[cql.EmptyRow, cql.EmptyRow], error) {
-			q := &Query[cql.EmptyRow, cql.EmptyRow]{}
+		rt.batchPool, rt.batchErr = newQueryPool(s, func(base *queryPoolBase) (*Query[cql.EmptyParams, cql.EmptyRow], error) {
+			q := &Query[cql.EmptyParams, cql.EmptyRow]{}
 			q.bound.privateStorage.rows = &q.rows
 			if err := newQueryState(s, &q.state, q.retire, base); err != nil {
 				return nil, err
@@ -311,7 +311,7 @@ func (rt *InternalSessionRuntime) batchQueries() (*queryPool[cql.EmptyRow, cql.E
 // beginBatch validates a batch call on s and takes a pooled query that has
 // begun an execution for it. The caller releases the query's owner when the
 // execution no longer needs it.
-func beginBatch(ctx context.Context, s *implCluster.Core, batch *Batch) (*Query[cql.EmptyRow, cql.EmptyRow], error) {
+func beginBatch(ctx context.Context, s *implCluster.Core, batch *Batch) (*Query[cql.EmptyParams, cql.EmptyRow], error) {
 	q, err := beginBatchQuery(ctx, s, batch)
 	if err != nil {
 		runtimeOf(s).describeBatch(err, batch)
@@ -319,7 +319,7 @@ func beginBatch(ctx context.Context, s *implCluster.Core, batch *Batch) (*Query[
 	return q, err
 }
 
-func beginBatchQuery(ctx context.Context, s *implCluster.Core, batch *Batch) (*Query[cql.EmptyRow, cql.EmptyRow], error) {
+func beginBatchQuery(ctx context.Context, s *implCluster.Core, batch *Batch) (*Query[cql.EmptyParams, cql.EmptyRow], error) {
 	if err := validateBatch(s, batch); err != nil {
 		return nil, notSent(err)
 	}

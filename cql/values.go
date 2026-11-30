@@ -82,5 +82,10 @@ type RowDecoder[R any] interface {
 	Clone(R) R
 }
 
-// EmptyParams is the input type of a statement without bind markers.
-type EmptyParams = EmptyRow
+// EmptyParams is the input type of a statement without bind markers. It is
+// its own ParamEncoder (see Compile), so NoParams serves as both the encoder
+// and the value. It is a type of its own, not EmptyRow, the row type of a
+// statement without result columns.
+//
+// It has no fields, so its zero value is its only value.
+type EmptyParams struct{}

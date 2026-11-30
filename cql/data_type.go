@@ -57,8 +57,9 @@ var scalarTypes = func() (t [KindDuration + 1]DataType) {
 }()
 
 // Predeclared scalar types. Each equals ScalarType of the matching Kind
-// constant. Treat them as constants: reassigning one changes only code that
-// reads the variable, not ScalarType or decoded metadata.
+// constant. Treat them as constants. The driver does not read these
+// variables; it uses its own copies, so reassigning one changes only code
+// that reads it, not ScalarType, decoded metadata or the driver.
 var (
 	ASCIIType     = scalarTypes[KindASCII]
 	BigIntType    = scalarTypes[KindBigInt]

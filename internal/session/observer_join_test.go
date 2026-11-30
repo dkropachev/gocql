@@ -110,12 +110,12 @@ func TestObserverJoin(t *testing.T) {
 	}
 
 	for name, options := range map[string]CompiledOptions{"compiled": compile(Options{Observer: hooksOf(call)}), "unbound": testOptions(Options{Observer: hooksOf(call)})} {
-		statement := binding.Statement[cql.EmptyRow, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "UPDATE ks.tbl SET v = 1 WHERE k = 1"}
+		statement := binding.Statement[cql.EmptyParams, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "UPDATE ks.tbl SET v = 1 WHERE k = 1"}
 		q, err := newUnpreparedQuery(s, statement, options)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := q.Exec(context.Background(), cql.EmptyRow{}); err != nil {
+		if _, err := q.Exec(context.Background(), cql.NoParams); err != nil {
 			t.Fatal(err)
 		}
 		q.Close()
@@ -139,14 +139,14 @@ func TestInlineExecutionDropsContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	statement := binding.Statement[cql.EmptyRow, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "UPDATE ks.tbl SET v = 1 WHERE k = 1"}
+	statement := binding.Statement[cql.EmptyParams, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "UPDATE ks.tbl SET v = 1 WHERE k = 1"}
 	q, err := newUnpreparedQuery(s, statement, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer q.Close()
 	ctx := context.WithValue(context.Background(), orderCtxKey{}, "caller")
-	if _, err := q.Exec(ctx, cql.EmptyRow{}); err != nil {
+	if _, err := q.Exec(ctx, cql.NoParams); err != nil {
 		t.Fatal(err)
 	}
 	if l := &q.state.inlineLogical; l.observerCtx != nil || l.requestEnd != nil {

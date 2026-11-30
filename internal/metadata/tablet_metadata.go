@@ -8,8 +8,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	"github.com/scylladb/gocql/v2/metadata"
 )
@@ -31,7 +31,7 @@ func InternalReadV2ScyllaKeyspaces(ctx context.Context, s Source, keyspaces map[
 	}
 	decoder := InternalV2SchemaRows[v2ScyllaKeyspaceRow]{initialize: func() *v2ScyllaKeyspaceRow { return &v2ScyllaKeyspaceRow{initial: -1} }, InternalFields: []InternalV2SchemaField[v2ScyllaKeyspaceRow]{
 		InternalV2RequiredSchemaColumn("keyspace_name", InternalV2MetadataText{}, func(r *v2ScyllaKeyspaceRow) *string { return &r.name }),
-		InternalV2SchemaColumn("initial_tablets", cql.Int32Codec, func(r *v2ScyllaKeyspaceRow) *int32 { return &r.initial }),
+		InternalV2SchemaColumn("initial_tablets", codec.Int32, func(r *v2ScyllaKeyspaceRow) *int32 { return &r.initial }),
 		InternalV2SchemaColumn("consistency", InternalV2MetadataText{}, func(r *v2ScyllaKeyspaceRow) *string { return &r.consistency }),
 	}}
 	stmt := `SELECT * FROM system_schema.scylla_keyspaces`

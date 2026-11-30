@@ -1318,7 +1318,10 @@ func encodeDynamicAggregate(w *ValueWriter, v Value) error {
 	}
 }
 
-// DynamicParams binds explicitly typed values in physical marker order.
+// DynamicParams binds explicitly typed values in physical marker order. An
+// unprepared execution without BindMarkers takes the markers' types from the
+// values. The driver recognises this encoder by its type, not through the
+// variable, so reassigning DynamicParams does not change the driver.
 var DynamicParams ParamEncoder[[]Value] = dynamicParamsCodec{}
 
 // NamedDynamicParams maps unique input names to server marker order. Repeated
@@ -1327,6 +1330,12 @@ var DynamicParams ParamEncoder[[]Value] = dynamicParamsCodec{}
 var NamedDynamicParams ParamEncoder[[]ValueField] = namedDynamicParamsCodec{}
 
 type dynamicParamsCodec struct{}
+
+// dynamicParams marks the DynamicParams encoder, whose markers an unprepared
+// execution infers from the values. The driver checks the method, not the
+// variable, so reassigning DynamicParams does not change it.
+func (dynamicParamsCodec) dynamicParams() {}
+
 type dynamicParamsPlan struct {
 	columns Columns
 	shapes  []*streamValidationPlan

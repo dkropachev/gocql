@@ -101,10 +101,10 @@ func TestStrongConsistency(t *testing.T) {
 			if entry.Key == "tablets-routing-v1" {
 				t.Fatal("V1 feedback on a V2 connection")
 			}
-			if entry.Key != "tablets-routing-v2" || !entry.Value.Valid {
+			if entry.Key != "tablets-routing-v2" || entry.Value == nil {
 				continue
 			}
-			hint, err := parseTypedTabletPayload(entry.Value.Value, ks, "records", true)
+			hint, err := parseTypedTabletPayload(entry.Value, ks, "records", true)
 			if err != nil {
 				t.Fatal("tablet feedback", err)
 			}

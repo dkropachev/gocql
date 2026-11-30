@@ -11,6 +11,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/event"
 	"github.com/scylladb/gocql/v2/execopt"
+	"github.com/scylladb/gocql/v2/internal/codec"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/metadata"
@@ -267,7 +268,7 @@ func (s *Session) RunConditionalBatch[X any](ctx context.Context, batch *Batch, 
 // RunConditionalBatch. execopt.CompiledOptions and batch ownership are as for
 // ExecBatch.
 func (s *Session) ApplyBatch(ctx context.Context, batch *Batch, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
-	rows, err := s.RunConditionalBatch(ctx, batch, cql.CASApplied, options...)
+	rows, err := s.RunConditionalBatch(ctx, batch, codec.CASApplied, options...)
 	if err != nil {
 		return false, implSession.InternalExecutionErrorResult(err), err
 	}

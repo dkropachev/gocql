@@ -41,7 +41,7 @@ func TestEachStopIteration(t *testing.T) {
 			served := serve(pages...)
 			var dst []byte
 			calls := 0
-			result, err := q.Each(ctx, cql.EmptyRow{}, &dst, func(*[]byte) error {
+			result, err := q.Each(ctx, cql.NoParams, &dst, func(*[]byte) error {
 				calls++
 				if calls == tc.stopAt {
 					return tc.err
@@ -87,7 +87,7 @@ func TestEachStopIteration(t *testing.T) {
 			// The server expects the next request to be a new execution, not a
 			// continuation; successful stop must release the query's admission.
 			served = serve(runtimeRowsBody(nil, "next"))
-			found, _, err := q.One(ctx, cql.EmptyRow{}, &dst)
+			found, _, err := q.One(ctx, cql.NoParams, &dst)
 			<-served
 			if err != nil || !found || string(dst) != "next" {
 				t.Fatalf("query reuse: %t %q %v", found, dst, err)
@@ -112,7 +112,7 @@ func TestEachStopIterationOnlyFromCallback(t *testing.T) {
 	served := serve(runtimeRowsBody(nil, "a"))
 	var dst []byte
 	calls := 0
-	_, err := q.Each(context.Background(), cql.EmptyRow{}, &dst, func(*[]byte) error { calls++; return nil })
+	_, err := q.Each(context.Background(), cql.NoParams, &dst, func(*[]byte) error { calls++; return nil })
 	<-served
 	if !errors.Is(err, StopIteration) || calls != 0 || q.state.runtime.errors.Load() != 1 {
 		t.Fatalf("decoder error was swallowed: calls=%d err=%v metric=%d", calls, err, q.state.runtime.errors.Load())

@@ -32,7 +32,7 @@ func TestQueryDrainAdmission(t *testing.T) {
 				<-release
 			}
 		}}
-		query := codecTestMust(unpreparedQuery(s, binding.Statement[cql.EmptyRow, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "INSERT INTO ks.tbl(k)VALUES(1)", Params: cql.NoParams}, Options{Observer: hooksOf(observer), Profile: generalPathProfile()}))
+		query := codecTestMust(unpreparedQuery(s, binding.Statement[cql.EmptyParams, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "INSERT INTO ks.tbl(k)VALUES(1)", Params: cql.NoParams}, Options{Observer: hooksOf(observer), Profile: generalPathProfile()}))
 		t.Cleanup(query.Close)
 		served := make(chan struct{})
 		go func() {
@@ -47,7 +47,7 @@ func TestQueryDrainAdmission(t *testing.T) {
 		}()
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
-		go func() { _, err := query.Exec(ctx, cql.EmptyRow{}); done <- err }()
+		go func() { _, err := query.Exec(ctx, cql.NoParams); done <- err }()
 		<-entered
 		cancel()
 		if err := <-done; !errors.Is(err, context.Canceled) {
@@ -56,14 +56,14 @@ func TestQueryDrainAdmission(t *testing.T) {
 		// An execution waits for the drain, bounded by its own context.
 		short, stopShort := context.WithTimeout(context.Background(), 10*time.Millisecond)
 		defer stopShort()
-		if _, err := query.Exec(short, cql.EmptyRow{}); !errors.Is(err, context.DeadlineExceeded) {
+		if _, err := query.Exec(short, cql.NoParams); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatal("Exec during drain with an expiring context:", err)
 		}
 		next := make(chan error, 1)
 		go func() {
 			joined, finish := context.WithTimeout(context.Background(), 5*time.Second)
 			defer finish()
-			_, err := query.Exec(joined, cql.EmptyRow{})
+			_, err := query.Exec(joined, cql.NoParams)
 			next <- err
 		}()
 		select {
@@ -86,7 +86,7 @@ func TestQueryDrainAdmission(t *testing.T) {
 		s, conns, peers := runtimeTestSession(t, 1)
 		entered, release := make(chan struct{}), make(chan struct{})
 		observer := &execVoidObserver{onAttempt: func(routing2.AttemptEvent) { close(entered); <-release }}
-		query := codecTestMust(unpreparedQuery(s, binding.Statement[cql.EmptyRow, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "INSERT INTO ks.tbl(k)VALUES(1)", Params: cql.NoParams}, Options{Observer: hooksOf(observer), Profile: generalPathProfile()}))
+		query := codecTestMust(unpreparedQuery(s, binding.Statement[cql.EmptyParams, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "INSERT INTO ks.tbl(k)VALUES(1)", Params: cql.NoParams}, Options{Observer: hooksOf(observer), Profile: generalPathProfile()}))
 		go func() {
 			stream := typedTestReadRequest(t, conns[0], peers[0])
 			if _, err := peers[0].Write(typedTestResponse(t, 4, stream, []byte{0, 0, 0, frm.ResultKindVoid})); err != nil {
@@ -95,7 +95,7 @@ func TestQueryDrainAdmission(t *testing.T) {
 		}()
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
-		go func() { _, err := query.Exec(ctx, cql.EmptyRow{}); done <- err }()
+		go func() { _, err := query.Exec(ctx, cql.NoParams); done <- err }()
 		<-entered
 		cancel()
 		<-done
@@ -112,7 +112,7 @@ func TestQueryDrainAdmission(t *testing.T) {
 		if err := query.Wait(joined); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := query.Exec(joined, cql.EmptyRow{}); !errors.Is(err, cqlerr.ErrClosed) {
+		if _, err := query.Exec(joined, cql.NoParams); !errors.Is(err, cqlerr.ErrClosed) {
 			t.Fatal("Exec after Close:", err)
 		}
 	})

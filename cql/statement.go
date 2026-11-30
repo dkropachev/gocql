@@ -48,13 +48,13 @@ type Statement[P, R any] struct {
 // NewStatement, Select or Write as the encoder, where a nil one leaves P
 // without a type to infer, and to Exec, One, Run and the other calls as the
 // value. It is the EmptyParams value, which is its own encoder (see
-// EmptyRow.Compile), so cql.EmptyParams{} is the same thing spelled longer.
+// EmptyParams.Compile), so cql.EmptyParams{} is the same thing spelled longer.
 var NoParams EmptyParams
 
 // Compile makes EmptyParams, the input type of a statement without bind
 // markers, its own ParamEncoder, so NoParams serves as both the encoder and
 // the value. It rejects bind markers.
-func (EmptyRow) Compile(columns Columns) (CompiledParams[EmptyParams], error) {
+func (EmptyParams) Compile(columns Columns) (CompiledParams[EmptyParams], error) {
 	return emptyParams.Compile(columns)
 }
 

@@ -181,7 +181,7 @@ func Prepare[P, R any](ctx context.Context, s *implCluster.Core, statement bindi
 	// all. Only the existing row's columns, which differ between outcomes,
 	// wait for EXECUTE.
 	if codec.ConditionalRows(statement.Rows) && (columns.Len() != 0 || prepared.serverKind == cql.OrdinaryStatement) {
-		if _, err := codec.CompileRow(cql.CASApplied, columns); err != nil {
+		if _, err := codec.CompileRow(codec.CASApplied, columns); err != nil {
 			return nil, err
 		}
 	}

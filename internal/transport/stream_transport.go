@@ -273,20 +273,6 @@ func (r *InternalExclusiveConn) InternalExchange(ctx context.Context, request *m
 			}
 			defer request.Lease.Release()
 		}
-		owners := make([]*wire.Lease, 0, len(request.Payload))
-		defer func() {
-			for _, o := range owners {
-				o.Release()
-			}
-		}()
-		for _, e := range request.Payload {
-			if owner := cqltype.BytesLease(e.Value.Value); e.Value.Valid && !owner.IsZero() {
-				if !owner.Retain() {
-					return cql.ErrReleased
-				}
-				owners = append(owners, owner.Lease())
-			}
-		}
 		packet, err := r.InternalConn.InternalBuildTypedRequest(request, r.InternalStream)
 		if err != nil {
 			return err

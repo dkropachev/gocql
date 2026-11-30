@@ -257,7 +257,7 @@ func TestQuery(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			customPayload := []cql.PayloadEntry{{Key: "a", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes([]byte{10, 20})}}, {Key: "b", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes([]byte{20, 30})}}}
+			customPayload := []cql.PayloadEntry{{Key: "a", Value: []byte{10, 20}}, {Key: "b", Value: []byte{20, 30}}}
 			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}, CustomPayload: customPayload}
 
 			// Prepared SELECT retains the EXECUTE custom-payload path.
@@ -305,9 +305,9 @@ func TestQuery(t *testing.T) {
 			}
 
 			values := [][]cql.PayloadEntry{
-				{{Key: "a", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes([]byte{10, 20})}}, {Key: "b", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes([]byte{20, 30})}}},
+				{{Key: "a", Value: []byte{10, 20}}, {Key: "b", Value: []byte{20, 30}}},
 				nil,
-				{{Key: "a", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes([]byte{10, 20})}}, {Key: "b", Value: cql.Nullable[cql.Bytes]{}}},
+				{{Key: "a", Value: []byte{10, 20}}, {Key: "b"}},
 			}
 			statement := cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT id FROM %s where id = ?", table), Params: cql.DynamicParams, Rows: cql.DynamicRows}
 			prepared, err := session.Prepare(context.Background(), statement, execopt.PrepareOptions{})

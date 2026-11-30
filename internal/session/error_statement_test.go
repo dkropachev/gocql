@@ -64,12 +64,12 @@ func TestErrorStatementPrepared(t *testing.T) {
 	rt.config.ErrorStatementBytes = 1000
 	columns := cql.NewColumns(cql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "value", Type: cql.BlobType})
 	state, _ := preparedState(t, s, columns)
-	handle := new(Prepared[cql.EmptyRow, cql.Bytes])
+	handle := new(Prepared[cql.EmptyParams, cql.Bytes])
 	storage := PreparedData(handle)
 	storage.InternalState = state
 	storage.params = codecTestMust(cql.NoParams.Compile(cql.NewColumns()))
 	storage.rows = cql.OneColumn(cql.BytesViewCodec)
-	bound := codecTestMust(BindBorrowed(handle, cql.EmptyRow{}))
+	bound := codecTestMust(BindBorrowed(handle, cql.NoParams))
 	defer bound.Close()
 	err := newExecutionError(cqlerr.ErrNoConnections, cql.Result{}, cqlerr.NotExecuted, nil)
 	rt.describeStatement(err, &bound.privateStorage.InternalRequest)

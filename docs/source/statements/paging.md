@@ -61,7 +61,10 @@ the server token, so authenticate them as the `cql.PageState` doc describes
 before trusting one from a client. `state.Cursor()` returns the text form as
 a string and `cql.ParsePageState(cursor)` decodes it in one call. The raw server token is not exported: it cannot tell
 the start from completion, so a cursor built from it alone would restart a
-finished query. Use `More()` and `Complete()` to tell the states apart.
+finished query. Use `More()` and `Complete()` to tell the states apart, and
+`IsZero()` to spot the start state, which is neither. A `cql.PageState` holds
+a slice, so `==` does not compile. A struct field tagged `json:",omitzero"`
+leaves a start cursor out.
 A page can hold fewer rows than the page size, or none, while `More()` is
 still true, so decide whether to continue with `More()`, never with the
 number of rows on the page.

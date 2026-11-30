@@ -97,8 +97,8 @@ func TestTablets(t *testing.T) {
 			info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 50, Set: true}, StatementKind: cql.OrdinaryStatement}
 			for _, replica := range []metadata.Target{hTarget(1, 2), hTarget(2, 3)} {
 				stamp := s.CaptureTabletFeedback(info, s.Metadata())
-				payload := cql.BorrowBytes(testPayload(testHint(t, 0, 100, cql.Option[uint64]{}, replica)))
-				page := &transport.InternalResponsePage{ResponseData: implModel.ResponseData{Extras: &model.ResponseExtras{Payload: []cql.PayloadEntry{{Key: "tablets-routing-v1", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: payload}}}}}}
+				payload := testPayload(testHint(t, 0, 100, cql.Option[uint64]{}, replica))
+				page := &transport.InternalResponsePage{ResponseData: implModel.ResponseData{Extras: &model.ResponseExtras{Payload: []cql.PayloadEntry{{Key: "tablets-routing-v1", Value: payload}}}}}
 				s.ApplyTypedFeedbackStamped(context.Background(), page, info, stamp, transport.InternalFramerConfig{InternalTabletsRoutingV1: true})
 				testDrain(s)
 				first, ok := implRouting.InternalNextTarget(implRouting.NewPlan(policy, info, s.Metadata()))
@@ -132,7 +132,7 @@ func TestTablets(t *testing.T) {
 			stamp := s.CaptureTabletFeedback(info, s.Metadata())
 			// applyTypedFeedbackStamped is deliberately before execute-error/UNPREPARED
 			// interpretation; a response page can carry payload independently of rows.
-			page := &transport.InternalResponsePage{ResponseData: implModel.ResponseData{Extras: &model.ResponseExtras{Payload: []cql.PayloadEntry{{Key: "tablets-routing-v2", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes(testPayload(h))}}}}}}
+			page := &transport.InternalResponsePage{ResponseData: implModel.ResponseData{Extras: &model.ResponseExtras{Payload: []cql.PayloadEntry{{Key: "tablets-routing-v2", Value: testPayload(h)}}}}}
 			s.ApplyTypedFeedbackStamped(context.Background(), page, info, stamp, transport.InternalFramerConfig{InternalTabletsRoutingV1: true, InternalTabletsRoutingV2: true})
 			testDrain(s)
 			m := s.Metadata()
@@ -147,8 +147,8 @@ func TestTablets(t *testing.T) {
 				t.Fatal("absent identity/token hint is not zero")
 			}
 			// A malformed V2 body never falls back to the simultaneously supplied V1.
-			page.Extras.Payload = append([]cql.PayloadEntry{{Key: "tablets-routing-v1", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes(testPayload(testHint(t, 100, 200, cql.Option[uint64]{}, hTarget(2, 0))))}}}, page.Extras.Payload...)
-			page.Extras.Payload[1].Value.Value = cql.BorrowBytes([]byte{0})
+			page.Extras.Payload = append([]cql.PayloadEntry{{Key: "tablets-routing-v1", Value: testPayload(testHint(t, 100, 200, cql.Option[uint64]{}, hTarget(2, 0)))}}, page.Extras.Payload...)
+			page.Extras.Payload[1].Value = []byte{0}
 			s.ApplyTypedFeedbackStamped(context.Background(), page, info, s.CaptureTabletFeedback(info, m), transport.InternalFramerConfig{InternalTabletsRoutingV1: true, InternalTabletsRoutingV2: true})
 			testDrain(s)
 			if s.Metadata() != m {

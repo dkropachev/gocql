@@ -30,10 +30,10 @@ func TestDefaultTimeouts(t *testing.T) {
 	// The default profile, with its page timeout shortened so the test runs
 	// fast: the loop body spends several page timeouts in total, and the
 	// scan still ends with every row.
-	pageTimeoutQuery := func(t *testing.T) (*Query[cql.EmptyRow, []byte], func(bodies ...[]byte) chan struct{}) {
+	pageTimeoutQuery := func(t *testing.T) (*Query[cql.EmptyParams, []byte], func(bodies ...[]byte) chan struct{}) {
 		t.Helper()
 		s, conns, peers := runtimeTestSession(t, 1)
-		statement := binding.Statement[cql.EmptyRow, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
+		statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
 		profile := settings.InternalDefaultProfile()
 		profile.PageTimeout = 100 * time.Millisecond
 		q := codecTestMust(unpreparedQuery(s, statement, Options{Profile: new(profile)}))
@@ -64,7 +64,7 @@ func TestDefaultTimeouts(t *testing.T) {
 		var got []string
 		dst := make([]byte, 0, 8)
 		started := time.Now()
-		_, err := q.Each(context.Background(), cql.EmptyRow{}, &dst, func(row *[]byte) error {
+		_, err := q.Each(context.Background(), cql.EmptyParams{}, &dst, func(row *[]byte) error {
 			got = append(got, string(*row))
 			time.Sleep(80 * time.Millisecond)
 			return nil
@@ -83,7 +83,7 @@ func TestDefaultTimeouts(t *testing.T) {
 		served := serve(nil)
 		dst := make([]byte, 0, 8)
 		started := time.Now()
-		_, _, err := q.One(context.Background(), cql.EmptyRow{}, &dst)
+		_, _, err := q.One(context.Background(), cql.EmptyParams{}, &dst)
 		<-served
 		if !errors.Is(err, cqlerr.ErrRequestTimeout) || time.Since(started) > 5*time.Second {
 			t.Fatal("unanswered page", err, time.Since(started))

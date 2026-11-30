@@ -31,6 +31,7 @@ import (
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/execopt"
+	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/link"
 )
 
@@ -355,7 +356,7 @@ func wait(ctx context.Context, d time.Duration) error {
 	}
 }
 
-var sessionIDMarker = cql.NewColumns(cql.ColumnSpec{Name: "session_id", Type: cql.UUIDType})
+var sessionIDMarker = cql.NewColumns(cql.ColumnSpec{Name: "session_id", Type: codec.UUIDType})
 
 type sessionRow struct {
 	Coordinator  cql.Nullable[netip.Addr]
@@ -386,25 +387,25 @@ func (r *sessionRow) fill(info *Info) {
 // Cassandra's lacks, and selecting a missing column fails.
 func sessionStatement(scylla bool) cql.Statement[cql.UUID, sessionRow] {
 	fields := []cql.OutputField[sessionRow]{
-		cql.Column("coordinator", cql.NullableCodec(cql.InetCodec), func(r *sessionRow) *cql.Nullable[netip.Addr] { return &r.Coordinator }),
-		cql.Column("client", cql.NullableCodec(cql.InetCodec), func(r *sessionRow) *cql.Nullable[netip.Addr] { return &r.Client }),
-		cql.Column("started_at", cql.NullableCodec(cql.TimestampCodec), func(r *sessionRow) *cql.Nullable[cql.Timestamp] { return &r.Started }),
-		cql.Column("duration", cql.NullableCodec(cql.Int32Codec), func(r *sessionRow) *cql.Nullable[int32] { return &r.Duration }),
-		cql.Column("command", cql.NullableCodec(cql.StringCodec), func(r *sessionRow) *cql.Nullable[string] { return &r.Command }),
-		cql.Column("request", cql.NullableCodec(cql.StringCodec), func(r *sessionRow) *cql.Nullable[string] { return &r.Request }),
-		cql.Column("parameters", cql.NullableCodec(cql.MapCodec(cql.StringCodec, cql.StringCodec)), func(r *sessionRow) *cql.Nullable[map[string]string] { return &r.Parameters }),
+		cql.Column("coordinator", cql.NullableCodec(codec.Inet), func(r *sessionRow) *cql.Nullable[netip.Addr] { return &r.Coordinator }),
+		cql.Column("client", cql.NullableCodec(codec.Inet), func(r *sessionRow) *cql.Nullable[netip.Addr] { return &r.Client }),
+		cql.Column("started_at", cql.NullableCodec(codec.Timestamp), func(r *sessionRow) *cql.Nullable[cql.Timestamp] { return &r.Started }),
+		cql.Column("duration", cql.NullableCodec(codec.Int32), func(r *sessionRow) *cql.Nullable[int32] { return &r.Duration }),
+		cql.Column("command", cql.NullableCodec(codec.String), func(r *sessionRow) *cql.Nullable[string] { return &r.Command }),
+		cql.Column("request", cql.NullableCodec(codec.String), func(r *sessionRow) *cql.Nullable[string] { return &r.Request }),
+		cql.Column("parameters", cql.NullableCodec(cql.MapCodec(codec.String, codec.String)), func(r *sessionRow) *cql.Nullable[map[string]string] { return &r.Parameters }),
 	}
 	columns := "coordinator, client, started_at, duration, command, request, parameters"
 	if scylla {
 		fields = append(fields,
-			cql.Column("request_size", cql.NullableCodec(cql.Int32Codec), func(r *sessionRow) *cql.Nullable[int32] { return &r.RequestSize }),
-			cql.Column("response_size", cql.NullableCodec(cql.Int32Codec), func(r *sessionRow) *cql.Nullable[int32] { return &r.ResponseSize }),
+			cql.Column("request_size", cql.NullableCodec(codec.Int32), func(r *sessionRow) *cql.Nullable[int32] { return &r.RequestSize }),
+			cql.Column("response_size", cql.NullableCodec(codec.Int32), func(r *sessionRow) *cql.Nullable[int32] { return &r.ResponseSize }),
 		)
 		columns += ", request_size, response_size"
 	}
 	return cql.Statement[cql.UUID, sessionRow]{
 		CQL:         "SELECT " + columns + " FROM system_traces.sessions WHERE session_id = ?",
-		Params:      cql.OneParam(cql.UUIDCodec),
+		Params:      cql.OneParam(codec.UUID),
 		Rows:        cql.Row(fields...),
 		BindMarkers: sessionIDMarker,
 	}
@@ -420,13 +421,13 @@ type eventRow struct {
 
 var eventStatement = cql.Statement[cql.UUID, eventRow]{
 	CQL:    "SELECT event_id, activity, source, source_elapsed, thread FROM system_traces.events WHERE session_id = ?",
-	Params: cql.OneParam(cql.UUIDCodec),
+	Params: cql.OneParam(codec.UUID),
 	Rows: cql.Row(
-		cql.Column("event_id", cql.TimeUUIDCodec, func(r *eventRow) *cql.TimeUUID { return &r.ID }),
-		cql.Column("activity", cql.NullableCodec(cql.StringCodec), func(r *eventRow) *cql.Nullable[string] { return &r.Activity }),
-		cql.Column("source", cql.NullableCodec(cql.InetCodec), func(r *eventRow) *cql.Nullable[netip.Addr] { return &r.Source }),
-		cql.Column("source_elapsed", cql.NullableCodec(cql.Int32Codec), func(r *eventRow) *cql.Nullable[int32] { return &r.Elapsed }),
-		cql.Column("thread", cql.NullableCodec(cql.StringCodec), func(r *eventRow) *cql.Nullable[string] { return &r.Thread }),
+		cql.Column("event_id", codec.TimeUUID, func(r *eventRow) *cql.TimeUUID { return &r.ID }),
+		cql.Column("activity", cql.NullableCodec(codec.String), func(r *eventRow) *cql.Nullable[string] { return &r.Activity }),
+		cql.Column("source", cql.NullableCodec(codec.Inet), func(r *eventRow) *cql.Nullable[netip.Addr] { return &r.Source }),
+		cql.Column("source_elapsed", cql.NullableCodec(codec.Int32), func(r *eventRow) *cql.Nullable[int32] { return &r.Elapsed }),
+		cql.Column("thread", cql.NullableCodec(codec.String), func(r *eventRow) *cql.Nullable[string] { return &r.Thread }),
 	),
 	BindMarkers: sessionIDMarker,
 }

@@ -221,10 +221,10 @@ func (s *Core) ApplyTypedFeedbackStamped(ctx context.Context, response *transpor
 		return
 	}
 	for _, entry := range response.Payload() {
-		if entry.Key != key || !entry.Value.Valid {
+		if entry.Key != key || entry.Value == nil {
 			continue
 		}
-		hint, err := transport.InternalParseTypedTabletPayload(entry.Value.Value, routing.Keyspace, routing.Table, features.InternalTabletsRoutingV2)
+		hint, err := transport.InternalParseTypedTabletPayload(cql.BorrowBytes(entry.Value), routing.Keyspace, routing.Table, features.InternalTabletsRoutingV2)
 		if err != nil {
 			if s.privateStorage.InternalLogger != nil {
 				s.logger().WarnContext(ctx, "tablet hint rejected", logging.KeyKeyspace, routing.Keyspace, logging.KeyTable, routing.Table, logging.Err(err))

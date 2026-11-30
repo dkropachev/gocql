@@ -95,8 +95,8 @@ func decodeStreamRow[R any](a0 *streamResponse, a1 cql.CompiledStreamRow[R], a2 
 	return implTransport.InternalDecodeStreamRow[R](a0, a1, a2)
 }
 
-func parseTypedTabletPayload(a0 cql.Bytes, a1 string, a2 string, a3 bool) (tablets.TabletInfo, error) {
-	return implTransport.InternalParseTypedTabletPayload(a0, a1, a2, a3)
+func parseTypedTabletPayload(a0 []byte, a1 string, a2 string, a3 bool) (tablets.TabletInfo, error) {
+	return implTransport.InternalParseTypedTabletPayload(cql.BorrowBytes(a0), a1, a2, a3)
 }
 
 type responsePage = implTransport.InternalResponsePage

@@ -274,10 +274,10 @@ func NewStatement[P, R any](text string, params ParamEncoder[P], rows RowDecoder
 func Select[P, R any](text string, params ParamEncoder[P], rows RowDecoder[R]) Statement[P, R] // Idempotent
 func Write[P any](text string, params ParamEncoder[P]) Statement[P, EmptyRow]
 var NoParams EmptyParams // the encoder and the value of "no parameters"
-func (EmptyRow) Compile(Columns) (CompiledParams[EmptyParams], error) // EmptyParams is its own encoder
+func (EmptyParams) Compile(Columns) (CompiledParams[EmptyParams], error) // EmptyParams is its own encoder
 
-type EmptyParams = EmptyRecord   // EmptyRecord is struct{}
-type EmptyRow = EmptyRecord
+type EmptyParams struct{} // distinct from EmptyRow
+type EmptyRow struct{}
 type Pair[A, B any] struct { First A; Second B }
 type InputField[P any] interface { /* sealed descriptor */ }
 type OutputField[R any] interface { /* sealed descriptor */ }
@@ -1497,7 +1497,7 @@ type Options struct {
     NoSessionObserver cql.Option[bool]            // Some(true) leaves the session's observer out
 }
 // package cql
-type PayloadEntry struct { Key string; Value Nullable[Bytes] }
+type PayloadEntry struct { Key string; Value []byte } // nil Value is null
 
 // package config
 type Profile struct {
