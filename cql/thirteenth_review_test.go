@@ -8,8 +8,11 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/scylladb/gocql/v2/internal/wire"
 )
 
 type thirteenthAddress struct {
@@ -403,4 +406,55 @@ func (v thirteenthVersion) MarshalBinary() ([]byte, error) { return v.b, nil }
 func (v *thirteenthVersion) UnmarshalBinary(b []byte) error {
 	v.b = append([]byte(nil), b...)
 	return nil
+}
+
+func TestDynamicRowAllAndMap(t *testing.T) {
+	integer, text, blob := dynamicTestType(KindInt), dynamicTestType(KindText), dynamicTestType(KindBlob)
+	cols := NewColumns(ColumnSpec{Name: "id", Type: integer}, ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "data", Type: blob})
+	chain := dynamicTestRowBody(t, cols, []Value{IntValue(7), TextValue("ann"), NullValue()})
+	lease := wire.NewLease(chain, nil)
+	plan := dynamicTestMust(DynamicRows.Compile(cols))
+	row := dynamicTestMust(decodeRow(plan, newRowReader(cols, chain, lease)))
+	var names []string
+	for field, err := range row.All() {
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, field.Name+"="+field.Value.String())
+	}
+	if got := strings.Join(names, " "); got != "id=7 name='ann' data=null" {
+		t.Fatalf("All: %s", got)
+	}
+	m, err := row.Map()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.Release()
+	if len(m) != 3 || m["id"] != int32(7) || m["name"] != "ann" || m["data"] != nil {
+		t.Fatalf("Map: %#v", m)
+	}
+	// The map owns its values; the row does not outlive its page.
+	if _, err := row.Map(); !errors.Is(err, ErrReleased) {
+		t.Fatalf("Map after release: %v", err)
+	}
+	for _, err := range row.All() {
+		if !errors.Is(err, ErrReleased) {
+			t.Fatalf("All after release: %v", err)
+		}
+	}
+
+	dup := NewColumns(ColumnSpec{Name: "n", Type: integer}, ColumnSpec{Name: "n", Type: integer})
+	dupChain := dynamicTestRowBody(t, dup, []Value{IntValue(1), IntValue(2)})
+	dupRow := dynamicTestMust(decodeRow(dynamicTestMust(DynamicRows.Compile(dup)), newRowReader(dup, dupChain, wire.NewLease(dupChain, nil))))
+	var verr *ValidationError
+	if _, err := dupRow.Map(); !errors.As(err, &verr) || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("Map with duplicate names: %v", err)
+	}
+	count := 0
+	for range dupRow.All() {
+		count++
+	}
+	if count != 2 {
+		t.Fatalf("All with duplicate names yielded %d columns", count)
+	}
 }

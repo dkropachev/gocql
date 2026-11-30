@@ -1500,7 +1500,8 @@ type dynamicRowsPlan struct {
 }
 
 // DynamicRow holds columns and metadata-driven values. Columns returns the result
-// metadata, At and Get return a column's Value by position and name, and
+// metadata, At and Get return a column's Value by position and name, All
+// iterates over the columns, Map returns them as Go values by name, and
 // Clone detaches the row. Rows, Page and Each values may borrow the response;
 // One detaches the row before returning.
 //
@@ -1605,6 +1606,51 @@ func (r DynamicRow) Get(name string) (Value, error) {
 	}
 	return r.At(index)
 }
+
+// All returns an iterator over the row's columns in result order, each
+// with its name and its Value decoded as At decodes it, which may borrow
+// the response. Like Value.Fields, it ends after yielding the first
+// failure, such as ErrReleased or a CodecError, with a zero ValueField.
+func (r DynamicRow) All() iter.Seq2[ValueField, error] {
+	return func(yield func(ValueField, error) bool) {
+		for i, col := range columnSlice(r.columns) {
+			value, err := r.At(i)
+			if err != nil {
+				yield(ValueField{}, err)
+				return
+			}
+			if !yield(ValueField{Name: col.Name, Value: value}, nil) {
+				return
+			}
+		}
+	}
+}
+
+// Map returns the row as a map from column name to the column's value as
+// Value.Any returns it: the natural Go type of its kind, owning its
+// storage, so the map outlives the row's page, or nil for NULL. It fails
+// with a ValidationError when the result holds a name more than once,
+// which only At tells apart, and with At's or Any's error when a column
+// does not decode. It replaces v1's MapScan.
+func (r DynamicRow) Map() (map[string]any, error) {
+	out := make(map[string]any, r.columns.Len())
+	for i, col := range columnSlice(r.columns) {
+		if _, dup := out[col.Name]; dup {
+			return nil, typeValidation("column", "duplicate result name %q requires ordinal access", col.Name)
+		}
+		value, err := r.At(i)
+		if err != nil {
+			return nil, err
+		}
+		v, err := value.Any()
+		if err != nil {
+			return nil, &CodecError{Column: col.Name, Index: i, Stage: CodecStageDecode, Err: err}
+		}
+		out[col.Name] = v
+	}
+	return out, nil
+}
+
 func (dynamicRowsCodec) Compile(columns Columns) (CompiledRow[DynamicRow], error) {
 	perfCompile()
 	perfNameMap()
