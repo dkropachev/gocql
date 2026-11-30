@@ -5,10 +5,12 @@
 // per host.
 //
 // Session.Metrics returns a Snapshot of the session's, and
-// Session.HostMetrics a Host for each host the session has a pool for. The counters
-// cover every execution of the session, of every statement and batch: they
-// start at zero when the session is opened and only grow, except InFlight,
-// Connections and the latency percentiles, which report the present.
+// Session.HostMetrics a Host for each host in the session's metadata, up or
+// down. The counters cover every execution of the session, of every
+// statement and batch: they start at zero when the session is opened and
+// only grow, except the fields that report the present, such as InFlight,
+// Connections and the latency percentiles. A Host's counters start again
+// only when its host leaves the cluster and returns.
 // Reading them is cheap, but a Snapshot is a copy: read it again to see later
 // executions. Per-request detail goes to observe.Hooks instead.
 //
@@ -62,6 +64,15 @@ type Snapshot struct {
 	// attempts that lost, or timed out by the client. Each holds its stream
 	// until the answer arrives or the connection closes.
 	Orphans uint64
+	// Prepares counts the PREPAREs the session sent: one per
+	// Session.Prepare that was not served from the prepared statement
+	// cache, and one each time a statement is prepared on another host or
+	// again on a host that no longer knows it. Reprepares counts the latter
+	// of them, and PrepareErrors those of all of them that failed. A steady
+	// rise of Reprepares points at hosts that keep evicting or losing their
+	// prepared statements. These PREPAREs are not counted in Requests,
+	// Attempts or Errors; the observe.Hooks Prepare hook sees each one.
+	Prepares, Reprepares, PrepareErrors uint64
 	// InFlight is the number of executions started and not yet finished.
 	InFlight int
 	// Connections is the number of connections the session's pools hold to
@@ -96,8 +107,12 @@ type Snapshot struct {
 func (s Snapshot) ErrorsOf(kind cqlerr.Kind) uint64 { return s.ErrorsByKind[kind] }
 
 // Host is a copy of the counters a session keeps for one host, at one
-// moment. The counters start at zero when the session opens a pool for the
-// host, and start again if the host leaves the cluster and returns.
+// moment. The session keeps them by host ID for as long as the host is in
+// its metadata, whether or not it is up or has a pool: they start at zero
+// when the session first counts something for the host, keep counting
+// across the host going down and coming back, and start again only after
+// the host left the cluster, as a REMOVED_NODE event or a topology refresh
+// reports it, and later returns.
 //
 // Later releases may add fields to Host, as to Snapshot, so read its fields
 // by name.
@@ -120,7 +135,23 @@ type Host struct {
 	// failed, and Timeouts those of the failures whose error is
 	// cqlerr.KindTimeout.
 	Attempts, Errors, Timeouts uint64
+	// ConnectAttempts counts the connections the session tried to open to
+	// the host, each retry of a failed dial included, and ConnectErrors
+	// those of them that failed: to dial, in TLS, in authentication or in
+	// the rest of the connection's setup.
+	ConnectAttempts, ConnectErrors uint64
 	// Connections is the number of connections the host's pool holds, and
-	// InFlight the requests in flight on them.
+	// InFlight the requests in flight on them. Both are zero for a host
+	// without a pool, such as one that is down.
 	Connections, InFlight int
+	// Shards is the host's shard count as its pool sees it: the number of
+	// ScyllaDB shards it keeps connections to, 1 for a host that is not
+	// sharded, and 0 before the pool's first connection or without a pool.
+	// With the default of one connection per shard, a host whose
+	// Connections is below Shards is short of connections.
+	Shards int
+	// Up reports that the driver considers the host up, and Enabled that
+	// the session's host filter accepts it, as metadata.HostSnapshot
+	// reports them.
+	Up, Enabled bool
 }

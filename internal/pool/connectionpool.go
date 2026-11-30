@@ -42,6 +42,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/logging"
 	"github.com/scylladb/gocql/v2/internal/tablets"
 	"github.com/scylladb/gocql/v2/internal/transport"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/metrics"
 
 	"github.com/scylladb/gocql/v2/internal/debounce"
@@ -62,13 +63,42 @@ type InternalPolicyConnPool struct {
 	InternalServices      InternalPoolServices
 	InternalHostConnPools map[cql.UUID]*InternalHostConnPool
 	routes                map[cql.UUID]*HostRoute
-	InternalKeyspace      string
-	InternalPort          int
-	InternalNumConns      int
-	InternalMu            sync.RWMutex
+	// counters, guarded by InternalMu, holds each host's counters by host
+	// ID. They outlive the host's pools, so that a host that goes down and
+	// comes back keeps its counts; InternalForgetHost drops them.
+	counters         map[cql.UUID]*HostCounters
+	InternalKeyspace string
+	InternalPort     int
+	InternalNumConns int
+	InternalMu       sync.RWMutex
 	// closed is set by Close: a host pool made afterwards is closed at
 	// once instead of joining the map, where nothing would close it.
 	closed bool
+}
+
+// countersLocked returns the counters of the host with id, creating them.
+// p.InternalMu must be held for writing.
+func (p *InternalPolicyConnPool) countersLocked(id cql.UUID) *HostCounters {
+	c := p.counters[id]
+	if c == nil {
+		if p.counters == nil {
+			p.counters = make(map[cql.UUID]*HostCounters)
+		}
+		c = new(HostCounters)
+		p.counters[id] = c
+	}
+	return c
+}
+
+// InternalForgetHost drops the counters of the host with id, once the host
+// left the cluster.
+func (p *InternalPolicyConnPool) InternalForgetHost(id cql.UUID) {
+	if p == nil {
+		return
+	}
+	p.InternalMu.Lock()
+	delete(p.counters, id)
+	p.InternalMu.Unlock()
 }
 
 func (p *InternalPolicyConnPool) SetHosts(hosts []*implEndpoint.HostInfo) {
@@ -98,13 +128,16 @@ func (p *InternalPolicyConnPool) SetHosts(hosts []*implEndpoint.HostInfo) {
 		}
 
 		createCount++
+		counters := p.countersLocked(hostID)
 		go func(host *implEndpoint.HostInfo) {
 			// create a connection pool for the host
-			pools <- p.InternalServices.NewHostPool(
+			pool := p.InternalServices.NewHostPool(
 				host,
 				p.InternalNumConns,
 				p.InternalKeyspace,
 			)
+			pool.InternalCounters = counters
+			pools <- pool
 		}(host)
 	}
 
@@ -149,35 +182,82 @@ func (p *InternalPolicyConnPool) Size() int {
 	return count
 }
 
-// AppendHostMetrics appends a metrics.Host for each host pool to dst, in
-// no particular order, and returns the extended slice.
-func (p *InternalPolicyConnPool) AppendHostMetrics(dst []metrics.Host) []metrics.Host {
-	if p == nil {
-		return dst
-	}
-	p.InternalMu.RLock()
+// AppendHostMetrics appends a metrics.Host to dst for each of hosts, the
+// session's metadata, and for each host pool of a host hosts does not
+// hold, in that order, and returns the extended slice. A host without a pool
+// reports its counters with no connections.
+func (p *InternalPolicyConnPool) AppendHostMetrics(dst []metrics.Host, hosts []metadata.HostSnapshot) []metrics.Host {
 	start := len(dst)
-	pools := make([]*InternalHostConnPool, 0, len(p.InternalHostConnPools))
-	for id, pool := range p.InternalHostConnPools {
-		dst = append(dst, metrics.Host{HostID: id})
-		pools = append(pools, pool)
+	var pools []*InternalHostConnPool
+	var counters []*HostCounters
+	if p != nil {
+		p.InternalMu.RLock()
 	}
-	// Each pool is read after the map's lock is released: Size and
-	// InFlight take the pool's own lock.
-	p.InternalMu.RUnlock()
+	for _, h := range hosts {
+		dst = append(dst, metrics.Host{HostID: h.HostID, AddrPort: h.Address, Datacenter: h.Datacenter, Rack: h.Rack, Up: h.Up, Enabled: h.Enabled})
+		if h.Address.IsValid() {
+			dst[len(dst)-1].Address = h.Address.String()
+		}
+		var pool *InternalHostConnPool
+		var c *HostCounters
+		if p != nil {
+			pool, c = p.InternalHostConnPools[h.HostID], p.counters[h.HostID]
+		}
+		pools, counters = append(pools, pool), append(counters, c)
+	}
+	if p != nil {
+		listed := make(map[cql.UUID]struct{}, len(hosts))
+		for _, h := range hosts {
+			listed[h.HostID] = struct{}{}
+		}
+		for id, pool := range p.InternalHostConnPools {
+			if _, ok := listed[id]; ok {
+				continue
+			}
+			up := pool.InternalHost.IsUp()
+			dst = append(dst, metrics.Host{HostID: id, Up: up, Enabled: true})
+			pools, counters = append(pools, pool), append(counters, p.counters[id])
+		}
+		// Each pool is read after the map's lock is released: Size and
+		// InFlight take the pool's own lock.
+		p.InternalMu.RUnlock()
+	}
 	for i, pool := range pools {
 		h := &dst[start+i]
+		c := counters[i]
+		if pool != nil && pool.InternalCounters != nil {
+			c = pool.InternalCounters
+		}
+		if c != nil {
+			h.Attempts = c.Attempts.Load()
+			h.Errors = c.Errors.Load()
+			h.Timeouts = c.Timeouts.Load()
+			h.ConnectAttempts = c.ConnectAttempts.Load()
+			h.ConnectErrors = c.ConnectErrors.Load()
+		}
+		if pool == nil {
+			continue
+		}
 		h.Address = pool.InternalHost.ConnectAddressAndPort()
 		h.AddrPort = pool.InternalHost.ConnectAddrPort()
 		h.Datacenter = pool.InternalHost.DataCenter()
 		h.Rack = pool.InternalHost.Rack()
-		h.Attempts = pool.InternalCounters.Attempts.Load()
-		h.Errors = pool.InternalCounters.Errors.Load()
-		h.Timeouts = pool.InternalCounters.Timeouts.Load()
 		h.Connections = pool.Size()
 		h.InFlight = pool.InFlight()
+		h.Shards = pool.shards()
 	}
 	return dst
+}
+
+// shards is the host's shard count as the pool's picker sees it, 0 before
+// its first connection.
+func (pool *InternalHostConnPool) shards() int {
+	pool.InternalMu.RLock()
+	defer pool.InternalMu.RUnlock()
+	if _, ok := pool.InternalConnPicker.(InternalNopConnPicker); ok {
+		return 0
+	}
+	return max(1, pool.InternalConnPicker.GetShardCount())
 }
 
 func (p *InternalPolicyConnPool) InternalGetPool(host *implEndpoint.HostInfo) (pool *InternalHostConnPool, ok bool) {
@@ -243,6 +323,7 @@ func (p *InternalPolicyConnPool) InternalEnsureHost(host *implEndpoint.HostInfo)
 			p.InternalNumConns,
 			p.InternalKeyspace,
 		)
+		pool.InternalCounters = p.countersLocked(hostID)
 		if p.closed {
 			p.InternalMu.Unlock()
 			pool.Close()
@@ -286,14 +367,15 @@ func (p *InternalPolicyConnPool) InternalRemoveHost(hostID cql.UUID) {
 // HostCounters are the per-host counters metrics.Host reports. Executions
 // add to them as their attempts end.
 type HostCounters struct {
-	Attempts, Errors, Timeouts atomic.Uint64
+	Attempts, Errors, Timeouts     atomic.Uint64
+	ConnectAttempts, ConnectErrors atomic.Uint64
 }
 
 // CountersOf returns the counters of the pool conn belongs to, or nil for a
 // connection outside a host pool, such as the control connection.
 func CountersOf(conn *transport.Conn) *HostCounters {
 	if pool, ok := conn.InternalErrorHandler.(*InternalHostConnPool); ok {
-		return &pool.InternalCounters
+		return pool.InternalCounters
 	}
 	return nil
 }
@@ -311,8 +393,12 @@ type InternalHostConnPool struct {
 	// emptyErr, guarded by InternalMu, is the error of the last fill that
 	// left the pool with no connection, cleared once one opens; Connect
 	// reports it when no pool opened any.
-	emptyErr           error
-	InternalHost       *implEndpoint.HostInfo
+	emptyErr     error
+	InternalHost *implEndpoint.HostInfo
+	// InternalCounters counts the attempts sent on the pool's connections
+	// and the connections it opens, for Session.HostMetrics. The policy
+	// pool shares them between the host's successive pools.
+	InternalCounters   *HostCounters
 	InternalDebouncer  *debounce.SimpleDebouncer
 	reservationChanged chan struct{}
 	// failedShards holds the shards whose failed connections the
@@ -335,9 +421,6 @@ type InternalHostConnPool struct {
 	// shardConvicted reports that the conviction policy convicted the host
 	// on a shard failure; fillingStopped marks the host down.
 	shardConvicted bool
-	// InternalCounters counts the attempts sent on the pool's connections,
-	// for Session.HostMetrics.
-	InternalCounters HostCounters
 }
 
 func (pool *InternalHostConnPool) String() string {
@@ -365,6 +448,7 @@ func (services InternalPoolServices) NewHostPool(host *implEndpoint.HostInfo, si
 		InternalClosed:     false,
 		InternalLogger:     services.Logger,
 		InternalDebouncer:  debounce.NewSimpleDebouncer(),
+		InternalCounters:   new(HostCounters),
 	}
 
 	// the pool is not filled or connected
@@ -773,11 +857,18 @@ func (pool *InternalHostConnPool) InternalConnect() (err error) {
 	// Past these attempts, the session's reconnectTypedDownedHosts loop retries
 	// the host when the session has a reconnect policy.
 	var conn *transport.Conn
+	counters := pool.InternalCounters
 	reconnectionPolicy := pool.InternalServices.Reconnection
 	for i := 0; i < reconnectionPolicy.GetMaxRetries(); i++ {
+		if counters != nil {
+			counters.ConnectAttempts.Add(1)
+		}
 		conn, err = pool.InternalServices.Dial(pool.InternalRepairCtx, pool.InternalHost, pool, shardID, nrShards)
 		if err == nil {
 			break
+		}
+		if counters != nil {
+			counters.ConnectErrors.Add(1)
 		}
 		if opErr, ok := errors.AsType[*net.OpError](err); ok {
 			// if the error is not a temporary error (ex: network unreachable) don't
@@ -805,6 +896,13 @@ func (pool *InternalHostConnPool) InternalConnect() (err error) {
 		return fmt.Errorf("gocql: no connection attempted, %T.GetMaxRetries is not positive",
 			reconnectionPolicy)
 	}
+	// A dialed connection that fails its setup counts as a failed
+	// connection attempt too.
+	defer func() {
+		if err != nil && counters != nil {
+			counters.ConnectErrors.Add(1)
+		}
+	}()
 
 	openingCtx, openingCancel := conn.InternalOpeningContext(pool.InternalRepairCtx)
 	defer openingCancel()

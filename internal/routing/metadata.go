@@ -71,6 +71,15 @@ func (m *MetadataSnapshot) Replication(name string) (metadata.Replication, bool)
 	return r, true
 }
 
+// ClusterName returns the cluster's name, as its hosts report it in
+// system.local, or "" when not known.
+func (m *MetadataSnapshot) ClusterName() string {
+	if m == nil {
+		return ""
+	}
+	return SnapshotData(m).InternalClusterName
+}
+
 // Mode returns the metadata mode the snapshot was built under.
 func (m *MetadataSnapshot) Mode() metadata.Mode {
 	if m == nil {
@@ -457,8 +466,10 @@ type SnapshotState struct {
 	InternalHostTokens map[cql.UUID][]int64
 	// InternalPartitioners is the session's partitioner registry, by name,
 	// for Token. It is shared and never mutated.
-	InternalPartitioners   map[string]routing.TokenPartitioner
-	InternalPartitioner    string
+	InternalPartitioners map[string]routing.TokenPartitioner
+	InternalPartitioner  string
+	// InternalClusterName is the cluster_name the hosts report.
+	InternalClusterName    string
 	InternalHosts          []HostSnapshot
 	InternalDiagnostics    []error
 	InternalPlacementEpoch uint64

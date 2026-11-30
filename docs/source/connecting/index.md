@@ -84,7 +84,8 @@ option is required of a custom dialer's connection, an unset one is applied
 best-effort. `SchemaChange.Wait` chooses what a schema change waits for before
 it returns: `config.SchemaChangeWaitNone`, `SchemaChangeWaitAgreement` among
 the nodes, or, the default, `SchemaChangeWaitRefresh`, agreement and then a
-metadata reload. A `cql.ValidationError` from one of these names the setter in
+metadata reload. Agreement skips hosts that are down unless `SchemaChange.Hosts`
+is `config.SchemaAgreementAllHosts`. A `cql.ValidationError` from one of these names the setter in
 its `Field` and the field, such as `Socket.Linger`, in its message.
 
 ```go

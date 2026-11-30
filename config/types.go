@@ -146,6 +146,39 @@ func (w SchemaChangeWait) String() string {
 	}
 }
 
+// SchemaAgreementHosts is which hosts schema agreement waits for, as
+// SchemaChange.Hosts chooses. The zero SchemaAgreementHosts is
+// SchemaAgreementUpHosts, the default. Later releases may add values, so a
+// switch over them needs a default case.
+type SchemaAgreementHosts uint8
+
+const (
+	// SchemaAgreementUpHosts waits for the hosts the host filter accepts
+	// and the driver considers up. A host that is down is skipped, so a
+	// node outage, such as during a rolling restart, does not stall every
+	// schema change until the agreement timeout. A down host that comes
+	// back with an older schema pulls the newer one from its peers. The
+	// coordinator of a schema change is always waited for.
+	SchemaAgreementUpHosts SchemaAgreementHosts = iota
+	// SchemaAgreementAllHosts waits for every host the host filter accepts,
+	// up or down: a down host blocks agreement until it comes back or the
+	// agreement timeout ends.
+	SchemaAgreementAllHosts
+)
+
+// String returns "up" or "all", or SchemaAgreementHosts(n) for a value it
+// does not define.
+func (h SchemaAgreementHosts) String() string {
+	switch h {
+	case SchemaAgreementUpHosts:
+		return "up"
+	case SchemaAgreementAllHosts:
+		return "all"
+	default:
+		return fmt.Sprintf("SchemaAgreementHosts(%d)", uint8(h))
+	}
+}
+
 // defaultRouting is the policy of a Profile whose Routing was set to nil
 // after the driver returned it, shared so that converting such a profile allocates none.
 var defaultRouting = sync.OnceValue(implSettings.DefaultRouting)

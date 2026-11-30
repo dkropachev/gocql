@@ -96,6 +96,7 @@ func (r InternalV2TopologyRow) InternalHost(defaultPort int) (*implEndpoint.Host
 	if err := implEndpoint.HostInfoData(h).InternalVersion.Set(r.release); err != nil {
 		return nil, err
 	}
+	implEndpoint.HostInfoData(h).InternalReleaseVersion = r.release
 	for _, token := range r.InternalTokens {
 		if _, err := strconv.ParseInt(token, 10, 64); err != nil {
 			return nil, fmt.Errorf("host %s invalid token %q: %w", r.id, token, err)

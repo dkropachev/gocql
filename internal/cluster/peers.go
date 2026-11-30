@@ -109,6 +109,7 @@ func hostInfoFromMap(row map[string]any, defaultPort int) (*implEndpoint.HostInf
 				return nil, fmt.Errorf(assertErrorMsg, "release_version")
 			}
 			implEndpoint.HostInfoData(&host).InternalVersion.Set(version)
+			implEndpoint.HostInfoData(&host).InternalReleaseVersion = version
 		case "peer":
 			ip, ok := value.(string)
 			if !ok {
@@ -244,9 +245,11 @@ func (s *Core) refreshRing() error {
 		next[id] = h
 		byIP[implEndpoint.InternalHostInfoNodeToNodeAddress(h).String()] = id
 	}
+	var gone []cql.UUID
 	for id, h := range before {
 		if next[id] == nil {
 			removed = append(removed, h)
+			gone = append(gone, implEndpoint.InternalHostInfoHostUUID(h))
 		}
 	}
 	r.InternalHosts = next
@@ -260,6 +263,11 @@ func (s *Core) refreshRing() error {
 			s.privateStorage.InternalMetadataDescriber.RemoveTabletsWithHost(h)
 		}
 		s.privateStorage.InternalPool.InternalRemoveHost(implEndpoint.InternalHostInfoHostUUID(h))
+	}
+	// A host that left the cluster loses its metrics; one that changed
+	// address keeps them under its ID.
+	for _, id := range gone {
+		s.privateStorage.InternalPool.InternalForgetHost(id)
 	}
 	s.PublishV2Metadata()
 	for _, h := range added {

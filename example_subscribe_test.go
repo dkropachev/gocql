@@ -11,6 +11,7 @@ import (
 
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
+	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/event"
 )
 
@@ -18,10 +19,18 @@ import (
 // the schema, so that no event falls between the two, and reads the current
 // metadata on each event. The session publishes the metadata of a change
 // before it delivers the change's event, unless the event is Incomplete.
+//
+// By default a schema change statement returns only once the metadata shows
+// the change, so there would be nothing to wait for; this session sets
+// SchemaChangeWaitNone, as one that lets schema changes return at once
+// does, and waits for the change's event instead. Code that waits for a
+// change made by another client subscribes the same way.
 func ExampleSession_Subscribe() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cfg, err := config.New(config.ScyllaV4, "localhost:9042").Build()
+	cfg, err := config.New(config.ScyllaV4, "localhost:9042").
+		WithSchemaChange(config.SchemaChange{Wait: cql.Some(config.SchemaChangeWaitNone)}).
+		Build()
 	if err != nil {
 		log.Fatal(err)
 	}

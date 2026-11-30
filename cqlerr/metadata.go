@@ -114,17 +114,23 @@ type SchemaAgreementError struct {
 	// completed, or after agreement, in the refresh.
 	Versions map[cql.UUID]cql.UUID
 	// Unreachable holds the hosts, by ID, that the last check could not
-	// read: a host the host filter accepts that is down or has no open
-	// connection blocks agreement until the agreement timeout ends.
+	// read, sorted: a host the check waits for that has no open connection,
+	// or is down under config.SchemaAgreementAllHosts, blocks agreement
+	// until the agreement timeout ends.
 	Unreachable []cql.UUID
+	// Skipped holds the hosts, by ID, that the last check left out because
+	// they were down, sorted, as config.SchemaAgreementUpHosts, the
+	// default, does. They did not block agreement, but may still run an
+	// older schema.
+	Skipped []cql.UUID
 	// Applied reports that a schema change statement applied before the
 	// agreement or refresh failed, so it must not be sent again as if it
 	// had not.
 	Applied bool
 }
 
-// Error says what failed, how many versions and unreachable hosts the last
-// check saw, and why.
+// Error says what failed, how many versions, unreachable and skipped hosts
+// the last check saw, and why.
 func (e *SchemaAgreementError) Error() string {
 	var b strings.Builder
 	if e.Applied {
@@ -132,12 +138,16 @@ func (e *SchemaAgreementError) Error() string {
 	} else {
 		b.WriteString("gocql: schema agreement failed")
 	}
-	if len(e.Versions) > 0 || len(e.Unreachable) > 0 {
+	if len(e.Versions) > 0 || len(e.Unreachable) > 0 || len(e.Skipped) > 0 {
 		distinct := make(map[cql.UUID]struct{}, len(e.Versions))
 		for _, v := range e.Versions {
 			distinct[v] = struct{}{}
 		}
-		fmt.Fprintf(&b, " (%d schema versions, %d unreachable hosts)", len(distinct), len(e.Unreachable))
+		fmt.Fprintf(&b, " (%d schema versions, %d unreachable hosts", len(distinct), len(e.Unreachable))
+		if len(e.Skipped) > 0 {
+			fmt.Fprintf(&b, ", %d down hosts skipped", len(e.Skipped))
+		}
+		b.WriteString(")")
 	}
 	if e.Err != nil {
 		b.WriteString(": ")

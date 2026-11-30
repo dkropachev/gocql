@@ -1,0 +1,50 @@
+// Copyright 2026 The Gocql Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license.
+
+package observe
+
+import (
+	"net/netip"
+	"time"
+
+	"github.com/scylladb/gocql/v2/cql"
+)
+
+// PrepareStart describes a PREPARE the session sends to a host, as the
+// Hooks.Prepare hook receives it.
+//
+// The driver fills it; its zero value is empty.
+type PrepareStart struct {
+	// Started is when the PREPARE was sent.
+	Started time.Time
+	// Statement is the CQL text being prepared.
+	Statement string
+	// Keyspace is the keyspace the statement is prepared in, or empty for
+	// the session's.
+	Keyspace string
+	// Address is the host:port of the connection the PREPARE is sent on.
+	Address string
+	// AddrPort is Address as an IP address and port, the zero AddrPort
+	// when the address is not an IP.
+	AddrPort netip.AddrPort
+	// HostID is the ID of the host the PREPARE is sent to.
+	HostID cql.UUID
+	// SessionID identifies the session, as RequestStart.SessionID does.
+	SessionID cql.UUID
+	// Reprepare reports that the session had already prepared the
+	// statement: it is now preparing it on a host that has not seen it, or
+	// again on a host that answered that it no longer knows it, such as
+	// after a restart or an eviction from its prepared statement cache.
+	// It is false for the PREPARE of Session.Prepare.
+	Reprepare bool
+}
+
+// PrepareEvent describes how a PREPARE ended.
+//
+// The driver fills it; its zero value is empty.
+type PrepareEvent struct {
+	// Err is the PREPARE's error, or nil when it succeeded.
+	Err error
+	// Latency is the time from sending the PREPARE to its outcome.
+	Latency time.Duration
+}

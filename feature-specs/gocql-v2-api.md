@@ -2129,8 +2129,10 @@ superseded full/partial reads and recoverable-error fallback. Recreation
 advances identity/epoch rather than allowing old results to resurrect an object.
 Tombstones remain until no older fetch/feedback can publish.
 
-AwaitSchemaAgreement checks all enabled hosts in one snapshot per check,
-including zero-token hosts; filtered hosts are excluded. It queries each host
+AwaitSchemaAgreement checks the enabled hosts in one snapshot per check,
+including zero-token hosts; filtered hosts are excluded, and so are hosts the
+snapshot marks down unless `SchemaChange.Hosts` is `SchemaAgreementAllHosts`
+(a skipped host is reported in `SchemaAgreementError.Skipped`). It queries each host
 with a usable pool directly at ONE with idempotent typed queries. Missing/broken
 peers prevent agreement and are retried until the minimum of caller/configured
 agreement deadline; zero successes is never agreement.
@@ -2352,9 +2354,9 @@ idempotence (`ExecutionError.Idempotent`) and statement kind
 (`OrdinaryStatement` only, as `retry.Attempt.Retryable` requires), for the
 error a call returns; a retry policy reads `retry.Attempt.Retryable()`.
 Schema agreement, explicit or after a schema change statement, fails with
-`SchemaAgreementError{Applied, Versions, Unreachable, Err}`: `Applied` for a
+`SchemaAgreementError{Applied, Versions, Unreachable, Skipped, Err}`: `Applied` for a
 schema change the server applied (the request is `PartiallyExecuted`), the
-last check's version per host and unreachable hosts, and the cause, which is
+last check's version per host, unreachable hosts and skipped down hosts, and the cause, which is
 `ErrRequestTimeout` when the agreement timeout ran out. Driver
 conditions are sentinels tested with `errors.Is`: among them `ErrBusy`,
 `ErrClosed`, `ErrStaleRows`, `ErrNoKeyspace`,

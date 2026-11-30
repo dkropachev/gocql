@@ -52,7 +52,7 @@ func runtimeTestSession(t testing.TB, n int) (*cluster.Core, []*transport.Conn, 
 		implCluster.SessionData(s).InternalHostSource.InternalHosts[id.String()] = host
 		picker := pool.InternalNewDefaultConnPicker(1)
 		picker.Put(conn)
-		implCluster.SessionData(s).InternalPool.InternalHostConnPools[id] = &pool.InternalHostConnPool{InternalHost: host, InternalConnPicker: picker}
+		implCluster.SessionData(s).InternalPool.InternalHostConnPools[id] = &pool.InternalHostConnPool{InternalHost: host, InternalConnPicker: picker, InternalCounters: new(pool.HostCounters)}
 		conns = append(conns, conn)
 		peers = append(peers, peer)
 		go conn.InternalServe(conn.InternalCtx)

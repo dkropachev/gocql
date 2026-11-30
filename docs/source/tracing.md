@@ -86,18 +86,26 @@ one hook, a function the driver calls:
 - `Request` receives the caller's context as a request is admitted and
   returns the context for its attempts, so a span started for the request
   can parent one span per attempt. Its `RequestStart` names the statement,
-  the session (`SessionID`), the page size and the bound values; the
-  `RequestEvent` it ends with carries only the outcome: the error, the
-  `Result`, when it `Finished` and how many `Pages` it fetched.
+  the session (`SessionID`), the page size and the bound values, and says
+  whether the statement is `Prepared` and `Idempotent`; the `RequestEvent`
+  it ends with carries only the outcome: the error, the `Result`, when it
+  `Finished`, how long it `Waited` for the cluster and how many `Pages` it
+  fetched.
 - `Attempt` is called for each attempt, retry or speculative attempt. A
   statement that returns rows over several pages sends each page's attempts
   in turn: `Page` numbers the page within the request, and `Attempt` the
   attempt within the page, so every page's first attempt is 1. `Address`
   and `AddrPort` name the connection, the latter as an OpenTelemetry span's
   `server.address` and `server.port` take it.
+- `Prepare` is called for each PREPARE the session sends: for
+  `Session.Prepare`, and again when a request needs the statement prepared
+  on a host that has not seen it or no longer knows it
+  (`PrepareStart.Reprepare`). A steady stream of re-prepares points at a
+  host that keeps losing its prepared statements. Only the session's hooks
+  see PREPAREs.
 
-Each returns the function the driver calls when that request or attempt
-finishes. The driver skips a nil hook and the work of filling its event, so
+Each returns the function the driver calls when that request, attempt or
+PREPARE finishes. The driver skips a nil hook and the work of filling its event, so
 hooks that only need attempts build no request events. Later releases add
 hooks as new fields, so existing `Hooks` keep compiling.
 
@@ -197,13 +205,17 @@ its context has no deadline.
 
 `Session.Metrics` returns a `metrics.Snapshot` of the session's counters:
 requests, pages, attempts, errors by kind, retries, speculations, orphaned
-streams, executions in flight and the connections the pools hold.
+streams, PREPAREs, re-prepares and failed PREPAREs, executions in flight and
+the connections the pools hold.
 `Canceled` and `Timeouts` break two kinds out of `Errors`; they repeat what
 `ErrorsByKind` (or `ErrorsOf`) counts for `cqlerr.KindCanceled` and
 `cqlerr.KindTimeout`, so do not add them to it. `Session.HostMetrics`
-appends a `metrics.Host` per host the session has a pool for: its address,
-datacenter and rack, its attempts, failed attempts and timeouts,
-connections and requests in flight. Pass it
+appends a `metrics.Host` per host in the session's metadata, up or down:
+its address, datacenter and rack, whether it is `Up` and `Enabled`, its
+attempts, failed attempts and timeouts, the connections it tried to open and
+those that failed, its shard count, connections and requests in flight. A
+host keeps its counters while it is down, so an error panel built on them
+does not go blank when a host fails. Pass it
 the slice of the previous call, `hosts = session.HostMetrics(hosts[:0])`, to
 poll without allocating.
 

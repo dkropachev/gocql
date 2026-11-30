@@ -98,6 +98,9 @@ type InternalSessionRuntime struct {
 	// counts an admission that is then refused and never decreases.
 	requests, pages, attempts, errors, retries, speculations atomic.Uint64
 	inflight                                                 atomic.Int64
+	// prepares counts the PREPAREs sent, reprepares those of them for a
+	// statement already prepared, and prepareErrors those that failed.
+	prepares, reprepares, prepareErrors atomic.Uint64
 	// errorKinds counts the failed executions by cqlerr.KindOf.
 	errorKinds [errorKindCount]atomic.Uint64
 	// pooledBusy counts busy queries of prepared statements' one-shot pools.
@@ -166,7 +169,7 @@ func InternalRuntimeFor(s *implCluster.Core) *InternalSessionRuntime {
 func (rt *InternalSessionRuntime) sessionDone() <-chan struct{} { return rt.closing }
 
 func (rt *InternalSessionRuntime) metricsSnapshot() metrics.Snapshot {
-	m := metrics.Snapshot{Requests: rt.requests.Load(), Pages: rt.pages.Load(), Attempts: rt.attempts.Load(), Errors: rt.errors.Load(), Retries: rt.retries.Load(), Speculations: rt.speculations.Load(), InFlight: int(rt.inflight.Load())}
+	m := metrics.Snapshot{Requests: rt.requests.Load(), Pages: rt.pages.Load(), Attempts: rt.attempts.Load(), Errors: rt.errors.Load(), Retries: rt.retries.Load(), Speculations: rt.speculations.Load(), InFlight: int(rt.inflight.Load()), Prepares: rt.prepares.Load(), Reprepares: rt.reprepares.Load(), PrepareErrors: rt.prepareErrors.Load()}
 	for kind := range rt.errorKinds {
 		if n := rt.errorKinds[kind].Load(); n > 0 {
 			if m.ErrorsByKind == nil {
@@ -299,7 +302,9 @@ func (s *InternalSessionRuntime) prepareTypedOnce(ctx context.Context, statement
 		}
 		wireKeyspace = ""
 	}
+	endPrepare := s.startPrepare(ctx, conn, statement, keyspace, false)
 	page, err := conn.InternalExecuteTyped(ctx, &model.AttemptRequest{Statement: statement, Keyspace: wireKeyspace, Prepare: true})
+	endPrepare(err)
 	if page != nil {
 		defer page.Owner.Release()
 	}
@@ -388,7 +393,7 @@ func (s *InternalSessionRuntime) prepareOnConnExpected(ctx context.Context, conn
 			timeout := s.config.Metadata.RequestTimeout
 			sharedCtx, cancel := InternalExecutionContext(conn.InternalCtx, timeout)
 			defer cancel()
-			result, err := s.prepareHost(sharedCtx, conn, state, parameters, flight)
+			result, err := s.prepareHost(sharedCtx, ctx, conn, state, parameters, flight)
 			state.InternalMu.Lock()
 			flight.result = result
 			flight.err = err
@@ -408,7 +413,11 @@ func (s *InternalSessionRuntime) prepareOnConnExpected(ctx context.Context, conn
 		return flight.result, flight.err
 	}
 }
-func (s *InternalSessionRuntime) prepareHost(ctx context.Context, conn *transport.Conn, state *InternalPreparedState, parameters cql.Columns, flight *hostPrepareFlight) (entry *InternalHostPrepared, err error) {
+
+// prepareHost prepares state's statement again on conn's host, bounded by
+// ctx. hookCtx, the context of the call that started it, is the one the
+// Prepare hook sees.
+func (s *InternalSessionRuntime) prepareHost(ctx, hookCtx context.Context, conn *transport.Conn, state *InternalPreparedState, parameters cql.Columns, flight *hostPrepareFlight) (entry *InternalHostPrepared, err error) {
 	conflict := false
 	defer func() {
 		if conflict {
@@ -421,7 +430,9 @@ func (s *InternalSessionRuntime) prepareHost(ctx context.Context, conn *transpor
 	if !conn.InternalWire().QueryKeyspace {
 		wireKeyspace = ""
 	}
+	endPrepare := s.startPrepare(hookCtx, conn, state.InternalStatement, state.InternalKeyspace, true)
 	page, err := conn.InternalExecuteTyped(ctx, &model.AttemptRequest{Statement: state.InternalStatement, Keyspace: wireKeyspace, Prepare: true})
+	endPrepare(err)
 	if page != nil {
 		defer page.Owner.Release()
 	}
@@ -667,7 +678,10 @@ func (l *logicalExecution) failPage(started time.Time) {
 func (l *logicalExecution) startRequest(ctx context.Context) {
 	l.observerCtx = ctx
 	request := l.request
-	start := observe.RequestStart{ID: l.id, SessionID: l.rt.ID(), Started: l.started, Statement: request.statement, Routing: request.routing, PageSize: requestPageSize(request), CQLTrace: request.cqlTrace}
+	start := observe.RequestStart{ID: l.id, SessionID: l.rt.ID(), Started: l.started, Statement: request.statement, Routing: request.routing, PageSize: requestPageSize(request), CQLTrace: request.cqlTrace, Idempotent: request.isIdempotent()}
+	if source := request.InternalSource; source != nil && source.prepared() != nil {
+		start.Prepared = true
+	}
 	if request.batch == nil {
 		start.Values = encodedBoundValues(&request.InternalValues)
 	} else {

@@ -571,6 +571,7 @@ func (s *Core) RecordV2Topology(event *events.TopologyChangeEvent) {
 	if removed != nil {
 		if s.privateStorage.InternalPool != nil {
 			s.privateStorage.InternalPool.InternalRemoveHost(implEndpoint.InternalHostInfoHostUUID(removed))
+			s.privateStorage.InternalPool.InternalForgetHost(implEndpoint.InternalHostInfoHostUUID(removed))
 		}
 		if s.privateStorage.InternalMetadataDescriber != nil {
 			s.privateStorage.InternalMetadataDescriber.RemoveTabletsWithHost(removed)

@@ -193,12 +193,15 @@ the server's warnings: they gather every attempt's and page's, while
 `Session.AwaitSchemaAgreement`, and a schema change statement that waits for
 agreement (the default; see `config.SchemaChange.Wait`),
 fail with a `*cqlerr.SchemaAgreementError`. `Versions` holds the schema
-version each host reported in the last check and `Unreachable` the hosts it
-could not read; `Err` is why: `cqlerr.ErrRequestTimeout` (`KindTimeout`)
-when the agreement timeout, `config.SchemaChange.Timeout`, ran out, the caller's
-context error, a `*cqlerr.NoHostsError`, or a check's or the metadata
-refresh's error. A host the host filter accepts counts while it is down, so
-one that does not come back holds agreement until the timeout. For a schema
+version each host reported in the last check, `Unreachable` the hosts it
+could not read, and `Skipped` the down hosts it left out; `Err` is why:
+`cqlerr.ErrRequestTimeout` (`KindTimeout`) when the agreement timeout,
+`config.SchemaChange.Timeout`, ran out, the caller's context error, a
+`*cqlerr.NoHostsError`, or a check's or the metadata refresh's error. By
+default agreement skips hosts that are down, so a node outage does not stall
+schema changes. With `config.SchemaChange{Hosts: config.SchemaAgreementAllHosts}`
+a down host the host filter accepts counts, and one that does not come back
+holds agreement until the timeout. For a schema
 change statement `Applied` is set and the request reports
 `PartiallyExecuted`: the server applied the change, so do not send it again
 as if it had not.
