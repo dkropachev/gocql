@@ -7,7 +7,15 @@ package cql
 // whether the statement applied, and Previous holds the existing row the server
 // returned with it, if any. Its zero value did not apply and holds no row.
 type CASResult[R any] struct {
-	// Previous holds the existing row the server returned, if any.
+	// Previous holds the existing row the server returned, if any. What the
+	// server returns differs: ScyllaDB returns the existing row whether or
+	// not the statement applied, its columns null when there was no row
+	// (which leaves Previous unset), so an applied statement can still set
+	// Previous; Cassandra returns the existing row only when the statement
+	// did not apply, and then only the condition's columns (every column for
+	// IF EXISTS and IF NOT EXISTS), so Previous is unset whenever Applied is
+	// true. Code that runs on both reads Previous only when Applied is
+	// false.
 	Previous Option[R]
 	// Applied reports whether the statement applied.
 	Applied bool

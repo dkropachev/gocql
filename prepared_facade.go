@@ -83,8 +83,13 @@ func (p *Prepared[P, R]) Apply(ctx context.Context, value P, options ...execopt.
 // buffers. The result stays valid after the call. With a nil dst, One only
 // reports whether a row exists; on a conditional statement, which always
 // returns a row, a nil dst is rejected with a cql.ValidationError before
-// anything is sent: use Apply. One is safe for concurrent use with
-// independent destinations. At most one execopt.CompiledOptions may be passed.
+// anything is sent: use Apply. On a conditional statement the reported
+// found is therefore always true when One returns no error, whether or not
+// the statement applied: it says the server returned the [applied] row,
+// not that the condition held or that a previous row exists. Decode with
+// cql.CASRows and read CASResult.Applied and CASResult.Previous for those.
+// One is safe for concurrent use with independent destinations. At most one
+// execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) One(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
 	var o implSession.CompiledOptions
 	switch len(options) {

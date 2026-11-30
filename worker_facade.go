@@ -42,6 +42,7 @@ func (w *Worker[P, R]) Apply(ctx context.Context, value P) (bool, cql.Result, er
 // before return; built-in owning fields keep their destination buffers. With
 // a nil dst, One only reports whether a row exists; on a conditional
 // statement it is rejected before sending, as for Prepared.One: use Apply.
+// On a conditional statement found is always true, as for Prepared.One.
 func (w *Worker[P, R]) One(ctx context.Context, value P, dst *R) (bool, cql.Result, error) {
 	return w.internal().One(ctx, value, dst)
 }
