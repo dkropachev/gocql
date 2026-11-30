@@ -162,10 +162,10 @@ func TestTimeValues(t *testing.T) {
 	}
 	// DateFromTime takes the date in the time's own location.
 	east := time.Date(2026, 1, 2, 1, 0, 0, 0, time.FixedZone("east", 3*3600))
-	if d := CodecTestMust(DateFromTime(east)); d.String() != "2026-01-02" {
+	if d := DateFromTime(east); d.String() != "2026-01-02" {
 		t.Fatalf("DateFromTime: %s", d)
 	}
-	if d := CodecTestMust(DateFromTime(east.UTC())); d.String() != "2026-01-01" {
+	if d := DateFromTime(east.UTC()); d.String() != "2026-01-01" {
 		t.Fatalf("DateFromTime UTC: %s", d)
 	}
 }
@@ -201,7 +201,7 @@ func TestParseTimeValues(t *testing.T) {
 		"2026-01-02T15:04:05.5-01:30": "2026-01-02T16:34:05.500Z",
 		"2026-01-02":                  "2026-01-02T00:00:00.000Z",
 		"2026-01-02T15:04":            "2026-01-02T15:04:00.000Z",
-		CodecTestMust(TimestampFromTime(time.UnixMilli(1234567).UTC())).String(): "1970-01-01T00:20:34.567Z",
+		TimestampFromTime(time.UnixMilli(1234567).UTC()).String(): "1970-01-01T00:20:34.567Z",
 	} {
 		if v, err := ParseTimestamp(in); err != nil || v.String() != want {
 			t.Errorf("ParseTimestamp(%q) = %s, %v", in, v, err)

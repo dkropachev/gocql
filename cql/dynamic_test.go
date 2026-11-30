@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/scylladb/gocql/v2/internal/wire"
 )
@@ -677,8 +678,8 @@ func TestDynamic(t *testing.T) {
 				{"inet4", InetValue(netip.MustParseAddr("127.0.0.1")), "7f000001"},
 				{"inet6", InetValue(netip.MustParseAddr("::1")), "00000000000000000000000000000001"},
 				{"date", DateValue(-1), "7fffffff"},
-				{"time", TimeValue(42), "000000000000002a"},
-				{"timestamp", TimestampValue(-1), "ffffffffffffffff"},
+				{"time", TimeOfDayValue(42), "000000000000002a"},
+				{"timestamp", TimestampValue(time.UnixMilli(-1)), "ffffffffffffffff"},
 				{"duration", DurationValue(Duration{Months: 1, Days: 2, Nanoseconds: 3}), "020406"},
 				{"varint", VarintValue(integer), "ff7f"},
 				{"decimal", DecimalValue(Decimal{Scale: -2, Unscaled: integer}), "fffffffeff7f"},
@@ -769,7 +770,7 @@ func TestDynamic(t *testing.T) {
 				"invalid UTF-8":        TextValue(string([]byte{0xff})),
 				"wrong UUID version":   TimeUUIDValue(TimeUUID(uuid)),
 				"invalid inet":         InetValue(netip.Addr{}),
-				"time outside one day": TimeValue(TimeOfDay(nanosecondsPerDay)),
+				"time outside one day": TimeOfDayValue(TimeOfDay(nanosecondsPerDay)),
 				"mixed duration signs": DurationValue(Duration{Months: 1, Days: -1}),
 			} {
 				if _, err := EncodeValue(v.Type(), DynamicCodec, v); err == nil {

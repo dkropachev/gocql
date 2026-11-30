@@ -88,10 +88,7 @@ func TestUDT(t *testing.T) {
 		}
 		codec := serializationUDT(cql.Params(cql.Param("created_timestamp", cql.TimestampCodec, func(v entry) cql.Timestamp { return v.Created }), cql.Param("message", serializationString, func(v entry) string { return v.Message })), cql.Row(cql.Column("created_timestamp", cql.TimestampCodec, func(v *entry) *cql.Timestamp { return &v.Created }), cql.Column("message", serializationString, func(v *entry) *string { return &v.Message })), serializationUDTOptions(typ))
 		now := time.Now().Truncate(time.Millisecond)
-		stamp, err := cql.TimestampFromTime(now)
-		if err != nil {
-			t.Fatal(err)
-		}
+		stamp := cql.TimestampFromTime(now)
 		want := []entry{{stamp, "test time now"}}
 		serializationRoundTrip(t, s, table, "log_entries", 1, serializationList(codec), want)
 		serializationWrite(t, s, fmt.Sprintf("UPDATE %s SET type=1 WHERE id=1", table))

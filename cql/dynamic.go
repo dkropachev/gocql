@@ -205,23 +205,43 @@ func InetValue(a netip.Addr) Value {
 	return v
 }
 
-// DateValue constructs a dynamic CQL date value.
+// DateValue constructs a dynamic CQL date value. Value.Time returns its
+// midnight UTC; build one from a time.Time with DateFromTime, which takes
+// the calendar date in the time's own location.
 func DateValue(n Date) Value { v := dynamicScalar(KindDate); v.bits = uint64(n); return v }
 
-// TimeValue constructs a dynamic CQL time value. A time outside one day fails
-// when the value is bound.
-func TimeValue(n TimeOfDay) Value {
+// TimeOfDayValue constructs a dynamic CQL time value, which Value.TimeOfDay
+// returns. A time outside one day fails when the value is bound.
+func TimeOfDayValue(n TimeOfDay) Value {
 	v := dynamicScalar(KindTime)
 	v.bits = uint64(n)
 	return v
 }
 
-// TimestampValue constructs a dynamic CQL timestamp value.
-func TimestampValue(n Timestamp) Value {
+// TimestampValue constructs a dynamic CQL timestamp value of t truncated to
+// the millisecond, which Value.Time returns as a UTC time. Like
+// TimestampTimeCodec it rejects the zero time.Time and a time outside the
+// int64 millisecond range; the error is deferred, as for TextValue: the
+// value has the invalid DataType that reports it, and binding it or reading
+// it with an accessor fails with it. A Timestamp ts builds the value of
+// TimestampValue(ts.Time()), which is in range.
+func TimestampValue(t time.Time) Value {
+	if t.IsZero() {
+		return failedValue(&ValidationError{Field: "value", Err: errZeroTime})
+	}
+	ts, ok := timestampFromTime(t)
+	if !ok {
+		return failedValue(&ValidationError{Field: "value", Err: errTimestampRange})
+	}
 	v := dynamicScalar(KindTimestamp)
-	v.bits = uint64(n)
+	v.bits = uint64(ts)
 	return v
 }
+
+// failedValue is a Value a constructor could not build: its type is the
+// invalid DataType of err, which binding the value and every accessor
+// return.
+func failedValue(err error) Value { return Value{typ: failedType(err)} }
 
 // DurationValue constructs a dynamic CQL duration value. Components with mixed
 // signs fail when the value is bound.
@@ -984,7 +1004,7 @@ func decodeDynamicWithPlan(r ValueReader, shape *streamValidationPlan) (Value, e
 	case KindTime:
 		return decodeDynamicScalar(r, TimeOfDayCodec, func(n TimeOfDay) Value { return Value{bits: uint64(n)} })
 	case KindTimestamp:
-		return decodeDynamicScalar(r, TimestampCodec, TimestampValue)
+		return decodeDynamicScalar(r, TimestampCodec, func(n Timestamp) Value { return Value{bits: uint64(n)} })
 	case KindDuration:
 		return decodeDynamicScalar(r, DurationCodec, func(d Duration) Value { return Value{duration: d} })
 	case KindVarint:

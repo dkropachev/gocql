@@ -1576,11 +1576,7 @@ func (p person) String() string {
 
 var serializationBlob = cql.ConvertCodec(cql.BytesViewCodec, func(v []byte) (cql.Bytes, error) { return cql.BorrowBytes(v), nil }, func(v cql.Bytes) ([]byte, error) { return ownedBytesForTest(v), nil })
 var serializationTimestamp = cql.ConvertCodec(cql.TimestampCodec, func(v time.Time) (cql.Timestamp, error) {
-	n, e := cql.TimestampFromTime(v)
-	if e != nil {
-		panic(e)
-	}
-	return n, nil
+	return cql.TimestampFromTime(v), nil
 }, func(v cql.Timestamp) (time.Time, error) {
 	return v.Time(), nil
 })

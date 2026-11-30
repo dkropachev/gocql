@@ -62,8 +62,12 @@ var TimestampCodec Codec[Timestamp] = integerCodec[Timestamp](KindTimestamp, 8)
 // codec of time.Time struct fields. For a timestamp it decodes a UTC time
 // and encodes the time's instant truncated to the millisecond, rejecting
 // one outside the int64 millisecond range. For a date it decodes midnight
-// UTC of the day and encodes only a time at midnight UTC, rejecting any
-// other, so that no part of the time is dropped. It rejects the zero
+// UTC of the day, and encodes a time at midnight in its own location as
+// that calendar date, as DateFromTime takes it, so time.Date(2026, 1, 2, 0,
+// 0, 0, 0, loc) writes 2026-01-02 whatever loc is; a time at midnight UTC
+// but not in its location, such as a decoded date shown in another
+// location with In, writes its UTC date. It rejects any other time, so that
+// no part of the time is dropped, and a date outside the CQL date range. It rejects the zero
 // time.Time, which is almost always a field the application forgot to set:
 // bind a Nullable[time.Time] or a nil *time.Time for NULL. It decodes an
 // empty timestamp or date, which v1 wrote for the zero time.Time, as the
@@ -74,9 +78,9 @@ var TimestampTimeCodec Codec[time.Time] = scalarCodec[time.Time]{kind: KindTimes
 		if v.IsZero() {
 			return errZeroTime
 		}
-		ts, err := TimestampFromTime(v)
-		if err != nil {
-			return err
+		ts, ok := timestampFromTime(v)
+		if !ok {
+			return errTimestampRange
 		}
 		return w.Uint64(uint64(ts))
 	},
@@ -116,12 +120,16 @@ func newDateTimeCodec() scalarCodec[time.Time] {
 			if v.IsZero() {
 				return errZeroTime
 			}
-			if u := v.UTC(); u.Hour() != 0 || u.Minute() != 0 || u.Second() != 0 || u.Nanosecond() != 0 {
-				return typeValidation("date", "%s is not midnight UTC", v.Format(time.RFC3339Nano))
+			day := v
+			if !midnight(v) {
+				// A decoded date shown in another location.
+				if day = v.UTC(); !midnight(day) {
+					return typeValidation("date", "%s is not midnight in its location or UTC", v.Format(time.RFC3339Nano))
+				}
 			}
-			d, err := DateFromTime(v.UTC())
-			if err != nil {
-				return err
+			d, ok := dateFromTime(day)
+			if !ok {
+				return errDateRange
 			}
 			return base.encode(w, d)
 		},
@@ -136,6 +144,11 @@ func newDateTimeCodec() scalarCodec[time.Time] {
 			return d.Time(), nil
 		},
 	}
+}
+
+// midnight reports whether t is midnight in its location.
+func midnight(t time.Time) bool {
+	return t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 && t.Nanosecond() == 0
 }
 
 // errZeroTime is TimestampTimeCodec's error for the zero time.Time.

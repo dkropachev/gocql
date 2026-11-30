@@ -88,6 +88,8 @@ func (d Duration) TimeDuration() (time.Duration, error) {
 	return time.Duration(d.Nanoseconds), nil
 }
 
-// DurationFromTime returns d as a Duration of nanoseconds, with zero months
-// and days, as TimeDurationCodec encodes it.
-func DurationFromTime(d time.Duration) Duration { return Duration{Nanoseconds: int64(d)} }
+// DurationFromTimeDuration returns d as a Duration of nanoseconds, with zero
+// months and days, as TimeDurationCodec encodes it.
+func DurationFromTimeDuration(d time.Duration) Duration {
+	return Duration{Nanoseconds: int64(d)}
+}

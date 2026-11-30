@@ -252,9 +252,10 @@ func TestCommonFieldTypes(t *testing.T) {
 		if got := CodecTestMust(DecodeValue(encoded, TimestampTimeCodec)); !got.Equal(day) || got.Location() != time.UTC {
 			t.Fatalf("decoded %v", got)
 		}
-		// The same instant in another zone is midnight UTC too.
-		if _, err := EncodeValue(DateType, TimestampTimeCodec, day.In(time.FixedZone("x", 3600))); err != nil {
-			t.Fatal(err)
+		// The same instant shown in another zone is midnight UTC, and
+		// writes the UTC date.
+		if got := CodecTestMust(DecodeValue(CodecTestMust(EncodeValue(DateType, TimestampTimeCodec, day.In(time.FixedZone("x", 3600)))), DateCodec)); got.Time() != day {
+			t.Fatalf("date %v", got)
 		}
 		if _, err := EncodeValue(DateType, TimestampTimeCodec, day.Add(time.Millisecond)); err == nil {
 			t.Fatal("encoded a time that is not midnight UTC as a date")

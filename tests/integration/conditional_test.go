@@ -77,7 +77,7 @@ func TestConditional(t *testing.T) {
 		modified := cql.Timestamp(time.Now().UnixMilli())
 		revValue := cql.TimeUUIDValue(cql.TimeUUID(rev))
 		insertCQL := fmt.Sprintf("INSERT INTO %s(title,revid,last_modified) VALUES (?,?,?) IF NOT EXISTS", table)
-		values := []cql.Value{cql.TextValue(title), revValue, cql.TimestampValue(modified)}
+		values := []cql.Value{cql.TextValue(title), revValue, cql.TimestampValue(modified.Time())}
 		insert := cassandraCASPrepared(t, session, insertCQL, cql.DynamicRows)
 		first := cassandraReadOne(t, session, insert, values, execopt.Options{})
 		require.True(t, first.Applied)
@@ -90,7 +90,7 @@ func TestConditional(t *testing.T) {
 		require.Equal(t, cql.UUID(rev), gotRev)
 		deleteCQL := fmt.Sprintf("DELETE FROM %s WHERE title=? AND revid=? IF last_modified=?", table)
 		failedDelete := cassandraCASPrepared(t, session, deleteCQL, cql.DynamicRows)
-		deleted := cassandraReadOne(t, session, failedDelete, []cql.Value{cql.TextValue(title), revValue, cql.TimestampValue(modified + 10000)}, execopt.Options{})
+		deleted := cassandraReadOne(t, session, failedDelete, []cql.Value{cql.TextValue(title), revValue, cql.TimestampValue((modified + 10000).Time())}, execopt.Options{})
 		require.False(t, deleted.Applied)
 		require.Equal(t, int64(modified), cassandraInt(t, deleted.Previous.Value, "last_modified"))
 		// A previous-value decoder whose field type does not match its column
@@ -100,7 +100,7 @@ func TestConditional(t *testing.T) {
 		incompatible := cql.Row(cql.Column("last_modified", cql.Int32Codec, func(r *modifiedAsInt) *int32 { return &r.Modified }))
 		invalid, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASResult[modifiedAsInt]]{CQL: deleteCQL, Params: cql.DynamicParams, Rows: cql.CASRows(incompatible)}, execopt.PrepareOptions{})
 		if err == nil {
-			rows, e := invalid.Run(context.Background(), []cql.Value{cql.TextValue(title), revValue, cql.TimestampValue(modified + 10000)})
+			rows, e := invalid.Run(context.Background(), []cql.Value{cql.TextValue(title), revValue, cql.TimestampValue((modified + 10000).Time())})
 			defer rows.Close()
 			err = e
 		}
@@ -132,7 +132,7 @@ func TestConditional(t *testing.T) {
 			return batch
 		}
 		runCASBatch(casBatch(insert, values), true, 1)
-		otherValues := []cql.Value{cql.TextValue(title + "_foo"), revValue, cql.TimestampValue(modified)}
+		otherValues := []cql.Value{cql.TextValue(title + "_foo"), revValue, cql.TimestampValue(modified.Time())}
 		runCASBatch(casBatch(insert, otherValues), true, 1)
 		runCASBatch(casBatch(insert, otherValues), false, 1)
 		seed := &gocql.Batch{Kind: cql.LoggedBatch}
@@ -143,8 +143,8 @@ func TestConditional(t *testing.T) {
 			r, e := cql.ParseUUID(id)
 			require.NoError(t, e)
 			rv := cql.TimeUUIDValue(cql.TimeUUID(r))
-			cassandraAdd(t, seed, seedInsert, []cql.Value{cql.TextValue("_foo"), rv, cql.TimestampValue(modified)})
-			cassandraAdd(t, conditional, conditionalUpdate, []cql.Value{cql.TimestampValue(modified + 10000), cql.TextValue("_foo"), rv, cql.TimestampValue(modified + 20000)})
+			cassandraAdd(t, seed, seedInsert, []cql.Value{cql.TextValue("_foo"), rv, cql.TimestampValue(modified.Time())})
+			cassandraAdd(t, conditional, conditionalUpdate, []cql.Value{cql.TimestampValue((modified + 10000).Time()), cql.TextValue("_foo"), rv, cql.TimestampValue((modified + 20000).Time())})
 		}
 		cassandraBatch(t, session, seed, execopt.Options{})
 		runCASBatch(conditional, false, 2)
@@ -158,7 +158,7 @@ func TestConditional(t *testing.T) {
 			require.Error(t, err)
 		}
 		updateCQL := fmt.Sprintf("UPDATE %s SET last_modified=? WHERE title=? AND revid=? IF last_modified=?", table)
-		updateValues := []cql.Value{cql.TimestampValue(modified + 10000), cql.TextValue("_foo"), cql.TimeUUIDValue(cql.TimeUUID(cassandraUUID("3e4ad2f1-73a4-11e5-9381-29463d90c3f0"))), cql.TimestampValue(modified + 20000)}
+		updateValues := []cql.Value{cql.TimestampValue((modified + 10000).Time()), cql.TextValue("_foo"), cql.TimeUUIDValue(cql.TimeUUID(cassandraUUID("3e4ad2f1-73a4-11e5-9381-29463d90c3f0"))), cql.TimestampValue((modified + 20000).Time())}
 		badDecoder := cql.CASRows(cql.OneColumn(cql.BoolCodec))
 		for _, batch := range []bool{false, true} {
 			if batch {
@@ -188,7 +188,7 @@ func TestConditional(t *testing.T) {
 		rev := cql.NewTimeUUID()
 		modified := cql.Timestamp(time.Now().UnixMilli())
 		insert := cassandraCASPrepared(t, session, fmt.Sprintf("INSERT INTO %s(title,revid,last_modified,deleted) VALUES(?,?,?,?) IF NOT EXISTS", table), cql.DynamicRows)
-		values := []cql.Value{cql.TextValue("baz"), cql.TimeUUIDValue(cql.TimeUUID(rev)), cql.TimestampValue(modified), cql.BooleanValue(false)}
+		values := []cql.Value{cql.TextValue("baz"), cql.TimeUUIDValue(cql.TimeUUID(rev)), cql.TimestampValue(modified.Time()), cql.BooleanValue(false)}
 		require.True(t, cassandraReadOne(t, session, insert, values, execopt.Options{}).Applied)
 		result := cassandraReadOne(t, session, insert, values, execopt.Options{})
 		require.False(t, result.Applied)

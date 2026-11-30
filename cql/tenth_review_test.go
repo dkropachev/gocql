@@ -137,8 +137,8 @@ func TestValueText(t *testing.T) {
 	if _, err := (Duration{Days: 1}).TimeDuration(); err == nil {
 		t.Fatal("TimeDuration accepted days")
 	}
-	if DurationFromTime(time.Minute) != (Duration{Nanoseconds: int64(time.Minute)}) {
-		t.Fatal("DurationFromTime")
+	if DurationFromTimeDuration(time.Minute) != (Duration{Nanoseconds: int64(time.Minute)}) {
+		t.Fatal("DurationFromTimeDuration")
 	}
 	v1 := NewTimeUUID()
 	if got, err := TimeUUIDFromBytes(v1.Bytes()); err != nil || got != v1 {

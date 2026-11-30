@@ -7,6 +7,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 )
 
 type thirteenthAddress struct {
@@ -135,5 +136,63 @@ func TestUDTCodecOptions(t *testing.T) {
 	}
 	if err := UDTCodec(MustParamsOf[thirteenthAddress](), MustRowOf[thirteenthAddress](), ReuseBuffers()).CheckType(udt); err == nil {
 		t.Fatal("UDTCodec accepted ReuseBuffers")
+	}
+}
+
+// TestTimeOnDateLocalMidnight checks that TimestampTimeCodec writes a time
+// at midnight in its own location as that calendar date, and still decodes
+// midnight UTC.
+func TestTimeOnDateLocalMidnight(t *testing.T) {
+	locations := []*time.Location{time.FixedZone("+01:00", 3600), time.FixedZone("-05:00", -5*3600)}
+	if ny, err := time.LoadLocation("America/New_York"); err == nil {
+		locations = append(locations, ny)
+	} else {
+		t.Logf("no tzdata: %v", err)
+	}
+	for _, loc := range locations {
+		local := time.Date(2026, 1, 2, 0, 0, 0, 0, loc)
+		v, err := ValueOf(DateType, TimestampTimeCodec, local)
+		if err != nil {
+			t.Fatalf("%s: %v", loc, err)
+		}
+		if d, _ := v.Int64(); Date(d).String() != "2026-01-02" {
+			t.Fatalf("%s: wrote %s", loc, Date(d))
+		}
+		got := CodecTestMust(ValueAs(v, TimestampTimeCodec))
+		if want := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC); !got.Equal(want) || got.Location() != time.UTC {
+			t.Fatalf("%s: decoded %v", loc, got)
+		}
+		if _, err := ValueOf(DateType, TimestampTimeCodec, local.Add(30*time.Minute)); err == nil {
+			t.Fatalf("%s: wrote a time that is not midnight", loc)
+		}
+	}
+}
+
+// TestTimestampValueDeferred checks TimestampValue's deferred range check.
+func TestTimestampValueDeferred(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 6_789_000, time.FixedZone("x", 3600))
+	got := CodecTestMust(TimestampValue(at).Time())
+	if !got.Equal(at.Truncate(time.Millisecond)) || got.Location() != time.UTC {
+		t.Fatalf("Time: %v", got)
+	}
+	ts := Timestamp(-1)
+	if n, _ := TimestampValue(ts.Time()).Int64(); n != -1 {
+		t.Fatalf("from a Timestamp: %d", n)
+	}
+	for _, bad := range []time.Time{{}, time.Date(400_000_000, 1, 1, 0, 0, 0, 0, time.UTC)} {
+		v := TimestampValue(bad)
+		var verr *ValidationError
+		if _, err := v.Time(); !errors.As(err, &verr) {
+			t.Fatalf("%v: accessor %v", bad, err)
+		}
+		if _, err := ValueAs(v, TimestampTimeCodec); err == nil {
+			t.Fatalf("%v: bound", bad)
+		}
+		if v.Type().Kind() != KindInvalid || v.String() == "" {
+			t.Fatalf("%v: %s %s", bad, v.Type(), v)
+		}
+	}
+	if DurationFromTimeDuration(time.Second).Nanoseconds != int64(time.Second) {
+		t.Fatal("DurationFromTimeDuration")
 	}
 }

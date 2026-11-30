@@ -68,20 +68,12 @@ func serializationVectorGate(t *testing.T, allTypes bool) {
 
 var serializationBlob = cql.ConvertCodec(cql.BytesViewCodec, func(v []byte) (cql.Bytes, error) { return cql.BorrowBytes(v), nil }, func(v cql.Bytes) ([]byte, error) { return ownedBytesForTest(v), nil })
 var serializationTimestamp = cql.ConvertCodec(cql.TimestampCodec, func(v time.Time) (cql.Timestamp, error) {
-	n, e := cql.TimestampFromTime(v)
-	if e != nil {
-		panic(e)
-	}
-	return n, nil
+	return cql.TimestampFromTime(v), nil
 }, func(v cql.Timestamp) (time.Time, error) {
 	return v.Time(), nil
 })
 var serializationDate = cql.ConvertCodec(cql.DateCodec, func(v time.Time) (cql.Date, error) {
-	n, e := cql.DateFromTime(v)
-	if e != nil {
-		panic(e)
-	}
-	return n, nil
+	return cql.DateFromTime(v), nil
 }, func(v cql.Date) (time.Time, error) {
 	return v.Time(), nil
 })

@@ -148,8 +148,8 @@ func TestValueString(t *testing.T) {
 		{UUIDValue(uuid), "00112233-4455-6677-8899-aabbccddeeff"},
 		{InetValue(netip.MustParseAddr("::1")), "'::1'"},
 		{DateValue(0), "'1970-01-01'"},
-		{TimeValue(TimeOfDay(time.Second)), "'00:00:01.000000000'"},
-		{TimestampValue(0), "'1970-01-01T00:00:00.000Z'"},
+		{TimeOfDayValue(TimeOfDay(time.Second)), "'00:00:01.000000000'"},
+		{TimestampValue(time.UnixMilli(0)), "'1970-01-01T00:00:00.000Z'"},
 		{DurationValue(Duration{Days: 1}), "1d"},
 		{DecimalValue(Decimal{Unscaled: VarintFromBigInt(big.NewInt(15)), Scale: 1}), "1.5"},
 		{CodecTestMust(ListValue(IntType, IntValue(1), IntValue(2))), "[1, 2]"},
@@ -293,7 +293,7 @@ func errString(err error) string {
 
 func TestValueTimeAccessors(t *testing.T) {
 	ts := Timestamp(1_700_000_000_123)
-	if got, err := TimestampValue(ts).Time(); err != nil || !got.Equal(time.UnixMilli(int64(ts))) || got.Location() != time.UTC {
+	if got, err := TimestampValue(ts.Time()).Time(); err != nil || !got.Equal(time.UnixMilli(int64(ts))) || got.Location() != time.UTC {
 		t.Fatal(got, err)
 	}
 	if got, err := DateValue(1).Time(); err != nil || !got.Equal(time.Date(1970, 1, 2, 0, 0, 0, 0, time.UTC)) {
@@ -302,7 +302,7 @@ func TestValueTimeAccessors(t *testing.T) {
 	if _, err := BigIntValue(1).Time(); err == nil {
 		t.Fatal("Time of a bigint")
 	}
-	if got, err := TimeValue(42).TimeOfDay(); err != nil || got != 42 {
+	if got, err := TimeOfDayValue(42).TimeOfDay(); err != nil || got != 42 {
 		t.Fatal(got, err)
 	}
 	id := NewTimeUUID()

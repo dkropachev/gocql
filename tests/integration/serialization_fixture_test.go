@@ -470,9 +470,9 @@ func serializationFixtureValue(kind cql.Kind, input any) (cql.Value, error) {
 		case cql.KindVarint:
 			return cql.VarintValue(cql.VarintFromBigInt(big.NewInt(v))), nil
 		case cql.KindTime:
-			return cql.TimeValue(cql.TimeOfDay(v)), nil
+			return cql.TimeOfDayValue(cql.TimeOfDay(v)), nil
 		case cql.KindTimestamp:
-			return cql.TimestampValue(cql.Timestamp(v)), nil
+			return cql.TimestampValue(cql.Timestamp(v).Time()), nil
 		case cql.KindDuration:
 			const day = int64(24 * time.Hour)
 			return cql.DurationValue(cql.Duration{Days: int32(v / day), Nanoseconds: v % day}), nil
@@ -501,17 +501,9 @@ func serializationFixtureValue(kind cql.Kind, input any) (cql.Value, error) {
 		return cql.InetValue(a.Unmap()), nil
 	case time.Time:
 		if kind == cql.KindDate {
-			d, e := cql.DateFromTime(v)
-			if e != nil {
-				return cql.Value{}, e
-			}
-			return cql.DateValue(d), nil
+			return cql.DateValue(cql.DateFromTime(v)), nil
 		}
-		n, e := cql.TimestampFromTime(v)
-		if e != nil {
-			return cql.Value{}, e
-		}
-		return cql.TimestampValue(n), nil
+		return cql.TimestampValue(cql.TimestampFromTime(v).Time()), nil
 	case cql.Duration:
 		return cql.DurationValue(v), nil
 	case string:
@@ -577,10 +569,7 @@ func serializationFixtureValue(kind cql.Kind, input any) (cql.Value, error) {
 			if e != nil {
 				return cql.Value{}, e
 			}
-			date, e := cql.DateFromTime(time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC))
-			if e != nil {
-				return cql.Value{}, e
-			}
+			date := cql.DateFromTime(time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC))
 			return cql.DateValue(date), nil
 		case cql.KindDuration:
 			d, e := serializationDurationLiteral(v)

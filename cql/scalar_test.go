@@ -193,38 +193,44 @@ func TestScalar(t *testing.T) {
 	})
 	t.Run("CalendarBoundaries", func(t *testing.T) {
 		for _, d := range []Date{math.MinInt32, -1, 0, 1, math.MaxInt32} {
-			actual, err := DateFromTime(d.Time())
-			if err != nil || actual != d {
-				t.Fatalf("date %d roundtrip: %d %v", d, actual, err)
+			if actual := DateFromTime(d.Time()); actual != d {
+				t.Fatalf("date %d roundtrip: %d", d, actual)
 			}
 		}
 		local := time.Date(1970, 1, 1, 0, 30, 0, 0, time.FixedZone("east", 3600))
-		d, err := DateFromTime(local)
-		if err != nil || d != 0 {
+		if d := DateFromTime(local); d != 0 {
 			t.Fatal("DateFromTime lost calendar location")
 		}
-		if _, err := DateFromTime(time.Date(6_000_000, 1, 1, 0, 0, 0, 0, time.UTC)); err == nil {
-			t.Fatal("accepted out-of-range calendar date")
+		// Out of range, DateFromTime saturates and ParseDate fails.
+		if d := DateFromTime(time.Date(6_000_000, 1, 1, 0, 0, 0, 0, time.UTC)); d != math.MaxInt32 {
+			t.Fatalf("out-of-range calendar date: %d", d)
+		}
+		if d := DateFromTime(time.Date(-6_000_000, 1, 1, 0, 0, 0, 0, time.UTC)); d != math.MinInt32 {
+			t.Fatalf("out-of-range calendar date: %d", d)
+		}
+		if _, err := ParseDate("+6000000-01-01"); err == nil {
+			t.Fatal("ParseDate accepted out-of-range calendar date")
 		}
 		for _, ms := range []Timestamp{math.MinInt64, -1001, -1000, -1, 0, 1, math.MaxInt64} {
-			actual, err := TimestampFromTime(ms.Time())
-			if err != nil || actual != ms {
-				t.Fatalf("timestamp %d roundtrip: %d %v", ms, actual, err)
+			if actual := TimestampFromTime(ms.Time()); actual != ms {
+				t.Fatalf("timestamp %d roundtrip: %d", ms, actual)
 			}
 		}
 		for _, test := range []struct {
 			time time.Time
 			want Timestamp
 		}{{time.Unix(-1, 999_999_999), -1}, {time.Unix(-1, 1), -1000}, {time.Unix(0, 999_999), 0}} {
-			actual, err := TimestampFromTime(test.time)
-			if err != nil || actual != test.want {
-				t.Fatalf("timestamp floor: %d %v", actual, err)
+			if actual := TimestampFromTime(test.time); actual != test.want {
+				t.Fatalf("timestamp floor: %d", actual)
 			}
 		}
 		minTime, maxTime := Timestamp(math.MinInt64).Time(), Timestamp(math.MaxInt64).Time()
-		for _, calendar := range []time.Time{minTime.Add(-time.Millisecond), maxTime.Add(time.Millisecond)} {
-			if _, err := TimestampFromTime(calendar); err == nil {
-				t.Fatal("timestamp overflow accepted")
+		for i, calendar := range []time.Time{minTime.Add(-time.Millisecond), maxTime.Add(time.Millisecond)} {
+			if got, want := TimestampFromTime(calendar), []Timestamp{math.MinInt64, math.MaxInt64}[i]; got != want {
+				t.Fatalf("timestamp overflow: %d, want %d", got, want)
+			}
+			if _, err := TimestampValue(calendar).Time(); err == nil {
+				t.Fatal("TimestampValue accepted an overflow")
 			}
 		}
 	})

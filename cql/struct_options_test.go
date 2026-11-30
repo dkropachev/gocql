@@ -50,7 +50,7 @@ func TestTimestampTimeCodec(t *testing.T) {
 	}
 	// The bytes are those of the Timestamp the time converts to.
 	one := NewColumns(ColumnSpec{Name: "v", Type: rowTestType(t, KindTimestamp)})
-	ts := CodecTestMust(TimestampFromTime(at))
+	ts := TimestampFromTime(at)
 	if a, b := chainBytes(t, encodeTestParams(t, one, OneParam(TimestampTimeCodec), at)), chainBytes(t, encodeTestParams(t, one, OneParam(TimestampCodec), ts)); !bytes.Equal(a, b) {
 		t.Fatalf("encoding %x, want %x", a, b)
 	}

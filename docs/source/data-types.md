@@ -57,7 +57,11 @@ Dynamic values (`cql.DynamicParams`, `cql.DynamicRows`, `cql.Value`)
 and `EncodedValue` support metadata-driven
 applications. Scalar constructors such as `cql.TextValue("a")` return a
 `Value` with no error, so a parameter list is written inline; an invalid
-payload, such as a `TextValue` that is not UTF-8, fails when it is bound.
+payload, such as a `TextValue` that is not UTF-8 or a `TimestampValue` of a
+`time.Time` outside the millisecond range, fails when it is bound.
+`TimeOfDayValue` builds a time value and `TimestampValue` a timestamp from a
+`time.Time`, as `Value.TimeOfDay` and `Value.Time` read them; `DateValue`
+takes a `Date`, which `DateFromTime` converts from a `time.Time`.
 `BigIntValue` also binds a counter. `NullValue()` and `UnsetValue()` have no
 type: they bind NULL or UNSET of whatever type the marker has. Accessors such
 as `Int64`, `Float64`, `Text` and `Time` read a present value; `Text` copies
@@ -84,8 +88,11 @@ so a `Decimal`, owns its bytes: a decoded one outlives its response, and two
 of one integer are `==`; `VarintViewCodec` reads a varint's bytes without
 copying them. `ParseDecimal` reads a decimal as `Decimal.String` prints it, and
 `Decimal.Rat` returns its exact value. `Duration.TimeDuration` and
-`DurationFromTime` convert a duration without months or days to and from
-`time.Duration`. A vector type has kind `KindVector`, the
+`DurationFromTimeDuration` convert a duration without months or days to and
+from `time.Duration`. `DateFromTime`, which takes the calendar date in the
+time's own location, and `TimestampFromTime` do not fail: a time outside the
+CQL range saturates at its nearest end, where `TimestampTimeCodec` and
+`TimestampValue` reject it. A vector type has kind `KindVector`, the
 driver's own kind: the protocol sends a vector as a custom type. Standalone
 `EncodeValue`, which copies caller payloads, and `DecodeValue` use the same
 codec implementation as execution; `NewEncodedValue` wraps an encoded body,
@@ -135,8 +142,9 @@ and `cql.Bytes` (borrowed views, `TextViewCodec` and `BytesViewCodec`), the
 cql scalar types, `netip.Addr`, `net.IP` (an inet with `InetIPCodec`, nil
 for NULL, not a blob), `*big.Int`, `time.Time` (a timestamp or a date with
 `TimestampTimeCodec`, which decodes a UTC time, or midnight UTC of a date,
-encodes the instant truncated to the millisecond, or into a date only a time
-at midnight UTC, and rejects the zero `time.Time`, almost always a field left
+encodes the instant truncated to the millisecond, or into a date a time at
+midnight in its own location as that calendar date, as `DateFromTime` takes
+it, or a time at midnight UTC as its UTC date, and rejects the zero `time.Time`, almost always a field left
 unset; bind a `Nullable[time.Time]` or nil `*time.Time` for NULL; an empty
 value, which v1 wrote for the zero time, decodes as the zero time) and
 `time.Duration` (a CQL duration with `TimeDurationCodec`, never a bigint,

@@ -15,6 +15,9 @@ import (
 // invalid: functions that take a DataType reject it with a ValidationError.
 type DataType struct{ descriptor *dataTypeDescriptor }
 type dataTypeDescriptor struct {
+	// err is why a constructor that does not return an error could not
+	// build the type, or a Value whose type it is; Kind is KindInvalid.
+	err            error
 	Element, Key   DataType
 	Keyspace, Name string
 	Fields         Columns
@@ -22,6 +25,12 @@ type dataTypeDescriptor struct {
 	Dimension      uint16
 	frozen         bool
 	frozenKnown    bool
+}
+
+// failedType is the invalid DataType of a type or Value a constructor could
+// not build: every function that takes it fails with err.
+func failedType(err error) DataType {
+	return DataType{descriptor: &dataTypeDescriptor{Kind: KindInvalid, err: err}}
 }
 
 // ColumnSpec identifies one physical column and its complete type.
@@ -359,7 +368,7 @@ func (c Columns) Equal(other Columns) bool {
 // annotation is not compared.
 func (t DataType) Equal(other DataType) bool {
 	if t.descriptor == other.descriptor {
-		return true
+		return t.descriptor == nil || t.descriptor.err == nil
 	}
 	if t.descriptor == nil || other.descriptor == nil {
 		return false
@@ -381,6 +390,9 @@ func equalDataTypes(t, other DataType, seen map[typeDescriptorPair]bool) bool {
 		return true
 	}
 	a, b := t.descriptor, other.descriptor
+	if a.err != nil || b.err != nil {
+		return false
+	}
 	if a.Kind != b.Kind || a.Dimension != b.Dimension || a.Keyspace != b.Keyspace || a.Name != b.Name || a.Fields.Len() != b.Fields.Len() {
 		return false
 	}
@@ -437,6 +449,9 @@ func (t DataType) String() string {
 	if t.descriptor == nil {
 		return "<invalid>"
 	}
+	if t.descriptor.err != nil {
+		return "<invalid: " + t.descriptor.err.Error() + ">"
+	}
 	d := t.descriptor
 	var s string
 	switch d.Kind {
@@ -468,7 +483,7 @@ func validateDataType(t DataType) error {
 	if t.descriptor == nil {
 		return typeValidation("type", "invalid zero DataType")
 	}
-	return nil
+	return t.descriptor.err
 }
 func typeValidation(field, format string, args ...any) error {
 	return &ValidationError{Field: field, Err: fmt.Errorf(format, args...)}

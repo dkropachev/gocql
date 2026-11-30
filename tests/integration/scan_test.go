@@ -108,20 +108,17 @@ func TestScan(t *testing.T) {
 			s := createV2Session(t)
 			defer s.Close()
 			table := serializationTableName(t)
-			date, err := cql.DateFromTime(time.Date(2015, 5, 3, 0, 0, 0, 0, time.UTC))
-			if err != nil {
-				t.Fatal(err)
-			}
+			date := cql.DateFromTime(time.Date(2015, 5, 3, 0, 0, 0, 0, time.UTC))
 			cases := []serializationDynamicCase{
 				{"tinyint", "42", cql.TinyIntValue(42)}, {"smallint", "1234", cql.SmallIntValue(1234)}, {"int", "123456", cql.IntValue(123456)}, {"bigint", "1234567890", cql.BigIntValue(1234567890)},
 				{"float", "3.14", cql.FloatValue(3.14)}, {"double", "2.718281828", cql.DoubleValue(2.718281828)}, {"boolean", "true", cql.BooleanValue(true)},
 				{"text", "'hello world'", cql.TextValue("hello world")}, {"ascii", "'hello ascii'", cql.ASCIIValue("hello ascii")}, {"varchar", "'hello varchar'", cql.TextValue("hello varchar")},
-				{"timestamp", "1388534400000", cql.TimestampValue(1388534400000)}, {"uuid", "550e8400-e29b-41d4-a716-446655440000", cql.UUIDValue(mustParseUUID("550e8400-e29b-41d4-a716-446655440000"))},
+				{"timestamp", "1388534400000", cql.TimestampValue(time.UnixMilli(1388534400000))}, {"uuid", "550e8400-e29b-41d4-a716-446655440000", cql.UUIDValue(mustParseUUID("550e8400-e29b-41d4-a716-446655440000"))},
 				{"timeuuid", "60d79c23-5793-11f0-8afe-bcfce78b517a", cql.TimeUUIDValue(cql.TimeUUID(mustParseUUID("60d79c23-5793-11f0-8afe-bcfce78b517a")))},
 				{"inet", "'127.0.0.1'", cql.InetValue(netip.MustParseAddr("127.0.0.1"))}, {"blob", "0x48656c6c6f", cql.BlobValue([]byte("Hello"))},
 				{"varint", "123456789012345678901234567890", cql.VarintValue(cql.VarintFromBigInt(mustParseBigInt("123456789012345678901234567890")))},
 				{"decimal", "123.45", cql.DecimalValue(cql.Decimal{Scale: 2, Unscaled: cql.VarintFromBigInt(big.NewInt(12345))})}, {"date", "'2015-05-03'", cql.DateValue(date)},
-				{"time", "'13:30:54.234'", cql.TimeValue(cql.TimeOfDay(13*time.Hour + 30*time.Minute + 54*time.Second + 234*time.Millisecond))},
+				{"time", "'13:30:54.234'", cql.TimeOfDayValue(cql.TimeOfDay(13*time.Hour + 30*time.Minute + 54*time.Second + 234*time.Millisecond))},
 				{"duration", "1y2mo3d4h5m6s789ms", cql.DurationValue(mustCreateDuration(14, 3, 4*time.Hour+5*time.Minute+6*time.Second+789*time.Millisecond))},
 			}
 			cols := ""
@@ -277,7 +274,7 @@ func TestScan(t *testing.T) {
 		varcharType := cql.TextType
 		bigInt, ok := new(big.Int).SetString("830169365738487321165427203929228", 10)
 		require.True(t, ok)
-		expected := []cql.ValueField{{Name: "testuuid", Value: cql.TimeUUIDValue(cql.TimeUUID(cql.NewTimeUUID()))}, {Name: "testtimestamp", Value: cql.TimestampValue(cql.Timestamp(time.Now().UnixMilli()))}, {Name: "testvarchar", Value: cql.TextValue("Test VarChar")}, {Name: "testbigint", Value: cql.BigIntValue(time.Now().Unix())}, {Name: "testblob", Value: cql.BlobValue([]byte("test blob"))}, {Name: "testbool", Value: cql.BooleanValue(true)}, {Name: "testfloat", Value: cql.FloatValue(4.564)}, {Name: "testdouble", Value: cql.DoubleValue(4.815162342)}, {Name: "testint", Value: cql.IntValue(2343)}, {Name: "testdecimal", Value: cql.DecimalValue(cql.Decimal{Unscaled: cql.VarintFromBigInt(big.NewInt(100))})}, {Name: "testlist", Value: cassandraValue(cql.ListValue(textType, cql.TextValue("quux"), cql.TextValue("foo"), cql.TextValue("bar"), cql.TextValue("baz"), cql.TextValue("quux")))}, {Name: "testset", Value: cassandraValue(cql.SetValue(intType, cql.IntValue(1), cql.IntValue(2), cql.IntValue(3), cql.IntValue(4), cql.IntValue(5), cql.IntValue(6), cql.IntValue(7), cql.IntValue(8), cql.IntValue(9)))}, {Name: "testmap", Value: cassandraValue(cql.MapValue(varcharType, varcharType, cql.ValueEntry{Key: cql.TextValue("field1"), Value: cql.TextValue("val1")}, cql.ValueEntry{Key: cql.TextValue("field2"), Value: cql.TextValue("val2")}, cql.ValueEntry{Key: cql.TextValue("field3"), Value: cql.TextValue("val3")}))}, {Name: "testvarint", Value: cql.VarintValue(cql.VarintFromBigInt(bigInt))}, {Name: "testinet", Value: cql.InetValue(netip.MustParseAddr("213.212.2.19"))}}
+		expected := []cql.ValueField{{Name: "testuuid", Value: cql.TimeUUIDValue(cql.TimeUUID(cql.NewTimeUUID()))}, {Name: "testtimestamp", Value: cql.TimestampValue(time.Now())}, {Name: "testvarchar", Value: cql.TextValue("Test VarChar")}, {Name: "testbigint", Value: cql.BigIntValue(time.Now().Unix())}, {Name: "testblob", Value: cql.BlobValue([]byte("test blob"))}, {Name: "testbool", Value: cql.BooleanValue(true)}, {Name: "testfloat", Value: cql.FloatValue(4.564)}, {Name: "testdouble", Value: cql.DoubleValue(4.815162342)}, {Name: "testint", Value: cql.IntValue(2343)}, {Name: "testdecimal", Value: cql.DecimalValue(cql.Decimal{Unscaled: cql.VarintFromBigInt(big.NewInt(100))})}, {Name: "testlist", Value: cassandraValue(cql.ListValue(textType, cql.TextValue("quux"), cql.TextValue("foo"), cql.TextValue("bar"), cql.TextValue("baz"), cql.TextValue("quux")))}, {Name: "testset", Value: cassandraValue(cql.SetValue(intType, cql.IntValue(1), cql.IntValue(2), cql.IntValue(3), cql.IntValue(4), cql.IntValue(5), cql.IntValue(6), cql.IntValue(7), cql.IntValue(8), cql.IntValue(9)))}, {Name: "testmap", Value: cassandraValue(cql.MapValue(varcharType, varcharType, cql.ValueEntry{Key: cql.TextValue("field1"), Value: cql.TextValue("val1")}, cql.ValueEntry{Key: cql.TextValue("field2"), Value: cql.TextValue("val2")}, cql.ValueEntry{Key: cql.TextValue("field3"), Value: cql.TextValue("val3")}))}, {Name: "testvarint", Value: cql.VarintValue(cql.VarintFromBigInt(bigInt))}, {Name: "testinet", Value: cql.InetValue(netip.MustParseAddr("213.212.2.19"))}}
 		var values []cql.Value
 		for _, field := range expected {
 			values = append(values, field.Value)

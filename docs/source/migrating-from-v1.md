@@ -251,7 +251,7 @@ column named in one word (`createdat`).
 
 | gocqlx | v2 |
 | --- | --- |
-| a `time.Time` field | the same; `cql.TimestampTimeCodec` maps it by default, truncating to the millisecond as v1 did. Binding the zero `time.Time` fails: v1 wrote it as an empty value, which is almost always a field the application forgot to set. Bind a `cql.Nullable[time.Time]` or nil `*time.Time` for NULL. An empty value that v1 wrote still decodes, as the zero `time.Time`; a `cql.MaybeEmpty[time.Time]` field tells it apart. A date column decodes as midnight UTC, as in v1, and encodes only a time at midnight UTC |
+| a `time.Time` field | the same; `cql.TimestampTimeCodec` maps it by default, truncating to the millisecond as v1 did. Binding the zero `time.Time` fails: v1 wrote it as an empty value, which is almost always a field the application forgot to set. Bind a `cql.Nullable[time.Time]` or nil `*time.Time` for NULL. An empty value that v1 wrote still decodes, as the zero `time.Time`; a `cql.MaybeEmpty[time.Time]` field tells it apart. A date column decodes as midnight UTC, as in v1, and encodes a time at midnight in its own location as that calendar date, or one at midnight UTC as its UTC date |
 | a `time.Duration` field | a CQL duration (`cql.TimeDurationCodec`), where v1 wrote a bigint; map a bigint column to an `int64` field. A time column maps the time since midnight, as in v1 |
 | a `net.IP` field | the same: an inet column (`cql.InetIPCodec`), nil for NULL |
 | a `[]byte` field | the same: nil binds NULL and `[]byte{}` an empty blob (`cql.ByteSliceCodec`); NULL decodes to nil |

@@ -456,10 +456,10 @@ func ParseDecimal(string) (Decimal, error) // "12.30", "-7", "1.23E+5"
 func (d Decimal) Rat() *big.Rat
 func VarintFromBytes([]byte) (Varint, error) // copies
 func (d Duration) TimeDuration() (time.Duration, error) // fails with months or days
-func DurationFromTime(time.Duration) Duration
-func DateFromTime(time.Time) (Date, error) // the date in t's own location
+func DurationFromTimeDuration(time.Duration) Duration
+func DateFromTime(time.Time) Date // the date in t's own location; saturates
 func (d Date) Time() time.Time
-func TimestampFromTime(time.Time) (Timestamp, error)
+func TimestampFromTime(time.Time) Timestamp // saturates
 func (t Timestamp) Time() time.Time
 // String on Varint, Decimal, Date, TimeOfDay, Timestamp and Duration;
 // MarshalText/UnmarshalText on each, String's form and the Parse function's
@@ -718,8 +718,8 @@ func UUID(UUID) Value
 func TimeUUID(TimeUUID) Value
 func Inet(netip.Addr) Value
 func Date(Date) Value
-func Time(TimeOfDay) Value
-func Timestamp(Timestamp) Value
+func TimeOfDay(TimeOfDay) Value
+func Timestamp(time.Time) Value                 // range checked at bind
 func Duration(Duration) Value
 func Varint(Varint) Value
 func Decimal(Decimal) Value
