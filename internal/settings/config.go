@@ -64,7 +64,7 @@ type Config struct {
 	LocalDatacenter, LocalRack string
 	ContactPoints              []string
 	// ContactPointsSetter names the setter that chose ContactPoints, for
-	// the Field of their errors: "WithContactPoints", or "" for config.New.
+	// the Field of their errors: "WithContactPoints", or empty for config.New.
 	ContactPointsSetter string
 	Metadata            MetadataOptions
 	Pool                PoolOptions

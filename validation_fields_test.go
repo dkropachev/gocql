@@ -18,10 +18,12 @@ import (
 // Naming another value in a doc makes it stable: add it here.
 var documentedValidationFields = []string{
 	"FixedSpeculation.After",
+	"New",
 	"Options.Latency.ExclusionThreshold",
 	"Options.Remote.MaxHostsPerDC",
 	"Profile",
 	"WithAuth",
+	"WithContactPoints",
 	"WithDefaultProfile",
 	"WithMetadata",
 	"WithPageSize",
