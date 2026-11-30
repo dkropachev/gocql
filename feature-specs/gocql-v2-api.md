@@ -1633,16 +1633,16 @@ type Validator interface { Validate(*metadata.Snapshot) error } // optional; onc
 type Learner interface { Learn(AttemptEvent) }                  // optional
 type HostSelector interface { Uses(metadata.HostSnapshot) bool } // optional; the session pools only the hosts the default profile's policy uses
 func PlanOf(routes ...metadata.Route) Plan                         // a plan of routes, in order
-func HostPlan(*metadata.Snapshot) Plan                             // HostRoutes, lazily, without copying the hosts
-func ReplicaPlan(*metadata.Snapshot, Info) Plan                    // ReplicaRoutes, lazily
-func HostRoutes(*metadata.Snapshot) []metadata.Route               // every host, to any shard; filtered-out and down hosts included
-func ReplicaRoutes(*metadata.Snapshot, Info) []metadata.Route      // Info's replicas, from the snapshot's own placement
-func AppendReplicaRoutes(dst []metadata.Route, *metadata.Snapshot, Info) []metadata.Route // ReplicaRoutes into a buffer
+func HostPlan(*metadata.Snapshot) Plan                             // every host, to any shard, lazily; filtered-out and down hosts included
+func ReplicaPlan(*metadata.Snapshot, Info) Plan                    // Info's replicas, lazily, from the snapshot's own placement
+func AppendReplicaRoutes(dst []metadata.Route, *metadata.Snapshot, Info) []metadata.Route // ReplicaPlan's routes into a buffer
+func PlanFor(Policy, Info, *metadata.Snapshot) ([]metadata.Route, error) // the routes a session tries: Validate, Pick, Fallback, de-duplicated; pins honoured
 func RouteTo(*metadata.Snapshot, metadata.Target) (metadata.Route, bool) // false: no such host; AnyShardFallback: a missing shard routes to any
 func FilterPlan(Plan, keep func(metadata.Route) bool) Plan         // lazy
 func Routes(Plan) iter.Seq[metadata.Route]                         // consumes the plan
 // Policy combinators; each forwards Validate and Learn to the policies it wraps.
-func Filter(p Policy, keep func(metadata.Route) bool) Policy       // p without the routes keep rejects
+func Filter(p Policy, keep func(metadata.Route) bool) Policy       // p without the routes keep rejects; pools as p's
+func FilterHosts(p Policy, keep func(metadata.HostSnapshot) bool) Policy // p to the hosts keep accepts; Uses = p's && keep
 func Prefer(p Policy, prefer func(metadata.Route) bool) Policy     // p's preferred routes first
 func Concat(policies ...Policy) Policy                             // each policy's routes in turn; validates when any policy does
 type AttemptEvent struct {
@@ -1977,6 +1977,7 @@ type Event struct {
     Generation uint64
     Address netip.AddrPort
     HostID cql.UUID // Topology, Status, Pool and Control; REMOVED_NODE from the previous snapshot; the correlation key
+    Datacenter, Rack string // Topology, Status and Pool: from the snapshot that knew the host, REMOVED_NODE included
     Change Change // typed string: ChangeNewNode, ChangeUp, ChangeCreated, ChangePoolUp and ChangePoolDown (Pool), ChangeRoutesUpdated (ClientRoute), ...
     ObjectKind ObjectKind // typed string: ObjectKeyspace, ObjectTable, ObjectView, ...
     Keyspace, Object string // Object: a table, view, type, function or aggregate, by internal name
@@ -1989,7 +1990,9 @@ func (e Event) String() string // "schema UPDATED TABLE app.events gen=42"
 // A server DOWN status event makes the session mark the host down: a Pool
 // event with ChangePoolDown precedes the Status event. KindPool also reports
 // hosts the session marks down or up from their connections.
-// Filter.Keyspace narrows Schema events only; other kinds follow Kinds.
+// Filter.Keyspace, an internal (case-sensitive) name as metadata.Name gives,
+// narrows Schema events only; other kinds follow Kinds. Subscribe rejects one
+// that is not a valid keyspace name.
 // A queue overflow's ChangeResync goes to every subscription; the
 // ChangePublicationResync after Incomplete Schema events only to those that
 // take KindSchema.
@@ -2016,14 +2019,17 @@ func (m *Snapshot) Index(keyspace, name string) (*Index, bool)
 func (m *Snapshot) Table(keyspace, name string) (*Table, bool)
 func (m *Snapshot) View(keyspace, name string) (*View, bool)
 func (m *Snapshot) Type(keyspace, name string) (*Type, bool)
-// Replicas reads the snapshot's own placement, as routing.ReplicaRoutes does:
-// a vnode keyspace's ring places a table not loaded, a vnode replica's shard
+// Replicas and TokenRanges read the snapshot's own placement, as routing.ReplicaPlan
+// does: table "" is a vnode keyspace's ring (a tablet keyspace rejects it with
+// ErrNoTable), a vnode keyspace's ring places a table not loaded, a vnode replica's shard
 // is filled in when the host's sharding is known, and a tablet token no known
 // tablet covers is ErrPlacementUnknown.
 func (m *Snapshot) Replicas(keyspace, table string, token int64) ([]Replica, error)
 func (m *Snapshot) PartitionReplicas(keyspace, table string, key ...cql.Value) ([]Replica, error) // Token, then Replicas
 func (m *Snapshot) TokenRanges(keyspace, table string) (ranges []TokenRange, complete bool, err error) // complete: the ranges cover the ring
 func (m *Snapshot) Token(keyspace, table string, key ...cql.Value) (int64, error)
+func (m *Snapshot) ColumnType(keyspace, table, column string) (cql.DataType, error) // the column's schema type, UDTs resolved
+func (ks *Keyspace) ParseType(schemaType string) (cql.DataType, error) // a schema type string, UDTs resolved from ks
 var ErrPlacementUnknown error
 func Name(cqlIdent string) string // a CQL identifier's internal name, as lookups take it
 func (m *Snapshot) Diagnostics() []error
@@ -2032,7 +2038,7 @@ func (m *Snapshot) Generation() uint64
 type Replica struct { Host HostSnapshot; ShardID cql.Option[uint32] } // placement
 func (r Replica) Target() Target
 type Target struct { HostID cql.UUID; ShardID cql.Option[uint32]; AnyShardFallback bool } // pinning
-type Replication struct { Options map[string]string; Class string; InitialTablets int; TabletBased bool } // Keyspace.Replication
+type Replication struct { Options map[string]string; Class string; InitialTablets int; TabletBased bool; Consistency cql.Option[ConsistencyMode] } // Keyspace.Replication
 func (r Replication) Factor(dc string) (int, bool) // NTS, Simple (any dc), Local; not Everywhere
 type Route struct { /* unexported host route and shard */ }
 func (r Route) HostID() cql.UUID
@@ -2046,7 +2052,7 @@ func (r Route) WithShardID(shard cql.Option[uint32]) Route
 // Schema types: Keyspace, Table, TableOptions, Column, ColumnKind
 // (ColumnKindPartitionKey, ...), ColumnOrder (ASC, DESC), Index, IndexKind,
 // IndexTargetKind, View, Type, Function, Aggregate, ConsistencyMode
-// (ConsistencyGlobal). Index.Target is the indexed column and TargetKind
+// (ConsistencyEventual, ConsistencyGlobal; Replication.Consistency, unset when unknown). Index.Target is the indexed column and TargetKind
 // what of it (column, keys, values, entries, full); Index.BackingView is
 // ScyllaDB's view that stores the index, which Keyspace.Views does not list.
 // Keyspace.Functions and Aggregates are keyed by signature, "name(int,text)";

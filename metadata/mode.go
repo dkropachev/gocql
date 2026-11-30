@@ -15,7 +15,7 @@ const (
 	// ModeNone loads no schema. Without keyspace replication the session
 	// knows no replicas, so routing is neither token- nor tablet-aware: the
 	// built-in policy routes to hosts by locality only, and
-	// Snapshot.Replicas, Snapshot.Token and routing.ReplicaRoutes find
+	// Snapshot.Replicas, Snapshot.Token and routing.ReplicaPlan find
 	// nothing.
 	ModeNone Mode = iota
 	// ModeKeyspaces loads keyspaces (replication, durable writes and

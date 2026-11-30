@@ -5,6 +5,7 @@ package routing
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -82,7 +83,7 @@ func TestMurmur3FastPath(t *testing.T) {
 
 // TestPublicRouteShard checks the public shard accessors on a route with a host.
 func TestPublicRouteShard(t *testing.T) {
-	routes := routing.HostRoutes(v2TestMetadata().Public())
+	routes := slices.Collect(routing.Routes(routing.HostPlan(v2TestMetadata().Public())))
 	if len(routes) == 0 {
 		t.Fatal("no host routes")
 	}

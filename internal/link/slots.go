@@ -142,8 +142,6 @@ var (
 	// session's implementation behind a policy NewPolicy or SingleTarget
 	// returned. Package routing fills it.
 	BuiltinPolicy = NewSlot("routing.builtinPolicy")
-	// HostRoutes holds func(*metadata.Snapshot) []metadata.Route.
-	HostRoutes = NewSlot("routing.hostRoutes")
 	// ReplicaRoutes holds func(dst []metadata.Route, *metadata.Snapshot,
 	// routing.Info) []metadata.Route, which appends to dst.
 	ReplicaRoutes = NewSlot("routing.replicaRoutes")
@@ -151,7 +149,7 @@ var (
 	// bool): a route to any shard of the host with the ID.
 	RouteTo = NewSlot("routing.routeTo")
 	// HostPlan holds func(*metadata.Snapshot) routing.Plan: a lazy plan of
-	// HostRoutes.
+	// a route to every host.
 	HostPlan = NewSlot("routing.hostPlan")
 	// PolicyUsesHost holds func(routing.Policy, metadata.HostSnapshot,
 	// localDatacenter string) bool: whether the policy may route to the
@@ -159,8 +157,11 @@ var (
 	// it.
 	PolicyUsesHost = NewSlot("routing.policyUsesHost")
 	// ReplicaPlan holds func(*metadata.Snapshot, routing.Info)
-	// routing.Plan: a lazy plan of ReplicaRoutes.
+	// routing.Plan: a lazy plan of the routes ReplicaRoutes appends.
 	ReplicaPlan = NewSlot("routing.replicaPlan")
+	// PlanRoutes holds func(routing.Policy, routing.Info, *metadata.Snapshot)
+	// ([]metadata.Route, error): the routes a session tries for a request.
+	PlanRoutes = NewSlot("routing.planRoutes")
 	// RouteHost holds func(host unsafe.Pointer) (id cql.UUID, usable bool):
 	// what a metadata.Route's host reports.
 	RouteHost = NewSlot("metadata.routeHost")

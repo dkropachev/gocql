@@ -15,6 +15,9 @@ import (
 // FilterPlan reads them. The policy implements Validator, Learner and
 // HostSelector, forwarding to p when p implements them, so wrapping a
 // *Builtin keeps its validation, latency tracking and the hosts it uses.
+// keep does not narrow the hosts the policy uses: the session still opens a
+// pool for every host p uses, since keep judges routes, not hosts. To route
+// to some hosts only and open pools only for them, use FilterHosts.
 func Filter(p Policy, keep func(metadata.Route) bool) Policy {
 	return &filterPolicy{combined: combine(p), keep: keep}
 }
@@ -35,6 +38,50 @@ func (f *filterPolicy) Pick(info Info, m *metadata.Snapshot) (metadata.Route, bo
 func (f *filterPolicy) Fallback(info Info, m *metadata.Snapshot) Plan {
 	return FilterPlan(f.policies[0].Fallback(info, m), f.keep)
 }
+
+// FilterHosts returns a policy that routes as p does, only to the hosts keep
+// reports true for: Pick's route when keep rejects its host, which sends the
+// request to Fallback, and the routes of Fallback's plan, read lazily, each
+// judged by its host as the request's snapshot holds it. A route whose host
+// the snapshot does not hold is dropped. The policy implements HostSelector:
+// it uses a host when p does and keep accepts it, so the session opens
+// pools only for those hosts. keep must be cheap, must not block, and must
+// answer the same for the same host while its configuration is unchanged,
+// as HostSelector.Uses must. It implements Validator and Learner as Filter's
+// does.
+func FilterHosts(p Policy, keep func(metadata.HostSnapshot) bool) Policy {
+	return &filterHostsPolicy{combined: combine(p), keep: keep}
+}
+
+type filterHostsPolicy struct {
+	keep func(metadata.HostSnapshot) bool
+	combined
+}
+
+// keeps reports whether keep accepts the host of r, as m holds it.
+func (f *filterHostsPolicy) keeps(r metadata.Route, m *metadata.Snapshot) bool {
+	h, ok := m.Host(r.HostID())
+	return ok && f.keep(h)
+}
+
+func (f *filterHostsPolicy) Pick(info Info, m *metadata.Snapshot) (metadata.Route, bool) {
+	r, ok := f.policies[0].Pick(info, m)
+	if !ok || !f.keeps(r, m) {
+		return metadata.Route{}, false
+	}
+	return r, true
+}
+
+func (f *filterHostsPolicy) Fallback(info Info, m *metadata.Snapshot) Plan {
+	return FilterPlan(f.policies[0].Fallback(info, m), func(r metadata.Route) bool { return f.keeps(r, m) })
+}
+
+func (f *filterHostsPolicy) usesLocal(h metadata.HostSnapshot, localDatacenter string) bool {
+	return usesHost(f.policies[0], h, localDatacenter) && f.keep(h)
+}
+
+// Uses reports whether p uses h and keep accepts it.
+func (f *filterHostsPolicy) Uses(h metadata.HostSnapshot) bool { return f.usesLocal(h, "") }
 
 // Prefer returns a policy that routes as p does, but tries the routes prefer
 // reports true for first, in p's order, and then p's other routes, in p's
@@ -229,4 +276,7 @@ var (
 	_ HostSelector = (*filterPolicy)(nil)
 	_ HostSelector = (*preferPolicy)(nil)
 	_ HostSelector = (*concatPolicy)(nil)
+	_ HostSelector = (*filterHostsPolicy)(nil)
+	_ Validator    = (*filterHostsPolicy)(nil)
+	_ Learner      = (*filterHostsPolicy)(nil)
 )

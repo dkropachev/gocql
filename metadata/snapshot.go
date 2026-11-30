@@ -304,18 +304,21 @@ func (s *Snapshot) Index(keyspace, name string) (*Index, bool) {
 
 // Replicas returns the replicas of token in keyspace.table, in placement
 // order, from the snapshot's own token ring or, for a tablet table, its own
-// tablets, as routing.ReplicaRoutes finds them. A tablet replica's ShardID
+// tablets, as routing.ReplicaPlan finds them. A tablet replica's ShardID
 // is its tablet's, and a vnode replica's the shard that owns token on the
 // host when HostSnapshot.Shards is known. Replica.Target pins a request to a
 // replica.
 //
-// A keyspace the snapshot does not hold, because it does not exist or is not
-// loaded, is a cql.ValidationError that wraps cqlerr.ErrNoKeyspace. A table
-// it does not hold is placed by its keyspace's token ring, as routing does
-// under ModeKeyspaces, except in a tablet keyspace, whose tables have their
-// own placement: there it is a cql.ValidationError that wraps
-// cqlerr.ErrNoTable. A token of a tablet table that no tablet the snapshot
-// holds covers is an error that wraps ErrPlacementUnknown.
+// An empty table names the keyspace's token ring, which places every table
+// of a vnode keyspace. A keyspace the snapshot does not hold, because it does
+// not exist or is not loaded, is a cql.ValidationError that wraps
+// cqlerr.ErrNoKeyspace. A table it does not hold is placed by its
+// keyspace's token ring, as routing does under ModeKeyspaces, except in a
+// tablet keyspace, whose tables have their own placement: there a table the
+// snapshot does not hold, or an empty table, is a cql.ValidationError that
+// wraps cqlerr.ErrNoTable. A token of a tablet table that no tablet the
+// snapshot holds covers is an error that wraps ErrPlacementUnknown.
+// TokenRanges finds the same placement.
 func (s *Snapshot) Replicas(keyspace, table string, token int64) ([]Replica, error) {
 	if s.empty() {
 		return nil, errNoSnapshot
@@ -358,8 +361,13 @@ func (s *Snapshot) Token(keyspace, table string, key ...cql.Value) (int64, error
 // one of its tablets, which the session learns from the responses to its
 // requests, so a tablet table's ranges are often incomplete: a token outside
 // them has no known replicas. gocql.Session.LoadPlacement loads them all.
-// A keyspace or table the snapshot does not hold is a cql.ValidationError
-// that wraps cqlerr.ErrNoKeyspace or cqlerr.ErrNoTable.
+//
+// It finds the placement Replicas finds: an empty table names the token
+// ring of a vnode keyspace, and a table the snapshot does not hold has its
+// vnode keyspace's ring. A keyspace the snapshot does not hold is a
+// cql.ValidationError that wraps cqlerr.ErrNoKeyspace; in a tablet keyspace,
+// a table the snapshot does not hold, or an empty table, is one that wraps
+// cqlerr.ErrNoTable.
 func (s *Snapshot) TokenRanges(keyspace, table string) (ranges []TokenRange, complete bool, err error) {
 	if s.empty() {
 		return nil, false, errNoSnapshot

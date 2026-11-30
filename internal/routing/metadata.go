@@ -318,7 +318,7 @@ func (m *MetadataSnapshot) Replicas(keyspace, table string, token int64) ([]meta
 	if m == nil {
 		return nil, cqlerr.ErrNoKeyspace
 	}
-	if _, _, err := routingRanges(m, keyspace, table); err != nil {
+	if _, _, err := publicRanges(m, keyspace, table); err != nil {
 		return nil, err
 	}
 	r, tablet := m.placementReplicas(keyspace, table, token)
@@ -419,11 +419,11 @@ func (m *MetadataSnapshot) Token(keyspace, table string, key ...cql.Value) (int6
 }
 
 // TokenRanges returns the token ranges of keyspace.table with their
-// replicas, from the snapshot's own placement, and whether they cover the
-// whole ring: a token ring does once it has a range, a tablet table only once
-// the snapshot holds every one of its tablets.
+// replicas, from the snapshot's own placement, as Replicas finds them, and
+// whether they cover the whole ring: a token ring does once it has a range,
+// a tablet table only once the snapshot holds every one of its tablets.
 func (m *MetadataSnapshot) TokenRanges(keyspace, table string) ([]metadata.TokenRange, bool, error) {
-	r, tablet, e := InternalMetadataSnapshotLookupRanges(m, keyspace, table)
+	r, tablet, e := publicRanges(m, keyspace, table)
 	if e != nil {
 		return nil, false, e
 	}
@@ -457,6 +457,28 @@ func tabletsComplete(tablets []metadata.TokenRange) bool {
 	}
 	return len(tablets) > 0 && next == math.MaxInt64
 }
+
+// publicRanges is routingRanges for the public lookups, Replicas and
+// TokenRanges, which take an empty table for a keyspace's token ring. A
+// tablet keyspace has no such ring: its tables each have their own
+// placement, so an empty table there is a cql.ValidationError that wraps
+// cqlerr.ErrNoTable.
+func publicRanges(m *MetadataSnapshot, keyspace, table string) ([]Span, bool, error) {
+	if m == nil {
+		return nil, false, cqlerr.ErrNoKeyspace
+	}
+	if table == "" {
+		ks := SnapshotData(m).InternalKeyspaces[keyspace]
+		if ks == nil {
+			return nil, false, keyspaceNotLoaded(keyspace)
+		}
+		if ks.Replication.TabletBased {
+			return nil, false, cqltype.TypeValidation("table", "%s is a tablet keyspace, whose tables each have their own placement, so a lookup must name a table: %w", keyspace, cqlerr.ErrNoTable)
+		}
+	}
+	return routingRanges(m, keyspace, table)
+}
+
 func InternalMetadataSnapshotLookupRanges(m *MetadataSnapshot, keyspace, table string) ([]Span, bool, error) {
 	if m == nil {
 		return nil, false, cqlerr.ErrNoKeyspace

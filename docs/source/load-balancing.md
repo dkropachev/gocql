@@ -47,8 +47,11 @@ that does not implement it uses every host. The built-in policy uses the
 hosts of its local datacenter, its own `Datacenter` or else the session's,
 and every host with `Remote.Allow` or without a local datacenter;
 `routing.SingleTarget` uses its target's host. `routing.Filter` and
-`routing.Prefer` use what the policy they wrap uses, and `routing.Concat`
-what any of its policies uses. So with
+`routing.Prefer` use what the policy they wrap uses, whatever routes they
+drop or reorder, `routing.FilterHosts(p, keep)` the hosts `p` uses that
+`keep` accepts, and `routing.Concat` what any of its policies uses. A
+`routing.PlanFunc` uses every host: wrap it in `FilterHosts` to narrow its
+pools. So with
 `WithLocalDatacenter("dc1")` and the default policy, a session holds no
 connection to the hosts of other datacenters. The session asks again when a
 host joins, comes up or changes datacenter. The host filter still decides
@@ -143,10 +146,9 @@ moving on is the plan's next Route. A plan takes routes from the snapshot, with
 `routing.ReplicaPlan` (the replicas of a request's token, each to the shard
 that owns the token when the host's sharding is known), which read the
 snapshot one route per `Next` without copying its hosts, so a plan a request
-abandons after its first route costs little. `routing.HostRoutes` and
-`routing.ReplicaRoutes` return the same routes in a slice, and
-`AppendReplicaRoutes` appends them to a buffer the policy reuses, one per
-concurrent call, as from a `sync.Pool`. `routing.RouteTo` gives one host,
+abandons after its first route costs little. `routing.Routes` collects a
+plan into a slice, and `AppendReplicaRoutes` appends the replica routes to a
+buffer the policy reuses, one per concurrent call, as from a `sync.Pool`. `routing.RouteTo` gives one host,
 or one shard of it, and `WithShardID` and `ShardOf` narrow a route.
 `Route.Datacenter` and `Route.Rack` name a route's locality, from the latest
 snapshot that indexed the host. `Snapshot.Locality()` returns the session's
@@ -158,37 +160,45 @@ from the `HostSnapshot.Up` of the snapshot at hand).
 `routing.FilterPlan` drops routes from a plan lazily, and `routing.Routes`
 ranges over one.
 
-Three combinators wrap whole policies, and forward `Validate` and `Learn` to
-the policies they wrap: `routing.Filter(p, keep)` drops the routes `keep`
-rejects from both `Pick` and `Fallback`, `routing.Prefer(p, prefer)` tries
-the routes `prefer` accepts first, and `routing.Concat(p1, p2, ...)` tries
-each policy's routes in turn, skipping repeats. `Concat` validates when at
-least one of its policies does, since its requests can then take that
-policy's routes, and fails with all their errors, joined, only when none
-does:
+Four combinators wrap whole policies, and forward `Validate` and `Learn` to
+the policies they wrap: `routing.FilterHosts(p, keep)` routes only to the
+hosts `keep` accepts and opens pools only for them, `routing.Filter(p, keep)`
+drops the routes `keep` rejects from both `Pick` and `Fallback` but leaves
+the pools as `p` has them, `routing.Prefer(p, prefer)` tries the routes
+`prefer` accepts first, and `routing.Concat(p1, p2, ...)` tries each
+policy's routes in turn, skipping repeats. `Concat` validates when at least
+one of its policies does, since its requests can then take that policy's
+routes, and fails with all their errors, joined, only when none does.
+Excluding hosts is `FilterHosts`'s job, since a host `Filter` drops still
+gets a pool:
 
 ```go
-// notDC2 is the default policy, except that it never routes to a host in
-// dc2.
+// notDC2 is the default policy, except that it never routes to, nor opens
+// a pool for, a host in dc2.
 func notDC2() routing.Policy {
-	return routing.Filter(routing.NewPolicy(routing.Options{}), func(r metadata.Route) bool {
-		return r.Datacenter() != "dc2"
+	return routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), func(h metadata.HostSnapshot) bool {
+		return h.Datacenter != "dc2"
 	})
 }
 ```
 
-A policy that keeps to the session's own datacenter reads it from the
-snapshot it is given, so it is configured once:
+A `PlanFunc` uses every host, so a plan function that keeps to one
+datacenter is wrapped in `FilterHosts`, which also keeps the session's pools
+there. `keep` sees a host, not a snapshot, so it names the datacenter; a plan
+that reads the session's own from `Snapshot.Locality` filters its routes with
+`FilterPlan` but has the session open pools to every host:
 
 ```go
-// local routes to the hosts of the session's local datacenter.
-local := routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
-	dc, _ := m.Locality()
-	return routing.FilterPlan(routing.HostPlan(m), func(r metadata.Route) bool {
-		return r.Datacenter() == dc
-	})
-})
+// local routes to the hosts of dc1, in the order of Hosts, and the session
+// opens pools only for them.
+local := routing.FilterHosts(routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
+	return routing.HostPlan(m)
+}), func(h metadata.HostSnapshot) bool { return h.Datacenter == "dc1" })
 ```
+
+`routing.PlanFor(p, info, snapshot)` returns the routes a session would try
+for a request under a policy, validating it first, as `routingtest.Plan`
+does in a policy's tests.
 
 Built-in routing follows a route to a replica's shard with a route to any shard
 of the same host, except for conditional requests, requests that name a shard
@@ -243,7 +253,7 @@ When more hints arrive than the driver can queue, it forgets every tablet it
 knows and relearns them from later responses; a plan already built then skips
 its remaining replicas, of tablets or of the token ring, and goes on with the
 hosts. A snapshot keeps its own tablets regardless: `Snapshot.Replicas`,
-`TokenRanges` and `routing.ReplicaRoutes` on a snapshot the application holds
+`TokenRanges` and `routing.ReplicaPlan` on a snapshot the application holds
 still answer from them.
 
 `config.ConfigBuilder.WithPartitioner(name, partitioner)` maps a partitioner
@@ -300,7 +310,7 @@ Each stage of a request has its own answer:
   `Snapshot.Token(keyspace, table, key...)` computes a partition's token from
   its partition-key values, `Snapshot.Replicas(keyspace, table, token)` lists
   its replicas, each a `metadata.Replica` with its host and shard, the same
-  ones `routing.ReplicaRoutes` routes to, and
+  ones `routing.ReplicaPlan` routes to, and
   `Snapshot.PartitionReplicas(keyspace, table, key...)` does both.
   `Replica.Target()` pins a request to one of them. A token of a tablet table whose tablet the
   session has not learned yet is `metadata.ErrPlacementUnknown`;

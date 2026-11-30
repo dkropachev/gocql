@@ -10,11 +10,12 @@
 // wrapping a built-in one, or adapt a function that builds a plan with
 // PlanFunc, and test it on snapshots from package routing/routingtest.
 // HostPlan and ReplicaPlan give a policy lazy plans of a snapshot's hosts and
-// of a token's replicas; HostRoutes, ReplicaRoutes, AppendReplicaRoutes and
-// RouteTo give it routes, and FilterPlan and Routes
-// work on plans. In a program that links no session, such as the tests of a
-// policy library that do not import routingtest, the built-in policies find
-// no route and fail validation, and those functions return no routes.
+// of a token's replicas; AppendReplicaRoutes and RouteTo give it routes, and
+// FilterPlan and Routes work on plans. PlanFor returns the routes a session
+// tries for a request under a policy. In a program that links no session,
+// such as the tests of a policy library that do not import routingtest, the
+// built-in policies find no route and fail validation, those functions
+// return no routes, and PlanFor fails.
 package routing
 
 import (
@@ -57,7 +58,10 @@ type Policy interface {
 // PlanFunc adapts a function that builds a request's whole plan to Policy:
 // Pick returns false, so every request starts with Fallback, which calls the
 // function. It suits a policy that has no cheap first route; one that has
-// should implement Pick, which a request tries without building a plan.
+// should implement Pick, which a request tries without building a plan. A
+// PlanFunc does not implement HostSelector, so the session opens pools for
+// every host; wrap it in FilterHosts to route to, and open pools for, only
+// some hosts.
 type PlanFunc func(Info, *metadata.Snapshot) Plan
 
 // Pick returns false: the request starts with Fallback's routes.
@@ -89,8 +93,9 @@ type Validator interface {
 // pool when it gets there, and waits for it, bounded by its context and the
 // connect timeout, when its plan has no route with a connection.
 //
-// Filter, Prefer and Concat implement it: Filter and Prefer use what the
-// policy they wrap uses, Concat what any of its policies uses.
+// Filter, FilterHosts, Prefer and Concat implement it: Filter and Prefer
+// use what the policy they wrap uses, FilterHosts the hosts of those that
+// its keep function accepts, and Concat what any of its policies uses.
 type HostSelector interface {
 	// Uses reports whether the policy may route a request to h. It must
 	// be cheap, must not block, and must answer the same for the same host
@@ -146,22 +151,13 @@ func SingleTarget(target metadata.Target) *Builtin {
 	return &Builtin{single: true, target: target}
 }
 
-// HostRoutes returns a route to every host of snapshot, to any shard, in
-// the order of metadata.Snapshot.Hosts. It includes hosts the session's host
-// filter rejects (metadata.Route.Enabled) and hosts that are down or have no
-// connection (metadata.Route.Usable); a request skips a route to a host the
-// filter rejects.
-func HostRoutes(snapshot *metadata.Snapshot) []metadata.Route {
-	hostRoutes, ok := link.Lookup[func(*metadata.Snapshot) []metadata.Route](link.HostRoutes)
-	if !ok {
-		return nil
-	}
-	return hostRoutes(snapshot)
-}
-
-// HostPlan returns a plan of the routes HostRoutes returns, in the same
-// order, that reads the snapshot one route per Next instead of copying every
-// host first: the cheap way for a policy's Fallback to end with every host.
+// HostPlan returns a plan of a route to every host of snapshot, to any
+// shard, in the order of metadata.Snapshot.Hosts, that reads the snapshot
+// one route per Next instead of copying every host first: the cheap way for
+// a policy's Fallback to end with every host. It includes hosts the
+// session's host filter rejects (metadata.Route.Enabled) and hosts that are
+// down or have no connection (metadata.Route.Usable); a request skips a
+// route to a host the filter rejects. Routes collects it into a slice.
 func HostPlan(snapshot *metadata.Snapshot) Plan {
 	hostPlan, ok := link.Lookup[func(*metadata.Snapshot) Plan](link.HostPlan)
 	if !ok {
@@ -170,10 +166,19 @@ func HostPlan(snapshot *metadata.Snapshot) Plan {
 	return hostPlan(snapshot)
 }
 
-// ReplicaPlan returns a plan of the routes ReplicaRoutes returns, in the
-// same order, that resolves one replica per Next instead of building every
-// route first. A plan that should end with every host follows it with
-// HostPlan, which returns the replicas again, skipping those already tried.
+// ReplicaPlan returns a plan of routes to the replicas of the token of the
+// request info describes, each to the replica's shard: the one tablet
+// placement names, or for a vnode replica the shard that owns the token on
+// the host, from metadata.HostSnapshot.Shards. A route goes to any shard
+// when the host's sharding is not known. The plan is empty when info has no
+// token, keyspace or table, or when no replica of the token is known. Like
+// HostPlan, it includes replicas the host filter rejects and replicas that
+// are down. It reads the snapshot's own placement, as
+// metadata.Snapshot.Replicas does, resolving one replica per Next instead of
+// building every route first. A plan that should end with every host
+// follows it with HostPlan, which returns the replicas again, skipping those
+// already tried. AppendReplicaRoutes returns the same routes in a slice
+// without allocating, for a policy's Pick.
 func ReplicaPlan(snapshot *metadata.Snapshot, info Info) Plan {
 	replicaPlan, ok := link.Lookup[func(*metadata.Snapshot, Info) Plan](link.ReplicaPlan)
 	if !ok {
@@ -182,22 +187,8 @@ func ReplicaPlan(snapshot *metadata.Snapshot, info Info) Plan {
 	return replicaPlan(snapshot, info)
 }
 
-// ReplicaRoutes returns routes to the replicas of the token of the request
-// info describes, each to the replica's shard: the one tablet placement
-// names, or for a vnode replica the shard that owns the token on the host,
-// from metadata.HostSnapshot.Shards. A route goes to any shard when the
-// host's sharding is not known. It returns none when info has no token,
-// keyspace or table, or when no replica of the token is known; HostRoutes
-// then gives every host. Like HostRoutes, it includes replicas the host
-// filter rejects and replicas that are down. It reads the snapshot's own
-// placement, as metadata.Snapshot.Replicas does. AppendReplicaRoutes does the
-// same without allocating, for a policy's Pick.
-func ReplicaRoutes(snapshot *metadata.Snapshot, info Info) []metadata.Route {
-	return AppendReplicaRoutes(nil, snapshot, info)
-}
-
-// AppendReplicaRoutes appends the routes ReplicaRoutes returns to dst and
-// returns the extended slice, so that a policy can reuse a buffer across
+// AppendReplicaRoutes appends the routes of ReplicaPlan, in its order, to
+// dst and returns the extended slice, so that a policy can reuse a buffer across
 // requests. Pick and Fallback may run concurrently, so a buffer must not be
 // shared between calls in flight: take one from a sync.Pool, for example.
 func AppendReplicaRoutes(dst []metadata.Route, snapshot *metadata.Snapshot, info Info) []metadata.Route {
@@ -233,6 +224,28 @@ func RouteTo(snapshot *metadata.Snapshot, target metadata.Target) (metadata.Rout
 		}
 	}
 	return r.WithShardID(shard), true
+}
+
+// PlanFor returns the routes a session would try, in order, for the request
+// info describes under p over snapshot, as the session builds the plan: p's
+// Validate first, when p implements Validator and info pins no host, then
+// the route p.Pick gives, then the routes of p.Fallback without that one,
+// each route once. A request that pins a host (info.Target) follows that
+// host alone, whatever the policy. It returns Validate's error, as the
+// request would fail with, and a cql.ValidationError for a nil p or in a
+// program that links no session. It builds the whole plan, so it suits
+// tests, diagnostics and tools that show where a request goes, not a
+// request's hot path; to learn a token's replicas, call
+// metadata.Snapshot.Replicas.
+func PlanFor(p Policy, info Info, snapshot *metadata.Snapshot) ([]metadata.Route, error) {
+	if p == nil {
+		return nil, &cql.ValidationError{Field: "policy", Err: errors.New("nil routing.Policy")}
+	}
+	plan, ok := link.Lookup[func(Policy, Info, *metadata.Snapshot) ([]metadata.Route, error)](link.PlanRoutes)
+	if !ok {
+		return nil, errNoSession
+	}
+	return plan(p, info, snapshot)
 }
 
 // Routes returns the routes plan has left, in order, as an iterator that

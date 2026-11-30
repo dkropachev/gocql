@@ -11,6 +11,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/execopt"
 	implRouting "github.com/scylladb/gocql/v2/internal/routing"
 	"github.com/scylladb/gocql/v2/metadata"
@@ -72,8 +73,15 @@ func testIfPolicyInitializedProperly(t *testing.T, cluster config.Config, keyspa
 		t.Fatal(err)
 	}
 	metadata = session.Metadata()
+	// An empty table names a vnode keyspace's token ring; a tablet keyspace
+	// has none, its tables each having their own placement.
+	replication, _ := metadata.Replication(keyspace)
 	ranges, complete, err := metadata.TokenRanges(keyspace, "")
-	if err != nil || len(ranges) == 0 || !complete {
+	if replication.TabletBased {
+		if !errors.Is(err, cqlerr.ErrNoTable) {
+			t.Fatalf("TokenRanges of tablet keyspace %s without a table: %v, want ErrNoTable", keyspace, err)
+		}
+	} else if err != nil || len(ranges) == 0 || !complete {
 		t.Fatalf("token-aware metadata has no keyspace ranges: %v", err)
 	}
 	for _, tokenRange := range ranges {
