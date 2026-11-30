@@ -781,12 +781,18 @@ func buildControlPlaneReport(cfg *InternalClusterSettings, typed *connectivity.C
 			timeout.ServerSideMs = &ms
 		}
 	}
+	// A schema change that does not wait for agreement reports 0, "do not
+	// wait", whatever bound Session.AwaitSchemaAgreement keeps.
+	agreement := cfg.MaxWaitSchemaAgreement.Milliseconds()
+	if cfg.NoSchemaChangeWait {
+		agreement = 0
+	}
 	return controlPlaneReport{
 		Queries: controlPlaneQueriesReport{System: systemQueriesReport{Timeout: timeout}},
 		Schema: controlPlaneSchemaReport{
 			// Always emitted, including 0: the schema documents 0 as meaningful
 			// ("do not wait for agreement"), not as "unset".
-			Agreement: schemaAgreementReport{TimeoutMs: cfg.MaxWaitSchemaAgreement.Milliseconds()},
+			Agreement: schemaAgreementReport{TimeoutMs: agreement},
 		},
 	}
 }

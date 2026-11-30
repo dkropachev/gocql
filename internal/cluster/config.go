@@ -60,6 +60,7 @@ func InternalConnectCluster(ctx context.Context, config implSettings.Config, ini
 	legacy.DisableInitialHostLookup = !config.Metadata.InitialDiscovery
 	legacy.MetadataSchemaRequestTimeout = config.Metadata.RequestTimeout
 	legacy.MaxWaitSchemaAgreement = config.Metadata.AgreementTimeout
+	legacy.NoSchemaChangeWait = !config.Metadata.AutomaticAgreement
 	legacy.Events.DisableNodeStatusEvents = !config.Metadata.StatusEvents
 	legacy.Events.DisableTopologyEvents = !config.Metadata.TopologyEvents
 	legacy.Events.DisableSchemaEvents = !config.Metadata.SchemaEvents
