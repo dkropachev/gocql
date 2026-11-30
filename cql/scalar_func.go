@@ -20,10 +20,12 @@ import (
 //
 // encode writes the value's body with the ValueWriter, such as with Write or
 // Uint64; ValueWriter.Type tells which of kinds the column is. decode gets
-// the body as a slice it owns, a copy of the response's bytes, so the value
-// may keep it, and is called for an empty value too. Write a Decoder
-// directly to read the body without copying. It fails at CheckType for an
-// empty kinds or a nil function.
+// the body as a slice that borrows the response, as UnmarshalText and
+// UnmarshalBinary get theirs: it must copy any part of it the value keeps,
+// since the response's storage is reused. It is called for an empty value
+// too. Decoding copies the body only when the response holds it in more
+// than one piece. It fails at CheckType for an empty kinds or a nil
+// function.
 func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode func(b []byte) (T, error)) Codec[T] {
 	return funcScalarCodec[T]{kinds: slices.Clone(kinds), encode: encode, decode: decode}
 }
@@ -58,8 +60,36 @@ func TextMarshalerCodec[T any, PT interface {
 			err := PT(&v).UnmarshalText(b)
 			return v, err
 		},
-		borrow: true,
-		text:   true,
+		text: true,
+	}
+}
+
+// BinaryMarshalerCodec returns a codec of T for a blob column that writes
+// the bytes of T's MarshalBinary and reads them with UnmarshalBinary on a
+// new T, as TextMarshalerCodec does for text. NULL fails with ErrNull and a
+// value clones as it is, as for ScalarCodec. UnmarshalBinary gets a slice
+// that borrows the response, so it must copy what it keeps, as the
+// encoding.BinaryUnmarshaler contract says.
+func BinaryMarshalerCodec[T any, PT interface {
+	*T
+	encoding.BinaryMarshaler
+	encoding.BinaryUnmarshaler
+}]() Codec[T] {
+	return funcScalarCodec[T]{
+		kinds: []Kind{KindBlob},
+		encode: func(w *ValueWriter, v T) error {
+			b, err := PT(&v).MarshalBinary()
+			if err != nil {
+				return err
+			}
+			_, err = w.Write(b)
+			return err
+		},
+		decode: func(b []byte) (T, error) {
+			var v T
+			err := PT(&v).UnmarshalBinary(b)
+			return v, err
+		},
 	}
 }
 
@@ -84,9 +114,6 @@ type funcScalarCodec[T any] struct {
 	encode func(*ValueWriter, T) error
 	decode func([]byte) (T, error)
 	kinds  []Kind
-	// borrow passes decode the response's bytes when they are contiguous,
-	// instead of a copy.
-	borrow bool
 	// text validates the decoded bytes as text or ascii.
 	text bool
 }
@@ -120,10 +147,10 @@ func (c funcScalarCodec[T]) Decode(r ValueReader) (T, error) {
 	if err := requirePresent(r); err != nil {
 		return zero, err
 	}
-	var b []byte
-	if data, ok := r.body.Contiguous(); ok && c.borrow {
-		b = data
-	} else {
+	// decode borrows the response's bytes; only a body in more than one
+	// piece is copied.
+	b, ok := r.body.Contiguous()
+	if !ok {
 		b = make([]byte, r.body.Len())
 		if _, err := r.body.CopyTo(b); err != nil {
 			return zero, err

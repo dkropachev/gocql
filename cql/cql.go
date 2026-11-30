@@ -46,7 +46,7 @@
 // It carries its DataType and cell state explicitly; the constructors
 // (BooleanValue, TextValue, ListValue, UDTValue, ...) validate the payload, so
 // binding does not check it again. DynamicParams and NamedDynamicParams bind
-// []Value and []ValueField, DynamicRows decodes a DynamicRow, and DynamicCodec
+// []Value and []ValueField, DynamicRows decodes a DynamicRow, and ValueCodec
 // encodes and decodes a single Value, as in Statement[[]Value, DynamicRow].
 // A Value binds a cell by the rules of the typed codecs: an integer binds any
 // integer type and a float either float type, with a range check, text and

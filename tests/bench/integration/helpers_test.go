@@ -1343,7 +1343,7 @@ func (v serializationRaw) State() cql.CellState { return v.state }
 type serializationRawDecoder struct{}
 
 func (serializationRawDecoder) CheckType(t cql.DataType) error {
-	return cql.DynamicCodec.CheckType(t)
+	return cql.ValueCodec.CheckType(t)
 }
 func (serializationRawDecoder) Decode(r cql.ValueReader) (serializationRaw, error) {
 	body, err := r.Bytes().Copy()

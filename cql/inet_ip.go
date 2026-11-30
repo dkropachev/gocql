@@ -8,13 +8,14 @@ import (
 	"net/netip"
 )
 
-// InetIPCodec maps inet to net.IP, the default codec of net.IP struct
+// IPCodec maps inet to net.IP, the default codec of net.IP struct
 // fields, which therefore map an inet column and not a blob. A nil net.IP
 // encodes NULL and NULL decodes to nil; an IPv4 address, in its 4-byte or
 // 16-byte form, encodes as 4 bytes, and any other length than 4 or 16 fails.
-// A decoded net.IP is a new 4- or 16-byte slice. InetCodec maps
-// netip.Addr, which does not allocate.
-var InetIPCodec Codec[net.IP] = inetIPCodec{}
+// A decoded net.IP is a new 4- or 16-byte slice. AddrCodec maps
+// netip.Addr, which does not allocate. A `codec=InetIPCodec` tag, its name
+// before the thirteenth review pass, still names it.
+var IPCodec Codec[net.IP] = inetIPCodec{}
 
 type inetIPCodec struct{}
 
@@ -37,7 +38,7 @@ func (inetIPCodec) Encode(w *ValueWriter, v net.IP) error {
 	return encodeInet(w, addr)
 }
 
-// inetIPAddr converts v to the netip.Addr InetCodec encodes.
+// inetIPAddr converts v to the netip.Addr AddrCodec encodes.
 func inetIPAddr(v net.IP) (netip.Addr, error) {
 	if v4 := v.To4(); v4 != nil {
 		return netip.AddrFrom4([4]byte(v4)), nil
@@ -55,7 +56,7 @@ func (c inetIPCodec) Decode(r ValueReader) (net.IP, error) {
 	if r.err == nil && r.state == CellNull {
 		return nil, checkBytesAlive(r.Bytes())
 	}
-	addr, err := InetCodec.Decode(r)
+	addr, err := AddrCodec.Decode(r)
 	if err != nil {
 		return nil, err
 	}
@@ -82,9 +83,9 @@ func (c inetIPCodec) compileValueDecoder(t DataType) (Decoder[net.IP], error) {
 
 func (c inetIPCodec) fieldCodec() derived { return deriveCodec[net.IP](c) }
 
-// StreamInetIP decodes inet into a newly allocated net.IP, as InetIPCodec
+// StreamIP decodes inet into a newly allocated net.IP, as IPCodec
 // does: NULL decodes to nil.
-var StreamInetIP StreamDecoder[net.IP] = streamInetIPCodec{}
+var StreamIP StreamDecoder[net.IP] = streamInetIPCodec{}
 
 type streamInetIPCodec struct{}
 type streamInetIPPlan struct {
@@ -93,7 +94,7 @@ type streamInetIPPlan struct {
 }
 
 func (streamInetIPCodec) Compile(t DataType) (CompiledStreamValue[net.IP], error) {
-	p, err := StreamInet.Compile(t)
+	p, err := StreamAddr.Compile(t)
 	if err != nil {
 		return nil, err
 	}

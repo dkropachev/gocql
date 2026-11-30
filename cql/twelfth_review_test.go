@@ -375,7 +375,7 @@ func TestValueField(t *testing.T) {
 // TestNullValueMessage checks that a NULL Value accessor error has one
 // "gocql:" prefix and still matches ErrNull.
 func TestNullValueMessage(t *testing.T) {
-	null := CodecTestMust(decodeValue(CodecTestMust(encodedBody(IntType, CellNull, nil)), DynamicCodec))
+	null := CodecTestMust(decodeValue(CodecTestMust(encodedBody(IntType, CellNull, nil)), ValueCodec))
 	_, err := null.Int64()
 	if !errors.Is(err, ErrNull) || strings.Count(err.Error(), "gocql:") != 1 {
 		t.Fatalf("NULL Int64: %v", err)

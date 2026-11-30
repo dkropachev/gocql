@@ -57,6 +57,20 @@ func SliceCodec[T any](element Codec[T]) Codec[[]T] {
 	}
 }
 
+// SliceEncoder encodes a []T as a list, a set or a vector, whichever the
+// column is when it is compiled, as SliceCodec does, with an element
+// encoder.
+func SliceEncoder[T any](element Encoder[T]) Encoder[[]T] {
+	return sequenceEncoder[T]{kind: anySequence, element: element}
+}
+
+// SliceDecoder decodes a list, a set or a vector into a []T, whichever the
+// column is when it is compiled, as SliceCodec does, with an element
+// decoder.
+func SliceDecoder[T any](element Decoder[T]) Decoder[[]T] {
+	return sequenceDecoder[T]{kind: anySequence, element: element}
+}
+
 func (c sliceCodec[T]) CheckType(typ DataType) error {
 	perfCheckType()
 	if _, err := c.enc.compileValueEncoder(typ); err != nil {

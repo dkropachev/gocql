@@ -129,7 +129,7 @@ func TestInferBindMarkers(t *testing.T) {
 			"named Param": Params(Param("id", UUIDCodec, func(r row) UUID { return r.ID })),
 			"ParamsOf":    MustParamsOf[row](),
 			"gap":         Params(ParamAt(1, UUIDCodec, func(r row) UUID { return r.ID })),
-			"dynamic":     OneParam(DynamicCodec),
+			"dynamic":     OneParam(ValueCodec),
 			"struct":      OneParamOf[row](),
 		} {
 			_, ok, err := inferBindMarkers(encoder)

@@ -219,7 +219,7 @@ func TestStream(t *testing.T) {
 			if !left.Equal(right) {
 				t.Fatal("equivalent shared descriptors differ")
 			}
-			if err := DynamicCodec.CheckType(left); err != nil {
+			if err := ValueCodec.CheckType(left); err != nil {
 				t.Fatal(err)
 			}
 			plan := CodecTestMust(compileStreamValidation(left, 0))
@@ -240,7 +240,7 @@ func TestStream(t *testing.T) {
 			if _, err := compileStreamValidation(left, 0); err == nil {
 				t.Fatal("excessive descriptor depth accepted")
 			}
-			if err := DynamicCodec.CheckType(left); err == nil {
+			if err := ValueCodec.CheckType(left); err == nil {
 				t.Fatal("excessive dynamic descriptor depth accepted")
 			}
 		})
@@ -674,8 +674,8 @@ func TestStream(t *testing.T) {
 			streamScalarCase(t, KindDuration, DurationCodec, StreamDuration, Duration{Months: math.MinInt32, Days: math.MinInt32, Nanoseconds: math.MinInt64})
 			streamScalarCase(t, KindUUID, UUIDCodec, StreamUUID, UUID{1, 2, 3, 4, 5})
 			streamScalarCase(t, KindTimeUUID, TimeUUIDCodec, StreamTimeUUID, TimeUUID(newTimeUUID()))
-			streamScalarCase(t, KindInet, InetCodec, StreamInet, netip.MustParseAddr("2001:db8::1"))
-			streamScalarCase(t, KindInet, InetCodec, StreamInet, netip.MustParseAddr("127.0.0.1"))
+			streamScalarCase(t, KindInet, AddrCodec, StreamAddr, netip.MustParseAddr("2001:db8::1"))
+			streamScalarCase(t, KindInet, AddrCodec, StreamAddr, netip.MustParseAddr("127.0.0.1"))
 			var badBool bool
 			if err := StreamDecodeFixture(t, FoundationScalar(t, KindBoolean), StreamBool, streamCellBytes([]byte{2}), &badBool, 1); err == nil {
 				t.Fatal("invalid boolean accepted")

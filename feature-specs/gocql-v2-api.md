@@ -407,8 +407,8 @@ var TimestampTimeCodec Codec[time.Time] // timestamp: UTC, millisecond instant; 
 var DurationCodec Codec[Duration]
 var UUIDCodec Codec[UUID]                     // uuid and timeuuid; version 1 checked into timeuuid
 var TimeUUIDCodec Codec[TimeUUID]
-var InetCodec Codec[netip.Addr]
-var InetIPCodec Codec[net.IP]           // inet; nil is NULL; the net.IP field default
+var AddrCodec Codec[netip.Addr]
+var IPCodec Codec[net.IP]           // inet; nil is NULL; the net.IP field default
 var VarintCodec Codec[Varint]            // decodes an owned Varint
 var VarintViewCodec Codec[Bytes]         // varint body as a borrowed view
 var VarintBigIntCodec Codec[*big.Int]    // varint; nil is NULL
@@ -421,8 +421,9 @@ func ConvertCodec[A, B any](Codec[B], func(A) (B, error), func(B) (A, error)) Co
 func ConvertEncoder[A, B any](Encoder[B], func(A) (B, error)) Encoder[A]
 func ConvertDecoder[A, B any](Decoder[B], func(B) (A, error)) Decoder[A]
 var TimeDurationCodec Codec[time.Duration] // duration without months or days; time in [0, 24h)
-func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode func([]byte) (T, error)) Codec[T]
+func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode func([]byte) (T, error)) Codec[T] // decode borrows
 func TextMarshalerCodec[T any, PT interface{ *T; encoding.TextMarshaler; encoding.TextUnmarshaler }]() Codec[T]
+func BinaryMarshalerCodec[T any, PT interface{ *T; encoding.BinaryMarshaler; encoding.BinaryUnmarshaler }]() Codec[T]
 type NullDecoder[T any] interface{ DecodeNull(DataType) (T, error) } // opts a Decoder in to NULL
 func ValueAs[T any](Value, Decoder[T]) (T, error)
 func ValueOf[T any](DataType, Encoder[T], T) (Value, error)
@@ -482,7 +483,7 @@ unmarshals back to it; Nullable represents NULL.
 VectorType has Kind KindVector, a driver-defined kind that is not a native
 protocol type ID, plus Dimension. The zero DataType has Kind KindInvalid,
 also driver-defined. CustomType(class) is a KindCustom type whose values are
-opaque bytes, which ByteSliceCodec, BytesViewCodec and DynamicCodec read;
+opaque bytes, which ByteSliceCodec, BytesViewCodec and ValueCodec read;
 result metadata maps the classes of native types and vectors specially and
 any other class to CustomType. ScalarType(KindCustom) fails.
 
@@ -556,11 +557,17 @@ func (t Text) Copy() (string, error)  // the one way to extract an owned string
 
 type Entry[K, V any] struct { Key K; Value V }
 func SliceCodec[T any](Codec[T]) Codec[[]T] // list, set or vector, per the column
+func SliceEncoder[T any](Encoder[T]) Encoder[[]T]
+func SliceDecoder[T any](Decoder[T]) Decoder[[]T]
 func PointerCodec[T any](Codec[T]) Codec[*T] // nil is NULL
+func PointerEncoder[T any](Encoder[T]) Encoder[*T]
+func PointerDecoder[T any](Decoder[T]) Decoder[*T]
 func ListCodec[T any](Codec[T]) Codec[[]T]
 func SetCodec[T any](Codec[T]) Codec[[]T]
 func MapEntriesCodec[K, V any](Codec[K], Codec[V]) Codec[[]Entry[K, V]]
 func MapCodec[K comparable, V any](Codec[K], Codec[V]) Codec[map[K]V]
+func MapEncoder[K comparable, V any](Encoder[K], Encoder[V]) Encoder[map[K]V]
+func MapDecoder[K comparable, V any](Decoder[K], Decoder[V]) Decoder[map[K]V]
 func VectorCodec[T any](Codec[T]) Codec[[]T]
 func ListEncoder[T any](Encoder[T]) Encoder[[]T]
 func SetEncoder[T any](Encoder[T]) Encoder[[]T]
@@ -575,6 +582,7 @@ func TupleDecoder[T any](RowDecoder[T]) Decoder[T]
 func TupleCodec[T any](ParamEncoder[T], RowDecoder[T]) Codec[T]
 func UDTEncoder[T any](ParamEncoder[T], ...StructOption) Encoder[T] // UDTName, IgnoreUnknownFields, AllowMissingFields
 func UDTDecoder[T any](RowDecoder[T], ...StructOption) Decoder[T]
+func UDTCodec[T any](ParamEncoder[T], RowDecoder[T], ...StructOption) Codec[T]
 ```
 
 MapCodec decodes into a Go map: a repeated key fails decoding, NULL is an
@@ -1267,7 +1275,7 @@ var StreamTimestamp StreamDecoder[Timestamp]
 var StreamDuration StreamDecoder[Duration]
 var StreamUUID StreamDecoder[UUID] // uuid and timeuuid
 var StreamTimeUUID StreamDecoder[TimeUUID]
-var StreamInet StreamDecoder[netip.Addr]
+var StreamAddr StreamDecoder[netip.Addr]
 var StreamTextBytes StreamDecoder[[]byte] // text and ascii; incremental UTF-8 or ASCII check
 var StreamByteSlice StreamDecoder[[]byte]
 var StreamVarintBytes StreamDecoder[[]byte] // exact signed two's-complement bytes

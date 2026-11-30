@@ -94,9 +94,9 @@ func TestNullDecoderRule(t *testing.T) {
 			"Pointer":    PointerCodec(Int32Codec),
 			"List":       ListCodec(Int32Codec),
 			"Map":        MapCodec(StringCodec, Int32Codec),
-			"Dynamic":    DynamicCodec,
+			"Dynamic":    ValueCodec,
 			"ByteSlice":  ByteSliceCodec,
-			"InetIP":     InetIPCodec,
+			"InetIP":     IPCodec,
 			"VarintBig":  VarintBigIntCodec,
 			"CodecOfPtr": MustCodecOf[*int32](),
 		} {
@@ -233,11 +233,11 @@ func TestCommonFieldTypes(t *testing.T) {
 		if got := decodeTestRow(t, columns, MustRowOf[row](), null); got.IP != nil {
 			t.Fatalf("NULL decoded %v", got.IP)
 		}
-		if _, err := encodeValueOwned(InetType, InetIPCodec, net.IP{1, 2, 3}); err == nil {
+		if _, err := encodeValueOwned(InetType, IPCodec, net.IP{1, 2, 3}); err == nil {
 			t.Fatal("encoded a 3-byte net.IP")
 		}
-		if err := InetIPCodec.CheckType(BlobType); err == nil {
-			t.Fatal("InetIPCodec accepted blob")
+		if err := IPCodec.CheckType(BlobType); err == nil {
+			t.Fatal("IPCodec accepted blob")
 		}
 	})
 	t.Run("DateTime", func(t *testing.T) {
@@ -306,8 +306,10 @@ func TestScalarCodecContract(t *testing.T) {
 	body := []byte("abc")
 	v := CodecTestMust(decodeValue(CodecTestMust(encodedBody(BlobType, CellPresent, body)), c))
 	body[0] = 'z'
-	if v != "abc" || string(kept) != "abc" {
-		t.Fatalf("decode did not own its bytes: %q %q", v, kept)
+	// decode borrows the body since the thirteenth review pass: the
+	// string it built is a copy, the slice it kept is not.
+	if v != "abc" || string(kept) != "zbc" {
+		t.Fatalf("decode did not borrow its bytes: %q %q", v, kept)
 	}
 	if _, err := decodeValue(CodecTestMust(encodedBody(BlobType, CellNull, nil)), c); !errors.Is(err, ErrNull) {
 		t.Fatalf("NULL: %v", err)
@@ -386,12 +388,12 @@ func TestCustomTypes(t *testing.T) {
 	if got := CodecTestMust(decodeValue(encoded, BytesViewCodec)); !bytes.Equal(CodecTestMust(got.Copy()), body) {
 		t.Fatal("BytesViewCodec")
 	}
-	dyn := CodecTestMust(decodeValue(encoded, DynamicCodec))
+	dyn := CodecTestMust(decodeValue(encoded, ValueCodec))
 	if b, err := dyn.Bytes(); err != nil || !bytes.Equal(b, body) || !dyn.Type().Equal(typ) || dyn.String() != "0x010203" {
-		t.Fatalf("DynamicCodec %v %x %v", dyn, b, err)
+		t.Fatalf("ValueCodec %v %x %v", dyn, b, err)
 	}
-	if again := CodecTestMust(encodeValueOwned(typ, DynamicCodec, dyn)); !bytes.Equal(CodecTestMust(again.Bytes().Copy()), body) {
-		t.Fatal("DynamicCodec encode")
+	if again := CodecTestMust(encodeValueOwned(typ, ValueCodec, dyn)); !bytes.Equal(CodecTestMust(again.Bytes().Copy()), body) {
+		t.Fatal("ValueCodec encode")
 	}
 	if err := StringCodec.CheckType(typ); err == nil {
 		t.Fatal("StringCodec accepted a custom type")

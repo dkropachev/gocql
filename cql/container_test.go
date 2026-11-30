@@ -100,7 +100,7 @@ func TestContainer(t *testing.T) {
 		decoder := ListDecoder(TupleDecoder(PairRows(OneColumn(TextViewCodec), OneColumn(BytesViewCodec))))
 		seq := CodecTestMust(decodeValue(borrowed, decoder))
 		values := decoder.Clone(seq)
-		dynamic := CodecTestMust(DynamicCodec.Decode(valueReaderFromLease(list, CellPresent, bytesChain(encoded.body), lease)))
+		dynamic := CodecTestMust(ValueCodec.Decode(valueReaderFromLease(list, CellPresent, bytesChain(encoded.body), lease)))
 		dynamicValues := dynamicTestDetach(dynamic.Elements(), cloneValue)
 		lease.Release()
 		if values[0].First.string() != "one" || !bytes.Equal(values[1].Second.ownedBytes(), []byte("more")) {

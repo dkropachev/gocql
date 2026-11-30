@@ -302,7 +302,7 @@ func TestVector(t *testing.T) {
 				vectorCase("varchar", "varchar", serializationString, []string{"abc", "def", "ghi"}, nil),
 				vectorCase("varint", "varint", uintVarint, []uint64{1234, 123498765, 18446744073709551615}, nil),
 				vectorCase("timeuuid", "timeuuid", cql.TimeUUIDCodec, []cql.TimeUUID{cql.TimeUUID(cql.NewTimeUUID()), cql.TimeUUID(cql.NewTimeUUID()), cql.TimeUUID(cql.NewTimeUUID())}, nil),
-				vectorCase("inet", "inet", cql.InetCodec, []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("192.168.1.1"), netip.MustParseAddr("8.8.8.8")}, nil),
+				vectorCase("inet", "inet", cql.AddrCodec, []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("192.168.1.1"), netip.MustParseAddr("8.8.8.8")}, nil),
 				vectorCase("date", "date", serializationDate, dates, nil),
 				vectorCase("time", "timestamp", serializationTimestamp, times, nil),
 				vectorCase("smallint", "smallint", cql.Int16Codec, []int16{127, 256, -1234}, nil),

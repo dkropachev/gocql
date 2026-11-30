@@ -9,7 +9,7 @@ read from metadata.
 Text and varchar are one CQL type, `KindText`: a column declared either way
 has that kind. `CustomType("com.example.MyType")` is a custom type of a
 server-side class, kind `KindCustom`, whose values are opaque bytes:
-`ByteSliceCodec`, `BytesViewCodec` and `DynamicCodec` read and write them,
+`ByteSliceCodec`, `BytesViewCodec` and `ValueCodec` read and write them,
 `DataType.CustomClass` returns the class, `String` quotes it and
 `ParseDataType` parses it quoted. Result metadata maps the classes of native
 types, such as `DurationType`, and vectors to those types, and any other
@@ -45,8 +45,8 @@ NULL. In a stream, `cql.StreamByteSlice` reads a NULL blob as an empty slice
 that keeps its capacity, the same as an empty blob; streaming code that must
 tell them apart uses `cql.StreamNullable(cql.StreamByteSlice)` (a
 `Nullable[[]byte]` field in `cql.StreamRowOf`) or `cql.StreamEncoded`, whose
-`StreamCell` carries the cell state. `InetIPCodec` maps inet to `net.IP`, nil for NULL;
-`InetCodec` maps it to `netip.Addr`. The text codecs, `StreamTextBytes` included, map both text and
+`StreamCell` carries the cell state. `IPCodec` maps inet to `net.IP`, nil for NULL;
+`AddrCodec` maps it to `netip.Addr`. The text codecs, `StreamTextBytes` included, map both text and
 ascii, and check a value is valid UTF-8 for text and ASCII for ascii.
 `UUIDCodec` maps uuid and timeuuid; it rejects encoding a UUID that is not
 version 1 into a timeuuid. Collection decoders eagerly produce slices whose payload elements may borrow pages;
@@ -146,9 +146,9 @@ a field's column by its `cql:"name"` tag or, untagged, by its name in
 snake_case as gocqlx does: `CreatedAt` maps `created_at` and `UserID`
 `user_id`. A field's codec is derived from its Go type, recursively. A leaf
 type has a built-in codec: `cql.Value` (a column of any type, with
-`DynamicCodec`), the Go scalars, `string`, `[]byte`, `cql.Text`
+`ValueCodec`), the Go scalars, `string`, `[]byte`, `cql.Text`
 and `cql.Bytes` (borrowed views, `TextViewCodec` and `BytesViewCodec`), the
-cql scalar types, `netip.Addr`, `net.IP` (an inet with `InetIPCodec`, nil
+cql scalar types, `netip.Addr`, `net.IP` (an inet with `IPCodec`, nil
 for NULL, not a blob), `*big.Int`, `time.Time` (a timestamp or a date with
 `TimestampTimeCodec`, which decodes a UTC time, or midnight UTC of a date,
 encodes the instant truncated to the millisecond, or into a date a time at
@@ -173,7 +173,9 @@ set, `cql.Pair[A, B]` a two-member tuple (`PairCodec`), and the forms nest:
 `[][]int32`, `map[string][]Status` or `*Nullable[[]string]`. Any other
 struct maps a UDT or a tuple, whichever the column is; see below. A
 `codec=` tag naming a leaf codec, such as `codec=ASCIIStringCodec`, applies
-to the leaves it maps. A `BindValue[V]` field binds a `V`, NULL or UNSET;
+to the leaves it maps; `codec=InetCodec`, `codec=InetIPCodec` and
+`codec=DynamicCodec` still name `AddrCodec`, `IPCodec` and `ValueCodec`, and
+a `stream=` tag takes `Addr` and `IP` beside `Inet` and `InetIP`. A `BindValue[V]` field binds a `V`, NULL or UNSET;
 it only binds parameters, so `RowOf` rejects it, and it is only ever a
 field's own type. `cql.Bind(v)`, `cql.BindNull[T]()` and `cql.BindUnset[T]()`
 build one and `Get` reads it; its zero value binds UNSET, so a struct of

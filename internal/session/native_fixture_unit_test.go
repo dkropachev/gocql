@@ -63,7 +63,7 @@ func encodeFixtureCell(info cqltype.TypeInfo, value any) ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			return fixtureBody(typ, implCql.InetCodec, ip)
+			return fixtureBody(typ, implCql.AddrCodec, ip)
 		}
 		return fixtureBody(typ, implCql.StringCodec, v)
 	case net.IP:
@@ -71,7 +71,7 @@ func encodeFixtureCell(info cqltype.TypeInfo, value any) ([]byte, error) {
 		if !ok {
 			return nil, fmt.Errorf("invalid fixture IP")
 		}
-		return fixtureBody(typ, implCql.InetCodec, ip.Unmap())
+		return fixtureBody(typ, implCql.AddrCodec, ip.Unmap())
 	case implCql.UUID:
 		return fixtureBody(typ, implCql.UUIDCodec, v)
 	case []byte:

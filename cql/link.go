@@ -28,7 +28,7 @@ func init() {
 	link.Set(link.SetParamOwnership, setParamOwnership)
 	link.Set(link.ReadValue, readValue)
 	link.Set(link.EncodeDynamicBorrowed, func(typ DataType, v Value) (Bytes, CellState, error) {
-		encoded, err := encodeValueBorrowed(typ, DynamicCodec, v)
+		encoded, err := encodeValueBorrowed(typ, ValueCodec, v)
 		return encoded.body, encoded.state, err
 	})
 	link.Set(link.NewValueReader, valueReaderFromLease)
@@ -103,7 +103,7 @@ var builtinCodecs = map[reflect.Type]any{
 	reflect.TypeFor[Bytes]():      BytesViewCodec,
 	reflect.TypeFor[UUID]():       UUIDCodec,
 	reflect.TypeFor[TimeUUID]():   TimeUUIDCodec,
-	reflect.TypeFor[netip.Addr](): InetCodec,
+	reflect.TypeFor[netip.Addr](): AddrCodec,
 	reflect.TypeFor[Timestamp]():  TimestampCodec,
-	reflect.TypeFor[Value]():      DynamicCodec,
+	reflect.TypeFor[Value]():      ValueCodec,
 }

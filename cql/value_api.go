@@ -147,7 +147,7 @@ func decodeValue[T any](value encodedValue, decoder Decoder[T]) (T, error) {
 // decoded value whose response was released. The result does not borrow v.
 func ValueAs[T any](v Value, dec Decoder[T]) (T, error) {
 	var zero T
-	encoded, err := encodeValueOwned(v.Type(), DynamicCodec, v)
+	encoded, err := encodeValueOwned(v.Type(), ValueCodec, v)
 	if err != nil {
 		return zero, err
 	}
@@ -166,5 +166,5 @@ func ValueOf[T any](t DataType, enc Encoder[T], v T) (Value, error) {
 	if encoded.state == CellUnset {
 		return Value{}, typeValidation("value", "unset is not a value")
 	}
-	return decodeValue(encoded, DynamicCodec)
+	return decodeValue(encoded, ValueCodec)
 }

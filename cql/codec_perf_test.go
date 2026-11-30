@@ -95,7 +95,7 @@ func TestCodecPerf(t *testing.T) {
 		})
 		t.Run("ScalarArenaWrites", func(t *testing.T) {
 			oneScalarWrite(t, UUIDType, UUIDCodec, UUID{})
-			oneScalarWrite(t, InetType, InetCodec, netip.MustParseAddr("2001:db8::1"))
+			oneScalarWrite(t, InetType, AddrCodec, netip.MustParseAddr("2001:db8::1"))
 			oneScalarWrite(t, DurationType, DurationCodec, Duration{Months: 2147483647, Days: 2147483647, Nanoseconds: 9223372036854775807})
 		})
 	})
@@ -115,7 +115,7 @@ func TestCodecPerf(t *testing.T) {
 		}
 		cols := NewColumns(ColumnSpec{Name: "n", Type: integer}, ColumnSpec{Name: "text", Type: text}, ColumnSpec{Name: "blob", Type: blob}, ColumnSpec{Name: "list", Type: list}, ColumnSpec{Name: "nullable", Type: integer}, ColumnSpec{Name: "empty", Type: integer}, ColumnSpec{Name: "dynamic", Type: integer})
 		body := encodeTestParams(t, cols, DynamicParams, []Value{IntValue(3), TextValue("safe-🙂"), BlobValue([]byte("borrowed")), ListValue(integer, IntValue(7)), IntValue(4), IntValue(5), IntValue(6)})
-		decoder := Row(Column("n", Int32Codec, func(r *result) *int32 { return &r.N }), Column("text", TextViewCodec, func(r *result) *Text { return &r.Text }), Column("blob", BytesViewCodec, func(r *result) *Bytes { return &r.Blob }), Column("list", ListDecoder(Int32Codec), func(r *result) *[]int32 { return &r.List }), Column("nullable", NullableDecoder(Int32Codec), func(r *result) *Nullable[int32] { return &r.Nullable }), Column("empty", MaybeEmptyCodec(Int32Codec), func(r *result) *MaybeEmpty[int32] { return &r.Empty }), Column("dynamic", DynamicCodec, func(r *result) *Value { return &r.Dynamic }))
+		decoder := Row(Column("n", Int32Codec, func(r *result) *int32 { return &r.N }), Column("text", TextViewCodec, func(r *result) *Text { return &r.Text }), Column("blob", BytesViewCodec, func(r *result) *Bytes { return &r.Blob }), Column("list", ListDecoder(Int32Codec), func(r *result) *[]int32 { return &r.List }), Column("nullable", NullableDecoder(Int32Codec), func(r *result) *Nullable[int32] { return &r.Nullable }), Column("empty", MaybeEmptyCodec(Int32Codec), func(r *result) *MaybeEmpty[int32] { return &r.Empty }), Column("dynamic", ValueCodec, func(r *result) *Value { return &r.Dynamic }))
 		plan := CodecTestMust(decoder.Compile(cols))
 		lease := wire.NewLease(body, nil)
 		var dst result
@@ -277,14 +277,14 @@ func TestCodecPerf(t *testing.T) {
 						v = ListValue(typ, v)
 						typ = ListType(typ)
 					}
-					encoded := CodecTestMust(encodeValueBorrowed(typ, DynamicCodec, v))
+					encoded := CodecTestMust(encodeValueBorrowed(typ, ValueCodec, v))
 					raw := encoded.Bytes().ownedBytes()
 					spans := make([]wire.Span, fragments)
 					for i := range spans {
 						spans[i] = wire.Borrow(raw[len(raw)*i/fragments : len(raw)*(i+1)/fragments])
 					}
 					chain := CodecTestMust(wire.NewChain(spans...))
-					plan := CodecTestMust(compileValueDecoder(DynamicCodec, typ))
+					plan := CodecTestMust(compileValueDecoder(ValueCodec, typ))
 					wire.ResetPerfCounters()
 					ResetPerfCounters()
 					value := CodecTestMust(plan.Decode(valueReaderFromLease(typ, CellPresent, chain, nil)))

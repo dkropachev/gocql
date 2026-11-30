@@ -285,9 +285,9 @@ func TestScan(t *testing.T) {
 			require.Equal(t, len(expected), row.Columns().Len())
 			for _, field := range expected {
 				actual := cassandraField(t, row, field.Name)
-				want, err := serializationEncode(actual.Type(), cql.DynamicCodec, field.Value)
+				want, err := serializationEncode(actual.Type(), cql.ValueCodec, field.Value)
 				require.NoError(t, err, field.Name)
-				got, err := serializationEncode(actual.Type(), cql.DynamicCodec, actual)
+				got, err := serializationEncode(actual.Type(), cql.ValueCodec, actual)
 				require.NoError(t, err, field.Name)
 				require.Equal(t, want.State(), got.State(), field.Name)
 				require.Equal(t, ownedBytesForTest(want.Bytes()), ownedBytesForTest(got.Bytes()), field.Name)

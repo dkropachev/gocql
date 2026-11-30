@@ -224,11 +224,11 @@ var (
 	UUID = builtin[cql.UUID]()
 	// TimeUUID is cql.TimeUUIDCodec.
 	TimeUUID = builtin[cql.TimeUUID]()
-	// Inet is cql.InetCodec.
+	// Inet is cql.AddrCodec.
 	Inet = builtin[netip.Addr]()
 	// Timestamp is cql.TimestampCodec.
 	Timestamp = builtin[cql.Timestamp]()
-	// Dynamic is cql.DynamicCodec.
+	// Dynamic is cql.ValueCodec.
 	Dynamic = builtin[cql.Value]()
 )
 

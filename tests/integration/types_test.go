@@ -172,7 +172,7 @@ func TestTypes(t *testing.T) {
 								if err != nil {
 									t.Fatal(err)
 								}
-								encoded, err := serializationEncode(typ, cql.DynamicCodec, value)
+								encoded, err := serializationEncode(typ, cql.ValueCodec, value)
 								if (err != nil) != lc.ErrInsert {
 									t.Fatalf("encode error: %v (expected error %t)", err, lc.ErrInsert)
 								}

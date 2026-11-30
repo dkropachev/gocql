@@ -218,7 +218,7 @@ func (t DataType) Kind() Kind {
 
 // CustomType returns the custom type of a server-side class, such as
 // "com.example.MyType", which the server sends as opaque bytes:
-// ByteSliceCodec, BytesViewCodec and DynamicCodec read and write it. It does
+// ByteSliceCodec, BytesViewCodec and ValueCodec read and write it. It does
 // not map the classes of native types, as result metadata does for
 // "org.apache.cassandra.db.marshal.DurationType" and vectors; an empty class
 // returns the invalid zero DataType.

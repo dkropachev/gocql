@@ -320,8 +320,8 @@ func TestScalar(t *testing.T) {
 		typ := InetType
 		for _, address := range []string{"127.0.0.1", "2001:db8::1"} {
 			v := netip.MustParseAddr(address)
-			encoded := CodecTestMust(encodeValueOwned(typ, InetCodec, v))
-			if got := CodecTestMust(decodeValue(encoded, InetCodec)); got != v {
+			encoded := CodecTestMust(encodeValueOwned(typ, AddrCodec, v))
+			if got := CodecTestMust(decodeValue(encoded, AddrCodec)); got != v {
 				t.Fatal(got, v)
 			}
 		}
@@ -377,13 +377,13 @@ func TestScalar(t *testing.T) {
 			scalarGolden(t, TimeUUIDCodec, KindTimeUUID, TimeUUID{0, 1, 2, 3, 4, 5, 0x16, 7, 8, 9, 10, 11, 12, 13, 14, 15}, "000102030405160708090a0b0c0d0e0f")
 		})
 		t.Run("ipv4", func(t *testing.T) {
-			scalarGolden(t, InetCodec, KindInet, netip.MustParseAddr("192.0.2.1"), "c0000201")
+			scalarGolden(t, AddrCodec, KindInet, netip.MustParseAddr("192.0.2.1"), "c0000201")
 		})
 		t.Run("ipv6", func(t *testing.T) {
-			scalarGolden(t, InetCodec, KindInet, netip.MustParseAddr("2001:db8::1"), "20010db8000000000000000000000001")
+			scalarGolden(t, AddrCodec, KindInet, netip.MustParseAddr("2001:db8::1"), "20010db8000000000000000000000001")
 		})
 		t.Run("ipv4_mapped", func(t *testing.T) {
-			scalarGolden(t, InetCodec, KindInet, netip.MustParseAddr("::ffff:192.0.2.1"), "00000000000000000000ffffc0000201")
+			scalarGolden(t, AddrCodec, KindInet, netip.MustParseAddr("::ffff:192.0.2.1"), "00000000000000000000ffffc0000201")
 		})
 		t.Run("duration", func(t *testing.T) {
 			scalarGolden(t, DurationCodec, KindDuration, Duration{Months: 1, Days: 2, Nanoseconds: 3}, "020406")
@@ -426,7 +426,7 @@ func TestScalar(t *testing.T) {
 			t.Fatal("encoded invalid timeuuid")
 		}
 		for _, v := range []netip.Addr{{}, netip.MustParseAddr("fe80::1%eth0")} {
-			if _, err := scalarEncode(t, InetCodec, KindInet, v); err == nil {
+			if _, err := scalarEncode(t, AddrCodec, KindInet, v); err == nil {
 				t.Fatal("encoded invalid inet")
 			}
 		}
@@ -434,7 +434,7 @@ func TestScalar(t *testing.T) {
 			if n == 4 || n == 16 {
 				continue
 			}
-			if _, err := InetCodec.Decode(ScalarReader(t, KindInet, CellPresent, make([]byte, n))); err == nil {
+			if _, err := AddrCodec.Decode(ScalarReader(t, KindInet, CellPresent, make([]byte, n))); err == nil {
 				t.Fatalf("inet accepted %d bytes", n)
 			}
 		}

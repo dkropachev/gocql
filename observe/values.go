@@ -41,16 +41,16 @@ func newBoundValues(columns cql.Columns, n int, src any, at func(src any, i int)
 
 func init() { link.Set(link.NewBoundValues, newBoundValues) }
 
-// dynamicCodec is observe's own copy of cql.DynamicCodec, taken when the
+// dynamicCodec is observe's own copy of cql.ValueCodec, taken when the
 // package loads, so reassigning the exported variable does not change Format.
-var dynamicCodec = cql.DynamicCodec
+var dynamicCodec = cql.ValueCodec
 
 // Len returns the number of values.
 func (v BoundValues) Len() int { return v.n }
 
 // At returns the column of the bind marker the i-th value is bound to,
 // whose Name is empty for a marker without one, and a reader over the
-// value. Decode it with a codec, such as cql.DynamicCodec.Decode for a
+// value. Decode it with a codec, such as cql.ValueCodec.Decode for a
 // cql.Value. At panics if i is out of range.
 func (v BoundValues) At(i int) (cql.ColumnSpec, cql.ValueReader) {
 	if i < 0 || i >= v.n {

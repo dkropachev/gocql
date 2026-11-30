@@ -19,7 +19,7 @@ import (
 //
 // The driver's null-aware decoders implement it: NullableCodec,
 // PointerCodec, the collection codecs, which decode NULL as an empty
-// collection, DynamicCodec, which decodes it as a NULL Value, and
+// collection, ValueCodec, which decodes it as a NULL Value, and
 // ByteSliceCodec, which decodes it as a nil slice. Wrappers such as
 // ConvertCodec, MaybeEmptyCodec and the codecs CodecOf returns implement it
 // by asking the codec they wrap.
@@ -138,7 +138,7 @@ func (c goMapCodec[K, V]) DecodeNull(t DataType) (map[K]V, error) {
 }
 
 // DecodeNull returns a NULL Value of t.
-func (dynamicCodec) DecodeNull(t DataType) (Value, error) { return DynamicCodec.Decode(nullReader(t)) }
+func (dynamicCodec) DecodeNull(t DataType) (Value, error) { return ValueCodec.Decode(nullReader(t)) }
 
 // DecodeNull returns a NULL Value of t.
 func (c checkedDynamicDecoder) DecodeNull(t DataType) (Value, error) { return c.Decode(nullReader(t)) }

@@ -205,7 +205,7 @@ type recordingDecoder struct{ compiled *[]cql.Columns }
 
 func (d recordingDecoder) Compile(c cql.Columns) (cql.CompiledRow[cql.Value], error) {
 	*d.compiled = append(*d.compiled, c)
-	return cql.OneColumn(cql.DynamicCodec).Compile(c)
+	return cql.OneColumn(cql.ValueCodec).Compile(c)
 }
 func (d recordingDecoder) Clone(v cql.Value) cql.Value { return v.Clone() }
 

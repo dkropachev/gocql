@@ -303,7 +303,7 @@ func TestCodecMatrix(t *testing.T) {
 	f64.equal = floatEq64
 	timeOfDay := matrixOf("time/TimeOfDay", cql.KindTime, cql.TimeOfDayCodec, cql.KindBigInt, 0, cql.TimeOfDay(24*3600*1e9-1))
 	timeOfDay.badValues = []cql.TimeOfDay{-1, cql.TimeOfDay(24 * 3600 * 1e9)}
-	inet := matrixOf("inet/netip.Addr", cql.KindInet, cql.InetCodec, cql.KindBlob, netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("::1"))
+	inet := matrixOf("inet/netip.Addr", cql.KindInet, cql.AddrCodec, cql.KindBlob, netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("::1"))
 	inet.badValues = []netip.Addr{{}}
 	duration := matrixOf("duration/Duration", cql.KindDuration, cql.DurationCodec, cql.KindBigInt,
 		cql.Duration{}, cql.Duration{Months: math.MaxInt32, Days: math.MaxInt32, Nanoseconds: math.MaxInt64},

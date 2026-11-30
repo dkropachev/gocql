@@ -13,49 +13,93 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 )
 
-// Cents is an amount of money stored in a bigint column as cents.
-type Cents int64
+// Fixed4 is a fixed-point number with four decimal places, which an
+// application stores in a blob column as the 8-byte big-endian count of
+// ten-thousandths, a type no built-in codec maps.
+type Fixed4 struct{ units int64 }
 
-// CQLCodec makes struct mappings, CodecOf and OneColumnOf use centsCodec for
-// Cents, *Cents, []Cents and the like.
-func (Cents) CQLCodec() cql.Codec[Cents] { return centsCodec }
+func (f Fixed4) String() string {
+	sign, u := "", f.units
+	if u < 0 {
+		sign, u = "-", -u
+	}
+	return fmt.Sprintf("%s%d.%04d", sign, u/10000, u%10000)
+}
 
-// centsCodec writes and reads the 8-byte body of a bigint. ScalarCodec checks
-// the column kind, rejects NULL with cql.ErrNull and clones values as they
-// are.
-var centsCodec = cql.ScalarCodec([]cql.Kind{cql.KindBigInt},
-	func(w *cql.ValueWriter, v Cents) error { return w.Uint64(uint64(v)) },
-	func(b []byte) (Cents, error) {
+// CQLCodec makes struct mappings, CodecOf and OneColumnOf use fixed4Codec
+// for Fixed4, *Fixed4, []Fixed4 and the like.
+func (Fixed4) CQLCodec() cql.Codec[Fixed4] { return fixed4Codec }
+
+// fixed4Codec writes and reads the 8-byte body. ScalarCodec checks the
+// column kind, rejects NULL with cql.ErrNull and clones values as they are.
+// The decode function's slice borrows the response, so it reads the bytes
+// and keeps none of them.
+var fixed4Codec = cql.ScalarCodec([]cql.Kind{cql.KindBlob},
+	func(w *cql.ValueWriter, v Fixed4) error { return w.Uint64(uint64(v.units)) },
+	func(b []byte) (Fixed4, error) {
 		if len(b) != 8 {
-			return 0, fmt.Errorf("bigint needs 8 bytes, got %d", len(b))
+			return Fixed4{}, fmt.Errorf("fixed4 needs 8 bytes, got %d", len(b))
 		}
-		return Cents(binary.BigEndian.Uint64(b)), nil
+		return Fixed4{units: int64(binary.BigEndian.Uint64(b))}, nil
 	})
 
-// A custom scalar takes two functions. NULL needs a nullable wrapper.
+// A scalar with no built-in mapping takes two functions. NULL needs a
+// nullable wrapper.
 func ExampleScalarCodec() {
-	encoded, err := cql.ValueOf(cql.BigIntType, centsCodec, Cents(1999))
-	if err != nil {
-		log.Fatal(err)
-	}
-	v, err := cql.ValueAs(encoded, centsCodec)
+	v, err := cql.ValueOf(cql.BlobType, fixed4Codec, Fixed4{units: -123_4500})
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(v)
-
-	null, err := cql.ValueOf(cql.BigIntType, cql.PointerCodec(centsCodec), nil)
+	f, err := cql.ValueAs(v, fixed4Codec)
 	if err != nil {
 		log.Fatal(err)
 	}
-	_, err = cql.ValueAs(null, centsCodec)
+	fmt.Println(f)
+
+	null, err := cql.ValueOf(cql.BlobType, cql.PointerCodec(fixed4Codec), nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	_, err = cql.ValueAs(null, fixed4Codec)
 	fmt.Println(errors.Is(err, cql.ErrNull))
-	p, err := cql.ValueAs(null, cql.PointerCodec(centsCodec))
+	p, err := cql.ValueAs(null, cql.PointerCodec(fixed4Codec))
 	fmt.Println(p == nil, err)
 	// Output:
-	// 1999
+	// 0xffffffffffed29bc
+	// -123.4500
 	// true
 	// true <nil>
+}
+
+// Version is a semantic version, which an application stores in a blob
+// column as three bytes.
+type Version struct{ Major, Minor, Patch uint8 }
+
+func (v Version) MarshalBinary() ([]byte, error) { return []byte{v.Major, v.Minor, v.Patch}, nil }
+
+func (v *Version) UnmarshalBinary(b []byte) error {
+	if len(b) != 3 {
+		return fmt.Errorf("version needs 3 bytes, got %d", len(b))
+	}
+	v.Major, v.Minor, v.Patch = b[0], b[1], b[2]
+	return nil
+}
+
+// A type with MarshalBinary and UnmarshalBinary maps a blob column with no
+// other code.
+func ExampleBinaryMarshalerCodec() {
+	versions := cql.BinaryMarshalerCodec[Version]()
+	v, err := cql.ValueOf(cql.BlobType, versions, Version{1, 2, 3})
+	if err != nil {
+		log.Fatal(err)
+	}
+	got, err := cql.ValueAs(v, versions)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(v, got)
+	// Output: 0x010203 {1 2 3}
 }
 
 // Level is stored in a text column by name.

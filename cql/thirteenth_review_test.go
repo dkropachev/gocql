@@ -5,6 +5,8 @@ package cql
 
 import (
 	"errors"
+	"net"
+	"net/netip"
 	"reflect"
 	"testing"
 	"time"
@@ -224,7 +226,7 @@ func TestDeferredConstructors(t *testing.T) {
 		if _, err := v.Any(); err == nil {
 			t.Fatalf("%s: Any", name)
 		}
-		if _, err := ValueAs(v, DynamicCodec); err == nil {
+		if _, err := ValueAs(v, ValueCodec); err == nil {
 			t.Fatalf("%s: bound", name)
 		}
 		for _, err := range v.Elements() {
@@ -291,7 +293,7 @@ func TestValueAny(t *testing.T) {
 		}
 		// A decoded value gives the same.
 		if !tc.v.IsNull() {
-			decoded := CodecTestMust(ValueOf(tc.v.Type(), DynamicCodec, tc.v))
+			decoded := CodecTestMust(ValueOf(tc.v.Type(), ValueCodec, tc.v))
 			if got, err := decoded.Any(); err != nil || !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("decoded %s: %#v, %v", tc.v, got, err)
 			}
@@ -303,4 +305,102 @@ func TestValueAny(t *testing.T) {
 	if got, err := EmptyValue(IntType).Any(); got != nil || err != nil {
 		t.Fatalf("empty: %v %v", got, err)
 	}
+}
+
+// TestDirectionalCodecs checks MapEncoder, MapDecoder, SliceEncoder,
+// SliceDecoder, PointerEncoder and PointerDecoder against their codecs.
+func TestDirectionalCodecs(t *testing.T) {
+	mt := MapType(TextType, IntType)
+	m := map[string]int32{"a": 1, "b": 2}
+	v := CodecTestMust(ValueOf(mt, MapEncoder(Encoder[string](StringCodec), Encoder[int32](Int32Codec)), m))
+	if got := CodecTestMust(ValueAs(v, MapDecoder(Decoder[string](StringCodec), Decoder[int32](Int32Codec)))); !reflect.DeepEqual(got, m) {
+		t.Fatalf("map: %v", got)
+	}
+	if null := CodecTestMust(ValueOf(mt, MapEncoder(Encoder[string](StringCodec), Encoder[int32](Int32Codec)), nil)); !null.IsNull() {
+		t.Fatal("a nil map did not encode NULL")
+	}
+	if got := CodecTestMust(ValueAs(CodecTestMust(ValueOf(mt, MapCodec(StringCodec, Int32Codec), nil)), MapDecoder(Decoder[string](StringCodec), Decoder[int32](Int32Codec)))); got != nil {
+		t.Fatalf("NULL map: %v", got)
+	}
+	if err := MapEncoder(Encoder[string](StringCodec), Encoder[int32](Int32Codec)).CheckType(ListType(IntType)); err == nil {
+		t.Fatal("MapEncoder accepted a list")
+	}
+	if err := MapDecoder[string, int32](nil, Int32Codec).CheckType(mt); err == nil {
+		t.Fatal("MapDecoder accepted a nil key decoder")
+	}
+
+	ints := []int32{3, 4}
+	for _, typ := range []DataType{ListType(IntType), SetType(IntType), VectorType(IntType, 2)} {
+		v := CodecTestMust(ValueOf(typ, SliceEncoder(Encoder[int32](Int32Codec)), ints))
+		if !v.Type().Equal(typ) {
+			t.Fatalf("%s: %s", typ, v.Type())
+		}
+		if got := CodecTestMust(ValueAs(v, SliceDecoder(Decoder[int32](Int32Codec)))); !reflect.DeepEqual(got, ints) {
+			t.Fatalf("%s: %v", typ, got)
+		}
+	}
+
+	n := int32(7)
+	pv := CodecTestMust(ValueOf(IntType, PointerEncoder(Encoder[int32](Int32Codec)), &n))
+	if got := CodecTestMust(ValueAs(pv, PointerDecoder(Decoder[int32](Int32Codec)))); got == nil || *got != 7 {
+		t.Fatalf("pointer: %v", got)
+	}
+	null := CodecTestMust(ValueOf(IntType, PointerEncoder(Encoder[int32](Int32Codec)), nil))
+	if got := CodecTestMust(ValueAs(null, PointerDecoder(Decoder[int32](Int32Codec)))); !null.IsNull() || got != nil {
+		t.Fatalf("NULL pointer: %v %v", null, got)
+	}
+	if err := PointerDecoder[int32](nil).CheckType(IntType); err == nil {
+		t.Fatal("PointerDecoder accepted a nil decoder")
+	}
+}
+
+// TestRenamedCodecTags checks that the codecs' names before the thirteenth
+// review pass still name them in tags.
+func TestRenamedCodecTags(t *testing.T) {
+	type row struct {
+		Addr  netip.Addr `cql:"addr,codec=InetCodec"`
+		IP    net.IP     `cql:"ip,codec=InetIPCodec"`
+		Value Value      `cql:"value,codec=DynamicCodec"`
+		Addr2 netip.Addr `cql:"addr2,codec=AddrCodec"`
+		IP2   net.IP     `cql:"ip2,codec=IPCodec"`
+		Any   Value      `cql:"any,codec=ValueCodec"`
+	}
+	if _, err := RowOf[row](); err != nil {
+		t.Fatal(err)
+	}
+	type streamed struct {
+		A netip.Addr `cql:"a,stream=Inet"`
+		B netip.Addr `cql:"b,stream=Addr"`
+		C net.IP     `cql:"c,stream=InetIP"`
+		D net.IP     `cql:"d,stream=IP"`
+	}
+	if _, err := StreamRowOf[streamed](); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestScalarCodecBorrows checks that ScalarCodec's decode function gets the
+// response's bytes, not a copy.
+func TestScalarCodecBorrows(t *testing.T) {
+	body := []byte{1, 2, 3}
+	var seen []byte
+	codec := ScalarCodec([]Kind{KindBlob}, func(w *ValueWriter, v int) error { return nil },
+		func(b []byte) (int, error) { seen = b; return len(b), nil })
+	if n := CodecTestMust(decodeValue(CodecTestMust(encodedBody(BlobType, CellPresent, body)), codec)); n != 3 || &seen[0] != &body[0] {
+		t.Fatal("ScalarCodec copied a contiguous body")
+	}
+	if err := BinaryMarshalerCodec[thirteenthVersion]().CheckType(TextType); err == nil {
+		t.Fatal("BinaryMarshalerCodec accepted text")
+	}
+	if _, err := ValueAs(CodecTestMust(ValueOf(BlobType, ByteSliceCodec, nil)), BinaryMarshalerCodec[thirteenthVersion]()); !errors.Is(err, ErrNull) {
+		t.Fatalf("BinaryMarshalerCodec on NULL: %v", err)
+	}
+}
+
+type thirteenthVersion struct{ b []byte }
+
+func (v thirteenthVersion) MarshalBinary() ([]byte, error) { return v.b, nil }
+func (v *thirteenthVersion) UnmarshalBinary(b []byte) error {
+	v.b = append([]byte(nil), b...)
+	return nil
 }

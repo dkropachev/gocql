@@ -113,7 +113,7 @@ func untypedMarker(v Value) bool {
 // EmptyValue constructs an empty cell of t. A type that cannot represent
 // one makes a Value that fails when it is used, as for ListValue.
 func EmptyValue(t DataType) Value {
-	if err := DynamicCodec.CheckType(t); err != nil {
+	if err := ValueCodec.CheckType(t); err != nil {
 		return failedValue(err)
 	}
 	if !emptySupported(t) {
@@ -461,9 +461,10 @@ func (v Value) Clone() Value {
 	return v
 }
 
-// DynamicCodec checks and serializes the explicit variant selected by
-// Value.Type, and decodes any cell into a Value.
-var DynamicCodec Codec[Value] = dynamicCodec{}
+// ValueCodec checks and serializes the explicit variant selected by
+// Value.Type, and decodes any cell into a Value. A `codec=DynamicCodec`
+// tag, its name before the thirteenth review pass, still names it.
+var ValueCodec Codec[Value] = dynamicCodec{}
 
 type dynamicCodec struct{}
 
@@ -684,7 +685,7 @@ func checkDynamicValue(t DataType, v Value, nested bool) error {
 	return nil
 }
 func dynamicAggregate(t DataType, kind Kind, values []Value) (Value, error) {
-	if err := DynamicCodec.CheckType(t); err != nil {
+	if err := ValueCodec.CheckType(t); err != nil {
 		return Value{}, err
 	}
 	return dynamicAggregateChecked(t, kind, values)
@@ -769,7 +770,7 @@ func VectorValue(element DataType, values ...Value) Value {
 // them.
 func MapValue(key, value DataType, entries ...ValueEntry) Value {
 	t := MapType(key, value)
-	if err := DynamicCodec.CheckType(t); err != nil {
+	if err := ValueCodec.CheckType(t); err != nil {
 		return failedValue(err)
 	}
 	return builtValue(mapValueChecked(t, entries))
@@ -807,7 +808,7 @@ func mapValueChecked(t DataType, entries []ValueEntry) (Value, error) {
 // The value keeps a slice passed as fields..., so it and borrowed values must
 // remain unchanged until captured; Clone detaches them.
 func UDTValue(t DataType, fields ...ValueField) Value {
-	if err := DynamicCodec.CheckType(t); err != nil {
+	if err := ValueCodec.CheckType(t); err != nil {
 		return failedValue(err)
 	}
 	return builtValue(udtValueChecked(t, fields))
@@ -844,7 +845,7 @@ func (dynamicCodec) Encode(w *ValueWriter, v Value) error {
 	if w == nil {
 		return typeValidation("writer", "nil writer")
 	}
-	if err := DynamicCodec.CheckType(w.Type()); err != nil {
+	if err := ValueCodec.CheckType(w.Type()); err != nil {
 		return err
 	}
 	return encodeDynamicChecked(w, v)
@@ -914,7 +915,7 @@ func encodeDynamicChecked(w *ValueWriter, v Value) error {
 	case KindTimeUUID:
 		return encodeDynamicScalar(w, TimeUUIDCodec, TimeUUID(v.uuid))
 	case KindInet:
-		return encodeDynamicScalar(w, InetCodec, v.inet)
+		return encodeDynamicScalar(w, AddrCodec, v.inet)
 	case KindDate:
 		return encodeDynamicScalar(w, DateCodec, Date(v.bits))
 	case KindTime:
@@ -955,7 +956,7 @@ func decodeDynamicScalar[T any](r ValueReader, c Decoder[T], makeValue func(T) V
 	return v, nil
 }
 func (dynamicCodec) Decode(r ValueReader) (Value, error) {
-	if err := DynamicCodec.CheckType(r.Type()); err != nil {
+	if err := ValueCodec.CheckType(r.Type()); err != nil {
 		return Value{}, err
 	}
 	return decodeDynamicChecked(r)
@@ -1004,7 +1005,7 @@ func decodeDynamicWithPlan(r ValueReader, shape *streamValidationPlan) (Value, e
 	case KindTimeUUID:
 		return decodeDynamicScalar(r, TimeUUIDCodec, func(u TimeUUID) Value { return Value{uuid: UUID(u)} })
 	case KindInet:
-		return decodeDynamicScalar(r, InetCodec, func(a netip.Addr) Value { return Value{inet: a} })
+		return decodeDynamicScalar(r, AddrCodec, func(a netip.Addr) Value { return Value{inet: a} })
 	case KindDate:
 		return decodeDynamicScalar(r, DateCodec, DateValue)
 	case KindTime:
@@ -1377,7 +1378,7 @@ type namedDynamicParamsPlan struct {
 
 func checkDynamicColumns(columns Columns) error {
 	for i, c := range columnSlice(columns) {
-		if err := DynamicCodec.CheckType(c.Type); err != nil {
+		if err := ValueCodec.CheckType(c.Type); err != nil {
 			return &CodecError{Column: c.Name, Index: i, Stage: CodecStageCompile, Err: err}
 		}
 	}
@@ -1676,7 +1677,7 @@ func (c checkedDynamicDecoder) Decode(r ValueReader) (Value, error) {
 }
 func (c checkedDynamicDecoder) Clone(v Value) Value { return v.Clone() }
 func (dynamicCodec) compileValueDecoder(t DataType) (Decoder[Value], error) {
-	if err := DynamicCodec.CheckType(t); err != nil {
+	if err := ValueCodec.CheckType(t); err != nil {
 		return nil, err
 	}
 	shape, err := compileStreamValidation(t, 0)
@@ -1710,7 +1711,7 @@ func (c checkedDynamicEncoder) Encode(w *ValueWriter, v Value) error {
 	return encodeDynamicChecked(w, v)
 }
 func (dynamicCodec) compileValueEncoder(t DataType) (Encoder[Value], error) {
-	if err := DynamicCodec.CheckType(t); err != nil {
+	if err := ValueCodec.CheckType(t); err != nil {
 		return nil, err
 	}
 	shape, err := compileStreamValidation(t, 0)

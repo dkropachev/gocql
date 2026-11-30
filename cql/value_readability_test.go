@@ -51,11 +51,11 @@ func TestErrNull(t *testing.T) {
 }
 
 func TestCounterIsInt64(t *testing.T) {
-	encoded, err := encodeValueOwned(CounterType, DynamicCodec, BigIntValue(-5))
+	encoded, err := encodeValueOwned(CounterType, ValueCodec, BigIntValue(-5))
 	if err != nil {
 		t.Fatal("BigIntValue does not bind a counter:", err)
 	}
-	decoded, err := decodeValue(encoded, DynamicCodec)
+	decoded, err := decodeValue(encoded, ValueCodec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,10 +69,10 @@ func TestCounterIsInt64(t *testing.T) {
 		t.Fatal("StreamInt64 rejects counter:", err)
 	}
 	// A bigint binds an int as Int64Codec does, checking the range.
-	if _, err := encodeValueOwned(IntType, DynamicCodec, BigIntValue(1)); err != nil {
+	if _, err := encodeValueOwned(IntType, ValueCodec, BigIntValue(1)); err != nil {
 		t.Fatal("BigIntValue does not bind an int:", err)
 	}
-	if _, err := encodeValueOwned(IntType, DynamicCodec, BigIntValue(1<<40)); err == nil {
+	if _, err := encodeValueOwned(IntType, ValueCodec, BigIntValue(1<<40)); err == nil {
 		t.Fatal("an out-of-range BigIntValue bound an int")
 	}
 }
@@ -166,8 +166,8 @@ func TestValueString(t *testing.T) {
 			continue
 		}
 		// A decoded aggregate prints as the one it was encoded from.
-		encoded := CodecTestMust(encodeValueOwned(test.value.Type(), DynamicCodec, test.value))
-		if got := CodecTestMust(decodeValue(encoded, DynamicCodec)).String(); got != test.want {
+		encoded := CodecTestMust(encodeValueOwned(test.value.Type(), ValueCodec, test.value))
+		if got := CodecTestMust(decodeValue(encoded, ValueCodec)).String(); got != test.want {
 			t.Errorf("decoded: got %q, want %q", got, test.want)
 		}
 	}
@@ -182,7 +182,7 @@ func TestValueMembers(t *testing.T) {
 		"tuple": TupleValue(tuple, IntValue(1), TextValue("a")),
 	}
 	for name, v := range built {
-		decoded := CodecTestMust(decodeValue(CodecTestMust(encodeValueOwned(v.Type(), DynamicCodec, v)), DynamicCodec))
+		decoded := CodecTestMust(decodeValue(CodecTestMust(encodeValueOwned(v.Type(), ValueCodec, v)), ValueCodec))
 		for form, v := range map[string]Value{"built": v, "decoded": decoded} {
 			t.Run(name+"/"+form, func(t *testing.T) {
 				switch name {
@@ -327,7 +327,7 @@ func TestDecodeValueEmptyShape(t *testing.T) {
 	if v, err := decodeValue(empty, MaybeEmptyCodec(Int32Codec)); err != nil || !v.Empty {
 		t.Fatal(v, err)
 	}
-	if v, err := decodeValue(empty, DynamicCodec); err != nil || v.State() != CellEmpty {
+	if v, err := decodeValue(empty, ValueCodec); err != nil || v.State() != CellEmpty {
 		t.Fatal(v, err)
 	}
 }
@@ -383,8 +383,8 @@ func valueAt(v Value, index int) (Value, error) {
 // for a value of another kind; Str copies text.
 func TestValueRanges(t *testing.T) {
 	m := MapValue(TextType, IntType, ValueEntry{Key: TextValue("k"), Value: IntValue(1)})
-	encoded := CodecTestMust(encodeValueOwned(m.Type(), DynamicCodec, m))
-	decoded := CodecTestMust(decodeValue(encoded, DynamicCodec))
+	encoded := CodecTestMust(encodeValueOwned(m.Type(), ValueCodec, m))
+	decoded := CodecTestMust(decodeValue(encoded, ValueCodec))
 	n := 0
 	for e, err := range decoded.Entries() {
 		if err != nil || CodecTestMust(e.Key.Text()) != "k" {

@@ -53,7 +53,7 @@ type StructFields[P any] struct {
 // BytesViewCodec), UUID, TimeUUID, netip.Addr, Varint, *big.Int, Decimal,
 // Date, TimeOfDay, Timestamp, Duration, time.Time (timestamp,
 // TimestampTimeCodec), time.Duration (duration, TimeDurationCodec) and
-// cql.Value (a column of any type, DynamicCodec). A
+// cql.Value (a column of any type, ValueCodec). A
 // named type defined from one of the predeclared ones, such as type Status
 // string, maps like it, and [16]byte maps a uuid or timeuuid like UUID. A
 // type with a CQLCodec method, func (T) CQLCodec() cql.Codec[T] or the same

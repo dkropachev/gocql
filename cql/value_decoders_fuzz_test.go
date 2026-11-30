@@ -77,7 +77,7 @@ func fuzzDecoders(t *testing.T) []func(ColumnSpec, wire.Chain, *wire.Lease) {
 		fuzzDecoder(CodecTestMust(ScalarType(KindVarint)), VarintCodec),
 		fuzzDecoder(CodecTestMust(ScalarType(KindDecimal)), DecimalCodec),
 		fuzzDecoder(CodecTestMust(ScalarType(KindDuration)), DurationCodec),
-		fuzzDecoder(CodecTestMust(ScalarType(KindInet)), InetCodec),
+		fuzzDecoder(CodecTestMust(ScalarType(KindInet)), AddrCodec),
 	}
 }
 
@@ -132,7 +132,7 @@ func walkValue(v Value, depth int) {
 
 // FuzzValueDecoders feeds arbitrary cells, as a server sends them, to the
 // typed collection, tuple, UDT, vector and numeric decoders and to
-// DynamicCodec over a generated type. None may panic, with the cell split
+// ValueCodec over a generated type. None may panic, with the cell split
 // across spans and with a live or released lease.
 func FuzzValueDecoders(f *testing.F) {
 	f.Add(uint8(0), []byte{}, []byte{0, 0, 0, 12, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 7}, uint8(0), false)
@@ -173,9 +173,9 @@ func FuzzValueDecoders(f *testing.F) {
 		}
 		column.Type = fuzzType(t, &sel, 4)
 		columns := NewColumns(column)
-		plan, err := OneColumn(DynamicCodec).Compile(columns)
+		plan, err := OneColumn(ValueCodec).Compile(columns)
 		if err != nil {
-			t.Fatalf("DynamicCodec rejected %s: %v", column.Type, err)
+			t.Fatalf("ValueCodec rejected %s: %v", column.Type, err)
 		}
 		if value, err := decodeRow(plan, newRowReader(columns, chain, lease)); err == nil {
 			walkValue(value, 0)
@@ -214,9 +214,9 @@ func TestHostileCollectionFraming(t *testing.T) {
 		"MapEntriesCodec": oneColumnError(mapType, MapEntriesCodec(Int32Codec, Int32Codec)),
 		"MapCodec":        oneColumnError(mapType, MapCodec(Int32Codec, Int32Codec)),
 		"VectorCodec":     oneColumnError(VectorType(TextType, 2), VectorCodec(StringCodec)),
-		"Dynamic list":    oneColumnError(listType, DynamicCodec),
-		"Dynamic map":     oneColumnError(mapType, DynamicCodec),
-		"Dynamic vector":  oneColumnError(VectorType(TextType, 2), DynamicCodec),
+		"Dynamic list":    oneColumnError(listType, ValueCodec),
+		"Dynamic map":     oneColumnError(mapType, ValueCodec),
+		"Dynamic vector":  oneColumnError(VectorType(TextType, 2), ValueCodec),
 	}
 	for name, body := range bodies {
 		for decoderName, decode := range decoders {

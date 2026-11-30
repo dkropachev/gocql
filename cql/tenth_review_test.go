@@ -168,7 +168,7 @@ func TestBytesFormatAndWrite(t *testing.T) {
 
 	enc := writeEncoder{}
 	encoded := CodecTestMust(encodeValueOwned(BlobType, Encoder[[]byte](enc), []byte("abc")))
-	value := CodecTestMust(decodeValue(encoded, DynamicCodec))
+	value := CodecTestMust(decodeValue(encoded, ValueCodec))
 	owned := CodecTestMust(value.Bytes())
 	if string(owned) != "abcabc" {
 		t.Fatalf("Write body = %q", owned)
@@ -197,7 +197,7 @@ func (writeEncoder) Encode(w *ValueWriter, v []byte) error {
 // TestDynamicBindingRules checks that a dynamic value binds a cell by the
 // typed codecs' rules.
 func TestDynamicBindingRules(t *testing.T) {
-	encode := func(typ DataType, v Value) (encodedValue, error) { return encodeValueOwned(typ, DynamicCodec, v) }
+	encode := func(typ DataType, v Value) (encodedValue, error) { return encodeValueOwned(typ, ValueCodec, v) }
 	if _, err := encode(ASCIIType, TextValue("plain")); err != nil {
 		t.Fatalf("text into ascii: %v", err)
 	}
@@ -234,12 +234,12 @@ func TestDynamicBindingRules(t *testing.T) {
 	after := CodecTestMust(UDTType("ks", "addr", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
 	old := UDTValue(before, ValueField{Name: "street", Value: TextValue("Main")})
 	v = CodecTestMust(encode(after, old))
-	decoded := CodecTestMust(decodeValue(v, DynamicCodec))
+	decoded := CodecTestMust(decodeValue(v, ValueCodec))
 	if zip := CodecTestMust(decoded.Field("zip")); zip.State() != CellNull {
 		t.Fatalf("added field = %v, want NULL", zip)
 	}
 	subset := UDTValue(after, ValueField{Name: "zip", Value: IntValue(5)})
-	decoded = CodecTestMust(decodeValue(CodecTestMust(encode(after, subset)), DynamicCodec))
+	decoded = CodecTestMust(decodeValue(CodecTestMust(encode(after, subset)), ValueCodec))
 	if street := CodecTestMust(decoded.Field("street")); street.State() != CellNull {
 		t.Fatalf("unnamed field = %v, want NULL", street)
 	}

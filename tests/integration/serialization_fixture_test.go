@@ -273,7 +273,7 @@ func assertSerializationValue(t testing.TB, want, got cql.Value) {
 			t.Fatalf("map cardinality: %d %d %v %v", len(a), len(b), e, f)
 		}
 		key := func(v cql.Value) string {
-			encoded, e := serializationEncode(v.Type(), cql.DynamicCodec, v)
+			encoded, e := serializationEncode(v.Type(), cql.ValueCodec, v)
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -312,7 +312,7 @@ func assertSerializationValue(t testing.TB, want, got cql.Value) {
 		}
 		if wk == cql.KindSet {
 			key := func(v cql.Value) string {
-				x, e := serializationEncode(v.Type(), cql.DynamicCodec, v)
+				x, e := serializationEncode(v.Type(), cql.ValueCodec, v)
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -647,7 +647,7 @@ func (v serializationRaw) State() cql.CellState { return v.state }
 type serializationRawDecoder struct{}
 
 func (serializationRawDecoder) CheckType(t cql.DataType) error {
-	return cql.DynamicCodec.CheckType(t)
+	return cql.ValueCodec.CheckType(t)
 }
 func (serializationRawDecoder) Decode(r cql.ValueReader) (serializationRaw, error) {
 	body, err := r.Bytes().Copy()

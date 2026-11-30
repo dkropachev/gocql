@@ -260,7 +260,7 @@ func TestTextFormat(t *testing.T) {
 func TestUntypedNullValue(t *testing.T) {
 	for _, kind := range []Kind{KindInt, KindText, KindBlob} {
 		typ := rowTestType(t, kind)
-		v, err := encodeValueOwned(typ, DynamicCodec, NullValue())
+		v, err := encodeValueOwned(typ, ValueCodec, NullValue())
 		if err != nil || v.State() != CellNull {
 			t.Fatalf("NullValue as %s: %v", typ, err)
 		}

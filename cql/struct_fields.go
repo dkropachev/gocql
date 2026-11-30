@@ -1087,8 +1087,10 @@ func erasedStreamBuiltins() []erasedStreamBuiltin {
 	add(streamBuiltin(StreamVarintBytes, "[]byte", "VarintBytes", "Varint", false, "VarintBytes")...)
 	add(streamBuiltin(StreamUUID, "cql.UUID", "UUID", "UUID", true)...)
 	add(streamBuiltin(StreamTimeUUID, "cql.TimeUUID", "TimeUUID", "TimeUUID", true)...)
-	add(streamBuiltin(StreamInet, "netip.Addr", "Inet", "Inet", true)...)
-	add(streamBuiltin(StreamInetIP, "net.IP", "InetIP", "InetIP", true)...)
+	// A stream= tag names the CQL type: Inet and InetIP, with the
+	// decoders' names, Addr and IP, as aliases.
+	add(streamBuiltin(StreamAddr, "netip.Addr", "Addr", "Inet", true, "Addr")...)
+	add(streamBuiltin(StreamIP, "net.IP", "IP", "InetIP", true, "IP")...)
 	add(streamBuiltin(StreamDecimalParts, "cql.DecimalParts", "DecimalParts", "Decimal", true, "DecimalParts")...)
 	add(streamBuiltin(StreamDate, "cql.Date", "Date", "Date", true)...)
 	add(streamBuiltin(StreamTimeOfDay, "cql.TimeOfDay", "TimeOfDay", "Time", true, "TimeOfDay")...)
@@ -1107,7 +1109,7 @@ func erasedStreamBuiltins() []erasedStreamBuiltin {
 // MaybeEmpty entry.
 var streamEmptyCapable = map[string]bool{
 	"Bool": true, "Int8": true, "Int16": true, "Int32": true, "Int64": true, "Float32": true, "Float64": true,
-	"VarintBytes": true, "UUID": true, "TimeUUID": true, "Inet": true, "InetIP": true, "DecimalParts": true,
+	"VarintBytes": true, "UUID": true, "TimeUUID": true, "Addr": true, "IP": true, "DecimalParts": true,
 	"Date": true, "TimeOfDay": true, "Timestamp": true, "TimestampTime": true, "TimeDuration": true, "Decimal": true,
 }
 

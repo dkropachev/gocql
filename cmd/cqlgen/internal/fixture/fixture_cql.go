@@ -28,7 +28,7 @@ func (Fixture) CQLFields() cql.StructFields[Fixture] {
 			cql.Param("bytes", cql.BytesViewCodec, func(v Fixture) cql.Bytes { return v.Bytes }),
 			cql.Param("id", cql.UUIDCodec, func(v Fixture) Key { return v.ID }),
 			cql.Param("time_id", cql.TimeUUIDCodec, func(v Fixture) cql.TimeUUID { return v.TimeID }),
-			cql.Param("addr", cql.InetCodec, func(v Fixture) netip.Addr { return v.Addr }),
+			cql.Param("addr", cql.AddrCodec, func(v Fixture) netip.Addr { return v.Addr }),
 			cql.Param("hits", cql.Int64Codec, func(v Fixture) int64 { return v.Hits }),
 			cql.Param("varint", cql.VarintCodec, func(v Fixture) cql.Varint { return v.Varint }),
 			cql.Param("decimal", cql.DecimalCodec, func(v Fixture) cql.Decimal { return v.Decimal }),
@@ -63,7 +63,7 @@ func (Fixture) CQLFields() cql.StructFields[Fixture] {
 			cql.Column("bytes", cql.BytesViewCodec, func(v *Fixture) *cql.Bytes { return &v.Bytes }),
 			cql.Column("id", cql.UUIDCodec, func(v *Fixture) *Key { return &v.ID }),
 			cql.Column("time_id", cql.TimeUUIDCodec, func(v *Fixture) *cql.TimeUUID { return &v.TimeID }),
-			cql.Column("addr", cql.InetCodec, func(v *Fixture) *netip.Addr { return &v.Addr }),
+			cql.Column("addr", cql.AddrCodec, func(v *Fixture) *netip.Addr { return &v.Addr }),
 			cql.Column("hits", cql.Int64Codec, func(v *Fixture) *int64 { return &v.Hits }),
 			cql.Column("varint", cql.VarintCodec, func(v *Fixture) *cql.Varint { return &v.Varint }),
 			cql.Column("decimal", cql.DecimalCodec, func(v *Fixture) *cql.Decimal { return &v.Decimal }),
@@ -124,7 +124,7 @@ func (StreamFixture) CQLFields() cql.StructFields[StreamFixture] {
 			cql.Param("tags", cql.SetCodec(cql.Int32Codec), func(v StreamFixture) []int32 { return v.Tags }),
 			cql.Param("maybe", cql.NullableEncoder(cql.Int64Codec), func(v StreamFixture) cql.Nullable[int64] { return v.Maybe }),
 			cql.Param("at", cql.TimestampCodec, func(v StreamFixture) cql.Timestamp { return v.At }),
-			cql.Param("addr", cql.InetCodec, func(v StreamFixture) netip.Addr { return v.Addr }),
+			cql.Param("addr", cql.AddrCodec, func(v StreamFixture) netip.Addr { return v.Addr }),
 		},
 		Columns: []cql.OutputField[StreamFixture]{
 			cql.Column("id", cql.Int32Codec, func(v *StreamFixture) *int32 { return &v.ID }),
@@ -135,7 +135,7 @@ func (StreamFixture) CQLFields() cql.StructFields[StreamFixture] {
 			cql.Column("tags", cql.SetCodec(cql.Int32Codec), func(v *StreamFixture) *[]int32 { return &v.Tags }),
 			cql.Column("maybe", cql.NullableDecoder(cql.Int64Codec), func(v *StreamFixture) *cql.Nullable[int64] { return &v.Maybe }),
 			cql.Column("at", cql.TimestampCodec, func(v *StreamFixture) *cql.Timestamp { return &v.At }),
-			cql.Column("addr", cql.InetCodec, func(v *StreamFixture) *netip.Addr { return &v.Addr }),
+			cql.Column("addr", cql.AddrCodec, func(v *StreamFixture) *netip.Addr { return &v.Addr }),
 		},
 	}
 }
@@ -152,7 +152,7 @@ func (StreamFixture) CQLStreamColumns() []cql.StreamOutputField[StreamFixture] {
 		cql.StreamColumn("tags", cql.StreamSet(cql.StreamInt32), func(v *StreamFixture) *[]int32 { return &v.Tags }),
 		cql.StreamColumn("maybe", cql.StreamNullable(cql.StreamInt64), func(v *StreamFixture) *cql.Nullable[int64] { return &v.Maybe }),
 		cql.StreamColumn("at", cql.StreamTimestamp, func(v *StreamFixture) *cql.Timestamp { return &v.At }),
-		cql.StreamColumn("addr", cql.StreamInet, func(v *StreamFixture) *netip.Addr { return &v.Addr }),
+		cql.StreamColumn("addr", cql.StreamAddr, func(v *StreamFixture) *netip.Addr { return &v.Addr }),
 	}
 }
 

@@ -165,8 +165,10 @@ var leafTypes = sync.OnceValue(func() []leafType {
 		leaf(BytesViewCodec, "cql.Bytes", "BytesViewCodec"),
 		leaf(UUIDCodec, "cql.UUID", "UUIDCodec"),
 		leaf(TimeUUIDCodec, "cql.TimeUUID", "TimeUUIDCodec"),
-		leaf(InetCodec, "netip.Addr", "InetCodec"),
-		leaf(InetIPCodec, "net.IP", "InetIPCodec"),
+		// InetCodec, InetIPCodec and DynamicCodec are the codecs' names
+		// before the thirteenth review pass, kept as tags.
+		leaf(AddrCodec, "netip.Addr", "AddrCodec", "InetCodec"),
+		leaf(IPCodec, "net.IP", "IPCodec", "InetIPCodec"),
 		leaf(VarintCodec, "cql.Varint", "VarintCodec"),
 		leaf(VarintBigIntCodec, "*big.Int", "VarintBigIntCodec"),
 		leaf(DecimalCodec, "cql.Decimal", "DecimalCodec"),
@@ -176,7 +178,7 @@ var leafTypes = sync.OnceValue(func() []leafType {
 		leaf(DurationCodec, "cql.Duration", "DurationCodec"),
 		leaf(TimestampTimeCodec, "time.Time", "TimestampTimeCodec"),
 		leaf(TimeDurationCodec, "time.Duration", "TimeDurationCodec"),
-		leaf(DynamicCodec, "cql.Value", "DynamicCodec"),
+		leaf(ValueCodec, "cql.Value", "ValueCodec", "DynamicCodec"),
 	}
 })
 
