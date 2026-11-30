@@ -505,17 +505,39 @@ func TestUnpreparedCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Attempts != 1 {
-		t.Fatalf("Result = %+v, want one attempt", result)
+	if result.Attempts != 1 || result.AchievedConsistency != cql.Some(cql.ConsistencyAll) {
+		t.Fatalf("Result = %+v, want one attempt at ALL", result)
 	}
 	if sent := srv.sent(); len(sent) != 1 || sent[0].consistency != cql.ConsistencyAll || sent[0].batch {
 		t.Fatalf("sent %+v, want one QUERY at ALL", sent)
 	}
-	if _, err := s.UnpreparedCommand(ctx, "TRUNCATE ks.tbl", execopt.CompiledOptions{}, execopt.CompiledOptions{}); !errors.As(err, new(*cql.ValidationError)) {
+	result, err = s.UnpreparedCommand(ctx, "TRUNCATE ks.tbl", execopt.CompiledOptions{}, execopt.CompiledOptions{})
+	if !errors.As(err, new(*cql.ValidationError)) {
 		t.Fatalf("UnpreparedCommand with two options = %v, want a cql.ValidationError", err)
+	}
+	if result.AchievedConsistency.Set {
+		t.Fatalf("refused Result = %+v, want no AchievedConsistency", result)
 	}
 	if len(srv.sent()) != 1 {
 		t.Fatal("UnpreparedCommand with two options sent a request")
+	}
+	// A statement cql.Select built that is not a SELECT is refused before
+	// anything is sent, prepared or not.
+	for _, text := range []string{
+		"UPDATE ks.tbl SET v = 1 WHERE k = 1 IF v = 0",
+		"UPDATE ks.counters SET n = n + 1 WHERE k = 1",
+		"INSERT INTO ks.tbl (k, v) VALUES (1, 2)",
+	} {
+		write := cql.Select(text, cql.NoParams, cql.Row[cql.EmptyRow]())
+		if _, err := s.UnpreparedExec(ctx, write, cql.NoParams); !errors.As(err, new(*cql.ValidationError)) {
+			t.Fatalf("UnpreparedExec(Select(%q)) = %v, want a cql.ValidationError", text, err)
+		}
+		if _, err := s.Prepare(ctx, write); !errors.As(err, new(*cql.ValidationError)) {
+			t.Fatalf("Prepare(Select(%q)) = %v, want a cql.ValidationError", text, err)
+		}
+	}
+	if len(srv.sent()) != 1 {
+		t.Fatal("a Select-built write sent a request")
 	}
 }
 

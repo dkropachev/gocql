@@ -38,6 +38,42 @@ func TestResultDiagnostics(t *testing.T) {
 		}
 	})
 
+	// A page with no completed attempt keeps the consistency an earlier
+	// page achieved.
+	t.Run("MergeAchievedConsistency", func(t *testing.T) {
+		var merged Result
+		mergeResult(&merged, Result{AchievedConsistency: Some(ConsistencyQuorum)})
+		mergeResult(&merged, Result{})
+		if merged.AchievedConsistency != Some(ConsistencyQuorum) {
+			t.Fatal(merged.AchievedConsistency)
+		}
+	})
+
+	// CustomPayloadValue returns a copy of the latest entry of a key, a null
+	// value included, and reports a key no response carried.
+	t.Run("CustomPayloadValue", func(t *testing.T) {
+		var r Result
+		if v, ok := r.CustomPayloadValue("k"); ok || v != nil {
+			t.Fatal(v, ok)
+		}
+		r.addCustomPayload(PayloadEntry{Key: "k", Value: []byte("first")}, PayloadEntry{Key: "null"})
+		r.addCustomPayload(PayloadEntry{Key: "k", Value: []byte("last")})
+		v, ok := r.CustomPayloadValue("k")
+		if !ok || string(v) != "last" {
+			t.Fatalf("CustomPayloadValue(k) = %q, %v", v, ok)
+		}
+		v[0] = 'X'
+		if v, _ := r.CustomPayloadValue("k"); string(v) != "last" {
+			t.Fatal("CustomPayloadValue shares storage")
+		}
+		if v, ok := r.CustomPayloadValue("null"); !ok || v != nil {
+			t.Fatalf("CustomPayloadValue(null) = %v, %v", v, ok)
+		}
+		if _, ok := r.CustomPayloadValue("missing"); ok {
+			t.Fatal("missing key found")
+		}
+	})
+
 	t.Run("CloneResult", func(t *testing.T) {
 		var r Result
 		r.addWarnings("w1", "w2")

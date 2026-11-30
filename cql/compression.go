@@ -74,3 +74,13 @@ func ParseCompression(s string) (Compression, error) {
 	err := c.UnmarshalText([]byte(s))
 	return c, err
 }
+
+// MustParseCompression is ParseCompression that panics on error, for a
+// checked program constant.
+func MustParseCompression(s string) Compression {
+	c, err := ParseCompression(s)
+	if err != nil {
+		panic(err)
+	}
+	return c
+}

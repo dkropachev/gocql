@@ -152,7 +152,8 @@ func (s *Session) UnpreparedCommand(ctx context.Context, statement string, optio
 // It reports whether a row exists, clearing dst if none exists. Borrowed fields
 // are detached before return; there is no worker or cursor to close. Parameters
 // are described by statement.BindMarkers, as for UnpreparedExec. With a nil
-// dst it only reports whether a row exists. At most one execopt.CompiledOptions may be
+// dst it only reports whether a row exists. On a conditional statement found
+// is always true, as for Prepared.One. At most one execopt.CompiledOptions may be
 // passed; omitting it uses the session defaults.
 func (s *Session) UnpreparedOne[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
 	o, ok := oneOption(options)

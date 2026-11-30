@@ -37,9 +37,11 @@ type Result struct {
 	// the rows a caller read when iteration stopped early; a stream's
 	// counts only the rows its NextInto delivered.
 	FetchedRows int64
-	// AchievedConsistency is the consistency level of the last completed
-	// attempt, which a retry policy may have lowered.
-	AchievedConsistency Consistency
+	// AchievedConsistency is the consistency level the last completed
+	// attempt ran at, which a retry policy may have lowered. It is unset
+	// when no attempt completed: an execution refused before it sent
+	// anything, or the empty page RunPage returns for a complete PageState.
+	AchievedConsistency Option[Consistency]
 	// SpeculationSkipped reports why an execution whose options name a
 	// speculation policy (config.Profile.Speculation or
 	// execopt.Options.Speculation) started no speculative attempt because the
@@ -143,6 +145,23 @@ func (r Result) CustomPayload() []PayloadEntry {
 	return out
 }
 
+// CustomPayloadValue returns the value of the custom payload entry named
+// key that the execution's responses returned last, and true, or nil and
+// false when no response carried key. With several attempts or pages that
+// carry key, it is the latest response's value. The value is a copy the
+// caller may change; nil with true is a null value.
+func (r Result) CustomPayloadValue(key string) ([]byte, bool) {
+	if r.diag == nil {
+		return nil, false
+	}
+	for i := len(r.diag.customPayload) - 1; i >= 0; i-- {
+		if entry := r.diag.customPayload[i]; entry.Key == key {
+			return bytes.Clone(entry.Value), true
+		}
+	}
+	return nil, false
+}
+
 // own replaces r's diagnostics with a private copy before a change; slices are
 // clipped so that appends never write into storage another copy shares.
 func (r *Result) own() *resultDiagnostics {
@@ -210,7 +229,9 @@ func mergeResult(dst *Result, src Result) {
 		dst.addCQLTraces(src.diag.traces...)
 		dst.addCustomPayload(src.diag.customPayload...)
 	}
-	dst.AchievedConsistency = src.AchievedConsistency
+	if src.AchievedConsistency.Set {
+		dst.AchievedConsistency = src.AchievedConsistency
+	}
 	if src.SpeculationSkipped != SpeculationNotSkipped {
 		dst.SpeculationSkipped = src.SpeculationSkipped
 	}
@@ -275,24 +296,21 @@ func (p PageState) MarshalBinary() ([]byte, error) {
 	return b, nil
 }
 
-// UnmarshalBinary decodes a state MarshalBinary encoded, copying its token.
-// Empty input is the start state, as is the single zero byte earlier
-// releases encoded it as. Any other input is rejected with a
+// UnmarshalBinary decodes a state MarshalBinary encoded, copying its token:
+// empty input is the start state. Any other input is rejected with a
 // ValidationError.
 func (p *PageState) UnmarshalBinary(data []byte) error {
-	if len(data) == 0 {
+	switch {
+	case len(data) == 0:
 		*p = PageState{}
-		return nil
-	}
-	switch kind := data[0]; {
-	case kind == 1:
+	case data[0] == 1:
 		*p = pageStateFromToken(data[1:])
-	case kind > 2:
-		return typeValidation("page state", "unknown kind %d", kind)
-	case len(data) > 1:
-		return typeValidation("page state", "token after a start or complete state")
+	case data[0] == 2 && len(data) == 1:
+		*p = completePageState()
+	case data[0] == 2:
+		return typeValidation("page state", "token after a complete state")
 	default:
-		*p = PageState{kind: kind}
+		return typeValidation("page state", "unknown kind %d", data[0])
 	}
 	return nil
 }
@@ -316,8 +334,7 @@ func (p PageState) Cursor() string {
 }
 
 // UnmarshalText decodes a state MarshalText encoded. Empty text is the start
-// state, so a request without a cursor starts paging, and "AA", the start
-// state of earlier releases, still decodes to it. Any other input is
+// state, so a request without a cursor starts paging. Any other input is
 // rejected with a ValidationError.
 func (p *PageState) UnmarshalText(text []byte) error {
 	b, err := base64.RawURLEncoding.AppendDecode(nil, text)

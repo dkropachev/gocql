@@ -133,7 +133,7 @@ func TestBatch(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, 1, result.Attempts)
 				require.Greater(t, result.AttemptLatency, time.Duration(0))
-				require.Equal(t, cql.ConsistencyOne, result.AchievedConsistency)
+				require.Equal(t, cql.Some(cql.ConsistencyOne), result.AchievedConsistency)
 				require.NotEmpty(t, result.CQLTraces())
 			}
 			requests, attempts := observer.snapshot()
@@ -243,6 +243,45 @@ func TestBatch(t *testing.T) {
 			cassandraBatch(t, session, batch, execopt.Options{})
 			require.Equal(t, int64(1), cassandraInt(t, cassandraRead(t, session, "SELECT COUNT(*) FROM "+table), "count"))
 			require.Equal(t, int64(100), cassandraInt(t, cassandraRead(t, session, "SELECT c FROM "+table), "c"))
+		})
+		// A prepared counter update binds a counter, so the driver rejects
+		// it in a logged batch, and an INSERT in a counter batch, before
+		// sending; a counter batch of counter updates runs.
+		t.Run("CounterKindChecked", func(t *testing.T) {
+			t.Parallel()
+			session := createV2Session(t)
+			defer session.Close()
+			ctx := context.Background()
+			table := testTableName(t)
+			if err := v2CreateTable(ctx, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY,c counter)", table)); err != nil {
+				skipIfTabletsReject(t, err)
+				t.Fatal(err)
+			}
+			plain := testTableName(t) + "_plain"
+			if err := v2CreateTable(ctx, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY,v int)", plain)); err != nil {
+				t.Fatal(err)
+			}
+			add, err := session.Prepare(ctx, cql.Write(fmt.Sprintf("UPDATE %s SET c = c + ? WHERE id = 1", table), cql.OneParam(cql.Int64Codec)))
+			require.NoError(t, err)
+			insert, err := session.Prepare(ctx, cql.Write(fmt.Sprintf("INSERT INTO %s(id, v) VALUES (1, ?)", plain), cql.OneParam(cql.Int32Codec)))
+			require.NoError(t, err)
+			before := session.Metrics()
+			logged := &gocql.Batch{}
+			require.NoError(t, add.AddToBatch(logged, 2))
+			_, err = logged.Exec(ctx)
+			require.ErrorAs(t, err, new(*cql.ValidationError))
+			require.Contains(t, err.Error(), "cql.CounterBatch")
+			counter := &gocql.Batch{Kind: cql.CounterBatch}
+			require.NoError(t, insert.AddToBatch(counter, 1))
+			_, err = counter.Exec(ctx)
+			require.ErrorAs(t, err, new(*cql.ValidationError))
+			require.Equal(t, before.Requests, session.Metrics().Requests, "a wrong batch kind must be rejected before submission")
+			counter.Reset()
+			require.NoError(t, add.AddToBatch(counter, 2))
+			require.NoError(t, add.AddToBatch(counter, 3))
+			_, err = counter.Exec(ctx)
+			require.NoError(t, err)
+			require.Equal(t, int64(5), cassandraInt(t, cassandraRead(t, session, "SELECT c FROM "+table), "c"))
 		})
 	})
 

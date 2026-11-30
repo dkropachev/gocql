@@ -80,7 +80,7 @@ func TestCounterWriteHasNoClientTimestamp(t *testing.T) {
 		s, _, peers := runtimeTestSession(t, 1)
 		defer s.Close()
 		InternalRuntimeFor(s).config.Timestamps = settings.DriverTimestamps()
-		q := batchTestQuery(t, s)
+		q := batchTestUpdate(t, s)
 		session := InternalWrapSession(s)
 		var batch Batch
 		if err := q.AddToBatch(&batch, []byte("v")); err != nil {

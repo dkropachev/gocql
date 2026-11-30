@@ -1532,7 +1532,7 @@ type Result struct {
     Attempts int
     AttemptLatency time.Duration // summed over completed attempts
     FetchedRows int64
-    AchievedConsistency cql.Consistency
+    AchievedConsistency cql.Option[cql.Consistency] // unset when no attempt completed
     SpeculationSkipped SpeculationSkip // why a request with a speculation policy did not speculate
     /* unexported diagnostics */
 }
@@ -1541,6 +1541,7 @@ const (SpeculationNotSkipped SpeculationSkip = iota; SpeculationSkippedCondition
 func (r Result) Warnings() []string
 func (r Result) CQLTraces() []CQLTraceRef
 func (r Result) CustomPayload() []cql.PayloadEntry
+func (r Result) CustomPayloadValue(key string) ([]byte, bool) // latest response's value of key
 
 // CQLTraceRef names a CQL trace session and the attempt it records.
 type CQLTraceRef struct {

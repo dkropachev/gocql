@@ -23,7 +23,8 @@ neither parameters nor results, such as DDL, and
 Pass `cql.NoParams` for a statement without bind markers, both to build it and
 as the value of each call, such as `prepared.Run(ctx, cql.NoParams)`: it is
 the `cql.EmptyParams` value and its own encoder. `Select` marks the statement
-idempotent, as `WithIdempotent(true)` does for any statement.
+idempotent, as `WithIdempotent(true)` does for any statement, and rejects at
+preparation or execution a statement whose CQL is not a `SELECT`.
 `session.Prepare(ctx, statement)` prepares it and validates its codecs
 against server metadata. The prepared statement is safe to share between
 goroutines and needs no Close: `prepared.Exec` runs a statement without

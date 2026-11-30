@@ -148,6 +148,11 @@ func prepareStatement[P, R any](ctx context.Context, s *implCluster.Core, statem
 	if confirmedKind == cql.ConditionalStatement {
 		kind = confirmedKind
 	}
+	if statement.SelectBuilt {
+		if err := binding.CheckSelectBuilt(statement.CQL, kind); err != nil {
+			return empty, err
+		}
+	}
 	return preparedStatement[P]{state: state, params: plan, columns: columns, kind: kind, serverKind: confirmedKind, idempotent: statement.Idempotent}, nil
 }
 

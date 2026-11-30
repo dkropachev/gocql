@@ -40,6 +40,16 @@ import (
 //
 //	batch := gocql.Batch{Kind: cql.UnloggedBatch}
 //
+// Sending checks the members against Kind, with a cql.ValidationError naming
+// cql.CounterBatch, as far as the driver can tell a counter update from its
+// bind markers and CQL: a member that binds a counter value cannot be in a
+// logged batch, an INSERT, which a counter table rejects, cannot be in a
+// counter batch, and the two cannot share an unlogged one. A counter update
+// that adds only literals is not recognized; the server rejects a wrong
+// batch of those. A batch with a counter update is never
+// sent with a client timestamp and is not idempotent through the profile,
+// as a counter statement is not.
+//
 // The zero Batch is a logged batch, ready to use.
 type Batch implSession.Batch
 

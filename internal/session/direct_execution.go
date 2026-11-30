@@ -54,7 +54,7 @@ func canUseDirectProfile(profile settings.Profile) bool {
 // custom routing policies keep the general execution path.
 func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request *InternalExecutionRequest, state cql.PageState, plan routing.QueryPlan) (*transport.InternalResponsePage, error) {
 	consistency := request.options.InternalProfile.Consistency
-	aggregate := cql.Result{AchievedConsistency: consistency}
+	var aggregate cql.Result
 	var log *attemptLog // allocated on the first failed attempt
 	failure := func(err error) (*transport.InternalResponsePage, error) { return nil, log.error(err, aggregate) }
 	var conn *transport.Conn
@@ -104,10 +104,10 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		}
 		s.countAttempt(request, conn)
 		var started time.Time
-		if l := request.InternalLogical; l != nil && !l.attemptTimed && !l.started.IsZero() {
+		if l := request.InternalLogical; l != nil && !l.lifetime.attemptTimed && !l.started.IsZero() {
 			// The first attempt starts with the execution: routing it took
 			// no time worth another clock reading.
-			l.attemptTimed = true
+			l.lifetime.attemptTimed = true
 			started = l.started
 		} else {
 			started = time.Now()
@@ -132,7 +132,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		aggregate.AttemptLatency += latency
 		aggregate.HostID = conn.InternalHostID()
 		aggregate.Address = conn.Address()
-		aggregate.AchievedConsistency = consistency
+		aggregate.AchievedConsistency = cql.Some(consistency)
 		mergeResponseResult(&aggregate, response, cql.CQLTraceRef{HostID: aggregate.HostID, Page: int(request.page), Attempt: attempt, Failed: err != nil})
 		trace := responseTraceID(response)
 		if err == nil {

@@ -149,8 +149,8 @@ func TestPageState(t *testing.T) {
 
 	// TestPageState/EmptyStart checks that the start state encodes as empty
 	// binary and text, that empty input decodes to it, whatever state the
-	// receiver held, and that "AA", the start state earlier releases
-	// encoded, still does.
+	// receiver held, and that the start state's pre-release encodings, a
+	// single zero byte and its text "AA", are rejected.
 	t.Run("EmptyStart", func(t *testing.T) {
 		if b, err := StartPage().MarshalBinary(); err != nil || b == nil || len(b) != 0 {
 			t.Fatalf("start MarshalBinary = %v, %v; want empty", b, err)
@@ -161,9 +161,7 @@ func TestPageState(t *testing.T) {
 		inputs := map[string]func(*PageState) error{
 			"binary nil":   func(p *PageState) error { return p.UnmarshalBinary(nil) },
 			"binary empty": func(p *PageState) error { return p.UnmarshalBinary([]byte{}) },
-			"binary zero":  func(p *PageState) error { return p.UnmarshalBinary([]byte{0}) },
 			"text empty":   func(p *PageState) error { return p.UnmarshalText(nil) },
-			"text AA":      func(p *PageState) error { return p.UnmarshalText([]byte("AA")) },
 		}
 		for name, decode := range inputs {
 			got := pageStateFromToken([]byte{1})
@@ -172,6 +170,14 @@ func TestPageState(t *testing.T) {
 			}
 			if got.More() || got.Complete() || stateToken(got) != nil {
 				t.Errorf("%s: decoded %+v, want the start state", name, got)
+			}
+		}
+		for name, err := range map[string]error{
+			"binary zero": new(PageState).UnmarshalBinary([]byte{0}),
+			"text AA":     new(PageState).UnmarshalText([]byte("AA")),
+		} {
+			if !errors.As(err, new(*ValidationError)) {
+				t.Errorf("%s: %v, want a ValidationError", name, err)
 			}
 		}
 		var got PageState
