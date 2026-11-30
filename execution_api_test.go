@@ -11,10 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
+	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/retry"
 )
 
@@ -514,6 +516,40 @@ func TestUnpreparedCommand(t *testing.T) {
 	}
 	if len(srv.sent()) != 1 {
 		t.Fatal("UnpreparedCommand with two options sent a request")
+	}
+}
+
+// TestSessionDefaultProfile reads back the default profile a session was
+// configured with, as a copy, and the driver's default for a zero Session.
+func TestSessionDefaultProfile(t *testing.T) {
+	if got, want := new(Session).DefaultProfile(), defaultProfile(); got.PageSize != want.PageSize || got.Consistency != want.Consistency || got.Timeout != want.Timeout {
+		t.Fatalf("zero Session.DefaultProfile() = %+v, want the driver's default %+v", got, want)
+	}
+	cfg, err := config.New(config.ScyllaV4, "127.0.0.1").
+		WithDefaultProfile(config.NewProfile().WithPageSize(10).WithConsistency(cql.ConsistencyLocalOne).WithTimeout(3 * time.Second)).
+		Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := implSettings.InternalResolvePublic(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _, _ := runtimeTestSession(t, 1)
+	defer func() { _ = s.Close() }()
+	runtimeFor(s).InternalSetProfile(resolved.DefaultProfile)
+	profile := s.DefaultProfile()
+	if profile.PageSize != 10 || profile.Consistency != cql.ConsistencyLocalOne || profile.Timeout != 3*time.Second {
+		t.Fatalf("Session.DefaultProfile() = %+v, want page size 10, LOCAL_ONE, 3s", profile)
+	}
+	// The profile is a copy, and one the driver returned: a builder derived
+	// from it validates, and changing it leaves the session's alone.
+	if err := profile.Builder().WithPageSize(20).Validate(); err != nil {
+		t.Fatalf("Builder of Session.DefaultProfile(): %v", err)
+	}
+	profile.PageSize = 20
+	if again := s.DefaultProfile(); again.PageSize != 10 {
+		t.Fatalf("Session.DefaultProfile().PageSize = %d after changing a copy, want 10", again.PageSize)
 	}
 }
 

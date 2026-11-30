@@ -138,3 +138,26 @@ func TestStreamRowOfNamedElements(t *testing.T) {
 		t.Fatalf("decoded %+v", got)
 	}
 }
+
+// A struct field StreamRowOf decodes as a UDT or a tuple resets to zero when
+// a UDT the row is decoded from with AllowMissingFields has no field for it.
+func TestStreamRowOfResetsRecordField(t *testing.T) {
+	type address struct {
+		Street string
+		Zip    int32
+	}
+	type row struct {
+		ID   int32
+		Home address
+	}
+	decoder := MustStreamRowOf[row]()
+	udt := CodecTestMust(UDTType("ks", "one", ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)}))
+	got := row{ID: 3, Home: address{Street: "Main", Zip: 10}}
+	data := streamCellBytes(streamCellBytes([]byte{0, 0, 0, 7}))
+	if err := StreamDecodeFixture(t, udt, StreamUDT(decoder, UDTName("ks", "one"), AllowMissingFields()), data, &got, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got != (row{ID: 7}) {
+		t.Fatalf("decoded %+v, want the missing home field reset", got)
+	}
+}
