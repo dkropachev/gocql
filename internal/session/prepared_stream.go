@@ -10,6 +10,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/binding"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
+	"github.com/scylladb/gocql/v2/internal/link"
 )
 
 // StreamStatement pairs CQL and its parameters with a streaming result decoder.
@@ -20,6 +21,25 @@ type StreamStatement[P, R any] struct {
 	BindMarkers cql.Columns
 	Kind        cql.StatementKind
 	Idempotent  bool
+	// SelectBuilt marks a statement cql.StreamSelect built; PrepareStream
+	// rejects one that is not a SELECT (binding.CheckSelectBuilt).
+	SelectBuilt bool
+}
+
+// publicStreamStatement mirrors the layout of cql.StreamStatement
+// (TestPublicStreamStatementLayout).
+type publicStreamStatement[P, R any] struct {
+	Params      cql.ParamEncoder[P]
+	Rows        cql.StreamRowDecoder[R]
+	CQL         string
+	Idempotent  bool
+	selectBuilt bool
+}
+
+// FromPublicStream returns the engine's form of the public statement s.
+func FromPublicStream[P, R any](s *cql.StreamStatement[P, R]) StreamStatement[P, R] {
+	m := link.Mirror[publicStreamStatement[P, R]](s)
+	return StreamStatement[P, R]{CQL: m.CQL, Params: m.Params, Rows: m.Rows, Idempotent: m.Idempotent, SelectBuilt: m.selectBuilt}
 }
 
 // PreparedStream is immutable and shareable. Each worker creates its own Query.
@@ -73,7 +93,7 @@ func PrepareStream[P, R any](ctx context.Context, session *implCluster.Core, sta
 	if statement.Rows == nil {
 		return nil, cqltype.TypeValidation("stream decoder", "nil decoder")
 	}
-	base := binding.Statement[P, cql.EmptyRow]{CQL: statement.CQL, Params: statement.Params, Kind: statement.Kind, Idempotent: statement.Idempotent, Rows: execRowsDecoder{}}
+	base := binding.Statement[P, cql.EmptyRow]{CQL: statement.CQL, Params: statement.Params, Kind: statement.Kind, Idempotent: statement.Idempotent, SelectBuilt: statement.SelectBuilt, Rows: execRowsDecoder{}}
 	prepared, err := prepareStatement(ctx, session, &base, options)
 	if err != nil {
 		return nil, err

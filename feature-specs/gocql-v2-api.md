@@ -1224,8 +1224,10 @@ type StreamStatement[P, R any] struct { // fields in memory-layout order
     Rows StreamRowDecoder[R]   // must not be nil
     CQL string
     Idempotent bool
+    // unexported: whether StreamSelect built it
 }
-func NewStreamStatement[P, R any](text string, params ParamEncoder[P], rows StreamRowDecoder[R]) StreamStatement[P, R] // Idempotent
+func StreamSelect[P, R any](text string, params ParamEncoder[P], rows StreamRowDecoder[R]) StreamStatement[P, R] // Idempotent; PrepareStream rejects a non-SELECT
+func NewStreamStatement[P, R any](text string, params ParamEncoder[P], rows StreamRowDecoder[R]) StreamStatement[P, R] // not Idempotent
 func (StreamStatement[P, R]) WithIdempotent(bool) StreamStatement[P, R]
 type StreamRowDecoder[R any] interface {
     Compile(Columns) (CompiledStreamRow[R], error)

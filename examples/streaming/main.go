@@ -180,7 +180,7 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	// StreamRowOf maps the struct by column name, as RowOf does, with the
 	// streaming decoders: blob and list<blob> decode into the struct's own
 	// []byte and [][]byte storage.
-	prepared, err := s.PrepareStream(ctx, cql.NewStreamStatement("SELECT id,payload,pieces FROM "+table, cql.NoParams, cql.StreamRowOf[record]()))
+	prepared, err := s.PrepareStream(ctx, cql.StreamSelect("SELECT id,payload,pieces FROM "+table, cql.NoParams, cql.StreamRowOf[record]()))
 	if err != nil {
 		return err
 	}

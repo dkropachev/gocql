@@ -137,10 +137,11 @@ func ValidateStatement[P, R any](s *Statement[P, R]) error {
 	return nil
 }
 
-// CheckSelectBuilt rejects a statement cql.Select built that is not a read:
-// one that resolves conditional or whose first word is not SELECT, which
-// covers a counter write, always an UPDATE or a BATCH. Select marks its
-// statement Idempotent, and no write is safe to run twice by default.
+// CheckSelectBuilt rejects a statement cql.Select or cql.StreamSelect built
+// that is not a read: one that resolves conditional or whose first word is
+// not SELECT, which covers a counter write, always an UPDATE or a BATCH.
+// Both mark their statement Idempotent, and no write is safe to run twice by
+// default.
 func CheckSelectBuilt(text string, kind cql.StatementKind) error {
 	first := strings.ToUpper(firstCQLWord(text))
 	var reason string
@@ -152,7 +153,7 @@ func CheckSelectBuilt(text string, kind cql.StatementKind) error {
 	default:
 		return nil
 	}
-	return cqltype.TypeValidation("statement", "a statement built by cql.Select is Idempotent, and this one %s; build it with cql.NewStatement", reason)
+	return cqltype.TypeValidation("statement", "a statement built by cql.Select or cql.StreamSelect is Idempotent, and this one %s; build it with cql.NewStatement or cql.NewStreamStatement", reason)
 }
 
 // ResolveKind returns the kind a statement of kind, text and row decoder

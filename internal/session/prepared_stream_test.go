@@ -9,11 +9,13 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/internal/link"
 	"github.com/scylladb/gocql/v2/internal/transport"
 )
 
@@ -385,4 +387,58 @@ type nilPreparedStreamPlan struct{}
 
 func (nilPreparedStreamPlan) Compile(cql.Columns) (cql.CompiledStreamRow[[]byte], error) {
 	return nil, nil
+}
+
+// TestPublicStreamStatementLayout checks that publicStreamStatement mirrors
+// cql.StreamStatement.
+func TestPublicStreamStatementLayout(t *testing.T) {
+	if err := link.CheckLayout[cql.StreamStatement[cql.EmptyParams, []byte], publicStreamStatement[cql.EmptyParams, []byte]](); err != nil {
+		t.Fatal(err)
+	}
+	if err := link.CheckLayout[cql.StreamStatement[[]int64, map[string]any], publicStreamStatement[[]int64, map[string]any]](); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStreamSelectBuilt checks that a streaming statement cql.StreamSelect
+// built is rejected by PrepareStream, before anything is sent, when it is a
+// write, a counter or conditional one included, while the same text built by
+// cql.NewStreamStatement is not marked and keeps Idempotent false.
+func TestStreamSelectBuilt(t *testing.T) {
+	read := cql.StreamSelect("SELECT value FROM ks.tbl WHERE k = ?", cql.OneParam(cql.Int32Codec), cql.StreamOneColumn(cql.StreamByteSlice)).WithIdempotent(true)
+	if s := FromPublicStream(&read); !s.SelectBuilt || !s.Idempotent || s.CQL != read.CQL || s.Params == nil || s.Rows == nil {
+		t.Fatalf("FromPublicStream(StreamSelect) = %+v", s)
+	}
+	plain := cql.NewStreamStatement("UPDATE ks.c SET n = n + 1 WHERE k = ?", cql.OneParam(cql.Int32Codec), cql.StreamOneColumn(cql.StreamByteSlice))
+	if s := FromPublicStream(&plain); s.SelectBuilt || s.Idempotent {
+		t.Fatalf("FromPublicStream(NewStreamStatement) = %+v", s)
+	}
+	for name, text := range map[string]string{
+		"Counter":     "UPDATE ks.c SET n = n + 1 WHERE k = ?",
+		"Conditional": "UPDATE ks.tbl SET value = 0x01 WHERE k = ? IF EXISTS",
+		"Insert":      "INSERT INTO ks.tbl (k, value) VALUES (?, 0x01)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, peers := runtimeTestSession(t, 1)
+			sent := make(chan byte, 1)
+			go func() {
+				defer close(sent)
+				if op, _, _, err := readRequest(peers[0]); err == nil {
+					sent <- op
+				}
+			}()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			statement := cql.StreamSelect(text, cql.OneParam(cql.Int32Codec), cql.StreamOneColumn(cql.StreamByteSlice))
+			_, err := PrepareStream(ctx, s, FromPublicStream(&statement), PrepareOptions{})
+			var validation *cql.ValidationError
+			if !errors.As(err, &validation) || !strings.Contains(err.Error(), "cql.NewStreamStatement") {
+				t.Fatalf("PrepareStream(StreamSelect(%q)) = %v, want a ValidationError", text, err)
+			}
+			peers[0].Close()
+			if op, ok := <-sent; ok {
+				t.Fatalf("request %d sent before the statement was rejected", op)
+			}
+		})
+	}
 }
