@@ -54,7 +54,7 @@ statement is conditional when its rows decode through `cql.CASRows` or its
 CQL is an INSERT, UPDATE, DELETE or BATCH with an `IF` condition, and
 ordinary otherwise; a SELECT or other statement that cannot be conditional
 decoded with `cql.CASRows` is rejected before it is sent. The kind is an
-output, reported as `PreparedInfo.Kind` and `retry.Attempt.StatementKind`.
+output, reported as `PreparedInfo.StatementKind` and `retry.Attempt.StatementKind`.
 Server-confirmed conditional metadata takes precedence. `Statement.Idempotent`
 marks a statement safe to run more than once, for speculation and
 `retry.Safe`; prepared statements, their workers and batch members carry it,

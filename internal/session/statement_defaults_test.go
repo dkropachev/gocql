@@ -182,8 +182,8 @@ func TestStatementDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.Info().Kind != cql.OrdinaryStatement || !p.privateStorage.idempotent {
-			t.Fatalf("prepared kind %v, idempotent %v", p.Info().Kind, p.privateStorage.idempotent)
+		if p.Info().StatementKind != cql.OrdinaryStatement || !p.privateStorage.idempotent {
+			t.Fatalf("prepared kind %v, idempotent %v", p.Info().StatementKind, p.privateStorage.idempotent)
 		}
 		if _, err := p.Exec(ctx, cql.EmptyParams{}, CompiledOptions{}); err != nil {
 			t.Fatal(err)

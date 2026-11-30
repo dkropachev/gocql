@@ -285,7 +285,8 @@ func (b *ConfigBuilder) WithDNSTimeout(d time.Duration) *ConfigBuilder {
 // WithReadStallTimeout drops a connection that delivers no bytes for d, so
 // the requests waiting on a node that stopped answering fail and can retry
 // elsewhere. It bounds a stalled socket, not a request: a request's time
-// limit is the profile's ProfileBuilder.WithTimeout. Default none.
+// limit is the profile's ProfileBuilder.WithPageTimeout and WithTimeout.
+// Default none.
 func (b *ConfigBuilder) WithReadStallTimeout(d time.Duration) *ConfigBuilder {
 	b.settings.ReadTimeout = d
 	return b
@@ -293,7 +294,7 @@ func (b *ConfigBuilder) WithReadStallTimeout(d time.Duration) *ConfigBuilder {
 
 // WithWriteStallTimeout drops a connection that accepts no bytes for d. It
 // bounds a stalled socket, not a request: a request's time limit is the
-// profile's ProfileBuilder.WithTimeout. Default none.
+// profile's ProfileBuilder.WithPageTimeout and WithTimeout. Default none.
 func (b *ConfigBuilder) WithWriteStallTimeout(d time.Duration) *ConfigBuilder {
 	b.settings.WriteTimeout = d
 	return b
@@ -649,7 +650,8 @@ func (c Config) resolved() (implSettings.Config, error) {
 }
 
 // ProfileBuilder assembles a Profile. Settings that are not chosen keep the
-// driver's defaults: LOCAL_QUORUM, LOCAL_SERIAL, 30s timeout, 5000-row pages,
+// driver's defaults: LOCAL_QUORUM, LOCAL_SERIAL, 30s for each page and no
+// limit on the whole execution, 5000-row pages,
 // one page prefetched, token-aware routing and safe retries. The last call
 // for a setting wins. Start one with NewProfile: a zero ProfileBuilder has
 // none of those defaults, and Build rejects it with a cql.ValidationError.
@@ -718,17 +720,21 @@ func (p *ProfileBuilder) WithSerialConsistency(c cql.Consistency) *ProfileBuilde
 	return p
 }
 
-// WithTimeout bounds one execution, including retries and every page Rows
-// fetches. A set execopt.Options.Timeout replaces it for one execution, and the
-// call's context can end the execution sooner. Zero leaves executions bounded
-// only by their context. Default 30s.
+// WithTimeout bounds one execution, including retries, every page Rows
+// fetches and the time the caller spends on rows between pages, such as a
+// slow loop body over All. A set execopt.Options.Timeout replaces it for one
+// execution, and the call's context can end the execution sooner. Zero
+// leaves executions bounded only by their context and WithPageTimeout.
+// Default none: a long scan is bounded per page, not as a whole.
 func (p *ProfileBuilder) WithTimeout(d time.Duration) *ProfileBuilder {
 	p.profile.Timeout = d
 	return p
 }
 
-// WithPageTimeout bounds fetching one page; a set execopt.Options.PageTimeout
-// replaces it for one execution. Default none.
+// WithPageTimeout bounds fetching one page, retries included, so it also
+// bounds a statement with one page, such as an Exec, One or batch. Time spent
+// on rows between pages does not count. A set execopt.Options.PageTimeout
+// replaces it for one execution; zero means no limit. Default 30s.
 func (p *ProfileBuilder) WithPageTimeout(d time.Duration) *ProfileBuilder {
 	p.profile.PageTimeout = d
 	return p

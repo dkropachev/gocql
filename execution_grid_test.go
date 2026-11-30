@@ -46,7 +46,7 @@ var gridNonExecution = map[string][]string{
 	"Session": {
 		"AwaitSchemaAgreement", "Close", "Closed", "CompileOptions", "DefaultProfile", "Dialect",
 		"HostMetrics", "ID", "Metadata", "Metrics", "MustCompileOptions", "Observer", "Prepare", "PrepareStream",
-		"RefreshMetadata", "Subscribe", "UnpreparedAddToBatch", "UnpreparedApply", "UnpreparedCommand",
+		"RefreshMetadata", "Subscribe", "UnpreparedAddToBatch", "UnpreparedApply", "UnpreparedCommand", "Wait",
 	},
 	"Worker":   {"AddToBatch", "Apply", "Close", "Wait"},
 	"Prepared": {"AddToBatch", "Apply", "BindMarkers", "Columns", "Info", "Routing", "With", "Worker"},

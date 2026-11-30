@@ -72,7 +72,8 @@ const MaxBatchStatements = implCluster.MaxBatchStatements
 // config.ConfigBuilder.Build. The config's dialect fixes the protocol version
 // and the database: Connect fails when the cluster does not speak that
 // version, or is not that database (cqlerr.ServerMismatchError). The zero
-// Config is rejected with a *cql.ValidationError.
+// Config is rejected with a *cql.ValidationError. ctx bounds only connecting:
+// the session outlives it, and ending ctx later does not close the session.
 func Connect(ctx context.Context, cfg config.Config) (*Session, error) {
 	settings, err := implSettings.InternalResolvePublic(cfg)
 	if err != nil {
@@ -92,11 +93,13 @@ type PreparedInfo struct {
 	// PartitionKeyIndexes are the positions of the bind markers that hold the
 	// partition key, in key order; the session routes with them.
 	PartitionKeyIndexes []int
-	// Kind classifies the statement: the statement's own Kind, an
+	// StatementKind classifies the statement: the statement's own Kind, an
 	// UnknownStatement resolved as cql.UnknownStatement describes, except
 	// that it is ConditionalStatement when the server flagged a lightweight
-	// transaction while preparing it, as ScyllaDB does.
-	Kind cql.StatementKind
+	// transaction while preparing it, as ScyllaDB does. It is the
+	// StatementKind that cqlerr.ExecutionError, retry.Attempt and routing.Info
+	// report for the statement's executions.
+	StatementKind cql.StatementKind
 	// Generation counts the statement's re-preparations after schema changes.
 	Generation uint64
 }

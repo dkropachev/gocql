@@ -151,7 +151,8 @@ second and a millisecond, up.
 
 An explicit incremental stream occupies one configured connection through
 idle time and pages. Default page-buffered streams use normal multiplexing. Cancellation interrupts work;
-Session.Close rejects new work, cancels requests and joins writers/workers.
+Session.Close rejects new work, cancels requests and returns at once;
+Session.Wait joins the writers, workers and callbacks still draining.
 Queries copy parameters during admission; the next execution waits within its
 context for the preceding execution to drain.
 

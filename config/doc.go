@@ -37,16 +37,20 @@
 //     a view made by gocql.Prepared.With are laid over the view's own, field
 //     by field, first; see package execopt.
 //
-// A set execopt.Options.Timeout replaces the profile's Timeout, longer or
-// shorter, and a set zero removes it. The resulting limit and the context
-// passed to the call both bound the whole execution, retries and every page
-// Rows fetches included, and whichever expires first ends it.
-// execopt.Options.PageTimeout replaces the profile's PageTimeout the same way;
-// it bounds each page fetch on its own, within the execution's deadline.
+// The default profile bounds each page fetch by 30s (PageTimeout) and sets no
+// limit on the whole execution (Timeout), so a scan whose loop body is slow is
+// not cut off. A set execopt.Options.Timeout replaces the profile's Timeout,
+// longer or shorter, and a set zero removes it. The resulting limit and the
+// context passed to the call both bound the whole execution, retries, every
+// page Rows fetches and the time between pages included, and whichever
+// expires first ends it. execopt.Options.PageTimeout replaces the profile's
+// PageTimeout the same way; it bounds each page fetch on its own, within the
+// execution's deadline.
 //
 // Preparation takes no execopt.Options. Session.Prepare and
-// Session.PrepareStream are bounded by their context and the session's
-// default profile Timeout, whichever expires first. A statement the driver
-// prepares again during an execution, after an UNPREPARED error or on a host
-// that has not seen it, is bounded by that execution's deadline.
+// Session.PrepareStream are bounded, as a one-page execution is, by their
+// context and the session's default profile PageTimeout and Timeout,
+// whichever expires first. A statement the driver prepares again during an
+// execution, after an UNPREPARED error or on a host that has not seen it, is
+// bounded by the deadlines of that execution and its page.
 package config

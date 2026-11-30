@@ -1,12 +1,17 @@
 # Deadlines and cancellation
 
-Pass a bounded context to Connect, Prepare and every execution. Profile.Timeout
-and per-call options bound request execution separately from connect, read,
-write, keepalive and schema-agreement budgets. A set `execopt.Options.Timeout`
-replaces the profile's Timeout for that execution, longer or shorter, and
-`cql.Some(time.Duration(0))` removes it, so a long scan can outlast the
-default 30s; `PageTimeout` works the same way for each page fetch. The
-context still bounds the execution either way. When the driver's limit runs
+Pass a bounded context to Connect, Prepare and every execution. The profile's
+`Timeout` and `PageTimeout`, and the per-call options, bound request execution
+separately from connect, read, write, keepalive and schema-agreement budgets.
+`PageTimeout` bounds each page fetch, retries included; `Timeout` bounds the
+whole execution, every page and the time the caller spends between pages
+included. The default profile sets `PageTimeout` to 30s and no `Timeout`, so a
+statement with one page, such as an `Exec`, `One` or batch, has 30s, and a
+long scan is never cut off while its loop body works: each page has 30s. Use
+the context, or `Timeout`, for a wall-clock bound on a whole scan. A set
+`execopt.Options.Timeout` or `PageTimeout` replaces the profile's for that
+execution, longer or shorter, and `cql.Some(time.Duration(0))` removes it.
+The context still bounds the execution either way. When the driver's limit runs
 out, the error matches `cqlerr.ErrRequestTimeout` and reports
 `cqlerr.KindTimeout`; when the caller's context deadline passes, it does not,
 and reports `cqlerr.KindCanceled`, as the caller's cancellation does. Both
@@ -22,11 +27,12 @@ released. Configure orphan budgets independently of request timeouts.
 returns an error matching `context.Canceled`, and returns at once. `worker.Wait(ctx)` waits until the
 logical execution, page fetches, speculative losers, callbacks and accepted
 writers have finished; if ctx ends first, Wait returns its error and the worker
-keeps draining in the background. Session.Close waits for it. After a
+keeps draining in the background. Session.Wait, after Session.Close, waits
+for it. After a
 cancelled or timed-out execution, the worker's next call waits for that drain
 within its own context. All parameter
 input is already owned; caller input can be reused after capture. Session.Close
-cancels requests and joins workers; retained output page leases remain valid.
+cancels requests and stops workers, and Session.Wait joins them; retained output page leases remain valid.
 
 RowStream.Close interrupts and joins in-progress destination access. Cancellation
 can leave partially written application storage; only a true NextInto return

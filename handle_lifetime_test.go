@@ -63,7 +63,8 @@ func closeTwice(t *testing.T, name string, close func() error, want error) {
 // error each time; Wait after Close returns nil; a closed query refuses work
 // with cqlerr.ErrClosed; handles left open across Session.Close,
 // Worker.Close or StreamWorker.Close end with cqlerr.ErrClosed instead of
-// failing; and Session.Close waits for a running Each or All callback.
+// failing; and Session.Close returns while an Each or All callback runs, even
+// from that callback, and Session.Wait joins it.
 func TestHandleLifetimes(t *testing.T) {
 	// TestHandleLifetimes/CloseIsIdempotent checks that closing each handle
 	// twice is harmless and that a closed Worker or StreamWorker refuses new
@@ -215,9 +216,10 @@ func TestHandleLifetimes(t *testing.T) {
 	})
 
 	// TestHandleLifetimes/CloseWaitsForCallback checks that Session.Close
-	// does not return while an Each callback or an All loop body runs, since
-	// the row it borrows stays valid until it returns, and that the call then
-	// ends with cqlerr.ErrClosed without running the callback again.
+	// returns at once while an Each callback or an All loop body runs, that
+	// Session.Wait does not return until it does, since the row it borrows
+	// stays valid until then, that Wait honours its ctx, and that the call
+	// then ends with cqlerr.ErrClosed without running the callback again.
 	t.Run("CloseWaitsForCallback", func(t *testing.T) {
 		for _, call := range []string{"Each", "All"} {
 			t.Run(call, func(t *testing.T) {
@@ -231,24 +233,7 @@ func TestHandleLifetimes(t *testing.T) {
 						<-release
 					}
 				}
-				var dst []byte
-				done := make(chan error, 1)
-				go func() {
-					if call == "Each" {
-						_, err := f.p.Each(f.ctx, gridKey, &dst, func(*[]byte) error { body(); return nil }, f.options)
-						done <- err
-						return
-					}
-					var err error
-					for _, e := range f.p.All(f.ctx, gridKey, &dst, f.options) {
-						if e != nil {
-							err = e
-							break
-						}
-						body()
-					}
-					done <- err
-				}()
+				done := runLifetimeCall(f, call, body)
 				select {
 				case <-entered:
 				case <-time.After(5 * time.Second):
@@ -257,24 +242,64 @@ func TestHandleLifetimes(t *testing.T) {
 				closed := make(chan error, 1)
 				go func() { closed <- f.s.Close() }()
 				select {
-				case <-closed:
-					t.Fatal("Session.Close returned while a callback ran")
-				case <-time.After(50 * time.Millisecond):
-				}
-				close(release)
-				select {
 				case err := <-closed:
 					if err != nil {
 						t.Fatalf("Session.Close returned %v", err)
 					}
 				case <-time.After(5 * time.Second):
-					t.Fatal("Session.Close did not return after the callback")
+					t.Fatal("Session.Close waited for a running callback")
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+				defer cancel()
+				if err := f.s.Wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("Session.Wait returned %v while a callback ran, want context.DeadlineExceeded", err)
+				}
+				close(release)
+				if err := f.s.Wait(f.ctx); err != nil {
+					t.Fatalf("Session.Wait after the callback returned %v", err)
 				}
 				if err := <-done; !errors.Is(err, cqlerr.ErrClosed) {
 					t.Errorf("%s returned %v, want cqlerr.ErrClosed", call, err)
 				}
 				if calls != 1 {
 					t.Errorf("callback ran %d times, want 1", calls)
+				}
+			})
+		}
+	})
+
+	// TestHandleLifetimes/CloseFromCallback checks that Session.Close called
+	// from an Each callback or an All loop body returns instead of waiting
+	// for that callback, that the call ends with cqlerr.ErrClosed, and that
+	// Session.Wait then joins the shutdown.
+	t.Run("CloseFromCallback", func(t *testing.T) {
+		for _, call := range []string{"Each", "All"} {
+			t.Run(call, func(t *testing.T) {
+				f := newLifetimeFixture(t)
+				calls := 0
+				var closeErr error
+				done := runLifetimeCall(f, call, func() {
+					calls++
+					if calls == 1 {
+						closeErr = f.s.Close()
+					}
+				})
+				select {
+				case err := <-done:
+					if !errors.Is(err, cqlerr.ErrClosed) {
+						t.Errorf("%s returned %v, want cqlerr.ErrClosed", call, err)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("Session.Close from a callback deadlocked")
+				}
+				if closeErr != nil {
+					t.Errorf("Session.Close returned %v", closeErr)
+				}
+				if calls != 1 {
+					t.Errorf("callback ran %d times, want 1", calls)
+				}
+				if err := f.s.Wait(f.ctx); err != nil {
+					t.Errorf("Session.Wait returned %v", err)
 				}
 			})
 		}
@@ -335,4 +360,28 @@ func TestHandleLifetimes(t *testing.T) {
 			})
 		}
 	})
+}
+
+// runLifetimeCall runs f.p.Each, or a loop over f.p.All, on another goroutine,
+// calling body for each row, and sends the call's error.
+func runLifetimeCall(f *lifetimeFixture, call string, body func()) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		var dst []byte
+		if call == "Each" {
+			_, err := f.p.Each(f.ctx, gridKey, &dst, func(*[]byte) error { body(); return nil }, f.options)
+			done <- err
+			return
+		}
+		var err error
+		for _, e := range f.p.All(f.ctx, gridKey, &dst, f.options) {
+			if e != nil {
+				err = e
+				break
+			}
+			body()
+		}
+		done <- err
+	}()
+	return done
 }

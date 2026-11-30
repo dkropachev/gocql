@@ -798,7 +798,7 @@ func (s *Core) BuildQueryReport() queryReport {
 		profile := *runtime.Profile()
 		cfg.privateStorage.defaultProfile = profile
 		cfg.Consistency = profile.Consistency
-		cfg.Timeout = profile.Timeout
+		cfg.Timeout = profile.OnePageTimeout()
 		cfg.PageSize = int(profile.PageSize)
 		cfg.SerialConsistency = 0
 		if profile.SerialConsistency.Set {

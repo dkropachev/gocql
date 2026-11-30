@@ -335,6 +335,9 @@ func TestSession(t *testing.T) {
 			if e = s.Close(); e != nil {
 				t.Fatal(e)
 			}
+			if e = s.Wait(ctx); e != nil {
+				t.Fatal(e)
+			}
 			if !owner.Alive() || codecTestMust(old.At(0)) != 0x71 {
 				t.Fatal("session close invalidated delivered owner")
 			}

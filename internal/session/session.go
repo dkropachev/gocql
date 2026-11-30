@@ -194,12 +194,23 @@ func (s *Session) AwaitSchemaAgreement(ctx context.Context) error {
 	return s.core.AwaitSchemaAgreement(ctx)
 }
 
-// Close closes the session, its connections and its in-flight executions.
+// Close starts closing the session, its connections and its in-flight
+// executions, and returns at once; Wait joins the shutdown.
 func (s *Session) Close() error {
 	if s.Core() == nil {
 		return errZeroSession()
 	}
-	return s.core.Close()
+	s.core.Shutdown()
+	return nil
+}
+
+// Wait waits until the shutdown Close started has finished, or ctx ends. It
+// returns nil at once before Close.
+func (s *Session) Wait(ctx context.Context) error {
+	if s.Core() == nil {
+		return errZeroSession()
+	}
+	return s.core.Wait(ctx)
 }
 
 // Closed reports whether Close has been called. A zero Session was never
