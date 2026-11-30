@@ -283,9 +283,11 @@ tries the leader first, ahead of nearer replicas:
   server's tablet differs, the response reports the tablet's range, replicas
   and shards, leader first, and its version, which later plans use. A
   response with no report means the driver's tablet is current.
-- `metadata.Keyspace.ConsistencyMode` is `metadata.ConsistencyGlobal` for such a keyspace; it is
-  read from `system_schema.scylla_keyspaces` on every schema refresh when the
-  session's connections negotiate V2.
+- `metadata.Replication.Consistency`, a `cql.Option`, is
+  `metadata.ConsistencyGlobal` for such a keyspace and
+  `metadata.ConsistencyEventual` for any other; it is read from
+  `system_schema.scylla_keyspaces` on every schema refresh when the session's
+  connections negotiate V2, and is unset, unknown, otherwise.
 - The leader comes first for every request, write, read or conditional
   statement, whose consistency is not `ONE` or `LOCAL_ONE`. Requests at `ONE`
   or `LOCAL_ONE` keep the usual replica order, since any replica can serve

@@ -54,10 +54,10 @@ func TestStrongConsistency(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for ks, want := range map[string]metadata.ConsistencyMode{global: metadata.ConsistencyGlobal, eventual: ""} {
+	for ks, want := range map[string]metadata.ConsistencyMode{global: metadata.ConsistencyGlobal, eventual: metadata.ConsistencyEventual} {
 		meta, ok := s.Metadata().Keyspace(ks)
-		if !ok || !meta.Replication.TabletBased || meta.ConsistencyMode != want {
-			t.Fatalf("keyspace %s: %+v; want a tablet keyspace with ConsistencyMode %q", ks, meta, want)
+		if !ok || !meta.Replication.TabletBased || meta.Replication.Consistency != cql.Some(want) {
+			t.Fatalf("keyspace %s: %+v; want a tablet keyspace with Consistency %q", ks, meta, want)
 		}
 	}
 

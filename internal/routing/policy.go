@@ -477,7 +477,7 @@ func (p *InternalRoutingPolicy) leader(info routing2.Info, m *MetadataSnapshot, 
 	if o.NoLeaderAware || o.NoTokenAware || !info.Token.Set || info.Consistency == cql.ConsistencyOne || info.Consistency == cql.ConsistencyLocalOne {
 		return cql.Option[Target]{}
 	}
-	if ks := SnapshotData(m).InternalKeyspaces[info.Keyspace]; ks == nil || ks.ConsistencyMode != metadata.ConsistencyGlobal {
+	if ks := SnapshotData(m).InternalKeyspaces[info.Keyspace]; ks == nil || ks.Replication.Consistency != cql.Some(metadata.ConsistencyGlobal) {
 		return cql.Option[Target]{}
 	}
 	_, r := m.lookupReplicas(lookup, info.Keyspace, info.Table, info.Token.Value)

@@ -36,12 +36,6 @@ type Keyspace struct {
 	// Views holds the materialized views by name. A view that backs a
 	// secondary index is listed in Indexes instead.
 	Views map[string]*View
-	// ConsistencyMode is ConsistencyGlobal for a ScyllaDB tablet keyspace
-	// created with consistency = 'global' (a strongly consistent keyspace),
-	// and empty otherwise. It is read only when the session's connections
-	// negotiate TABLETS_ROUTING_V2_EXPERIMENTAL, the extension that reports
-	// tablet leaders.
-	ConsistencyMode ConsistencyMode
 	// Name is the keyspace's name.
 	Name  string
 	state keyspaceState
@@ -54,13 +48,19 @@ type Keyspace struct {
 }
 
 // ConsistencyMode is the consistency option of a ScyllaDB keyspace, as
-// system_schema.scylla_keyspaces stores it. The zero ConsistencyMode is empty:
-// the keyspace is eventually consistent, as every Cassandra keyspace is.
-// Later releases may add values, so a switch over them needs a default case.
+// system_schema.scylla_keyspaces stores it, in lower case;
+// Replication.Consistency holds it. The zero ConsistencyMode is empty and
+// names no mode. Later releases may add values, so a switch over them needs
+// a default case.
 type ConsistencyMode string
 
 // The consistency modes.
 const (
+	// ConsistencyEventual is an eventually consistent keyspace, as every
+	// vnode keyspace and every Cassandra keyspace is: a keyspace
+	// created without a consistency option, or with consistency =
+	// 'eventual'.
+	ConsistencyEventual ConsistencyMode = "eventual"
 	// ConsistencyGlobal is a strongly consistent tablet keyspace, created
 	// with consistency = 'global', whose requests go to each tablet's leader.
 	ConsistencyGlobal ConsistencyMode = "global"

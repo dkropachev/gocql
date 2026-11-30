@@ -41,19 +41,18 @@ func populatedIndex() *metadata.Index {
 
 func populatedKeyspace() *metadata.Keyspace {
 	return &metadata.Keyspace{
-		Replication: metadata.Replication{Class: "NetworkTopologyStrategy", Options: map[string]string{"dc1": "3"}, InitialTablets: 8, TabletBased: true},
+		Replication: metadata.Replication{Class: "NetworkTopologyStrategy", Options: map[string]string{"dc1": "3"}, InitialTablets: 8, TabletBased: true, Consistency: cql.Some(metadata.ConsistencyGlobal)},
 		Tables:      map[string]*metadata.Table{"tbl": populatedTableMetadata()},
 		Functions:   map[string]*metadata.Function{"fn(int)": populatedFunction()},
 		Aggregates: map[string]*metadata.Aggregate{"agg(int)": {
 			Keyspace: "ks", Name: "agg", StateType: "int", ArgumentTypes: []string{"int"},
 			StateFunc: cql.Some(*populatedFunction()),
 		}},
-		Types:           map[string]*metadata.Type{"addr": populatedType()},
-		Indexes:         map[string]*metadata.Index{"ix": populatedIndex()},
-		Views:           map[string]*metadata.View{"v": populatedView()},
-		ConsistencyMode: "global",
-		Name:            "ks",
-		DurableWrites:   true,
+		Types:         map[string]*metadata.Type{"addr": populatedType()},
+		Indexes:       map[string]*metadata.Index{"ix": populatedIndex()},
+		Views:         map[string]*metadata.View{"v": populatedView()},
+		Name:          "ks",
+		DurableWrites: true,
 	}
 }
 

@@ -23,17 +23,16 @@ type KeyspaceState struct {
 
 // keyspaceRep mirrors metadata.Keyspace.
 type keyspaceRep struct {
-	Tables          map[string]*metadata.Table
-	Functions       map[string]*metadata.Function
-	Aggregates      map[string]*metadata.Aggregate
-	Types           map[string]*metadata.Type
-	Indexes         map[string]*metadata.Index
-	Views           map[string]*metadata.View
-	ConsistencyMode metadata.ConsistencyMode
-	Name            string
-	state           KeyspaceState
-	Replication     metadata.Replication
-	DurableWrites   bool
+	Tables        map[string]*metadata.Table
+	Functions     map[string]*metadata.Function
+	Aggregates    map[string]*metadata.Aggregate
+	Types         map[string]*metadata.Type
+	Indexes       map[string]*metadata.Index
+	Views         map[string]*metadata.View
+	Name          string
+	state         KeyspaceState
+	Replication   metadata.Replication
+	DurableWrites bool
 }
 
 // KeyspaceData returns the loader's state on v.

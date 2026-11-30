@@ -561,7 +561,7 @@ func InternalReconcileTabletPlacement(old, current *MetadataSnapshot) *tabletPla
 		previousKS := SnapshotData(old).InternalKeyspaces[k.InternalKeyspace]
 		currentKS := SnapshotData(current).InternalKeyspaces[k.InternalKeyspace]
 		if previousKS != nil && currentKS != nil {
-			if previousKS.Replication.Class != currentKS.Replication.Class || !maps.Equal(previousKS.Replication.Options, currentKS.Replication.Options) || previousKS.ConsistencyMode != currentKS.ConsistencyMode {
+			if previousKS.Replication.Class != currentKS.Replication.Class || !maps.Equal(previousKS.Replication.Options, currentKS.Replication.Options) || previousKS.Replication.Consistency != currentKS.Replication.Consistency {
 				ranges = nil
 			}
 			if a, b := previousKS.Tables[k.InternalTable], currentKS.Tables[k.InternalTable]; a != nil && b != nil && !a.Equal(b) {

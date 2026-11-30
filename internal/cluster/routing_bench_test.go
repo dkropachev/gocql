@@ -75,7 +75,7 @@ func BenchmarkRouting(b *testing.B) {
 						info.StatementKind = cql.ConditionalStatement
 					}
 					if kind == "leader" {
-						routing.SnapshotData(m).InternalKeyspaces["ks"].ConsistencyMode = "global"
+						routing.SnapshotData(m).InternalKeyspaces["ks"].Replication.Consistency = cql.Some(metadata.ConsistencyGlobal)
 					}
 					if kind == "latency" {
 						options.Latency.Enabled = true

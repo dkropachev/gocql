@@ -24,7 +24,9 @@ import (
 func leaderTestMetadata(t *testing.T, mode metadata.ConsistencyMode, versioned bool, replicas ...byte) *implRouting.MetadataSnapshot {
 	t.Helper()
 	m := v2TestMetadata()
-	routing.SnapshotData(m).InternalKeyspaces["ks"].ConsistencyMode = mode
+	if mode != "" {
+		routing.SnapshotData(m).InternalKeyspaces["ks"].Replication.Consistency = cql.Some(mode)
+	}
 	targets := make([]routing.Target, len(replicas))
 	for i, id := range replicas {
 		targets[i] = hTarget(id, uint32(i+1))
@@ -63,7 +65,8 @@ func TestLeaderAwarePlanOrder(t *testing.T) {
 		{name: "GlobalStrong", options: local, mode: "global", versioned: true, replicas: []byte{2, 1, 3}, consistency: strong, first: 2},
 		{name: "GlobalConditional", options: local, mode: "global", versioned: true, replicas: []byte{2, 1, 3}, consistency: []cql.Consistency{cql.ConsistencyQuorum}, conditional: true, first: 2},
 		{name: "GlobalWeakRead", options: local, mode: "global", versioned: true, replicas: []byte{2, 1, 3}, consistency: weak, first: 1},
-		{name: "Eventual", options: local, mode: "", versioned: true, replicas: []byte{2, 1, 3}, consistency: strong, first: 1},
+		{name: "Eventual", options: local, mode: "eventual", versioned: true, replicas: []byte{2, 1, 3}, consistency: strong, first: 1},
+		{name: "ConsistencyUnknown", options: local, mode: "", versioned: true, replicas: []byte{2, 1, 3}, consistency: strong, first: 1},
 		{name: "TabletWithoutVersion", options: local, mode: "global", versioned: false, replicas: []byte{2, 1, 3}, consistency: strong, first: 1},
 		{name: "LeaderAwareOff", options: routing2.Options{Datacenter: "a", Rack: "r1", NoLeaderAware: true}, mode: "global", versioned: true, replicas: []byte{2, 1, 3}, consistency: strong, first: 1},
 		{name: "LeaderFiltered", options: local, mode: "global", versioned: true, replicas: []byte{2, 1, 3}, consistency: strong, first: 1, absent: 2,
