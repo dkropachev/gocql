@@ -4,6 +4,8 @@
 package routing
 
 import (
+	"errors"
+
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
@@ -93,14 +95,34 @@ func (p *preferPlan) Next() (metadata.Route, bool) {
 // Concat returns a policy that tries the routes of each of policies in turn:
 // its Pick is the first policy's, and its Fallback's plan reads the plan of
 // each policy lazily, one after the other, skipping a route an earlier plan
-// returned. Its Validate fails when any policy that implements Validator
-// fails, and its Learn feeds every policy that implements Learner. Concat of
-// no policies routes nowhere.
+// returned. Its Validate succeeds when at least one policy validates, as a
+// policy that does not implement Validator always does, since the requests
+// can then take that policy's routes; it fails with the errors of all of them,
+// joined, only when every policy fails. Its Learn feeds every policy that
+// implements Learner. Concat of no policies routes nowhere.
 func Concat(policies ...Policy) Policy {
 	return &concatPolicy{combined: combine(policies...)}
 }
 
 type concatPolicy struct{ combined }
+
+// Validate succeeds when any policy validates and otherwise returns every
+// policy's error, joined.
+func (c *concatPolicy) Validate(m *metadata.Snapshot) error {
+	var errs []error
+	for _, p := range c.policies {
+		v, ok := p.(Validator)
+		if !ok {
+			return nil
+		}
+		err := v.Validate(m)
+		if err == nil {
+			return nil
+		}
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
 
 func (c *concatPolicy) Pick(info Info, m *metadata.Snapshot) (metadata.Route, bool) {
 	if len(c.policies) == 0 {

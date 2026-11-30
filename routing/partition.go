@@ -68,14 +68,15 @@ type TokenPartitionerFunc func(PartitionKey) (int64, error)
 // Token calls f.
 func (f TokenPartitionerFunc) Token(key PartitionKey) (int64, error) { return f(key) }
 
-// Murmur3TokenPartitioner is the partitioner of Murmur3Partitioner tables,
-// the default.
-var Murmur3TokenPartitioner TokenPartitioner = murmur3Partitioner{}
+// Murmur3Partitioner returns the partitioner of Murmur3Partitioner tables,
+// the default. Every call returns the same comparable value; the driver hashes
+// keys of this partitioner without building a PartitionKey.
+func Murmur3Partitioner() TokenPartitioner { return murmur3Partitioner{} }
 
-// CDCTokenPartitioner is the partitioner of ScyllaDB's CDC log tables. The
+// CDCPartitioner returns the partitioner of ScyllaDB's CDC log tables. The
 // driver picks it for a table whose partitioner class names it, so on
 // Cassandra, which has no such tables, it is never used.
-var CDCTokenPartitioner TokenPartitioner = cdcPartitioner{}
+func CDCPartitioner() TokenPartitioner { return cdcPartitioner{} }
 
 type murmur3Partitioner struct{}
 

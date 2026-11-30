@@ -149,6 +149,12 @@ var (
 	// RouteTo holds func(*metadata.Snapshot, cql.UUID) (metadata.Route,
 	// bool): a route to any shard of the host with the ID.
 	RouteTo = NewSlot("routing.routeTo")
+	// HostPlan holds func(*metadata.Snapshot) routing.Plan: a lazy plan of
+	// HostRoutes.
+	HostPlan = NewSlot("routing.hostPlan")
+	// ReplicaPlan holds func(*metadata.Snapshot, routing.Info)
+	// routing.Plan: a lazy plan of ReplicaRoutes.
+	ReplicaPlan = NewSlot("routing.replicaPlan")
 	// RouteHost holds func(host unsafe.Pointer) (id cql.UUID, usable bool):
 	// what a metadata.Route's host reports.
 	RouteHost = NewSlot("metadata.routeHost")

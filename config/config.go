@@ -374,8 +374,8 @@ func (b *ConfigBuilder) WithDiscovery(on bool) *ConfigBuilder {
 // WithLocalDatacenter sets the session's local datacenter. Every built-in
 // routing policy whose routing.Options name no datacenter of their own, the
 // default profile's and every other profile's alike, prefers replicas there
-// and, unless AllowRemote is set, routes only there. Connect fails when the
-// cluster has no eligible host in dc. Set it on a cluster with more than one
+// and, unless routing.RemoteOptions.Allow is set, routes only there. Connect
+// fails when the cluster has no eligible host in dc. Set it on a cluster with more than one
 // datacenter: the default LOCAL_QUORUM consistency is local to the
 // coordinator's datacenter. Default none: every datacenter is local, and
 // Connect logs a warning when the cluster has more than one.

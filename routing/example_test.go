@@ -11,14 +11,15 @@ import (
 )
 
 func ExamplePlanFunc() {
-	// A policy that tries the request's replicas when they are known and
+	// A policy that tries the request's replicas when it has a token and
 	// every host otherwise. It has no cheap first route, so PlanFunc's Pick
 	// returns false and each request follows the plan the function builds.
+	// Both plans read the snapshot lazily, without copying its hosts.
 	var policy routing.Policy = routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
-		if replicas := routing.ReplicaRoutes(m, info); len(replicas) > 0 {
-			return routing.PlanOf(replicas...)
+		if info.Token.Set {
+			return routing.ReplicaPlan(m, info)
 		}
-		return routing.PlanOf(routing.HostRoutes(m)...)
+		return routing.HostPlan(m)
 	})
 	_, picked := policy.Pick(routing.Info{}, nil)
 	fmt.Println(picked)

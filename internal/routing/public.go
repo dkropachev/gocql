@@ -144,6 +144,12 @@ func init() {
 	link.Set(link.ReplicaRoutes, func(dst []metadata.Route, m *metadata.Snapshot, info routing.Info) []metadata.Route {
 		return PublicRoutes(SnapshotOf(m).AppendReplicaRoutes(EngineRoutes(dst), info))
 	})
+	link.Set(link.HostPlan, func(m *metadata.Snapshot) routing.Plan {
+		return &publicHostPlan{SnapshotOf(m).hostPlan()}
+	})
+	link.Set(link.ReplicaPlan, func(m *metadata.Snapshot, info routing.Info) routing.Plan {
+		return &publicReplicaPlan{SnapshotOf(m).replicaPlan(info)}
+	})
 	link.Set(link.RouteTo, func(m *metadata.Snapshot, id cql.UUID) (metadata.Route, bool) {
 		r, ok := SnapshotOf(m).RouteTo(id)
 		return PublicRoute(r), ok
@@ -279,4 +285,20 @@ func PublicPolicy(p RoutingPolicy) routing.Policy {
 		return v.p
 	}
 	return publicPolicy{p}
+}
+
+// publicHostPlan is routing.HostPlan's plan.
+type publicHostPlan struct{ p hostPlan }
+
+func (v *publicHostPlan) Next() (metadata.Route, bool) {
+	r, ok := v.p.Next()
+	return PublicRoute(r), ok
+}
+
+// publicReplicaPlan is routing.ReplicaPlan's plan.
+type publicReplicaPlan struct{ p replicaPlan }
+
+func (v *publicReplicaPlan) Next() (metadata.Route, bool) {
+	r, ok := v.p.Next()
+	return PublicRoute(r), ok
 }

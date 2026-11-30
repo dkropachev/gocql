@@ -7,11 +7,11 @@ import "time"
 
 // Options configures NewPolicy.
 //
-// Invalid options, such as a negative MaxRemoteHostsPerDC or a
+// Invalid options, such as a negative Remote.MaxHostsPerDC or a
 // LatencyOptions field out of range, fail config.ProfileBuilder.Validate,
 // config.ConfigBuilder.Build, gocql.Session.CompileOptions and the policy's
 // Validate with a cql.ValidationError whose Field names the option, such as
-// "Options.MaxRemoteHostsPerDC" or "Options.Latency.ExclusionThreshold".
+// "Options.Remote.MaxHostsPerDC" or "Options.Latency.ExclusionThreshold".
 //
 // The zero Options is the session's default policy: token-aware, with
 // replicas shuffled per request and leader-aware for strongly consistent
@@ -24,25 +24,14 @@ type Options struct {
 	// rack; a Rack without a Datacenter is a rack of the session's local
 	// datacenter, and Validate fails when the session has none.
 	Datacenter, Rack string
+	// Remote configures the fallback to hosts outside the local datacenter.
+	// The zero RemoteOptions keeps requests in the local datacenter.
+	Remote RemoteOptions
 	// Latency configures latency-aware routing.
 	Latency LatencyOptions
-	// MaxRemoteHostsPerDC, when positive, is the most hosts of each other
-	// datacenter a plan tries, replicas included, when AllowRemote is set.
-	// Zero tries every one; a negative value is invalid.
-	MaxRemoteHostsPerDC int
 	// NoTokenAware routes a request without regard to the replicas of its
 	// partition. It also turns leader-aware routing off.
 	NoTokenAware bool
-	// AllowRemote lets requests fall back to hosts outside the local
-	// datacenter. Unless NoTokenAware is set, replicas there are tried before
-	// local hosts that are not replicas. A request at LOCAL_ONE,
-	// LOCAL_QUORUM or LOCAL_SERIAL consistency stays in the local datacenter
-	// unless RemoteForLocalConsistency is set: a remote coordinator would
-	// count the replicas of its own datacenter, not of the local one.
-	AllowRemote bool
-	// RemoteForLocalConsistency lets requests at a LOCAL_* consistency fall
-	// back to other datacenters too, when AllowRemote is set.
-	RemoteForLocalConsistency bool
 	// FixedReplicaOrder tries a token's replicas in a fixed order per token
 	// rather than shuffling them per request.
 	FixedReplicaOrder bool
@@ -53,29 +42,47 @@ type Options struct {
 	// reported the tablet over the TABLETS_ROUTING_V2_EXPERIMENTAL extension;
 	// requests at ONE or LOCAL_ONE and eventually consistent keyspaces keep
 	// normal replica order. A leader the policy would not otherwise use (host
-	// filter, another datacenter without AllowRemote, down or unconnected) is
-	// not preferred, and latency-aware routing tries a slow leader last. Only
-	// ScyllaDB has tablets; on Cassandra it has no effect.
+	// filter, another datacenter without Remote.Allow, down or unconnected)
+	// is not preferred, and latency-aware routing tries a slow leader last.
+	// Only ScyllaDB has tablets; on Cassandra it has no effect.
 	NoLeaderAware bool
+}
+
+// RemoteOptions configures the fallback to hosts outside the local
+// datacenter. It applies only when there is a local datacenter, the
+// policy's or the session's; without one every datacenter is local.
+//
+// The zero RemoteOptions keeps requests in the local datacenter, and the
+// session opens no connection pool to the other datacenters' hosts for a
+// policy that uses none of them.
+type RemoteOptions struct {
+	// MaxHostsPerDC, when positive, is the most hosts of each other
+	// datacenter a plan tries, replicas included, when Allow is set. Zero
+	// tries every one; a negative value is invalid.
+	MaxHostsPerDC int
+	// Allow lets requests fall back to hosts outside the local
+	// datacenter. Unless NoTokenAware is set, replicas there are tried
+	// before local hosts that are not replicas. A request at LOCAL_ONE,
+	// LOCAL_QUORUM or LOCAL_SERIAL consistency stays in the local
+	// datacenter unless ForLocalConsistency is set: a remote coordinator
+	// would count the replicas of its own datacenter, not of the local one.
+	Allow bool
+	// ForLocalConsistency lets requests at a LOCAL_* consistency fall back
+	// to other datacenters too, when Allow is set.
+	ForLocalConsistency bool
 }
 
 // LatencyOptions configures latency-aware routing: hosts much slower than
 // the fastest one are tried last for a while. Zero fields take defaults.
+// The driver weighs measurements over 100ms, needs 50 of them before it
+// penalizes a host and recomputes the fastest latency every second.
 type LatencyOptions struct {
 	// Enabled turns latency-aware routing on.
 	Enabled bool
 	// ExclusionThreshold is how many times slower than the fastest host a
 	// host may be before it is tried last. Default 2.
 	ExclusionThreshold float64
-	// MinimumSamples is how many measurements a host needs before it can be
-	// penalized. Default 50.
-	MinimumSamples int
-	// Scale weighs older measurements against new ones. Default 100ms.
-	Scale time.Duration
 	// RetryPeriod is how long a penalized host is tried last before it gets
 	// another chance. Default 10s.
 	RetryPeriod time.Duration
-	// UpdateInterval is how often the fastest latency is recomputed.
-	// Default 1s.
-	UpdateInterval time.Duration
 }

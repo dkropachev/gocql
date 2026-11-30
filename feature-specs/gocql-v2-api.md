@@ -1638,6 +1638,8 @@ type PlanFunc func(Info, *metadata.Snapshot) Plan // Policy: Pick returns false,
 type Validator interface { Validate(*metadata.Snapshot) error } // optional; once per snapshot
 type Learner interface { Learn(AttemptEvent) }                  // optional
 func PlanOf(routes ...metadata.Route) Plan                         // a plan of routes, in order
+func HostPlan(*metadata.Snapshot) Plan                             // HostRoutes, lazily, without copying the hosts
+func ReplicaPlan(*metadata.Snapshot, Info) Plan                    // ReplicaRoutes, lazily
 func HostRoutes(*metadata.Snapshot) []metadata.Route               // every host, to any shard; filtered-out and down hosts included
 func ReplicaRoutes(*metadata.Snapshot, Info) []metadata.Route      // Info's replicas, from the snapshot's own placement
 func AppendReplicaRoutes(dst []metadata.Route, *metadata.Snapshot, Info) []metadata.Route // ReplicaRoutes into a buffer
@@ -1647,7 +1649,7 @@ func Routes(Plan) iter.Seq[metadata.Route]                         // consumes t
 // Policy combinators; each forwards Validate and Learn to the policies it wraps.
 func Filter(p Policy, keep func(metadata.Route) bool) Policy       // p without the routes keep rejects
 func Prefer(p Policy, prefer func(metadata.Route) bool) Policy     // p's preferred routes first
-func Concat(policies ...Policy) Policy                             // each policy's routes in turn
+func Concat(policies ...Policy) Policy                             // each policy's routes in turn; validates when any policy does
 type AttemptEvent struct {
     AttemptStart // how the attempt began
     Latency time.Duration
@@ -1778,23 +1780,25 @@ one.
 // package routing
 type Options struct { // the zero Options is the default policy
     Datacenter, Rack string // empty: the session's local datacenter and rack; a Rack alone is in the session's datacenter
+    Remote RemoteOptions // zero: requests stay in the local datacenter
+    Latency LatencyOptions
     NoTokenAware bool
-    AllowRemote bool
-    RemoteForLocalConsistency bool // LOCAL_* requests may go remote too; default: they stay local
-    MaxRemoteHostsPerDC int        // per remote datacenter, in a plan; 0: every host
     FixedReplicaOrder bool
     NoLeaderAware bool
-    Latency LatencyOptions
 }
-type LatencyOptions struct {
+type RemoteOptions struct {
+    Allow bool
+    MaxHostsPerDC int        // per remote datacenter, in a plan; 0: every host
+    ForLocalConsistency bool // LOCAL_* requests may go remote too; default: they stay local
+}
+type LatencyOptions struct { // other tuning stays at the driver's defaults
     Enabled bool
     ExclusionThreshold float64
-    MinimumSamples int
-    Scale, RetryPeriod, UpdateInterval time.Duration
+    RetryPeriod time.Duration
 }
 func NewPolicy(Options) *Builtin // Builtin implements Policy, Validator and Learner
 // Invalid Options fail ProfileBuilder.Validate, ConfigBuilder.Build and Validate
-// with a cql.ValidationError of Field "Options.MaxRemoteHostsPerDC" or
+// with a cql.ValidationError of Field "Options.Remote.MaxHostsPerDC" or
 // "Options.Latency.<field>".
 func SingleTarget(metadata.Target) *Builtin
 type PartitionKey struct { /* logical canonical encoded component stream */ }
@@ -1803,8 +1807,8 @@ func (k PartitionKey) ForEach(func(cql.Bytes) error) error
 func (k PartitionKey) WriteTo(io.Writer) (int64, error) // io.WriterTo, for a hash.Hash
 type TokenPartitioner interface { Token(PartitionKey) (int64, error) }
 type TokenPartitionerFunc func(PartitionKey) (int64, error)
-var Murmur3TokenPartitioner TokenPartitioner
-var CDCTokenPartitioner TokenPartitioner
+func Murmur3Partitioner() TokenPartitioner
+func CDCPartitioner() TokenPartitioner
 
 // package routing/routingtest
 type Cluster struct {

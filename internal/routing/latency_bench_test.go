@@ -17,14 +17,14 @@ func BenchmarkLatency(b *testing.B) {
 	b.Run("PublicationClaims", func(b *testing.B) {
 		for _, kind := range []string{"warm", "boundary", "competing-boundary"} {
 			b.Run(kind, func(b *testing.B) {
-				policy := &InternalRoutingPolicy{InternalOptions: routing.Options{Latency: routing.LatencyOptions{UpdateInterval: time.Minute}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}}
+				policy := &InternalRoutingPolicy{InternalLatency: InternalLatencyTuning{UpdateInterval: time.Minute}, InternalOptions: routing.Options{Latency: routing.LatencyOptions{}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}}
 				now := time.Now()
 				policy.claimLatencyUpdate(now)
 				b.ReportAllocs()
 				b.ResetTimer()
 				var claims atomic.Int64
 				if kind == "competing-boundary" {
-					policy.InternalOptions.Latency.UpdateInterval = time.Nanosecond
+					policy.InternalLatency.UpdateInterval = time.Nanosecond
 					policy.updateAfter.Store(nil)
 					b.RunParallel(func(pb *testing.PB) {
 						var local int64

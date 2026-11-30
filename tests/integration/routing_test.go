@@ -73,13 +73,13 @@ func TestRouting(t *testing.T) {
 		}
 		dc, rack := hosts[0].Datacenter, hosts[0].Rack
 		policies := []routing.Options{
-			{Datacenter: dc, AllowRemote: true, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true},
+			{Datacenter: dc, Remote: routing.RemoteOptions{Allow: true}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true},
 			{Datacenter: dc, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true},
-			{Datacenter: dc, AllowRemote: true, FixedReplicaOrder: true, NoLeaderAware: true},
+			{Datacenter: dc, Remote: routing.RemoteOptions{Allow: true}, FixedReplicaOrder: true, NoLeaderAware: true},
 			{Datacenter: dc, FixedReplicaOrder: true, NoLeaderAware: true},
-			{Datacenter: dc, Rack: rack, AllowRemote: true, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true},
+			{Datacenter: dc, Rack: rack, Remote: routing.RemoteOptions{Allow: true}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true},
 			{Datacenter: dc, Rack: rack, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true},
-			{Datacenter: dc, Rack: rack, AllowRemote: true, FixedReplicaOrder: true, NoLeaderAware: true},
+			{Datacenter: dc, Rack: rack, Remote: routing.RemoteOptions{Allow: true}, FixedReplicaOrder: true, NoLeaderAware: true},
 			{Datacenter: dc, Rack: rack, FixedReplicaOrder: true, NoLeaderAware: true},
 			{NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true},
 		}

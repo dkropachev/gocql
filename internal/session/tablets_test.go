@@ -393,7 +393,7 @@ func TestTablets(t *testing.T) {
 			}
 			set(hTarget(3, 1), hTarget(2, 2), hTarget(1, 3))
 			info := routing2.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Value: 1, Set: true}, Consistency: cql.ConsistencyLocalQuorum, StatementKind: cql.ConditionalStatement}
-			policy := codecTestMust(implRouting.NewRoutingPolicy(routing2.Options{Datacenter: "a", Rack: "r1", AllowRemote: true, RemoteForLocalConsistency: true}))
+			policy := codecTestMust(implRouting.NewRoutingPolicy(routing2.Options{Datacenter: "a", Rack: "r1", Remote: routing2.RemoteOptions{Allow: true, ForLocalConsistency: true}}))
 			for i := 0; i < 10; i++ {
 				plan := implRouting.NewPlan(policy, info, m)
 				first, ok := implRouting.InternalNextTarget(plan)

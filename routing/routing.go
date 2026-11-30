@@ -9,8 +9,9 @@
 // by the session. An application can implement Policy itself, often by
 // wrapping a built-in one, or adapt a function that builds a plan with
 // PlanFunc, and test it on snapshots from package routing/routingtest.
-// HostRoutes, ReplicaRoutes, AppendReplicaRoutes and
-// RouteTo give a policy routes from a snapshot, and FilterPlan and Routes
+// HostPlan and ReplicaPlan give a policy lazy plans of a snapshot's hosts and
+// of a token's replicas; HostRoutes, ReplicaRoutes, AppendReplicaRoutes and
+// RouteTo give it routes, and FilterPlan and Routes
 // work on plans. In a program that links no session, such as the tests of a
 // policy library that do not import routingtest, the built-in policies find
 // no route and fail validation, and those functions return no routes.
@@ -118,6 +119,29 @@ func HostRoutes(snapshot *metadata.Snapshot) []metadata.Route {
 		return nil
 	}
 	return hostRoutes(snapshot)
+}
+
+// HostPlan returns a plan of the routes HostRoutes returns, in the same
+// order, that reads the snapshot one route per Next instead of copying every
+// host first: the cheap way for a policy's Fallback to end with every host.
+func HostPlan(snapshot *metadata.Snapshot) Plan {
+	hostPlan, ok := link.Lookup[func(*metadata.Snapshot) Plan](link.HostPlan)
+	if !ok {
+		return emptyPlan{}
+	}
+	return hostPlan(snapshot)
+}
+
+// ReplicaPlan returns a plan of the routes ReplicaRoutes returns, in the
+// same order, that resolves one replica per Next instead of building every
+// route first. A plan that should end with every host follows it with
+// HostPlan, which returns the replicas again, skipping those already tried.
+func ReplicaPlan(snapshot *metadata.Snapshot, info Info) Plan {
+	replicaPlan, ok := link.Lookup[func(*metadata.Snapshot, Info) Plan](link.ReplicaPlan)
+	if !ok {
+		return emptyPlan{}
+	}
+	return replicaPlan(snapshot, info)
 }
 
 // ReplicaRoutes returns routes to the replicas of the token of the request

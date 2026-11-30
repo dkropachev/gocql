@@ -73,7 +73,7 @@ func TestPartitioners(t *testing.T) {
 			t.Fatalf("fixture hash %d, want MinInt64", h)
 		}
 		cells := []model.EncodedCell{blobCell(murmur3MinKey)}
-		for _, p := range []routing.TokenPartitioner{routing.Murmur3TokenPartitioner, wrappedPartitioner{routing.Murmur3TokenPartitioner}} {
+		for _, p := range []routing.TokenPartitioner{routing.Murmur3Partitioner(), wrappedPartitioner{routing.Murmur3Partitioner()}} {
 			if token, err := implRouting.InternalComputeRoutingToken(cells, []int{0}, p); err != nil || token != cql.Some[int64](math.MaxInt64) {
 				t.Fatalf("%T: token %v, %v; want MaxInt64", p, token, err)
 			}
