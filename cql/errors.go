@@ -41,13 +41,20 @@ func (e nullCellError) Error() string {
 // Unwrap returns ErrNull.
 func (nullCellError) Unwrap() error { return ErrNull }
 
-// ValidationError describes an invalid API argument or type descriptor.
+// ValidationError describes an invalid API argument or type descriptor: a
+// mistake of the caller's, which trying again does not fix. A race the
+// driver loses inside, such as a connection opened for a pool or route the
+// topology has since replaced, is a transient connection error instead.
 //
 // The driver returns it filled in; its zero value is an error without detail.
 type ValidationError struct {
 	// Err says what is invalid.
 	Err error
-	// Field names the invalid argument or part of the descriptor.
+	// Field names the invalid argument or part of the descriptor. It is
+	// diagnostic text, which may change between releases, except where a
+	// doc names the value an error carries, such as "consistency" for
+	// ParseConsistency or a config setter's name, such as "WithPool", for
+	// config.ConfigBuilder.Build; match only on those.
 	Field string
 }
 

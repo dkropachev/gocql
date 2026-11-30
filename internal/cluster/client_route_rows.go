@@ -18,6 +18,7 @@ import (
 	"github.com/scylladb/gocql/v2/event"
 	"github.com/scylladb/gocql/v2/internal/binding"
 	"github.com/scylladb/gocql/v2/internal/codec"
+	"github.com/scylladb/gocql/v2/internal/connectivity"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	"github.com/scylladb/gocql/v2/internal/events"
@@ -482,7 +483,7 @@ func (s *Core) dialV2Routes(ctx context.Context, host *implEndpoint.HostInfo, cf
 				return nil, err
 			}
 			if !p.routeMatches(route, epochs) {
-				return nil, cqltype.TypeValidation("route generation", "route changed while opening")
+				return nil, connectivity.Superseded("route generation", "route changed while opening")
 			}
 			implEndpoint.InternalHostInfoSetTranslatedConnectionInfo(host, implEndpoint.InternalTranslatedAddresses{CQL: endpoint})
 			conn, err := sessionDialWithoutObserver(s, ctx, host, cfg, handler, 0, 0)
@@ -493,7 +494,7 @@ func (s *Core) dialV2Routes(ctx context.Context, host *implEndpoint.HostInfo, cf
 			prior := conn.InternalValidateTarget
 			conn.InternalValidateTarget = func(ctx context.Context) error {
 				if !p.routeMatches(route, epochs) {
-					return cqltype.TypeValidation("route generation", "route changed while opening")
+					return connectivity.Superseded("route generation", "route changed while opening")
 				}
 				if prior != nil {
 					return prior(ctx)
@@ -503,7 +504,7 @@ func (s *Core) dialV2Routes(ctx context.Context, host *implEndpoint.HostInfo, cf
 			if !p.routeMatches(route, epochs) || !p.BindRoute(route) {
 				conn.Close()
 				conn.InternalWaitEventDispatch()
-				return nil, cqltype.TypeValidation("route generation", "route superseded during opening")
+				return nil, connectivity.Superseded("route generation", "route superseded during opening")
 			}
 			return conn, nil
 		}
