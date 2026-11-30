@@ -102,7 +102,7 @@ func TestOptions(t *testing.T) {
 			invalid := map[string]Options{
 				"consistency":  {Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.Consistency(0xff)}},
 				"serial":       {SerialConsistency: cql.Some(cql.ConsistencyQuorum)},
-				"timeout":      {Timeout: cql.Option[time.Duration]{Set: true, Value: -1}},
+				"timeout":      {ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: -1}},
 				"page size":    {PageSize: -1},
 				"prefetch":     {Prefetch: cql.Option[int]{Set: true, Value: 2}},
 				"host":         {HostID: cql.Option[cql.UUID]{Set: true}},

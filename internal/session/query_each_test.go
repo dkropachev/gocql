@@ -42,7 +42,7 @@ func eachPageTimeoutQuery(t *testing.T) (*Query[cql.EmptyParams, []byte], net.Co
 	t.Helper()
 	s, _, peers := runtimeTestSession(t, 1)
 	statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowInto(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
-	options := testOptions(Options{Timeout: cql.Option[time.Duration]{Set: true, Value: 5 * time.Second}, PageTimeout: cql.Option[time.Duration]{Set: true, Value: 100 * time.Millisecond}})
+	options := testOptions(Options{ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 5 * time.Second}, PageTimeout: cql.Option[time.Duration]{Set: true, Value: 100 * time.Millisecond}})
 	q := codecTestMust(unpreparedQuery(s, statement, options.Values()))
 	t.Cleanup(q.Close)
 	return q, peers[0]

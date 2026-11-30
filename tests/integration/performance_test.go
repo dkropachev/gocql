@@ -46,7 +46,7 @@ func TestPerformance(t *testing.T) {
 		runtime.GC()
 		initial := mem().HeapAlloc
 		cfg := createV2Cluster(func(c *config.ConfigBuilder) {
-			c.WithPool(config.PerHost{Connections: 8}).WithHeartbeat(0, 0).WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))})
+			c.WithPool(config.PerHost{Connections: 8}).WithHeartbeat(config.Heartbeat{Interval: cql.Some(time.Duration(0))}).WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))})
 		})
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 		defer cancel()
@@ -326,7 +326,7 @@ func TestPerformance(t *testing.T) {
 		}
 		cfg := createV2Cluster(func(c *config.ConfigBuilder) {
 			c.WithPool(config.PerShard{Connections: 1, ShardAwarePort: cql.Some(true), SourcePorts: config.PortRange{First: 32768, Last: 65535}}).
-				WithHeartbeat(30*time.Second, 30*time.Second).
+				WithHeartbeat(config.Heartbeat{Interval: cql.Some(30 * time.Second), Timeout: 30 * time.Second}).
 				WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))})
 			c.WithDialer(endpoint.DialerFunc(func(ctx context.Context, target endpoint.DialTarget) (net.Conn, error) {
 				conn, err := (endpoint.DefaultDialer{}).DialContext(ctx, target)

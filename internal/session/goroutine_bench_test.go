@@ -54,7 +54,7 @@ func BenchmarkGoroutines(b *testing.B) {
 					workload = "poneerr"
 				}
 				s := loopbackTestSession(b, workload)
-				values := Options{Timeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}}
+				values := Options{ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}}
 				switch variant {
 				case "observer":
 					values.Observer = hooksOf(nopObserver{})

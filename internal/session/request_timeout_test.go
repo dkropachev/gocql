@@ -36,14 +36,14 @@ func TestRequestTimeoutCause(t *testing.T) {
 				s, conns, peers := runtimeTestSession(t, 1)
 				profile := settings.InternalDefaultProfile()
 				profile.Retry = nil
-				profile.Timeout = 0
+				profile.ExecutionTimeout = 0
 				if general {
 					profile.Speculation = neverSpeculate{}
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
 				if driver {
-					profile.Timeout = 20 * time.Millisecond
+					profile.ExecutionTimeout = 20 * time.Millisecond
 				} else {
 					var cancelShort context.CancelFunc
 					ctx, cancelShort = context.WithTimeout(ctx, 20*time.Millisecond)
@@ -82,7 +82,7 @@ func TestWorkerRequestTimeoutCause(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			if driver {
-				values.Timeout = cql.Some(20 * time.Millisecond)
+				values.ExecutionTimeout = cql.Some(20 * time.Millisecond)
 			} else {
 				var cancelShort context.CancelFunc
 				ctx, cancelShort = context.WithTimeout(ctx, 20*time.Millisecond)

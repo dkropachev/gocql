@@ -51,7 +51,6 @@ func connect(hosts []string) (adapter, error) {
 		WithPool(config.PerShard{Connections: 1, MaxExcess: cql.Some(0)}).
 		WithDefaultProfile(config.NewProfile().
 			WithConsistency(cql.ConsistencyLocalQuorum).
-			WithTimeout(10 * time.Second).
 			WithPageTimeout(10 * time.Second).
 			WithPageSize(32).
 			WithPrefetch(false).

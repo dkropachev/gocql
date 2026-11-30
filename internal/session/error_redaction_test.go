@@ -135,7 +135,7 @@ func TestErrorsDoNotLeakBoundValues(t *testing.T) {
 					defer cancel()
 					opts := withProfile(Options{Idempotent: cql.Some(true), Observer: hooksOf(panickingObserver{})}, new(profile))
 					if tc.timeout > 0 {
-						opts.Timeout = cql.Some(tc.timeout)
+						opts.ExecutionTimeout = cql.Some(tc.timeout)
 					}
 					page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(opts))
 					if err == nil {

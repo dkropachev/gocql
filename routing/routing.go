@@ -89,8 +89,9 @@ type Learner interface {
 // NewPolicy builds the default token- and tablet-aware policy with options;
 // the session builds the policy itself when it first uses it. Invalid
 // options are reported, as a cql.ValidationError naming the field, by
-// config.ProfileBuilder.Build and config.ConfigBuilder.Build for a profile
-// that uses the policy, and by its Validate, which also checks that the
+// config.ProfileBuilder.Validate and config.ConfigBuilder.Build for a profile
+// that uses the policy, by gocql.Session.CompileOptions for an
+// execopt.Options.Routing set to it, and by its Validate, which also checks that the
 // local datacenter and rack have eligible hosts.
 func NewPolicy(options Options) *Builtin {
 	return &Builtin{options: options}

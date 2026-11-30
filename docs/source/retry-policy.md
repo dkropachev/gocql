@@ -1,6 +1,6 @@
 # Retry policy
 
-`Profile.Retry` is a `retry.Policy`: `Decide(retry.Attempt) retry.Decision`.
+A profile's retry policy, which `Profile.Retry()` returns, is a `retry.Policy`: `Decide(retry.Attempt) retry.Decision`.
 The default profile uses `retry.Safe{MaxAttempts: 3}`; set another with
 `ProfileBuilder.WithRetry`. `retry.Attempt` carries the failed attempt's error
 (`Err`), its 1-based number (`Attempt`), idempotence (`Idempotent`: the
@@ -27,7 +27,7 @@ decision the driver cannot carry out, an unknown `Action`, an invalid
 `execopt.Options.Retry == nil` inherits the selected profile's retry policy. Use
 `execopt.Options{Retry: retry.NeverRetry{}}` to stop after the first failed attempt without
 replacing other profile settings. In a profile, `ProfileBuilder.WithRetry(nil)`
-and a nil `Profile.Retry` mean the default, `retry.Safe{MaxAttempts: 3}`;
+restores the default, `retry.Safe{MaxAttempts: 3}`;
 `WithRetry(retry.NeverRetry{})` disables retries.
 
 `retry.Safe` bounds the page's attempts (`MaxAttempts`, the first included;

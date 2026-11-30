@@ -39,16 +39,16 @@ type Config struct {
 // applies treats zero as its default: the connect and DNS timeouts, the
 // heartbeat timeout, Metadata.Timeout and SchemaChange's Timeout and Poll.
 // An optional feature treats zero as off: the read and write stall
-// timeouts, the heartbeat interval, the log rate limit, the prepared
-// statement cache, error statement text and the profile's timeouts. A
-// cql.Option field, such as Metadata.Refresh, keeps its default while unset,
-// and a set zero turns it off. So a value left unset in a flag, an
-// environment variable or a file can be passed as is. Build rejects a
-// negative duration. A nil
+// timeouts, the log rate limit, the prepared statement cache, error
+// statement text and the profile's timeouts. A cql.Option field, such as
+// Metadata.Refresh or Heartbeat.Interval, keeps its default while unset, and
+// a set zero turns it off. So a value left unset in a flag, an environment
+// variable or a file can be passed as is. Build rejects a negative
+// duration. A nil
 // provider or policy restores the driver's default; the one exception is
 // WithTimestampGenerator, where nil sends no client timestamp.
 // The timeouts set here bound connections, lookups and metadata requests; a
-// request's own time limit is an execution default, ProfileBuilder.WithTimeout
+// request's own time limit is an execution default, ProfileBuilder.WithExecutionTimeout
 // on the profile WithDefaultProfile sets.
 // A ConfigBuilder is not safe for concurrent use. Start one with New: Build
 // rejects a zero ConfigBuilder with a cql.ValidationError.
@@ -301,7 +301,7 @@ func (b *ConfigBuilder) WithDNSTimeout(d time.Duration) *ConfigBuilder {
 // WithReadStallTimeout drops a connection that delivers no bytes for d, so
 // the requests waiting on a node that stopped answering fail and can retry
 // elsewhere. It bounds a stalled socket, not a request: a request's time
-// limit is the profile's ProfileBuilder.WithPageTimeout and WithTimeout.
+// limit is the profile's ProfileBuilder.WithPageTimeout and WithExecutionTimeout.
 // Default none.
 func (b *ConfigBuilder) WithReadStallTimeout(d time.Duration) *ConfigBuilder {
 	b.settings.ReadTimeout = d
@@ -310,22 +310,27 @@ func (b *ConfigBuilder) WithReadStallTimeout(d time.Duration) *ConfigBuilder {
 
 // WithWriteStallTimeout drops a connection that accepts no bytes for d. It
 // bounds a stalled socket, not a request: a request's time limit is the
-// profile's ProfileBuilder.WithPageTimeout and WithTimeout. Default none.
+// profile's ProfileBuilder.WithPageTimeout and WithExecutionTimeout. Default none.
 func (b *ConfigBuilder) WithWriteStallTimeout(d time.Duration) *ConfigBuilder {
 	b.settings.WriteTimeout = d
 	return b
 }
 
-// WithHeartbeat sends a CQL OPTIONS request on idle connections every interval
-// and drops a connection whose heartbeat takes longer than timeout. A zero
-// interval sends no heartbeats: WithHeartbeat(0, 0) turns them off. A zero
-// timeout is the default. Default 30s and 30s.
-func (b *ConfigBuilder) WithHeartbeat(interval, timeout time.Duration) *ConfigBuilder {
-	if timeout == 0 {
-		timeout = implSettings.DefaultConfig().KeepaliveTimeout
+// WithHeartbeat sets the heartbeats that check idle connections, as
+// Heartbeat describes. Each call replaces the whole setting, and the zero
+// Heartbeat is the default: an OPTIONS request every 30s, answered within
+// 30s. WithHeartbeat(config.Heartbeat{Interval: cql.Some(time.Duration(0))})
+// turns heartbeats off.
+func (b *ConfigBuilder) WithHeartbeat(h Heartbeat) *ConfigBuilder {
+	defaults := implSettings.DefaultConfig()
+	b.settings.KeepaliveInterval = defaults.KeepaliveInterval
+	if h.Interval.Set {
+		b.settings.KeepaliveInterval = h.Interval.Value
 	}
-	b.settings.KeepaliveInterval = interval
-	b.settings.KeepaliveTimeout = timeout
+	b.settings.KeepaliveTimeout = h.Timeout
+	if h.Timeout == 0 {
+		b.settings.KeepaliveTimeout = defaults.KeepaliveTimeout
+	}
 	return b
 }
 
@@ -508,18 +513,19 @@ func (b *ConfigBuilder) WithPartitioner(name string, partitioner routing.TokenPa
 	return b
 }
 
-// WithDefaultProfile replaces the complete execution defaults for statements
-// that pass no Profile with the ones profile has chosen so far:
+// WithDefaultProfile replaces the complete execution defaults, which every
+// execution starts from and its execopt.Options override, with the ones
+// profile has chosen so far:
 //
 //	config.New(config.ScyllaV4, "10.0.0.1").
 //		WithDefaultProfile(config.NewProfile().WithConsistency(cql.ConsistencyOne))
 //
 // The builder is copied now, so later calls on it do not reach this
 // configuration; policy objects stay shared. Build validates the profile as
-// ProfileBuilder.Build does, and the cql.ValidationError it returns names the
-// profile's setter, such as "WithPageSize", in its Field; a zero
+// ProfileBuilder.Validate does, and the cql.ValidationError it returns names
+// the profile's setter, such as "WithPageSize", in its Field; a zero
 // ProfileBuilder fails with Field "WithDefaultProfile". To change a few
-// fields of a built configuration's profile, derive the builder with
+// settings of a built configuration's profile, derive the builder with
 // Config.DefaultProfile and Profile.Builder. A nil profile restores the
 // default, the profile NewProfile starts.
 func (b *ConfigBuilder) WithDefaultProfile(profile *ProfileBuilder) *ConfigBuilder {
@@ -648,7 +654,7 @@ func (c Config) String() string {
 	}
 	fmt.Fprintf(&w, " discovery=%t metadata=%v prepared cache=%d", s.Metadata.InitialDiscovery, s.Metadata.Mode, s.PreparedCacheSize)
 	if p := s.DefaultProfile; p != nil {
-		fmt.Fprintf(&w, " consistency=%v timeout=%v page size=%d", p.Consistency, p.Timeout, p.PageSize)
+		fmt.Fprintf(&w, " consistency=%v page timeout=%v execution timeout=%v page size=%d", p.Consistency, p.PageTimeout, p.ExecutionTimeout, p.PageSize)
 	}
 	return w.String()
 }
@@ -687,8 +693,15 @@ func (c Config) resolved() (implSettings.Config, error) {
 // keep the driver's defaults: LOCAL_QUORUM, LOCAL_SERIAL, 30s for each page
 // and no limit on the whole execution, 5000-row pages,
 // one page prefetched, token-aware routing and safe retries. The last call
-// for a setting wins. Start one with NewProfile: a zero ProfileBuilder has
-// none of those defaults, and Validate rejects it with a cql.ValidationError.
+// for a setting wins. Start one with NewProfile, or derive one from a Profile
+// with Profile.Builder: a zero ProfileBuilder has none of those defaults, and
+// Validate rejects it with a cql.ValidationError. Setters change the builder
+// they are called on, so to derive several profiles from one base, Clone the
+// base for each:
+//
+//	base := config.NewProfile().WithConsistency(cql.ConsistencyLocalQuorum)
+//	reads := base.Clone().WithPageSize(1000)
+//	writes := base.Clone().WithIdempotent(true)
 type ProfileBuilder struct {
 	profile implSettings.Profile
 	// started reports that NewProfile or ConfigBuilder made the builder.
@@ -703,6 +716,18 @@ type ProfileBuilder struct {
 // execopt.Options fields.
 func NewProfile() *ProfileBuilder {
 	return &ProfileBuilder{profile: *implSettings.DefaultConfig().DefaultProfile, started: true}
+}
+
+// Clone returns an independent copy of the builder: settings chosen on the
+// copy do not reach p, and those chosen on p later do not reach the copy.
+// Policies and the trace sampler stay shared. The clone of a nil or zero
+// ProfileBuilder is a zero ProfileBuilder, which Validate rejects.
+func (p *ProfileBuilder) Clone() *ProfileBuilder {
+	if p == nil {
+		return &ProfileBuilder{}
+	}
+	c := *p
+	return &c
 }
 
 // Validate checks the profile as ConfigBuilder.WithDefaultProfile does when
@@ -743,14 +768,14 @@ func (p *ProfileBuilder) WithSerialConsistency(c cql.Consistency) *ProfileBuilde
 	return p
 }
 
-// WithTimeout bounds one execution, including retries, every page Rows
+// WithExecutionTimeout bounds one execution, including retries, every page Rows
 // fetches and the time the caller spends on rows between pages, such as a
-// slow loop body over All. A set execopt.Options.Timeout replaces it for one
+// slow loop body over All. A set execopt.Options.ExecutionTimeout replaces it for one
 // execution, and the call's context can end the execution sooner. Zero
 // leaves executions bounded only by their context and WithPageTimeout.
 // Default none: a long scan is bounded per page, not as a whole.
-func (p *ProfileBuilder) WithTimeout(d time.Duration) *ProfileBuilder {
-	p.profile.Timeout = d
+func (p *ProfileBuilder) WithExecutionTimeout(d time.Duration) *ProfileBuilder {
+	p.profile.ExecutionTimeout = d
 	return p
 }
 

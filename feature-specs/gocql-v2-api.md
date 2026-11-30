@@ -1478,7 +1478,7 @@ func (CompiledOptions) Values() Options          // a copy, to derive other opti
 type Options struct {
     Consistency cql.Option[cql.Consistency]
     SerialConsistency cql.Option[cql.Consistency] // cql.ConsistencySerial or cql.ConsistencyLocalSerial; unset inherits
-    Timeout cql.Option[time.Duration]             // replaces the profile timeout; Some(0): no limit
+    ExecutionTimeout cql.Option[time.Duration]    // replaces the profile execution timeout; Some(0): no limit
     PageTimeout cql.Option[time.Duration]         // replaces the profile page timeout; Some(0): no limit
     PageSize int                                  // 0 inherits; cql.Unpaged: whole result; above it rejected
     Prefetch cql.Option[bool]                     // replaces the profile's prefetch
@@ -1501,29 +1501,21 @@ type Options struct {
 type PayloadEntry struct { Key string; Value []byte } // nil Value is null
 
 // package config
-type Profile struct {
-    Consistency cql.Consistency
-    SerialConsistency cql.Option[cql.Consistency]
-    Timeout, PageTimeout time.Duration
-    PageSize int // 1 to cql.Unpaged
-    Prefetch bool // Rows request the next page as soon as a page arrives
-    Retry retry.Policy
-    Routing routing.Policy
-    Speculation SpeculationPolicy
-    Idempotent bool // every ordinary statement the profile runs, not conditional or counter writes; v1 DefaultIdempotence
-    CQLTraceSampler func(routing.Info) bool // asked once per request not already traced
-    /* unexported built mark */
-}
+type Profile struct{ /* unexported snapshot; the zero Profile holds no settings */ }
+// Read methods: Consistency, SerialConsistency, ExecutionTimeout, PageTimeout,
+// PageSize (1 to cql.Unpaged), Prefetch, Retry, Routing, Speculation,
+// Idempotent (every ordinary statement the profile runs, not conditional or
+// counter writes; v1 DefaultIdempotence), CQLTraceSampler.
+func (Profile) Builder() *ProfileBuilder // the zero Profile's is a zero builder
 func NewProfile() *ProfileBuilder // starts from the driver's defaults, not a session's
+func (*ProfileBuilder) Clone() *ProfileBuilder // independent copy, to derive several profiles from one base
 func (*ProfileBuilder) Validate() error // as WithDefaultProfile validates it
-// With* setters: WithConsistency, WithSerialConsistency, WithTimeout,
+// With* setters: WithConsistency, WithSerialConsistency, WithExecutionTimeout,
 // WithPageTimeout, WithPageSize, WithPrefetch, WithRetry, WithRouting,
-// WithSpeculation, WithIdempotent; zero turns WithTimeout off and
+// WithSpeculation, WithIdempotent; zero turns WithExecutionTimeout off and
 // WithPrefetch(false) turns prefetch off. Every request carries a serial
-// consistency, LOCAL_SERIAL by default and for an unset
-// Profile.SerialConsistency. A nil WithRetry or
-// WithRouting, or a nil Retry or Routing field, is the default policy;
-// retry.NeverRetry{} disables retries.
+// consistency, LOCAL_SERIAL by default. A nil WithRetry or WithRouting is the
+// default policy; retry.NeverRetry{} disables retries.
 
 // package cql
 type BatchKind byte
@@ -1568,10 +1560,10 @@ call whose options laid over a view's defaults do not combine, before any
 execution. A worker uses its options as resolved when it is created; options
 passed per call use the resolution CompileOptions made. A zero execopt.Options inherits the selected session profile, is non-idempotent, and has
 no tracing/timestamp/keyspace override. Override validation returns typed
-errors, not panics. A profile is a plain value, made by `ProfileBuilder.Build`:
-it carries an unexported built mark, so a `Profile{...}` literal, whose unset
-fields would be zero rather than the defaults, fails `WithDefaultProfile` at
-Build. A copy of a built profile stays built. execopt.Options has no profile:
+errors, not panics. A profile is assembled by a `ProfileBuilder`, which
+`ProfileBuilder.Validate` and `WithDefaultProfile` check; a `Profile` is a
+read-only snapshot whose settings are read with methods, so no literal can
+carry settings, and the zero `Profile`'s builder fails validation. execopt.Options has no profile:
 each of its fields overrides one setting of the session's profile, and a field
 left unset keeps the session's value. Build copies the default profile, so
 changing a builder or Profile after it was handed over has no effect. Admission validates nothing and
@@ -2166,18 +2158,18 @@ and is named `With*` (`WithPort`, `WithTLS`, `WithConnectTimeout`), except `Buil
 and `Clone`. Settings that belong together, with rules that span them, are one
 value per setter, as `WithPool(config.Pool)` and `WithLimits(config.Limits)`
 are: `WithTLS(config.TLS)`, `WithSocket(config.Socket)`,
-`WithMetadata(config.Metadata)`, `WithSchemaChange(config.SchemaChange)` and
+`WithHeartbeat(config.Heartbeat)`, `WithMetadata(config.Metadata)`, `WithSchemaChange(config.SchemaChange)` and
 `WithStartup(config.Startup)`. Each call replaces the whole setting, the zero
 value is the default, a zero field keeps its default, and a field whose zero
-is a value of its own is a `cql.Option` (`Metadata.Refresh`,
+is a value of its own is a `cql.Option` (`Heartbeat.Interval`, `Metadata.Refresh`,
 `Metadata.ServerTimeout`, `Metadata.Mode`, `SchemaChange.Wait`, and the
 `Socket` options, where a set option is required of a custom dialer's
 connection and an unset one applied best-effort). Cross rules are checked
 within the one value, and the error's `Field` names the setter and its
 message the field. An on/off setting takes a bool (`WithDiscovery(false)`),
 and a size or interval whose zero has no other meaning turns its feature off
-at zero (`WithHeartbeat(0, 0)`, `WithPreparedCacheSize(0)`, and on a
-`ProfileBuilder` `WithTimeout(0)`), so no setting has a separate `No*` twin. A
+at zero (`WithPreparedCacheSize(0)`, and on a
+`ProfileBuilder` `WithExecutionTimeout(0)`), so no setting has a separate `No*` twin. A
 nil provider or policy restores the driver's default in every setter
 (`WithReconnect(nil)`, `WithRetry(nil)`, `WithRouting(nil)`,
 `WithDialer(nil)`), as the zero `TLS` restores plaintext; "off" is an explicit
@@ -2221,6 +2213,7 @@ func (*ConfigBuilder) WithPool(Pool) *ConfigBuilder // PerShard or PerHost; nil:
 func (*ConfigBuilder) WithConnectRetry(endpoint.ReconnectPolicy) *ConfigBuilder // nil: Connect tries once
 func (*ConfigBuilder) WithTLS(TLS) *ConfigBuilder               // zero: plaintext
 func (*ConfigBuilder) WithSocket(Socket) *ConfigBuilder         // zero: the defaults
+func (*ConfigBuilder) WithHeartbeat(Heartbeat) *ConfigBuilder   // zero: 30s interval and timeout; Interval cql.Some(0): off
 func (*ConfigBuilder) WithMetadata(Metadata) *ConfigBuilder     // zero: the defaults
 func (*ConfigBuilder) WithSchemaChange(SchemaChange) *ConfigBuilder // zero: the defaults
 func (*ConfigBuilder) WithStartup(Startup) *ConfigBuilder       // zero: the defaults

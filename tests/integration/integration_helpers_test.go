@@ -40,7 +40,7 @@ const (
 	fixtureTLS                                  // TLS; the port is still chosen
 	fixtureAgreement                            // SchemaAgreement
 	fixtureConsistency                          // default profile Consistency
-	fixtureTimeout                              // default profile Timeout
+	fixtureTimeout                              // default profile ExecutionTimeout
 	fixtureRetry                                // default profile Retry
 )
 
@@ -123,7 +123,7 @@ func fixtureProfileExcept(p *config.ProfileBuilder, skip fixtureParts) {
 		p.WithConsistency(cql.ConsistencyQuorum)
 	}
 	if skip&fixtureTimeout == 0 {
-		p.WithTimeout(*flagTimeout)
+		p.WithExecutionTimeout(*flagTimeout)
 	}
 	if skip&fixtureRetry == 0 {
 		p.WithRetry(retry.Safe{MaxAttempts: max(1, *flagRetry+1)})
@@ -238,7 +238,7 @@ func createV2SessionFromConfig(b *config.ConfigBuilder, t testing.TB, tabletsDis
 		// Keyspace creation uses a fresh fixture config: the test's own
 		// choices may not reach a working cluster.
 		bootstrap := mustBuild(t, editDefaultProfile(createV2ClusterWithout(fixtureTimeout).WithKeyspace("system"),
-			func(p *config.ProfileBuilder) { p.WithTimeout(30 * time.Second) }))
+			func(p *config.ProfileBuilder) { p.WithExecutionTimeout(30 * time.Second) }))
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		session, err := gocql.Connect(ctx, bootstrap)

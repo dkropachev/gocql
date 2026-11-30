@@ -28,7 +28,7 @@ func TestRunStreamCoordinatorStop(t *testing.T) {
 	cluster := nodeControlCluster(t, 1)
 	node := cluster.Node(1)
 	cfg := newFixtureConfig(cluster.IPs(), fixtureCompression, func(c *config.ConfigBuilder) {
-		c.WithPool(config.PerHost{Connections: 1}).WithHeartbeat(0, 0).WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))}).
+		c.WithPool(config.PerHost{Connections: 1}).WithHeartbeat(config.Heartbeat{Interval: cql.Some(time.Duration(0))}).WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))}).
 			// Streaming rejects frame compression before protocol v5, and the
 			// suite's default compressor would skip this test on every v4 lane.
 			// Compression is not what it tests.

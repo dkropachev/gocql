@@ -140,7 +140,7 @@ func overlayOptions(base, over Options) Options {
 	if len(over.CustomPayload) != 0 {
 		out.CustomPayload = over.CustomPayload
 	}
-	overlayOption(&out.Timeout, over.Timeout)
+	overlayOption(&out.ExecutionTimeout, over.ExecutionTimeout)
 	overlayOption(&out.PageTimeout, over.PageTimeout)
 	overlayOption(&out.Prefetch, over.Prefetch)
 	overlayOption(&out.Now, over.Now)

@@ -393,7 +393,7 @@ func TestPreparedWith(t *testing.T) {
 		return err
 	})
 	// Options that set neither field keep both of the view's.
-	timeout := f.s.MustCompileOptions(execopt.Options{Timeout: cql.Some(time.Minute)})
+	timeout := f.s.MustCompileOptions(execopt.Options{ExecutionTimeout: cql.Some(time.Minute)})
 	sent("view.One with a timeout", cql.ConsistencyQuorum, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, timeout); return err })
 	sent("p.One", cql.ConsistencyLocalQuorum, 5000, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst); return err })
 	sent("p.One with options", cql.ConsistencyOne, 5000, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst, one); return err })

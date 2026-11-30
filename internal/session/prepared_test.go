@@ -269,7 +269,7 @@ func TestPrepared(t *testing.T) {
 		})
 
 		// TestPrepared/Discovery/ProfileTimeoutBoundsPrepare checks that
-		// Session.Prepare is bounded by the session's default profile Timeout
+		// Session.Prepare is bounded by the session's default profile ExecutionTimeout
 		// when its context has no deadline, and by the context when that ends
 		// first.
 		t.Run("ProfileTimeoutBoundsPrepare", func(t *testing.T) {
@@ -285,7 +285,7 @@ func TestPrepared(t *testing.T) {
 					implCluster.SessionData(s).InternalCfg.Keyspace = "ks"
 					rt := InternalRuntimeFor(s)
 					profile := settings.InternalDefaultProfile()
-					profile.Timeout = tc.profile
+					profile.ExecutionTimeout = tc.profile
 					rt.InternalSetProfile(&profile)
 					go func() { _, _, _, _ = readRequest(peers[0]) }() // never answered
 					ctx := context.Background()

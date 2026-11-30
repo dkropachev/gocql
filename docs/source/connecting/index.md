@@ -13,7 +13,7 @@ cfg, err := config.New(config.ScyllaV4, "10.0.0.1", "10.0.0.2").
     WithKeyspace("app").
     WithPool(config.PerShard{Connections: 2}).
     WithDefaultProfile(config.NewProfile().
-        WithConsistency(cql.ConsistencyLocalQuorum).WithTimeout(5 * time.Second)).
+        WithConsistency(cql.ConsistencyLocalQuorum).WithPageTimeout(5 * time.Second)).
     Build()
 ```
 
@@ -65,20 +65,22 @@ code that serves several dialects takes a plain `*gocql.Session`.
 `Session.Dialect` reports the dialect when code needs to branch on it. The zero
 `Dialect` names none, and `Build` rejects it.
 
-Zero turns a feature off where zero has no other meaning: `WithHeartbeat(0, 0)`
-sends no heartbeats, `WithPreparedCacheSize(0)` caches no prepared statements and
+Zero turns a feature off where zero has no other meaning:
+`WithPreparedCacheSize(0)` caches no prepared statements and
 `WithErrorStatementText(0)`, the default, leaves the statement out of request
 errors ([errors](../errors.md)). On/off settings take a bool: `WithDiscovery`
 and `WithConfigReport`.
 
 Related settings are grouped into one value per setter, as `WithPool` and
 `WithLimits` are: `WithTLS(config.TLS{...})`, `WithSocket(config.Socket{...})`,
+`WithHeartbeat(config.Heartbeat{...})`,
 `WithMetadata(config.Metadata{...})`, `WithSchemaChange(config.SchemaChange{...})`
 and `WithStartup(config.Startup{...})`. Each call replaces the whole setting,
 the zero value is the default, and a field left zero or unset keeps its
 default. Where zero would be a value of its own, the field is a `cql.Option`:
 `Metadata{Refresh: cql.Some(time.Duration(0))}` stops periodic metadata
-reloads, `Metadata{Mode: cql.Some(metadata.ModeNone)}` loads no schema, and
+reloads, `Heartbeat{Interval: cql.Some(time.Duration(0))}` sends no
+heartbeats, `Metadata{Mode: cql.Some(metadata.ModeNone)}` loads no schema, and
 `Socket{Nagle: cql.Some(true)}` turns Nagle's algorithm on. A set `Socket`
 option is required of a custom dialer's connection, an unset one is applied
 best-effort. `SchemaChange.Wait` chooses what a schema change waits for before
@@ -100,12 +102,12 @@ cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
 `ProfileBuilder.WithPrefetch(false)` disables prefetch and `WithPrefetch(true)` restores it.
 A zero duration follows one rule. A bound the driver always applies treats
 zero as its default: `WithConnectTimeout(0)` is 5s, `WithDNSTimeout(0)` is 5s,
-a zero `WithHeartbeat` timeout is 30s, and a zero `Metadata.Timeout`,
+a zero `Heartbeat.Timeout` is 30s, and a zero `Metadata.Timeout`,
 `SchemaChange.Timeout` or `SchemaChange.Poll` is its default too. An optional
-feature treats zero as off: the stall timeouts, the heartbeat interval, the
+feature treats zero as off: the stall timeouts, the
 log rate limit, the prepared statement cache, error statement text and the
-profile's timeouts. A `cql.Option` field keeps its default while unset, and a
-set zero turns it off. So a value left unset in a flag, an environment
+profile's timeouts. A `cql.Option` field, such as `Heartbeat.Interval`, keeps
+its default while unset, and a set zero turns it off. So a value left unset in a flag, an environment
 variable or a file can be passed as is. `Build` rejects a negative duration.
 A nil provider or policy restores
 the driver's default: `WithReconnect(nil)` the default backoff,
@@ -136,8 +138,11 @@ reads, err := session.CompileOptions(execopt.Options{
 })
 ```
 
-A `config.Profile{...}` literal leaves every unset field zero instead of the
-driver's default, so a builder derived from it fails validation.
+A `Profile`'s settings are read with its methods, such as `Consistency()` and
+`PageTimeout()`, so no literal can carry settings. The zero `Profile`, which
+the zero `Config` returns, holds none, and a builder derived from it fails
+validation. To derive several profiles from one base, `ProfileBuilder.Clone`
+copies a builder.
 
 `Config.Observer` returns the hooks `WithObserver` chose, which
 `Session.Observer` also returns. `Metadata.IgnoreEvents` lists the server

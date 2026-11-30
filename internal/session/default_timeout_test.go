@@ -22,8 +22,8 @@ import (
 func TestDefaultTimeouts(t *testing.T) {
 	t.Run("Profile", func(t *testing.T) {
 		p := settings.InternalDefaultProfile()
-		if p.Timeout != 0 || p.PageTimeout != 30*time.Second {
-			t.Fatalf("default Timeout %v, PageTimeout %v; want 0 and 30s", p.Timeout, p.PageTimeout)
+		if p.ExecutionTimeout != 0 || p.PageTimeout != 30*time.Second {
+			t.Fatalf("default Timeout %v, PageTimeout %v; want 0 and 30s", p.ExecutionTimeout, p.PageTimeout)
 		}
 	})
 
@@ -100,7 +100,7 @@ func TestDefaultTimeouts(t *testing.T) {
 			{10 * time.Second, 30 * time.Second, 10 * time.Second},
 			{time.Minute, 30 * time.Second, 30 * time.Second},
 		} {
-			p := settings.Profile{Timeout: test.timeout, PageTimeout: test.page}
+			p := settings.Profile{ExecutionTimeout: test.timeout, PageTimeout: test.page}
 			if got := prepareTimeout(p); got != test.want {
 				t.Errorf("prepareTimeout(Timeout %v, PageTimeout %v) = %v, want %v", test.timeout, test.page, got, test.want)
 			}
