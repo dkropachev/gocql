@@ -8,8 +8,6 @@ package link
 var (
 	// ConfigResolve holds func(config.Config) (settings.Config, error).
 	ConfigResolve = NewSlot("config.Config.resolve")
-	// ProfileToEngine holds func(config.Profile) settings.Profile.
-	ProfileToEngine = NewSlot("config.Profile.toEngine")
 	// ProfileFromEngine holds func(settings.Profile) config.Profile.
 	ProfileFromEngine = NewSlot("config.Profile.fromEngine")
 	// ProfileBuilderToEngine holds func(*config.ProfileBuilder)

@@ -15,11 +15,6 @@ func InternalResolvePublic[C any](c C) (Config, error) {
 	return link.Get[func(C) (Config, error)](link.ConfigResolve)(c)
 }
 
-// InternalProfileFromPublic converts a public config.Profile.
-func InternalProfileFromPublic[P any](p P) Profile {
-	return link.Get[func(P) Profile](link.ProfileToEngine)(p)
-}
-
 // InternalProfileFromBuilder validates a public *config.ProfileBuilder and
 // returns its profile, with errors naming the builder's setters.
 func InternalProfileFromBuilder[B any](b B) (Profile, error) {

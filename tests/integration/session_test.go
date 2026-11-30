@@ -363,8 +363,8 @@ func TestSession(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
 			// The default profile already prefetches one page.
-			profile, err := config.NewProfile().WithConsistency(cql.ConsistencyAll).WithPageSize(100).Build()
-			require.NoError(t, err)
+			profile := config.NewProfile().WithConsistency(cql.ConsistencyAll).WithPageSize(100)
+			require.NoError(t, profile.Validate())
 			// Session setters are replaced by atomic profile snapshots. Fractional
 			// prefetch became a bounded count of zero or one physical page.
 			session := func() *gocql.Session {
@@ -372,7 +372,7 @@ func TestSession(t *testing.T) {
 				(*implSession.Session)(opaqueStorageValue).Data().InternalLogger = logging.Nop()
 				return opaqueStorageValue
 			}()
-			profileOptions, err := resolveOptions(session, execopt.Options{Profile: profile.Builder()})
+			profileOptions, err := resolveOptions(session, execopt.Options{Profile: profile})
 			require.NoError(t, err)
 			runtimeFor(session).InternalSetProfile(&profileOptions.InternalProfile)
 			defer session.Close()
@@ -890,7 +890,7 @@ func TestSession(t *testing.T) {
 				WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindStatus, event.KindTopology, event.KindSchema}}).
 				WithConnectTimeout(connectTimeout).
 				WithDialer(endpoint.DialerFunc(func(ctx context.Context, target endpoint.DialTarget) (net.Conn, error) {
-					return (&net.Dialer{Timeout: connectTimeout}).DialContext(ctx, target.Network, target.Address)
+					return (&net.Dialer{Timeout: connectTimeout}).DialContext(ctx, target.Network, target.DialAddress)
 				}))
 			if *flagRunAuthTest {
 				c.WithAuth(auth.Password("cassandra", "cassandra"))

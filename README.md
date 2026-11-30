@@ -172,7 +172,9 @@ Package `config` holds the session configuration. `config.New` and
 `config.NewProfile` setters store the latest value, including invalid
 values. `Build` validates the final settings and reports the first error;
 correcting a setting and building again clears that error. Nil optional
-providers remove overrides, and zero optional timeouts disable them.
+providers remove overrides. A zero timeout is the default for a bound the
+driver always applies, such as the connect timeout, and turns an optional one
+off, such as a stall timeout.
 
 `Connect` snapshots validated configuration before starting workers. Configure
 TLS with a `config.TLS` holding a `crypto/tls` config, authentication with

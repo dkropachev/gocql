@@ -28,7 +28,7 @@ type incompletePeerDialer struct {
 }
 
 func (d *incompletePeerDialer) DialContext(ctx context.Context, target endpoint.DialTarget) (net.Conn, error) {
-	network, address := target.Network, target.Address
+	network, address := target.Network, target.DialAddress
 	conn, err := d.Dialer.DialContext(ctx, network, address)
 	if err != nil {
 		return nil, err

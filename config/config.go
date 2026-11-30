@@ -35,7 +35,16 @@ type Config struct {
 // driver's behavior; when a setting is chosen again, the last call wins.
 // Setters only store values; Build validates the final configuration, and a
 // cql.ValidationError it returns names the setter to fix in its Field.
-// Zero durations disable optional timeouts and background work. A nil
+// A zero duration or size follows one rule. A bound the driver always
+// applies treats zero as its default: the connect and DNS timeouts, the
+// heartbeat timeout, Metadata.Timeout and SchemaChange's Timeout and Poll.
+// An optional feature treats zero as off: the read and write stall
+// timeouts, the heartbeat interval, the log rate limit, the prepared
+// statement cache, error statement text and the profile's timeouts. A
+// cql.Option field, such as Metadata.Refresh, keeps its default while unset,
+// and a set zero turns it off. So a value left unset in a flag, an
+// environment variable or a file can be passed as is. Build rejects a
+// negative duration. A nil
 // provider or policy restores the driver's default; the one exception is
 // WithTimestampGenerator, where nil sends no client timestamp.
 // The timeouts set here bound connections, lookups and metadata requests; a
@@ -148,12 +157,12 @@ func (b *ConfigBuilder) Build() (Config, error) {
 
 // WithPort sets the CQL port of contact points that name none and of
 // discovered nodes whose metadata reports no native port, as ScyllaDB's
-// system.peers does not. Contact points that all name one port other than
-// port would have the driver dial the nodes it discovers on the wrong port,
-// so Build rejects them unless WithDiscovery(false) or WithClientRoutes is
-// set; name no port in them, or set WithPort to theirs. Default the port
-// every TCP contact point names, when they all name the same one, and 9042
-// otherwise; Config.String shows the port in effect.
+// system.peers does not. Without WithPort, the port is the one every TCP
+// contact point names, when they all name the same one, and 9042 otherwise;
+// Config.String shows the port in effect. With WithPort, contact points that
+// all name one other port would have the driver dial the nodes it discovers
+// on the wrong port, so Build rejects them unless WithDiscovery(false) or
+// WithClientRoutes is set; name no port in them, or set WithPort to theirs.
 func (b *ConfigBuilder) WithPort(port uint16) *ConfigBuilder {
 	b.settings.Port = port
 	b.portChosen = true
@@ -248,9 +257,10 @@ func (b *ConfigBuilder) WithDialer(dialer endpoint.Dialer) *ConfigBuilder {
 	return b
 }
 
-// WithResolver resolves contact point and client route host names. Each
-// lookup is bounded by the DNS timeout through its context, which the resolver
-// must honour. Default net.DefaultResolver.
+// WithResolver resolves every host name the driver dials: contact point and
+// client route host names, and the DNS names an address translator returns
+// in an endpoint.Address. Each lookup is bounded by the DNS timeout through
+// its context, which the resolver must honour. Default net.DefaultResolver.
 func (b *ConfigBuilder) WithResolver(resolver endpoint.Resolver) *ConfigBuilder {
 	b.settings.DNSResolver = resolver
 	return b
@@ -269,15 +279,21 @@ func (b *ConfigBuilder) WithSocket(socket Socket) *ConfigBuilder {
 	return b
 }
 
-// WithConnectTimeout bounds opening one connection; Build rejects zero.
+// WithConnectTimeout bounds opening one connection. Zero is the default.
 // Default 5s.
 func (b *ConfigBuilder) WithConnectTimeout(d time.Duration) *ConfigBuilder {
+	if d == 0 {
+		d = implSettings.DefaultConfig().ConnectTimeout
+	}
 	b.settings.ConnectTimeout = d
 	return b
 }
 
-// WithDNSTimeout bounds one name lookup; Build rejects zero. Default 5s.
+// WithDNSTimeout bounds one name lookup. Zero is the default. Default 5s.
 func (b *ConfigBuilder) WithDNSTimeout(d time.Duration) *ConfigBuilder {
+	if d == 0 {
+		d = implSettings.DefaultConfig().DNSTimeout
+	}
 	b.settings.DNSTimeout = d
 	return b
 }
@@ -302,9 +318,12 @@ func (b *ConfigBuilder) WithWriteStallTimeout(d time.Duration) *ConfigBuilder {
 
 // WithHeartbeat sends a CQL OPTIONS request on idle connections every interval
 // and drops a connection whose heartbeat takes longer than timeout. A zero
-// interval sends no heartbeats: WithHeartbeat(0, 0) turns them off. A positive
-// interval needs a positive timeout. Default 30s and 30s.
+// interval sends no heartbeats: WithHeartbeat(0, 0) turns them off. A zero
+// timeout is the default. Default 30s and 30s.
 func (b *ConfigBuilder) WithHeartbeat(interval, timeout time.Duration) *ConfigBuilder {
+	if timeout == 0 {
+		timeout = implSettings.DefaultConfig().KeepaliveTimeout
+	}
 	b.settings.KeepaliveInterval = interval
 	b.settings.KeepaliveTimeout = timeout
 	return b
@@ -315,10 +334,25 @@ func (b *ConfigBuilder) WithHeartbeat(interval, timeout time.Duration) *ConfigBu
 // whatever its shards. Each call replaces the whole setting, and nil
 // restores the default, the zero PerShard: one connection per shard, at most
 // two excess, dialing ScyllaDB's shard-aware port except under
-// WithClientRoutes. Build rejects a negative field, and the field that is
-// wrong is named in the cql.ValidationError's message, its Field being
-// "WithPool".
+// WithClientRoutes. A *PerShard or *PerHost is copied now, so later changes
+// to it do not reach the builder. Build rejects a negative field, and the
+// field that is wrong is named in the cql.ValidationError's message, its
+// Field being "WithPool".
 func (b *ConfigBuilder) WithPool(pool Pool) *ConfigBuilder {
+	switch p := pool.(type) {
+	case *PerShard:
+		if p == nil {
+			pool = nil
+		} else {
+			pool = *p
+		}
+	case *PerHost:
+		if p == nil {
+			pool = nil
+		} else {
+			pool = *p
+		}
+	}
 	b.pool = pool
 	return b
 }
@@ -649,12 +683,12 @@ func (c Config) resolved() (implSettings.Config, error) {
 	return *c.settings, nil
 }
 
-// ProfileBuilder assembles a Profile. Settings that are not chosen keep the
-// driver's defaults: LOCAL_QUORUM, LOCAL_SERIAL, 30s for each page and no
-// limit on the whole execution, 5000-row pages,
+// ProfileBuilder assembles execution defaults. Settings that are not chosen
+// keep the driver's defaults: LOCAL_QUORUM, LOCAL_SERIAL, 30s for each page
+// and no limit on the whole execution, 5000-row pages,
 // one page prefetched, token-aware routing and safe retries. The last call
 // for a setting wins. Start one with NewProfile: a zero ProfileBuilder has
-// none of those defaults, and Build rejects it with a cql.ValidationError.
+// none of those defaults, and Validate rejects it with a cql.ValidationError.
 type ProfileBuilder struct {
 	profile implSettings.Profile
 	// started reports that NewProfile or ConfigBuilder made the builder.
@@ -670,33 +704,21 @@ func NewProfile() *ProfileBuilder {
 	return &ProfileBuilder{profile: *implSettings.DefaultConfig().DefaultProfile, started: true}
 }
 
-// MustBuild is Build that panics on error, for package-level profiles and
-// profiles written from constants.
-func (p *ProfileBuilder) MustBuild() Profile {
-	profile, err := p.Build()
-	if err != nil {
-		panic(err)
-	}
-	return profile
+// Validate checks the profile as ConfigBuilder.WithDefaultProfile and
+// execopt.Options.Profile do when they take the builder, so a package-level
+// profile can be checked early, such as in a test. The
+// cql.ValidationError of a setting names its setter in Field, such as
+// "WithPageSize"; a nil or zero ProfileBuilder, or one derived from a
+// Profile the driver did not return, fails with Field "Profile".
+func (p *ProfileBuilder) Validate() error {
+	_, err := p.engineProfile()
+	return err
 }
 
-// Build validates the profile and returns it. execopt.Options.Profile takes
-// the builder itself and validates it the same way.
-func (p *ProfileBuilder) Build() (Profile, error) {
-	if !p.started {
-		return Profile{}, &cql.ValidationError{Field: "profile", Err: errors.New("zero ProfileBuilder; start one with config.NewProfile")}
-	}
-	if err := p.profile.ValidateProfile(); err != nil {
-		return Profile{}, err
-	}
-	return publicProfile(p.profile), nil
-}
-
-// engineProfile validates p for execopt.Options.Profile, as Build does, and
-// returns its profile. The cql.ValidationError of a setting names its setter,
-// such as "WithPageSize"; a zero ProfileBuilder fails with Field "Profile".
+// engineProfile validates p for execopt.Options.Profile, as Validate
+// describes, and returns its profile.
 func (p *ProfileBuilder) engineProfile() (implSettings.Profile, error) {
-	if !p.started {
+	if p == nil || !p.started {
 		return implSettings.Profile{}, &cql.ValidationError{Field: "Profile", Err: errors.New("zero ProfileBuilder; start one with config.NewProfile")}
 	}
 	if err := p.profile.ValidateProfile(); err != nil {
@@ -741,7 +763,7 @@ func (p *ProfileBuilder) WithPageTimeout(d time.Duration) *ProfileBuilder {
 }
 
 // WithPageSize sets the rows per page, 1 to cql.Unpaged; cql.Unpaged requests
-// the whole result in one response. Build rejects any other value. Default
+// the whole result in one response. Validate rejects any other value. Default
 // 5000.
 func (p *ProfileBuilder) WithPageSize(rows int) *ProfileBuilder {
 	p.profile.InternalSetPageSize(rows)

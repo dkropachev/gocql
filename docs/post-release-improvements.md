@@ -37,3 +37,21 @@ Deferred because it needs a parser for schema type strings that produces
 exactly the `cql.DataType` that result metadata decodes for the same column,
 custom types and frozen markers included, and adding the field later is a
 compatible change. Reconsider when a user needs typed schema inspection.
+
+## Load configuration from a file
+
+Nothing reads a configuration from JSON or YAML, and `contrib/configfile`,
+which [the package layout](package-layout.md) mentions, does not exist.
+`docs/driver-config-schema.json` describes the report the driver sends, not
+an input format. A loader could decode straight into the value groups
+(`config.Metadata`, `config.SchemaChange`, `config.PerShard` and the others)
+once they can be decoded: `cql.Option` needs JSON methods where absent or
+null means unset, and `SchemaChangeWait`, `metadata.Mode` and `event.Kind`
+need `MarshalText`/`UnmarshalText`, as `Dialect`, `cql.Compression` and
+`cql.Consistency` have. Durations need a text form, since JSON decodes
+`time.Duration` as nanoseconds.
+
+Deferred because every addition is compatible, and the zero-duration rule
+(zero is the default for a bound the driver always applies) already lets a
+loader pass fields a file leaves out. Reconsider when users ask for
+declarative configuration.

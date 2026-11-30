@@ -1512,8 +1512,7 @@ type Profile struct {
     /* unexported built mark */
 }
 func NewProfile() *ProfileBuilder // starts from the driver's defaults, not a session's
-func (*ProfileBuilder) MustBuild() Profile // Build that panics on error
-func (*ProfileBuilder) Build() (Profile, error)
+func (*ProfileBuilder) Validate() error // as WithDefaultProfile and Options.Profile validate it
 // With* setters: WithConsistency, WithSerialConsistency, WithTimeout,
 // WithPageTimeout, WithPageSize, WithPrefetch, WithRetry, WithRouting,
 // WithSpeculation, WithIdempotent; zero turns WithTimeout off and
@@ -1800,7 +1799,7 @@ type LatencyOptions struct {
     Scale, RetryPeriod, UpdateInterval time.Duration
 }
 func NewPolicy(Options) *Builtin // Builtin implements Policy, Validator and Learner
-// Invalid Options fail ProfileBuilder.Build, ConfigBuilder.Build and Validate
+// Invalid Options fail ProfileBuilder.Validate, ConfigBuilder.Build and Validate
 // with a cql.ValidationError of Field "Options.MaxRemoteHostsPerDC" or
 // "Options.Latency.<field>".
 func SingleTarget(metadata.Target) *Builtin
@@ -2387,7 +2386,7 @@ cqlerr.UnsupportedSettingError, whose `Setting` names the setter
 UnsupportedSettingError's does, and mixing Unix and TCP contact points fails
 validation. Default shard settings do not target a Unix socket. An
 endpoint.Dialer receives an endpoint.DialTarget with Network `unix` and the
-exact path as Address; an unknown bootstrap host address is invalid rather
+exact path as DialAddress; an unknown bootstrap host address is invalid rather
 than a fabricated TCP endpoint. A
 socket represents only its reconciled local host, so remote strict targets fail.
 For example:
@@ -2400,7 +2399,7 @@ session, err := gocql.Connect(ctx, cfg)
 ```go
 // package endpoint
 type DialTarget struct {
-    Network, Address string
+    Network, DialAddress string // the resolved address to dial
     LocalAddress netip.AddrPort
     Endpoint Address // the translated endpoint; its host may be a DNS name
     Host metadata.HostSnapshot

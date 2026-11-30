@@ -726,7 +726,7 @@ func TestConnectionRecorder(t *testing.T) {
 			}()
 
 			d := NewRecordDialer(filepath.Join(t.TempDir(), "no-such-directory"))
-			if conn, err := d.DialContext(context.Background(), endpoint.DialTarget{Network: "tcp", Address: ln.Addr().String()}); err == nil {
+			if conn, err := d.DialContext(context.Background(), endpoint.DialTarget{Network: "tcp", DialAddress: ln.Addr().String()}); err == nil {
 				conn.Close()
 				t.Fatal("DialContext succeeded although the recording directory does not exist")
 			}

@@ -37,7 +37,8 @@ func (r preferIPv4) LookupNetIP(ctx context.Context, network, host string) ([]ne
 }
 
 // ExampleResolver wraps net.DefaultResolver to prefer IPv4 addresses for
-// contact points and client route host names.
+// every host name the driver dials: contact points, client route host names
+// and the DNS names an address translator returns.
 func ExampleResolver() {
 	cfg, err := config.New(config.ScyllaV4, "db.example.com:9042").
 		WithResolver(preferIPv4{net.DefaultResolver}).

@@ -55,12 +55,12 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 	builder.WithPageSize(99)
 	payload[0] = 'X'
 	got := bound.Values()
-	if got.Profile.MustBuild().PageSize != 11 || string(ownedBytesForTest(got.CustomPayload[0].Value.Value)) != "original" {
+	if profileValues(got.Profile).PageSize != 11 || string(ownedBytesForTest(got.CustomPayload[0].Value.Value)) != "original" {
 		t.Fatal("bound public options borrowed caller profile builder or payload")
 	}
 	got.Profile.WithPageSize(100)
 	got.CustomPayload[0].Key = "changed"
-	if again := bound.Values(); again.Profile.MustBuild().PageSize != 11 || again.CustomPayload[0].Key != "key" {
+	if again := bound.Values(); profileValues(again.Profile).PageSize != 11 || again.CustomPayload[0].Key != "key" {
 		t.Fatal("Values exposed mutable bound storage")
 	}
 	if zero := (execopt.CompiledOptions{}).Values(); !reflect.DeepEqual(zero, execopt.Options{}) {
@@ -123,12 +123,22 @@ func TestOptionsProfileMustBeBuilt(t *testing.T) {
 	if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "Profile" || !strings.Contains(err.Error(), "NewProfile") {
 		t.Fatalf("compiling a Profile literal = %v, want a profile ValidationError naming NewProfile", err)
 	}
-	built := codecTestMust(config.NewProfile().Build())
+	built := defaultProfile()
 	built.PageSize = 1000
 	compiled := codecTestMust(compileOptions(execopt.Options{Profile: built.Builder()}))
-	if got := execopt.CompiledOptions(compiled).Values().Profile; got == nil || got.MustBuild().PageSize != 1000 || !builtProfile(got.MustBuild()) {
-		t.Fatalf("edited built profile = %+v", got)
+	got := execopt.CompiledOptions(compiled).Values().Profile
+	if got == nil {
+		t.Fatal("compiled options lost the profile")
 	}
+	if p := profileValues(got); p.PageSize != 1000 || !p.InternalBuilt() {
+		t.Fatalf("edited driver profile = %+v", p)
+	}
+}
+
+// profileValues returns the validated settings of a profile builder, so a
+// test can read its values back.
+func profileValues(b *config.ProfileBuilder) implSettings.Profile {
+	return codecTestMust(implSettings.InternalProfileFromBuilder(b))
 }
 
 // Keep public records and their implementation counterparts synchronized as
@@ -160,11 +170,6 @@ func TestPublicOptionFields(t *testing.T) {
 			}
 		}
 	}
-}
-
-func builtProfile(p config.Profile) bool {
-	v := implSettings.InternalProfileFromPublic(p)
-	return v.InternalBuilt()
 }
 
 // A second option fails every call before the handle is touched, with the same

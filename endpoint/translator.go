@@ -26,6 +26,11 @@ type Translator interface {
 	// a CQL or TLS port like a dial error; an error for a shard-aware port
 	// makes the dial fall back to the node's CQL or TLS port, as a refused
 	// shard-aware port does.
+	//
+	// Contact points are translated too, before they are discovered: their
+	// peer.HostID is the zero UUID. A
+	// translator that builds per-node names from the host ID returns
+	// AddressOf(addr) for them, as ExampleAddress does.
 	Translate(ctx context.Context, peer Peer, addr netip.AddrPort, kind PortKind) (Address, error)
 }
 

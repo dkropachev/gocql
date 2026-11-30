@@ -131,7 +131,7 @@ func TestTLSIdentity(t *testing.T) {
 		if sni := <-node.sni; sni != "route-1.proxy.test" {
 			t.Fatalf("SNI %q, want route-1.proxy.test", sni)
 		}
-		if target.Host.HostID != (cql.UUID{15: 1}) || target.Address != node.listener.Addr().String() {
+		if target.Host.HostID != (cql.UUID{15: 1}) || target.DialAddress != node.listener.Addr().String() {
 			t.Fatalf("identity target %+v", target)
 		}
 	})

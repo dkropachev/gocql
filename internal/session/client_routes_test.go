@@ -107,7 +107,7 @@ func TestClientRoutes(t *testing.T) {
 					deadline, _ := ctx.Deadline()
 					mu.Lock()
 					deadlines = append(deadlines, deadline)
-					targets = append(targets, target.Address)
+					targets = append(targets, target.DialAddress)
 					mu.Unlock()
 				}
 				return (endpoint2.DefaultDialer{}).DialContext(ctx, target)

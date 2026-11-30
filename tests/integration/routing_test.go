@@ -89,11 +89,10 @@ func TestRouting(t *testing.T) {
 			for _, oneHost := range []bool{false, true} {
 				builder := config.NewProfile()
 				fixtureProfile(builder)
-				profile, err := builder.WithRouting(v2UnavailableHostsRouting{Policy: policy, oneHost: oneHost}).Build()
-				if err != nil {
+				handle := builder.WithRouting(v2UnavailableHostsRouting{Policy: policy, oneHost: oneHost})
+				if err := handle.Validate(); err != nil {
 					t.Fatal(err)
 				}
-				handle := profile.Builder()
 				ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 				var row cql.DynamicRow
 				_, queryErr := session.UnpreparedEach(ctx, hostIDStatement, cql.EmptyParams{}, &row, func(*cql.DynamicRow) error { return nil }, bindOptions(session, execopt.Options{Profile: handle}))
