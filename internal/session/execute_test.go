@@ -85,7 +85,7 @@ func runtimeRowsBody(token []byte, values ...string) []byte {
 }
 func runtimeQuery(t testing.TB) *Bound[cql.Bytes] {
 	t.Helper()
-	b, err := BindUnpreparedBorrowed(binding.Statement[cql.EmptyRow, cql.Bytes]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.OneColumn(cql.BytesViewCodec)}, cql.NewColumns(), cql.EmptyRow{})
+	b, err := BindUnpreparedBorrowed(binding.Statement[cql.EmptyParams, cql.Bytes]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.OneColumn(cql.BytesViewCodec)}, cql.NewColumns(), cql.NoParams)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func runtimeSpeculativeLoserWriterKeepsInput(t *testing.T, pageTimeout time.Dura
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	bound := runtimeQuery(t)
-	page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(Options{Profile: handle, Idempotent: cql.Some(true), CustomPayload: []cql.PayloadEntry{{Key: "borrowed", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes([]byte("per-call-payload"))}}}}))
+	page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(Options{Profile: handle, Idempotent: cql.Some(true), CustomPayload: []cql.PayloadEntry{{Key: "borrowed", Value: []byte("per-call-payload")}}}))
 	if err != nil {
 		t.Fatal(err)
 	}

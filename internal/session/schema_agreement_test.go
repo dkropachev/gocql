@@ -264,7 +264,7 @@ func TestSchemaAgreement(t *testing.T) {
 					}
 				}
 			}()
-			b := codecTestMust(BindUnpreparedOwned(binding.Statement[cql.EmptyRow, cql.EmptyRow]{CQL: "CREATE KEYSPACE schema_events", Params: cql.NoParams}, cql.NewColumns(), cql.EmptyRow{}))
+			b := codecTestMust(BindUnpreparedOwned(binding.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: "CREATE KEYSPACE schema_events", Params: cql.NoParams}, cql.NewColumns(), cql.NoParams))
 			defer b.Close()
 			_, err := Exec(ctx, s, b, testOptions(*func() *Options {
 				opaqueStorageValuexxxxxx := new(Options)
@@ -313,7 +313,7 @@ func TestSchemaAgreement(t *testing.T) {
 				close(entered)
 				<-ctx.Done()
 			}()
-			bound := codecTestMust(BindUnpreparedOwned(binding.Statement[cql.EmptyRow, cql.EmptyRow]{CQL: "CREATE KEYSPACE schema_events", Params: cql.NoParams}, cql.NewColumns(), cql.EmptyRow{}))
+			bound := codecTestMust(BindUnpreparedOwned(binding.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: "CREATE KEYSPACE schema_events", Params: cql.NoParams}, cql.NewColumns(), cql.NoParams))
 			defer bound.Close()
 			result := make(chan error, 1)
 			go func() {

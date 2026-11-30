@@ -738,7 +738,7 @@ func TestPrepared(t *testing.T) {
 						if text == "" {
 							text = "INSERT INTO ks.tbl(id)VALUES(1)IF NOT EXISTS"
 						}
-						_, err := Prepare(ctx, s, binding.Statement[implCql.EmptyRow, implCql.CASResult[implCql.DynamicRow]]{CQL: text, Kind: tc.kind, Params: implCql.NoParams, Rows: implCql.CASRows(implCql.DynamicRows)}, PrepareOptions{})
+						_, err := Prepare(ctx, s, binding.Statement[implCql.EmptyParams, implCql.CASResult[implCql.DynamicRow]]{CQL: text, Kind: tc.kind, Params: implCql.NoParams, Rows: implCql.CASRows(implCql.DynamicRows)}, PrepareOptions{})
 						if !hasErrorType[*implCql.ValidationError](err) {
 							t.Fatalf("%s: %v, want a ValidationError", text, err)
 						}
@@ -792,7 +792,7 @@ func TestPrepared(t *testing.T) {
 						_, err = peers[0].Write(typedTestResponse(t, 4, stream, body))
 						done <- err
 					}()
-					prepared, err := Prepare(ctx, s, binding.Statement[implCql.EmptyRow, implCql.CASResult[implCql.DynamicRow]]{CQL: "INSERT INTO ks.tbl(id)VALUES(1)IF NOT EXISTS", Kind: tc.kind, Params: implCql.NoParams, Rows: implCql.CASRows(implCql.DynamicRows)}, PrepareOptions{})
+					prepared, err := Prepare(ctx, s, binding.Statement[implCql.EmptyParams, implCql.CASResult[implCql.DynamicRow]]{CQL: "INSERT INTO ks.tbl(id)VALUES(1)IF NOT EXISTS", Kind: tc.kind, Params: implCql.NoParams, Rows: implCql.CASRows(implCql.DynamicRows)}, PrepareOptions{})
 					if tc.prepareError {
 						if !hasErrorType[*implCql.ValidationError](err) {
 							t.Fatalf("PREPARE metadata without the CAS shape: %v, want a ValidationError", err)
@@ -808,7 +808,7 @@ func TestPrepared(t *testing.T) {
 					if PreparedData(prepared).plans.plan != nil {
 						t.Fatal("absent shape compiled eagerly")
 					}
-					bound := codecTestMust(BindOwned(prepared, implCql.EmptyRow{}))
+					bound := codecTestMust(BindOwned(prepared, implCql.NoParams))
 					defer bound.Close()
 					rows, err := Run(ctx, s, bound, CompiledOptions{})
 					if tc.badResult {

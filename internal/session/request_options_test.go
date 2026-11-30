@@ -143,12 +143,12 @@ func TestStreamOptionsOverrideIsolated(t *testing.T) {
 		isolated(t, "compiled", &options.p.resolved)
 	})
 	t.Run("Query", func(t *testing.T) {
-		q, err := unpreparedQuery(s, binding.Statement[cql.EmptyRow, cql.Bytes]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.OneColumn(cql.BytesViewCodec)}, Options{CQLTrace: cql.Some(true)})
+		q, err := unpreparedQuery(s, binding.Statement[cql.EmptyParams, cql.Bytes]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.OneColumn(cql.BytesViewCodec)}, Options{CQLTrace: cql.Some(true)})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer q.Close()
-		if err := q.capture(context.Background(), cql.EmptyRow{}); err != nil {
+		if err := q.capture(context.Background(), cql.NoParams); err != nil {
 			t.Fatal(err)
 		}
 		stream(t, &q.bound, q.options)

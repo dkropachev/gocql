@@ -17,6 +17,7 @@ import (
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/event"
 	"github.com/scylladb/gocql/v2/internal/binding"
+	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	"github.com/scylladb/gocql/v2/internal/events"
@@ -32,7 +33,7 @@ type v2RouteID struct{}
 
 func (v2RouteID) CheckType(t cql.DataType) error {
 	if t.Kind() == cql.KindUUID {
-		return cql.UUIDCodec.CheckType(t)
+		return codec.UUID.CheckType(t)
 	}
 	return (metadata.InternalV2MetadataText{}).CheckType(t)
 }
@@ -74,10 +75,10 @@ func (p v2RouteParams) Encode(w *cql.ParamWriter, values [][]string) error {
 				}
 				ids[j] = id
 			}
-			if err := w.WriteParam(cql.ListEncoder(cql.UUIDCodec), ids); err != nil {
+			if err := w.WriteParam(cql.ListEncoder(codec.UUID), ids); err != nil {
 				return err
 			}
-		} else if err := w.WriteParam(cql.ListEncoder(cql.StringCodec), vs); err != nil {
+		} else if err := w.WriteParam(cql.ListEncoder(codec.String), vs); err != nil {
 			return err
 		}
 	}

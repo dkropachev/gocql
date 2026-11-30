@@ -255,6 +255,24 @@ func (p *TypedParser) Bytes() []byte {
 	}
 	return p.Copy(n)
 }
+
+// PayloadValue reads a custom payload entry's value as a copy: nil for a
+// null value and an empty, non-nil slice for an empty one.
+func (p *TypedParser) PayloadValue() []byte {
+	n := p.I32()
+	if n == -1 || p.Err != nil {
+		return nil
+	}
+	if n < 0 {
+		p.Check(fmt.Errorf("gocql: invalid payload length %d", n))
+		return nil
+	}
+	b := p.Copy(int(n))
+	if b == nil && p.Err == nil {
+		b = []byte{}
+	}
+	return b
+}
 func (p *TypedParser) Count(minBytes int) int {
 	n := p.I32()
 	if n < 0 || int64(n) > p.Cursor.Remaining()/int64(minBytes) {
@@ -532,16 +550,7 @@ func (c *Settings) ParseTypedResponseInto(head frm.FrameHeader, body wire.Chain,
 			for i := range payload {
 				entry := &payload[i]
 				entry.Key = p.Str()
-				length := p.I32()
-				if length == -1 {
-					continue
-				}
-				if length < 0 {
-					p.Check(fmt.Errorf("gocql: invalid payload length %d", length))
-					break
-				}
-				value := p.Take(int64(length))
-				entry.Value = cql.Nullable[cql.Bytes]{Valid: true, Value: BytesView(value, wire.RefOf(owner))}
+				entry.Value = p.PayloadValue()
 			}
 		}
 	}

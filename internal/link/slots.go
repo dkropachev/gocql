@@ -63,6 +63,16 @@ var (
 	// ConditionalRows holds func(decoder any) bool: it reports whether
 	// decoder is a cql.CASRows decoder.
 	ConditionalRows = NewSlot("cql.conditionalRows")
+	// DynamicParams holds func(encoder any) bool: it reports whether
+	// encoder is cql.DynamicParams, whatever the variable now holds.
+	DynamicParams = NewSlot("cql.dynamicParams")
+	// CASApplied holds func() cql.RowDecoder[cql.CASResult[cql.EmptyRow]]:
+	// the driver's own cql.CASApplied.
+	CASApplied = NewSlot("cql.casApplied")
+	// BuiltinCodec holds func(reflect.Type) any: the driver's own copy of the
+	// predeclared cql codec for a Go type, such as cql.UUIDCodec for
+	// cql.UUID, or nil when cql keeps no copy for the type.
+	BuiltinCodec = NewSlot("cql.builtinCodec")
 	// RepeatedMarkers holds func(encoder any, markers cql.Columns) error: it
 	// rejects a built-in parameter mapping that binds one named field to two
 	// markers of one name.

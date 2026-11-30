@@ -50,11 +50,7 @@ func assertV2CustomPayload(t testing.TB, want, got []cql.PayloadEntry) {
 			if _, exists := result[entry.Key]; exists {
 				t.Fatalf("duplicate custom-payload key %q", entry.Key)
 			}
-			if entry.Value.Valid {
-				result[entry.Key] = ownedBytesForTest(entry.Value.Value)
-			} else {
-				result[entry.Key] = nil
-			}
+			result[entry.Key] = entry.Value
 		}
 		return result
 	}

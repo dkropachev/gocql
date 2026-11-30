@@ -20,12 +20,12 @@ func TestRequestStartPreparedIdempotent(t *testing.T) {
 	prepared := func(t *testing.T) *Bound[cql.Bytes] {
 		columns := cql.NewColumns(cql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "value", Type: cql.BlobType})
 		state, _ := preparedState(t, s, columns)
-		handle := new(Prepared[cql.EmptyRow, cql.Bytes])
+		handle := new(Prepared[cql.EmptyParams, cql.Bytes])
 		storage := PreparedData(handle)
 		storage.InternalState = state
 		storage.params = codecTestMust(cql.NoParams.Compile(cql.NewColumns()))
 		storage.rows = cql.OneColumn(cql.BytesViewCodec)
-		b := codecTestMust(BindBorrowed(handle, cql.EmptyRow{}))
+		b := codecTestMust(BindBorrowed(handle, cql.EmptyParams{}))
 		t.Cleanup(b.Close)
 		return b
 	}

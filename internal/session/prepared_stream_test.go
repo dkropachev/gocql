@@ -80,7 +80,7 @@ func TestPreparedStream(t *testing.T) {
 					served <- err
 				}()
 				decoder := new(countStreamDecoder)
-				p, err := PrepareStream(ctx, s, StreamStatement[cql.EmptyRow, []byte]{CQL: "UPDATE ks.tbl SET value='x' WHERE k=1 IF EXISTS", Kind: cql.ConditionalStatement, Rows: decoder}, PrepareOptions{})
+				p, err := PrepareStream(ctx, s, StreamStatement[cql.EmptyParams, []byte]{CQL: "UPDATE ks.tbl SET value='x' WHERE k=1 IF EXISTS", Kind: cql.ConditionalStatement, Rows: decoder}, PrepareOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -92,7 +92,7 @@ func TestPreparedStream(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer q.Close()
-				rows, err := q.Run(ctx, cql.EmptyRow{})
+				rows, err := q.Run(ctx, cql.NoParams)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -335,7 +335,7 @@ func TestPreparedStream(t *testing.T) {
 	})
 
 	t.Run("RejectsNilDecoderAndHandle", func(t *testing.T) {
-		if _, err := PrepareStream(context.Background(), nil, StreamStatement[cql.EmptyRow, []byte]{CQL: "SELECT value FROM ks.tbl"}, PrepareOptions{}); err == nil {
+		if _, err := PrepareStream(context.Background(), nil, StreamStatement[cql.EmptyParams, []byte]{CQL: "SELECT value FROM ks.tbl"}, PrepareOptions{}); err == nil {
 			t.Fatal("nil decoder accepted")
 		}
 		var p *PreparedStream[int32, []byte]

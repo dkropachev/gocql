@@ -33,7 +33,7 @@ func TestTabletIdentityLazy(t *testing.T) {
 	}
 
 	h := testHint(t, 0, 100, cql.Option[uint64]{Value: 1, Set: true}, hTarget(1, 0))
-	page := &transport.InternalResponsePage{ResponseData: model.ResponseData{Extras: &model.ResponseExtras{Payload: []cql.PayloadEntry{{Key: "tablets-routing-v2", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes(testPayload(h))}}}}}}
+	page := &transport.InternalResponsePage{ResponseData: model.ResponseData{Extras: &model.ResponseExtras{Payload: []cql.PayloadEntry{{Key: "tablets-routing-v2", Value: testPayload(h)}}}}}
 	s.ApplyTypedFeedbackStamped(context.Background(), page, info, stamp, features)
 	if lookups.Load() == 0 {
 		t.Fatal("a tablet hint was checked without the schema identity")
@@ -67,7 +67,7 @@ func TestTabletIdentityCapturedSource(t *testing.T) {
 	md.InternalKeyspaceMetadata.InternalSet("ks", ks)
 
 	h := testHint(t, 0, 100, cql.Option[uint64]{Value: 1, Set: true}, hTarget(1, 0))
-	page := &transport.InternalResponsePage{ResponseData: model.ResponseData{Extras: &model.ResponseExtras{Payload: []cql.PayloadEntry{{Key: "tablets-routing-v2", Value: cql.Nullable[cql.Bytes]{Valid: true, Value: cql.BorrowBytes(testPayload(h))}}}}}}
+	page := &transport.InternalResponsePage{ResponseData: model.ResponseData{Extras: &model.ResponseExtras{Payload: []cql.PayloadEntry{{Key: "tablets-routing-v2", Value: testPayload(h)}}}}}
 	s.ApplyTypedFeedbackStamped(context.Background(), page, info, stamp, features)
 	p := s.Peripheral()
 	p.InternalFeedbackMu.Lock()

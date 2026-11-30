@@ -370,7 +370,7 @@ func TestConfig(t *testing.T) {
 			if count != 2 || calls.Load() != 1 {
 				t.Fatal("generator not one per logical execution", count, calls.Load())
 			}
-			conditional := codecTestMust(BindUnpreparedBorrowed(binding.Statement[implCql.EmptyRow, implCql.Bytes]{Kind: implCql.ConditionalStatement, CQL: "UPDATE ks.tbl SET value = 0x01 WHERE k = 0 IF EXISTS", Params: implCql.NoParams, Rows: implCql.OneColumn(implCql.BytesViewCodec)}, implCql.NewColumns(), implCql.EmptyRow{}))
+			conditional := codecTestMust(BindUnpreparedBorrowed(binding.Statement[implCql.EmptyParams, implCql.Bytes]{Kind: implCql.ConditionalStatement, CQL: "UPDATE ks.tbl SET value = 0x01 WHERE k = 0 IF EXISTS", Params: implCql.NoParams, Rows: implCql.OneColumn(implCql.BytesViewCodec)}, implCql.NewColumns(), implCql.NoParams))
 			unpaged := options.Values()
 			unpaged.PageSize = implCql.Unpaged
 			page := codecTestMust(RunPage(ctx, s, conditional, implCql.StartPage(), 0, testOptions(unpaged)))

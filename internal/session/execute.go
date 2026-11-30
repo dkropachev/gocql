@@ -63,7 +63,7 @@ type InternalSessionRuntime struct {
 	collected []collectedQuery
 	// batchPool keeps the queries that run the session's batches, created
 	// by the first batch.
-	batchPool *queryPool[cql.EmptyRow, cql.EmptyRow]
+	batchPool *queryPool[cql.EmptyParams, cql.EmptyRow]
 	// observerHooks points at config.Observer, nil when it has no hook;
 	// setConfig sets it.
 	observerHooks *observe.Hooks
@@ -1165,7 +1165,7 @@ func (rt *InternalSessionRuntime) applyPage(ctx context.Context, request *Intern
 	}
 	result := response.Result
 	var row cql.CASResult[cql.EmptyRow]
-	err = rt.decodeEach(ctx, response, cql.CASApplied, &InternalResultPlanCache[cql.CASResult[cql.EmptyRow]]{}, &row, nil, scratch)
+	err = rt.decodeEach(ctx, response, codec.CASApplied, &InternalResultPlanCache[cql.CASResult[cql.EmptyRow]]{}, &row, nil, scratch)
 	response.Owner.Release()
 	switch {
 	case errors.Is(err, errStopEach):

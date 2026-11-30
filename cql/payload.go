@@ -10,6 +10,7 @@ package cql
 type PayloadEntry struct {
 	// Key is the entry's name.
 	Key string
-	// Value is the entry's value, or null.
-	Value Nullable[Bytes]
+	// Value is the entry's value. Nil is null, and an empty, non-nil
+	// slice is an empty value, as for ByteSliceCodec.
+	Value []byte
 }

@@ -232,10 +232,8 @@ func mergeResponseResult(result *cql.Result, response *transport.InternalRespons
 		attempt.ID = id.Value
 		codec.AddCQLTrace(result, attempt)
 	}
+	// The parser copied each payload value out of the response.
 	for _, entry := range response.Payload() {
-		if entry.Value.Valid {
-			entry.Value.Value = entry.Value.Value.Clone()
-		}
 		codec.AddCustomPayload(result, entry)
 	}
 }

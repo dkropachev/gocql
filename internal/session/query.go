@@ -4,6 +4,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"reflect"
 	"sync"
@@ -544,12 +545,7 @@ func cloneQueryOptions(options Options) (Options, error) {
 	options.CustomPayload = append([]cql.PayloadEntry(nil), options.CustomPayload...)
 	for i := range options.CustomPayload {
 		entry := &options.CustomPayload[i]
-		if entry.Value.Valid {
-			if err := cqltype.CheckBytesAlive(entry.Value.Value); err != nil {
-				return Options{}, err
-			}
-			entry.Value.Value = entry.Value.Value.Clone()
-		}
+		entry.Value = bytes.Clone(entry.Value)
 	}
 	return options, nil
 }

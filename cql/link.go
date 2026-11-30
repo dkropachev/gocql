@@ -4,6 +4,7 @@
 package cql
 
 import (
+	"net/netip"
 	"reflect"
 	"unsafe"
 
@@ -58,6 +59,12 @@ func init() {
 		_, ok := decoder.(interface{ conditionalRows() })
 		return ok
 	})
+	link.Set(link.DynamicParams, func(encoder any) bool {
+		_, ok := encoder.(interface{ dynamicParams() })
+		return ok
+	})
+	link.Set(link.CASApplied, func() RowDecoder[CASResult[EmptyRow]] { return casApplied })
+	link.Set(link.BuiltinCodec, func(t reflect.Type) any { return builtinCodecs[t] })
 	link.Set(link.PreservesRowDestination, func(plan any) bool {
 		p, ok := plan.(interface{ preserveDestination() bool })
 		return ok && p.preserveDestination()
@@ -77,4 +84,25 @@ func init() {
 		r.setDiagnostics(warnings, traces, payload)
 		return r
 	})
+}
+
+// builtinBool is the driver's own BoolCodec, which CASRows reads.
+var builtinBool = BoolCodec
+
+// builtinCodecs holds the driver's own copies of the predeclared codecs the
+// engine reads, keyed by Go type. They are taken when this package is
+// initialized, before any package that imports it runs, so reassigning a
+// codec variable does not change the driver.
+var builtinCodecs = map[reflect.Type]any{
+	reflect.TypeFor[bool]():       BoolCodec,
+	reflect.TypeFor[int32]():      Int32Codec,
+	reflect.TypeFor[float64]():    Float64Codec,
+	reflect.TypeFor[string]():     StringCodec,
+	reflect.TypeFor[Text]():       TextViewCodec,
+	reflect.TypeFor[Bytes]():      BytesViewCodec,
+	reflect.TypeFor[UUID]():       UUIDCodec,
+	reflect.TypeFor[TimeUUID]():   TimeUUIDCodec,
+	reflect.TypeFor[netip.Addr](): InetCodec,
+	reflect.TypeFor[Timestamp]():  TimestampCodec,
+	reflect.TypeFor[Value]():      DynamicCodec,
 }

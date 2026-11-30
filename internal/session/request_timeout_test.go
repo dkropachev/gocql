@@ -88,7 +88,7 @@ func TestWorkerRequestTimeoutCause(t *testing.T) {
 				ctx, cancelShort = context.WithTimeout(ctx, 20*time.Millisecond)
 				defer cancelShort()
 			}
-			q, err := unpreparedQuery(s, binding.Statement[cql.EmptyRow, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "INSERT INTO ks.t(v) VALUES(1)", Params: cql.NoParams, Rows: execRowsDecoder{}, BindMarkers: cql.NewColumns()}, values)
+			q, err := unpreparedQuery(s, binding.Statement[cql.EmptyParams, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "INSERT INTO ks.t(v) VALUES(1)", Params: cql.NoParams, Rows: execRowsDecoder{}, BindMarkers: cql.NewColumns()}, values)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,7 +97,7 @@ func TestWorkerRequestTimeoutCause(t *testing.T) {
 				t.Fatal("the query has no reusable execution context")
 			}
 			go typedTestReadRequest(t, conns[0], peers[0]) // never answered
-			_, err = q.Exec(ctx, cql.EmptyRow{})
+			_, err = q.Exec(ctx, cql.NoParams)
 			want := cqlerr.KindCanceled
 			if driver {
 				want = cqlerr.KindTimeout

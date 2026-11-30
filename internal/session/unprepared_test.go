@@ -88,7 +88,7 @@ func TestUnpreparedCalls(t *testing.T) {
 		defer cancel()
 		returned := make(chan error, 1)
 		go func() {
-			_, err := s.UnpreparedExec(ctx, binding.Statement[cql.EmptyRow, cql.EmptyRow]{CQL: "INSERT INTO ks.tbl(k) VALUES(1)"}, cql.EmptyRow{}, options)
+			_, err := s.UnpreparedExec(ctx, binding.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: "INSERT INTO ks.tbl(k) VALUES(1)"}, cql.NoParams, options)
 			returned <- err
 		}()
 		<-entered

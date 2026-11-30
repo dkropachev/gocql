@@ -105,7 +105,7 @@ func unpreparedMarkers[P, R any](statement *binding.Statement[P, R], value P) er
 	case cql.EmptyParams:
 		return nil
 	case []cql.Value:
-		if any(statement.Params) == any(cql.DynamicParams) {
+		if codec.DynamicParams(statement.Params) {
 			specs := make([]cql.ColumnSpec, len(v))
 			for i := range v {
 				typ := v[i].Type()
@@ -113,7 +113,7 @@ func unpreparedMarkers[P, R any](statement *binding.Statement[P, R], value P) er
 					// cql.NullValue and cql.UnsetValue have no type; a
 					// QUERY sends no marker types, and either is written
 					// the same for any type, so blob stands in.
-					typ = cql.BlobType
+					typ = codec.BlobType
 				}
 				specs[i] = cql.ColumnSpec{Type: typ}
 			}

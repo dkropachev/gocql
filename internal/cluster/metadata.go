@@ -19,6 +19,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/internal/binding"
+	"github.com/scylladb/gocql/v2/internal/codec"
 	connectivity "github.com/scylladb/gocql/v2/internal/connectivity"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
@@ -725,7 +726,7 @@ func (s *Core) awaitV2SchemaAgreementUsing(ctx context.Context, coordinator *tra
 	}
 }
 func readV2AgreementHost(ctx context.Context, id cql.UUID, conns []*transport.Conn) (cql.UUID, error) {
-	stmt := binding.Statement[cql.EmptyRow, agreementPeer]{CQL: "SELECT host_id, schema_version FROM system.local WHERE key = 'local'", Params: cql.NoParams, Rows: cql.Row(cql.Column("host_id", cql.NullableCodec(cql.UUIDCodec), func(r *agreementPeer) *cql.Nullable[cql.UUID] { return &r.id }), cql.Column("schema_version", cql.NullableCodec(cql.UUIDCodec), func(r *agreementPeer) *cql.Nullable[cql.UUID] { return &r.version }))}
+	stmt := binding.Statement[cql.EmptyParams, agreementPeer]{CQL: "SELECT host_id, schema_version FROM system.local WHERE key = 'local'", Params: cql.NoParams, Rows: cql.Row(cql.Column("host_id", cql.NullableCodec(codec.UUID), func(r *agreementPeer) *cql.Nullable[cql.UUID] { return &r.id }), cql.Column("schema_version", cql.NullableCodec(codec.UUID), func(r *agreementPeer) *cql.Nullable[cql.UUID] { return &r.version }))}
 	var last error = cqlerr.ErrNoConnections
 	for _, conn := range conns {
 		if conn == nil || conn.Closed() {
@@ -735,7 +736,7 @@ func readV2AgreementHost(ctx context.Context, id cql.UUID, conns []*transport.Co
 		if conn.InternalCfg != nil && conn.InternalCfg.TypedConfig != nil {
 			timeout = conn.InternalCfg.TypedConfig.Metadata.RequestTimeout
 		}
-		rows, err := readV2SystemRowsVia(ctx, conn.InternalVersion, timeout, conn.InternalExecuteV2System, stmt, cql.NewColumns(), cql.EmptyRow{})
+		rows, err := readV2SystemRowsVia(ctx, conn.InternalVersion, timeout, conn.InternalExecuteV2System, stmt, cql.NewColumns(), cql.NoParams)
 		if err != nil {
 			if terminalV2AgreementError(err) {
 				return cql.UUID{}, err

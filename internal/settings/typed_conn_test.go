@@ -412,12 +412,13 @@ func TestTypedConn(t *testing.T) {
 			if page == nil || len(page.Warnings()) != 1 || !page.CQLTraceID().Set || len(page.Payload()) != 1 {
 				t.Fatal("error metadata lost")
 			}
-			if got := string(ownedBytesForTest(page.Payload()[0].Value.Value)); got != "val" {
+			if got := string(page.Payload()[0].Value); got != "val" {
 				t.Fatalf("wrong payload %q", got)
 			}
 			page.Owner.Release()
-			if _, err := page.Payload()[0].Value.Value.At(0); !errors.Is(err, cql.ErrReleased) {
-				t.Fatal("error payload owner did not expire")
+			// The payload value is a copy, so it outlives the response.
+			if got := string(page.Payload()[0].Value); got != "val" {
+				t.Fatalf("payload changed after release: %q", got)
 			}
 		})
 
