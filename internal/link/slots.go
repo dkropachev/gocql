@@ -117,6 +117,10 @@ var (
 	// int, executed bool) error: the failure of one attempt on one
 	// connection.
 	NewAttemptError = NewSlot("cqlerr.newQueryError")
+	// UnsupportedSetting holds func(error) (string, bool): the Setting of
+	// err when it is a *cqlerr.UnsupportedSettingError, so that
+	// cql.ValidationError does not repeat it.
+	UnsupportedSetting = NewSlot("cqlerr.unsupportedSetting")
 )
 
 // Package metadata's Snapshot, a handle on the engine's snapshot.

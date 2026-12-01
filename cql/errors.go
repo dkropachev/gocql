@@ -6,6 +6,8 @@ package cql
 import (
 	"errors"
 	"fmt"
+
+	"github.com/scylladb/gocql/v2/internal/link"
 )
 
 // ErrReleased reports use of a borrowed view, such as Bytes or Text, after the
@@ -58,8 +60,18 @@ type ValidationError struct {
 	Field string
 }
 
-// Error names the invalid field and the reason.
-func (e *ValidationError) Error() string { return fmt.Sprintf("gocql: invalid %s: %v", e.Field, e.Err) }
+// Error names the invalid field and the reason. When Err is a
+// *cqlerr.UnsupportedSettingError for the setting Field names, it returns
+// Err's text alone, which names the setting and the reason, rather than
+// naming the setting twice.
+func (e *ValidationError) Error() string {
+	if setting, ok := link.Lookup[func(error) (string, bool)](link.UnsupportedSetting); ok {
+		if name, ok := setting(e.Err); ok && name == e.Field {
+			return e.Err.Error()
+		}
+	}
+	return fmt.Sprintf("gocql: invalid %s: %v", e.Field, e.Err)
+}
 
 // Unwrap returns Err.
 func (e *ValidationError) Unwrap() error { return e.Err }

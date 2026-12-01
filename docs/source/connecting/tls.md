@@ -172,8 +172,8 @@ handshake before tickets are reused.
 
 Any type with a `TLSConfig() *tls.Config` method is a source, for example one
 fed by Vault or cert-manager. A source that also has an `Err() error` method,
-as `TLSFileSource` does, has each new non-nil error it reports logged as a
-warning when a connection is dialed:
+an `endpoint.ReportingTLSSource` as `TLSFileSource` is, has each new non-nil
+error it reports logged as a warning when a connection is dialed:
 
 <!-- snippet
 var initial, next *tls.Config

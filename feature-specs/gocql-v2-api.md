@@ -2205,8 +2205,9 @@ at zero (`WithPreparedCacheSize(0)`), so no setting has a separate `No*` twin. A
 nil provider or policy restores the driver's default in every setter
 (`WithReconnect(nil)`, `WithDialer(nil)`), and a nil `Retry` or `Routing` of
 `WithDefaults` keeps the default, as the zero `TLS` restores plaintext; "off" is an explicit
-value (`retry.NeverRetry{}`, a reconnect policy that declines). The exception is
-`WithTimestampGenerator(nil)`, which sends no client timestamp. Settings not
+value (`retry.NeverRetry{}`, a reconnect policy that declines,
+`WithTimestampGenerator(config.ServerTimestamps())`, which sends no client
+timestamp). Settings not
 chosen keep the driver's behavior, and when a setting is chosen again the last
 call wins. Setters store the latest value without validation or call history.
 `Build` validates only the final configuration and returns its first typed
@@ -2257,7 +2258,8 @@ func (*ConfigBuilder) WithPartitioner(name string, routing.TokenPartitioner) *Co
 func (*ConfigBuilder) WithReadStallTimeout(time.Duration) *ConfigBuilder  // a socket that delivers nothing; not a request timeout
 func (*ConfigBuilder) WithWriteStallTimeout(time.Duration) *ConfigBuilder // a socket that accepts nothing; not a request timeout
 func (*ConfigBuilder) WithLimits(Limits) *ConfigBuilder // a zero field keeps its default
-func (*ConfigBuilder) WithTimestampGenerator(next func() time.Time) *ConfigBuilder // sent in microseconds; nil: none
+func (*ConfigBuilder) WithTimestampGenerator(next func() time.Time) *ConfigBuilder // sent in microseconds; nil: default; ServerTimestamps(): none
+func ServerTimestamps() func() time.Time
 type Limits struct {
     MaxFrameBytes, MaxDecompressedBytes, MaxPagingStateBytes int64 // 256 MiB, 256 MiB, 16 MiB
     MaxMetadataDepth, MaxPagingStates int                         // 64, 65536
@@ -2336,7 +2338,7 @@ connection; open connections keep theirs, and a nil result
 fails the dial. Build validates the source's config at that time. `TLSFileSource` (`NewTLSFileSource(base, TLSFiles, interval)`) loads the client
 certificate/key and CA from files over base, fails if they cannot be loaded,
 and rechecks them during a dial once interval has passed, keeping the current
-files when a check fails; a session logs a rate-limited warning on a dial whose source reports a new error from an `Err() error` method, as `TLSFileSource` does. Context-taking hooks honor cancellation; synchronous callbacks are
+files when a check fails; a session logs a rate-limited warning on a dial whose source reports a new error from an `Err() error` method, an `endpoint.ReportingTLSSource` as `TLSFileSource` is. Context-taking hooks honor cancellation; synchronous callbacks are
 prompt/nonblocking and cannot reenter blocking Close/Wait. Client
 routes supply per-connection-ID endpoint overrides and disable advanced shard
 awareness (shard selection by source port through the shard-aware port), which
@@ -2346,7 +2348,8 @@ sizes the pool, the later call replacing the whole setting; `PerHost` dials
 the regular port only and keeps no per-shard excess, which its type, not a
 cross-setter rule, expresses. `Build` rejects `PerShard.SourcePorts` where
 no shard-aware port is dialed. `WithConnectRetry` retries `Connect`'s first
-connection under an `endpoint.ReconnectPolicy`, never after rejected
+connection under an `endpoint.ReconnectPolicy`, resolving the contact points
+again in each round, never after rejected
 credentials, an invalid request or a `ServerMismatchError`. Keepalive, orphan-stream budget, connection repair and
 graceful close remain separate from user-request timeout.
 
@@ -2428,10 +2431,10 @@ unbounded advertised counts.
 A Unix maintenance target is the single contact point `unix:/absolute/path`;
 a bare absolute path is accepted as a convenience. `Build` turns host discovery
 off unless `WithDiscovery` is set explicitly; explicit discovery, TLS, and an
-explicit `Socket.LocalAddress` on this transport fail with
-cqlerr.UnsupportedSettingError, whose `Setting` names the setter
-(`WithDiscovery`, `WithTLS`, `WithSocket`), as every
-UnsupportedSettingError's does, and mixing Unix and TCP contact points fails
+explicit `Socket.LocalAddress` on this transport fail with a
+cql.ValidationError wrapping a cqlerr.UnsupportedSettingError, whose `Field`
+and `Setting` name the setter (`WithDiscovery`, `WithTLS`, `WithSocket`), and
+mixing Unix and TCP contact points fails
 validation. Default shard settings do not target a Unix socket. An
 endpoint.Dialer receives an endpoint.DialTarget with Network `unix` and the
 exact path as DialAddress; an unknown bootstrap host address is invalid rather

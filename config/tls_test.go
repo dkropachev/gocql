@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/endpoint"
 )
 
 type tlsTestFiles struct {
@@ -109,8 +110,11 @@ func (f *tlsTestFiles) trusts(config *tls.Config, serial int64) bool {
 }
 
 func TestTLSSource(t *testing.T) {
-	// A session logs the reload errors of a source with this method.
-	var _ interface{ Err() error } = (*TLSFileSource)(nil)
+	// A session logs the reload errors of a source that reports them.
+	var source endpoint.TLSSource = (*TLSFileSource)(nil)
+	if _, ok := source.(endpoint.ReportingTLSSource); !ok {
+		t.Fatal("TLSFileSource is not an endpoint.ReportingTLSSource")
+	}
 	t.Run("Files/Arguments", func(t *testing.T) {
 		pki := TLSFiles{CertFile: "../testdata/pki/gocql.crt", KeyFile: "../testdata/pki/gocql.key", CAFile: "../testdata/pki/ca.crt"}
 		getCert := &tls.Config{GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return nil, nil }}

@@ -21,6 +21,12 @@ func init() {
 	link.Set(link.NewAttemptError, func(err error, timeout time.Duration, inFlight int, executed bool) error {
 		return &queryError{state: queryErrorState{InternalErr: err, InternalTimeout: timeout, InternalInFlight: inFlight, InternalPotentiallyExecuted: executed}}
 	})
+	link.Set(link.UnsupportedSetting, func(err error) (string, bool) {
+		if e, ok := err.(*UnsupportedSettingError); ok && e != nil { //nolint:errorlint // only the error ValidationError holds, not its chain
+			return e.Setting, true
+		}
+		return "", false
+	})
 }
 
 // setBase sets the message and warnings decodeServerError otherwise sets.

@@ -16,8 +16,12 @@ import (
 // ReconnectPolicy decides how long to wait before reconnecting to a node.
 type ReconnectPolicy interface {
 	// Delay returns the wait before a node's attempt-th reconnection, 1-based
-	// and counted since the node last had all its connections open, or false
-	// to give up until the node is reported up again. A negative delay also
+	// and counted since the node was last marked down, or false to give up
+	// until the node is reported up again: attempt 1 starts Delay(1) after
+	// the driver first sees the node down, attempt n Delay(n) after attempt
+	// n-1, and the count starts again once the node is up. The driver checks
+	// for down nodes once a second, or every Delay(1) when that is shorter,
+	// so a wait can be longer by up to that period. A negative delay also
 	// gives up, and is logged. The driver calls Delay from several goroutines,
 	// at each reconnection, and config.ConfigBuilder.Build calls it once with
 	// attempt 1: a negative delay there fails Build with a validation error,
@@ -112,16 +116,26 @@ func (b Backoff) bounds() (minDelay, maxDelay time.Duration) {
 // must not return nil. Connections already open keep the configuration they
 // were dialed with. Pass a source as config.TLS.Source to
 // config.ConfigBuilder.WithTLS; config.TLSFileSource is a ready-made one. Use
-// config.TLS.Config for a fixed configuration. When the source also has an
-// Err() error method, as config.TLSFileSource does, the driver calls it after
-// TLSConfig on each dial and logs a rate-limited warning on the session's
-// logger whenever it returns a non-nil error other than the one it returned
-// last, such as a reload that failed and kept the previous files.
+// config.TLS.Config for a fixed configuration. A source that also reports
+// its failures implements ReportingTLSSource.
 type TLSSource interface {
 	// TLSConfig returns the configuration for the next connection. It is
 	// called on every dial, from many goroutines; the result is copied and
 	// must not be nil.
 	TLSConfig() *tls.Config
+}
+
+// ReportingTLSSource is a TLSSource that also reports its last failure, as
+// config.TLSFileSource does. When config.TLS.Source implements it, the
+// driver calls Err after TLSConfig on each dial and logs a rate-limited
+// warning on the session's logger whenever Err returns a non-nil error other
+// than the one it returned last, such as a reload that failed and kept the
+// previous files.
+type ReportingTLSSource interface {
+	TLSSource
+	// Err returns the source's last failure, or nil when it has none. It is
+	// called on every dial, from many goroutines, and must be fast.
+	Err() error
 }
 
 // ConvictionSource names what failed to connect: a pool connection or the

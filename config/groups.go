@@ -194,10 +194,12 @@ type Heartbeat struct {
 // Metadata is what cluster metadata a session loads and how, as
 // ConfigBuilder.WithMetadata sets. The zero Metadata is the default.
 type Metadata struct {
-	// Keyspaces limits schema metadata to these keyspaces. Build rejects an
-	// empty or repeated name, and any under metadata.ModeNone, which loads
-	// no schema. Connect logs a warning when the session keyspace
-	// (WithKeyspace) is not among them. Empty means all.
+	// Keyspaces limits schema metadata to these keyspaces. A name is exact
+	// and case-sensitive, as stored in system_schema: a keyspace created as
+	// MyApp without quotes is "myapp". Build rejects an empty or repeated
+	// name, and any under metadata.ModeNone, which loads no schema. Connect
+	// logs a warning when the session keyspace (WithKeyspace) is not among
+	// them. Empty means all.
 	Keyspaces []string
 	// IgnoreEvents stops listening for these server events:
 	// event.KindTopology, event.KindStatus, event.KindSchema or
@@ -212,7 +214,8 @@ type Metadata struct {
 	// rounds up. A set zero (Off) sends none. It must be below Timeout, so that
 	// the server gives up first and answers with its own error. Cassandra
 	// has no USING TIMEOUT, so Build with a Cassandra dialect fails on a
-	// positive value with a cqlerr.UnsupportedSettingError. Unset is one
+	// positive value with a cql.ValidationError wrapping a
+	// cqlerr.UnsupportedSettingError. Unset is one
 	// second below Timeout (half of it at 2s or less) on ScyllaDB, none on
 	// Cassandra.
 	ServerTimeout cql.Option[time.Duration]

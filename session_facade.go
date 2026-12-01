@@ -92,7 +92,8 @@ func (s *Session) PrepareStream[P, R any](ctx context.Context, statement cql.Str
 // does. Use context deadlines for per-request time limits. Policy and
 // observer objects remain shared and must be safe for concurrent use. An
 // invalid value is rejected with a cql.ValidationError, and a setting the
-// dialect lacks with a cqlerr.UnsupportedSettingError.
+// dialect lacks with a cql.ValidationError wrapping a
+// cqlerr.UnsupportedSettingError.
 func (s *Session) CompileOptions(options execopt.Options) (execopt.CompiledOptions, error) {
 	values, err := internalOptions(options)
 	if err != nil {

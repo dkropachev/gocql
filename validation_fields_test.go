@@ -41,6 +41,7 @@ var documentedValidationFields = []string{
 	"WithTLS",
 	"compression",
 	"consistency",
+	"dialect",
 	"options",
 }
 

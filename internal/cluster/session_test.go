@@ -34,6 +34,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -408,6 +409,35 @@ func TestSession(t *testing.T) {
 		}
 	})
 
+	// A contact point that fails to resolve is looked up again in each retry
+	// round: the first rounds fail DNS, a later one dials the address.
+	t.Run("ConnectRetryResolvesEachRound", func(t *testing.T) {
+		t.Parallel()
+
+		resolver := &flakyResolver{failures: 2, addr: netip.MustParseAddr("127.0.0.1")}
+		var asked []int
+		cfg := InternalNewClusterSettings("contact.invalid")
+		cfg.Port = 1 // refused, so a dial fails fast
+		cfg.Logger = logging.Nop()
+		cfg.DNSResolver = resolver
+		cfg.ConnectRetry = endpoint2.ReconnectFunc(func(attempt int) (time.Duration, bool) {
+			asked = append(asked, attempt)
+			return 0, attempt < 3
+		})
+		s, err := connectSettings(*cfg)
+		if err == nil {
+			s.Close()
+			t.Fatal("connectSettings() = nil error, want one")
+		}
+		if got := resolver.calls.Load(); got != 3 || !reflect.DeepEqual(asked, []int{1, 2, 3}) {
+			t.Fatalf("resolved %d times, asked for attempts %v; want 3 lookups after 1, 2 and 3", got, asked)
+		}
+		// The last rounds resolved the name and failed to dial it.
+		if !hasType[*cqlerr.ConnectError](err) {
+			t.Fatalf("connectSettings() = %v, want a cqlerr.ConnectError from dialing the resolved address", err)
+		}
+	})
+
 	t.Run("NewSessionCommon", func(t *testing.T) {
 		t.Run("LegacyPickerWhenTypedUnset", func(t *testing.T) {
 			cfg := InternalNewClusterSettings("127.0.0.1")
@@ -687,4 +717,19 @@ func (ipv4OnlyResolver) LookupNetIP(ctx context.Context, _, host string) ([]neti
 func hasType[T error](err error) bool {
 	_, ok := errors.AsType[T](err)
 	return ok
+}
+
+// flakyResolver fails its first failures lookups, then resolves every name
+// to addr.
+type flakyResolver struct {
+	calls    atomic.Int32
+	failures int32
+	addr     netip.Addr
+}
+
+func (r *flakyResolver) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, error) {
+	if r.calls.Add(1) <= r.failures {
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	return []netip.Addr{r.addr}, nil
 }

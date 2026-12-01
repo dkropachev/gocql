@@ -120,7 +120,7 @@ defer session.Close()
 | `cluster.Logger` | `WithLogger(*slog.Logger)`; `WithLogRateLimit(d)` sets how repeated records are collapsed, zero for none |
 | `cluster.QueryObserver`, `BatchObserver` | `WithObserver(observe.Hooks{...})` |
 | `cluster.DisableInitialHostLookup` (contact points only) | `WithDiscovery(false)` |
-| `cluster.DefaultTimestamp = false` | `WithTimestampGenerator(nil)` |
+| `cluster.DefaultTimestamp = false` | `WithTimestampGenerator(config.ServerTimestamps())` |
 | `cluster.CQLVersion` | `WithStartup(config.Startup{CQLVersion: version})` |
 | `cluster.MaxPreparedStmts` | `WithPreparedCacheSize(n)` |
 | `cluster.MaxWaitSchemaAgreement` | `WithSchemaChange(config.SchemaChange{Timeout: d})`; its `Poll` sets the poll interval, its `Wait` whether a schema change waits for agreement, and its `Hosts` whether down hosts are waited for (by default they are skipped) |

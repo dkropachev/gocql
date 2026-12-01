@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/endpoint"
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 )
 
@@ -32,7 +33,7 @@ type TLSFiles struct {
 	CAFile string
 }
 
-// TLSFileSource is an endpoint.TLSSource that loads the client certificate and key, and
+// TLSFileSource is an endpoint.ReportingTLSSource that loads the client certificate and key, and
 // the CA certificates that replace RootCAs, from files over a base
 // configuration, and reloads them when their content changes. It runs no
 // goroutine: a dial checks the files when the interval given to
@@ -61,6 +62,8 @@ type TLSFileSource struct {
 	mu           sync.Mutex
 	digest       [sha256.Size]byte
 }
+
+var _ endpoint.ReportingTLSSource = (*TLSFileSource)(nil)
 
 // LoadTLSFiles loads files once over a copy of base, or over TLS 1.2+
 // defaults when base is nil, and returns the result for

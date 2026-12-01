@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/scylladb/gocql/v2/endpoint"
 	"github.com/scylladb/gocql/v2/internal/connectivity"
 	"github.com/scylladb/gocql/v2/internal/logging"
 	"github.com/scylladb/gocql/v2/metadata"
@@ -21,6 +22,8 @@ import (
 // erringTLSSource is a TLS source that reports the error of its last reload,
 // as config.TLSFileSource does.
 type erringTLSSource struct{ err error }
+
+var _ endpoint.ReportingTLSSource = (*erringTLSSource)(nil)
 
 func (s *erringTLSSource) TLSConfig() *tls.Config { return &tls.Config{} }
 func (s *erringTLSSource) Err() error             { return s.err }

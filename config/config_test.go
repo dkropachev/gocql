@@ -117,15 +117,9 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("BuildValidatesFinalSettings", func(t *testing.T) {
-		b := New(ScyllaV4, "h").WithPort(0).WithLimits(Limits{MaxRequestsPerConnection: -1})
+		b := New(ScyllaV4, "h").WithLimits(Limits{MaxRequestsPerConnection: -1})
 		if _, err := b.Build(); err == nil {
-			t.Fatal("Build accepted an invalid port")
-		} else if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithPort" || !strings.Contains(err.Error(), "1 to 65535") {
-			t.Fatalf("Build = %v, want a WithPort ValidationError naming the limit", err)
-		}
-		b.WithPort(9042)
-		if _, err := b.Build(); err == nil {
-			t.Fatal("correcting the port hid the invalid pool size")
+			t.Fatal("Build accepted an invalid pool size")
 		}
 		b.WithLimits(Limits{MaxRequestsPerConnection: 2})
 		mustBuildConfig(t, b)
@@ -225,7 +219,7 @@ func TestConfigBuilder(t *testing.T) {
 			WithPool(PerHost{Connections: 4}).WithPool(PerShard{Connections: 2, ShardAwarePort: cql.Some(false)}).
 			WithMetadata(Metadata{Refresh: cql.Some(time.Second)}).WithMetadata(Metadata{Refresh: Off()}).
 			WithPreparedCacheSize(10).WithPreparedCacheSize(0).
-			WithTimestampGenerator(func() time.Time { return time.UnixMicro(1) }).WithTimestampGenerator(nil)).settings
+			WithTimestampGenerator(func() time.Time { return time.UnixMicro(1) }).WithTimestampGenerator(ServerTimestamps())).settings
 		if c.KeepaliveInterval != 0 || c.Pool.ConnectionsPerHost != 0 || c.Pool.ConnectionsPerShard != 2 || c.Pool.AdvancedShardAwareness.Enabled ||
 			c.Metadata.PeriodicRefresh != 0 || c.PreparedCacheSize != 0 || c.Timestamps.Mode() != implSettings.ServerTimestampMode {
 			t.Fatalf("a later call did not replace an earlier one: %+v", c)
@@ -236,8 +230,23 @@ func TestConfigBuilder(t *testing.T) {
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithTimestampGenerator(func() time.Time { return time.UnixMicro(7).Add(999 * time.Nanosecond) })).settings; c.Timestamps.Mode() != implSettings.GeneratedTimestampMode || c.Timestamps.Generator()() != 7 {
 			t.Fatalf("a user timestamp generator: mode %d", c.Timestamps.Mode())
 		}
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithTimestampGenerator(nil)).settings; c.Timestamps.Mode() != implSettings.ServerTimestampMode {
-			t.Fatalf("a nil timestamp generator: mode %d", c.Timestamps.Mode())
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithTimestampGenerator(ServerTimestamps())).settings; c.Timestamps.Mode() != implSettings.ServerTimestampMode {
+			t.Fatalf("ServerTimestamps: mode %d", c.Timestamps.Mode())
+		}
+		// nil restores the default, as for every other setter, also after
+		// ServerTimestamps on a clone.
+		base := New(ScyllaV4, "h").WithTimestampGenerator(ServerTimestamps())
+		if c := mustBuildConfig(t, base.Clone().WithTimestampGenerator(nil)).settings; c.Timestamps.Mode() != implSettings.DriverTimestampMode {
+			t.Fatalf("a nil timestamp generator: mode %d, want the default", c.Timestamps.Mode())
+		}
+		// Only the generator itself means no timestamp: called, it is the
+		// zero time, and a wrapper is an ordinary generator.
+		if got := ServerTimestamps()(); !got.IsZero() {
+			t.Fatalf("ServerTimestamps()() = %v, want the zero time", got)
+		}
+		wrapped := func() time.Time { return ServerTimestamps()() }
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithTimestampGenerator(wrapped)).settings; c.Timestamps.Mode() != implSettings.GeneratedTimestampMode {
+			t.Fatalf("a wrapped ServerTimestamps: mode %d, want a generator", c.Timestamps.Mode())
 		}
 		c = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: 2 * time.Second}).WithPool(PerShard{Connections: 2}).WithPool(PerHost{Connections: 4})).settings
 		if c.KeepaliveInterval != time.Second || c.KeepaliveTimeout != 2*time.Second || c.Pool.ConnectionsPerHost != 4 {
@@ -710,7 +719,7 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("DisableMethods", func(t *testing.T) {
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithMetadata(Metadata{Refresh: Off()}).WithPreparedCacheSize(0).WithTimestampGenerator(nil).
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithMetadata(Metadata{Refresh: Off()}).WithPreparedCacheSize(0).WithTimestampGenerator(ServerTimestamps()).
 			WithConfigReport(false).WithDiscovery(false).WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitNone}).WithPool(PerShard{ShardAwarePort: cql.Some(false)}).WithSocket(Socket{Nagle: cql.Some(true)})).settings
 		if c.KeepaliveInterval != 0 || c.Metadata.PeriodicRefresh != 0 || c.PreparedCacheSize != 0 || c.Timestamps.Mode() != implSettings.ServerTimestampMode ||
 			c.ReportConfiguration || c.Metadata.InitialDiscovery || c.Metadata.AutomaticAgreement || c.Metadata.RefreshAfterAgreement || c.Pool.AdvancedShardAwareness.Enabled || c.NoDelay {
@@ -1009,7 +1018,10 @@ func TestConfigBuilder(t *testing.T) {
 			"NoPorts":         {New(ScyllaV4, "a", "b"), 9042},
 			"ChosenPortKept":  {New(ScyllaV4, "a:19042", "b:19042").WithPort(19042), 19042},
 			"ChosenOverMixed": {New(ScyllaV4, "a:19042", "b:19043").WithPort(9142), 9142},
-			"UnixSocket":      {New(ScyllaV4, "unix:/var/lib/scylla/cql.m"), 9042},
+			// WithPort(0) clears a chosen port: it is inferred again.
+			"ZeroClearsChosen":  {New(ScyllaV4, "a:19042", "b:19042").WithPort(9142).WithPort(0), 19042},
+			"ZeroDefaultsToCQL": {New(ScyllaV4, "a", "b").WithPort(9142).WithPort(0), 9042},
+			"UnixSocket":        {New(ScyllaV4, "unix:/var/lib/scylla/cql.m"), 9042},
 		} {
 			t.Run(name, func(t *testing.T) {
 				cfg := mustBuildConfig(t, tc.b)
