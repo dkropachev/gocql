@@ -756,6 +756,30 @@ func TestConfigBuilder(t *testing.T) {
 		if !strings.Contains(s, "pool=PerHost{Connections:3}") || strings.Contains(s, "per shard") {
 			t.Errorf("String() = %q, want pool=PerHost{Connections:3}", s)
 		}
+		s = mustBuildConfig(t, New(ScyllaV4, "h")).String()
+		for _, want := range []string{"connect retry=none reconnect=Backoff{Min:0s Max:0s MaxAttempts:0 NoJitter:false}", "dialer=default resolver=default host filter=false"} {
+			if !strings.Contains(s, want) || strings.Contains(s, "socket=") {
+				t.Errorf("String() = %q, want it to contain %q and no socket", s, want)
+			}
+		}
+		s = mustBuildConfig(t, New(ScyllaV4, "h").WithConnectRetry(endpoint.Backoff{MaxAttempts: 3}).
+			WithReconnect(endpoint.ReconnectFunc(func(int) (time.Duration, bool) { return time.Second, true })).
+			WithDialer(secretDialer{token: "t"}).WithResolver(net.DefaultResolver).WithHostFilter(func(metadata.HostSnapshot) bool { return true }).
+			WithSocket(Socket{LocalAddress: netip.MustParseAddr("10.0.0.1"), Nagle: cql.Some(true), Keepalive: cql.Some(15 * time.Second), Linger: cql.Some(time.Duration(0)), ReceiveBuffer: 1024, SendBuffer: 2048})).String()
+		for _, want := range []string{"connect retry=Backoff{Min:0s Max:0s MaxAttempts:3 NoJitter:false} reconnect=endpoint.ReconnectFunc",
+			"dialer=config.secretDialer resolver=*net.Resolver host filter=true",
+			"socket=Socket{LocalAddress:10.0.0.1 Nagle:true Keepalive:15s Linger:0s ReceiveBuffer:1024 SendBuffer:2048}"} {
+			if !strings.Contains(s, want) {
+				t.Errorf("String() = %q, want it to contain %q", s, want)
+			}
+		}
+		if s := mustBuildConfig(t, New(ScyllaV4, "h").WithDialer(endpoint.DefaultDialer{})).String(); !strings.Contains(s, "dialer=default") {
+			t.Errorf("String() = %q, want dialer=default for DefaultDialer", s)
+		}
+		s = mustBuildConfig(t, New(CassandraV4, "h")).String()
+		if !strings.Contains(s, "pool=PerShard{Connections:1 MaxExcess:2 ShardAwarePort:n/a}") || strings.Contains(s, "SourcePorts") {
+			t.Errorf("String() = %q, want ShardAwarePort:n/a and no SourcePorts for Cassandra", s)
+		}
 	})
 
 	t.Run("StringHidesCredentials", func(t *testing.T) {

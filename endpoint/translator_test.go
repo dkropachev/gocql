@@ -9,19 +9,23 @@ import (
 	"testing"
 )
 
-// TestMapTranslator checks that MapTranslator keeps the port, leaves an
-// unmapped address unchanged, unmaps IPv4-in-IPv6 and copies its map.
+// TestMapTranslator checks that MapTranslator keeps the port, maps to an IP
+// or a DNS name, leaves an unmapped address unchanged, fails an empty host,
+// unmaps IPv4-in-IPv6 and copies its map.
 func TestMapTranslator(t *testing.T) {
-	addrs := map[netip.Addr]netip.Addr{
-		netip.MustParseAddr("203.0.113.10"):        netip.MustParseAddr("10.0.0.10"),
-		netip.MustParseAddr("::ffff:203.0.113.11"): netip.MustParseAddr("::ffff:10.0.0.11"),
+	addrs := map[netip.Addr]string{
+		netip.MustParseAddr("203.0.113.10"):        "10.0.0.10",
+		netip.MustParseAddr("::ffff:203.0.113.11"): "::ffff:10.0.0.11",
+		netip.MustParseAddr("203.0.113.13"):        "node3.db.example.com",
+		netip.MustParseAddr("203.0.113.14"):        "",
 	}
 	tr := MapTranslator(addrs)
-	addrs[netip.MustParseAddr("203.0.113.12")] = netip.MustParseAddr("10.0.0.12")
+	addrs[netip.MustParseAddr("203.0.113.12")] = "10.0.0.12"
 	for in, want := range map[string]Address{
 		"203.0.113.10:19042":         {Host: "10.0.0.10", Port: 19042},
 		"[::ffff:203.0.113.10]:9042": {Host: "10.0.0.10", Port: 9042},
 		"203.0.113.11:9142":          {Host: "10.0.0.11", Port: 9142},
+		"203.0.113.13:19142":         {Host: "node3.db.example.com", Port: 19142},
 		"203.0.113.12:9042":          {Host: "203.0.113.12", Port: 9042},
 		"[2001:db8::1]:9042":         {Host: "2001:db8::1", Port: 9042},
 	} {
@@ -29,6 +33,9 @@ func TestMapTranslator(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("Translate(%s) = %v, %v; want %v", in, got, err, want)
 		}
+	}
+	if got, err := tr.Translate(context.Background(), Peer{}, netip.MustParseAddrPort("203.0.113.14:9042"), PortCQL); err == nil || got != (Address{}) {
+		t.Errorf("Translate of an IP mapped to \"\" = %v, %v; want an error", got, err)
 	}
 }
 

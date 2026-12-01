@@ -5,11 +5,12 @@ package endpoint
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/netip"
+	"strconv"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
@@ -72,12 +73,14 @@ func (f DialerFunc) DialContext(ctx context.Context, target DialTarget) (net.Con
 type DefaultDialer struct{}
 
 // DialContext dials the target with a net.Dialer. A source address requires
-// a TCP network; any other network with one fails with a ValidationError.
+// a TCP network; any other network with one fails with a
+// *cqlerr.UnsupportedSettingError for "WithSocket", as a dial the session
+// cannot give a requested socket option fails.
 func (DefaultDialer) DialContext(ctx context.Context, target DialTarget) (net.Conn, error) {
 	n := net.Dialer{KeepAlive: -1}
 	if target.LocalAddress.IsValid() {
 		if target.Network != "tcp" && target.Network != "tcp4" && target.Network != "tcp6" {
-			return nil, &cql.ValidationError{Field: "WithSocket", Err: errors.New("source selection requires TCP")}
+			return nil, &cqlerr.UnsupportedSettingError{Setting: "WithSocket", Reason: "Socket.LocalAddress, a source address, requires TCP, not " + strconv.Quote(target.Network)}
 		}
 		n.LocalAddr = net.TCPAddrFromAddrPort(target.LocalAddress)
 	}

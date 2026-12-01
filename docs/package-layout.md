@@ -381,8 +381,10 @@ In short:
 Integrations that need third-party modules, each with its own `go.mod`:
 `contrib/otel` (OpenTelemetry tracing and metrics through `observe`),
 `contrib/prometheus` (through `metrics` and `observe`), and `contrib/configfile`
-(YAML or JSON configuration matching `docs/driver-config-schema.json`, and
-cloud connection bundles).
+(YAML or JSON configuration decoded into the config value groups, such as
+`config.Metadata` and `config.PerShard`, and cloud connection bundles; it does
+not read `docs/driver-config-schema.json`, which describes the report the
+driver sends, not an input format). `contrib/configfile` is not written yet.
 
 ## Outside the driver
 
