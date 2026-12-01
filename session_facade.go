@@ -218,19 +218,6 @@ func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement cql.Sta
 	return s.internal().UnpreparedAll(ctx, internalStatement(statement), value, dst, o)
 }
 
-// UnpreparedAddToBatch appends an occasional statement with value to batch
-// without preparing it. Parameters are described by statement.BindMarkers, as
-// for UnpreparedExec, except that a BATCH cannot name its values: a mapping by
-// name without BindMarkers fails with a cql.ValidationError. The statement is
-// validated and its parameters compiled on
-// every call, so a statement added often is prepared once and added with
-// Prepared.AddToBatch. A member added this way gives the batch no routing
-// token; the batch routes by its first prepared member's token. Options for
-// sending the batch are compiled once with CompileOptions, as for Batch.Exec.
-func (s *Session) UnpreparedAddToBatch[P, R any](batch *Batch, statement cql.Statement[P, R], value P) error {
-	return s.internal().UnpreparedAddToBatch((*implSession.Batch)(batch), internalStatement(statement), value)
-}
-
 // ID returns the session's random identifier, sent to nodes as text in the
 // SESSION_ID startup option. It remains valid after Close and can correlate
 // client observations with system.clients.client_options, where ID().String()

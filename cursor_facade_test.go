@@ -80,8 +80,11 @@ func TestCursorColumns(t *testing.T) {
 		wantColumns(t, "PreparedStream.BindMarkers", f.ps.BindMarkers(), gridKeyColumn)
 		wantColumns(t, "PreparedStream.Columns", f.ps.Columns(), gridValueColumn)
 		info := f.ps.Info()
-		if info.Keyspace != "ks" || info.Table != "tbl" || info.Generation != f.p.Info().Generation {
+		if info.Keyspace != "ks" || info.Table != "tbl" {
 			t.Fatalf("PreparedStream.Info = %+v, want the statement's table ks.tbl", info)
+		}
+		if s := f.ps.Statement(); s.CQL != gridSelect().CQL || s.Rows == nil || s.Params == nil {
+			t.Fatalf("PreparedStream.Statement = %+v, want the statement prepared", s)
 		}
 	})
 }
@@ -135,7 +138,7 @@ func TestCASBatchRows(t *testing.T) {
 	}
 	var batch Batch
 	for range 2 {
-		if err := update.AddToBatch(&batch, gridKey); err != nil {
+		if err := batch.Add(update, gridKey); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -261,7 +264,7 @@ func TestCursorAll(t *testing.T) {
 		}
 		var batch Batch
 		for range 2 {
-			if err := update.AddToBatch(&batch, gridKey); err != nil {
+			if err := batch.Add(update, gridKey); err != nil {
 				t.Fatal(err)
 			}
 		}

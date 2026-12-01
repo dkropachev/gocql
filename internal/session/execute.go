@@ -313,7 +313,6 @@ func (s *InternalSessionRuntime) prepareTypedOnce(ctx context.Context, statement
 	if err != nil {
 		return nil, false, err
 	}
-	info.Generation = generation
 	dependencies := tracker.InternalDependencies(info.Keyspace, page.BindColumns(), page.Columns)
 	epoch := dependencies.InternalSince(started)
 	result := &model.ResultSchemaIdentity{InternalColumns: page.Columns, InternalEpoch: epoch, InternalTracker: dependencies.InternalTracker}

@@ -34,7 +34,7 @@ func TestStructMapping(t *testing.T) {
 		for i := range 3 {
 			r := smRecordAt(6, i)
 			want = append(want, r)
-			if err := insert.AddToBatch(&batch, r); err != nil {
+			if err := batch.Add(insert, r); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -73,7 +73,7 @@ func TestStructMapping(t *testing.T) {
 		batch.Reset()
 		batch.Kind = cql.CounterBatch
 		for _, h := range []hit{{K: 1, Hits: 2}, {K: 1, Hits: 3}} {
-			if err := addPrepared.AddToBatch(&batch, h); err != nil {
+			if err := batch.Add(addPrepared, h); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -144,7 +144,7 @@ func TestStructMapping(t *testing.T) {
 			t.Fatal(err)
 		}
 		var batch gocql.Batch
-		if err := updatePrepared.AddToBatch(&batch, guard{Bucket: 7, ID: r.ID, Name: "batched", Big: r.Big}); err != nil {
+		if err := batch.Add(updatePrepared, guard{Bucket: 7, ID: r.ID, Name: "batched", Big: r.Big}); err != nil {
 			t.Fatal(err)
 		}
 		rows, err := batch.RunConditional(ctx, updateRows)
@@ -779,7 +779,7 @@ func TestUnpreparedByName(t *testing.T) {
 	// A BATCH cannot name its values, so a mapping by name still needs
 	// BindMarkers there.
 	var batch gocql.Batch
-	if err := session.UnpreparedAddToBatch(&batch, cql.Write("INSERT INTO "+table+" (id, label) VALUES (?, ?)", cql.ParamsOf[key]()), key{ID: 3}); err == nil {
+	if err := batch.AddUnprepared(session, cql.Write("INSERT INTO "+table+" (id, label) VALUES (?, ?)", cql.ParamsOf[key]()), key{ID: 3}); err == nil {
 		t.Fatal("UnpreparedAddToBatch bound a mapping by name without BindMarkers")
 	}
 }

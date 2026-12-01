@@ -313,7 +313,7 @@ it to an untrusted client. See [paging](statements/paging.md).
 | v1 | v2 |
 | --- | --- |
 | `session.NewBatch(gocql.UnloggedBatch)` | `batch := gocql.Batch{Kind: cql.UnloggedBatch}` |
-| `batch.Query(stmt, values...)` | `prepared.AddToBatch(&batch, params)`, or `session.UnpreparedAddToBatch` |
+| `batch.Query(stmt, values...)` | `batch.Add(prepared, params)`, or `batch.AddUnprepared(session, statement, params)` |
 | `session.ExecuteBatch(batch)` | `batch.Exec(ctx)`: the batch sends itself on its members' session |
 | `session.ExecuteBatchCAS(batch, dest...)`, `MapExecuteBatchCAS` | `batch.Apply(ctx)` for the applied flag alone; `batch.RunConditional(ctx, cql.CASRows(decoder))` for the rows |
 | `query.ScanCAS(dest...)`, `MapScanCAS` | a statement whose `Rows` is `cql.CASRows(decoder)`, read with `One`; `CASResult.Applied` reports the outcome |

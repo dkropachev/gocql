@@ -412,6 +412,10 @@ func TestStreamSelectBuilt(t *testing.T) {
 	if s := FromPublicStream(&read); !s.SelectBuilt || !s.Idempotent || s.CQL != read.CQL || s.Params == nil || s.Rows == nil {
 		t.Fatalf("FromPublicStream(StreamSelect) = %+v", s)
 	}
+	internal := FromPublicStream(&read)
+	if back := ToPublicStream(&internal); !FromPublicStream(&back).SelectBuilt || back.CQL != read.CQL || !back.Idempotent || back.Rows == nil {
+		t.Fatalf("ToPublicStream(FromPublicStream(StreamSelect)) = %+v", back)
+	}
 	plain := cql.NewStreamStatement("UPDATE ks.c SET n = n + 1 WHERE k = ?", cql.OneParam(cql.Int32Codec), cql.StreamOneColumn(cql.StreamByteSlice))
 	if s := FromPublicStream(&plain); s.SelectBuilt || s.Idempotent {
 		t.Fatalf("FromPublicStream(NewStreamStatement) = %+v", s)

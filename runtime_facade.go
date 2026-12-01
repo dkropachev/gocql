@@ -16,8 +16,7 @@ import (
 )
 
 // Batch collects statements, each with its values, to send as one CQL
-// BATCH request. Prepared.AddToBatch and Session.UnpreparedAddToBatch append
-// a statement; Exec sends the batch, and Apply or RunConditional sends a
+// BATCH request. Add and AddUnprepared append a statement; Exec sends the batch, and Apply or RunConditional sends a
 // conditional one and reports whether it applied, or returns its rows. The
 // batch sends itself on the session its members belong to, as a prepared
 // statement executes on the session that prepared it. Reset empties it for
@@ -25,7 +24,7 @@ import (
 // appending allocates nothing. A Batch is not safe for
 // concurrent use and must not be copied.
 //
-// Every member must come from one session, which AddToBatch checks; members
+// Every member must come from one session, which Add and AddUnprepared check; members
 // may write tables of different keyspaces. The batch routes by its first member
 // whose partition key is known, which needs a prepared member; a batch of
 // unprepared members only has no replica to route to. A batch holds at most
@@ -76,6 +75,31 @@ func (b *Batch) Size() int { return (*implSession.Batch)(b).Size() }
 // Reset clears statements while preserving the batch's reusable capacity and
 // its Kind.
 func (b *Batch) Reset() { (*implSession.Batch)(b).Reset() }
+
+// Add encodes value with p's parameters straight into storage b owns and
+// appends p's statement. Calls on p are concurrency-safe and take no pooled
+// query, but appending to b requires exclusive ownership of it. A batch that
+// holds members of another session, or already holds MaxBatchStatements, is
+// rejected with a *cql.ValidationError and left unchanged. The defaults of a
+// view made by Prepared.With, such as its Idempotent, do not apply to the
+// member: the batch's options are those passed to Exec, Apply or
+// RunConditional.
+func (b *Batch) Add[P, R any](p *Prepared[P, R], value P) error {
+	return p.internal().AddToBatch((*implSession.Batch)(b), value)
+}
+
+// AddUnprepared appends an occasional statement of s with value to b without
+// preparing it. Parameters are described by statement.BindMarkers, as for
+// Session.UnpreparedExec, except that a BATCH cannot name its values: a
+// mapping by name without BindMarkers fails with a cql.ValidationError. The
+// statement is validated and its parameters compiled on every call, so a
+// statement added often is prepared once and added with Add. A member added
+// this way gives the batch no routing token; the batch routes by its first
+// prepared member's token. Session ownership and MaxBatchStatements are
+// checked as by Add.
+func (b *Batch) AddUnprepared[P, R any](s *Session, statement cql.Statement[P, R], value P) error {
+	return s.internal().UnpreparedAddToBatch((*implSession.Batch)(b), internalStatement(statement), value)
+}
 
 // Exec sends b as one CQL BATCH request of b.Kind on the session its members
 // belong to. A batch with no members is rejected with a cql.ValidationError
@@ -148,7 +172,7 @@ func (b *Batch) Apply(ctx context.Context, options ...execopt.CompiledOptions) (
 
 // MaxBatchStatements is the most statements one Batch can hold: the native
 // protocol counts a BATCH request's statements in an unsigned 16-bit field.
-// AddToBatch rejects the statement after it.
+// Add and AddUnprepared reject the statement after it.
 const MaxBatchStatements = implCluster.MaxBatchStatements
 
 // Connect opens a session with cfg, which must come from
@@ -183,6 +207,4 @@ type PreparedInfo struct {
 	// StatementKind that cqlerr.ExecutionError, retry.Attempt and routing.Info
 	// report for the statement's executions.
 	StatementKind cql.StatementKind
-	// Generation counts the statement's re-preparations after schema changes.
-	Generation uint64
 }

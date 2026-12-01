@@ -127,7 +127,7 @@ func TestApplyBatch(t *testing.T) {
 	}
 	var batch Batch
 	for range 2 {
-		if err := update.AddToBatch(&batch, gridKey); err != nil {
+		if err := batch.Add(update, gridKey); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -175,7 +175,7 @@ func TestApplyBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	var plain Batch
-	if err := ordinary.AddToBatch(&plain, gridKey); err != nil {
+	if err := plain.Add(ordinary, gridKey); err != nil {
 		t.Fatal(err)
 	}
 	sent := len(srv.sent())
@@ -483,8 +483,18 @@ func TestPreparedWith(t *testing.T) {
 	if info, err := view.Routing(gridKey, one); err != nil || info.Consistency != cql.ConsistencyOne {
 		t.Fatalf("view.Routing with options = %+v, %v; want ONE", info, err)
 	}
-	if view.Info().Generation != f.p.Info().Generation || view.Columns().Len() != 1 {
+	if view.Info().Table != f.p.Info().Table || view.Columns().Len() != 1 {
 		t.Fatal("the view does not share p's preparation")
+	}
+	// Statement returns a copy of the statement p was prepared from, the
+	// same for a view; changing the copy changes neither.
+	statement := view.Statement()
+	if statement.CQL != gridSelect().CQL || statement.Rows == nil || statement.Params == nil || statement.BindMarkers.Len() != 1 {
+		t.Fatalf("view.Statement = %+v, want gridSelect()", statement)
+	}
+	statement.CQL = "changed"
+	if f.p.Statement().CQL != gridSelect().CQL {
+		t.Fatal("changing Statement's copy changed the prepared statement")
 	}
 	// A Prefetch over an unpaged view is ignored: an unpaged result has no
 	// next page.

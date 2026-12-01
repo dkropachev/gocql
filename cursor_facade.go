@@ -292,7 +292,9 @@ func (r *RowStream[R]) OutputStarted() bool {
 // the next row, so the collected rows would share storage. Collect detects
 // that case, a row yielded through the same pointer as the row before it,
 // and stops there with a cql.ValidationError for "dst", returning the rows
-// read before it. Collect does not apply to RowStream.All, which always
+// read before it. A result of one row has no row before it to compare, so a
+// shared dst is not detected there: the one collected row still aliases the
+// response, which the call releases when Collect returns. Collect does not apply to RowStream.All, which always
 // decodes into the caller's storage: copy what each row needs inside the
 // loop instead.
 //

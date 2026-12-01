@@ -163,7 +163,7 @@ func TestZeroValuesRejected(t *testing.T) {
 	requireValidation(t, "zero Session.UnpreparedExec", err)
 	_, err = session.Prepare(ctx, stmt)
 	requireValidation(t, "zero Session.Prepare", err)
-	requireValidation(t, "zero Session.UnpreparedAddToBatch", session.UnpreparedAddToBatch(new(gocql.Batch), stmt, cql.EmptyParams{}))
+	requireValidation(t, "zero Session in Batch.AddUnprepared", new(gocql.Batch).AddUnprepared(&session, stmt, cql.EmptyParams{}))
 	_, _, err = session.UnpreparedOne(ctx, stmt, cql.EmptyParams{}, new(cql.EmptyRow))
 	requireValidation(t, "zero Session.UnpreparedOne", err)
 	_, err = session.UnpreparedEach(ctx, stmt, cql.EmptyParams{}, new(cql.EmptyRow), func(*cql.EmptyRow) error { return nil })
@@ -178,7 +178,13 @@ func TestZeroValuesRejected(t *testing.T) {
 	requireValidation(t, "zero Prepared.Exec", err)
 	_, err = prepared.Worker()
 	requireValidation(t, "zero Prepared.Worker", err)
-	requireValidation(t, "zero Prepared.AddToBatch", prepared.AddToBatch(new(gocql.Batch), cql.EmptyParams{}))
+	requireValidation(t, "zero Prepared in Batch.Add", new(gocql.Batch).Add(&prepared, cql.EmptyParams{}))
+	if s := prepared.Statement(); s.CQL != "" || s.Params != nil || s.Rows != nil {
+		t.Errorf("zero Prepared.Statement = %+v, want the zero statement", s)
+	}
+	if s := new(gocql.PreparedStream[cql.EmptyParams, cql.EmptyRow]).Statement(); s.CQL != "" || s.Rows != nil {
+		t.Errorf("zero PreparedStream.Statement = %+v, want the zero statement", s)
+	}
 	_, err = new(gocql.PreparedStream[cql.EmptyParams, cql.EmptyRow]).Worker(execopt.StreamOptions{})
 	requireValidation(t, "zero PreparedStream.Worker", err)
 	var query gocql.Worker[cql.EmptyParams, cql.EmptyRow]

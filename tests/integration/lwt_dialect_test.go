@@ -110,12 +110,12 @@ func TestLWTDialect(t *testing.T) {
 		run := func(updates ...update) []cql.CASResult[row] {
 			var batch gocql.Batch
 			for _, u := range updates {
-				require.NoError(t, conditional.AddToBatch(&batch, u))
+				require.NoError(t, batch.Add(conditional, u))
 			}
 			// An ordinary member gets a row too on ScyllaDB. The read skips
 			// its row, which no other member covers, and the table has no
 			// static row to fall back to, so it has no previous values.
-			require.NoError(t, insert.AddToBatch(&batch, row{K: 1, C: 3, V: 30}))
+			require.NoError(t, batch.Add(insert, row{K: 1, C: 3, V: 30}))
 			_, err := batch.Exec(ctx)
 			requireExecValidation(t, err)
 			rows, err := batch.RunConditional(ctx, decoder)

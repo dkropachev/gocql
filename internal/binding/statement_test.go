@@ -189,6 +189,11 @@ func TestSelectBuilt(t *testing.T) {
 	if s := FromPublic(&copied); !s.SelectBuilt {
 		t.Fatal("With methods dropped the Select mark")
 	}
+	// ToPublic keeps the mark, so a statement a Prepared returns from
+	// Statement prepares as the one it was prepared from.
+	if back := ToPublic(&s); !FromPublic(&back).SelectBuilt || back.CQL != read.CQL || !back.Idempotent || back.Rows == nil {
+		t.Fatalf("ToPublic(FromPublic(Select)) = %+v", back)
+	}
 	for name, text := range map[string]string{
 		"Conditional": "UPDATE ks.t SET v = 1 WHERE k = 1 IF v = 0",
 		"Counter":     "UPDATE ks.c SET n = n + 1 WHERE k = 1",

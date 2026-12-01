@@ -64,9 +64,18 @@ func (p *PreparedStream[P, R]) BindMarkers() cql.Columns {
 	return (*implSession.PreparedStream[P, R])(p).BindMarkers()
 }
 
-// Columns returns the prepared statement's immutable result metadata.
+// Columns returns the result metadata last adopted for the statement: the
+// metadata of its preparation, replaced when a re-preparation or a response
+// after a schema change reports new columns. A worker's own metadata can be newer.
 func (p *PreparedStream[P, R]) Columns() cql.Columns {
 	return (*implSession.PreparedStream[P, R])(p).Columns()
+}
+
+// Statement returns a copy of the statement p was prepared from, as
+// Session.PrepareStream was given it; a view made by With returns its
+// PreparedStream's. A zero PreparedStream returns the zero statement.
+func (p *PreparedStream[P, R]) Statement() cql.StreamStatement[P, R] {
+	return (*implSession.PreparedStream[P, R])(p).Statement()
 }
 
 // Info returns preparation information.

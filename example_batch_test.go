@@ -68,7 +68,7 @@ func ExampleBatch_Exec() {
 		{PK: 1, CK: 4, Description: "1.4"},
 		{PK: 1, CK: 5, Description: "1.5"},
 	} {
-		if err := queryPrepared.AddToBatch(&batch, value); err != nil {
+		if err := batch.Add(queryPrepared, value); err != nil {
 			log.Fatal(err)
 		}
 	}
