@@ -49,13 +49,14 @@ func connect(hosts []string) (adapter, error) {
 	policy := routing.NewPolicy(routing.Options{Datacenter: "datacenter1", FixedReplicaOrder: true, NoLeaderAware: true})
 	builder := config.New(config.ScyllaV4, hosts...).
 		WithPool(config.PerShard{Connections: 1, MaxExcess: cql.Some(0)}).
-		WithDefaultProfile(config.NewProfile().
-			WithConsistency(cql.ConsistencyLocalQuorum).
-			WithPageTimeout(10 * time.Second).
-			WithPageSize(32).
-			WithPrefetch(false).
-			WithRetry(retry.Safe{MaxAttempts: 1}).
-			WithRouting(policy)) // no speculation: the default
+		WithDefaults(execopt.Options{
+			Consistency: cql.Some(cql.ConsistencyLocalQuorum),
+			PageTimeout: cql.Some(10 * time.Second),
+			PageSize:    32,
+			Prefetch:    cql.Some(false),
+			Retry:       retry.Safe{MaxAttempts: 1},
+			Routing:     policy,
+		}) // no speculation: the default
 	if *metadataRefresh > 0 {
 		builder.WithMetadata(config.Metadata{Refresh: cql.Some(*metadataRefresh)})
 	} else {

@@ -42,7 +42,7 @@ func TestAttemptLog(t *testing.T) {
 
 	t.Run("MergeHandOff", func(t *testing.T) {
 		var log attemptLog
-		log.fail(timeout, nil, 1, 0, cql.Option[cql.UUID]{}, false, false, 0)
+		log.fail(timeout, nil, nil, 1, 0, cql.Option[cql.UUID]{}, false, 0)
 		later := newExecutionError(overloaded, cql.Result{Attempts: 1}, cqlerr.NotExecuted, []AttemptFailure{{Err: overloaded, Attempt: 1, ExecutionStatus: cqlerr.NotExecuted}})
 		err := log.merge(later, cql.Result{})
 		merged, ok := errors.AsType[*ExecutionError](err)
@@ -59,8 +59,8 @@ func TestAttemptLog(t *testing.T) {
 
 	t.Run("SpeculativeLatency", func(t *testing.T) {
 		var log attemptLog
-		log.fail(timeout, nil, 2, 0, cql.Option[cql.UUID]{}, false, true, 3*time.Millisecond)
-		log.abandon(context.Canceled, inflightAttempt{number: 3, speculative: true, started: time.Now().Add(-time.Second)})
+		log.fail(timeout, nil, nil, 2, 0, cql.Option[cql.UUID]{}, true, 3*time.Millisecond)
+		log.abandon(context.Canceled, nil, inflightAttempt{number: 3, speculative: true, started: time.Now().Add(-time.Second)})
 		failure := log.error(context.Canceled, cql.Result{})
 		first, second := failure.Attempts[0], failure.Attempts[1]
 		if !first.Speculative || first.Latency != 3*time.Millisecond || !second.Speculative || second.Latency < time.Second {
@@ -73,7 +73,7 @@ func TestAttemptLog(t *testing.T) {
 
 	t.Run("MergeForeign", func(t *testing.T) {
 		var log attemptLog
-		log.fail(timeout, nil, 1, 0, cql.Option[cql.UUID]{}, false, false, 0)
+		log.fail(timeout, nil, nil, 1, 0, cql.Option[cql.UUID]{}, false, 0)
 		err := log.merge(errors.New("hand-off failed"), cql.Result{})
 		merged, ok := errors.AsType[*ExecutionError](err)
 		if !ok || cqlerr.ExecutionStatusOf(err) != cqlerr.MaybeExecuted || len(merged.Attempts) != 1 || !errors.Is(merged.Attempts[0].Err, cqlerr.ErrTimeoutNoResponse) {

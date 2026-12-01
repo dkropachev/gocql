@@ -102,7 +102,19 @@ type AttemptFailure struct {
 	// to, as in routing.AttemptStart, and empty when the host has not
 	// reported one.
 	Datacenter, Rack string
-	// Attempt is the 1-based attempt number.
+	// RequestID is the ID of the attempt's request, as
+	// routing.AttemptStart.RequestID reports it to the observer, so that the
+	// failure can be matched with the request's events. Zero means unknown.
+	RequestID uint64
+	// SessionID identifies the session that ran the attempt, as
+	// routing.AttemptStart.SessionID does; RequestIDs are unique only within
+	// a session. The zero UUID means unknown.
+	SessionID cql.UUID
+	// Page is the 1-based number of the page the attempt fetched within its
+	// request, as in routing.AttemptStart.Page. Zero means unknown.
+	Page int
+	// Attempt is the 1-based number of the attempt among its page's
+	// attempts, as in routing.AttemptStart.Attempt.
 	Attempt int
 	// Target is the host the attempt was sent to and, when the host is
 	// shard-aware, the shard of the connection, as in
@@ -128,14 +140,14 @@ type AttemptFailure struct {
 
 // CQLTrace returns the reference to the attempt's CQL trace session for
 // cqltrace.Fetch: the session ID, the target host as its coordinator, the
-// attempt number, Speculative and Failed set. An AttemptFailure does not
-// record the page, so Page is zero; the reference cql.Result.CQLTraces lists
-// for the same session has it. It returns false when CQLTraceID is unset.
+// page and attempt numbers, Speculative and Failed set, as the reference
+// cql.Result.CQLTraces lists for the same session. It returns false when
+// CQLTraceID is unset.
 func (a AttemptFailure) CQLTrace() (cql.CQLTraceRef, bool) {
 	if !a.CQLTraceID.Set {
 		return cql.CQLTraceRef{}, false
 	}
-	return cql.CQLTraceRef{ID: a.CQLTraceID.Value, HostID: a.Target.HostID, Attempt: a.Attempt, Speculative: a.Speculative, Failed: true}, true
+	return cql.CQLTraceRef{ID: a.CQLTraceID.Value, HostID: a.Target.HostID, Page: a.Page, Attempt: a.Attempt, Speculative: a.Speculative, Failed: true}, true
 }
 
 // String returns the attempt's number, its host, its shard on a shard-aware

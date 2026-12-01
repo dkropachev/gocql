@@ -8,8 +8,8 @@ import "time"
 // Options configures NewPolicy.
 //
 // Invalid options, such as a negative Remote.MaxHostsPerDC or a
-// LatencyOptions field out of range, fail config.ProfileBuilder.Validate,
-// config.ConfigBuilder.Build, gocql.Session.CompileOptions and the policy's
+// LatencyOptions field out of range, fail config.ConfigBuilder.Build,
+// gocql.Session.CompileOptions and the policy's
 // Validate with a cql.ValidationError whose Field names the option, such as
 // "Options.Remote.MaxHostsPerDC" or "Options.Latency.ExclusionThreshold".
 //

@@ -8,7 +8,7 @@ package gocql
 import (
 	"context"
 
-	"github.com/scylladb/gocql/v2/config"
+	"github.com/scylladb/gocql/v2/execopt"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	model "github.com/scylladb/gocql/v2/internal/model"
@@ -89,8 +89,8 @@ type retiredScyllaShardAwareDialer = implTransport.ScyllaShardAwareDialer
 
 type cassVersion = implEndpoint.InternalCassVersion
 
-func defaultProfile() config.Profile {
-	return implSettings.InternalProfileToPublic[config.Profile](implSettings.InternalDefaultProfile())
+func driverDefaults() execopt.Options {
+	return implSettings.InternalDefaultsToPublic[execopt.Options](implSettings.DefaultConfig().DefaultProfile)
 }
 
 type scyllaSourcePortCtx = implTransport.InternalScyllaSourcePortCtx

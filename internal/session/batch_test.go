@@ -33,6 +33,7 @@ import (
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	frm "github.com/scylladb/gocql/v2/internal/frame"
 	"github.com/scylladb/gocql/v2/internal/model"
+	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -377,17 +378,17 @@ func TestBatch(t *testing.T) {
 			state := batch.begin()
 			rt := InternalRuntimeFor(s)
 			ctx := context.Background()
-			first, err := rt.prepareBatchAttempt(ctx, conns[0], state, nil, 0)
+			first, err := rt.prepareBatchAttempt(ctx, conns[0], state, nil, prepareCaller{})
 			if err != nil || first != &state.attempt {
 				t.Fatal("first attempt did not take the state's wire batch", err)
 			}
 			// A concurrent, speculative attempt builds its own.
-			second, err := rt.prepareBatchAttempt(ctx, conns[0], state, nil, 0)
+			second, err := rt.prepareBatchAttempt(ctx, conns[0], state, nil, prepareCaller{})
 			if err != nil || second == first || len(second.Items) != 1 {
 				t.Fatal("concurrent attempt shared the wire batch", err)
 			}
 			// A repair refills the attempt's own wire batch.
-			if again, err := rt.prepareBatchAttempt(ctx, conns[0], state, first, 0); err != nil || again != first {
+			if again, err := rt.prepareBatchAttempt(ctx, conns[0], state, first, prepareCaller{}); err != nil || again != first {
 				t.Fatal("repair did not refill the wire batch", err)
 			}
 			state.releaseAttempt(second)
@@ -395,7 +396,7 @@ func TestBatch(t *testing.T) {
 				t.Fatal("another attempt's release freed the wire batch")
 			}
 			state.releaseAttempt(first)
-			if next, _ := rt.prepareBatchAttempt(ctx, conns[0], state, nil, 0); next != &state.attempt {
+			if next, _ := rt.prepareBatchAttempt(ctx, conns[0], state, nil, prepareCaller{}); next != &state.attempt {
 				t.Fatal("released wire batch not reused")
 			}
 		})
@@ -519,8 +520,20 @@ func TestBatch(t *testing.T) {
 			if &batch.values[0] != values {
 				t.Fatal("Reset did not keep the storage")
 			}
-			if _, err := InternalWrapSession(s).ExecBatch(ctx, &batch, CompiledOptions{}); err != nil {
+			// The Request hook learns the batch's kind.
+			var started observe.RequestStart
+			observed, err := NewCompiledOptions(s, Options{Observer: observe.Hooks{Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+				started = start
+				return ctx, nil
+			}}})
+			if err != nil {
 				t.Fatal(err)
+			}
+			if _, err := InternalWrapSession(s).ExecBatch(ctx, &batch, observed); err != nil {
+				t.Fatal(err)
+			}
+			if started.Batch != cql.Some(cql.UnloggedBatch) || len(started.BatchStatements) != 1 {
+				t.Fatalf("RequestStart.Batch = %v with %d statements, want an unlogged batch of 1", started.Batch, len(started.BatchStatements))
 			}
 			r := <-requests
 			if r.body[0] != byte(cql.UnloggedBatch) || !bytes.Contains(r.body, []byte("third")) || bytes.Contains(r.body, []byte("first")) {

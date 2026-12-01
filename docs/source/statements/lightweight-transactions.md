@@ -39,7 +39,7 @@ columns, such as a SELECT, fail `Exec` before they are sent; a SERIAL read
 is sent anyway, since it completes the Paxos rounds in progress on its
 partition, and fails on its result columns.
 
-A profile's `Idempotent` does not mark a conditional statement, a SERIAL
+A default `Idempotent` (`config.ConfigBuilder.WithDefaults`) does not mark a conditional statement, a SERIAL
 read or a counter write: replaying one could apply it twice. The statement's
 own `Idempotent` or `execopt.Options.Idempotent` still does.
 
@@ -51,12 +51,12 @@ and leaves nothing to close, or, to read its rows, with
 `batch.RunConditional`, whose rows iterate like `Rows` and whose
 `Applied` reports whether the batch applied. Both reject a batch whose
 members are all known not to be conditional.
-The ordinary `execopt.Options` carries regular and serial consistency; profile defaults
-apply when an explicit override is absent. `execopt.Options.SerialConsistency` is a
-`cql.Option[cql.Consistency]`: unset keeps the profile's, and `cql.Some(cql.ConsistencySerial)` or
+The ordinary `execopt.Options` carries regular and serial consistency; the
+session's defaults apply when an explicit override is absent. `execopt.Options.SerialConsistency` is a
+`cql.Option[cql.Consistency]`: unset keeps the default, LOCAL_SERIAL unless the session's defaults choose SERIAL, and `cql.Some(cql.ConsistencySerial)` or
 `cql.Some(cql.ConsistencyLocalSerial)` sends SERIAL or LOCAL_SERIAL; another level is rejected
-with a `cql.ValidationError` when the options are compiled. A profile whose
-`SerialConsistency` is unset sends none, and the server applies its default. Inspect every returned row and close
+with a `cql.ValidationError` when the options are compiled. Every request
+carries a serial consistency. Inspect every returned row and close
 the result rows even when the condition was not applied.
 
 Cassandra and ScyllaDB return different rows and columns for conditional

@@ -46,9 +46,9 @@ import (
 // The zero Safe is ready to use.
 type Safe struct {
 	// MaxAttempts bounds the page's attempts, the first included; zero or
-	// less means three. Speculative attempts count, as Attempt.Started
+	// less means three. Speculative attempts count, as Attempt.AttemptsStarted
 	// does: Safe stops once the attempts started or scheduled reach the
-	// bound, even while some of them are still running. When Started is
+	// bound, even while some of them are still running. When AttemptsStarted is
 	// zero, it counts Attempt+InFlight.
 	MaxAttempts int
 }
@@ -59,7 +59,7 @@ func (p Safe) Decide(a Attempt) Decision {
 	if limit <= 0 {
 		limit = 3
 	}
-	started := a.Started
+	started := a.AttemptsStarted
 	if started <= 0 {
 		started = a.Attempt + a.InFlight
 	}

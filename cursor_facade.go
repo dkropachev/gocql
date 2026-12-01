@@ -213,7 +213,7 @@ func (r Page[R]) Remaining() int { return (implSession.PageHandle[R])(r).Remaini
 // execopt.StreamOptions.MaxGrowBytes. Output survives Close and is
 // overwritten when its destination is reused. Concurrent NextInto is rejected.
 //
-// The profile's ExecutionTimeout, none by default, bounds the whole stream, the time
+// The ExecutionTimeout, none by default, bounds the whole stream, the time
 // the caller spends between rows included; PageTimeout, 30s by default,
 // bounds each page. See execopt.StreamOptions for what a page covers.
 //
@@ -229,7 +229,7 @@ func (r *RowStream[R]) NextInto(dst *R) bool { return (*implSession.RowStream[R]
 // the yielded pointer is the same for every row and its storage, grown
 // within execopt.StreamOptions.MaxGrowBytes, is reused; unlike Rows.All(nil),
 // whose rows are owned copies, copy what must outlive the iteration. With
-// MaxGrowBytes cql.Some(int64(0)) that R has no capacity, and the first row
+// MaxGrowBytes cql.Some(0) that R has no capacity, and the first row
 // that needs some fails with a cql.StreamCapacityError. An error is yielded
 // once, as (nil, err), and ends the iteration. The stream is closed when
 // the loop ends, early or not, so breaking out of the loop, or a panic in

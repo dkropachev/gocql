@@ -31,7 +31,7 @@ not say whether a retry is safe; combine it with the execution status.
 `KindTimeout` means the server or the driver gave up waiting. The errors of
 that kind a caller sees are:
 
-- `cqlerr.ErrRequestTimeout`: the profile's `PageTimeout` or `ExecutionTimeout`, or the
+- `cqlerr.ErrRequestTimeout`: the default or `execopt.Options` `PageTimeout` or `ExecutionTimeout`, or the
   one `execopt.Options` set, ran out. It also matches `context.DeadlineExceeded`.
 - `cqlerr.ErrTimeoutNoResponse`: an attempt got no response from its
   connection in time.
@@ -56,11 +56,11 @@ agreement then failed is not retryable (see Schema agreement below).
 This is the rule `retry.Attempt.Retryable()` applies.
 The idempotence is the one the driver
 resolved for the request (`execopt.Options.Idempotent`, else the
-statement's or the profile's), kept in `ExecutionError.Idempotent`, so the
+statement's or the session's default), kept in `ExecutionError.Idempotent`, so the
 caller does not restate it. It reads the error a call returns; a retry
 policy's `retry.Attempt.Err` holds no `ExecutionError`, so a policy calls
 `Attempt.Retryable()` instead. A retry loop needs nothing else, but note
-that the profile's retry policy has already retried each request:
+that the retry policy has already retried each request:
 
 <!-- snippet
 var insert *gocql.Prepared[int32, cql.EmptyRow]
@@ -84,8 +84,7 @@ driver's own errors. A `Connect` that
 failed because a host rejected the credentials therefore reports
 `KindUnauthorized`, not `KindConnection`. Server errors and the driver's error
 types also report their own kind with a `Kind` method; a wrapper of other
-errors, `*cqlerr.ConnectError`, `*cqlerr.NoHostsError` or
-`*cqlerr.PartialRefreshError`, reports the kind of its most important cause,
+errors, `*cqlerr.ConnectError` or `*cqlerr.PartialRefreshError`, reports the kind of its most important cause,
 and `KindConnection` when none is classified, so its `Kind()` and `KindOf`
 always agree.
 
@@ -146,7 +145,9 @@ attempt. `FinalAttempt()` returns the attempt whose error is `Err`, and
 reports false when the caller's context or the driver's timeout ended the
 request, or nothing was sent. `Attempts` lists every failed attempt with its
 host address (`Address`, and `AddrPort` as an IP address and port), host and
-shard (`Target`), the host's `Datacenter` and `Rack`, consistency, execution status, whether it was
+shard (`Target`), the host's `Datacenter` and `Rack`, the `RequestID`,
+`SessionID` and `Page` the observer's `routing.AttemptStart` reported for it,
+consistency, execution status, whether it was
 speculative, how long it ran (`Latency`), error and, when the request ran with
 `execopt.Options.CQLTrace`, the `CQLTraceID` of the server's trace session,
 which `AttemptFailure.CQLTrace()` returns as the reference `cqltrace.Fetch`
@@ -231,8 +232,8 @@ fail with a `*cqlerr.SchemaAgreementError`. `Versions` holds the schema
 version each host reported in the last check, `Unreachable` the hosts it
 could not read, and `Skipped` the down hosts it left out; `Err` is why:
 `cqlerr.ErrRequestTimeout` (`KindTimeout`) when the agreement timeout,
-`config.SchemaChange.Timeout`, ran out, the caller's context error, a
-`*cqlerr.NoHostsError`, or a check's or the metadata refresh's error. By
+`config.SchemaChange.Timeout`, ran out, the caller's context error, an
+error wrapping `cqlerr.ErrNoConnections` when no host is left to wait for, or a check's or the metadata refresh's error. By
 default agreement skips hosts that are down, so a node outage does not stall
 schema changes. With `config.SchemaChange{Hosts: config.SchemaAgreementAllHosts}`
 a down host the host filter accepts counts, and one that does not come back
@@ -274,11 +275,33 @@ if connect, ok := errors.AsType[*cqlerr.ConnectError](err); ok {
 }
 ```
 
-An invalid cluster config returns a `*cql.ValidationError` naming the field.
+An invalid configuration fails `config.ConfigBuilder.Build`,
+`Session.CompileOptions` or `Prepare` with a `*cql.ValidationError` whose
+`Field` names the setter or option, so one `errors.As` for
+`*cql.ValidationError` covers every configuration error. A setting the
+session's dialect cannot honor, such as `WithClientRoutes` on Cassandra,
+wraps a `*cqlerr.UnsupportedSettingError` that says why, which also
+matches `errors.ErrUnsupported`:
+
+```go
+if _, err := config.New(config.CassandraV4, "10.0.0.1").WithClientRoutes(config.ClientRoute{ConnectionID: "c1"}).Build(); err != nil {
+	if invalid, ok := errors.AsType[*cql.ValidationError](err); ok {
+		log.Printf("fix %s: %v (dialect: %t)", invalid.Field, err, errors.Is(err, errors.ErrUnsupported))
+	}
+}
+```
 
 ## Decoding
 
-A row that does not decode fails with a `*cql.CodecError` naming the column.
-NULL in a column whose destination cannot hold it, such as `OneColumnOf[int64]`
+A row that does not decode fails with a `*cql.CodecError` naming the column;
+for a struct mapping its `GoField` also names the Go field, such as
+`main.User.Name`, and so does a column whose type the field cannot take,
+when the statement is prepared. A result column no field maps fails with
+`result column "x" has no field in main.User; add one or pass
+cql.IgnoreUnknownFields()`, and a bind marker no field maps with
+`bind marker "x" has no field in main.User`.
+NULL in a column whose destination cannot hold it, such as `OneColumn(cql.Int64Codec)`,
+`OneColumnOf[int64](cql.NullAsError())`
 or an `int64` struct field under `cql.NullAsError()` or a `notnull` tag,
 matches `cql.ErrNull`; map that column to a `cql.Nullable[T]` field instead.
+`OneColumnOf[int64]()` reads it as 0, as an `int64` struct field does.

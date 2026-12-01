@@ -12,7 +12,6 @@ import (
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	implRouting "github.com/scylladb/gocql/v2/internal/routing"
 	"github.com/scylladb/gocql/v2/internal/transport"
-	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -31,16 +30,29 @@ func (s *Core) poolable(host *implEndpoint.HostInfo) bool {
 
 // routable reports whether the default profile's routing policy may route
 // to host. Without a typed configuration, as in tests, every host is.
+//
+// The policy judges host in the session's current snapshot, whose Locality
+// it reads, and as a snapshot holds it, with every field: built from the
+// live host, as the next snapshot will hold it, since a host that is being
+// added or brought up may not be in the current one yet, or not with its
+// current state.
 func (s *Core) routable(host *implEndpoint.HostInfo) bool {
 	p := s.Peripheral()
 	p.InternalMu.RLock()
-	profile, local := p.InternalConfig.DefaultProfile, p.InternalConfig.LocalDatacenter
+	profile, local, rack := p.InternalConfig.DefaultProfile, p.InternalConfig.LocalDatacenter, p.InternalConfig.LocalRack
 	p.InternalMu.RUnlock()
 	if profile == nil || profile.Routing == nil || host == nil {
 		return true
 	}
-	h := metadata.HostSnapshot{HostID: implEndpoint.InternalHostInfoHostUUID(host), Datacenter: host.DataCenter(), Rack: host.Rack(), Up: host.IsUp(), Enabled: true}
-	return implRouting.UsesHost(profile.Routing, h, local)
+	m := p.InternalSnapshot.Load()
+	if m == nil {
+		// No snapshot yet: one that knows only the session's locality.
+		index := implRouting.InternalBuildRoutingHostIndex(nil)
+		index.InternalSetLocal(local, rack)
+		m = implRouting.NewMetadataSnapshot(implRouting.SnapshotState{InternalHostIndex: index})
+	}
+	h, _, _ := snapshotV2HostTokens(s, host)
+	return implRouting.UsesHost(profile.Routing, m.Public(), h)
 }
 
 func (s *Core) isDemanded(id cql.UUID) bool {

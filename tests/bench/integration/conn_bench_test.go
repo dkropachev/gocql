@@ -44,7 +44,7 @@ func BenchmarkConn(b *testing.B) {
 		ctx := context.Background()
 		session := createV2Session(b, func(cfg *config.ConfigBuilder) {
 			policy := routing.NewPolicy(routing.Options{FixedReplicaOrder: true, NoLeaderAware: true})
-			editDefaultProfile(cfg.WithPool(config.PerHost{Connections: 1}), func(p *config.ProfileBuilder) { p.WithRouting(policy) })
+			editDefaults(cfg.WithPool(config.PerHost{Connections: 1}), func(o *execopt.Options) { o.Routing = policy })
 		})
 		defer session.Close()
 		table := testTableName(b)

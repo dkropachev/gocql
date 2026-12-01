@@ -92,7 +92,7 @@ a stream's receive mode.
   and each call passes a pointer to the frozen result. `Prepared.With`
   returns a view whose calls use given defaults instead of the session's;
   options passed to a call are laid over them field by field, so the order,
-  lowest first, is the session's profile, the view's fields, then the
+  lowest first, is the session's defaults, the view's fields, then the
   call's. The combination is compiled once and cached
   in a few slots on the view, keyed by the call's compiled options, so a warm
   call allocates nothing, also when one set of options is shared by many
@@ -137,7 +137,7 @@ page state. Explicit paging is the pages column only.
   generation, so a copy kept from an earlier execution of a reused query is
   stale and reports `cqlerr.ErrStaleRows`, and a `Page` needs none, since
   each `RunPage` allocates a page that is never reused. `RowStream` stays a
-  pointer: it decodes into storage the caller seeded and rejects concurrent
+  pointer: it decodes into caller storage it reuses and rejects concurrent
   `NextInto`, so it is one object with an identity, not a view of one.
 - A handle returned by the shared form (`Rows`, `Page`) holds a pooled query
   until it is closed. The session registers that query while the handle is
@@ -148,9 +148,9 @@ page state. Explicit paging is the pages column only.
   exception: it is a `RunPage` argument, because a paginated endpoint takes it
   from each request, and an option would mean compiling options per request.
   Zero uses the resolved page size. Unpaged execution is the page size
-  `cql.Unpaged`, as an option, as that argument or as a profile's `PageSize`;
-  all three are `int`. Prefetch, in `config.Profile` and `execopt.Options`, is an
-  on/off `bool`.
+  `cql.Unpaged`, as an option, as that argument or as a session default
+  (`config.ConfigBuilder.WithDefaults`); all three are `int`. Prefetch, in `execopt.Options`, is a `cql.Option[bool]`:
+  unset keeps the default, and a set value turns prefetch on or off.
 - The none column (`Exec`, `UnpreparedExec`, `Batch.Exec`) rejects a statement
   or batch the driver knows to be conditional with `cqlerr.ErrConditionalExec`
   before sending it. A conditional result reports whether the write applied,
@@ -228,9 +228,9 @@ and no options.
     Cassandra rows are partition rows, so the mapping is documented, not
     computed.
 - **Options.** As for the shared form: an optional `execopt.CompiledOptions`, so the
-  send resolves nothing per call. Options that set paging, `PageSize` or
-  `Prefetch`, are rejected with a `cql.ValidationError` before sending,
-  since a BATCH response is a single page.
+  send resolves nothing per call. The paging options, `PageSize` and
+  `Prefetch`, are ignored, since a BATCH response is a single page, so the
+  options compiled for statements serve batches too.
 - **Performance contract.** Once a reused batch has reached its working size,
   appending, `Reset` and `Batch.Exec` allocate nothing
   (`internal/session/batch_allocs_test.go`), and `BenchmarkBatch` is the

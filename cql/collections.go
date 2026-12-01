@@ -420,7 +420,7 @@ func collectionCount(cursor *ValueCursor, minimum int64) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if n > math.MaxInt32 || int64(n) > cursor.Remaining()/minimum {
+	if n > math.MaxInt32 || int64(n) > cursor.remaining()/minimum {
 		return 0, typeValidation("count", "collection count %d exceeds available framing", n)
 	}
 	return int(n), nil
@@ -455,7 +455,7 @@ func validateSequenceLayout(r ValueReader, kind Kind, element DataType, width in
 				return Bytes{}, 0, 0, typeValidation("dimension", "vector requires %d bytes, got %d", int64(count)*width, r.body.Len())
 			}
 		} else {
-			if int64(count) > cursor.Remaining() {
+			if int64(count) > cursor.remaining() {
 				return Bytes{}, 0, 0, typeValidation("dimension", "vector dimension exceeds available lengths")
 			}
 			for i := 0; i < count; i++ {
@@ -574,7 +574,7 @@ func readVectorElement(cursor *ValueCursor, typ DataType, width int64) (ValueRea
 		}
 		width = int64(length)
 	}
-	body, err := cursor.Take(width)
+	body, err := cursor.Take(int(width))
 	if err != nil {
 		return ValueReader{}, err
 	}

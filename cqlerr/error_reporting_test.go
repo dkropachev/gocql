@@ -85,7 +85,6 @@ func TestWrapperKind(t *testing.T) {
 			}
 			wrappers = append(wrappers,
 				&ConnectError{Stage: StageControlConnection, Hosts: hosts},
-				&NoHostsError{Operation: "o", Causes: errs},
 				&PartialRefreshError{Topology: a, ClientRoutes: b},
 			)
 		}
@@ -111,9 +110,6 @@ func TestWrapperKind(t *testing.T) {
 	}
 	if got := (&ConnectError{Hosts: []HostError{{Err: NewOtherServerError(CodeBadCredentials, "")}}}).Kind(); got != KindUnauthorized {
 		t.Errorf("ConnectError with rejected credentials: Kind() = %v", got)
-	}
-	if got := (&NoHostsError{}).Kind(); got != KindConnection {
-		t.Errorf("NoHostsError without causes: Kind() = %v", got)
 	}
 }
 

@@ -12,8 +12,10 @@ replaces an earlier one even if it was invalid:
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1", "10.0.0.2").
     WithKeyspace("app").
     WithPool(config.PerShard{Connections: 2}).
-    WithDefaultProfile(config.NewProfile().
-        WithConsistency(cql.ConsistencyLocalQuorum).WithPageTimeout(5 * time.Second)).
+    WithDefaults(execopt.Options{
+        Consistency: cql.Some(cql.ConsistencyLocalQuorum),
+        PageTimeout: cql.Some(5 * time.Second),
+    }).
     Build()
 ```
 
@@ -81,7 +83,7 @@ default. Where zero would be a value of its own, the field is a `cql.Option`:
 `Metadata{Refresh: config.Off()}` stops periodic metadata
 reloads, `Heartbeat{Interval: config.Off()}` sends no
 heartbeats (`config.Off()` is `cql.Some(time.Duration(0))`, a set zero; it
-does not fit `Socket.Linger`, whose set zero resets connections on close), `Metadata{Mode: cql.Some(metadata.ModeNone)}` loads no schema, and
+does not fit `Socket.Linger`, whose set zero resets connections on close), `Metadata{Mode: metadata.ModeNone}` loads no schema, and
 `Socket{Nagle: cql.Some(true)}` turns Nagle's algorithm on. A set `Socket`
 option is required of a custom dialer's connection, an unset one is applied
 best-effort. `SchemaChange.Wait` chooses what a schema change waits for before
@@ -100,37 +102,51 @@ cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
 	Build()
 ```
 
-`ProfileBuilder.WithPrefetch(false)` disables prefetch and `WithPrefetch(true)` restores it.
 A zero duration follows one rule. A bound the driver always applies treats
 zero as its default: `WithConnectTimeout(0)` is 5s, `WithDNSTimeout(0)` is 5s,
 a zero `Heartbeat.Timeout` is 30s, and a zero `Metadata.Timeout`,
 `SchemaChange.Timeout` or `SchemaChange.Poll` is its default too. An optional
 feature treats zero as off: the stall timeouts, the
 log rate limit, the prepared statement cache, error statement text and the
-profile's timeouts. A `cql.Option` field, such as `Heartbeat.Interval`, keeps
+execution defaults' timeouts. A `cql.Option` field, such as `Heartbeat.Interval`, keeps
 its default while unset, and a set zero turns it off. So a value left unset in a flag, an environment
 variable or a file can be passed as is. `Build` rejects a negative duration.
 A nil provider or policy restores
 the driver's default: `WithReconnect(nil)` the default backoff,
-`endpoint.Backoff{}`, `ProfileBuilder.WithRetry(nil)` `retry.Safe{MaxAttempts: 3}`
-and `WithRouting(nil)` the default routing policy. Turning a policy off takes
+`endpoint.Backoff{}`, and a nil `Retry` or `Routing` in `execopt.Options`
+keeps the default, `retry.Safe{MaxAttempts: 3}` or the default routing policy. Turning a policy off takes
 an explicit value: `retry.NeverRetry{}`, or a reconnect policy (`endpoint.ReconnectFunc` adapts a function) whose `Delay` returns
 false. `endpoint.Backoff` is a ready-made exponential policy, with an attempt
 limit (`MaxAttempts`) and jitter, for `WithReconnect` and `WithConnectRetry`. The one exception is `WithTimestampGenerator(nil)`, which sends no
-client timestamp so the server assigns one. `WithDefaultProfile(builder)`
-copies a `ProfileBuilder` and replaces the complete profile with it; the
-configuration's `Build` validates it, and a `cql.ValidationError` names the
-profile's setter, such as `WithPageSize`, in its `Field`. `NewProfile` starts
-a builder from the driver's defaults. `ProfileBuilder.Validate` checks a
-builder early, such as a package-level one in a test. Later calls on a
-supplied builder do not affect the configuration.
+client timestamp so the server assigns one.
 
-A `config.Profile` is a read-only snapshot: `Config.DefaultProfile` and
-`Session.DefaultProfile` return one, and nothing takes one. To change a few
-settings of a profile, derive a builder from it with `Profile.Builder` and
-pass the builder to `WithDefaultProfile`. To change settings for some
-executions only, set the matching `execopt.Options` fields; each field left
-unset keeps the session's value:
+## Execution defaults
+
+`WithDefaults` sets the session's execution defaults as an `execopt.Options`:
+the fields it sets are laid over the driver's defaults (`LOCAL_QUORUM`,
+`LOCAL_SERIAL`, 30s per page and no limit on the whole execution, 5000-row
+pages, one page prefetched, token-aware routing, `retry.Safe{MaxAttempts: 3}`
+and no speculation), and the fields it leaves unset keep them. A second call
+replaces the first whole. `Build` validates the defaults, and a
+`cql.ValidationError` names the field after `WithDefaults` in its `Field`,
+such as `WithDefaults.PageSize`. The fields that describe one execution
+(`Now`, `Target`, `CQLTrace`, `CustomPayload`, `Observer` and
+`SessionObserver`) are rejected the same way: choose a `CQLTraceSampler`
+instead of `CQLTrace`, and `WithObserver` instead of `Observer`. As a
+default, `Idempotent: cql.Some(true)` marks every ordinary statement
+idempotent, though not conditional statements or counter writes.
+
+`Config.Defaults` and `Session.Defaults` return the defaults with every field
+that can be a default set, so a configuration can start from another's:
+
+```go
+defaults := session.Defaults()
+defaults.PageSize = 1000
+cfg, err := config.New(config.ScyllaV4, "10.0.0.1").WithDefaults(defaults).Build()
+```
+
+To change settings for some executions only, set the matching
+`execopt.Options` fields; each field left unset keeps the session's value:
 
 ```go
 reads, err := session.CompileOptions(execopt.Options{
@@ -138,12 +154,6 @@ reads, err := session.CompileOptions(execopt.Options{
 	Routing:     routing.NewPolicy(routing.Options{Datacenter: "dc2"}),
 })
 ```
-
-A `Profile`'s settings are read with its methods, such as `Consistency()` and
-`PageTimeout()`, so no literal can carry settings. The zero `Profile`, which
-the zero `Config` returns, holds none, and a builder derived from it fails
-validation. To derive several profiles from one base, `ProfileBuilder.Clone`
-copies a builder.
 
 `Config.Observer` returns the hooks `WithObserver` chose, which every
 execution calls unless its `execopt.Options.SessionObserver` is
@@ -168,7 +178,7 @@ shard-aware connection management off: connections use the regular port
 only, the node picks their shards, and requests for a shard without a
 connection take another shard's connection. Cassandra has no shard-aware port, so `Build` with a Cassandra dialect
 rejects `SourcePorts` and a `ShardAwarePort` set true with a
-`cqlerr.UnsupportedSettingError`.
+`cql.ValidationError` wrapping a `cqlerr.UnsupportedSettingError`.
 
 `WithConnectRetry(policy)` retries `Connect` when no contact point answers,
 waiting `policy.Delay(n)` after the nth failed round, until `Delay` declines or

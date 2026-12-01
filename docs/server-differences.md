@@ -55,9 +55,10 @@ dialect-only feature is a setting or a server behaviour, so none can be gated
 at compile time. A setting that cannot work on another dialect fails there
 before anything is sent; one that has nothing to act on there is a
 documented no-op. Settings that the session's dialect alone decides
-fail with `cqlerr.UnsupportedSettingError` (kind `KindInvalid`), whose
-`Setting` names the feature and whose message names the dialect that supports
-it and the session's dialect. `settings.ScyllaOnly` and
+fail with a `cql.ValidationError` whose `Field` names the setter or option,
+wrapping a `cqlerr.UnsupportedSettingError` (kind `KindInvalid`, matching
+`errors.ErrUnsupported`), whose `Setting` names the feature and whose message
+names the dialect that supports it and the session's dialect. `settings.ScyllaOnly` and
 `settings.ProtocolV5Only` (`internal/settings/server.go`) build it.
 `ScyllaOnly` passes a session of `ServerAny`, which only the driver's tests
 open; `ProtocolV5Only` checks the protocol alone. A keyspace override also
@@ -71,7 +72,7 @@ when the server reports it, is a documented no-op on the other dialect.
 | `config.Metadata.ServerTimeout`, positive (`USING TIMEOUT`) | ScyllaV4 | `ConfigBuilder.Build` fails; zero is accepted | `settings.Config.Validate`; `internal/transport/metadata_execution.go` still rejects it per query for a `ServerAny` session |
 | `execopt.Options.Target` with a `ShardID` | ScyllaV4 | `Session.CompileOptions` fails; options compiled for another session fail on execution | `checkDialectOptions` in `NewCompiledOptions` and `admit` (`internal/session`) |
 | `execopt.Options.Now` | CassandraV5 | As a shard | As a shard |
-| `execopt.Options.Keyspace` / `execopt.PrepareOptions.Keyspace` other than the session's | CassandraV5 | Fails each attempt or the PREPARE before it is sent, unless the statement names its keyspace (`ValidationError`) | `newAttempt` and `prepareTyped` (`internal/session/execute.go`) |
+| `execopt.PrepareOptions.Keyspace` other than the session's | CassandraV5 | `Prepare` fails before it is sent (`UnsupportedSettingError`) | `checkKeyspaceOption` in `prepareStatement` (`internal/session`) |
 | Shard awareness: `config.PerShard` `Connections`, `MaxExcess` | ScyllaV4 | Apply per node: a Cassandra node counts as one shard | Pool |
 | Shard-aware port: `config.PerShard.ShardAwarePort` | ScyllaV4 | No-op: Cassandra has no shard-aware port | Pool |
 | `config.PerShard.SourcePorts` | ScyllaV4 | `ConfigBuilder.Build` fails | `applyPool` (`config/pool.go`) |

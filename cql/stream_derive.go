@@ -136,10 +136,10 @@ func (p streamDerivedSlicePlan) DecodeInto(r *StreamValueReader, dst *erasedBase
 	var count int
 	if vector {
 		count = int(descriptorOf(p.ctyp).Dimension)
-		if p.width > 0 && r.Remaining() != int64(count)*p.width {
+		if p.width > 0 && r.remaining() != int64(count)*p.width {
 			return r.fail(typeValidation("dimension", "incorrect fixed vector body width"))
 		}
-		if p.width == 0 && r.Remaining() < int64(count) {
+		if p.width == 0 && r.remaining() < int64(count) {
 			return r.fail(typeValidation("dimension", "vector dimension exceeds available lengths"))
 		}
 	} else {

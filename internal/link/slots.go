@@ -8,8 +8,8 @@ package link
 var (
 	// ConfigResolve holds func(config.Config) (settings.Config, error).
 	ConfigResolve = NewSlot("config.Config.resolve")
-	// ProfileFromEngine holds func(settings.Profile) config.Profile.
-	ProfileFromEngine = NewSlot("config.Profile.fromEngine")
+	// DefaultsFromEngine holds func(*settings.Profile) execopt.Options.
+	DefaultsFromEngine = NewSlot("config.defaultsOf")
 )
 
 // Package cql's codec runtime, which the engine drives. Each comment names the
@@ -155,11 +155,6 @@ var (
 	// HostPlan holds func(*metadata.Snapshot) routing.Plan: a lazy plan of
 	// a route to every host.
 	HostPlan = NewSlot("routing.hostPlan")
-	// PolicyUsesHost holds func(routing.Policy, metadata.HostSnapshot,
-	// localDatacenter string) bool: whether the policy may route to the
-	// host, given the session's local datacenter. Package routing fills
-	// it.
-	PolicyUsesHost = NewSlot("routing.policyUsesHost")
 	// ReplicaPlan holds func(*metadata.Snapshot, routing.Info)
 	// routing.Plan: a lazy plan of the routes ReplicaRoutes appends.
 	ReplicaPlan = NewSlot("routing.replicaPlan")

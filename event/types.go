@@ -167,7 +167,9 @@ type Event struct {
 	// Topology or Status event, metadata.HostSnapshot.RPCAddress, before any
 	// translation; the address the driver connected to for a Control event;
 	// and the address the driver connects to, HostSnapshot.Address, for a
-	// Pool event. metadata.Snapshot.HostByAddr finds a host by any of them.
+	// Pool event. Look the event's host up by HostID, with
+	// metadata.Snapshot.Host; metadata.Snapshot.HostByAddr finds a host by
+	// any of these addresses, for an event whose HostID is zero.
 	Address netip.AddrPort
 	// Change is what happened, as the server names it, or as the driver
 	// does for a Control or Overflow event.

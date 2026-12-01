@@ -309,13 +309,15 @@ func TestInlineSpeculation(t *testing.T) {
 type scheduleSpeculation struct{}
 
 func (scheduleSpeculation) Delay(s retry.Speculation) (time.Duration, bool) {
-	return 50 * time.Millisecond, s.Started == 1
+	return 50 * time.Millisecond, s.AttemptsStarted == 1
 }
 
 // zeroSpeculation starts up to two speculative attempts at once.
 type zeroSpeculation struct{}
 
-func (zeroSpeculation) Delay(s retry.Speculation) (time.Duration, bool) { return 0, s.Started <= 2 }
+func (zeroSpeculation) Delay(s retry.Speculation) (time.Duration, bool) {
+	return 0, s.AttemptsStarted <= 2
+}
 
 // readRequestStream reads one request frame and returns its stream, or -1
 // once the peer is closed.
@@ -366,7 +368,7 @@ func TestSpeculationInput(t *testing.T) {
 		t.Fatalf("Delay called %d times", len(seen))
 	}
 	for i, s := range seen {
-		if got, _ := s.Context.Deadline(); s.Context.Value(key{}) != "tier-1" || !got.Equal(deadline) || s.Started != i+1 || s.Keyspace != "ks" || s.Table != "tbl" || s.Consistency != cql.ConsistencyLocalQuorum {
+		if got, _ := s.Context.Deadline(); s.Context.Value(key{}) != "tier-1" || !got.Equal(deadline) || s.AttemptsStarted != i+1 || s.Keyspace != "ks" || s.Table != "tbl" || s.Consistency != cql.ConsistencyLocalQuorum {
 			t.Errorf("call %d: %+v", i+1, s)
 		}
 	}
@@ -427,7 +429,7 @@ func TestSpeculationOverride(t *testing.T) {
 func TestNegativeSpeculationDelayFails(t *testing.T) {
 	negativeFrom := func(started int) retry.SpeculationPolicy {
 		return retry.SpeculationPolicyFunc(func(s retry.Speculation) (time.Duration, bool) {
-			if s.Started >= started {
+			if s.AttemptsStarted >= started {
 				return -time.Millisecond, true
 			}
 			return time.Millisecond, true

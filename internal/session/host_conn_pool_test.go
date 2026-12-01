@@ -456,6 +456,72 @@ func TestHostConnPool(t *testing.T) {
 			}
 		})
 
+		// A reservation waiting on a pool that closes fails with
+		// ErrConnectionClosed, transient, when the host's pool closed, so
+		// that the request can move to another host, and with ErrClosed when
+		// the session closed.
+		t.Run("ClosedWhileWaiting", func(t *testing.T) {
+			for _, tc := range []struct {
+				name  string
+				close func(s *cluster.Core, pool *implPool.InternalHostConnPool)
+				want  error
+				kind  cqlerr.Kind
+			}{
+				{"Host", func(_ *cluster.Core, pool *implPool.InternalHostConnPool) { pool.Close() }, cqlerr.ErrConnectionClosed, cqlerr.KindConnection},
+				{"Session", func(s *cluster.Core, _ *implPool.InternalHostConnPool) {
+					implCluster.SessionData(s).InternalPool.Close()
+				}, cqlerr.ErrClosed, cqlerr.KindClosed},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					s, conns, _ := runtimeTestSession(t, 1)
+					c := conns[0]
+					pool := implCluster.SessionData(s).InternalPool.InternalHostConnPools[implEndpoint.InternalHostInfoHostUUID(c.InternalHost)]
+					config := settings.DefaultConfig("localhost")
+					config.Pool.ConnectionsPerHost = 1
+					implCluster.SessionData(s).InternalConnCfg = &transport.ConnConfig{TypedConfig: config.ConnectivityPointer()}
+					c.InternalCfg = implCluster.SessionData(s).InternalConnCfg
+					pool.InternalServices = s.NewPoolServices()
+					pool.InternalRepairCtx, pool.InternalRepairCancel = context.WithCancel(context.Background())
+					defer pool.InternalRepairCancel()
+					pool.InternalStarted = true
+					pool.InternalState = implPool.InternalPoolReady
+					pool.InternalConnPicker = codecTestMust(implPool.InternalNewTypedConnPicker(c, config.Pool))
+					pool.InternalConnPicker.Put(c)
+					c.InternalErrorHandler = pool
+					target := metadata.Target{HostID: implEndpoint.InternalHostInfoHostUUID(c.InternalHost)}
+					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+					defer cancel()
+					first := codecTestMust(pool.InternalReserveStream(ctx, target, routing2.Info{}))
+					defer first.InternalClose(false)
+					errs := make(chan error, 1)
+					go func() {
+						next, err := pool.InternalReserveStream(ctx, target, routing2.Info{})
+						if next != nil {
+							next.InternalClose(false)
+						}
+						errs <- err
+					}()
+					select {
+					case err := <-errs:
+						t.Fatal("reservation did not wait", err)
+					case <-time.After(10 * time.Millisecond):
+					}
+					tc.close(s, pool)
+					select {
+					case err := <-errs:
+						if !errors.Is(err, tc.want) || cqlerr.KindOf(err) != tc.kind {
+							t.Fatalf("err = %v (%v); want %v", err, cqlerr.KindOf(err), tc.want)
+						}
+					case <-ctx.Done():
+						t.Fatal("waiter did not wake on close")
+					}
+					if _, err := pool.InternalReserveStream(ctx, target, routing2.Info{}); !errors.Is(err, tc.want) {
+						t.Fatalf("reservation on the closed pool: err = %v; want %v", err, tc.want)
+					}
+				})
+			}
+		})
+
 		t.Run("WaitsForReservedCapacity", func(t *testing.T) {
 			s, conns, peers := runtimeTestSession(t, 1)
 			c := conns[0]

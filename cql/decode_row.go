@@ -5,6 +5,7 @@ package cql
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/scylladb/gocql/v2/internal/wire"
 )
@@ -79,16 +80,33 @@ func DecodeRow[R any](dec RowDecoder[R], columns ...ValueField) (R, error) {
 //		}
 //	}
 //
-// A column-level mismatch, such as a field whose type does not decode its
-// column's, needs the columns: compile the mapping, or use DecodeRow.
-// CheckMapping returns nil for a mapping built from explicit fields, such
-// as Row or Params, and a ValidationError for a value that is not a
-// mapping.
+// It looks inside the package's wrappers, CASRows, PairRows, PairParams,
+// ConvertRows and ConvertParams, and reports the error OneColumnOf or
+// OneParamOf deferred for a type it cannot map. A column-level mismatch,
+// such as a field whose type does not decode its column's, needs the
+// columns: compile the mapping, or use DecodeRow. CheckMapping returns nil
+// for a mapping built from explicit fields, such as Row or Params, and for
+// a custom ParamEncoder, RowDecoder or StreamRowDecoder, whose errors only
+// its Compile knows, and a ValidationError for nil or a value that has no
+// Compile method.
 func CheckMapping(m any) error {
 	if c, ok := m.(interface{ deferredErr() error }); ok {
 		return c.deferredErr()
 	}
-	return typeValidation("mapping", "%s is not a mapping RowOf, ParamsOf or StreamRowOf returned", typeName(m))
+	if m != nil {
+		if _, ok := reflect.TypeOf(m).MethodByName("Compile"); ok {
+			return nil
+		}
+	}
+	return typeValidation("mapping", "%s is not a ParamEncoder, RowDecoder or StreamRowDecoder", typeName(m))
+}
+
+// checkNested is CheckMapping of a wrapped mapping, nil for an opaque one.
+func checkNested(m any) error {
+	if c, ok := m.(interface{ deferredErr() error }); ok {
+		return c.deferredErr()
+	}
+	return nil
 }
 
 func typeName(v any) string {
@@ -98,6 +116,40 @@ func typeName(v any) string {
 	return fmt.Sprintf("%T", v)
 }
 
-func (c paramsCodec[P]) deferredErr() error     { return c.err }
+func (c paramsCodec[P]) deferredErr() error {
+	if c.err != nil {
+		return c.err
+	}
+	for _, f := range c.fields {
+		if err := checkNested(f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 func (c rowCodec[R]) deferredErr() error        { return c.err }
 func (c streamRowsCodec[R]) deferredErr() error { return c.err }
+func (c singleColumnRows[T]) deferredErr() error {
+	return checkNested(c.decoder)
+}
+func (f inputField[P, V]) deferredErr() error { return checkNested(f.codec) }
+func (c casRows[R]) deferredErr() error {
+	if c.decoder == nil {
+		return nil
+	}
+	return checkNested(c.decoder)
+}
+func (c pairedRows[A, B]) deferredErr() error {
+	if err := checkNested(c.a); err != nil {
+		return err
+	}
+	return checkNested(c.b)
+}
+func (c pairedParams[A, B]) deferredErr() error {
+	if err := checkNested(c.a); err != nil {
+		return err
+	}
+	return checkNested(c.b)
+}
+func (c mappedRows[A, B]) deferredErr() error   { return checkNested(c.codec) }
+func (c mappedParams[A, B]) deferredErr() error { return checkNested(c.codec) }

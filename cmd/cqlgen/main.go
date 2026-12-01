@@ -2,8 +2,14 @@
 // Use of this source code is governed by a BSD-style license.
 
 // Command cqlgen generates the mappings of Go structs, so cql.ParamsOf,
-// cql.RowOf and cql.StreamRowOf use generated code instead of reflecting the
-// struct at startup. The mappings match what reflection builds: the same
+// cql.RowOf and cql.StreamRowOf use generated field accessors and codec
+// expressions instead of deriving each field's codec by reflection. A
+// mapping still reads the struct's fields and tags once, when it is built,
+// to apply its options and the tags' rules and to check that the generated
+// names still match the tags (a mismatch fails, asking to rerun cqlgen);
+// encoding and decoding do not reflect either way. What generation saves
+// is the codec derivation, and it evaluates a `codec=` tag naming a Go
+// expression, which reflection cannot. The mappings match what reflection builds: the same
 // `cql:"name,codec=X,stream=Y"` tags, the same Go type to codec tables, and
 // the same type identity, so an alias maps like the type it names. A
 // derived field type, such as [][]int32 or map[string]*Address, maps with

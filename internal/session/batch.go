@@ -193,7 +193,7 @@ func (b *Batch) requestRouting() routing.Info {
 	return b.routing
 }
 
-// validate checks that batch can be sent on s. A BATCH response is one page
+// validateBatch checks that batch can be sent on s. A BATCH response is one page
 // with no continuation, so paging options do not apply to it and are
 // ignored: the options compiled for statements serve batches too.
 func validateBatch(s *implCluster.Core, batch *Batch) error {
@@ -488,7 +488,7 @@ func (e *batchEntry) encoded() model.EncodedValues {
 // refills request when given one, and otherwise takes the state's own wire
 // batch unless another attempt holds it; the caller releases that with
 // releaseAttempt.
-func (s *InternalSessionRuntime) prepareBatchAttempt(ctx context.Context, conn *transport.Conn, batch *batchState, request *model.TypedBatchRequest, requestID uint64) (*model.TypedBatchRequest, error) {
+func (s *InternalSessionRuntime) prepareBatchAttempt(ctx context.Context, conn *transport.Conn, batch *batchState, request *model.TypedBatchRequest, caller prepareCaller) (*model.TypedBatchRequest, error) {
 	if request == nil {
 		if batch.attemptBusy.CompareAndSwap(false, true) {
 			request = &batch.attempt
@@ -504,7 +504,7 @@ func (s *InternalSessionRuntime) prepareBatchAttempt(ctx context.Context, conn *
 	for i := range batch.entries {
 		entry := &batch.entries[i]
 		item := model.TypedBatchItem{Statement: entry.statement, Values: wire.ChainOf(batch.values[entry.start:entry.end]), ValueCount: entry.count}
-		prepared, err := entry.sourceOrText().onConn(ctx, s, conn, entry.encoded(), false, nil, requestID)
+		prepared, err := entry.sourceOrText().onConn(ctx, s, conn, entry.encoded(), false, nil, caller)
 		if err != nil {
 			return request, err
 		}
@@ -524,7 +524,7 @@ func (batch *batchState) releaseAttempt(request *model.TypedBatchRequest) {
 	}
 }
 
-func (s *InternalSessionRuntime) repairBatch(ctx context.Context, conn *transport.Conn, batch *batchState, id []byte, requestID uint64) error {
+func (s *InternalSessionRuntime) repairBatch(ctx context.Context, conn *transport.Conn, batch *batchState, id []byte, caller prepareCaller) error {
 	for i := range batch.entries {
 		entry := &batch.entries[i]
 		state := entry.sourceOrText().prepared()
@@ -533,7 +533,7 @@ func (s *InternalSessionRuntime) repairBatch(ctx context.Context, conn *transpor
 		}
 		cached := state.host(conn.InternalHostID())
 		if cached != nil && bytes.Equal(cached.InternalId, id) {
-			_, err := entry.sourceOrText().onConn(ctx, s, conn, entry.encoded(), true, nil, requestID)
+			_, err := entry.sourceOrText().onConn(ctx, s, conn, entry.encoded(), true, nil, caller)
 			return err
 		}
 	}

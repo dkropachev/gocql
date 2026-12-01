@@ -1,8 +1,8 @@
 // Copyright 2026 The Gocql Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style license.
 
-// Package config builds the configuration of a gocql session and the
-// execution profiles of its requests.
+// Package config builds the configuration of a gocql session, its
+// execution defaults included.
 //
 // New starts a ConfigBuilder for a Dialect and a set of contact points; its
 // With methods choose settings and Build validates them, against the dialect
@@ -14,9 +14,9 @@
 //		Build()
 //	session, err := gocql.Connect(ctx, cfg)
 //
-// NewProfile starts a ProfileBuilder for the session's execution defaults
-// (ConfigBuilder.WithDefaultProfile); execopt.Options overrides them per
-// execution, field by field. WithTLS encrypts connections with a fixed
+// ConfigBuilder.WithDefaults sets the session's execution defaults as an
+// execopt.Options; the execopt.Options of an execution override them field
+// by field. WithTLS encrypts connections with a fixed
 // tls.Config (TLS.Config) or an endpoint.TLSSource (TLS.Source) such as
 // NewTLSFileSource, which reloads certificates while the session runs. WithObserver installs
 // observe.Hooks; observe.Join combines several.
@@ -26,28 +26,29 @@
 // A request's execution settings resolve in two steps, the second
 // overriding the first:
 //
-//  1. The session's default profile: the one ConfigBuilder.WithDefaultProfile
-//     chose, or the driver's defaults; Config.DefaultProfile returns it.
-//  2. Each execopt.Options field that is set overrides the matching field of
-//     the profile: a cql.Option whose Set is true, such as SerialConsistency,
+//  1. The session's execution defaults: the options
+//     ConfigBuilder.WithDefaults chose laid over the driver's defaults;
+//     Config.Defaults returns them.
+//  2. Each execopt.Options field that is set overrides the matching
+//     default: a cql.Option whose Set is true, such as SerialConsistency,
 //     a non-nil Retry, Routing or CQLTraceSampler, and a non-zero PageSize.
 //     A field left unset keeps the session's value. The options a call
 //     passes to a view made by gocql.Prepared.With are laid over the view's
 //     own, field by field, first; see package execopt.
 //
-// The default profile bounds each page fetch by 30s (PageTimeout) and sets no
+// The driver's defaults bound each page fetch by 30s (PageTimeout) and set no
 // limit on the whole execution (ExecutionTimeout), so a scan whose loop body is slow is
-// not cut off. A set execopt.Options.ExecutionTimeout replaces the profile's ExecutionTimeout,
+// not cut off. A set execopt.Options.ExecutionTimeout replaces the default ExecutionTimeout,
 // longer or shorter, and a set zero removes it. The resulting limit and the
 // context passed to the call both bound the whole execution, retries, every
 // page Rows fetches and the time between pages included, and whichever
-// expires first ends it. execopt.Options.PageTimeout replaces the profile's
+// expires first ends it. execopt.Options.PageTimeout replaces the default
 // PageTimeout the same way; it bounds each page fetch on its own, within the
 // execution's deadline.
 //
 // Preparation takes no execopt.Options. Session.Prepare and
 // Session.PrepareStream are bounded, as a one-page execution is, by their
-// context and the session's default profile PageTimeout and ExecutionTimeout,
+// context and the session's default PageTimeout and ExecutionTimeout,
 // whichever expires first. A statement the driver prepares again during an
 // execution, after an UNPREPARED error or on a host that has not seen it, is
 // bounded by the deadlines of that execution and its page.

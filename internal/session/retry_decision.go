@@ -43,13 +43,13 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 		ExecutionStatus: status,
 		Speculative:     speculative,
 		InFlight:        inFlight,
-		Started:         started,
+		AttemptsStarted: started,
 		Keyspace:        request.routing.Keyspace,
 		Table:           request.routing.Table,
 		Page:            int(request.page),
 	}
 	if l != nil {
-		attempt.RequestID = l.id
+		attempt.RequestID, attempt.SessionID = l.id, l.sessionID()
 	}
 	if conn != nil {
 		attempt.Target = attemptTarget(request, conn)

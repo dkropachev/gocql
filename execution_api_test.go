@@ -53,25 +53,6 @@ func TestPreparedRouting(t *testing.T) {
 	if info, err := f.p.Routing(gridKey, serial); err != nil || info.StatementKind != cql.ConditionalStatement {
 		t.Fatalf("Routing of a SERIAL read = %+v, %v; want it routed as conditional", info, err)
 	}
-	// An execution rejects a keyspace override that differs from the
-	// statement's, so Routing does too.
-	other, err := f.s.CompileOptions(execopt.Options{Keyspace: "other"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.p.Routing(gridKey, other); !errors.As(err, new(*cql.ValidationError)) {
-		t.Fatalf("Routing with another keyspace = %v, want a cql.ValidationError", err)
-	}
-	if _, _, err := f.p.One(f.ctx, gridKey, nil, other); !errors.As(err, new(*cql.ValidationError)) {
-		t.Fatalf("One with another keyspace = %v, want the cql.ValidationError Routing matches", err)
-	}
-	same, err := f.s.CompileOptions(execopt.Options{Keyspace: "ks"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info, err := f.p.Routing(gridKey, same); err != nil || info.Keyspace != "ks" {
-		t.Fatalf("Routing with the statement's keyspace = %+v, %v", info, err)
-	}
 	if _, err := f.p.Routing(gridKey, options, options); err == nil {
 		t.Fatal("Routing took two CompiledOptions")
 	}
@@ -201,23 +182,25 @@ func TestApplyBatch(t *testing.T) {
 	if len(srv.sent()) != sent {
 		t.Fatal("Batch.Apply sent an ordinary batch")
 	}
-	// A BATCH response is a single page: paging options are rejected, naming
-	// the field, before anything is sent.
+	// A BATCH response is a single page: paging options do not apply to a
+	// batch and are ignored, so options compiled for statements serve
+	// batches too.
+	appliedBody := casAppliedBody(true)
+	answer.Store(&appliedBody)
 	for field, options := range map[string]execopt.Options{
 		"PageSize": {PageSize: 10},
 		"Prefetch": {Prefetch: cql.Some(false)},
 	} {
 		compiled := s.MustCompileOptions(options)
-		if _, _, err := batch.Apply(ctx, compiled); !isValidationField(err, field) {
-			t.Fatalf("Batch.Apply with %s = %v, want a %s cql.ValidationError", field, err, field)
+		if ok, _, err := batch.Apply(ctx, compiled); err != nil || !ok {
+			t.Fatalf("Batch.Apply with %s = %v, %v; want it applied, %s ignored", field, ok, err, field)
 		}
-		if _, err := plain.Exec(ctx, compiled); !isValidationField(err, field) {
-			t.Fatalf("Batch.Exec with %s = %v, want a %s cql.ValidationError", field, err, field)
-		}
+		waitPooledIdle(t, s, field)
 	}
-	if len(srv.sent()) != sent {
-		t.Fatal("a batch with paging options was sent")
+	if len(srv.sent()) != sent+2 {
+		t.Fatalf("batches with paging options sent %d requests, want 2", len(srv.sent())-sent)
 	}
+	sent = len(srv.sent())
 
 	// UnpreparedApply reports [applied] of an occasional conditional
 	// statement, and rejects one known not to be conditional before sending.
@@ -573,14 +556,14 @@ func TestUnpreparedCommand(t *testing.T) {
 	}
 }
 
-// TestSessionDefaultProfile reads back the default profile a session was
-// configured with, and the driver's default for a zero Session.
-func TestSessionDefaultProfile(t *testing.T) {
-	if got, want := new(Session).DefaultProfile(), defaultProfile(); got.PageSize() != want.PageSize() || got.Consistency() != want.Consistency() || got.ExecutionTimeout() != want.ExecutionTimeout() {
-		t.Fatalf("zero Session.DefaultProfile() = %+v, want the driver's default %+v", got, want)
+// TestSessionDefaults reads back the execution defaults a session was
+// configured with, and the driver's defaults for a zero Session.
+func TestSessionDefaults(t *testing.T) {
+	if got, want := new(Session).Defaults(), driverDefaults(); got.PageSize != want.PageSize || got.Consistency != want.Consistency || got.ExecutionTimeout != want.ExecutionTimeout || got.PageSize != 5000 {
+		t.Fatalf("zero Session.Defaults() = %+v, want the driver's defaults %+v", got, want)
 	}
 	cfg, err := config.New(config.ScyllaV4, "127.0.0.1").
-		WithDefaultProfile(config.NewProfile().WithPageSize(10).WithConsistency(cql.ConsistencyLocalOne).WithExecutionTimeout(3 * time.Second)).
+		WithDefaults(execopt.Options{PageSize: 10, Consistency: cql.Some(cql.ConsistencyLocalOne), ExecutionTimeout: cql.Some(3 * time.Second)}).
 		Build()
 	if err != nil {
 		t.Fatal(err)
@@ -592,16 +575,21 @@ func TestSessionDefaultProfile(t *testing.T) {
 	s, _, _ := runtimeTestSession(t, 1)
 	defer func() { _ = s.Close() }()
 	runtimeFor(s).InternalSetProfile(resolved.DefaultProfile)
-	profile := s.DefaultProfile()
-	if profile.PageSize() != 10 || profile.Consistency() != cql.ConsistencyLocalOne || profile.ExecutionTimeout() != 3*time.Second {
-		t.Fatalf("Session.DefaultProfile() = %+v, want page size 10, LOCAL_ONE, 3s", profile)
+	d := s.Defaults()
+	if d.PageSize != 10 || d.Consistency != cql.Some(cql.ConsistencyLocalOne) || d.ExecutionTimeout != cql.Some(3*time.Second) ||
+		d.PageTimeout != cql.Some(30*time.Second) || d.Prefetch != cql.Some(true) || d.Retry == nil || d.Routing == nil || d.Speculation == nil {
+		t.Fatalf("Session.Defaults() = %+v, want page size 10, LOCAL_ONE, 3s and every other default set", d)
 	}
-	// The profile is one the driver returned, so a builder derived from it
-	// validates; what the builder changes leaves the session's alone.
-	if err := profile.Builder().WithPageSize(20).Validate(); err != nil {
-		t.Fatalf("Builder of Session.DefaultProfile(): %v", err)
+	// The defaults validate as defaults and as a call's options, and
+	// changing the returned value leaves the session's alone.
+	d.PageSize = 20
+	if _, err := config.New(config.ScyllaV4, "127.0.0.1").WithDefaults(d).Build(); err != nil {
+		t.Fatalf("WithDefaults(Session.Defaults()): %v", err)
 	}
-	if again := s.DefaultProfile(); again.PageSize() != 10 {
-		t.Fatalf("Session.DefaultProfile().PageSize() = %d after changing a derived builder, want 10", again.PageSize())
+	if _, err := s.CompileOptions(d); err != nil {
+		t.Fatalf("CompileOptions(Session.Defaults()): %v", err)
+	}
+	if again := s.Defaults(); again.PageSize != 10 {
+		t.Fatalf("Session.Defaults().PageSize = %d after changing a returned copy, want 10", again.PageSize)
 	}
 }

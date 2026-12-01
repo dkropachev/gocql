@@ -1,21 +1,22 @@
 # Retry policy
 
-A profile's retry policy, which `Profile.Retry()` returns, is a `retry.Policy`: `Decide(retry.Attempt) retry.Decision`.
-The default profile uses `retry.Safe{MaxAttempts: 3}`; set another with
-`ProfileBuilder.WithRetry`. `retry.Attempt` carries the failed attempt's error
+A retry policy, the `Retry` of `execopt.Options`, is a `retry.Policy`: `Decide(retry.Attempt) retry.Decision`.
+The driver's default is `retry.Safe{MaxAttempts: 3}`; set another for the
+session with `config.ConfigBuilder.WithDefaults`, and read it back with
+`Session.Defaults`. `retry.Attempt` carries the failed attempt's error
 (`Err`), its 1-based number (`Attempt`), idempotence (`Idempotent`: the
-statement's or the profile's, or `execopt.Options.Idempotent` when set), its
+statement's or the session's default, or `execopt.Options.Idempotent` when set), its
 `Consistency`, its `StatementKind` (`cql.ConditionalStatement` when it or a
 batch member is conditional), the kind of batch it sends (`Batch`, unset for a
 single statement), `ExecutionStatus`, which reports whether the attempt
 may have changed data (see [Errors](errors.md)), the `Target` host and shard
 it went to, the connection's `Address` and `AddrPort`, the host's
-`Datacenter` and `Rack`, the `RequestID` and `Page` the observer's
+`Datacenter` and `Rack`, the `RequestID`, `SessionID` and `Page` the observer's
 `routing.AttemptStart` reports for it, the statement's `Keyspace` and `Table`, `Elapsed`, the time
 since the page's first attempt started, `Speculative`, which reports that the
 failed attempt was a speculative one, `InFlight`, the page's other
-attempts still pending, and `Started`, the page's attempts started so far plus
-retries scheduled with a `Delay`. `Attempt`, `Started` and `Safe.MaxAttempts`
+attempts still pending, and `AttemptsStarted`, the page's attempts started so far plus
+retries scheduled with a `Delay`. `Attempt`, `AttemptsStarted` and `Safe.MaxAttempts`
 count speculative attempts with the others. A `retry.Decision` selects
 `retry.Stop` (the zero value), `retry.Same` (the same host) or `retry.Next`
 (the next host of the plan), with an optional `Consistency` for the next attempt and a
@@ -35,17 +36,11 @@ statement (`Attempt.Idempotent`, and `StatementKind` is
 write that may have applied by mistake. A policy that knows a replay is safe
 anyway, such as a read that timed out, sets `Decision.Replay`:
 
-`execopt.Options.Retry == nil` inherits the selected profile's retry policy. Use
-`execopt.Options{Retry: retry.NeverRetry{}}` to stop after the first failed attempt without
-replacing other profile settings. In a profile, `ProfileBuilder.WithRetry(nil)`
-restores the default, `retry.Safe{MaxAttempts: 3}`;
-`WithRetry(retry.NeverRetry{})` disables retries.
-
 ```go
 policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
 	readTimeout := errors.Is(a.Err, cqlerr.CodeReadTimeout) || errors.Is(a.Err, cqlerr.ErrTimeoutNoResponse)
 	if a.Attempt < 3 && a.StatementKind == cql.OrdinaryStatement && readTimeout {
-		// This profile runs only reads, which change nothing. A possible
+		// These options run only reads, which change nothing. A possible
 		// lightweight transaction is left to Safe: its read may be the
 		// Paxos round of a write.
 		return retry.Decision{Action: retry.Next, Replay: true}
@@ -56,11 +51,16 @@ policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
 
 It replays a read timeout or an attempt that got no response, not every
 `KindTimeout`: a write timeout or a `cqlerr.CASWriteUnknownError` reports a
-write, so a statement that reached this profile by mistake would be applied
+write, so a statement that reached these options by mistake would be applied
 twice.
 
+`execopt.Options.Retry == nil` inherits the session's default retry policy. Use
+`execopt.Options{Retry: retry.NeverRetry{}}` to stop after the first failed attempt without
+replacing other settings. In the session's defaults a nil `Retry` keeps
+`retry.Safe{MaxAttempts: 3}`, and `retry.NeverRetry{}` disables retries.
+
 `retry.Safe` bounds the page's attempts (`MaxAttempts`, the first included;
-zero means three; it stops once `Started` reaches the bound, so attempts still
+zero means three; it stops once `AttemptsStarted` reaches the bound, so attempts still
 in flight count) and retries only when replay is safe. Among server errors, it moves to
 the next host on Unavailable, Overloaded and Bootstrapping, which it treats as
 not executed, except for a non-idempotent unlogged or counter batch (below);
@@ -83,10 +83,11 @@ caller's cancellation or deadline never retries.
 `retry.Safe` is more conservative than `cqlerr.Retryable`, which an
 application's own retry loop uses: `Retryable` accepts any transient error
 that was not executed, or was but is idempotent, so it allows a rate-limited
-request and an idempotent write timeout, which `Safe` stops on. The driver
-retries at once and on every request, where sending a rate-limited partition
-or an overloaded replica more work only adds load; an application loop can
-back off first.
+request and an idempotent write timeout, which `Safe` stops on. To retry a
+rate-limited attempt in the driver, use a policy that retries it, such as a
+`retry.PolicyFunc` that returns `Next` for `cqlerr.KindRateLimited` and
+defers to `Safe` otherwise, and wrap it in `retry.Backoff` (below), so that
+the rate-limited partition is not sent more work at once.
 
 A custom policy is easiest to build by wrapping `retry.Safe` and adjusting
 its decision, so the replay rules above still apply. `retry.Backoff` wraps a
@@ -131,7 +132,7 @@ to ScyllaDB as well: the driver does not rely on the order in which a server
 checks a batch's partitions, and it covers conditional batches too. A
 logged batch is checked whole before its batch log is written, so it is
 retried as other requests are. A batch is idempotent when every member's
-statement is (`Statement.Idempotent`) or its profile is; `execopt.Options.Idempotent` overrides
+statement is (`Statement.Idempotent`) or the session's defaults mark it; `execopt.Options.Idempotent` overrides
 that for one execution when replaying all of it is safe.
 
 Retries reuse encoded binding inputs and compiled result plans. They do not

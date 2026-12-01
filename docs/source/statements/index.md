@@ -35,7 +35,8 @@ The `session.Unprepared*` calls run a statement without preparing it and take th
 parameter columns from `Statement.BindMarkers`; with `cql.DynamicParams` and
 no markers, the markers take the types of the values, and with a positional
 typed mapping (`cql.OneParam`, `cql.OneParamOf`, `cql.Params` of `cql.ParamAt`
-fields) the default CQL type of each Go type. To decode into caller storage,
+fields, `cql.ParamsOf` with `cql.ByPosition()`) the default CQL type of each
+Go type. To decode into caller storage,
 use `session.PrepareStream` with a `cql.StreamStatement[P,R]` and call
 `prepared.Worker(streamOptions)`; this checks the streaming decoder directly
 without requiring a buffered row mapping. It buffers pages by default; set
@@ -45,7 +46,7 @@ Workers reject overlap (an open handle, or another goroutine's call) with
 captured parameters through drain. `worker.Close()` stops a worker at once, and
 `worker.Wait(ctx)` waits for its drain.
 
-`execopt.Options` overlays the selected profile using explicit `Option[T]` values for
+`execopt.Options` overlays the session's defaults using explicit `Option[T]` values for
 settings where zero is meaningful. It carries consistency, paging, tracing,
 custom payload, idempotence and host/shard targeting. The driver classifies
 each statement as ordinary or conditional; conditional requests send no
@@ -59,6 +60,44 @@ Server-confirmed conditional metadata takes precedence. `Statement.Idempotent`
 marks a statement safe to run more than once, for speculation and
 `retry.Safe`; prepared statements, their workers and batch members carry it,
 and a set `execopt.Options.Idempotent` overrides it for one execution.
+
+## Mapping a struct by position
+
+`cql.ParamsOf`, `cql.RowOf` and `cql.StreamRowOf` match a struct's fields to
+bind markers and result columns by name. The server names a `?` marker
+after its column, so the two markers of a clustering range share one name,
+and a mapping by name rejects them; a result of expressions has names such
+as `system.min(ck)`. `cql.ByPosition()` maps the struct's exported fields,
+in declaration order and without those a `cql:"-"` tag skips, to marker or
+column 0, 1 and so on; the tags still choose codecs and set `notnull` and
+`nilunset`. The struct needs exactly one field per marker or column, or
+`Prepare` fails naming the struct:
+
+```go
+type timeRange struct {
+    PK       int64
+    From, To int32
+}
+
+type bounds struct{ Low, High int32 }
+
+stmt := cql.Select(
+    "SELECT min(ck), max(ck) FROM app.events WHERE pk = ? AND ck > ? AND ck < ?",
+    cql.ParamsOf[timeRange](cql.ByPosition()),
+    cql.RowOf[bounds](cql.ByPosition()))
+```
+
+A positional mapping has a fixed number of fields, so it can be either side
+of `cql.PairRows` and `cql.PairParams`, and an unprepared or batch statement
+infers its markers from the fields' Go types without `WithBindMarkers`.
+`PairRows` needs one side with a fixed number of columns: when only the
+right one has it, as in `cql.PairRows(cql.RowOf[User](), cql.OneColumnOf[int64]())`
+for `SELECT id, name, writetime(name)`, the right side takes the trailing columns.
+
+`cql.CheckMapping(m)` reports a struct mapping's own error, such as a bad
+tag or a `CQLFields` method that no longer matches the struct's tags, without
+a cluster; it looks inside `CASRows`, `PairRows`, `PairParams`,
+`ConvertRows` and `ConvertParams`, and returns nil for a custom decoder.
 
 ```{toctree}
 :maxdepth: 1
@@ -82,7 +121,8 @@ defaults, and the server binds each to the marker of its name: the column of
 a `?` marker, or `x` of a `:x` marker. Every field then needs a marker of its
 name. A batch cannot name its values, so `UnpreparedAddToBatch` needs
 `WithBindMarkers` for a mapping by name, as every call does for a Go type
-without a default; either fails before it is sent.
+without a default; either fails before it is sent. `cql.ParamsOf` with
+`cql.ByPosition()` is positional, so a batch needs no markers for it.
 `Session.UnpreparedCommand(ctx, text)` runs text with nothing to bind and
 no result, such as DDL, without a statement value. They take at most one `execopt.CompiledOptions`,
 as the prepared calls do. Frequent statements should be prepared
@@ -98,17 +138,17 @@ For execution options:
   returns a view of the statement whose calls use them; the view shares the
   preparation, and options passed to a call are laid over its defaults field
   by field: a view that speculates and a call that sets `CQLTrace` do both.
-  The order, lowest first, is the session's profile, the view's fields, then
+  The order, lowest first, is the session's defaults, the view's fields, then
   the call's. A field none of them sets keeps the session's value.
 - Use a request context deadline for a per-request time limit.
 
 Compiled options snapshot explicit overrides and the originating session's defaults.
 On another session, the original overrides are resolved against that session's
-defaults on every call. Set an explicit profile when you need identical profile
-settings across sessions. Policies and observers remain shared objects and must
+defaults on every call. Set every field you need identical across sessions
+explicitly. Policies and observers remain shared objects and must
 support concurrent use.
 
-Compiling options snapshots custom payloads and profiles and precomputes request
+Compiling options snapshots custom payloads and the session's defaults and precomputes request
 parameters. Keep recurring compiled options alongside prepared statements rather
 than rebuilding them per call. A worker's options remain fixed for its lifetime.
 Normal default timestamps already vary per execution. A statement whose

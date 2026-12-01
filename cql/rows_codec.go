@@ -280,11 +280,13 @@ func (f inputField[P, V]) encode(w *ParamWriter, value P) error {
 type paramsCodec[P any] struct {
 	err      error // a struct mapping that failed to build (ParamsOf)
 	fields   []InputField[P]
-	optional bool // fields without a column are skipped (struct mappings)
+	info     structInfo // the struct of ParamsOf
+	optional bool       // fields without a column are skipped (struct mappings)
 }
 type compiledParams[P any] struct {
-	ordered []InputField[P]
-	ops     []paramOp[P] // ordered, with built-in codecs as direct ops
+	ordered  []InputField[P]
+	ops      []paramOp[P] // ordered, with built-in codecs as direct ops
+	goFields []string     // the Go field of each marker, for a struct mapping
 }
 
 // Params builds a typed parameter encoder from field mappings. Every bind marker must be mapped.
@@ -297,13 +299,15 @@ func Params[P any](fields ...InputField[P]) ParamEncoder[P] {
 // With optional, a field without a column is skipped instead of rejected, so
 // one struct mapping serves statements that use a subset of its fields; every
 // column still needs a field.
-func mapFields(columns Columns, locations []fieldLocation, repeatedNames, optional bool) ([]int, error) {
-	return mapColumnFields(columns, locations, repeatedNames, optional, false)
+func mapFields(columns Columns, locations []fieldLocation, repeatedNames, optional bool, owner string) ([]int, error) {
+	return mapColumnFields(columns, locations, repeatedNames, optional, false, owner, true)
 }
 
 // mapColumnFields is shared by buffered and streaming row/record compilation.
 // Missing application fields and extra database columns are independent policies.
-func mapColumnFields(columns Columns, locations []fieldLocation, repeatedNames, optional, extra bool) ([]int, error) {
+// owner names the struct of a struct mapping, for the error of a column, or
+// with markers a bind marker, that no field maps.
+func mapColumnFields(columns Columns, locations []fieldLocation, repeatedNames, optional, extra bool, owner string, markers bool) ([]int, error) {
 	perfNameMap()
 	ordered := make([]int, columns.Len())
 	for i := range ordered {
@@ -339,7 +343,14 @@ func mapColumnFields(columns Columns, locations []fieldLocation, repeatedNames, 
 	for i, field := range ordered {
 		if field < 0 && !extra {
 			column, _ := columns.At(i)
-			return nil, columnError(CodecStageCompile, i, column.Name, errors.New("no accessor for the column"))
+			switch {
+			case owner == "":
+				return nil, columnError(CodecStageCompile, i, column.Name, errors.New("no accessor for the column"))
+			case markers:
+				return nil, columnError(CodecStageCompile, i, column.Name, fmt.Errorf("bind marker %q has no field in %s", column.Name, owner))
+			default:
+				return nil, columnError(CodecStageCompile, i, column.Name, fmt.Errorf("result column %q has no field in %s; add one or pass cql.IgnoreUnknownFields()", column.Name, owner))
+			}
 		}
 	}
 	return ordered, nil
@@ -376,7 +387,10 @@ func (c paramsCodec[P]) repeatedMarkers(markers Columns) error {
 		}
 		locations[i] = field.location()
 	}
-	mapping, err := mapFields(markers, locations, true, c.optional)
+	if c.info.byPosition {
+		return nil
+	}
+	mapping, err := mapFields(markers, locations, true, c.optional, c.info.name)
 	if err != nil {
 		return nil
 	}
@@ -394,16 +408,29 @@ func (c paramsCodec[P]) Compile(columns Columns) (CompiledParams[P], error) {
 		}
 		locations[i] = field.location()
 	}
-	mapping, err := mapFields(columns, locations, true, c.optional)
+	optional := c.optional
+	if c.info.byPosition {
+		if err := c.info.checkArity(columns.Len(), "bind markers"); err != nil {
+			return nil, err
+		}
+		locations, optional = positionalLocations(len(locations)), false
+	}
+	mapping, err := mapFields(columns, locations, true, optional, c.info.name)
 	if err != nil {
 		return nil, err
 	}
 	plan := compiledParams[P]{ordered: make([]InputField[P], len(mapping))}
+	if c.info.name != "" {
+		plan.goFields = make([]string, len(mapping))
+	}
 	for index, field := range mapping {
 		column, _ := columns.At(index)
+		if plan.goFields != nil {
+			plan.goFields[index] = c.info.goField(field)
+		}
 		compiled, err := c.fields[field].compile(column.Type)
 		if err != nil {
-			return nil, columnError(CodecStageCompile, index, column.Name, err)
+			return nil, withGoField(columnError(CodecStageCompile, index, column.Name, err), c.info.goField(field))
 		}
 		plan.ordered[index] = compiled
 	}
@@ -425,6 +452,9 @@ func (p compiledParams[P]) Encode(w *ParamWriter, value P) error {
 		if err != nil {
 			w.builder.Rollback(mark)
 			w.index = start
+			if p.goFields != nil {
+				err = withGoField(err, p.goFields[i])
+			}
 			return err
 		}
 	}
@@ -512,13 +542,15 @@ type rowCodec[R any] struct {
 	err      error // a struct mapping that failed to build (RowOf)
 	reset    func(*R)
 	fields   []OutputField[R]
-	optional bool // fields without a column are skipped (struct mappings)
-	extra    bool // columns without a field are skipped (IgnoreUnknownFields)
+	info     structInfo // the struct of RowOf
+	optional bool       // fields without a column are skipped (struct mappings)
+	extra    bool       // columns without a field are skipped (IgnoreUnknownFields)
 }
 type compiledRow[R any] struct {
-	reset   func(*R)
-	ordered []OutputField[R]
-	ops     []rowOp[R] // ordered, with built-in codecs as direct ops
+	reset    func(*R)
+	ordered  []OutputField[R]
+	ops      []rowOp[R] // ordered, with built-in codecs as direct ops
+	goFields []string   // the Go field of each column, for a struct mapping
 }
 
 // Row builds a row decoder from field mappings. Borrowed fields follow the execution lifetime;
@@ -588,20 +620,32 @@ func (c rowCodec[R]) compile(columns Columns, optional, extra bool) (CompiledRow
 		}
 		locations[i] = field.location()
 	}
-	mapping, err := mapColumnFields(columns, locations, false, optional, extra)
+	if c.info.byPosition {
+		if err := c.info.checkArity(columns.Len(), "result columns"); err != nil {
+			return nil, err
+		}
+		locations, optional, extra = positionalLocations(len(locations)), false, false
+	}
+	mapping, err := mapColumnFields(columns, locations, false, optional, extra, c.info.name, false)
 	if err != nil {
 		return nil, err
 	}
 	plan := compiledRow[R]{reset: c.reset, ordered: make([]OutputField[R], len(mapping))}
+	if c.info.name != "" {
+		plan.goFields = make([]string, len(mapping))
+	}
 	for index, field := range mapping {
 		column, _ := columns.At(index)
 		if field < 0 {
 			plan.ordered[index] = ignoredField[R]{loc: fieldLocation{name: column.Name}}
 			continue
 		}
+		if plan.goFields != nil {
+			plan.goFields[index] = c.info.goField(field)
+		}
 		compiled, err := c.fields[field].compile(column.Type)
 		if err != nil {
-			return nil, columnError(CodecStageCompile, index, column.Name, err)
+			return nil, withGoField(columnError(CodecStageCompile, index, column.Name, err), c.info.goField(field))
 		}
 		plan.ordered[index] = compiled
 	}
@@ -642,7 +686,11 @@ func (p compiledRow[R]) DecodeInto(reader *RowReader, dst *R) error {
 				continue
 			}
 			column, _ := reader.columns.At(at)
-			return columnError(CodecStageDecode, at, column.Name, err)
+			err = columnError(CodecStageDecode, at, column.Name, err)
+			if p.goFields != nil {
+				err = withGoField(err, p.goFields[i])
+			}
+			return err
 		}
 	}
 	return nil
@@ -660,8 +708,16 @@ func OneColumn[T any](decoder Decoder[T]) RowDecoder[T] {
 	return singleColumnRows[T]{decoder: decoder}
 }
 
-type singleColumnRows[T any] struct{ decoder Decoder[T] }
-type singleColumnPlan[T any] struct{ decoder Decoder[T] }
+type singleColumnRows[T any] struct {
+	decoder Decoder[T]
+	// nullZero leaves the value zero for a NULL its decoder rejects with
+	// ErrNull (OneColumnOf without NullAsError).
+	nullZero bool
+}
+type singleColumnPlan[T any] struct {
+	decoder  Decoder[T]
+	nullZero bool
+}
 
 func (c singleColumnRows[T]) Compile(columns Columns) (CompiledRow[T], error) {
 	if columns.Len() != 1 {
@@ -672,7 +728,7 @@ func (c singleColumnRows[T]) Compile(columns Columns) (CompiledRow[T], error) {
 	if err != nil {
 		return nil, columnError(CodecStageCompile, 0, column.Name, err)
 	}
-	return singleColumnPlan[T]{decoder: decoder}, nil
+	return singleColumnPlan[T]{decoder: decoder, nullZero: c.nullZero}, nil
 }
 func (c singleColumnRows[T]) Clone(value T) T { return c.decoder.Clone(value) }
 func (p singleColumnPlan[T]) DecodeInto(reader *RowReader, dst *T) error {
@@ -682,7 +738,12 @@ func (p singleColumnPlan[T]) DecodeInto(reader *RowReader, dst *T) error {
 	var zero T
 	*dst = zero
 	at := reader.index
+	null := p.nullZero && reader.nullCellNext()
 	if err := readColumnInto(reader, p.decoder, dst); err != nil {
+		if null && reader.index == at+1 && errors.Is(err, ErrNull) {
+			*dst = zero
+			return nil
+		}
 		column, _ := reader.columns.At(at)
 		return columnError(CodecStageDecode, at, column.Name, err)
 	}
@@ -806,8 +867,9 @@ func splitColumns(columns Columns, split int) (Columns, Columns, error) {
 // fixedArity reports how many columns codec, a ParamEncoder or RowDecoder,
 // covers whatever the metadata: 1 for OneParam and OneColumn, the highest
 // index plus one for Params, Row and RowWithReset built only from ParamAt or
-// ColumnAt, and the sum of both sides for a pair. Any other codec, such as a
-// named field or a struct mapping, has none.
+// ColumnAt, the number of fields of a struct mapping with ByPosition, and
+// the sum of both sides for a pair. Any other codec, such as a named field
+// or a struct mapping by name, has none.
 func fixedArity(codec any) (int, bool) {
 	c, ok := codec.(interface{ fixedArity() (int, bool) })
 	if !ok {
@@ -829,12 +891,23 @@ func positionalArity[F interface{ location() fieldLocation }](fields []F) (int, 
 }
 
 func (c paramsCodec[P]) fixedArity() (int, bool) {
+	if c.info.byPosition && c.err == nil {
+		return len(c.fields), true
+	}
 	if c.optional {
 		return 0, false
 	}
 	return positionalArity(c.fields)
 }
-func (c rowCodec[R]) fixedArity() (int, bool)        { return positionalArity(c.fields) }
+func (c rowCodec[R]) fixedArity() (int, bool) {
+	if c.info.byPosition && c.err == nil {
+		return len(c.fields), true
+	}
+	if c.optional {
+		return 0, false
+	}
+	return positionalArity(c.fields)
+}
 func (singleColumnRows[T]) fixedArity() (int, bool)  { return 1, true }
 func (c pairedParams[A, B]) fixedArity() (int, bool) { return pairArity(c.a, c.b) }
 func (c pairedRows[A, B]) fixedArity() (int, bool)   { return pairArity(c.a, c.b) }
@@ -848,13 +921,24 @@ func pairArity(a, b any) (int, bool) {
 	return left + right, ok
 }
 
-// pairSplit returns the columns of a pair's left side, a, and its right side.
-func pairSplit(a any, columns Columns) (Columns, Columns, error) {
-	split, ok := fixedArity(a)
-	if !ok {
-		return Columns{}, Columns{}, fmt.Errorf("gocql: pair left side has no fixed arity; use OneParam, OneColumn, ParamAt or ColumnAt fields, or a pair of them")
+// pairSplit returns the columns of a pair's left side, a, and its right
+// side, b: a covers its fixed arity and b the rest or, when only b has a
+// fixed arity, b covers the trailing columns and a the rest. rows tells
+// PairRows from PairParams, for the error when neither side has one.
+func pairSplit(a, b any, columns Columns, rows bool) (Columns, Columns, error) {
+	if split, ok := fixedArity(a); ok {
+		return splitColumns(columns, split)
 	}
-	return splitColumns(columns, split)
+	if right, ok := fixedArity(b); ok {
+		if right > columns.Len() {
+			return Columns{}, Columns{}, fmt.Errorf("gocql: pair right side covers %d columns, only %d given", right, columns.Len())
+		}
+		return splitColumns(columns, columns.Len()-right)
+	}
+	if rows {
+		return Columns{}, Columns{}, typeValidation("PairRows", "neither side has a fixed number of columns; make one side OneColumn, OneColumnOf, a Row of ColumnAt fields, RowOf with ByPosition, or a PairRows of them")
+	}
+	return Columns{}, Columns{}, typeValidation("PairParams", "neither side has a fixed number of bind markers; make one side OneParam, OneParamOf, Params of ParamAt fields, ParamsOf with ByPosition, or a PairParams of them")
 }
 
 type pairedParams[A, B any] struct {
@@ -868,10 +952,13 @@ type compiledPairedParams[A, B any] struct {
 }
 
 // PairParams combines two encoders: a binds the leading parameters and b the
-// rest. a must cover a fixed number of parameters: OneParam covers one, Params
-// built only from ParamAt fields the highest index plus one, and a PairParams
-// the sum of its sides. Compile rejects any other a, such as named fields or
-// ParamsOf.
+// rest. One side must cover a fixed number of parameters: OneParam and
+// OneParamOf cover one, Params built only from ParamAt fields the highest
+// index plus one, ParamsOf with ByPosition its fields, and a PairParams the
+// sum of its sides. When a has one, b binds the markers after it; otherwise
+// b binds the trailing markers and a the leading rest. Compile rejects a
+// pair neither side of which has one, such as named fields or ParamsOf by
+// name on both sides.
 func PairParams[A, B any](a ParamEncoder[A], b ParamEncoder[B]) ParamEncoder[Pair[A, B]] {
 	return pairedParams[A, B]{a: a, b: b}
 }
@@ -879,7 +966,7 @@ func (c pairedParams[A, B]) Compile(columns Columns) (CompiledParams[Pair[A, B]]
 	if c.a == nil || c.b == nil {
 		return nil, fmt.Errorf("gocql: nil paired parameter codec")
 	}
-	left, right, err := pairSplit(c.a, columns)
+	left, right, err := pairSplit(c.a, c.b, columns, false)
 	if err != nil {
 		return nil, err
 	}
@@ -938,10 +1025,14 @@ type compiledPairedRow[A, B any] struct {
 }
 
 // PairRows combines two decoders: a decodes the leading columns and b the
-// rest. a must cover a fixed number of columns: OneColumn covers one, Row or
-// RowWithReset built only from ColumnAt fields the highest index plus one, and a
-// PairRows the sum of its sides. Compile rejects any other a, such as named
-// fields or RowOf.
+// rest. One side must cover a fixed number of columns: OneColumn and
+// OneColumnOf cover one, Row or RowWithReset built only from ColumnAt fields
+// the highest index plus one, RowOf with ByPosition its fields, and a
+// PairRows the sum of its sides. When a has one, b decodes the columns after
+// it; otherwise b decodes the trailing columns and a the leading rest, as in
+// PairRows(RowOf[User](), OneColumn(Int64Codec)) for SELECT *, count(*).
+// Compile rejects a pair neither side of which has one, such as named
+// fields or RowOf by name on both sides.
 func PairRows[A, B any](a RowDecoder[A], b RowDecoder[B]) RowDecoder[Pair[A, B]] {
 	return pairedRows[A, B]{a: a, b: b}
 }
@@ -952,7 +1043,7 @@ func (c pairedRows[A, B]) Compile(columns Columns) (CompiledRow[Pair[A, B]], err
 	if c.a == nil || c.b == nil {
 		return nil, fmt.Errorf("gocql: nil paired row codec")
 	}
-	left, right, err := pairSplit(c.a, columns)
+	left, right, err := pairSplit(c.a, c.b, columns, true)
 	if err != nil {
 		return nil, err
 	}

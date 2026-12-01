@@ -71,7 +71,7 @@ func (p streamScalarPlan[T]) DecodeInto(r *StreamValueReader, dst *T) error {
 	if !r.matches(p.typ) {
 		return r.fail(typeValidation("type", "compiled streaming scalar metadata changed"))
 	}
-	n := r.Remaining()
+	n := r.remaining()
 	if n < p.minimum || n > p.maximum {
 		return r.fail(typeValidation("length", "%s requires %d..%d bytes, got %d", r.typ, p.minimum, p.maximum, n))
 	}

@@ -38,7 +38,7 @@ func TestWithoutSession(t *testing.T) {
 		t.Error("Fallback found a route without a session")
 	}
 	p.Learn(routing.AttemptEvent{})
-	if r := routing.AppendReplicaRoutes(nil, nil, routing.Info{}); r != nil {
+	if r := routing.AppendReplicaRoutes(nil, routing.Info{}, nil); r != nil {
 		t.Errorf("AppendReplicaRoutes = %v", r)
 	}
 	if _, ok := routing.HostPlan(nil).Next(); ok {

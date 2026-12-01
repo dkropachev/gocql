@@ -6,18 +6,16 @@ package metadata
 import "fmt"
 
 // Mode selects how much schema a session loads. Topology (hosts, tokens and
-// tablets) loads in every mode. The zero Mode is ModeNone. Later releases may
-// add values, so a switch over them needs a default case.
+// tablets) loads in every mode. The zero Mode is ModeFull, the default.
+// Later releases may add values, so a switch over them needs a default
+// case.
 type Mode uint8
 
 // The metadata modes.
 const (
-	// ModeNone loads no schema. Without keyspace replication the session
-	// knows no replicas, so routing is neither token- nor tablet-aware: the
-	// built-in policy routes to hosts by locality only, and
-	// Snapshot.Replicas, Snapshot.Token and routing.ReplicaPlan find
-	// nothing.
-	ModeNone Mode = iota
+	// ModeFull loads keyspaces with everything in them, which token- and
+	// tablet-aware routing use fully. It is the default.
+	ModeFull Mode = iota
 	// ModeKeyspaces loads keyspaces (replication, durable writes and
 	// ScyllaDB keyspace options) without their tables, views, types,
 	// functions or aggregates. A vnode keyspace's tables route by the
@@ -26,9 +24,12 @@ const (
 	// tablet placement is kept per table, and Snapshot.Replicas,
 	// Snapshot.Token and Snapshot.TokenRanges need the table's schema.
 	ModeKeyspaces
-	// ModeFull loads keyspaces with everything in them, which token- and
-	// tablet-aware routing use fully. It is the default.
-	ModeFull
+	// ModeNone loads no schema. Without keyspace replication the session
+	// knows no replicas, so routing is neither token- nor tablet-aware: the
+	// built-in policy routes to hosts by locality only, and
+	// Snapshot.Replicas, Snapshot.Token and routing.ReplicaPlan find
+	// nothing.
+	ModeNone
 )
 
 // String returns the metadata mode name, or Mode(n) for a value it does not

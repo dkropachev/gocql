@@ -26,11 +26,19 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 )
 
 type UnsupportedSettingError = cqlerr.UnsupportedSettingError
+
+// UnsupportedSetting returns the error of a setter or option that the
+// dialect or transport cannot honor: a *cql.ValidationError whose Field
+// names it, wrapping a *cqlerr.UnsupportedSettingError that says why.
+func UnsupportedSetting(setting, reason string) error {
+	return &cql.ValidationError{Field: setting, Err: &UnsupportedSettingError{Setting: setting, Reason: reason}}
+}
 
 func typeValidation(field, message string, args ...any) error {
 	return cqltype.TypeValidation(field, message, args...)
@@ -111,13 +119,13 @@ func UnixContact(config Config) (string, error) {
 	}
 	if path != "" {
 		if config.Metadata.InitialDiscovery {
-			return "", &UnsupportedSettingError{Setting: "WithDiscovery", Reason: "a Unix socket contact point reaches one node, so it discovers none"}
+			return "", UnsupportedSetting("WithDiscovery", "a Unix socket contact point reaches one node, so it discovers none")
 		}
 		if config.TLS != nil {
-			return "", &UnsupportedSettingError{Setting: "WithTLS", Reason: "a Unix maintenance socket carries plaintext native protocol, so WithTLS does not apply"}
+			return "", UnsupportedSetting("WithTLS", "a Unix maintenance socket carries plaintext native protocol, so WithTLS does not apply")
 		}
 		if config.LocalAddress.IsValid() {
-			return "", &UnsupportedSettingError{Setting: "WithSocket", Reason: "Socket.LocalAddress, a source address, requires TCP, not a Unix socket"}
+			return "", UnsupportedSetting("WithSocket", "Socket.LocalAddress, a source address, requires TCP, not a Unix socket")
 		}
 	}
 	return path, nil

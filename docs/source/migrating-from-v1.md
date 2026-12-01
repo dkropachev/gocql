@@ -30,8 +30,9 @@ packages are named `gocql`.
 - **Configuration is built and validated.** `config.New(...)` returns a
   builder; `Build` validates every setting and returns an immutable
   `config.Config`. Per-request defaults (consistency, timeouts, paging, retry,
-  routing, speculation) are set on a `config.ProfileBuilder`, and per-call
-  overrides in `execopt.Options`. A zero duration means the default for a
+  routing, speculation) are an `execopt.Options` passed to
+  `ConfigBuilder.WithDefaults`, and per-call overrides another
+  `execopt.Options`. A zero duration means the default for a
   bound the driver always applies, such as `WithConnectTimeout`, and off for
   an optional one, such as `WithReadStallTimeout`.
 - **Errors live in `cqlerr`.** Server errors are typed
@@ -42,7 +43,7 @@ packages are named `gocql`.
   `cql.BytesViewCodec` point into the response page and expire when the iteration
   moves on; `cql.StringCodec` and `cql.ByteSliceCodec` decode owned copies.
   See [streaming](statements/streaming.md) for the lifetime rules.
-- **Defaults differ.** The default profile uses `LOCAL_QUORUM` (v1 used
+- **Defaults differ.** The driver's execution defaults use `LOCAL_QUORUM` (v1 used
   `QUORUM`), `LOCAL_SERIAL`, a 30 second timeout on each page, 5000-row pages, one
   page prefetched, token-aware routing and `retry.Safe`. On ScyllaDB the pool
   keeps one connection per shard unless configured otherwise.
@@ -74,7 +75,7 @@ cfg, err := config.New(config.ScyllaV4, "10.0.0.1", "10.0.0.2").
 	WithKeyspace("app").
 	WithAuth(auth.Password("u", "p")).
 	WithLocalDatacenter("dc1").
-	WithDefaultProfile(config.NewProfile().WithConsistency(cql.ConsistencyLocalQuorum)).
+	WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyLocalQuorum)}).
 	Build()
 if err != nil {
 	return err
@@ -93,10 +94,10 @@ defer session.Close()
 | `session.Close()`, which waited for the shutdown | `session.Close()` returns at once; `session.Wait(ctx)` waits for the shutdown, running callbacks included |
 | `cluster.ProtoVersion` | the dialect passed to `config.New` |
 | `cluster.Keyspace` | `WithKeyspace(name)` |
-| `cluster.Consistency`, `SerialConsistency`, `PageSize`, `Timeout` | `WithDefaultProfile` with a profile from `config.NewProfile()` and `WithConsistency`, `WithSerialConsistency`, `WithPageSize`, `WithPageTimeout`. v1's `Timeout` bounded one request frame, one page; `WithPageTimeout` does the same. `WithExecutionTimeout` instead bounds the whole execution, every page and the time between pages included |
-| `cluster.DefaultIdempotence` | `WithIdempotent(true)` on the default profile's `config.NewProfile()` builder: every statement the profile runs is idempotent unless `execopt.Options.Idempotent` says otherwise |
+| `cluster.Consistency`, `SerialConsistency`, `PageSize`, `Timeout` | `WithDefaults(execopt.Options{...})` with `Consistency`, `SerialConsistency`, `PageSize` and `PageTimeout`. v1's `Timeout` bounded one request frame, one page; `PageTimeout` does the same. `ExecutionTimeout` instead bounds the whole execution, every page and the time between pages included |
+| `cluster.DefaultIdempotence` | `WithDefaults(execopt.Options{Idempotent: cql.Some(true)})`: every ordinary statement is idempotent unless `execopt.Options.Idempotent` says otherwise |
 | `cluster.ConnectTimeout` | `WithConnectTimeout(d)`; zero keeps the 5s default |
-| `cluster.WriteTimeout`, `cluster.ReadTimeout` | `WithWriteStallTimeout(d)` and `WithReadStallTimeout(d)`, which drop a connection whose socket accepts or delivers no bytes for d. They are not request timeouts: v1's `Timeout` is the profile's `WithPageTimeout` |
+| `cluster.WriteTimeout`, `cluster.ReadTimeout` | `WithWriteStallTimeout(d)` and `WithReadStallTimeout(d)`, which drop a connection whose socket accepts or delivers no bytes for d. They are not request timeouts: v1's `Timeout` is the `PageTimeout` of `WithDefaults` |
 | limits on frame sizes, metadata depth and paging state (none in v1) | `WithLimits(config.Limits{...})`; a zero field keeps its default |
 | `cluster.NumConns` | `WithPool(config.PerShard{Connections: n})` keeps shard awareness on ScyllaDB; `WithPool(config.PerHost{Connections: n})` keeps n per node |
 | `cluster.MaxExcessShardConnectionsRate` | `WithPool(config.PerShard{MaxExcess: cql.Some(n)})`, a number of connections per shard rather than a rate |
@@ -105,8 +106,8 @@ defer session.Close()
 | `cluster.Authenticator = gocql.PasswordAuthenticator{...}` | `WithAuth(auth.Password(user, password))`; v1's `AllowedAuthenticators` follow the password, `auth.Password(user, password, allowed...)`, with constants such as `auth.PasswordAuthenticator` for the classes, and as in v1 none allows any. A class not allowed fails with an error wrapping `auth.ErrNotAllowed`, which `WithConnectRetry` does not retry. `auth.PasswordFunc(get, allowed...)` asks `get` for the credentials of every connection, for rotating them; `get` should serve cached credentials, since a session opens many connections at once. An empty username fails `Build` for `Password` and the connection for `PasswordFunc`. Other mechanisms implement `auth.Provider` |
 | `cluster.SslOpts` | `WithTLS(config.TLS{Config: tlsConfig})`; `config.LoadTLSFiles(base, config.TLSFiles{CertFile, KeyFile, CAFile})` reads v1's `CertPath`, `KeyPath` and `CaPath`, and `config.TLS{Source: files}` with a source from `config.NewTLSFileSource` reloads them. v1 skipped verification unless `EnableHostVerification` was set; v2 verifies by default: without a `ServerName` each connection checks that the node's certificate names its IP address, so a node certificate without its IP address needs the base's `ServerName` set to a name it carries, or `TLS.Identity` returning a `VerifyName` per node, or `ChainOnly` to check the chain alone. `InsecureSkipVerify` reproduces v1's default and is not recommended |
 | `cluster.Compressor` | `WithCompression(config.LZ4Compression)` or `config.SnappyCompression` |
-| `cluster.PoolConfig.HostSelectionPolicy` | the default policy is token-aware; `WithLocalDatacenter(dc)` and `WithLocalRack(rack)` set its locality, and `routing.NewPolicy(routing.Options{...})` in the profile's `WithRouting`, or in `execopt.Options.Routing` for some calls, changes the rest; see [load balancing](load-balancing.md) |
-| `cluster.RetryPolicy` | the profile's `WithRetry(policy)`, for example `retry.Safe{MaxAttempts: n}` with n attempts in all; `WithRetry(nil)` is the default, and `retry.NeverRetry{}` disables retries; see [retries](retry-policy.md) |
+| `cluster.PoolConfig.HostSelectionPolicy` | the default policy is token-aware; `WithLocalDatacenter(dc)` and `WithLocalRack(rack)` set its locality, and `routing.NewPolicy(routing.Options{...})` as the `Routing` of `WithDefaults`, or of `execopt.Options` for some calls, changes the rest; see [load balancing](load-balancing.md) |
+| `cluster.RetryPolicy` | the `Retry` of `WithDefaults(execopt.Options{...})`, for example `retry.Safe{MaxAttempts: n}` with n attempts in all; nil is the default, and `retry.NeverRetry{}` disables retries; see [retries](retry-policy.md) |
 | `cluster.ReconnectionPolicy` | `WithReconnect(endpoint.ReconnectPolicy)`, or `endpoint.ReconnectFunc` for a function; its `Delay(attempt)` counts from 1, where v1's `GetInterval(currentRetry)` counted from 0. `WithReconnect(nil)` is the default, `endpoint.Backoff{}`; `endpoint.Backoff` with other bounds and `MaxAttempts` replaces v1's `ExponentialReconnectionPolicy`, and a policy whose `Delay` returns false never reconnects |
 | `cluster.ConvictionPolicy` | `WithConviction(endpoint.ConvictionPolicy)`; the default is `endpoint.SimpleConvictionPolicy{}` |
 | `cluster.HostFilter` | `WithHostFilter(func(metadata.HostSnapshot) bool)`; to connect to one node by host ID, keep `host.HostID == id` |
@@ -126,7 +127,7 @@ defer session.Close()
 | `cluster.MetadataSchemaRequestTimeout` | `WithMetadata(config.Metadata{Timeout: d})`; on ScyllaDB its `ServerTimeout` sets the `USING TIMEOUT` of metadata queries |
 | `cluster.ApplicationInfo` | `WithStartup(config.Startup{ApplicationName: name, ApplicationVersion: version, ClientID: id})` |
 | `cluster.Events.DisableNodeStatusEvents`, `DisableTopologyEvents`, `DisableSchemaEvents` | `WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindStatus, event.KindTopology, event.KindSchema}})` |
-| `cluster.Consistency` with `SerialConsistency` 0 (no serial consistency) | no equivalent: every request carries a serial consistency, LOCAL_SERIAL unless the profile's `WithSerialConsistency` says SERIAL; statements that are not conditional ignore it |
+| `cluster.Consistency` with `SerialConsistency` 0 (no serial consistency) | no equivalent: every request carries a serial consistency, LOCAL_SERIAL unless the `SerialConsistency` of `WithDefaults` says SERIAL; statements that are not conditional ignore it |
 | `cluster.DisableDriverConfigReporting` | `WithConfigReport(false)` |
 | `cluster.InitialReconnectionPolicy` | `WithConnectRetry(endpoint.ReconnectPolicy)`; without it `Connect` tries once. It never retries rejected credentials, an authenticator class not allowed (`auth.ErrNotAllowed`), an invalid request or a `cqlerr.ServerMismatchError`; `endpoint.Backoff` is a ready-made policy |
 | `cluster.ReconnectInterval` | no equivalent: a down node's pool is reopened under `WithReconnect` |
@@ -198,9 +199,9 @@ if !found {
 | `query.Consistency(c)` | `execopt.Options{Consistency: cql.Some(c)}` |
 | `query.SerialConsistency(gocql.LocalSerial)` | `execopt.Options{SerialConsistency: cql.Some(cql.ConsistencyLocalSerial)}` |
 | `query.PageSize(n)` | `execopt.Options{PageSize: n}`, or the page size argument of `RunPage` |
-| `query.Prefetch(threshold)` | `execopt.Options{Prefetch: cql.Some(on)}`: prefetch is on or off, and when on `Rows` request the next page as soon as a page arrives; the profile's `WithPrefetch(on)` sets the default, true |
+| `query.Prefetch(threshold)` | `execopt.Options{Prefetch: cql.Some(on)}`: prefetch is on or off, and when on `Rows` request the next page as soon as a page arrives; the `Prefetch` of `WithDefaults` sets the default, true |
 | `query.Idempotent(true)` | `statement.WithIdempotent(true)` on the `cql.Statement`, or `execopt.Options{Idempotent: cql.Some(true)}` for one execution |
-| a time limit for one query other than the default | `execopt.Options{PageTimeout: cql.Some(d)}`, which replaces the profile's limit on each page (30s by default) for that execution, or `ExecutionTimeout: cql.Some(d)` for a limit on the whole execution (none by default); `config.Off()`, a set zero, removes either |
+| a time limit for one query other than the default | `execopt.Options{PageTimeout: cql.Some(d)}`, which replaces the default limit on each page (30s by default) for that execution, or `ExecutionTimeout: cql.Some(d)` for a limit on the whole execution (none by default); `config.Off()`, a set zero, removes either |
 | `query.RetryPolicy(p)` | `execopt.Options{Retry: p}` |
 | `query.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker bound like any parameter; `execopt.Options` has no timestamp field |
 | `query.MapScanCAS(m)`, `query.ScanCAS(...)` for whether a write applied | `prepared.Apply(ctx, params)`, or `session.UnpreparedApply(ctx, statement, params)` for an occasional one, which return `(applied, result, err)`; `prepared.One` with a `cql.CASRows` decoder reads the previous values too |
@@ -210,7 +211,7 @@ if !found {
 | `iter.Host()` | `Result.HostID`; `rows.Result().HostID` on an open `Rows` |
 | `query.GetRoutingKey()` | `prepared.Routing(params)`, whose `Token` is the partition's token |
 | `query.Trace(tracer)` | `execopt.Options{CQLTrace: cql.Some(true)}`, then `cqltrace.Fetch`; see [tracing](tracing.md) |
-| a keyspace other than the session's | a qualified table name; on `CassandraV5`, also `execopt.Options{Keyspace: name}` or `execopt.PrepareOptions{Keyspace: name}` |
+| a keyspace other than the session's | a qualified table name; on `CassandraV5`, also `execopt.PrepareOptions{Keyspace: name}` for a prepared statement |
 | `query.Release()` | nothing to release; a reusable `prepared.Worker()` is closed with `Close` |
 
 v1 sent a client timestamp with every request. v2 stamps only ordinary
@@ -342,7 +343,7 @@ prepared metadata. See [batches](statements/batches.md) and
 | `gocql.Marshal(info, v)`, `gocql.Unmarshal(info, data, &v)` | `cql.ValueOf(typ, cql.MustCodecOf[T](), v)` and `cql.ValueAs(value, cql.MustCodecOf[T]())`, through a dynamic `cql.Value` rather than bytes: `CodecOf` derives the codec a struct field of type T maps with |
 | `gocql.UUIDFromBytes` for a timeuuid | `cql.TimeUUIDFromBytes`, which checks it is version 1 |
 | `*T` or `gocql.NullX` for NULL | `cql.NullableCodec` or `cql.Nullable[T]`, and `cql.PointerCodec` for a `*T`, which struct mappings also use; `cql.NonNull(v)` builds a present `Nullable` |
-| NULL scanned into a non-pointer, read as the zero value | the same in `RowOf`, `StreamRowOf` and `CodecOf` fields; `cql.NullAsError()` or a `notnull` tag fails with `cql.ErrNull` instead, and a `cql.Nullable[T]` or `*T` field tells NULL apart. `OneColumnOf[T]` of a non-nullable T fails with `cql.ErrNull` |
+| NULL scanned into a non-pointer, read as the zero value | the same in `RowOf`, `StreamRowOf` and `CodecOf` fields; `cql.NullAsError()` or a `notnull` tag fails with `cql.ErrNull` instead, and a `cql.Nullable[T]` or `*T` field tells NULL apart. `OneColumnOf[T]` reads it as zero too, and `OneColumn(codec)` fails with `cql.ErrNull` |
 | `int64` for a counter column | `int64`, with `cql.Int64Codec`; `cql.BigIntValue` binds a counter increment |
 | `gocql.UUID.IsEmpty` | `cql.UUID.IsZero`, and `cql.TimeUUID.IsZero` |
 

@@ -68,7 +68,7 @@ func TestConvertMappingErrors(t *testing.T) {
 	}
 }
 
-// TestValueText checks the text forms, Cmp and conversions of the value
+// TestValueText checks the text forms, Compare and conversions of the value
 // types.
 func TestValueText(t *testing.T) {
 	type doc struct {
@@ -113,11 +113,11 @@ func TestValueText(t *testing.T) {
 		a, b int64
 		want int
 	}{{0, 0, 0}, {1, 2, -1}, {-1, 1, -1}, {255, 128, 1}, {-129, -128, -1}, {-1 << 40, 1 << 40, -1}, {1 << 40, 127, 1}, {-1, -256, 1}} {
-		if got := VarintFromInt64(c.a).Cmp(VarintFromInt64(c.b)); got != c.want {
-			t.Errorf("Cmp(%d, %d) = %d, want %d", c.a, c.b, got, c.want)
+		if got := VarintFromInt64(c.a).Compare(VarintFromInt64(c.b)); got != c.want {
+			t.Errorf("Compare(%d, %d) = %d, want %d", c.a, c.b, got, c.want)
 		}
-		if got := VarintFromInt64(c.b).Cmp(VarintFromInt64(c.a)); got != -c.want {
-			t.Errorf("Cmp(%d, %d) = %d, want %d", c.b, c.a, got, -c.want)
+		if got := VarintFromInt64(c.b).Compare(VarintFromInt64(c.a)); got != -c.want {
+			t.Errorf("Compare(%d, %d) = %d, want %d", c.b, c.a, got, -c.want)
 		}
 	}
 	if VarintFromInt64(5) != VarintFromBigInt(big.NewInt(5)) || CodecTestMust(VarintFromBytes([]byte{0, 0, 5})) != VarintFromInt64(5) {
@@ -127,8 +127,8 @@ func TestValueText(t *testing.T) {
 		t.Fatal("zero Varint is not the zero value")
 	}
 	one, oneHundredths := CodecTestMust(ParseDecimal("1.0")), CodecTestMust(ParseDecimal("1.00"))
-	if one.Cmp(oneHundredths) != 0 || one.Cmp(CodecTestMust(ParseDecimal("1.01"))) != -1 || CodecTestMust(ParseDecimal("2E+1")).Cmp(one) != 1 {
-		t.Fatal("Decimal.Cmp")
+	if one.Compare(oneHundredths) != 0 || one.Compare(CodecTestMust(ParseDecimal("1.01"))) != -1 || CodecTestMust(ParseDecimal("2E+1")).Compare(one) != 1 {
+		t.Fatal("Decimal.Compare")
 	}
 
 	if d, err := (Duration{Nanoseconds: 5}).TimeDuration(); err != nil || d != 5 {

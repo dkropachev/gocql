@@ -28,10 +28,10 @@ type StreamStatement[P, R any] struct {
 
 // publicStreamStatement mirrors the layout of cql.StreamStatement
 // (TestPublicStreamStatementLayout).
-type publicStreamStatement[P, R any] struct {
+type publicStreamStatement[P, R any] struct { //nolint:govet // mirrors cql.StreamStatement field for field
+	CQL         string
 	Params      cql.ParamEncoder[P]
 	Rows        cql.StreamRowDecoder[R]
-	CQL         string
 	Idempotent  bool
 	selectBuilt bool
 }

@@ -354,13 +354,33 @@ func (s *InternalSessionRuntime) prepareOnConn(ctx context.Context, conn *transp
 	return s.prepareOnConnExpected(ctx, conn, state, values, force, nil)
 }
 func (s *InternalSessionRuntime) prepareOnConnExpected(ctx context.Context, conn *transport.Conn, state *InternalPreparedState, values model.EncodedValues, force bool, failed *InternalHostPrepared) (*InternalHostPrepared, error) {
-	return s.prepareForRequest(ctx, conn, state, values, force, failed, 0)
+	return s.prepareForRequest(ctx, conn, state, values, force, failed, prepareCaller{})
 }
 
-// prepareForRequest is prepareOnConnExpected for the request requestID,
-// which the Prepare hook sees in observe.PrepareStart.RequestID when this
-// call starts the PREPARE; zero names no request.
-func (s *InternalSessionRuntime) prepareForRequest(ctx context.Context, conn *transport.Conn, state *InternalPreparedState, values model.EncodedValues, force bool, failed *InternalHostPrepared, requestID uint64) (*InternalHostPrepared, error) {
+// prepareCaller is the request a re-PREPARE is sent for, as its Prepare
+// hook sees it: ctx, the request's observer context (see logContext), and
+// id, its ID. The zero prepareCaller names no request, and the hook then
+// sees the context of the call that prepares.
+type prepareCaller struct {
+	ctx context.Context
+	id  uint64
+}
+
+// prepareCaller returns l's request as a re-PREPARE's Prepare hook sees it,
+// or the zero prepareCaller without a logical execution.
+func (l *logicalExecution) prepareCaller() prepareCaller {
+	if l == nil {
+		return prepareCaller{}
+	}
+	return prepareCaller{ctx: l.observerCtx, id: l.id}
+}
+
+// prepareForRequest is prepareOnConnExpected for the request caller names:
+// when this call starts the PREPARE, the Prepare hook sees caller.ctx, the
+// context the request's Request hook returned, as the Attempt and Retry
+// hooks do, and caller.id in observe.PrepareStart.RequestID. ctx bounds the
+// wait; it is the hook's context only for the zero caller.
+func (s *InternalSessionRuntime) prepareForRequest(ctx context.Context, conn *transport.Conn, state *InternalPreparedState, values model.EncodedValues, force bool, failed *InternalHostPrepared, caller prepareCaller) (*InternalHostPrepared, error) {
 	if err := transport.ContextError(ctx); err != nil {
 		return nil, err
 	}
@@ -395,12 +415,16 @@ func (s *InternalSessionRuntime) prepareForRequest(ctx context.Context, conn *tr
 		}
 		state.preparing[id] = flight
 		parameters := values.Columns
+		hookCtx := caller.ctx
+		if hookCtx == nil {
+			hookCtx = ctx
+		}
 		go func() {
 			defer rt.prepareWorkers.Done()
 			timeout := s.config.Metadata.RequestTimeout
 			sharedCtx, cancel := InternalExecutionContext(conn.InternalCtx, timeout)
 			defer cancel()
-			result, err := s.prepareHost(sharedCtx, ctx, conn, state, parameters, flight, requestID)
+			result, err := s.prepareHost(sharedCtx, hookCtx, conn, state, parameters, flight, caller.id)
 			state.InternalMu.Lock()
 			flight.result = result
 			flight.err = err
@@ -700,7 +724,7 @@ func (l *logicalExecution) failPage(started time.Time) {
 func (l *logicalExecution) startRequest(ctx context.Context) {
 	l.observerCtx = ctx
 	request := l.request
-	start := observe.RequestStart{ID: l.id, SessionID: l.rt.ID(), Started: l.started, Statement: request.statement, Routing: request.routing, PageSize: requestPageSize(request), CQLTrace: request.cqlTrace, Idempotent: request.isIdempotent()}
+	start := observe.RequestStart{ID: l.id, SessionID: l.rt.ID(), Started: l.started, Statement: request.statement, Routing: request.routing, PageSize: requestPageSize(request), CQLTrace: request.cqlTrace, Idempotent: request.isIdempotent(), Batch: request.batchKind()}
 	if source := request.InternalSource; source != nil && source.prepared() != nil {
 		start.Prepared = true
 	}
@@ -848,21 +872,12 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	if request.connection != nil && !implCluster.InternalConnectionOwnedBy(request.connection, s) {
 		return nil, nil, nil, cqltype.TypeValidation("connection", "connection belongs to another session")
 	}
-	request.keyspace = values.Keyspace
+	request.keyspace = b.privateStorage.InternalRequest.keyspace
 	if request.keyspace == "" {
-		request.keyspace = b.privateStorage.InternalRequest.keyspace
-		if request.keyspace == "" {
-			request.keyspace = implCluster.SessionData(s).InternalCfg.Keyspace
-		}
-	}
-	if values.Keyspace != "" && request.routing.Keyspace != "" && values.Keyspace != request.routing.Keyspace {
-		return nil, nil, nil, cqltype.TypeValidation("keyspace", "override differs from bound statement")
+		request.keyspace = implCluster.SessionData(s).InternalCfg.Keyspace
 	}
 	if request.routing.Keyspace == "" {
-		request.routing.Keyspace = values.Keyspace
-		if request.routing.Keyspace == "" {
-			request.routing.Keyspace = implCluster.SessionData(s).InternalCfg.Keyspace
-		}
+		request.routing.Keyspace = implCluster.SessionData(s).InternalCfg.Keyspace
 	}
 	request.routing.Consistency = resolved.InternalProfile.Consistency
 	request.routing.Target = values.Target
@@ -1059,10 +1074,7 @@ func (rt *InternalSessionRuntime) runSinglePageOnce[R any](ctx context.Context, 
 		return nil, notSent(fmt.Errorf("%w: page state token of %d bytes is over the %d-byte limit", cqlerr.ErrPagingStateLimit, len(cqltype.PageToken(state)), limit))
 	}
 	if pageSize < 0 {
-		return nil, notSent(cqltype.TypeValidation("page size", "must not be negative"))
-	}
-	if v := options.values(); v.Prefetch.Set && v.Prefetch.Value != 0 {
-		return nil, notSent(&settings.UnsupportedSettingError{Setting: "Prefetch", Reason: "single-page execution has no automatic pager"})
+		return nil, notSent(cqltype.TypeValidation("pageSize", "must not be negative"))
 	}
 	runctx, cancel, request, err := rt.admit(ctx, b, options)
 	if err != nil {
@@ -1285,7 +1297,9 @@ func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionReques
 		requestID = request.InternalLogical.id
 	}
 	location := conn.InternalLocation()
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative}, Latency: time.Since(started), Err: err, CQLTraceID: responseTraceID(response)}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative}, Err: err, CQLTraceID: responseTraceID(response)}
+	event.Finished = time.Now()
+	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event, request.partialBatch())
 	s.countAttemptEnd(request, conn, err)
 	if end != nil {
@@ -1375,15 +1389,15 @@ func (s *InternalSessionRuntime) speculationDelay(ctx context.Context, request *
 	}
 	p50, p95, p99 := s.LatencyPercentiles()
 	delay, ok := request.options.InternalProfile.Speculation.Delay(retry.Speculation{
-		Context:     ctx,
-		Started:     started,
-		Elapsed:     now.Sub(*first),
-		Keyspace:    request.routing.Keyspace,
-		Table:       request.routing.Table,
-		Consistency: request.routing.Consistency,
-		LatencyP50:  p50,
-		LatencyP95:  p95,
-		LatencyP99:  p99,
+		Context:         ctx,
+		AttemptsStarted: started,
+		Elapsed:         now.Sub(*first),
+		Keyspace:        request.routing.Keyspace,
+		Table:           request.routing.Table,
+		Consistency:     request.routing.Consistency,
+		LatencyP50:      p50,
+		LatencyP95:      p95,
+		LatencyP99:      p99,
 	})
 	if !ok {
 		return 0, false, nil
@@ -1668,9 +1682,9 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 					spec.winner.response.Owner.Release()
 				}
 				aggregate.Attempts = startedCount
-				log.abandon(specErr, inflightAttempt{conn: conn, number: 1, consistency: consistency, started: started})
+				log.abandon(specErr, request, inflightAttempt{conn: conn, number: 1, consistency: consistency, started: started})
 				for _, a := range inflight {
-					log.abandon(specErr, a)
+					log.abandon(specErr, request, a)
 				}
 				return nil, log.error(specErr, aggregate)
 			}
@@ -1702,7 +1716,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 				// It ended without reaching the loop: record it as the
 				// loop records a failed attempt.
 				active--
-				log.fail(inline.err, conn, 1, consistency, inline.event.CQLTraceID, request.partialBatch(), false, inline.event.Latency)
+				log.fail(inline.err, request, conn, 1, consistency, inline.event.CQLTraceID, false, inline.event.Latency)
 				ended = true
 			default:
 				firstOutcome = &inline
@@ -1734,7 +1748,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 	specFailed := func(err error) (*transport.InternalResponsePage, error) {
 		aggregate.Attempts = startedCount
 		for _, a := range inflight {
-			log.abandon(err, a)
+			log.abandon(err, request, a)
 		}
 		return nil, log.error(err, aggregate)
 	}
@@ -1762,7 +1776,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 		failure := transport.ContextError(ctx)
 		// An abandoned in-flight attempt may have been applied.
 		for _, a := range inflight {
-			log.abandon(failure, a)
+			log.abandon(failure, request, a)
 		}
 		if request.InternalLogical != nil {
 			if coordinator := request.InternalLogical.ddlCoordinator.Load(); coordinator != nil {
@@ -1843,7 +1857,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 			aggregate.Attempts = startedCount
 			aggregate.AttemptLatency += outcome.event.Latency
 			aggregate.HostID = outcome.event.Target.HostID
-			aggregate.Address = outcome.event.Address
+			aggregate.Address, aggregate.AddrPort = outcome.event.Address, outcome.event.AddrPort
 			aggregate.AchievedConsistency = cql.Some(outcome.consistency)
 			if response != nil {
 				mergeResponseResult(&aggregate, response, cql.CQLTraceRef{HostID: outcome.event.Target.HostID, Page: outcome.event.Page, Attempt: outcome.event.Attempt, Failed: attemptErr != nil, Speculative: outcome.event.Speculative})
@@ -1862,12 +1876,12 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 			// Automatic post-DDL work cannot cause a successful statement to replay.
 			if response != nil && response.SchemaChange() {
 				response.Owner.Release()
-				log.fail(attemptErr, outcome.conn, outcome.event.Attempt, outcome.consistency, outcome.event.CQLTraceID, request.partialBatch(), outcome.event.Speculative, outcome.event.Latency)
+				log.fail(attemptErr, request, outcome.conn, outcome.event.Attempt, outcome.consistency, outcome.event.CQLTraceID, outcome.event.Speculative, outcome.event.Latency)
 				log.raise(cqlerr.PartiallyExecuted)
 				return nil, log.error(schemaChangeFailure(attemptErr), aggregate)
 			}
 			lastErr = attemptErr
-			attemptStatus := log.fail(attemptErr, outcome.conn, outcome.event.Attempt, outcome.consistency, outcome.event.CQLTraceID, request.partialBatch(), outcome.event.Speculative, outcome.event.Latency)
+			attemptStatus := log.fail(attemptErr, request, outcome.conn, outcome.event.Attempt, outcome.consistency, outcome.event.CQLTraceID, outcome.event.Speculative, outcome.event.Latency)
 			if response != nil {
 				response.Owner.Release()
 			}
@@ -1956,13 +1970,13 @@ func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *
 		return nil, err
 	}
 	source := request.source()
-	prepared, err := source.onConn(ctx, s, conn, request.InternalValues, false, nil, request.InternalLogical.requestID())
+	prepared, err := source.onConn(ctx, s, conn, request.InternalValues, false, nil, request.InternalLogical.prepareCaller())
 	if err != nil {
 		return nil, err
 	}
 	setPrepared(wireRequest, prepared, conn)
 	if request.batch != nil {
-		wireRequest.Batch, err = s.prepareBatchAttempt(ctx, conn, request.batch, nil, request.InternalLogical.requestID())
+		wireRequest.Batch, err = s.prepareBatchAttempt(ctx, conn, request.batch, nil, request.InternalLogical.prepareCaller())
 		defer request.batch.releaseAttempt(wireRequest.Batch)
 		if err != nil {
 			return nil, err
@@ -1998,7 +2012,7 @@ func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *
 				response.Owner.Release()
 			}
 			if source.rejected(unprepared.StatementID, wireRequest.PreparedID) {
-				prepared, err = source.onConn(ctx, s, conn, request.InternalValues, true, prepared, request.InternalLogical.requestID())
+				prepared, err = source.onConn(ctx, s, conn, request.InternalValues, true, prepared, request.InternalLogical.prepareCaller())
 				if err != nil {
 					return nil, err
 				}
@@ -2006,10 +2020,10 @@ func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *
 				continue
 			}
 			if request.batch != nil {
-				if err = s.repairBatch(ctx, conn, request.batch, unprepared.StatementID, request.InternalLogical.requestID()); err != nil {
+				if err = s.repairBatch(ctx, conn, request.batch, unprepared.StatementID, request.InternalLogical.prepareCaller()); err != nil {
 					return nil, err
 				}
-				wireRequest.Batch, err = s.prepareBatchAttempt(ctx, conn, request.batch, wireRequest.Batch, request.InternalLogical.requestID())
+				wireRequest.Batch, err = s.prepareBatchAttempt(ctx, conn, request.batch, wireRequest.Batch, request.InternalLogical.prepareCaller())
 				if err != nil {
 					return nil, err
 				}

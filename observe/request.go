@@ -37,10 +37,10 @@ import (
 // caller nor stops the request: the driver recovers it and logs it at error
 // level with the request's context, the one Request returned or the caller's
 // without a Request hook. The record's attributes are hook, the hook that
-// panicked ("Request", "Request end", "Attempt", "Attempt end",
-// "Prepare", "Prepare end" or "Retry"; a profile's CQL trace sampler and
-// a routing policy's Learn are logged the same way as "CQLTraceSampler" and
-// "routing Learn"), request_id, the RequestStart.ID of the request, absent
+// panicked ("Request", "RequestEnd", "Attempt", "AttemptEnd", "Prepare",
+// "PrepareEnd" or "Retry", the end ones for the functions those hooks
+// return; a profile's CQL trace sampler and a routing policy's Learn are
+// logged the same way as "CQLTraceSampler" and "Learn"), request_id, the RequestStart.ID of the request, absent
 // for the PREPARE of Session.Prepare, panic, the value, and stack, the
 // panicking goroutine's stack. The driver calls each end function a hook returns
 // once, as its request or attempt ends, so a panic that Join recovers in a
@@ -66,8 +66,10 @@ type Hooks struct {
 	// Prepare is called as the session sends a PREPARE to a host: for
 	// Session.Prepare, and again when a request finds the statement not yet
 	// prepared on the host it picked, or the host answers that it no longer
-	// knows it (PrepareStart.Reprepare). ctx is the context of the call that
-	// needed the PREPARE. The function it returns, if not nil, is called
+	// knows it (PrepareStart.Reprepare). For a request's PREPARE, ctx is the
+	// context Request returned for that request, or its caller's context
+	// without a Request hook, as for Attempt and Retry; for Session.Prepare
+	// it is the caller's context. The function it returns, if not nil, is called
 	// once with the outcome, possibly on another goroutine. Only the
 	// session's hooks (config.ConfigBuilder.WithObserver) see PREPAREs; an
 	// execution's execopt.Options.Observer does not.
@@ -120,8 +122,8 @@ type RequestStart struct {
 	// resolved it; cql.Unpaged asks for the whole result in one page.
 	PageSize int
 	// CQLTrace reports that the request's attempts ask the cluster to record
-	// CQL trace sessions, by execopt.Options.CQLTrace or by the profile's
-	// config.Profile.CQLTraceSampler.
+	// CQL trace sessions, by execopt.Options.CQLTrace or by a
+	// CQLTraceSampler, the call's or the session's default.
 	CQLTrace bool
 	// Prepared reports that the request runs a prepared statement, by its
 	// prepared ID; it is false for CQL text sent unprepared and for a
@@ -132,6 +134,9 @@ type RequestStart struct {
 	// retry policy sees it as retry.Attempt.Idempotent, and only such a
 	// request is sent speculatively.
 	Idempotent bool
+	// Batch is the kind of batch the request sends; it is unset for any
+	// other request.
+	Batch cql.Option[cql.BatchKind]
 }
 
 // BatchStatement is one statement of a batch request.

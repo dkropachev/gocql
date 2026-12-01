@@ -196,7 +196,7 @@ func (config Config) Validate() error {
 		return cqltype.TypeValidation("New", "supported protocol versions are 4 and 5")
 	}
 	if config.Server == ServerScylla && config.Protocol == 5 {
-		return &UnsupportedSettingError{Setting: "New", Reason: "ScyllaDB speaks native protocol 4"}
+		return UnsupportedSetting("New", "ScyllaDB speaks native protocol 4")
 	}
 	if config.ClientRoutes != nil {
 		if err := ScyllaOnly(&config, "WithClientRoutes"); err != nil {
@@ -256,13 +256,13 @@ func (config Config) Validate() error {
 		return cqltype.TypeValidation("WithHeartbeat", "timeout must be positive when the interval is")
 	}
 	if config.Protocol == 5 && config.Compression == CompressionSnappy {
-		return &UnsupportedSettingError{Setting: "WithCompression", Reason: "native protocol 5 supports raw or LZ4 segments"}
+		return UnsupportedSetting("WithCompression", "native protocol 5 supports raw or LZ4 segments")
 	}
 	if config.Compression > CompressionSnappy {
 		return cqltype.TypeValidation("WithCompression", "unknown algorithm %d", config.Compression)
 	}
 	if config.DefaultProfile == nil {
-		return cqltype.TypeValidation("WithDefaultProfile", "default profile is required; use DefaultConfig")
+		return cqltype.TypeValidation("WithDefaults", "default profile is required; use DefaultConfig")
 	}
 	if err := (*config.DefaultProfile).ValidateProfile(); err != nil {
 		return err
@@ -309,7 +309,7 @@ func (config Config) Validate() error {
 	if timeout := config.Metadata.ServerTimeout; timeout.Set && timeout.Value > 0 && timeout.Value >= config.Metadata.RequestTimeout {
 		return cqltype.TypeValidation("WithMetadata", "Metadata.ServerTimeout must be below Metadata.Timeout (%v), so the server gives up first, got %v", config.Metadata.RequestTimeout, timeout.Value)
 	}
-	if config.Metadata.Mode > metadata.ModeFull {
+	if config.Metadata.Mode > metadata.ModeNone {
 		return cqltype.TypeValidation("WithMetadata", "Metadata.Mode is unknown, %d", config.Metadata.Mode)
 	}
 	if config.Metadata.Mode == metadata.ModeNone && len(config.Metadata.Keyspaces) > 0 {

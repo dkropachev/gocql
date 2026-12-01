@@ -33,7 +33,7 @@ type snapshotSource interface {
 	Generation() uint64
 	Hosts() []HostSnapshot
 	Host(id cql.UUID) (HostSnapshot, bool)
-	HostByAddr(addr netip.Addr) (HostSnapshot, bool)
+	HostByAddr(addr netip.AddrPort) (HostSnapshot, bool)
 	HostTokens(id cql.UUID) ([]int64, bool)
 	ClusterName() string
 	Mode() Mode
@@ -55,7 +55,6 @@ type snapshotSource interface {
 	Token(keyspace, table string, key ...cql.Value) (int64, error)
 	ColumnType(keyspace, table, column string) (cql.DataType, error)
 	TokenRanges(keyspace, table string) ([]TokenRange, bool, error)
-	Diagnostics() []error
 	Locality() (datacenter, rack string)
 }
 
@@ -98,16 +97,20 @@ func (s *Snapshot) Host(id cql.UUID) (HostSnapshot, bool) {
 }
 
 // HostByAddr returns the host at addr: the host whose Address, RPCAddress or
-// BroadcastAddress has that IP, checked in that order across all hosts, so
-// a host the driver connects to at addr wins over one that only advertises
-// it. It takes an address of event.Event, which carries RPCAddress, or of
-// a trace, which records BroadcastAddress. The address is compared without
-// a port and with an IPv4-mapped IPv6 address unmapped.
-func (s *Snapshot) HostByAddr(addr netip.Addr) (HostSnapshot, bool) {
-	if s.empty() || !addr.IsValid() {
+// BroadcastAddress matches it, checked in that order across all hosts, so a
+// host the driver connects to at addr wins over one that only advertises
+// it. With a non-zero port, addr matches an Address or RPCAddress of that
+// IP and port; BroadcastAddress has no port, so it never matches then.
+// With port zero, as for the IP of a trace, which records
+// BroadcastAddress, addr matches any of the three by IP alone. IPs are
+// compared with IPv4-mapped IPv6 addresses unmapped, on both sides. An
+// event.Event names its host by HostID, which Host looks up; its Address
+// is for an event whose host the snapshot does not hold.
+func (s *Snapshot) HostByAddr(addr netip.AddrPort) (HostSnapshot, bool) {
+	if s.empty() || !addr.Addr().IsValid() {
 		return HostSnapshot{}, false
 	}
-	return s.src.HostByAddr(addr.Unmap())
+	return s.src.HostByAddr(netip.AddrPortFrom(addr.Addr().Unmap(), addr.Port()))
 }
 
 // HostTokens returns the vnode tokens of the host with id, sorted, and
@@ -138,7 +141,8 @@ func (s *Snapshot) ClusterName() string {
 // under ModeKeyspaces keyspaces without what is in them, and under ModeFull
 // keyspaces with their tables, views, types, functions, aggregates and
 // indexes. config.Metadata.Keyspaces limits ModeKeyspaces
-// and ModeFull to the keyspaces it names.
+// and ModeFull to the keyspaces it names. The nil or zero Snapshot reports
+// ModeNone, since it holds no schema.
 func (s *Snapshot) Mode() Mode {
 	if s.empty() {
 		return ModeNone
@@ -388,15 +392,6 @@ func (s *Snapshot) TokenRanges(keyspace, table string) (ranges []TokenRange, com
 		return nil, false, errNoSnapshot
 	}
 	return s.src.TokenRanges(keyspace, table)
-}
-
-// Diagnostics returns the errors that made the snapshot incomplete, such as a
-// schema table that failed to load.
-func (s *Snapshot) Diagnostics() []error {
-	if s.empty() {
-		return nil
-	}
-	return s.src.Diagnostics()
 }
 
 // Locality returns the session's local datacenter and rack, as

@@ -29,7 +29,6 @@ type Options struct {
 	// it.
 	CQLTraceSampler               func(routing2.Info) bool
 	privateStorage                OptionsStorage
-	Keyspace                      string
 	CustomPayload                 []cql.PayloadEntry
 	ExecutionTimeout, PageTimeout cql.Option[time.Duration]
 	Prefetch                      cql.Option[int]
@@ -99,7 +98,7 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 		p.PageTimeout = options.PageTimeout.Value
 	}
 	if options.PageSize < 0 || options.PageSize > cql.Unpaged {
-		return InternalResolvedOptions{}, cqltype.TypeValidation("page size", "must be positive and at most cql.Unpaged")
+		return InternalResolvedOptions{}, cqltype.TypeValidation("PageSize", "must not be negative or above cql.Unpaged")
 	}
 	if options.PageSize != 0 {
 		p.PageSize = int32(options.PageSize)
@@ -122,20 +121,23 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 		p.Speculation = options.Speculation
 	}
 	if options.Consistency.Set && !settings.InternalValidConsistency(p.Consistency) {
-		return InternalResolvedOptions{}, cqltype.TypeValidation("consistency", "invalid consistency")
+		return InternalResolvedOptions{}, cqltype.TypeValidation("Consistency", "invalid consistency %v", p.Consistency)
 	}
-	if options.ExecutionTimeout.Set && options.ExecutionTimeout.Value < 0 || options.PageTimeout.Set && options.PageTimeout.Value < 0 {
-		return InternalResolvedOptions{}, cqltype.TypeValidation("timeout", "must not be negative")
+	if options.ExecutionTimeout.Set && options.ExecutionTimeout.Value < 0 {
+		return InternalResolvedOptions{}, cqltype.TypeValidation("ExecutionTimeout", "must not be negative, got %v", options.ExecutionTimeout.Value)
+	}
+	if options.PageTimeout.Set && options.PageTimeout.Value < 0 {
+		return InternalResolvedOptions{}, cqltype.TypeValidation("PageTimeout", "must not be negative, got %v", options.PageTimeout.Value)
 	}
 	if p.PageSize == cql.Unpaged {
 		if options.Prefetch.Set && options.Prefetch.Value != 0 {
-			return InternalResolvedOptions{}, &settings.UnsupportedSettingError{Setting: "Prefetch", Reason: "an unpaged result has no next page"}
+			return InternalResolvedOptions{}, settings.UnsupportedSetting("Prefetch", "an unpaged result has no next page")
 		}
 		// The resolved profile carries no page size, so requests omit it.
 		p.PageSize = 0
 	}
 	if options.Prefetch.Set && (p.Prefetch < 0 || p.Prefetch > 1) {
-		return InternalResolvedOptions{}, cqltype.TypeValidation("prefetch", "must be zero or one")
+		return InternalResolvedOptions{}, cqltype.TypeValidation("Prefetch", "must be zero or one")
 	}
 	if options.Target.Set && options.Target.Value.HostID.IsZero() {
 		return InternalResolvedOptions{}, cqltype.TypeValidation("Target", "empty host ID")
@@ -146,7 +148,7 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 	keys := make(map[string]bool, len(options.CustomPayload))
 	for _, entry := range options.CustomPayload {
 		if len(entry.Key) > 65535 || keys[entry.Key] {
-			return InternalResolvedOptions{}, cqltype.TypeValidation("custom payload", "invalid or duplicate key")
+			return InternalResolvedOptions{}, cqltype.TypeValidation("CustomPayload", "key %q is too long or repeated", entry.Key)
 		}
 		keys[entry.Key] = true
 	}

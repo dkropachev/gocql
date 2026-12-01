@@ -121,12 +121,12 @@ func TestOverlayOptionFlags(t *testing.T) {
 func TestOverlayOptions(t *testing.T) {
 	hostA, hostB := cql.UUID{1}, cql.UUID{2}
 	base := Options{
-		Keyspace: "a", PageSize: 10, Consistency: cql.Some(cql.ConsistencyQuorum), SerialConsistency: cql.Some(cql.ConsistencyLocalSerial),
+		PageSize: 10, Consistency: cql.Some(cql.ConsistencyQuorum), SerialConsistency: cql.Some(cql.ConsistencyLocalSerial),
 		Target:   cql.Some(metadata.Target{HostID: hostA, ShardID: cql.Some(uint32(1)), AnyShardFallback: true}),
 		CQLTrace: cql.Some(true), Idempotent: cql.Some(true), CustomPayload: []cql.PayloadEntry{{Key: "a"}},
 	}
-	out := overlayOptions(base, Options{Keyspace: "b", Consistency: cql.Some(cql.ConsistencyOne), Target: cql.Some(metadata.Target{HostID: hostB})})
-	if out.Keyspace != "b" || out.Consistency.Value != cql.ConsistencyOne || out.PageSize != 10 || out.SerialConsistency != cql.Some(cql.ConsistencyLocalSerial) {
+	out := overlayOptions(base, Options{Consistency: cql.Some(cql.ConsistencyOne), Target: cql.Some(metadata.Target{HostID: hostB})})
+	if out.Consistency.Value != cql.ConsistencyOne || out.PageSize != 10 || out.SerialConsistency != cql.Some(cql.ConsistencyLocalSerial) {
 		t.Fatalf("overlay = %+v", out)
 	}
 	if out.Target != cql.Some(metadata.Target{HostID: hostB}) {

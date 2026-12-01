@@ -17,7 +17,7 @@ import (
 
 func TestEmptySnapshot(t *testing.T) {
 	for name, s := range map[string]*metadata.Snapshot{"nil": nil, "zero": {}} {
-		if s.Generation() != 0 || s.Hosts() != nil || s.Diagnostics() != nil {
+		if s.Generation() != 0 || s.Hosts() != nil {
 			t.Errorf("%s: reports a cluster", name)
 		}
 		if _, ok := s.Keyspace("ks"); ok {
@@ -50,7 +50,7 @@ func TestEmptySnapshot(t *testing.T) {
 		if _, ok := s.Aggregate("ks", "a"); ok {
 			t.Errorf("%s: Aggregate found an aggregate", name)
 		}
-		if _, ok := s.HostByAddr(netip.MustParseAddr("127.0.0.1")); ok {
+		if _, ok := s.HostByAddr(netip.MustParseAddrPort("127.0.0.1:9042")); ok {
 			t.Errorf("%s: HostByAddr found a host", name)
 		}
 		if _, ok := s.Host(cql.UUID{1}); ok {
@@ -341,5 +341,48 @@ func TestColumnType(t *testing.T) {
 	}
 	if _, err := ks.ParseType("map<int"); err == nil {
 		t.Error("ParseType of malformed text succeeded")
+	}
+}
+
+// TestHostByAddrPort checks that HostByAddr matches the port of Address and
+// RPCAddress when addr has one, the IP alone when its port is zero, and
+// unmaps IPv4-mapped addresses on both sides.
+func TestHostByAddrPort(t *testing.T) {
+	a, b, c := cql.UUID{15: 1}, cql.UUID{15: 2}, cql.UUID{15: 3}
+	m, err := routingtest.NewSnapshot(routingtest.Cluster{Hosts: []metadata.HostSnapshot{
+		{HostID: a, Address: netip.MustParseAddrPort("10.0.0.1:9042"), RPCAddress: netip.MustParseAddrPort("10.0.1.1:9042"), BroadcastAddress: netip.MustParseAddr("10.0.2.1")},
+		{HostID: b, Address: netip.MustParseAddrPort("10.0.0.1:19042"), RPCAddress: netip.MustParseAddrPort("10.0.1.2:9142")},
+		{HostID: c, Address: netip.MustParseAddrPort("[::ffff:10.0.0.3]:9042")},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		addr string
+		want cql.UUID
+	}{
+		{"10.0.0.1:9042", a},
+		{"10.0.0.1:19042", b},
+		{"10.0.0.1:0", a},
+		{"10.0.1.1:9042", a},
+		{"10.0.1.2:9142", b},
+		{"10.0.1.2:0", b},
+		{"10.0.2.1:0", a},
+		{"10.0.0.3:9042", c},
+		{"[::ffff:10.0.0.3]:0", c},
+		{"[::ffff:10.0.1.1]:9042", a},
+		// A port no address of the IP has, and a broadcast address, which
+		// has no port, asked for with one.
+		{"10.0.0.1:9999", cql.UUID{}},
+		{"10.0.1.2:9042", cql.UUID{}},
+		{"10.0.2.1:9042", cql.UUID{}},
+	} {
+		h, ok := m.HostByAddr(netip.MustParseAddrPort(tc.addr))
+		if ok != (tc.want != cql.UUID{}) || h.HostID != tc.want {
+			t.Errorf("HostByAddr(%s) = %v %v, want %v", tc.addr, h.HostID, ok, tc.want)
+		}
+	}
+	if _, ok := m.HostByAddr(netip.AddrPort{}); ok {
+		t.Error("HostByAddr of the zero address found a host")
 	}
 }

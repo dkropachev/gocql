@@ -17,6 +17,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 
 	gocql "github.com/scylladb/gocql/v2"
@@ -82,7 +83,7 @@ func TestFixture(t *testing.T) {
 	// server, including the second page fetched after the helper returns its cursor.
 	t.Run("Helpers", func(t *testing.T) {
 		session := createV2Session(t, func(cfg *config.ConfigBuilder) {
-			editDefaultProfile(cfg, func(p *config.ProfileBuilder) { p.WithPageSize(1) })
+			editDefaults(cfg, func(o *execopt.Options) { o.PageSize = 1 })
 		})
 		defer session.Close()
 		ctx := context.Background()

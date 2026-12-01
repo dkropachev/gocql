@@ -359,7 +359,15 @@ type ValueCursor struct {
 
 // Remaining returns the number of unread bytes, or 0 for a nil or zero
 // cursor.
-func (c *ValueCursor) Remaining() int64 {
+func (c *ValueCursor) Remaining() int {
+	if c == nil || !c.initialized {
+		return 0
+	}
+	return int(c.cursor.Remaining())
+}
+
+// remaining is Remaining as an int64, the wire layer's lengths.
+func (c *ValueCursor) remaining() int64 {
 	if c == nil || !c.initialized {
 		return 0
 	}
@@ -378,7 +386,7 @@ func (c *ValueCursor) check() error {
 }
 func (c *ValueCursor) failure(err error) error {
 	if err != nil && c.err == nil {
-		c.err = &ProtocolError{Offset: c.initial - c.Remaining(), Stage: "value", Err: err}
+		c.err = &ProtocolError{Offset: c.initial - c.cursor.Remaining(), Stage: "value", Err: err}
 	}
 	return c.err
 }
@@ -432,11 +440,11 @@ func (c *ValueCursor) Read(p []byte) (int, error) {
 
 // Take returns the next n bytes as a view with the lifetime of the cell, and
 // advances past them.
-func (c *ValueCursor) Take(n int64) (Bytes, error) {
+func (c *ValueCursor) Take(n int) (Bytes, error) {
 	if err := c.check(); err != nil {
 		return Bytes{}, err
 	}
-	body, err := c.cursor.TakeNested(n)
+	body, err := c.cursor.TakeNested(int64(n))
 	if err != nil {
 		return Bytes{}, c.failure(err)
 	}

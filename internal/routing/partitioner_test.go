@@ -157,3 +157,23 @@ func TestPartitioners(t *testing.T) {
 		}
 	})
 }
+
+// TestLookupPartitioner checks that a class name finds the partitioner
+// registered under it, else under its last dot-separated segment.
+func TestLookupPartitioner(t *testing.T) {
+	short, full := routing.Murmur3Partitioner(), routing.CDCPartitioner()
+	registry := map[string]routing.TokenPartitioner{"Custom": short, "com.example.Exact": full, "Exact": short}
+	for name, want := range map[string]routing.TokenPartitioner{
+		"Custom":             short,
+		"com.example.Custom": short,
+		"com.example.Exact":  full,
+		"org.other.Exact":    short,
+		"com.example.":       nil,
+		"Missing":            nil,
+		"com.example.Other":  nil,
+	} {
+		if got := implRouting.LookupPartitioner(registry, name); got != want {
+			t.Errorf("LookupPartitioner(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

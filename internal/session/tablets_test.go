@@ -21,8 +21,10 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"log/slog"
 	"math"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -260,6 +262,9 @@ func TestTablets(t *testing.T) {
 	t.Run("Placement", func(t *testing.T) {
 		t.Run("FencesSharingAndOverflow", func(t *testing.T) {
 			s := testSession(t)
+			// The snapshot does not report a saturated queue; the logger does.
+			var logs syncBuffer
+			implCluster.SessionData(s).InternalLogger = slog.New(slog.NewTextHandler(&logs, nil))
 			p := s.Peripheral()
 			info := routing2.Info{Keyspace: "ks", Table: "table"}
 			first := s.Metadata()
@@ -373,6 +378,9 @@ func TestTablets(t *testing.T) {
 			}
 			p.InternalFeedbackMu.Unlock()
 			testDrain(s)
+			if !strings.Contains(logs.String(), "feedback queue saturated") {
+				t.Fatalf("a saturated feedback queue was not logged: %q", logs.String())
+			}
 			s.QueueTabletFeedback(h, s.CaptureTabletFeedback(info, s.Metadata()))
 			testDrain(s)
 			if got, _ := s.Metadata().Replicas("ks", "table", 1); len(got) != 1 {
@@ -445,4 +453,22 @@ func TestTablets(t *testing.T) {
 			}
 		})
 	})
+}
+
+// syncBuffer is a bytes.Buffer safe for concurrent writes, for a logger.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

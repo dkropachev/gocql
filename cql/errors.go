@@ -101,6 +101,11 @@ type CodecError struct {
 	Path string
 	// Stage is where the failure happened.
 	Stage CodecStage
+	// GoField is the Go field a struct mapping (ParamsOf, RowOf or
+	// StreamRowOf) maps the column or parameter to, as its type and field
+	// path, such as "main.User.Name" or "main.User.Audit.CreatedAt" for a
+	// field of an embedded struct. It is empty for any other mapping.
+	GoField string
 	// Index is the zero-based position of the column, or of the parameter.
 	// DynamicRow.At reports the position in the DynamicRow, which is the
 	// right-hand part of the row when it is decoded by PairRows. It is -1,
@@ -110,7 +115,8 @@ type CodecError struct {
 }
 
 // Error names the stage, the column's index and name, or the row or
-// parameters for an Index of -1, the member's path and the failure.
+// parameters for an Index of -1, the member's path, the Go field and the
+// failure.
 func (e *CodecError) Error() string {
 	if e.Index < 0 && e.Column == "" {
 		what := "row"
@@ -119,7 +125,23 @@ func (e *CodecError) Error() string {
 		}
 		return fmt.Sprintf("gocql: %s %s%s: %v", e.Stage, what, e.Path, e.Err)
 	}
+	if e.GoField != "" {
+		return fmt.Sprintf("gocql: %s column %d (%s)%s, field %s: %v", e.Stage, e.Index, e.Column, e.Path, e.GoField, e.Err)
+	}
 	return fmt.Sprintf("gocql: %s column %d (%s)%s: %v", e.Stage, e.Index, e.Column, e.Path, e.Err)
+}
+
+// withGoField returns err naming goField, the Go field of a struct mapping,
+// when it is a CodecError without one; the CodecError is copied, so an
+// error kept by a mapping is not changed.
+func withGoField(err error, goField string) error {
+	e, ok := err.(*CodecError) //nolint:errorlint // only the plan's own CodecError names its column
+	if !ok || goField == "" || e.GoField != "" {
+		return err
+	}
+	named := *e
+	named.GoField = goField
+	return &named
 }
 
 // Unwrap returns Err.

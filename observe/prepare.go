@@ -24,11 +24,18 @@ type PrepareStart struct {
 	Keyspace string
 	// Address is the host:port of the connection the PREPARE is sent on.
 	Address string
+	// Datacenter and Rack are the location of the host the PREPARE is sent
+	// to, as in routing.AttemptStart, and empty when the host has not
+	// reported one.
+	Datacenter, Rack string
 	// AddrPort is Address as an IP address and port, the zero AddrPort
 	// when the address is not an IP.
 	AddrPort netip.AddrPort
 	// HostID is the ID of the host the PREPARE is sent to.
 	HostID cql.UUID
+	// ShardID is the shard of the connection the PREPARE is sent on, set
+	// when the host is shard-aware, as in metadata.Target.ShardID.
+	ShardID cql.Option[uint32]
 	// SessionID identifies the session, as RequestStart.SessionID does.
 	SessionID cql.UUID
 	// RequestID is the ID of the request whose execution sends the
@@ -54,6 +61,9 @@ type PrepareStart struct {
 type PrepareEvent struct {
 	// Err is the PREPARE's error, or nil when it succeeded.
 	Err error
+	// Finished is when the PREPARE's outcome arrived; Finished minus
+	// Started is Latency.
+	Finished time.Time
 	// PrepareStart is the PREPARE, as the Prepare hook received it.
 	PrepareStart
 	// Latency is the time from sending the PREPARE to its outcome.

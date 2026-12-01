@@ -35,7 +35,7 @@ func compileUntracked(s *Session, options execopt.Options) (execopt.CompiledOpti
 // the public form can get wrong: a Now out of the protocol's range.
 func internalOptions(o execopt.Options) (implSession.Options, error) {
 	v := implSession.Options{
-		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.EngineOf(o.Routing), CQLTraceSampler: o.CQLTraceSampler, Observer: o.Observer, Keyspace: o.Keyspace,
+		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.EngineOf(o.Routing), CQLTraceSampler: o.CQLTraceSampler, Observer: o.Observer,
 		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout,
 		Prefetch: prefetchPages(o.Prefetch), PageSize: o.PageSize, Target: o.Target,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
@@ -72,7 +72,7 @@ func pageSize32(pageSize int) (int32, error) {
 //
 //go:noinline
 func pageSizeRange() error {
-	return &cql.ValidationError{Field: "page size", Err: errors.New("must not be negative or above cql.Unpaged")}
+	return &cql.ValidationError{Field: "pageSize", Err: errors.New("must not be negative or above cql.Unpaged")}
 }
 
 // tooManyPrepareOptions is the error of a call given more than one

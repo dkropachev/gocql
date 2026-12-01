@@ -133,25 +133,27 @@ func TestConfig(t *testing.T) {
 	})
 
 	t.Run("PagingSettings", func(t *testing.T) {
-		t.Run("ManualAndBatchExplicit", func(t *testing.T) {
+		t.Run("ManualAndBatchIgnorePaging", func(t *testing.T) {
 			s, _, _ := runtimeTestSession(t, 0)
 			b := runtimeQuery(t)
 			defer b.Close()
-			if _, err := InternalCompileOptions(s, Options{PageSize: implCql.Unpaged, Prefetch: implCql.Option[int]{Set: true, Value: 1}}); !hasErrorType[*settings.UnsupportedSettingError](err) {
+			_, err := InternalCompileOptions(s, Options{PageSize: implCql.Unpaged, Prefetch: implCql.Option[int]{Set: true, Value: 1}})
+			if v, ok := errors.AsType[*implCql.ValidationError](err); !ok || v.Field != "Prefetch" || !hasErrorType[*settings.UnsupportedSettingError](err) {
 				t.Fatal("unpaged with prefetch", err)
 			}
-			_, err := RunPage(context.Background(), s, b, implCql.StartPage(), 0, testOptions(Options{Prefetch: implCql.Option[int]{Set: true, Value: 1}}))
-			if !hasErrorType[*settings.UnsupportedSettingError](err) {
-				t.Fatal(err)
+			// RunPage never prefetches, and a BATCH response is a single
+			// page, so their paging options are ignored: the calls get past
+			// validation to look for a connection, which this session lacks.
+			_, err = RunPage(context.Background(), s, b, implCql.StartPage(), 0, testOptions(Options{Prefetch: implCql.Option[int]{Set: true, Value: 1}}))
+			if hasErrorType[*implCql.ValidationError](err) || !errors.Is(err, cqlerr.ErrNoConnections) {
+				t.Fatal("RunPage with prefetch:", err)
 			}
 			var batch Batch
 			if err := InternalAddBound(&batch, s, b); err != nil {
 				t.Fatal(err)
 			}
-			// A BATCH response is a single page: a batch rejects a page size
-			// before anything is sent.
 			_, err = InternalWrapSession(s).RunBatch(context.Background(), &batch, implCql.Row[implCql.EmptyRow](), testOptions(Options{PageSize: 1}))
-			if v, ok := errors.AsType[*implCql.ValidationError](err); !ok || v.Field != "PageSize" {
+			if hasErrorType[*implCql.ValidationError](err) || !errors.Is(err, cqlerr.ErrNoConnections) {
 				t.Fatal("batch with a page size:", err)
 			}
 		})

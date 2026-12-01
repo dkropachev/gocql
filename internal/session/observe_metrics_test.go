@@ -278,7 +278,7 @@ func TestBoundValuesView(t *testing.T) {
 	if n != 2 || plain.String() != "id=42, secret='hunter2'" || redacted.String() != "id=42, secret=<redacted>" {
 		t.Fatalf("%d values: %q, redacted %q", n, plain.String(), redacted.String())
 	}
-	if start.PageSize != 10 || start.ID == 0 || start.BatchStatements != nil {
+	if start.PageSize != 10 || start.ID == 0 || start.BatchStatements != nil || start.Batch.Set {
 		t.Fatalf("start %+v", start)
 	}
 }
@@ -433,6 +433,7 @@ func TestObserverEventsCarryStartAndLocation(t *testing.T) {
 	var ended observe.RequestEvent
 	var values int
 	var attempt routing2.AttemptStart
+	var attemptEnd routing2.AttemptEvent
 	end := func(e observe.RequestEvent) { ended, values = e, e.Values.Len() }
 	hooks := observe.Hooks{
 		Request: func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
@@ -440,7 +441,7 @@ func TestObserverEventsCarryStartAndLocation(t *testing.T) {
 		},
 		Attempt: func(_ context.Context, start routing2.AttemptStart) func(routing2.AttemptEvent) {
 			attempt = start
-			return nil
+			return func(e routing2.AttemptEvent) { attemptEnd = e }
 		},
 	}
 	if _, err := Exec(context.Background(), s, b, testOptions(Options{Observer: hooks, PageSize: 10})); err != nil {
@@ -454,5 +455,9 @@ func TestObserverEventsCarryStartAndLocation(t *testing.T) {
 	}
 	if attempt.SessionID != (cql.UUID{15: 9}) || attempt.SessionID != s.ID() || attempt.RequestID != ended.ID {
 		t.Fatalf("AttemptStart of session %v request %d, want session %v request %d", attempt.SessionID, attempt.RequestID, s.ID(), ended.ID)
+	}
+	// An attempt's end, like a request's, says when it finished.
+	if attemptEnd.Finished.IsZero() || !attemptEnd.Finished.Equal(attemptEnd.Started.Add(attemptEnd.Latency)) || attemptEnd.Finished.After(ended.Finished) {
+		t.Fatalf("AttemptEvent started %v finished %v after %v; request finished %v", attemptEnd.Started, attemptEnd.Finished, attemptEnd.Latency, ended.Finished)
 	}
 }

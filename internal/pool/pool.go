@@ -369,8 +369,9 @@ func (pool *InternalHostConnPool) InternalReserveStreamWithLimits(ctx context.Co
 	for {
 		pool.InternalMu.RLock()
 		if pool.InternalClosed {
+			err := pool.reservationClosedErr()
 			pool.InternalMu.RUnlock()
-			return nil, cqlerr.ErrClosed
+			return nil, err
 		}
 		var candidates []*transport.Conn
 		if p, ok := pool.InternalConnPicker.(*InternalTypedConnPicker); ok {
@@ -458,8 +459,9 @@ func (pool *InternalHostConnPool) InternalReserveStreamWithLimits(ctx context.Co
 		}
 		pool.InternalMu.Lock()
 		if pool.InternalClosed {
+			err := pool.reservationClosedErr()
 			pool.InternalMu.Unlock()
-			return nil, cqlerr.ErrClosed
+			return nil, err
 		}
 		if pool.reservationChanged == nil {
 			pool.reservationChanged = make(chan struct{})
@@ -481,7 +483,10 @@ func (pool *InternalHostConnPool) InternalReserveStreamWithLimits(ctx context.Co
 		case <-ctx.Done():
 			return nil, transport.ContextError(ctx)
 		case <-pool.InternalRepairCtx.Done():
-			return nil, cqlerr.ErrClosed
+			pool.InternalMu.RLock()
+			err := pool.reservationClosedErr()
+			pool.InternalMu.RUnlock()
+			return nil, err
 		case <-changed:
 		}
 	}

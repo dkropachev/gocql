@@ -35,6 +35,9 @@ func InternalCloneV2TLSConfig(source *tls.Config) *tls.Config {
 
 type UnsupportedSettingError = cqlerr.UnsupportedSettingError
 
+// UnsupportedSetting is connectivity.UnsupportedSetting.
+var UnsupportedSetting = connectivity.UnsupportedSetting
+
 // InternalUnixSocketPath reports the Unix socket contactPoints name, if any.
 func InternalUnixSocketPath(contactPoints []string) (string, error) {
 	return connectivity.UnixSocketPath(contactPoints)

@@ -44,7 +44,7 @@ var gridVerbs = map[string][]string{
 // gridExceptions.
 var gridNonExecution = map[string][]string{
 	"Session": {
-		"AwaitSchemaAgreement", "Close", "Closed", "CompileOptions", "DefaultProfile", "Dialect",
+		"AwaitSchemaAgreement", "Close", "Closed", "CompileOptions", "Defaults", "Dialect",
 		"HostMetrics", "ID", "LoadPlacement", "Metadata", "Metrics", "MustCompileOptions", "Prepare", "PrepareStream",
 		"RefreshMetadata", "Subscribe", "UnpreparedAddToBatch", "UnpreparedApply", "UnpreparedCommand", "Wait", "WaitMetadata",
 	},

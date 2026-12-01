@@ -2,8 +2,9 @@
 
 Speculation starts another attempt of a request on the next host of its plan
 when the first one is slow, and returns whichever answers first. It is off by
-default. Set a profile's policy with `ProfileBuilder.WithSpeculation` to a
-`retry.SpeculationPolicy`; nil disables it. `Delay` receives a
+default. Set the `Speculation` of the session's execution defaults
+(`config.ConfigBuilder.WithDefaults`) to a `retry.SpeculationPolicy`;
+`retry.NoSpeculation{}` turns it off. `Delay` receives a
 `retry.Speculation` and returns how long to wait before starting another
 attempt and whether to start one at all. The `Speculation` holds the attempts
 started so far, the time since the first, the statement's keyspace, table and
@@ -18,7 +19,7 @@ does.
 `retry.FixedSpeculation{After: d, MaxAttempts: n}` starts another attempt
 every `d` until `n` attempts have started, as v1's
 `SimpleSpeculativeExecution` did; a `MaxAttempts` of zero means two, one
-speculative attempt. `After` must be positive: a profile or
+speculative attempt. `After` must be positive: execution defaults or
 `execopt.Options` whose `FixedSpeculation` leaves it zero fails with a
 `cql.ValidationError` (`Field` `"FixedSpeculation.After"`), since it would
 start every attempt at once. Use `time.Nanosecond` to hedge at once.
@@ -30,19 +31,19 @@ start every attempt at once. Use `time.Nanosecond` to hedge at once.
 speculation := retry.SpeculationPolicyFunc(func(s retry.Speculation) (time.Duration, bool) {
 	delay := max(s.LatencyP95, 10*time.Millisecond)
 	deadline, bounded := s.Context.Deadline()
-	if s.Started >= 2 || bounded && time.Until(deadline) < delay {
+	if s.AttemptsStarted >= 2 || bounded && time.Until(deadline) < delay {
 		return 0, false
 	}
 	return delay, true
 })
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
-	WithDefaultProfile(config.NewProfile().WithSpeculation(speculation)).
+	WithDefaults(execopt.Options{Speculation: speculation}).
 	Build()
 ```
 
-`execopt.Options.Speculation` replaces the profile's policy for the executions
-that carry it, nil keeps the profile's, and `retry.NoSpeculation{}` turns
-speculation off. To speculate only some statements, leave the profile without
+`execopt.Options.Speculation` replaces the default policy for the executions
+that carry it, nil keeps the default, and `retry.NoSpeculation{}` turns
+speculation off. To speculate only some statements, leave the defaults without
 a policy and set one on those statements; to exempt a few, do the opposite:
 
 <!-- snippet
@@ -69,8 +70,8 @@ it is absent.
 
 A request speculates only when it is idempotent and known to be ordinary.
 Mark a statement idempotent with `Statement.WithIdempotent(true)`, which its prepared
-statement, workers and batch members carry, or every statement a profile runs
-with `ProfileBuilder.WithIdempotent(true)`; `execopt.Options.Idempotent`, when
+statement, workers and batch members carry, or every ordinary statement with
+execution defaults whose `Idempotent` is `cql.Some(true)`; `execopt.Options.Idempotent`, when
 set, overrides both for one execution. A statement is classified when it is
 prepared or bound: one read
 with `cql.CASRows`, or an INSERT, UPDATE, DELETE or BATCH with `IF` in its
@@ -80,16 +81,17 @@ prepared metadata.
 Conditional statements, requests with SERIAL or LOCAL_SERIAL
 consistency, and batches that hold a conditional member never
 speculate; an idempotent batch of ordinary members can. Streams never
-speculate or prefetch, whatever their profile says.
+speculate or prefetch, whatever their options say.
 
 A request whose policy is set but that cannot speculate says why in
 `cql.Result.SpeculationSkipped`, on success and in `ExecutionError.Result`:
 `cql.SpeculationSkippedConditional` or `cql.SpeculationSkippedNotIdempotent`.
 A `Prepared.With` view whose `execopt.Options.Speculation` names a policy for a
 statement that cannot speculate, by the view's own options, the statement and
-the profile, is a mistake found once: every call of the view, and its
+the session's defaults, is a mistake found once: every call of the view, and its
 `Worker`, fails with a `cql.ValidationError` before sending. Speculation that
-comes from a profile serves many statements, so it is only reported per call.
+comes from the session's defaults serves many statements, so it is only
+reported per call.
 
 Concurrent branches share serialized plan advancement and the same encoded
 input owner. Losing attempts are cancelled and drain before borrowed input can
@@ -98,7 +100,7 @@ be reused. Request results and observers account for every started attempt:
 `metrics.Snapshot.Speculations` counts them. When an attempt fails, the
 retry policy's `retry.Attempt` reports whether it was speculative
 (`Speculative`) and how many of the page's other attempts are still pending
-(`InFlight`); `Attempt.Attempt`, `Attempt.Started` and
+(`InFlight`); `Attempt.Attempt`, `Attempt.AttemptsStarted` and
 `retry.Safe.MaxAttempts` count speculative attempts with the others, so
 `retry.Safe` starts no retry once the attempts started reach `MaxAttempts`,
 even while one of them is still running. Disabled speculation allocates no scheduler or

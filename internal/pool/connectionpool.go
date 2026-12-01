@@ -37,6 +37,7 @@ import (
 	"log/slog"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/endpoint"
 	"github.com/scylladb/gocql/v2/internal/connectivity"
 	"github.com/scylladb/gocql/v2/internal/logging"
@@ -310,7 +311,7 @@ func (p *InternalPolicyConnPool) Close() {
 	}
 	p.InternalMu.Unlock()
 	for _, pool := range pools {
-		pool.Close()
+		pool.closeForSession()
 	}
 }
 
@@ -327,7 +328,7 @@ func (p *InternalPolicyConnPool) InternalEnsureHost(host *implEndpoint.HostInfo)
 		pool.InternalCounters = p.countersLocked(hostID)
 		if p.closed {
 			p.InternalMu.Unlock()
-			pool.Close()
+			pool.closeForSession()
 			return pool
 		}
 
@@ -394,7 +395,12 @@ type InternalHostConnPool struct {
 	// emptyErr, guarded by InternalMu, is the error of the last fill that
 	// left the pool with no connection, cleared once one opens; Connect
 	// reports it when no pool opened any.
-	emptyErr     error
+	emptyErr error
+	// closeErr is what a stream reservation waiting on the closed pool
+	// returns: cqlerr.ErrConnectionClosed when the host's pool closed, as
+	// on the host's removal, so that the request can move to another host,
+	// and cqlerr.ErrClosed when the session closed. Guarded by InternalMu.
+	closeErr     error
 	InternalHost *implEndpoint.HostInfo
 	// InternalCounters counts the attempts sent on the pool's connections
 	// and the connections it opens, for Session.HostMetrics. The policy
@@ -555,14 +561,34 @@ func (pool *InternalHostConnPool) InFlight() int {
 	return size
 }
 
-// Close the connection pool
-func (pool *InternalHostConnPool) Close() {
+// Close closes the connection pool for its host, as when the host is
+// removed: a stream reservation waiting on it fails with
+// cqlerr.ErrConnectionClosed.
+func (pool *InternalHostConnPool) Close() { pool.closeWith(cqlerr.ErrConnectionClosed) }
+
+// closeForSession closes the connection pool because its session closed: a
+// stream reservation waiting on it fails with cqlerr.ErrClosed.
+func (pool *InternalHostConnPool) closeForSession() { pool.closeWith(cqlerr.ErrClosed) }
+
+// reservationClosedErr returns the error of a stream reservation that found
+// the pool closed, or its repair context ended: closeErr, or
+// cqlerr.ErrClosed when the session's context ended before the pool
+// closed. The caller holds InternalMu.
+func (pool *InternalHostConnPool) reservationClosedErr() error {
+	if pool.closeErr == nil {
+		return cqlerr.ErrClosed
+	}
+	return pool.closeErr
+}
+
+func (pool *InternalHostConnPool) closeWith(err error) {
 	pool.InternalMu.Lock()
 	if pool.InternalClosed {
 		pool.InternalMu.Unlock()
 		return
 	}
 	pool.InternalClosed = true
+	pool.closeErr = err
 	pool.InternalState = InternalPoolClosed
 	pool.generation++
 	pool.signalReservationLocked()

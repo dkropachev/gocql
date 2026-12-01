@@ -83,3 +83,36 @@ their defaults (`internal/routing.DefaultLatencyTuning`).
 Deferred because adding fields to `LatencyOptions` later is a compatible
 change. Reconsider when a user shows a workload the defaults penalize wrongly,
 such as hosts that answer too rarely to reach 50 samples.
+
+## Binding a map or a slice by the prepared markers
+
+`cql.DynamicRow.Map` reads a row into a `map[string]any`, but nothing binds
+one: v1's gocqlx had `BindMap`. A `cql.ParamsMap()` binder that encodes each
+value with the codec its marker's prepared type selects would close that gap
+for dynamic tooling. Deferred because it needs a per-call type switch that the
+rest of the mapping API avoids, and it adds API only. Reconsider when users
+port gocqlx `BindMap` code.
+
+## The schema change a DDL statement reported
+
+The engine parses a SCHEMA_CHANGE result to decide whether to wait for schema
+agreement, but `cql.Result` does not expose it, so a migration tool cannot
+tell "created" from "already existed" after `CREATE ... IF NOT EXISTS`. A
+`Result.SchemaChange cql.Option[cql.SchemaChange]` would carry the change,
+target, keyspace, name and argument types. Deferred because no other driver
+exposes it directly and it is a compatible addition.
+
+## Reading the sessions of a multi-page trace in parallel
+
+`cqltrace.FetchAll` reads one trace session at a time, each waiting at least
+the settle delay, so a traced request of N pages takes N times that. Reading
+them in parallel changes behaviour only. Deferred because it is speed, not
+correctness.
+
+## A typed NULL for DecodeRow
+
+`cql.DecodeRow` with a NULL column needs
+`cql.ValueOf(cql.TextType, cql.MustCodecOf[*string](), nil)`, because
+`cql.NullValue()` is untyped. A typed-null constructor, or a `DecodeRow` that
+takes column specs beside the values, would fix that. Deferred as a
+compatible addition with little use outside tests.

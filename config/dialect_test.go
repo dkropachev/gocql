@@ -94,6 +94,14 @@ func TestScyllaOnlySettings(t *testing.T) {
 				if cqlerr.KindOf(err) != cqlerr.KindInvalid {
 					t.Fatalf("%v: kind %v", d, cqlerr.KindOf(err))
 				}
+				// One errors.As for a ValidationError covers it, and it
+				// matches errors.ErrUnsupported.
+				if invalid, ok := errors.AsType[*cql.ValidationError](err); !ok || invalid.Field != tc.setting || !errors.Is(err, errors.ErrUnsupported) {
+					t.Fatalf("%v: Build = %v, want a ValidationError for %q that is errors.ErrUnsupported", d, err, tc.setting)
+				}
+			}
+			if !errors.Is(&cqlerr.UnsupportedSettingError{}, errors.ErrUnsupported) || (&cqlerr.UnsupportedSettingError{}).Is(cqlerr.ErrClosed) {
+				t.Fatal("UnsupportedSettingError.Is")
 			}
 			mustBuildConfig(t, tc.choose(New(ScyllaV4, "127.0.0.1")))
 		})

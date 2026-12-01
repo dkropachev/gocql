@@ -30,8 +30,9 @@ type passwordAuth struct {
 // sends them to any server that asks, as v1's PasswordAuthenticator did with
 // no AllowedAuthenticators. Classes are compared exactly. An empty
 // username, or credentials that contain NUL, cannot be sent, and
-// config.ConfigBuilder.Build rejects them through Validate. A server that names a class allowed does not list
-// fails the connection with an error that wraps ErrNotAllowed.
+// config.ConfigBuilder.Build rejects them through Validate. When allowed
+// is not empty, a server that names a class outside it fails the connection
+// with an error wrapping ErrNotAllowed.
 func Password(username, password string, allowed ...string) Provider {
 	return passwordAuth{username: username, password: password, allowed: slices.Clone(allowed)}
 }

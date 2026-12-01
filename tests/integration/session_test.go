@@ -675,7 +675,7 @@ func TestSession(t *testing.T) {
 						{
 							name: "Timeout",
 							getCluster: func() config.Config {
-								return mustBuild(t, editDefaultProfile(createV2ClusterWithout(fixtureTimeout), func(p *config.ProfileBuilder) { p.WithExecutionTimeout(lowTimeout) }))
+								return mustBuild(t, editDefaults(createV2ClusterWithout(fixtureTimeout), func(o *execopt.Options) { o.ExecutionTimeout = cql.Some(lowTimeout) }))
 							},
 							connect: Pass,
 							// Above 1ns the query can complete before the deadline fires,
@@ -724,7 +724,7 @@ func TestSession(t *testing.T) {
 						{
 							name: "AllTimeouts",
 							getCluster: func() config.Config {
-								return mustBuild(t, editDefaultProfile(createV2ClusterWithout(fixtureTimeout), func(p *config.ProfileBuilder) { p.WithExecutionTimeout(lowTimeout) }).
+								return mustBuild(t, editDefaults(createV2ClusterWithout(fixtureTimeout), func(o *execopt.Options) { o.ExecutionTimeout = cql.Some(lowTimeout) }).
 									WithReadStallTimeout(lowTimeout).
 									WithWriteStallTimeout(lowTimeout).
 									WithMetadata(config.Metadata{Timeout: lowTimeout}))
@@ -882,7 +882,7 @@ func TestSession(t *testing.T) {
 			c := config.New(testDialect, "unix:"+socketFiles[0]).
 				WithStartup(config.Startup{CQLVersion: *flagCQL}).
 				WithSchemaChange(config.SchemaChange{Poll: 200 * time.Millisecond, Timeout: 2 * time.Minute}).
-				WithDefaultProfile(config.NewProfile().WithConsistency(cql.ConsistencyQuorum).WithExecutionTimeout(*flagTimeout).WithRetry(retry.Safe{MaxAttempts: max(1, *flagRetry+1)})).
+				WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), ExecutionTimeout: cql.Some(*flagTimeout), Retry: retry.Safe{MaxAttempts: max(1, *flagRetry+1)}}).
 				WithPool(config.PerHost{Connections: 1}).
 				WithDiscovery(false).
 				WithReconnect(unixSocketNoReconnect{}).
@@ -973,7 +973,7 @@ func TestSession(t *testing.T) {
 		// The smoke cluster speaks the dialect the suite is built for.
 		cfg := config.New(testDialect, strings.Split(v2SmokeOption("cluster", "127.0.20.1,127.0.20.2,127.0.20.3"), ",")...).
 			WithConfigReport(false).
-			WithDefaultProfile(config.NewProfile().WithExecutionTimeout(30 * time.Second).WithConsistency(cql.ConsistencyLocalQuorum))
+			WithDefaults(execopt.Options{ExecutionTimeout: cql.Some(30 * time.Second), Consistency: cql.Some(cql.ConsistencyLocalQuorum)})
 		switch v2SmokeOption("compressor", "no-compression") {
 		case "lz4":
 			cfg.WithCompression(config.LZ4Compression)

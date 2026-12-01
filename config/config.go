@@ -14,11 +14,10 @@ import (
 	"github.com/scylladb/gocql/v2/auth"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/endpoint"
-	implRouting "github.com/scylladb/gocql/v2/internal/routing"
+	"github.com/scylladb/gocql/v2/execopt"
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/observe"
-	"github.com/scylladb/gocql/v2/retry"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -40,7 +39,7 @@ type Config struct {
 // heartbeat timeout, Metadata.Timeout and SchemaChange's Timeout and Poll.
 // An optional feature treats zero as off: the read and write stall
 // timeouts, the log rate limit, the prepared statement cache, error
-// statement text and the profile's timeouts. A cql.Option field, such as
+// statement text and the execution defaults' timeouts. A cql.Option field, such as
 // Metadata.Refresh or Heartbeat.Interval, keeps its default while unset, and
 // a set zero turns it off. So a value left unset in a flag, an environment
 // variable or a file can be passed as is. Build rejects a negative
@@ -48,12 +47,12 @@ type Config struct {
 // provider or policy restores the driver's default; the one exception is
 // WithTimestampGenerator, where nil sends no client timestamp.
 // The timeouts set here bound connections, lookups and metadata requests; a
-// request's own time limit is an execution default, ProfileBuilder.WithExecutionTimeout
-// on the profile WithDefaultProfile sets.
+// request's own time limits are execution defaults, the ExecutionTimeout and
+// PageTimeout of the execopt.Options WithDefaults sets.
 // A ConfigBuilder is not safe for concurrent use. Start one with New: Build
 // rejects a zero ConfigBuilder with a cql.ValidationError.
 type ConfigBuilder struct {
-	profile         *ProfileBuilder
+	defaults        execopt.Options
 	pool            Pool
 	startup         Startup
 	tls             TLS
@@ -77,7 +76,7 @@ type ConfigBuilder struct {
 // a cql.ValidationError whose Field is "New" (or "WithContactPoints" once
 // that replaced them).
 func New(dialect Dialect, contactPoints ...string) *ConfigBuilder {
-	return &ConfigBuilder{settings: implSettings.DefaultConfig(contactPoints...), profile: NewProfile(), dialect: dialect, started: true}
+	return &ConfigBuilder{settings: implSettings.DefaultConfig(contactPoints...), dialect: dialect, started: true}
 }
 
 // Clone returns an independent copy of the builder, so a shared base can be
@@ -88,10 +87,7 @@ func New(dialect Dialect, contactPoints ...string) *ConfigBuilder {
 func (b *ConfigBuilder) Clone() *ConfigBuilder {
 	c := *b
 	c.settings = b.settings.Snapshot()
-	if b.profile != nil {
-		profile := *b.profile
-		c.profile = &profile
-	}
+	c.defaults.CustomPayload = slices.Clone(b.defaults.CustomPayload)
 	c.metadata.Keyspaces = slices.Clone(b.metadata.Keyspaces)
 	c.metadata.IgnoreEvents = slices.Clone(b.metadata.IgnoreEvents)
 	c.routes = slices.Clone(b.routes)
@@ -99,8 +95,9 @@ func (b *ConfigBuilder) Clone() *ConfigBuilder {
 }
 
 // Build validates the final settings and returns the Config or the first
-// validation error. A setting the dialect does not support fails with a
-// cqlerr.UnsupportedSettingError. Later calls on the builder do not affect
+// validation error, a cql.ValidationError whose Field names the setter. A
+// setting the dialect does not support wraps a cqlerr.UnsupportedSettingError
+// in it. Later calls on the builder do not affect
 // the returned Config.
 func (b *ConfigBuilder) Build() (Config, error) {
 	if !b.started {
@@ -117,10 +114,10 @@ func (b *ConfigBuilder) Build() (Config, error) {
 			settings.Port = port
 		}
 	}
-	if b.profile == nil || !b.profile.started {
-		return Config{}, &cql.ValidationError{Field: "WithDefaultProfile", Err: errors.New("zero ProfileBuilder; start one with config.NewProfile")}
+	profile, err := defaultsProfile(b.defaults)
+	if err != nil {
+		return Config{}, err
 	}
-	profile := b.profile.profile
 	settings.DefaultProfile = &profile
 	settings.ClientRoutes = clientRoutesOptions(b.routes)
 	if path, _ := implSettings.InternalUnixSocketPath(settings.ContactPoints); path != "" {
@@ -305,7 +302,8 @@ func (b *ConfigBuilder) WithDNSTimeout(d time.Duration) *ConfigBuilder {
 // WithReadStallTimeout drops a connection that delivers no bytes for d, so
 // the requests waiting on a node that stopped answering fail and can retry
 // elsewhere. It bounds a stalled socket, not a request: a request's time
-// limit is the profile's ProfileBuilder.WithPageTimeout and WithExecutionTimeout.
+// limit is the PageTimeout and ExecutionTimeout of the execution defaults
+// (WithDefaults) and of its execopt.Options.
 // Default none.
 func (b *ConfigBuilder) WithReadStallTimeout(d time.Duration) *ConfigBuilder {
 	b.settings.ReadTimeout = d
@@ -314,7 +312,8 @@ func (b *ConfigBuilder) WithReadStallTimeout(d time.Duration) *ConfigBuilder {
 
 // WithWriteStallTimeout drops a connection that accepts no bytes for d. It
 // bounds a stalled socket, not a request: a request's time limit is the
-// profile's ProfileBuilder.WithPageTimeout and WithExecutionTimeout. Default none.
+// PageTimeout and ExecutionTimeout of the execution defaults (WithDefaults)
+// and of its execopt.Options. Default none.
 func (b *ConfigBuilder) WithWriteStallTimeout(d time.Duration) *ConfigBuilder {
 	b.settings.WriteTimeout = d
 	return b
@@ -377,7 +376,7 @@ func (b *ConfigBuilder) WithDiscovery(on bool) *ConfigBuilder {
 
 // WithLocalDatacenter sets the session's local datacenter. Every built-in
 // routing policy whose routing.Options name no datacenter of their own, the
-// default profile's and every other profile's alike, prefers replicas there
+// the session's default and any an execution sets alike, prefers replicas there
 // and, unless routing.RemoteOptions.Allow is set, routes only there. Connect
 // fails when the cluster has no eligible host in dc. Set it on a cluster with more than one
 // datacenter: the default LOCAL_QUORUM consistency is local to the
@@ -505,8 +504,13 @@ func (b *ConfigBuilder) WithSchemaChange(change SchemaChange) *ConfigBuilder {
 
 // WithPartitioner sets the token partitioner for the partitioner class name,
 // next to the built-in Murmur3 and CDC partitioners; a built-in name is
-// replaced. A table's partitioner class picks the partitioner, so one that no
-// table names, such as the CDC partitioner on Cassandra, is never used.
+// replaced. The name is a class name as the server reports it, in
+// system.local's partitioner column and in a table's partitioner option,
+// such as "com.example.CustomPartitioner"; a class whose full name is not
+// registered also matches the last dot-separated segment of its name, so
+// "CustomPartitioner" serves it too. A table's partitioner class picks the
+// partitioner, so one that no table names, such as the CDC partitioner on
+// Cassandra, is never used.
 // Build rejects an empty name or a nil partitioner. Default the built-in
 // partitioners only.
 func (b *ConfigBuilder) WithPartitioner(name string, partitioner routing.TokenPartitioner) *ConfigBuilder {
@@ -514,31 +518,6 @@ func (b *ConfigBuilder) WithPartitioner(name string, partitioner routing.TokenPa
 		b.settings.Partitioners = make(map[string]routing.TokenPartitioner)
 	}
 	b.settings.Partitioners[name] = partitioner
-	return b
-}
-
-// WithDefaultProfile replaces the complete execution defaults, which every
-// execution starts from and its execopt.Options override, with the ones
-// profile has chosen so far:
-//
-//	config.New(config.ScyllaV4, "10.0.0.1").
-//		WithDefaultProfile(config.NewProfile().WithConsistency(cql.ConsistencyOne))
-//
-// The builder is copied now, so later calls on it do not reach this
-// configuration; policy objects stay shared. Build validates the profile as
-// ProfileBuilder.Validate does, and the cql.ValidationError it returns names
-// the profile's setter, such as "WithPageSize", in its Field; a zero
-// ProfileBuilder fails with Field "WithDefaultProfile". To change a few
-// settings of a built configuration's profile, derive the builder with
-// Config.DefaultProfile and Profile.Builder. A nil profile restores the
-// default, the profile NewProfile starts.
-func (b *ConfigBuilder) WithDefaultProfile(profile *ProfileBuilder) *ConfigBuilder {
-	if profile == nil {
-		b.profile = NewProfile()
-		return b
-	}
-	copied := *profile
-	b.profile = &copied
 	return b
 }
 
@@ -666,17 +645,6 @@ func (c Config) String() string {
 	return w.String()
 }
 
-// DefaultProfile returns the execution defaults every statement starts
-// from: the profile WithDefaultProfile chose, or the driver's. Derive
-// another profile from it with Profile.Builder. The zero Config returns the
-// zero Profile, which is not built.
-func (c Config) DefaultProfile() Profile {
-	if c.settings == nil || c.settings.DefaultProfile == nil {
-		return Profile{}
-	}
-	return publicProfile(*c.settings.DefaultProfile)
-}
-
 // Observer returns the hooks WithObserver chose, which every execution of a
 // session connected with c calls unless its execopt.Options.SessionObserver
 // is cql.Some(false); the zero Hooks without them or for the zero Config.
@@ -694,182 +662,4 @@ func (c Config) resolved() (implSettings.Config, error) {
 		return implSettings.Config{}, &cql.ValidationError{Field: "Config", Err: errors.New("zero Config; build one with config.New")}
 	}
 	return *c.settings, nil
-}
-
-// ProfileBuilder assembles execution defaults. Settings that are not chosen
-// keep the driver's defaults: LOCAL_QUORUM, LOCAL_SERIAL, 30s for each page
-// and no limit on the whole execution, 5000-row pages,
-// one page prefetched, token-aware routing and safe retries. The last call
-// for a setting wins. Start one with NewProfile, or derive one from a Profile
-// with Profile.Builder: a zero ProfileBuilder has none of those defaults, and
-// Validate rejects it with a cql.ValidationError. Setters change the builder
-// they are called on, so to derive several profiles from one base, Clone the
-// base for each:
-//
-//	base := config.NewProfile().WithConsistency(cql.ConsistencyLocalQuorum)
-//	reads := base.Clone().WithPageSize(1000)
-//	writes := base.Clone().WithIdempotent(true)
-type ProfileBuilder struct {
-	profile implSettings.Profile
-	// started reports that NewProfile or ConfigBuilder made the builder.
-	started bool
-}
-
-// NewProfile starts a profile from the driver's defaults, which
-// ProfileBuilder lists, not from any session's: to change a few settings of
-// the profile a session runs with, start from
-// gocql.Session.DefaultProfile().Builder() or Config.DefaultProfile().Builder()
-// instead. To change settings for some executions only, set the matching
-// execopt.Options fields.
-func NewProfile() *ProfileBuilder {
-	return &ProfileBuilder{profile: *implSettings.DefaultConfig().DefaultProfile, started: true}
-}
-
-// Clone returns an independent copy of the builder: settings chosen on the
-// copy do not reach p, and those chosen on p later do not reach the copy.
-// Policies and the trace sampler stay shared. The clone of a nil or zero
-// ProfileBuilder is a zero ProfileBuilder, which Validate rejects.
-func (p *ProfileBuilder) Clone() *ProfileBuilder {
-	if p == nil {
-		return &ProfileBuilder{}
-	}
-	c := *p
-	return &c
-}
-
-// Validate checks the profile as ConfigBuilder.WithDefaultProfile does when
-// it takes the builder, so a package-level
-// profile can be checked early, such as in a test. The
-// cql.ValidationError of a setting names its setter in Field, such as
-// "WithPageSize"; a nil or zero ProfileBuilder, or one derived from a
-// Profile the driver did not return, fails with Field "Profile".
-func (p *ProfileBuilder) Validate() error {
-	_, err := p.engineProfile()
-	return err
-}
-
-// engineProfile validates p, as Validate describes, and returns its
-// profile.
-func (p *ProfileBuilder) engineProfile() (implSettings.Profile, error) {
-	if p == nil || !p.started {
-		return implSettings.Profile{}, &cql.ValidationError{Field: "Profile", Err: errors.New("zero ProfileBuilder; start one with config.NewProfile")}
-	}
-	if err := p.profile.ValidateProfile(); err != nil {
-		return implSettings.Profile{}, err
-	}
-	return p.profile, nil
-}
-
-// WithConsistency sets the consistency level. Default LOCAL_QUORUM.
-func (p *ProfileBuilder) WithConsistency(c cql.Consistency) *ProfileBuilder {
-	p.profile.Consistency = c
-	return p
-}
-
-// WithSerialConsistency sets the serial consistency of conditional statements:
-// SERIAL or LOCAL_SERIAL. Default LOCAL_SERIAL. Every request carries one:
-// v1's option to send none is gone, since a conditional statement needs one
-// and other statements ignore it.
-func (p *ProfileBuilder) WithSerialConsistency(c cql.Consistency) *ProfileBuilder {
-	p.profile.SerialConsistency = cql.Some(c)
-	return p
-}
-
-// WithExecutionTimeout bounds one execution, including retries, every page Rows
-// fetches and the time the caller spends on rows between pages, such as a
-// slow loop body over All. A set execopt.Options.ExecutionTimeout replaces it for one
-// execution, and the call's context can end the execution sooner. Zero
-// leaves executions bounded only by their context and WithPageTimeout.
-// Default none: a long scan is bounded per page, not as a whole.
-func (p *ProfileBuilder) WithExecutionTimeout(d time.Duration) *ProfileBuilder {
-	p.profile.ExecutionTimeout = d
-	return p
-}
-
-// WithPageTimeout bounds fetching one page, retries included, so it also
-// bounds a statement with one page, such as an Exec, One or batch. Time spent
-// on rows between pages does not count. A set execopt.Options.PageTimeout
-// replaces it for one execution; zero means no limit. Default 30s.
-func (p *ProfileBuilder) WithPageTimeout(d time.Duration) *ProfileBuilder {
-	p.profile.PageTimeout = d
-	return p
-}
-
-// WithPageSize sets the rows per page, 1 to cql.Unpaged; cql.Unpaged requests
-// the whole result in one response. Validate rejects any other value. Default
-// 5000.
-func (p *ProfileBuilder) WithPageSize(rows int) *ProfileBuilder {
-	p.profile.InternalSetPageSize(rows)
-	return p
-}
-
-// WithPrefetch chooses whether Rows request the next page as soon as a page
-// arrives (true), so they hold at most two response pages, or only when the
-// current one is consumed (false). Each, All, One, RunPage and streams never
-// prefetch. Default true.
-func (p *ProfileBuilder) WithPrefetch(on bool) *ProfileBuilder {
-	p.profile.Prefetch = prefetchPages(on)
-	return p
-}
-
-// WithRetry sets the retry policy. A nil policy restores the default;
-// retry.NeverRetry{} disables retries. Default retry.Safe{MaxAttempts: 3}.
-func (p *ProfileBuilder) WithRetry(policy retry.Policy) *ProfileBuilder {
-	if policy == nil {
-		policy = implSettings.InternalDefaultProfile().Retry
-	}
-	p.profile.Retry = policy
-	return p
-}
-
-// WithRouting sets the routing policy. A nil policy restores the default:
-// routing.NewPolicy(routing.Options{}), token-aware with shuffled replicas
-// and leader-aware for strongly consistent tables, preferring the session's
-// WithLocalDatacenter.
-func (p *ProfileBuilder) WithRouting(policy routing.Policy) *ProfileBuilder {
-	if policy == nil {
-		p.profile.Routing = implSettings.DefaultRouting()
-		return p
-	}
-	p.profile.Routing = implRouting.EngineOf(policy)
-	return p
-}
-
-// WithIdempotent chooses whether every statement the profile runs is safe to
-// run more than once, as cql.Statement.Idempotent marks one statement: with
-// true, retry.Safe retries and speculation applies to all of them. With
-// false, each statement's own Idempotent decides. execopt.Options.Idempotent
-// overrides both for one execution. It is v1's ClusterConfig
-// DefaultIdempotence. Default false.
-func (p *ProfileBuilder) WithIdempotent(on bool) *ProfileBuilder {
-	p.profile.Idempotent = on
-	return p
-}
-
-// WithCQLTraceSampler sets a function the driver asks, once per request as
-// it is admitted, whether to record a server-side CQL trace session of the
-// request's attempts, so that a sample of production traffic can be traced
-// without setting execopt.Options.CQLTrace on chosen calls. It receives the
-// request's routing.Info: its keyspace, table, token, consistency and kind.
-// A request whose options set CQLTrace is not asked: cql.Some(true) traces
-// it and cql.Some(false) does not. The
-// function is shared by every request of the profile and must be safe for
-// concurrent use and fast: it runs on every request. Tracing writes to
-// system_traces on the cluster, so sample sparingly, such as one request in
-// a thousand. Default nil, which traces only what CQLTrace asks for.
-//
-//	var n atomic.Uint64
-//	profile := session.DefaultProfile().Builder().
-//		WithCQLTraceSampler(func(routing.Info) bool { return n.Add(1)%1000 == 0 })
-func (p *ProfileBuilder) WithCQLTraceSampler(sample func(routing.Info) bool) *ProfileBuilder {
-	p.profile.CQLTraceSampler = sample
-	return p
-}
-
-// WithSpeculation sets the speculative execution policy; nil disables it.
-// Default none. Only an idempotent execution of ordinary statements
-// speculates; see retry.SpeculationPolicy.
-func (p *ProfileBuilder) WithSpeculation(policy retry.SpeculationPolicy) *ProfileBuilder {
-	p.profile.Speculation = policy
-	return p
 }

@@ -50,7 +50,9 @@ func ExampleRowOf() {
 }
 
 // OneColumnOf decodes a one-column result into a value, with the codec
-// its Go type derives, as a struct field of that type would.
+// its Go type derives, and reads a NULL the type cannot hold as its zero
+// value, as a struct field of that type reads it; NullAsError makes the NULL
+// an error instead.
 func ExampleOneColumnOf() {
 	names := cql.OneColumnOf[[]string]()
 	_ = cql.Select("SELECT tags FROM app.posts WHERE id = ?", cql.OneParamOf[int64](), names)
@@ -61,7 +63,20 @@ func ExampleOneColumnOf() {
 		log.Fatal(err)
 	}
 	fmt.Println(tags)
-	// Output: [go cql]
+
+	nullViews, err := cql.ValueOf(cql.BigIntType, cql.MustCodecOf[*int64](), nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	null := cql.ValueField{Name: "views", Value: nullViews}
+	views, err := cql.DecodeRow(cql.OneColumnOf[int64](), null)
+	fmt.Println(views, err)
+	_, err = cql.DecodeRow(cql.OneColumnOf[int64](cql.NullAsError()), null)
+	fmt.Println(errors.Is(err, cql.ErrNull))
+	// Output:
+	// [go cql]
+	// 0 <nil>
+	// true
 }
 
 type counts struct {
@@ -124,8 +139,10 @@ func ExampleDynamicRows() {
 }
 
 // PairRows splits a row between two decoders, the first taking its
-// leading columns, which it must count by position: here a column the
-// struct does not map, then the struct.
+// leading columns and the second the rest. One side must count its columns
+// by position: here the first, a column the struct does not map; with the
+// struct first, PairRows(RowOf[user](), OneColumnOf[int64]()), the column
+// would be the last.
 func ExamplePairRows() {
 	rows := cql.PairRows(cql.OneColumnOf[int64](), cql.RowOf[user]())
 	_ = cql.Select("SELECT writetime(email), id, name, email FROM app.users", cql.NoParams, rows)
@@ -148,6 +165,44 @@ func ExamplePairRows() {
 	// Output:
 	// <nil>
 	// 1700000000000000 Ann ann@example.com
+}
+
+// timeRange binds the markers of a clustering range by position: the
+// server names both ck markers "ck", so a mapping by name could not tell
+// them apart.
+type timeRange struct {
+	PK   int64
+	From int32
+	To   int32
+}
+
+type ckBounds struct {
+	Low, High int32
+}
+
+// ByPosition maps a struct's fields to bind markers or result columns in
+// declaration order, for markers the server names alike and for results of
+// expressions.
+func ExampleByPosition() {
+	params := cql.ParamsOf[timeRange](cql.ByPosition())
+	rows := cql.RowOf[ckBounds](cql.ByPosition())
+	_ = cql.Select("SELECT min(ck), max(ck) FROM app.events WHERE pk = ? AND ck > ? AND ck < ?", params, rows)
+
+	_, err := params.Compile(cql.NewColumns(
+		cql.ColumnSpec{Name: "pk", Type: cql.BigIntType},
+		cql.ColumnSpec{Name: "ck", Type: cql.IntType},
+		cql.ColumnSpec{Name: "ck", Type: cql.IntType}))
+	fmt.Println(err)
+	b, err := cql.DecodeRow(rows,
+		cql.ValueField{Name: "system.min(ck)", Value: cql.IntValue(3)},
+		cql.ValueField{Name: "system.max(ck)", Value: cql.IntValue(9)})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(b.Low, b.High)
+	// Output:
+	// <nil>
+	// 3 9
 }
 
 type email string

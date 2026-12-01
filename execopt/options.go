@@ -6,38 +6,37 @@
 //
 // # Which setting wins
 //
-// A request starts from the session's default profile
-// (config.ConfigBuilder.WithDefaultProfile), and each Options field that is
-// set overrides the matching field of that profile: a cql.Option whose Set
+// A request starts from the session's execution defaults
+// (config.ConfigBuilder.WithDefaults, laid over the driver's defaults by
+// this rule), and each Options field that is set overrides the matching
+// default: a cql.Option whose Set
 // is true, a non-nil Retry, Speculation, Routing or CQLTraceSampler, a
-// non-empty Keyspace or CustomPayload, and a non-zero PageSize. A field left
+// non-empty CustomPayload, and a non-zero PageSize. A field left
 // unset keeps the session's value, so options never reset a setting they do
 // not name. Idempotent, when set, overrides the statement's
-// cql.Statement.Idempotent and the profile's Idempotent.
+// cql.Statement.Idempotent and the default Idempotent.
 //
 // The options of a call to a view made by gocql.Prepared.With are laid over
 // the view's defaults by the same rule, field by field, before they are laid
-// over the profile, so the order, lowest first, is: the session's default
-// profile, the view's fields, and the call's. Observers join, the view's
+// over the session's defaults, so the order, lowest first, is: the session's
+// defaults, the view's fields, and the call's. Observers join, the view's
 // first, and a Target replaces the view's as a unit, its shard and fallback
 // with it. The cql.Option flags, CQLTrace and SessionObserver among them,
 // let a call clear what a view sets: cql.Some(false) replaces the view's
 // cql.Some(true).
-// gocql.Prepared.With on a view lays its options over the view's defaults by
-// the same rule.
 //
-// Options.ExecutionTimeout, when set, replaces the profile's ExecutionTimeout, so it can
+// Options.ExecutionTimeout, when set, replaces the default ExecutionTimeout, so it can
 // lengthen the limit as well as shorten it, and config.Off(), a set zero,
 // removes it. The resulting limit and the call's context both bound the whole
 // execution, retries, every page Rows fetches and the time the caller spends
 // between pages included, and whichever expires first ends it.
-// Options.PageTimeout replaces the profile's PageTimeout the same way; it
+// Options.PageTimeout replaces the default PageTimeout the same way; it
 // bounds each page fetch on its own, within the execution's deadline. The
-// default profile sets a 30s PageTimeout and no ExecutionTimeout.
+// driver's defaults set a 30s PageTimeout and no ExecutionTimeout.
 //
 // Preparation takes no Options. Session.Prepare and Session.PrepareStream are
 // bounded, as a one-page execution is, by their context and the session's
-// default profile PageTimeout and ExecutionTimeout, whichever expires first. A
+// default PageTimeout and ExecutionTimeout, whichever expires first. A
 // statement the driver prepares again during an execution, after an
 // UNPREPARED error or on a host that has not seen it, is bounded by the
 // deadlines of that execution and its page.
@@ -60,34 +59,46 @@ import (
 // once; compile recurring overrides once and pass them to concurrent calls,
 // or give them to a statement with Prepared.With. Use context deadlines for
 // request time limits without rebuilding options.
+//
+// A value Session.CompileOptions rejects fails with a cql.ValidationError
+// whose Field is the Go name of the field: "Consistency",
+// "SerialConsistency", "ExecutionTimeout", "PageTimeout", "PageSize",
+// "Prefetch", "Now", "Target" or "CustomPayload".
 type Options struct { //nolint:govet // field order is the reading order of the API spec, not memory layout
-	// Consistency replaces the profile's consistency level when set.
+	// Consistency replaces the default consistency level when set.
 	Consistency cql.Option[cql.Consistency]
-	// SerialConsistency, when set, replaces the profile's
-	// config.Profile.SerialConsistency, the serial consistency of conditional
-	// statements; unset keeps it. It must be cql.ConsistencySerial or cql.ConsistencyLocalSerial:
+	// SerialConsistency, when set, replaces the default serial consistency
+	// of conditional statements; unset keeps it. It must be cql.ConsistencySerial or cql.ConsistencyLocalSerial:
 	// another level is rejected with a cql.ValidationError.
 	SerialConsistency cql.Option[cql.Consistency]
-	// ExecutionTimeout, when set, replaces the profile's ExecutionTimeout: it bounds the whole
+	// ExecutionTimeout, when set, replaces the default ExecutionTimeout: it bounds the whole
 	// execution, retries, pages and the time between pages included. A set
 	// zero means no limit.
 	ExecutionTimeout cql.Option[time.Duration]
-	// PageTimeout, when set, replaces the profile's PageTimeout: it bounds
+	// PageTimeout, when set, replaces the default PageTimeout: it bounds
 	// each page fetch, retries included. A set zero means no limit.
 	PageTimeout cql.Option[time.Duration]
-	// PageSize is the rows per page; zero keeps the profile's, and
+	// PageSize is the rows per page; zero keeps the default, and
 	// cql.Unpaged requests the whole result in one response. A negative
 	// value, or one above cql.Unpaged, the largest the protocol carries, is
-	// rejected with a cql.ValidationError.
+	// rejected with a cql.ValidationError. Where a result has one page it
+	// is ignored: Exec, Apply, One and the batch calls. RunPage takes its
+	// page size as an argument, and uses this one when that is zero.
 	PageSize int
-	// Prefetch replaces the profile's prefetch, config.ProfileBuilder.WithPrefetch,
-	// when set.
+	// Prefetch, when set, chooses whether Rows request the next page as soon
+	// as a page arrives (true), so they hold at most two response pages, or
+	// only when the current one is consumed (false). Unset keeps the
+	// default, true. Only Rows prefetch: elsewhere, in Exec, Apply, One,
+	// Each, All, RunPage, the batch calls and streams, it is ignored. A set
+	// true with an unpaged PageSize, which leaves no next page, is
+	// rejected with a cql.ValidationError wrapping a
+	// cqlerr.UnsupportedSettingError.
 	Prefetch cql.Option[bool]
 	// Idempotent, when set, replaces the statement's cql.Statement.Idempotent
-	// and the profile's Idempotent for the execution: cql.Some(true) marks it
+	// and the default Idempotent for the execution: cql.Some(true) marks it
 	// safe to run more than once, cql.Some(false) marks it unsafe. Unset, an
-	// execution is idempotent when its statement or its profile is, and a
-	// batch when every member is or its profile is.
+	// execution is idempotent when its statement or the default is, and a
+	// batch when every member is or the default is.
 	Idempotent cql.Option[bool]
 	// Now, when set, is the server's current time for the execution, which
 	// decides TTL and expiry; it is sent in whole seconds since the Unix
@@ -99,31 +110,29 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// no option for a write timestamp: name it in the statement, with USING
 	// TIMESTAMP ? bound to a parameter.
 	Now cql.Option[time.Time]
-	// Keyspace replaces the session's keyspace for the execution; empty keeps
-	// it. Only native protocol 5 (CassandraV5) carries a request's keyspace:
-	// on a ScyllaV4 or CassandraV4 session, a keyspace other than the
-	// session's fails Session.CompileOptions and every execution with a
-	// cqlerr.UnsupportedSettingError. Qualify the table names instead.
-	Keyspace string
 	// CQLTrace, set true, asks the cluster to record a CQL trace session of
 	// every attempt in system_traces. cql.Result.CQLTraces names the
 	// sessions, failed attempts' included; package cqltrace reads them. Set
 	// false, it traces nothing, whatever the view's defaults or the
-	// profile's config.ProfileBuilder.WithCQLTraceSampler would choose.
+	// default CQLTraceSampler would choose.
 	// Unset, those choose. This is server-side tracing, unrelated to
 	// client-side instrumentation such as OpenTelemetry, which uses
 	// observe.Hooks.
 	CQLTrace cql.Option[bool]
-	// CQLTraceSampler replaces the profile's sampler,
-	// config.ProfileBuilder.WithCQLTraceSampler, for the execution; nil
-	// keeps it. A set CQLTrace still wins over it.
+	// CQLTraceSampler is a function the driver asks, once per request as it
+	// is admitted, whether to record a server-side CQL trace session of the
+	// request's attempts, so that a sample of traffic can be traced. It
+	// receives the request's routing.Info, must be safe for concurrent use
+	// and fast, and replaces the default sampler for the execution; nil
+	// keeps it, and the driver's default has none. A set CQLTrace still
+	// wins over it. Tracing writes to system_traces, so sample sparingly.
 	CQLTraceSampler func(routing.Info) bool
 	// CustomPayload is the custom payload sent with every request of the
 	// execution. Compiling copies the entries and their values, so the
 	// caller may change or reuse the slice afterwards.
 	CustomPayload []cql.PayloadEntry
 	// Target, when set, sends the request to its host, without consulting
-	// the profile's routing policy, and to its shard when its ShardID is
+	// the default routing policy, and to its shard when its ShardID is
 	// set: the request stays on that shard, failing when it has no
 	// connection, unless its AnyShardFallback lets it use another shard of
 	// the host, as for a routing.SingleTarget policy, whose own target then
@@ -136,16 +145,19 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// cqlerr.UnsupportedSettingError, and nothing is sent. Laid over a
 	// view, a set Target replaces the view's whole.
 	Target cql.Option[metadata.Target]
-	// Retry replaces the profile's retry policy; nil keeps it. Use
+	// Retry replaces the default retry policy, retry.Safe{MaxAttempts: 3}
+	// unless the session's defaults choose another; nil keeps it. Use
 	// retry.NeverRetry{} to disable retries.
 	Retry retry.Policy
-	// Routing replaces the profile's routing policy,
-	// config.ProfileBuilder.WithRouting, for the execution; nil keeps it.
+	// Routing replaces the default routing policy for the execution; nil
+	// keeps it. The driver's default is routing.NewPolicy(routing.Options{}),
+	// token-aware and preferring config.ConfigBuilder.WithLocalDatacenter.
 	// A routing.NewPolicy built with invalid options fails
 	// Session.CompileOptions with its error. Target, when set, still pins
 	// the request without consulting it.
 	Routing routing.Policy
-	// Speculation replaces the profile's speculation policy; nil keeps it.
+	// Speculation replaces the default speculation policy, none unless the
+	// session's defaults choose one; nil keeps it.
 	// Use retry.NoSpeculation{} to disable speculation. Set it on a
 	// statement with Prepared.With to speculate only that statement's
 	// executions, or per call through Session.CompileOptions. A request
@@ -219,7 +231,7 @@ type PrepareOptions struct {
 // never in the background, so a slow consumer keeps its reserved connection
 // and lets the transport's flow control hold back the server.
 //
-// The profile's ExecutionTimeout bounds the whole stream, and PageTimeout each page:
+// The ExecutionTimeout bounds the whole stream, and PageTimeout each page:
 // by default only the page, by 30s. A buffered stream's page ends when its
 // response has arrived. An incremental stream reads its page as NextInto
 // decodes it, so the page lasts until the stream moves to the next one, and
@@ -274,7 +286,7 @@ type IncrementalLimits struct {
 func publicOptions(o implSession.Options) Options {
 	v := Options{
 		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.PublicPolicy(o.Routing),
-		CQLTraceSampler: o.CQLTraceSampler, Observer: o.Observer, Keyspace: o.Keyspace,
+		CQLTraceSampler: o.CQLTraceSampler, Observer: o.Observer,
 		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout,
 		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, Target: o.Target,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,

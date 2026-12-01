@@ -16,8 +16,8 @@ import (
 )
 
 // Varint is a CQL varint, an integer of any size, held as its shortest
-// two's-complement big-endian bytes; BigInt and Int64 convert it, and Cmp
-// orders it. A Varint owns its bytes: a decoded one stays valid after the
+// two's-complement big-endian bytes; BigInt, Int64 and Bytes convert it,
+// ParseVarint and String convert its text, and Compare orders it. A Varint owns its bytes: a decoded one stays valid after the
 // response is released, and two Varints of the same integer are ==. The zero
 // Varint is 0.
 type Varint struct{ b string }
@@ -184,9 +184,9 @@ func (v Varint) Sign() int {
 	}
 }
 
-// Cmp compares v and w and returns -1, 0 or +1 as v is less than, equal to
-// or greater than w.
-func (v Varint) Cmp(w Varint) int {
+// Compare compares v and w and returns -1, 0 or +1 as v is less than,
+// equal to or greater than w.
+func (v Varint) Compare(w Varint) int {
 	sv, sw := v.Sign(), w.Sign()
 	if sv != sw {
 		return cmpInt(sv, sw)
@@ -214,6 +214,26 @@ func cmpInt(a, b int) int {
 	default:
 		return 0
 	}
+}
+
+// Bytes returns v as its shortest signed two's-complement big-endian bytes,
+// the body of a varint cell and the inverse of VarintFromBytes: 0 is one
+// zero byte. The slice is newly allocated.
+func (v Varint) Bytes() []byte {
+	if len(v.b) == 0 {
+		return []byte{0}
+	}
+	return []byte(v.b)
+}
+
+// ParseVarint parses an optionally signed base-10 integer, such as "-42",
+// the form String returns, and fails with a ValidationError otherwise.
+func ParseVarint(s string) (Varint, error) {
+	var v Varint
+	if err := v.UnmarshalText([]byte(s)); err != nil {
+		return Varint{}, err
+	}
+	return v, nil
 }
 
 // varintBytes returns v's bytes as a read-only view of its string.
@@ -290,6 +310,9 @@ func ParseDecimal(s string) (Decimal, error) {
 	return Decimal{Unscaled: VarintFromBigInt(n), Scale: int32(scale)}, nil
 }
 
+// Sign returns -1, 0 or +1 as d is negative, zero or positive.
+func (d Decimal) Sign() int { return d.Unscaled.Sign() }
+
 // Rat returns the decimal as an exact rational number.
 func (d Decimal) Rat() *big.Rat {
 	r := new(big.Rat).SetInt(d.Unscaled.BigInt())
@@ -341,13 +364,13 @@ func (d *Decimal) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// Cmp compares the values of d and e, whatever their scales, and returns -1,
-// 0 or +1 as d is less than, equal to or greater than e. Decimals of one
-// value at different scales, such as 1.0 and 1.00, compare equal but are not
-// ==.
-func (d Decimal) Cmp(e Decimal) int {
+// Compare compares the values of d and e, whatever their scales, and
+// returns -1, 0 or +1 as d is less than, equal to or greater than e.
+// Decimals of one value at different scales, such as 1.0 and 1.00, compare
+// equal but are not ==.
+func (d Decimal) Compare(e Decimal) int {
 	if d.Scale == e.Scale {
-		return d.Unscaled.Cmp(e.Unscaled)
+		return d.Unscaled.Compare(e.Unscaled)
 	}
 	return d.Rat().Cmp(e.Rat())
 }

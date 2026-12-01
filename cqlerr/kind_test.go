@@ -71,8 +71,6 @@ func TestKindOf(t *testing.T) {
 		{"cas write unknown code", server(CodeCASWriteUnknown), KindTimeout},
 		{"no control connection", ErrNoControl, KindConnection},
 		{"source port in use", ErrScyllaSourcePortAlreadyInUse, KindConnection},
-		{"no hosts", &NoHostsError{Operation: "o"}, KindConnection},
-		{"no hosts, server cause", &NoHostsError{Operation: "o", Causes: []error{server(CodeUnauthorized)}}, KindUnauthorized},
 		{"partial refresh", &PartialRefreshError{Keyspaces: map[string]error{"ks": errors.New("changed")}}, KindConnection},
 		{"partial refresh, timeout cause", &PartialRefreshError{Topology: ErrTimeoutNoResponse}, KindTimeout},
 		{"schema agreement timeout", &SchemaAgreementError{Err: ErrRequestTimeout}, KindTimeout},

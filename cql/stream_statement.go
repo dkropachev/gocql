@@ -12,13 +12,13 @@ package cql
 // The zero StreamStatement has no CQL or decoder, which preparation rejects
 // with a ValidationError. StreamSelect and NewStreamStatement build one with
 // its type arguments inferred, as Select and NewStatement build a Statement.
-type StreamStatement[P, R any] struct {
+type StreamStatement[P, R any] struct { //nolint:govet // field order is Statement's, not memory layout
+	// CQL is the statement's text.
+	CQL string
 	// Params encodes P. It may be nil when P is cql.EmptyParams.
 	Params ParamEncoder[P]
 	// Rows decodes into caller storage and must not be nil.
 	Rows StreamRowDecoder[R]
-	// CQL is the statement's text.
-	CQL string
 	// Idempotent marks the statement safe to run more than once, as
 	// Statement.Idempotent does. StreamSelect sets it; NewStreamStatement
 	// and a literal leave it false.
@@ -92,8 +92,8 @@ func (s StreamStatement[P, R]) WithIdempotent(idempotent bool) StreamStatement[P
 // When R or *R is a FieldMapper whose StreamColumns are set, as cmd/cqlgen
 // generates, that mapping is used; otherwise R is reflected once, here.
 // StreamRowOf applies WithStreamDecoder, IgnoreUnknownFields,
-// AllowMissingFields (its default) and NullAsError, and the parts of a Types
-// group it uses, and rejects other options. Like RowOf, it never fails: its
+// AllowMissingFields (its default), NullAsError and ByPosition, and the
+// parts of a Types group it uses, and rejects other options. Like RowOf, it never fails: its
 // errors surface when the decoder is compiled, at PrepareStream.
 func StreamRowOf[R any](opts ...StructOption) StreamRowDecoder[R] {
 	dec, err := generatedStreamRow(generatedFields[R](), opts...)

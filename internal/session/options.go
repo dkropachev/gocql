@@ -108,8 +108,7 @@ func (c *layerCache) layer(defaults, over CompiledOptions) (CompiledOptions, err
 
 // overlayOptions returns over laid on base field by field: each field over
 // sets replaces base's, as resolveOptionValues lays options over a profile.
-// A cql.Option is set when its Set is true, a policy or keyspace when it is
-// not nil or empty, a page size when it is not zero, and a payload when it
+// A cql.Option is set when its Set is true, a policy when it is not nil, a page size when it is not zero, and a payload when it
 // has entries. Observers join, base's first. A Target replaces base's as a
 // unit, so a pin to another host does not keep base's shard.
 func overlayOptions(base, over Options) Options {
@@ -133,9 +132,6 @@ func overlayOptions(base, over Options) Options {
 		out.privateStorage.InternalConnection = over.privateStorage.InternalConnection
 	}
 	out.privateStorage.InternalUntracked = base.privateStorage.InternalUntracked || over.privateStorage.InternalUntracked
-	if over.Keyspace != "" {
-		out.Keyspace = over.Keyspace
-	}
 	if len(over.CustomPayload) != 0 {
 		out.CustomPayload = over.CustomPayload
 	}
@@ -195,8 +191,8 @@ func NewCompiledOptions(session *implCluster.Core, values Options) (CompiledOpti
 	if owner != nil && overridesObserver(&values) {
 		resolved.observerHooks = executionHooks(owner, &values)
 	}
-	keyspace := values.Keyspace
-	if keyspace == "" && owner != nil {
+	var keyspace string
+	if owner != nil {
 		keyspace = owner.config.Keyspace
 	}
 	resolved.templates = newOptionTemplates(&resolved.InternalProfile, &resolved.InternalOptions, keyspace)
@@ -263,11 +259,7 @@ func (o CompiledOptions) resolveFixed(rt *InternalSessionRuntime) *InternalResol
 	if r.observerHooks == nil && overridesObserver(&r.InternalOptions) {
 		r.observerHooks = executionHooks(rt, &r.InternalOptions)
 	}
-	keyspace := r.InternalOptions.Keyspace
-	if keyspace == "" {
-		keyspace = rt.config.Keyspace
-	}
-	r.templates = newOptionTemplates(&r.InternalProfile, &r.InternalOptions, keyspace)
+	r.templates = newOptionTemplates(&r.InternalProfile, &r.InternalOptions, rt.config.Keyspace)
 	return r
 }
 
@@ -301,10 +293,10 @@ func checkDialectOptions(config *settings.Config, values *Options) error {
 			return err
 		}
 	}
-	return checkKeyspaceOption(config, values.Keyspace)
+	return nil
 }
 
-// checkKeyspaceOption rejects a per-request keyspace other than the
+// checkKeyspaceOption rejects a preparation keyspace other than the
 // session's on a protocol 4 dialect, which has no field to send it in.
 func checkKeyspaceOption(config *settings.Config, keyspace string) error {
 	if keyspace == "" || keyspace == config.Keyspace {

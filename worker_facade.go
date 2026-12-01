@@ -89,8 +89,8 @@ func (w *Worker[P, R]) Run(ctx context.Context, value P) (Rows[R], error) {
 	return Rows[R](rows), err
 }
 
-// RunPage executes one page, resuming from state. cql.StartPage() begins the first
-// page, and a complete state returns an empty page whose State is complete,
+// RunPage executes one page, resuming from state. The zero cql.PageState
+// begins the first page, and a complete state returns an empty page whose State is complete,
 // without encoding value or sending a request. Page.State remains available
 // after Close; close the page before reusing w. State resumes after the whole
 // page, so read it to the end, as Prepared.RunPage describes.

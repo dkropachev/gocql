@@ -77,6 +77,10 @@ type Attempt struct {
 	// policy's log line can be matched with the request's events. Zero
 	// means unknown.
 	RequestID uint64
+	// SessionID identifies the session that runs the request, as
+	// routing.AttemptStart.SessionID does; RequestIDs are unique only within
+	// a session. The zero UUID means unknown.
+	SessionID cql.UUID
 	// Page is the 1-based number of the page the failed attempt fetches
 	// within its request, as in routing.AttemptStart.Page. Zero means
 	// unknown.
@@ -89,11 +93,11 @@ type Attempt struct {
 	// A policy may stop while InFlight is above zero and let one of them
 	// answer; the driver waits for them before it fails the page.
 	InFlight int
-	// Started counts the page's attempts started so far, speculative ones
+	// AttemptsStarted counts the page's attempts started so far, speculative ones
 	// and the failed one included, plus the retries a policy scheduled with
 	// a Delay that have not started yet. Attempts can fail out of order, so
 	// Attempt+InFlight does not bound it. Zero means unknown.
-	Started int
+	AttemptsStarted int
 	// Idempotent reports that the request was marked idempotent.
 	Idempotent bool
 	// Consistency is the consistency level the attempt used.

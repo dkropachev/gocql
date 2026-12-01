@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,9 +19,10 @@ import (
 // Value is an explicitly typed CQL value: a type, a cell state (present,
 // NULL, UNSET or empty) and the payload that type selects. Type and State
 // report the first two. The accessors Bool, Int64, Float64, Text, TextView,
-// Bytes, UUID, TimeUUID, Inet, Time, TimeOfDay, Duration, Varint and Decimal
-// return the payload of a present scalar of a matching type, and an error
-// otherwise, which matches ErrNull for a NULL; Text copies text into a
+// Bytes, UUID, TimeUUID, Inet, Time, Date, TimeOfDay, Duration, Varint and
+// Decimal return the payload of a present scalar of a matching type, and an
+// error otherwise, a ValidationError naming the accessor and the kinds it
+// reads, which matches ErrNull for a NULL; Text copies text into a
 // string and TextView borrows it. Elements,
 // Entries and Fields range over a collection, map, tuple or UDT; Len counts
 // its members and Field reads one UDT field. String prints the value as a
@@ -31,8 +33,8 @@ import (
 // as a TextValue that is not UTF-8 or an InetValue with a zone, fails when
 // the value is bound, and a value a constructor cannot build, such as a
 // TimestampValue out of range or a ListValue with an element of another
-// type, has the invalid DataType that holds the reason, which binding it,
-// every accessor and ValueAs return. The zero Value has no type: binding
+// type, has the invalid DataType that holds the reason, which Err, binding
+// it, every accessor and ValueAs return. The zero Value has no type: binding
 // it, or reading it with an accessor, fails with a ValidationError.
 type Value struct {
 	inet        netip.Addr
@@ -270,35 +272,65 @@ func DecimalValue(n Decimal) Value {
 	return v
 }
 
-func (v Value) require(kinds ...Kind) error {
+// require checks that v is a present value of one of kinds, for the
+// accessor named accessor, such as "Text: int is not text or ascii".
+func (v Value) require(accessor string, kinds ...Kind) error {
 	if untypedMarker(v) && v.state == CellNull {
-		return typeValidation("value", "value is %w", errNullWord)
+		return typeValidation("value", "%s: value is %w", accessor, errNullWord)
 	}
 	if err := validateDataType(v.typ); err != nil {
 		return err
 	}
 	if v.state == CellNull {
-		return typeValidation("value", "%s is %w", v.typ, errNullWord)
+		return typeValidation("value", "%s: %s is %w", accessor, v.typ, errNullWord)
 	}
 	if v.state != CellPresent {
-		return typeValidation("value", "%s has state %v", v.typ, v.state)
+		return typeValidation("value", "%s: %s has state %v", accessor, v.typ, v.state)
 	}
 	for _, kind := range kinds {
 		if v.typ.Kind() == kind {
 			return checkBytesAlive(v.bytes)
 		}
 	}
-	return typeValidation("value", "accessor does not accept %s", v.typ)
+	return typeValidation("value", "%s: %s is not %s", accessor, v.typ, kindList(kinds))
+}
+
+// kindList names kinds as "a", "a or b" or "a, b or c".
+func kindList(kinds []Kind) string {
+	var b strings.Builder
+	for i, k := range kinds {
+		switch {
+		case i == 0:
+		case i == len(kinds)-1:
+			b.WriteString(" or ")
+		default:
+			b.WriteString(", ")
+		}
+		b.WriteString(k.String())
+	}
+	return b.String()
+}
+
+// Err returns the reason a constructor could not build v, such as a
+// ListValue with an element of another type or a TimestampValue out of
+// range, which binding v and every accessor also return. It is nil for a
+// valid value, NullValue and UnsetValue, and an error for the zero Value,
+// which has no type.
+func (v Value) Err() error {
+	if untypedMarker(v) {
+		return nil
+	}
+	return validateDataType(v.typ)
 }
 
 // Bool returns a present boolean.
-func (v Value) Bool() (bool, error) { err := v.require(KindBoolean); return v.bits != 0, err }
+func (v Value) Bool() (bool, error) { err := v.require("Bool", KindBoolean); return v.bits != 0, err }
 
 // Int64 returns a present tinyint, smallint, int, bigint or counter, or a
 // present varint that fits, as an int64. A varint that does not fit fails
 // with a ValidationError. Time and TimeOfDay read a date, time or timestamp.
 func (v Value) Int64() (int64, error) {
-	if err := v.require(KindTinyInt, KindSmallInt, KindInt, KindBigInt, KindCounter, KindVarint); err != nil {
+	if err := v.require("Int64", KindTinyInt, KindSmallInt, KindInt, KindBigInt, KindCounter, KindVarint); err != nil {
 		return 0, err
 	}
 	return dynamicInt64(v)
@@ -306,7 +338,7 @@ func (v Value) Int64() (int64, error) {
 
 // Float64 returns a present float or double as a float64.
 func (v Value) Float64() (float64, error) {
-	if err := v.require(KindFloat, KindDouble); err != nil {
+	if err := v.require("Float64", KindFloat, KindDouble); err != nil {
 		return 0, err
 	}
 	if v.typ.Kind() == KindFloat {
@@ -319,7 +351,7 @@ func (v Value) Float64() (float64, error) {
 // borrows the response; see Clone, or Text for a string that does not. It
 // fails for a TextValue or ASCIIValue that is not valid for its type.
 func (v Value) TextView() (Text, error) {
-	if err := v.require(KindText, KindASCII); err != nil {
+	if err := v.require("Text", KindText, KindASCII); err != nil {
 		return Text{}, err
 	}
 	if !v.encoded {
@@ -357,7 +389,7 @@ func (v Value) Bytes() ([]byte, error) {
 // BytesView returns a present blob, or the opaque bytes of a custom type. A
 // decoded Bytes borrows the response; see Clone.
 func (v Value) BytesView() (Bytes, error) {
-	if err := v.require(KindBlob, KindCustom); err != nil {
+	if err := v.require("Bytes", KindBlob, KindCustom); err != nil {
 		return Bytes{}, err
 	}
 	return v.bytes, nil
@@ -365,7 +397,7 @@ func (v Value) BytesView() (Bytes, error) {
 
 // UUID returns a present uuid or timeuuid.
 func (v Value) UUID() (UUID, error) {
-	if err := v.require(KindUUID, KindTimeUUID); err != nil {
+	if err := v.require("UUID", KindUUID, KindTimeUUID); err != nil {
 		return UUID{}, err
 	}
 	return v.uuid, nil
@@ -373,7 +405,7 @@ func (v Value) UUID() (UUID, error) {
 
 // TimeUUID returns a present timeuuid.
 func (v Value) TimeUUID() (TimeUUID, error) {
-	if err := v.require(KindTimeUUID); err != nil {
+	if err := v.require("TimeUUID", KindTimeUUID); err != nil {
 		return TimeUUID{}, err
 	}
 	return TimeUUID(v.uuid), nil
@@ -382,7 +414,7 @@ func (v Value) TimeUUID() (TimeUUID, error) {
 // Time returns a present timestamp, or the midnight of a present date, as a
 // UTC time.
 func (v Value) Time() (time.Time, error) {
-	if err := v.require(KindTimestamp, KindDate); err != nil {
+	if err := v.require("Time", KindTimestamp, KindDate); err != nil {
 		return time.Time{}, err
 	}
 	if v.typ.Kind() == KindDate {
@@ -391,9 +423,18 @@ func (v Value) Time() (time.Time, error) {
 	return Timestamp(int64(v.bits)).Time(), nil
 }
 
+// Date returns a present date, which DateValue builds; Time returns its
+// midnight as a time.Time.
+func (v Value) Date() (Date, error) {
+	if err := v.require("Date", KindDate); err != nil {
+		return 0, err
+	}
+	return Date(int32(v.bits)), nil
+}
+
 // TimeOfDay returns a present time.
 func (v Value) TimeOfDay() (TimeOfDay, error) {
-	if err := v.require(KindTime); err != nil {
+	if err := v.require("TimeOfDay", KindTime); err != nil {
 		return 0, err
 	}
 	return TimeOfDay(int64(v.bits)), nil
@@ -401,7 +442,7 @@ func (v Value) TimeOfDay() (TimeOfDay, error) {
 
 // Inet returns a present inet.
 func (v Value) Inet() (netip.Addr, error) {
-	if err := v.require(KindInet); err != nil {
+	if err := v.require("Inet", KindInet); err != nil {
 		return netip.Addr{}, err
 	}
 	return v.inet, nil
@@ -409,7 +450,7 @@ func (v Value) Inet() (netip.Addr, error) {
 
 // Duration returns a present duration.
 func (v Value) Duration() (Duration, error) {
-	if err := v.require(KindDuration); err != nil {
+	if err := v.require("Duration", KindDuration); err != nil {
 		return Duration{}, err
 	}
 	return v.duration, nil
@@ -418,7 +459,7 @@ func (v Value) Duration() (Duration, error) {
 // Varint returns a present varint, which owns its bytes. It fails with
 // ErrReleased for a decoded value whose response was released.
 func (v Value) Varint() (Varint, error) {
-	if err := v.require(KindVarint); err != nil {
+	if err := v.require("Varint", KindVarint); err != nil {
 		return Varint{}, err
 	}
 	return varintOf(v.bytes)
@@ -427,7 +468,7 @@ func (v Value) Varint() (Varint, error) {
 // Decimal returns a present decimal, which owns its value. It fails with
 // ErrReleased for a decoded value whose response was released.
 func (v Value) Decimal() (Decimal, error) {
-	if err := v.require(KindDecimal); err != nil {
+	if err := v.require("Decimal", KindDecimal); err != nil {
 		return Decimal{}, err
 	}
 	n, err := varintOf(v.bytes)
@@ -1135,7 +1176,7 @@ func seqOf[T any](start func() (*valueIterator[T], error)) iter.Seq2[T, error] {
 // iterElements returns an independent iterator over list, set, vector, or
 // tuple members. Tuple fields retain their physical ordinal and complete type.
 func (v Value) iterElements() (*valueIterator[Value], error) {
-	if err := v.require(KindList, KindSet, KindVector, KindTuple); err != nil {
+	if err := v.require("Elements", KindList, KindSet, KindVector, KindTuple); err != nil {
 		return nil, err
 	}
 	if !v.encoded {
@@ -1163,7 +1204,7 @@ func (v Value) iterElements() (*valueIterator[Value], error) {
 // iterEntries returns an independent iterator over the key and value of each
 // entry of a map, in encoded order.
 func (v Value) iterEntries() (*valueIterator[ValueEntry], error) {
-	if err := v.require(KindMap); err != nil {
+	if err := v.require("Entries", KindMap); err != nil {
 		return nil, err
 	}
 	if !v.encoded {
@@ -1193,7 +1234,7 @@ func (v Value) iterEntries() (*valueIterator[ValueEntry], error) {
 // iterFields returns an independent iterator over the fields of a tuple or
 // UDT, in type order. A tuple's fields have no names.
 func (v Value) iterFields() (*valueIterator[ValueField], error) {
-	if err := v.require(KindTuple, KindUDT); err != nil {
+	if err := v.require("Fields", KindTuple, KindUDT); err != nil {
 		return nil, err
 	}
 	columns := descriptorOf(v.typ).Fields

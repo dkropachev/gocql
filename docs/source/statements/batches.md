@@ -44,9 +44,9 @@ pooled query and uses no worker's execution state, so it works while a worker
 of the statement runs or has an open `Rows`. `Exec`, `Apply` and
 `RunConditional` take at most one
 `execopt.CompiledOptions` from `session.CompileOptions`. A batch response is a single
-page, so options that set `PageSize` or `Prefetch` are rejected with a
-`cql.ValidationError` before anything is sent; compile batch options without
-them. Compile them once and reuse them, for a one-off batch as well:
+page, so the paging options, `PageSize` and `Prefetch`, are ignored, and the
+options compiled for statements serve batches too. Compile them once and
+reuse them, for a one-off batch as well:
 
 <!-- snippet
 var batch gocql.Batch

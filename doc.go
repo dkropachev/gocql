@@ -35,7 +35,7 @@
 // for concurrent use and run on queries the statement keeps for them, so they
 // allocate no per-call execution state. Every call takes at most one
 // execopt.CompiledOptions, made once by Session.CompileOptions; passing none
-// uses the session's default profile, or the defaults of a view made by Prepared.With,
+// uses the session's defaults (config.ConfigBuilder.WithDefaults), or the defaults of a view made by Prepared.With,
 // over which a call's options are laid field by field. Prepared.Apply runs a
 // conditional statement and reports whether it applied.
 // Exec and Each return (cql.Result, error) and One returns (bool, cql.Result, error),
@@ -52,8 +52,8 @@
 // Worker, with the statement's options: p.With(options).Worker() fixes others.
 // It resolves its options once and saves the pool hand-off of
 // the one-shot calls (about 2 to 4 percent of client CPU at high
-// concurrency), and has the same calls. A call while a Rows, Page or
-// RowStream of the worker is open, or while another goroutine's call runs,
+// concurrency), and has the same calls. A call while a Rows or Page of
+// the worker is open, or while another goroutine's call runs,
 // returns cqlerr.ErrBusy; a call after an execution that already returned
 // waits until its accepted writes drain. Close stops a worker and returns at
 // once; Wait joins its drain. Do not keep Worker values in a sync.Pool: a
@@ -72,7 +72,7 @@
 // applied, or with Batch.RunConditional, which returns its rows as
 // CASBatchRows, whose Applied reports the same. Both reject a batch known to have no
 // conditional member. A BATCH response is a single page, so the batch calls
-// reject options that set paging.
+// ignore the paging options, PageSize and Prefetch.
 //
 // Session.PrepareStream prepares a cql.StreamStatement directly for caller
 // storage; its shareable PreparedStream creates a StreamWorker per goroutine.

@@ -37,9 +37,9 @@ func ExampleNewSnapshot() {
 	// which routes as a conditional request would; Request sets
 	// OrdinaryStatement, for the usual plan.
 	info := routingtest.Request("ks", "t", 42)
-	// Plan validates the policy, then follows Pick and Fallback as a
+	// PlanFor validates the policy, then follows Pick and Fallback as a
 	// session does.
-	routes, err := routingtest.Plan(policy, info, m)
+	routes, err := routing.PlanFor(policy, info, m)
 	if err != nil {
 		panic(err)
 	}

@@ -18,7 +18,7 @@ import (
 // Target describes a request pinned with execopt.Options.Target. The session
 // routes such a request to that host itself, without consulting the Policy,
 // so a Policy's Pick and Fallback never see it set;
-// observe.RequestStart.Routing and a config.Profile.CQLTraceSampler do.
+// observe.RequestStart.Routing and an execopt.Options.CQLTraceSampler do.
 //
 // The driver fills it; its zero value describes a request with no keyspace,
 // token or target.
@@ -87,6 +87,10 @@ type AttemptStart struct {
 type AttemptEvent struct {
 	// Err is the attempt's error, or nil when it succeeded.
 	Err error
+	// Finished is when the attempt's response or failure arrived, or when
+	// the request stopped waiting for it; Finished minus Started is
+	// Latency.
+	Finished time.Time
 	AttemptStart
 	// Latency is how long the attempt took, from sending it to its
 	// response or its failure.

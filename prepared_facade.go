@@ -242,10 +242,10 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 // With returns a view of p whose calls use defaults in place of the session
 // defaults: Exec, One, Each, All, Run, RunPage and Routing, and Worker.
 // Options passed to a call are laid over defaults field by field, as defaults
-// are laid over the session's profile: each field the call's options set
+// are laid over the session's defaults: each field the call's options set
 // wins, and the fields they leave unset keep the view's. A view that
 // speculates and a call that adds execopt.Options.CQLTrace thus run with both.
-// The order, lowest first, is the session's default profile, the view's
+// The order, lowest first, is the session's defaults, the view's
 // fields, then the call's. execopt.Options describes when each field is
 // set. A zero execopt.CompiledOptions passed to a call counts as none.
 //
@@ -262,10 +262,10 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 //
 // Defaults whose execopt.Options.Speculation names a policy for a statement
 // that cannot speculate, a conditional one or one that is not idempotent by
-// the defaults' Idempotent, the statement's or the profile's, make a view
+// the defaults' Idempotent, the statement's or the session's, make a view
 // whose every call, Routing and Worker included, fails with a
 // cql.ValidationError before anything is sent, whatever options the call
-// passes. Speculation that comes from a profile is not checked: each
+// passes. Speculation that comes from the session's defaults is not checked: each
 // execution reports why it did not speculate in cql.Result.SpeculationSkipped.
 //
 // With on a view lays defaults over the view's own field by field, as a
@@ -282,6 +282,10 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 // one small allocation, and neither the view nor p needs closing. Keep a
 // view per set of defaults, as a statement read at QUORUM in one place and
 // at ONE in another, rather than passing the options on every call.
+//
+// A view's defaults do not apply to the members it adds to a batch with
+// AddToBatch, Idempotent among them: a batch runs with the options passed to
+// Batch.Exec, Batch.Apply or Batch.RunConditional.
 func (p *Prepared[P, R]) With(defaults execopt.CompiledOptions) *Prepared[P, R] {
 	return (*Prepared[P, R])(p.internal().With(implSession.CompiledOptions(defaults)))
 }
@@ -290,7 +294,9 @@ func (p *Prepared[P, R]) With(defaults execopt.CompiledOptions) *Prepared[P, R] 
 // concurrency-safe and take no pooled query, but appending to one batch
 // requires exclusive ownership of it. A batch that holds members of another
 // session, or already holds MaxBatchStatements, is rejected with a
-// *cql.ValidationError and left unchanged.
+// *cql.ValidationError and left unchanged. The defaults of a view made by
+// With, such as its Idempotent, do not apply to the member: the batch's
+// options are those passed to Batch.Exec, Batch.Apply or Batch.RunConditional.
 func (p *Prepared[P, R]) AddToBatch(batch *Batch, value P) error {
 	return p.internal().AddToBatch((*implSession.Batch)(batch), value)
 }

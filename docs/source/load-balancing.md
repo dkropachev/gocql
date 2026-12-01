@@ -1,18 +1,16 @@
 # Routing
 
-Set `Profile.Routing` to a typed `routing.Policy` with
-`ProfileBuilder.WithRouting`, in the session's default profile
-(`config.ConfigBuilder.WithDefaultProfile`), or set `execopt.Options.Routing`
-to route some executions by another policy while their other settings stay
-the session's. The default is token-aware and
-leader-aware with shuffled replicas, and `WithRouting(nil)` restores it.
+Set `execopt.Options.Routing` to a typed `routing.Policy`, in the session's
+execution defaults (`config.ConfigBuilder.WithDefaults`), or in the options
+of some executions to route them by another policy while their other
+settings stay the session's. The default is token-aware and
+leader-aware with shuffled replicas, and a nil `Routing` keeps it.
 `routing.NewPolicy(routing.Options{...})` configures
 datacenter/rack preference, remote fallback, latency ordering, and turns off
 token awareness (`NoTokenAware`), replica shuffling (`FixedReplicaOrder`) or
 leader-aware routing (`NoLeaderAware`). The zero `routing.Options` is the
 default policy. Invalid options, such as a negative `Remote.MaxHostsPerDC`,
-fail `ProfileBuilder.Validate`, `ConfigBuilder.Build` and
-`Session.CompileOptions` with a
+fail `ConfigBuilder.Build` and `Session.CompileOptions` with a
 `cql.ValidationError` whose `Field` names the option
 (`Options.Remote.MaxHostsPerDC`, `Options.Latency.ExclusionThreshold`), and
 so does the policy's `Validate`. `routing.SingleTarget` pins a typed
@@ -22,8 +20,8 @@ host/shard target.
 
 `config.ConfigBuilder.WithLocalDatacenter(dc)` sets the session's local
 datacenter, and `WithLocalRack(rack)` optionally its rack. Every built-in policy whose `routing.Options`
-name no `Datacenter` of their own takes it: the default profile's, and those
-of every profile built with `config.NewProfile`. Such a policy prefers
+name no `Datacenter` of their own takes it: the session's default, and any
+an execution sets. Such a policy prefers
 replicas in that datacenter and, unless `Remote.Allow` is set, routes only
 there. A `routing.Options` with a `Rack` but no `Datacenter` prefers that
 rack of the session's local datacenter. The default consistency, `LOCAL_QUORUM`, is local to the datacenter of
@@ -40,12 +38,15 @@ cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
 
 ## Connection pools follow the default policy
 
-The session opens connection pools only for the hosts its default profile's
-routing policy uses. A policy reports them through the optional
-`routing.HostSelector` interface, `Uses(metadata.HostSnapshot) bool`; one
-that does not implement it uses every host. The built-in policy uses the
-hosts of its local datacenter, its own `Datacenter` or else the session's,
-and every host with `Remote.Allow` or without a local datacenter;
+The session opens connection pools only for the hosts its default routing
+policy uses. A policy reports them through the optional
+`routing.HostSelector` interface, `Uses(m *metadata.Snapshot, h
+metadata.HostSnapshot) bool`, which the session calls with its current
+snapshot and the host with every field a snapshot holds, so a policy reads
+the session's locality from `m.Locality()`; one that does not implement it
+uses every host. The built-in policy uses the hosts of its local datacenter,
+its own `Datacenter` or else the session's, and every host with
+`Remote.Allow` or without a local datacenter;
 `routing.SingleTarget` uses its target's host. `routing.Filter` and
 `routing.Prefer` use what the policy they wrap uses, whatever routes they
 drop or reorder, `routing.FilterHosts(p, keep)` the hosts `p` uses that
@@ -94,7 +95,7 @@ with a `Pick` that returns false and a `Fallback` that calls the function.
 ```go
 policy := routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
 	if info.Token.Set {
-		return routing.ReplicaPlan(m, info)
+		return routing.ReplicaPlan(info, m)
 	}
 	return routing.HostPlan(m)
 })
@@ -105,7 +106,7 @@ A policy may also implement two optional interfaces:
 - `routing.Validator`: `Validate` checks the policy against a snapshot. The
   session calls it once per snapshot before routing with the policy; while it
   fails, so do the requests the policy would route, and Connect fails when it
-  fails for the default profile's policy.
+  fails for the session's default policy.
 - `routing.Learner`: `Learn` receives every attempt's outcome, a
   `routing.AttemptEvent`: the `routing.AttemptStart` the attempt began with,
   embedded, and its error, latency and status.
@@ -119,11 +120,13 @@ token)` describes an ordinary request, with `StatementKind` set to
 zero value, `cql.UnknownStatement`, routes as possibly conditional, in replica
 order without `Pick`.
 
-`routingtest.Plan(policy, info, m)` returns the routes a session would try,
+`routing.PlanFor(policy, info, m)` returns the routes a session would try,
 in order: it calls `Validate` first and returns its error, then takes the
 route `Pick` gives and the routes of `Fallback` without that one. Test a
 policy through it rather than through `Fallback` alone, so that a wrong
-`Pick` or a failing `Validate` shows. The routes of a routingtest snapshot
+`Pick` or a failing `Validate` shows. A routingtest host owns the `End`
+token of each range of `Cluster.TokenRanges` whose first replica it is, so
+`Snapshot.HostTokens` answers in tests. The routes of a routingtest snapshot
 have no pool: `Route.Usable` reports the host's `Up && Connected` from the
 `Cluster`, and `routingtest.SetUsable(m, hostID, usable)` changes it later,
 as a pool does when a host goes down. `Cluster.Partitioners` registers token
@@ -176,7 +179,7 @@ gets a pool:
 // notDC2 is the default policy, except that it never routes to, nor opens
 // a pool for, a host in dc2.
 func notDC2() routing.Policy {
-	return routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), func(h metadata.HostSnapshot) bool {
+	return routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), func(_ *metadata.Snapshot, h metadata.HostSnapshot) bool {
 		return h.Datacenter != "dc2"
 	})
 }
@@ -184,21 +187,24 @@ func notDC2() routing.Policy {
 
 A `PlanFunc` uses every host, so a plan function that keeps to one
 datacenter is wrapped in `FilterHosts`, which also keeps the session's pools
-there. `keep` sees a host, not a snapshot, so it names the datacenter; a plan
-that reads the session's own from `Snapshot.Locality` filters its routes with
-`FilterPlan` but has the session open pools to every host:
+there. `keep` gets the snapshot along with the host, the request's when it
+judges a route and the session's current one when it judges a pool, so it
+can read the session's own datacenter from `Snapshot.Locality`:
 
 ```go
-// local routes to the hosts of dc1, in the order of Hosts, and the session
-// opens pools only for them.
+// local routes to the hosts of the session's local datacenter, in the
+// order of Hosts, and the session opens pools only for them.
 local := routing.FilterHosts(routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
 	return routing.HostPlan(m)
-}), func(h metadata.HostSnapshot) bool { return h.Datacenter == "dc1" })
+}), func(m *metadata.Snapshot, h metadata.HostSnapshot) bool {
+	dc, _ := m.Locality()
+	return h.Datacenter == dc
+})
 ```
 
 `routing.PlanFor(p, info, snapshot)` returns the routes a session would try
-for a request under a policy, validating it first, as `routingtest.Plan`
-does in a policy's tests.
+for a request under a policy, validating it first, in a policy's tests as
+in a tool that shows where a request goes.
 
 Built-in routing follows a route to a replica's shard with a route to any shard
 of the same host, except for conditional requests, requests that name a shard

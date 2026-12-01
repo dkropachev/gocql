@@ -17,7 +17,7 @@ func ExamplePlanFunc() {
 	// Both plans read the snapshot lazily, without copying its hosts.
 	var policy routing.Policy = routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
 		if info.Token.Set {
-			return routing.ReplicaPlan(m, info)
+			return routing.ReplicaPlan(info, m)
 		}
 		return routing.HostPlan(m)
 	})

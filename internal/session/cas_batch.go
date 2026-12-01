@@ -155,9 +155,6 @@ func runConditionalBatch[X any](ctx context.Context, core *implCluster.Core, bat
 		// [applied] alone, as cql.CASApplied reads it.
 		decoder = cql.CASRows[X](nil)
 	}
-	if err := batchPagingError(options); err != nil {
-		return CASBatchRows[X]{}, err
-	}
 	if err := validateBatch(core, batch); err != nil {
 		err = notSent(err)
 		runtimeOf(core).describeBatch(err, batch)

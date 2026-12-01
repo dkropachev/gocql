@@ -60,8 +60,9 @@ func TimeOfDayFromTime(t time.Time) TimeOfDay {
 	return TimeOfDay(int64(h)*int64(time.Hour) + int64(m)*int64(time.Minute) + int64(s)*int64(time.Second) + int64(t.Nanosecond()))
 }
 
-// Duration returns the time since midnight as a time.Duration.
-func (t TimeOfDay) Duration() time.Duration { return time.Duration(t) }
+// TimeDuration returns the time since midnight as a time.Duration. It is not
+// named Duration: in this package that is the CQL duration type.
+func (t TimeOfDay) TimeDuration() time.Duration { return time.Duration(t) }
 
 // errDateRange is the error for a date outside the CQL date range.
 var errDateRange = errors.New("gocql: calendar date outside CQL date range")

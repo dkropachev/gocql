@@ -148,7 +148,7 @@ func (p *streamValidationPlan) skip(r *StreamValueReader, allowNull bool) error 
 		if p.typ.Kind() == KindDecimal {
 			minimum = 5
 		}
-		if r.Remaining() < minimum {
+		if r.remaining() < minimum {
 			return r.fail(typeValidation("length", "invalid %s length", p.typ))
 		}
 		return r.rawSkip(nil)
@@ -188,10 +188,10 @@ func (p *streamValidationPlan) skip(r *StreamValueReader, allowNull bool) error 
 		}
 	case KindVector:
 		count := int(descriptorOf(p.typ).Dimension)
-		if p.width > 0 && r.Remaining() != int64(count)*p.width {
+		if p.width > 0 && r.remaining() != int64(count)*p.width {
 			return r.fail(typeValidation("dimension", "incorrect fixed vector body width"))
 		}
-		if p.width == 0 && r.Remaining() < int64(count) {
+		if p.width == 0 && r.remaining() < int64(count) {
 			return r.fail(wire.ErrLimit)
 		}
 		for i := 0; i < count; i++ {

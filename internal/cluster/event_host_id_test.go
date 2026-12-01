@@ -111,12 +111,12 @@ func TestNodeEventHostIDTranslated(t *testing.T) {
 		{"127.0.10.3", unix},
 		{"::ffff:127.0.10.3", unix},
 	} {
-		h, ok := public.HostByAddr(netip.MustParseAddr(tc.addr))
+		h, ok := public.HostByAddr(netip.AddrPortFrom(netip.MustParseAddr(tc.addr), 0))
 		if !ok || h.HostID != tc.want {
 			t.Errorf("HostByAddr(%s) = %v %v, want %v", tc.addr, h.HostID, ok, tc.want)
 		}
 	}
-	if _, ok := public.HostByAddr(netip.MustParseAddr("127.0.99.1")); ok {
+	if _, ok := public.HostByAddr(netip.MustParseAddrPort("127.0.99.1:0")); ok {
 		t.Error("HostByAddr of an unknown address reported a host")
 	}
 }

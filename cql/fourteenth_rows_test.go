@@ -83,9 +83,13 @@ func TestCheckMapping(t *testing.T) {
 		t.Fatal("CheckMapping accepted an option RowOf rejects")
 	}
 	var verr *ValidationError
-	for _, m := range []any{nil, 3, OneColumnOf[int64]()} {
+	for _, m := range []any{nil, 3} {
 		if err := CheckMapping(m); !errors.As(err, &verr) {
 			t.Fatalf("CheckMapping(%T) = %v", m, err)
 		}
+	}
+	// The fifteenth pass: a valid OneColumnOf is nil (TestCheckMappingWrappers).
+	if err := CheckMapping(OneColumnOf[int64]()); err != nil {
+		t.Fatalf("CheckMapping(OneColumnOf[int64]) = %v", err)
 	}
 }
