@@ -28,8 +28,9 @@ type Keyspace struct {
 	// Functions holds the user-defined functions by signature: the name
 	// and the argument types as the server writes them, comma-separated,
 	// with every space removed except within a double-quoted name, such as
-	// "add(int,int)", "merge(map<text,int>,tuple<int,text>)" or "now()".
-	// Function and FunctionsNamed look them up.
+	// "add(int,int)", "merge(map<text,int>,tuple<int,text>)" or "now()",
+	// as Function.Signature returns it. Function and FunctionsNamed look
+	// them up.
 	Functions map[string]*Function
 	// Aggregates holds the user-defined aggregates by signature, keyed like
 	// Functions. Aggregate and AggregatesNamed look them up.
@@ -94,13 +95,13 @@ func (ks *Keyspace) ParseType(schemaType string) (cql.DataType, error) {
 // the argument types as the server writes them, such as "int" or
 // "frozen<list<text>>". Spaces in a type, except within a double-quoted
 // name, do not matter: "map<text, int>" and "map<text,int>" find the same
-// function.
+// function. A Functions map keyed some other way, such as one built by
+// hand, is scanned for the function whose Signature matches.
 func (ks *Keyspace) Function(name string, args ...string) (*Function, bool) {
 	if ks == nil {
 		return nil, false
 	}
-	f, ok := ks.Functions[signature(name, args)]
-	return f, ok && f != nil
+	return lookupSignature(ks.Functions, signature(name, args), (*Function).Signature)
 }
 
 // FunctionsNamed returns the overloads of the user-defined function name,
@@ -118,8 +119,21 @@ func (ks *Keyspace) Aggregate(name string, args ...string) (*Aggregate, bool) {
 	if ks == nil {
 		return nil, false
 	}
-	a, ok := ks.Aggregates[signature(name, args)]
-	return a, ok && a != nil
+	return lookupSignature(ks.Aggregates, signature(name, args), (*Aggregate).Signature)
+}
+
+// lookupSignature returns the entry of m whose signature is sig: the entry
+// keyed sig, or else the first entry, in key order, whose Signature is sig.
+func lookupSignature[T any](m map[string]*T, sig string, signatureOf func(*T) string) (*T, bool) {
+	if v := m[sig]; v != nil {
+		return v, true
+	}
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		if v := m[k]; v != nil && signatureOf(v) == sig {
+			return v, true
+		}
+	}
+	return nil, false
 }
 
 // AggregatesNamed returns the overloads of the user-defined aggregate name,
@@ -457,6 +471,17 @@ type Function struct {
 	CalledOnNullInput bool
 }
 
+// Signature returns f's signature, the key the driver gives f in
+// Keyspace.Functions: its name and argument types, comma-separated, with
+// the spaces outside double-quoted names removed, such as "add(int,int)".
+// A nil Function has an empty signature.
+func (f *Function) Signature() string {
+	if f == nil {
+		return ""
+	}
+	return signature(f.Name, f.ArgumentTypes)
+}
+
 // Aggregate is a user-defined aggregate.
 //
 // The driver fills it; its zero value is empty.
@@ -484,6 +509,16 @@ type Aggregate struct {
 	// function the keyspace does not hold. It is unset only on a value built
 	// by hand, which ToCQL rejects.
 	StateFunc cql.Option[Function]
+}
+
+// Signature returns a's signature, the key the driver gives a in
+// Keyspace.Aggregates, formed as Function.Signature forms it. A nil
+// Aggregate has an empty signature.
+func (a *Aggregate) Signature() string {
+	if a == nil {
+		return ""
+	}
+	return signature(a.Name, a.ArgumentTypes)
 }
 
 // Type is a user-defined type: its fields' names and types, in order.

@@ -1,0 +1,81 @@
+// Copyright 2026 The Gocql Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license.
+
+package cluster
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
+	implMetadata "github.com/scylladb/gocql/v2/internal/metadata"
+)
+
+// TestRefreshSchema checks the single-keyspace refresh Session.RefreshSchema
+// runs: it publishes the keyspace's new schema, turns a dropped keyspace into
+// an error that wraps cqlerr.ErrNoKeyspace without the internal sentinel, and
+// validates its arguments.
+func TestRefreshSchema(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Reloads", func(t *testing.T) {
+		t.Parallel()
+		s, mock := refreshAllSchemaSession(t)
+		mock.mu.Lock()
+		mock.knownKeyspaces["ks2"] = append(mock.knownKeyspaces["ks2"], tableInfo{name: "t4", columns: []columnInfo{{name: "id", kind: "partition_key"}}})
+		mock.mu.Unlock()
+		before := s.Metadata().Generation()
+		if err := s.RefreshSchema(context.Background(), "ks2"); err != nil {
+			t.Fatal(err)
+		}
+		m := s.Metadata()
+		if m.Generation() <= before {
+			t.Errorf("generation %d, want above %d", m.Generation(), before)
+		}
+		if _, ok := m.Table("ks2", "t4"); !ok {
+			t.Error("new table t4 not published")
+		}
+	})
+
+	t.Run("Dropped", func(t *testing.T) {
+		t.Parallel()
+		s, mock := refreshAllSchemaSession(t)
+		mock.mu.Lock()
+		delete(mock.knownKeyspaces, "ks2")
+		mock.mu.Unlock()
+		err := s.RefreshSchema(context.Background(), "ks2")
+		if !errors.Is(err, cqlerr.ErrNoKeyspace) || errors.Is(err, implMetadata.InternalErrKeyspaceDoesNotExist) {
+			t.Fatalf("RefreshSchema of a dropped keyspace = %v, want cqlerr.ErrNoKeyspace without the internal sentinel", err)
+		}
+		if _, ok := s.Metadata().Keyspace("ks2"); ok {
+			t.Error("dropped keyspace still published")
+		}
+	})
+
+	t.Run("Invalid", func(t *testing.T) {
+		t.Parallel()
+		s, _ := refreshAllSchemaSession(t)
+		//nolint:staticcheck // a nil context is what is checked
+		if err := s.RefreshSchema(nil, "ks1"); !errors.As(err, new(*cql.ValidationError)) {
+			t.Errorf("nil context: %v, want a ValidationError", err)
+		}
+		err := s.RefreshSchema(context.Background(), "")
+		if !errors.As(err, new(*cql.ValidationError)) || !errors.Is(err, cqlerr.ErrNoKeyspace) {
+			t.Errorf("empty keyspace: %v, want a ValidationError wrapping ErrNoKeyspace", err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if err := s.RefreshSchema(ctx, "ks1"); !errors.Is(err, context.Canceled) {
+			t.Errorf("cancelled context: %v", err)
+		}
+		_ = s.Close()
+		if err := s.RefreshSchema(context.Background(), "ks1"); !errors.Is(err, cqlerr.ErrClosed) {
+			t.Errorf("closed session: %v, want ErrClosed", err)
+		}
+		if err := new(Core).RefreshSchema(context.Background(), "ks1"); !errors.Is(err, cqlerr.ErrNoControl) {
+			t.Errorf("no control connection: %v, want ErrNoControl", err)
+		}
+	})
+}

@@ -13,6 +13,7 @@ connecting/index
 statements/index
 data-types
 custom-codecs
+metadata
 load-balancing
 retry-policy
 errors

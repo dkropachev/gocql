@@ -246,3 +246,19 @@ that speculates after a table's own p99 keeps its own histogram, fed from a
 `routing.Learner`. Per-table percentiles in `Speculation` would spare it,
 at the cost of a histogram per table in the session. Deferred by the
 eighteenth API review pass as a compatible addition.
+
+## Event filters over several keyspaces
+
+`event.Filter.Keyspace` selects the Schema events of one keyspace, so a
+watcher of several keyspaces subscribes once per keyspace, or to every
+keyspace and filters itself. A `Filter.Keyspaces` list would do it in one
+subscription. Deferred as a compatible addition; reconsider if users watch
+many keyspaces.
+
+## A constructor for hand-built tables
+
+A hand-built `metadata.Table`, such as the expected schema a test compares
+with `SameSchema`, needs its `PartitionKey`, `ClusteringColumns` and
+`OrderedColumns` filled to agree with `Columns`. A `metadata.NewTable` that
+derives them from the columns' kinds and positions would remove the
+bookkeeping. Deferred as a compatible addition.

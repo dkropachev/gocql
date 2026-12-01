@@ -352,6 +352,31 @@ func (s *Session) RefreshMetadata(ctx context.Context) (*metadata.Snapshot, erro
 	return s.Metadata(), err
 }
 
+// RefreshSchema reloads the schema of keyspace, the name as the server
+// stores it, over the control connection, then publishes a new Snapshot. It
+// leaves the topology and the other keyspaces as they are, so it costs
+// less than RefreshMetadata after a schema change the session has not seen
+// an event for yet. It loads what config.Metadata.Mode loads: under
+// metadata.ModeKeyspaces only the keyspace's options, and nothing under
+// metadata.ModeNone or for a keyspace config.Metadata.Keyspaces leaves out,
+// for which it returns the current snapshot. ctx bounds the wait; the
+// queries themselves use the configured metadata timeout.
+//
+// A keyspace the server does not hold is removed from the metadata and
+// reported as an error that wraps cqlerr.ErrNoKeyspace, and so is an empty
+// name, as a cql.ValidationError. A schema that fails to load keeps the
+// keyspace's previous schema and is a *cqlerr.PartialRefreshError naming
+// it. RefreshSchema also returns ctx's error, cqlerr.ErrClosed once the
+// session closes, and cqlerr.ErrNoControl when the session has no control
+// connection.
+//
+// It returns the session's snapshot once the refresh ended, as Metadata
+// would, beside any error. A zero Session returns nil.
+func (s *Session) RefreshSchema(ctx context.Context, keyspace string) (*metadata.Snapshot, error) {
+	err := s.internal().RefreshSchema(ctx, keyspace)
+	return s.Metadata(), err
+}
+
 // LoadPlacement reads the tablets of keyspace.table, a table or materialized
 // view, from ScyllaDB's system.tablets and publishes them as the table's
 // placement, replacing the tablets the session learned from the responses
@@ -451,7 +476,7 @@ func (s *Session) WaitMetadata(ctx context.Context, pred func(*metadata.Snapshot
 // A filter whose Kinds name a kind config.Metadata.IgnoreEvents turned off
 // fails with a cql.ValidationError, since the session never receives such
 // an event, and so does one whose Kinds name KindOverflow, which every
-// subscription receives.
+// subscription receives, and one whose Capacity is negative or above 65536.
 //
 // The subscription's Events channel closes when the subscription is closed
 // and when the session shuts down; event.Subscription.Err then reports

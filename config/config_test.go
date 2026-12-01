@@ -886,6 +886,7 @@ func TestConfigBuilder(t *testing.T) {
 			"MaxOrphanedStreamsNegative":       {New(ScyllaV4, "h").WithLimits(Limits{MaxOrphanedStreams: -1}), "WithLimits", "MaxOrphanedStreams must not be negative"},
 			"PreparedCacheSizeNegative":        {New(ScyllaV4, "h").WithPreparedCacheSize(cql.Some(-1)), "WithPreparedCacheSize", "negative"},
 			"MetadataKeyspacesRepeated":        {New(ScyllaV4, "h").WithMetadata(Metadata{Keyspaces: []string{"ks", "ks"}}), "WithMetadata", "Metadata.Keyspaces holds an empty or repeated"},
+			"MetadataKeyspacesQuoted":          {New(ScyllaV4, "h").WithMetadata(Metadata{Keyspaces: []string{`"App"`}}), "WithMetadata", "is not a keyspace name"},
 			"SchemaChangePollNegative":         {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Poll: -time.Second}), "WithSchemaChange", "SchemaChange.Poll"},
 			"SchemaChangeTimeoutNegative":      {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Timeout: -time.Second}), "WithSchemaChange", "SchemaChange.Timeout"},
 			"StartupVersionWithoutName":        {New(ScyllaV4, "h").WithStartup(Startup{ApplicationVersion: "1"}), "WithStartup", "requires Startup.ApplicationName"},

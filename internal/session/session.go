@@ -233,6 +233,14 @@ func (s *Session) RefreshMetadata(ctx context.Context) error {
 	return s.core.RefreshMetadata(ctx)
 }
 
+// RefreshSchema reloads and publishes the schema of one keyspace.
+func (s *Session) RefreshSchema(ctx context.Context, keyspace string) error {
+	if s.Core() == nil {
+		return errZeroSession()
+	}
+	return s.core.RefreshSchema(ctx, keyspace)
+}
+
 // LoadPlacement reads and publishes the tablets of keyspace.table and
 // returns the snapshot that holds them.
 func (s *Session) LoadPlacement(ctx context.Context, keyspace, table string) (*routing.MetadataSnapshot, error) {

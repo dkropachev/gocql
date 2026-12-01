@@ -16,7 +16,9 @@ import (
 // current one. A Snapshot is safe for concurrent use. Every host and schema
 // value it returns is the caller's private copy: changing it does not change
 // the snapshot. A nil or zero Snapshot knows no cluster: it reports no hosts
-// or schema, and its lookups fail with a validation error.
+// or schema, its lookups that report a bool report false, and those that
+// return an error, such as Replicas and ColumnType, fail with a
+// cql.ValidationError.
 //
 // Lookups take the server's internal names of keyspaces, tables, views and
 // types, as system_schema stores them: an unquoted CQL identifier is folded
@@ -270,8 +272,10 @@ func (s *Snapshot) TableViews(keyspace, table string) []*View {
 // Keyspace returns the schema of the named keyspace, as far as Mode loads it.
 // It copies the whole keyspace; Table copies one table, and Replication only
 // the keyspace's replication. It reports false under ModeNone, for a
-// keyspace outside config.Metadata.Keyspaces, and for one
-// that does not exist: Mode tells the first apart.
+// keyspace outside config.Metadata.Keyspaces, and for one that does not
+// exist. Mode tells the first apart, and the session's
+// config.Metadata.Keyspaces the second; SchemaLoaded does not, since it is
+// false for all three.
 func (s *Snapshot) Keyspace(name string) (*Keyspace, bool) {
 	if s.empty() {
 		return nil, false

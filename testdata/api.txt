@@ -97,6 +97,7 @@ package gocql
 		gocql.Session method (*T) Prepare[P, R any](ctx context.Context, statement cql.Statement[P, R]) (*gocql.Prepared[P, R], error)
 		gocql.Session method (*T) PrepareStream[P, R any](ctx context.Context, statement cql.StreamStatement[P, R]) (*gocql.PreparedStream[P, R], error)
 		gocql.Session method (*T) RefreshMetadata(ctx context.Context) (*metadata.Snapshot, error)
+		gocql.Session method (*T) RefreshSchema(ctx context.Context, keyspace string) (*metadata.Snapshot, error)
 		gocql.Session method (*T) Subscribe(filter event.Filter) (*event.Subscription, error)
 		gocql.Session method (*T) UnpreparedAll[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) iter.Seq2[*R, error]
 		gocql.Session method (*T) UnpreparedApply[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, options ...execopt.CompiledOptions) (bool, cql.Result, error)
@@ -1501,6 +1502,7 @@ package metadata
 		metadata.Aggregate field FinalFunc cql.Option[metadata.Function]
 		metadata.Aggregate field StateFunc cql.Option[metadata.Function]
 		metadata.Aggregate method (*T) Equal(other *metadata.Aggregate) bool
+		metadata.Aggregate method (*T) Signature() string
 		metadata.Aggregate method (*T) ToCQL() (string, error)
 	type metadata.Column struct
 		metadata.Column field Keyspace string
@@ -1536,6 +1538,7 @@ package metadata
 		metadata.Function field ArgumentNames []string
 		metadata.Function field CalledOnNullInput bool
 		metadata.Function method (*T) Equal(other *metadata.Function) bool
+		metadata.Function method (*T) Signature() string
 		metadata.Function method (*T) ToCQL() (string, error)
 	type metadata.HostSnapshot struct
 		metadata.HostSnapshot field Address net/netip.AddrPort

@@ -540,6 +540,33 @@ func (s *Core) RefreshMetadata(ctx context.Context) error {
 	return schemaErr
 }
 
+// RefreshSchema reloads the schema of one keyspace under the caller's
+// context and publishes it. A keyspace the server does not hold is dropped
+// from the metadata and reported as an error that wraps
+// cqlerr.ErrNoKeyspace; the internal sentinel does not escape.
+func (s *Core) RefreshSchema(ctx context.Context, keyspace string) error {
+	if ctx == nil {
+		return cqltype.TypeValidation("context", "nil context")
+	}
+	if keyspace == "" {
+		return &cql.ValidationError{Field: "keyspace", Err: fmt.Errorf("empty keyspace name: %w", cqlerr.ErrNoKeyspace)}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s == nil || s.Closed() {
+		return cqlerr.ErrClosed
+	}
+	if s.privateStorage.InternalControl == nil {
+		return implMetadata.InternalErrNoControl
+	}
+	err := s.RefreshV2Keyspace(ctx, keyspace)
+	if errors.Is(err, implMetadata.InternalErrKeyspaceDoesNotExist) {
+		return fmt.Errorf("keyspace %s: %w", keyspace, cqlerr.ErrNoKeyspace)
+	}
+	return err
+}
+
 // readV2SystemRows is the context-bound typed control-query seam. It detaches
 // metadata values before releasing each page and never invokes legacy Scan.
 func InternalReadV2SystemRows[P, R any](ctx context.Context, conn *transport.Conn, statement binding.Statement[P, R], columns cql.Columns, value P) ([]R, error) {
