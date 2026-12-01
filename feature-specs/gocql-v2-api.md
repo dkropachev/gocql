@@ -164,12 +164,12 @@ func (r ValueReader) Bytes() Bytes
 func (r ValueReader) Cursor() *ValueCursor
 
 type ValueCursor struct { /* checked segmented cursor */ }
-func (c *ValueCursor) Remaining() int64
+func (c *ValueCursor) Remaining() int
 func (c *ValueCursor) Uint8() (uint8, error)
 func (c *ValueCursor) Uint16() (uint16, error)
 func (c *ValueCursor) Uint32() (uint32, error)
 func (c *ValueCursor) Uint64() (uint64, error)
-func (c *ValueCursor) Take(int64) (Bytes, error)
+func (c *ValueCursor) Take(int) (Bytes, error)
 func (c *ValueCursor) Child(DataType) (ValueReader, error)
 func (c *ValueCursor) RequireEnd() error
 
@@ -447,8 +447,8 @@ func VarintFromInt64(int64) Varint
 func (v Varint) BigInt() *big.Int
 func (v Varint) Int64() (int64, error) // fails when v does not fit
 func (v Varint) Sign() int
-func (v Varint) Cmp(Varint) int
-func (d Decimal) Cmp(Decimal) int      // by value: 1.0 and 1.00 compare equal
+func (v Varint) Compare(Varint) int
+func (d Decimal) Compare(Decimal) int     // by value: 1.0 and 1.00 compare equal
 func ParseDecimal(string) (Decimal, error) // "12.30", "-7", "1.23E+5"
 func (d Decimal) Rat() *big.Rat
 func VarintFromBytes([]byte) (Varint, error) // copies
@@ -457,7 +457,7 @@ func DurationFromTimeDuration(time.Duration) Duration
 func DateFromTime(time.Time) Date // the date in t's own location; saturates
 func (d Date) Time() time.Time
 func TimeOfDayFromTime(time.Time) TimeOfDay // the clock reading in t's own location
-func (t TimeOfDay) Duration() time.Duration
+func (t TimeOfDay) TimeDuration() time.Duration
 func TimestampFromTime(time.Time) Timestamp // saturates
 func (t Timestamp) Time() time.Time
 // String on Varint, Decimal, Date, TimeOfDay, Timestamp and Duration;
@@ -1273,7 +1273,7 @@ type StreamValueReader struct { /* checked type/state and exact body boundary */
 func (r *StreamValueReader) Context() context.Context
 func (r *StreamValueReader) Type() DataType
 func (r *StreamValueReader) State() CellState
-func (r *StreamValueReader) Remaining() int64
+func (r *StreamValueReader) Remaining() int
 func (r *StreamValueReader) Read([]byte) (int, error)
 func (r *StreamValueReader) Uint8() (uint8, error)
 func (r *StreamValueReader) Uint16() (uint16, error)

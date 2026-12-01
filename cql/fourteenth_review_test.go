@@ -269,11 +269,11 @@ func TestTimeOfDayFromTime(t *testing.T) {
 	}
 	at := time.Date(2026, 3, 8, 23, 30, 15, 42, loc)
 	want := 23*time.Hour + 30*time.Minute + 15*time.Second + 42
-	if got := TimeOfDayFromTime(at); got.Duration() != want {
+	if got := TimeOfDayFromTime(at); got.TimeDuration() != want {
 		t.Fatalf("local clock: %v", got)
 	}
 	// The same instant in UTC is the next day at 03:30.
-	if got := TimeOfDayFromTime(at.UTC()); got.Duration() != 3*time.Hour+30*time.Minute+15*time.Second+42 {
+	if got := TimeOfDayFromTime(at.UTC()); got.TimeDuration() != 3*time.Hour+30*time.Minute+15*time.Second+42 {
 		t.Fatalf("UTC clock: %v", got)
 	}
 	if DateFromTime(at) == DateFromTime(at.UTC()) {

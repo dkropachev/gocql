@@ -37,7 +37,9 @@ nearest float32, failing beyond float32's range. A non-nullable destination,
 such as `OneColumnOf[int64]`, fails on NULL with an error matching `cql.ErrNull`;
 a struct mapping reads NULL into such a field as its zero value unless
 `cql.NullAsError()` or a `notnull` tag asks for the error. Use `Nullable[T]` or
-`*T` (or `cql.NonNull(v)` to build a present one) to tell NULL apart.
+`*T` (or `cql.NonNull(v)` to build a present one) to tell NULL apart;
+`Nullable.Get` returns the value and whether it is present, and `Or(def)`
+the value or a default for NULL, as `Option`'s do.
 `StringCodec` and `ByteSliceCodec` encode a Go string and []byte and decode
 an owned copy; TextViewCodec and BytesViewCodec decode a borrowed Text and Bytes
 without copying. `Text.Equal` and `Bytes.Equal` compare a view with a string
@@ -65,10 +67,11 @@ payload, such as a `TextValue` that is not UTF-8 or a `TimestampValue` of a
 `time.Time` outside the millisecond range, fails when it is bound.
 `TimeOfDayValue` builds a time value and `TimestampValue` a timestamp from a
 `time.Time`, as `Value.TimeOfDay` and `Value.Time` read them; `DateValue`
-takes a `Date`, which `DateFromTime` converts from a `time.Time`, as
-`TimeOfDayFromTime` converts its clock reading to a `TimeOfDay`; both read
-the time in its own location. `TimeOfDay.Duration` returns the time since
-midnight as a `time.Duration`.
+takes a `Date`, which `Value.Date` returns and `DateFromTime` converts from a
+`time.Time`, as `TimeOfDayFromTime` converts its clock reading to a
+`TimeOfDay`; both read the time in its own location.
+`TimeOfDay.TimeDuration` returns the time since midnight as a
+`time.Duration` (`Duration` is the CQL duration type).
 `BigIntValue` also binds a counter. `NullValue()` and `UnsetValue()` have no
 type: they bind NULL or UNSET of whatever type the marker has. Accessors such
 as `Int64`, `Float64`, `Text` and `Time` read a present value; `Int64` reads
@@ -80,6 +83,8 @@ vector element, and a UDT's field, each `At` or `Field` of a decoded value
 reading it from its start, and `Elements`,
 `Entries` and `Fields` return an `iter.Seq2` that ranges over every member,
 ending with an error for a malformed member or a value of another kind.
+An accessor's error names it and the kinds it reads, such as
+`Text: int is not text or ascii`.
 `Any` returns a value as the natural Go type of its kind, such as `int32`
 for an int, `time.Time` for a timestamp, `cql.Date` for a date, `[]any` for
 a list, set, vector or tuple, `map[string]any` for a UDT and
@@ -93,8 +98,9 @@ the others bind NULL. These constructors, `EmptyValue`, and `ListType`,
 `SetType`, `MapType`, `TupleType` and `VectorType` return no error either: a
 value or type they cannot build, such as a list of an element of another
 type, is invalid, of `KindInvalid`, and binding it, its accessors and
-`ValueAs` fail with the reason, which `String` prints as
-`<invalid: reason>`. `UDTType` still returns an error for an empty or
+`ValueAs` fail with the reason, which `Value.Err` and `DataType.Err` return
+(nil for a valid value or type, `NullValue` and `UnsetValue`) and `String`
+prints as `<invalid: reason>`. `UDTType` still returns an error for an empty or
 repeated name. A dynamic value binds a marker or member by the rules
 of the typed codecs: an integer, varint included, binds any integer type and a float either
 float type, checking the range when it is encoded; text and ascii bind each
@@ -105,7 +111,9 @@ and `Varint`, `Decimal`, `Date`, `TimeOfDay`, `Timestamp` and `Duration`
 print, in a CQL literal form; their `MarshalText` and `UnmarshalText` use
 that form, so `encoding/json` writes a date as `"2026-01-02"`. `VarintFromInt64`
 and `Varint.Int64` convert a varint that fits an `int64`, `VarintFromBigInt`
-and `BigInt` any other, and `Cmp` orders varints and decimals.
+and `BigInt` any other; `ParseVarint` reads a varint as `String` prints
+it, and `Varint.Bytes` returns the two's-complement bytes `VarintFromBytes`
+takes. `Compare` orders varints and decimals, and `Sign` gives their sign.
 `TimeUUID.Compare` orders timeuuids as the server does, by timestamp and
 then by the remaining bytes compared signed, unlike `bytes.Compare` on
 their 16 bytes, which puts the timestamp's low bits first. A `Varint`, and

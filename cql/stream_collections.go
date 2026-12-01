@@ -101,10 +101,10 @@ func (p streamSequencePlan[T]) DecodeInto(r *StreamValueReader, dst *[]T) error 
 	var count int
 	if p.typ.Kind() == KindVector {
 		count = int(descriptorOf(p.typ).Dimension)
-		if p.width > 0 && r.Remaining() != int64(count)*p.width {
+		if p.width > 0 && r.remaining() != int64(count)*p.width {
 			return r.fail(typeValidation("dimension", "incorrect fixed vector body width"))
 		}
-		if p.width == 0 && r.Remaining() < int64(count) {
+		if p.width == 0 && r.remaining() < int64(count) {
 			return r.fail(typeValidation("dimension", "vector dimension exceeds available lengths"))
 		}
 	} else {
@@ -114,7 +114,7 @@ func (p streamSequencePlan[T]) DecodeInto(r *StreamValueReader, dst *[]T) error 
 			return err
 		}
 	}
-	if err := r.Reserve(dst, int64(count)); err != nil {
+	if err := r.Reserve(dst, count); err != nil {
 		return err
 	}
 	*dst = (*dst)[:count]
@@ -211,7 +211,7 @@ func (p streamMapPlan[K, V]) DecodeInto(r *StreamValueReader, dst *[]Entry[K, V]
 	if err != nil {
 		return err
 	}
-	if err := r.Reserve(dst, int64(count)); err != nil {
+	if err := r.Reserve(dst, count); err != nil {
 		return err
 	}
 	*dst = (*dst)[:count]

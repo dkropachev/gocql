@@ -553,7 +553,7 @@ func TestValue(t *testing.T) {
 			if err := a.RequireEnd(); err != nil {
 				t.Fatal(err)
 			}
-			if b.Remaining() != int64(reader.Bytes().Len()) {
+			if b.Remaining() != reader.Bytes().Len() {
 				t.Fatal("independent cursor advanced")
 			}
 			lease.Release()

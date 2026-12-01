@@ -157,7 +157,15 @@ func (r *StreamValueReader) State() CellState { return r.state }
 
 // Remaining returns the number of unread bytes of the value, or 0 for a nil or
 // zero reader.
-func (r *StreamValueReader) Remaining() int64 {
+func (r *StreamValueReader) Remaining() int {
+	if r == nil || r.scope == nil {
+		return 0
+	}
+	return int(r.scope.Remaining())
+}
+
+// remaining is Remaining as an int64, the wire layer's lengths.
+func (r *StreamValueReader) remaining() int64 {
 	if r == nil || r.scope == nil {
 		return 0
 	}
@@ -194,7 +202,7 @@ func (r *StreamValueReader) Read(p []byte) (int, error) {
 	if r.capture == nil {
 		n, err = r.scope.Read(p)
 	} else {
-		take := min(int64(len(p)), r.Remaining())
+		take := min(int64(len(p)), r.remaining())
 		if take > int64(len(r.capture.dst)-r.capture.offset) {
 			return 0, r.fail(wire.ErrBounds)
 		}
@@ -212,7 +220,7 @@ func (r *StreamValueReader) readFull(p []byte) error {
 	if err := r.check(); err != nil {
 		return err
 	}
-	if int64(len(p)) > r.Remaining() {
+	if int64(len(p)) > r.remaining() {
 		return r.fail(io.ErrUnexpectedEOF)
 	}
 	for len(p) > 0 {
@@ -295,18 +303,18 @@ func (r *StreamValueReader) capacity(n int64, available int) error {
 // (execopt.StreamOptions.MaxGrowBytes) covers the extra elements' bytes, and
 // fails with a StreamCapacityError otherwise. The budget is shared by every
 // decoder of the row.
-func (r *StreamValueReader) Reserve[T any](dst *[]T, n int64) error {
+func (r *StreamValueReader) Reserve[T any](dst *[]T, n int) error {
 	available := cap(*dst)
-	if n >= 0 && n <= int64(available) {
+	if n >= 0 && n <= available {
 		return nil
 	}
 	if n < 0 || r.shared == nil || r.shared.growBytes == 0 || n > math.MaxInt32 {
-		return r.capacity(n, available)
+		return r.capacity(int64(n), available)
 	}
 	size := max(int64(unsafe.Sizeof(*new(T))), 1)
-	extra := (n - int64(available)) * size
+	extra := int64(n-available) * size
 	if extra > r.shared.growBytes-r.shared.grown {
-		return r.capacity(n, available)
+		return r.capacity(int64(n), available)
 	}
 	r.shared.grown += extra
 	grown := make([]T, n)
@@ -387,7 +395,7 @@ func (r *StreamValueReader) rawSkip(validate func([]byte) error) error {
 	for r.Remaining() > 0 {
 		var b []byte
 		if r.capture != nil {
-			n := min(r.Remaining(), int64(r.shared.discardBytes))
+			n := min(r.remaining(), int64(r.shared.discardBytes))
 			if n > int64(len(r.capture.dst)-r.capture.offset) {
 				return r.fail(wire.ErrBounds)
 			}
@@ -404,7 +412,7 @@ func (r *StreamValueReader) rawSkip(validate func([]byte) error) error {
 				return r.fail(err)
 			}
 		} else {
-			b = r.shared.discard[:min(int64(len(r.shared.discard)), r.Remaining())]
+			b = r.shared.discard[:min(int64(len(r.shared.discard)), r.remaining())]
 			if err := r.readFull(b); err != nil {
 				return err
 			}
@@ -426,7 +434,7 @@ func (r *StreamValueReader) count(minimum int64) (int, error) {
 	if n < 0 {
 		return 0, r.fail(wire.ErrLength)
 	}
-	if n > r.scope.Limits().MaxCount || (minimum > 0 && n > r.Remaining()/minimum) {
+	if n > r.scope.Limits().MaxCount || (minimum > 0 && n > r.remaining()/minimum) {
 		return 0, r.fail(wire.ErrLimit)
 	}
 	return int(n), nil

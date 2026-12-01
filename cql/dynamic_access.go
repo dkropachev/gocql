@@ -29,7 +29,7 @@ func (v Value) Len() int {
 // from its start up to the field, so a loop over every field should use
 // Fields. A decoded field may borrow the response; see Clone.
 func (v Value) Field(name string) (Value, error) {
-	if err := v.require(KindUDT); err != nil {
+	if err := v.require("Field", KindUDT); err != nil {
 		return Value{}, err
 	}
 	index := -1
@@ -63,7 +63,7 @@ func (v Value) Field(name string) (Value, error) {
 // to the member, so a loop over every member should use Elements. A decoded
 // member may borrow the response; see Clone.
 func (v Value) At(i int) (Value, error) {
-	if err := v.require(KindTuple, KindList, KindSet, KindVector); err != nil {
+	if err := v.require("At", KindTuple, KindList, KindSet, KindVector); err != nil {
 		return Value{}, err
 	}
 	if i < 0 || i >= v.count {

@@ -19,7 +19,8 @@ import (
 // error: a type they cannot build, such as a list of the zero DataType, is
 // an invalid DataType of KindInvalid that holds the reason, and every
 // function that takes it, a Value constructor, a codec or a statement,
-// fails with that reason. String prints it as "<invalid: reason>".
+// fails with that reason. Err returns it, and String prints it as
+// "<invalid: reason>".
 type DataType struct{ descriptor *dataTypeDescriptor }
 type dataTypeDescriptor struct {
 	// err is why a constructor that does not return an error could not
@@ -504,6 +505,13 @@ func (t DataType) String() string {
 	}
 	return s
 }
+
+// Err returns the reason t is invalid: the error a ListType, SetType,
+// MapType, TupleType or VectorType call could not build it with, which
+// every function that takes t also returns, or the "invalid zero DataType"
+// error for the zero DataType. It is nil for a valid type.
+func (t DataType) Err() error { return validateDataType(t) }
+
 func validateDataType(t DataType) error {
 	if t.descriptor == nil {
 		return typeValidation("type", "invalid zero DataType")
@@ -561,6 +569,19 @@ type Nullable[T any] struct {
 	Value T
 	// Valid reports that the value is not NULL.
 	Valid bool
+}
+
+// Get returns Value and Valid, for an if statement:
+//
+//	if name, ok := row.Name.Get(); ok { ... }
+func (n Nullable[T]) Get() (T, bool) { return n.Value, n.Valid }
+
+// Or returns Value when Valid, and def for NULL.
+func (n Nullable[T]) Or(def T) T {
+	if n.Valid {
+		return n.Value
+	}
+	return def
 }
 
 // NonNull returns a Nullable holding v.
