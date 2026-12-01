@@ -118,7 +118,7 @@ defer session.Close()
 | `cluster.DisableShardAwarePort` | `WithPool(config.PerShard{ShardAwarePort: cql.Some(false)})`; `PerShard.SourcePorts` sets the source ports |
 | `cluster.ClientRoutesConfig` | `WithClientRoutes(config.ClientRoute{ConnectionID: id, Hostname: host}, ...)` |
 | `cluster.Logger` | `WithLogger(*slog.Logger)`; `WithLogRateLimit(cql.Some(d))` sets how repeated records are collapsed, `config.Off()` for none |
-| `cluster.QueryObserver`, `BatchObserver` | `WithObserver(observe.Hooks{...})` |
+| `cluster.QueryObserver`, `BatchObserver` | `WithHooks(observe.Hooks{...})` |
 | `cluster.DisableInitialHostLookup` (contact points only) | `WithDiscovery(false)` |
 | `cluster.DefaultTimestamp = false` | `WithTimestampGenerator(config.ServerTimestamps)` |
 | `cluster.CQLVersion` | `WithStartup(config.Startup{CQLVersion: version})` |
@@ -138,7 +138,7 @@ defer session.Close()
 | `cluster.HostDialer` | no equivalent: `WithDialer(endpoint.Dialer)` dials an `endpoint.DialTarget`, and the driver applies TLS (`WithTLS`) on top; `DialTarget.Network` and `DialTarget.DialAddress` are the resolved address to dial, and `DialTarget.Kind` and `DialTarget.Endpoint` name the endpoint dialed and its translated host |
 | `cluster.AuthProvider` | no equivalent: an `auth.Provider` passed to `WithAuth` gets each connection's host in `Start` |
 | `cluster.WarningsHandlerBuilder` | no equivalent: `cql.Result.Warnings()` returns a request's warnings, and `cqlerr.ExecutionError.Result.Warnings()` those of a failed one |
-| `cluster.FrameHeaderObserver`, `cluster.StreamObserver`, `cluster.ConnectObserver` | no equivalent: `WithObserver(observe.Hooks{...})` observes requests and attempts, and `WithLogger` logs connection events |
+| `cluster.FrameHeaderObserver`, `cluster.StreamObserver`, `cluster.ConnectObserver` | no equivalent: `WithHooks(observe.Hooks{...})` observes requests and attempts, and `WithLogger` logs connection events |
 
 Settings v1 spread over `ClusterConfig` fields are all builder methods in
 v2; `go doc github.com/scylladb/gocql/v2/config.ConfigBuilder` lists them with
@@ -207,7 +207,7 @@ if !found {
 | `query.MapScanCAS(m)`, `query.ScanCAS(...)` for whether a write applied | `prepared.Apply(ctx, params)`, or `session.UnpreparedApply(ctx, statement, params)` for an occasional one, which return `(applied, result, err)`; `prepared.One` with a `cql.CASRows` decoder reads the previous values too |
 | `query.Attempts()`, `query.Latency()` | the returned `cql.Result`'s `Attempts` and `AttemptLatency`, the sum of the completed attempts' latencies |
 | `iter.NumRows()` | `Result.FetchedRows`, the rows fetched over every page; `rows.Result().FetchedRows` on an open `Rows` |
-| `query.Observer(o)` | `execopt.Options{Observer: o}`, which v2 joins after the session's observer; add `SessionObserver: cql.Some(false)` for v1's replacement |
+| `query.Observer(o)` | `execopt.Options{Hooks: o}`, which v2 joins after the session's hooks; add `SessionHooks: cql.Some(false)` for v1's replacement |
 | `iter.Host()` | `Result.HostID`; `rows.Result().HostID` on an open `Rows` |
 | `query.GetRoutingKey()` | `prepared.Routing(params)`, whose `Token` is the partition's token |
 | `query.Trace(tracer)` | `execopt.Options{CQLTrace: cql.Some(true)}`, then `cqltrace.Fetch`; see [tracing](tracing.md) |
@@ -413,8 +413,8 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `gocql.TypeVarchar` and `gocql.TypeText` | `cql.KindText`: text and varchar are one CQL type, and a column of either has that kind, so their types compare `Equal` |
 | `ColumnMetadata.Index` (`ColumnIndexMetadata`) | removed: it described the pre-3.0 schema tables, which v2 does not read; use `metadata.Keyspace.Indexes` |
 | `session.AwaitSchemaAgreement(ctx)` | `session.AwaitSchemaAgreement(ctx)` |
-| `gocql.ObservedQuery`, `QueryObserver` | the `Request` and `Attempt` hooks of `observe.Hooks`, and its `Prepare` hook for PREPAREs; `observe.Join` combines several |
-| `ObservedQuery.Values`, `ObservedBatch.Values` | `observe.RequestStart.Values`, and each `RequestStart.BatchStatements` entry's `Values`: an `observe.BoundValues` view, valid until the request's end function returns, whose `Format` can redact columns |
+| `gocql.ObservedQuery`, `QueryObserver` | the `Request`/`RequestEnd` and `Attempt`/`AttemptEnd` hooks of `observe.Hooks`, and `Prepare`/`PrepareEnd` for PREPAREs; `observe.Join` combines several |
+| `ObservedQuery.Values`, `ObservedBatch.Values` | `observe.RequestStart.Values`, and each `RequestStart.BatchStatements` entry's `Values`: an `observe.BoundValues` view, valid until the request's `RequestEnd` hook returns, whose `Format` can redact columns |
 | `ObservedQuery.Metrics`, per-host query metrics | `Session.HostMetrics`, which appends a `metrics.Host` per host, with its address, datacenter, rack and state: attempts, failures, timeouts, connection attempts and failures, connections and requests in flight |
 | `ObservedQuery.End.Sub(ObservedQuery.Start)` as a latency | `observe.RequestEvent.Waited`, the time the request waited for the cluster, without the time spent reading rows between pages |
 | `gocql.ConnectObserver`, `HostStateNotifier` | `session.Subscribe(event.Filter{...})`: `event.KindPool` reports a host's pool connecting (`ChangePoolUp`) or the host marked down (`ChangePoolDown`), `KindStatus` and `KindTopology` the cluster's own events; a DOWN status event makes the session mark the host down, which a `ChangePoolDown` event reports first; each carries the host's `HostID`, `Datacenter` and `Rack` |

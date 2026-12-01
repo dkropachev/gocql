@@ -1516,8 +1516,8 @@ type Options struct {
     Routing routing.Policy                        // nil inherits; invalid routing.NewPolicy options fail compiling
     CQLTraceSampler func(routing.Info) bool       // nil inherits; a set CQLTrace wins
     Speculation retry.SpeculationPolicy           // nil inherits; retry.NoSpeculation{} disables
-    Observer observe.Hooks                        // joined after the session's hooks
-    SessionObserver cql.Option[bool]              // Some(false) leaves the session's observer out
+    Hooks observe.Hooks                        // joined after the session's hooks
+    SessionHooks cql.Option[bool]              // Some(false) leaves the session's observer out
 }
 // package cql
 type PayloadEntry struct { Key string; Value []byte } // nil Value is null
@@ -1529,8 +1529,8 @@ func (Config) Defaults() execopt.Options                          // every field
 // Fields that can be defaults: Consistency, SerialConsistency,
 // ExecutionTimeout, PageTimeout, PageSize (1 to cql.Unpaged; Prefetch is
 // ignored when unpaged), Prefetch, Retry, Routing, Speculation,
-// CQLTraceSampler. Now, Target, Idempotent, CQLTrace, CustomPayload, Observer
-// and SessionObserver fail Build with Field "WithDefaults.<field>". Every
+// CQLTraceSampler. Now, Target, Idempotent, CQLTrace, CustomPayload, Hooks
+// and SessionHooks fail Build with Field "WithDefaults.<field>". Every
 // request carries a serial consistency, LOCAL_SERIAL by default.
 
 // package cql
@@ -1673,7 +1673,7 @@ type AttemptEvent struct {
     Err error
     ExecutionStatus cqlerr.ExecutionStatus // Executed when Err is nil
     CQLTraceID cql.Option[cql.UUID]
-    Canceled, TimedOut bool // by cqlerr.KindOf(Err)
+    Kind cqlerr.Kind // cqlerr.KindOf(Err); KindUnknown when Err is nil
 }
 func (AttemptEvent) CQLTrace() (cql.CQLTraceRef, bool) // the reference cqltrace.Fetch takes; false without CQLTraceID
 type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe imports routing
@@ -1703,10 +1703,15 @@ type Speculation struct {
     LatencyP50, LatencyP95, LatencyP99 time.Duration
 }
 type Hooks struct { // a nil hook is skipped; later hooks are new fields
-    Request func(context.Context, RequestStart) (context.Context, func(RequestEvent))
-    Attempt func(context.Context, routing.AttemptStart) func(routing.AttemptEvent)
-    Prepare func(context.Context, PrepareStart) func(PrepareEvent)
-    Retry func(context.Context, retry.Attempt, retry.Decision)
+    // Each start hook returns the context its end hook receives; an end
+    // hook runs once per request, attempt or PREPARE, start hook or not.
+    Request    func(context.Context, RequestStart) context.Context
+    RequestEnd func(context.Context, RequestEvent)
+    Attempt    func(context.Context, routing.AttemptStart) context.Context
+    AttemptEnd func(context.Context, routing.AttemptEvent)
+    Prepare    func(context.Context, PrepareStart) context.Context
+    PrepareEnd func(context.Context, PrepareEvent)
+    Retry      func(context.Context, retry.Attempt, retry.Decision) // ctx: Request's; attempt.Context: the execution's
 }
 func (Hooks) IsZero() bool
 type RequestStart struct {
@@ -1715,7 +1720,7 @@ type RequestStart struct {
     Started time.Time
     Statement string
     BatchStatements []BatchStatement
-    Values BoundValues // At(i) returns the i-th bind marker with its value // borrowed until the request's end function returns
+    Values BoundValues // At(i) returns the i-th bind marker with its value // borrowed until RequestEnd returns
     Routing routing.Info
     PageSize int
     CQLTrace bool // CQLTrace option or a CQLTraceSampler
@@ -1727,13 +1732,16 @@ func (BoundValues) At(int) (cql.ColumnSpec, cql.ValueReader)
 func (BoundValues) Format(w io.Writer, redact func(cql.ColumnSpec) bool) error
 type RequestEvent struct { // what ran is in the RequestStart
     Err error
+    Kind cqlerr.Kind // cqlerr.KindOf(Err), as routing.AttemptEvent.Kind
     Result Result
     Finished time.Time
     Waited time.Duration // sum of each page's send-to-response time, the failed page to the end; no row reading
     Pages int // per-request counts are int; metrics' cumulative counters uint64
 }
-// Join calls every argument's hooks in order, field by field, and the end
-// functions they return in reverse order. A pool
+// Join calls every argument's start hooks in order, field by field, and the
+// end hooks in reverse order, each with the context the last start hook
+// returned; the joined functions are built once and allocate nothing per
+// call. A pool
 // connecting or a host marked down is an event.KindPool event, not a hook.
 func Join(hooks ...Hooks) Hooks
 ```
@@ -1894,10 +1902,11 @@ Policies may not mutate request inputs; no observer receives `[]any`. Observer
 callbacks are synchronous and must not block; panic containment logs observer
 failure without corrupting execution. The Request hook receives the caller's
 context as the request is admitted; the context it returns is passed to
-the Attempt hook for every attempt of that request and is never used for
-cancellation. There is one terminal request event and one terminal event per
-started attempt, including cancellation and speculative losers, for each
-configured observer, delivered through the functions the start hooks return.
+the Attempt hook for every attempt of that request and to RequestEnd, and is
+never used for cancellation. There is one terminal request event and one
+terminal event per started attempt, including cancellation and speculative
+losers, for each configured observer, delivered to the end hooks with the
+context the start hooks returned.
 observe.Hooks is the seam for client-side tracing such as OpenTelemetry, which lives
 outside the core module; AttemptEvent.CQLTraceID links an attempt to the
 server-side CQL trace session it produced, and AttemptEvent.CQLTrace and

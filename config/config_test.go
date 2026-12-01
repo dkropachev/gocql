@@ -334,7 +334,7 @@ func TestConfigBuilder(t *testing.T) {
 			"WithStartup no ClientID":                                                    c.Identity.ClientID == "",
 			"WithLogger slog.Default":                                                    c.Logger == nil,
 			"WithLogRateLimit 10s":                                                       c.LogRateLimit == 10*time.Second,
-			"WithObserver none":                                                          c.Observer.IsZero(),
+			"WithHooks none":                                                             c.Hooks.IsZero(),
 			"WithConfigReport true":                                                      c.ReportConfiguration,
 			"WithErrorStatementText off":                                                 c.ErrorStatementBytes == 0,
 			"WithDefaults Consistency LOCAL_QUORUM":                                      p.Consistency == cql.ConsistencyLocalQuorum,
@@ -645,10 +645,10 @@ func TestConfigBuilder(t *testing.T) {
 			"Idempotent":    {Idempotent: cql.Some(false)},
 			"CQLTrace":      {CQLTrace: cql.Some(false)},
 			"CustomPayload": {CustomPayload: []cql.PayloadEntry{{Key: "k"}}},
-			"Observer": {Observer: observe.Hooks{Request: func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-				return ctx, nil
+			"Hooks": {Hooks: observe.Hooks{Request: func(ctx context.Context, _ observe.RequestStart) context.Context {
+				return ctx
 			}}},
-			"SessionObserver": {SessionObserver: cql.Some(true)},
+			"SessionHooks": {SessionHooks: cql.Some(true)},
 		} {
 			_, err := New(ScyllaV4, "h").WithDefaults(o).Build()
 			if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithDefaults."+field || !strings.Contains(err.Error(), "per execution") {

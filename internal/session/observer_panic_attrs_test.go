@@ -104,17 +104,17 @@ func TestObserverPanicAttributes(t *testing.T) {
 		profile := settings.InternalDefaultProfile()
 		profile.CQLTraceSampler = func(routing2.Info) bool { panic(implCluster.HookCQLTraceSampler) }
 		hooks := observe.Hooks{
-			Request: func(_ context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+			Request: func(_ context.Context, start observe.RequestStart) context.Context {
 				id.Store(start.RequestID)
 				panic(implCluster.HookRequest)
 			},
-			Attempt: func(context.Context, routing2.AttemptStart) func(routing2.AttemptEvent) {
+			Attempt: func(context.Context, routing2.AttemptStart) context.Context {
 				panic(implCluster.HookAttempt)
 			},
 		}
 		b := runtimeQuery(t)
 		defer b.Close()
-		if _, err := Exec(context.Background(), s, b, testOptions(withProfile(Options{Observer: hooks}, &profile))); err != nil {
+		if _, err := Exec(context.Background(), s, b, testOptions(withProfile(Options{Hooks: hooks}, &profile))); err != nil {
 			t.Fatal(err)
 		}
 		check(t, logs, id.Load(), implCluster.HookCQLTraceSampler, implCluster.HookRequest, implCluster.HookAttempt)
@@ -137,18 +137,17 @@ func TestObserverPanicAttributes(t *testing.T) {
 		profile := settings.InternalDefaultProfile()
 		profile.Retry = retryOnce{}
 		hooks := observe.Hooks{
-			Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+			Request: func(ctx context.Context, start observe.RequestStart) context.Context {
 				id.Store(start.RequestID)
-				return ctx, func(observe.RequestEvent) { panic(implCluster.HookRequestEnd) }
+				return ctx
 			},
-			Attempt: func(context.Context, routing2.AttemptStart) func(routing2.AttemptEvent) {
-				return func(routing2.AttemptEvent) { panic(implCluster.HookAttemptEnd) }
-			},
-			Retry: func(context.Context, retry.Attempt, retry.Decision) { panic(implCluster.HookRetry) },
+			RequestEnd: func(context.Context, observe.RequestEvent) { panic(implCluster.HookRequestEnd) },
+			AttemptEnd: func(context.Context, routing2.AttemptEvent) { panic(implCluster.HookAttemptEnd) },
+			Retry:      func(context.Context, retry.Attempt, retry.Decision) { panic(implCluster.HookRetry) },
 		}
 		b := runtimeQuery(t)
 		defer b.Close()
-		if _, err := Exec(context.Background(), s, b, testOptions(withProfile(Options{Observer: hooks}, &profile))); err != nil {
+		if _, err := Exec(context.Background(), s, b, testOptions(withProfile(Options{Hooks: hooks}, &profile))); err != nil {
 			t.Fatal(err)
 		}
 		check(t, logs, id.Load(), implCluster.HookAttemptEnd, implCluster.HookRetry, implCluster.HookAttemptEnd, implCluster.HookRequestEnd)
@@ -160,13 +159,20 @@ func TestObserverPanicAttributes(t *testing.T) {
 		logs := new(panicAttrs)
 		implCluster.SessionData(s).InternalLogger = slog.New(logs)
 		rt := InternalRuntimeFor(s)
-		rt.config.Observer = observe.Hooks{Prepare: func(_ context.Context, start observe.PrepareStart) func(observe.PrepareEvent) {
-			if start.Reprepare {
-				return func(observe.PrepareEvent) { panic(implCluster.HookPrepareEnd) }
-			}
-			panic(implCluster.HookPrepare)
-		}}
-		rt.observerHooks = &rt.config.Observer
+		rt.config.Hooks = observe.Hooks{
+			Prepare: func(_ context.Context, start observe.PrepareStart) context.Context {
+				if start.Reprepare {
+					return nil
+				}
+				panic(implCluster.HookPrepare)
+			},
+			PrepareEnd: func(_ context.Context, e observe.PrepareEvent) {
+				if e.Reprepare {
+					panic(implCluster.HookPrepareEnd)
+				}
+			},
+		}
+		rt.observerHooks = &rt.config.Hooks
 		columns := cql.NewColumns(cql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "value", Type: cql.BlobType})
 		go func() {
 			for i := range 2 {

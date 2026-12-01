@@ -426,7 +426,7 @@ func TestRouting(t *testing.T) {
 				success := false
 				for attempt := 1; time.Since(startTime) < timeout; attempt++ {
 					observer := new(v2TabletAttemptObserver)
-					options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}, Observer: hooksOf(observer)}
+					options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}, Hooks: hooksOf(observer)}
 					// Warm the cache by visiting existing shard slots. With RF equal to the
 					// cluster size and token-aligned tablet shards, every ordinary V1 request
 					// can already reach an owner and legitimately receive no feedback.

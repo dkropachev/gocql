@@ -8,7 +8,7 @@
 // attempts' sessions too.
 //
 // CQL tracing is unrelated to client-side tracing such as OpenTelemetry,
-// which instruments the driver through observe.Hooks. An Attempt hook can link
+// which instruments the driver through observe.Hooks. An AttemptEnd hook can link
 // the two through routing.AttemptEvent.CQLTrace, and read the session with
 // Fetch; hooks receive no session, so one that reads traces binds the session
 // once Connect returns it, as Example_slowQueries shows.
@@ -139,6 +139,13 @@ func addr(a netip.Addr) string {
 
 // Fetcher reads CQL trace sessions. Its zero value reads at consistency ONE,
 // polls every 100ms, settles for 200ms and waits at most 10s.
+//
+// A zero duration field means its default. A negative one turns off what the
+// field does where that can be turned off, and means the default where it
+// cannot: a negative MaxWait sets no bound of Fetch's own, leaving ctx to
+// bound the wait; a negative Settle does not settle, returning as soon as
+// the session is ready; a negative Poll, since Fetch must wait between
+// checks, means 100ms, as zero does.
 type Fetcher struct {
 	// MaxWait bounds how long Fetch waits for a trace session, settling
 	// included, so that a session the cluster never writes, as when it
@@ -219,17 +226,17 @@ var compileUntracked = link.Get[func(*gocql.Session, execopt.Options) (execopt.C
 // least one event is visible. Events can still arrive after that, so Fetch
 // then waits for them to settle; Info.Settled reports whether they did. ctx
 // and f.MaxWait bound the wait; each read also uses the session's default
-// profile timeout.
+// ExecutionTimeout and PageTimeout.
 //
 // The reads go to ref.HostID, the coordinator of the traced attempt, which
 // writes the session's row and its own events first, so that a read at a
 // low consistency finds them soonest. Once a read sent there fails, as when
 // the host is down or has no connection, the reads that follow are routed
-// as the session's default profile routes them, to any replica; a ref
+// by the session's default routing policy, to any replica; a ref
 // without a HostID is routed that way from the start. The reads run without
 // the session's observe.Hooks and are not counted in its metrics. They are
-// never CQL traced, so the profile's CQL trace sampler is not asked about
-// them, and they never speculate.
+// never CQL traced, so the session's default CQL trace sampler is not asked
+// about them, and they never speculate.
 func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRef) (Info, error) {
 	id := ref.ID
 	empty := Info{Ref: ref}
@@ -284,16 +291,16 @@ func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRe
 // readOptions are the options of Fetch's reads at consistency. They are
 // idempotent, so a failed read can be retried, but they neither speculate,
 // which would only add load while the trace is being written, nor ask for a
-// CQL trace: the profile's sampler is not offered them, so sampling a
-// profile's requests neither traces its trace reads nor counts them in its
-// rate.
+// CQL trace: the session's default sampler is not offered them, so sampling
+// the session's requests neither traces its trace reads nor counts them in
+// its rate.
 func readOptions(consistency cql.Consistency) execopt.Options {
 	return execopt.Options{
-		Consistency:     cql.Some(consistency),
-		Idempotent:      cql.Some(true),
-		CQLTrace:        cql.Some(false),
-		Speculation:     retry.NoSpeculation{},
-		SessionObserver: cql.Some(false),
+		Consistency:  cql.Some(consistency),
+		Idempotent:   cql.Some(true),
+		CQLTrace:     cql.Some(false),
+		Speculation:  retry.NoSpeculation{},
+		SessionHooks: cql.Some(false),
 	}
 }
 

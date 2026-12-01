@@ -59,7 +59,7 @@ func TestObserver(t *testing.T) {
 			cqls = append(cqls, stmt)
 			cassandraAdd(t, batch, cassandraWritePrepared(t, session, stmt), []cql.Value{cql.IntValue(i)})
 		}
-		cassandraBatch(t, session, batch, execopt.Options{Observer: hooksOf(observer)})
+		cassandraBatch(t, session, batch, execopt.Options{Hooks: hooksOf(observer)})
 		events, _ := observer.snapshot()
 		require.Len(t, events, 1)
 		require.NoError(t, events[0].Err)
@@ -103,7 +103,7 @@ func TestObserver(t *testing.T) {
 			require.Equal(t, i/10+1, len(attempts), "row %d", i)
 			i++
 			return nil
-		}, bindOptions(session, execopt.Options{PageSize: 10, Prefetch: cql.Some(false), Observer: hooksOf(observer)}))
+		}, bindOptions(session, execopt.Options{PageSize: 10, Prefetch: cql.Some(false), Hooks: hooksOf(observer)}))
 		require.NoError(t, err)
 		require.Equal(t, 50, i)
 		events, attempts := observer.snapshot()
@@ -143,7 +143,7 @@ func TestObserver(t *testing.T) {
 		}
 		selectCQL := fmt.Sprintf("SELECT id FROM %s WHERE id = ?", table)
 		read := cassandraDynamicPrepared(t, session, selectCQL)
-		rows, err := read.Run(context.Background(), []cql.Value{cql.IntValue(43)}, bindOptions(session, execopt.Options{Observer: hooksOf(observer)}))
+		rows, err := read.Run(context.Background(), []cql.Value{cql.IntValue(43)}, bindOptions(session, execopt.Options{Hooks: hooksOf(observer)}))
 		require.NoError(t, err)
 		defer rows.Close()
 		var row cql.DynamicRow
@@ -153,14 +153,14 @@ func TestObserver(t *testing.T) {
 		observer.reset()
 		insertCQL := fmt.Sprintf("INSERT INTO %s (id) VALUES (?)", table)
 		write := cassandraWritePrepared(t, session, insertCQL)
-		_, err = write.Exec(context.Background(), []cql.Value{cql.IntValue(42)}, bindOptions(session, execopt.Options{Observer: hooksOf(observer)}))
+		_, err = write.Exec(context.Background(), []cql.Value{cql.IntValue(42)}, bindOptions(session, execopt.Options{Hooks: hooksOf(observer)}))
 		require.NoError(t, err)
 		check(insertCQL, false)
 		observer.reset()
-		require.Equal(t, int64(42), cassandraInt(t, cassandraReadOne(t, session, read, []cql.Value{cql.IntValue(42)}, execopt.Options{Observer: hooksOf(observer)}), "id"))
+		require.Equal(t, int64(42), cassandraInt(t, cassandraReadOne(t, session, read, []cql.Value{cql.IntValue(42)}, execopt.Options{Hooks: hooksOf(observer)}), "id"))
 		check(selectCQL, false)
 		observer.reset()
-		other := createV2Session(t, func(c *config.ConfigBuilder) { c.WithObserver(hooksOf(observer)) })
+		other := createV2Session(t, func(c *config.ConfigBuilder) { c.WithHooks(hooksOf(observer)) })
 		defer other.Close()
 		observer.reset()
 		read = cassandraDynamicPrepared(t, other, selectCQL)
@@ -169,7 +169,7 @@ func TestObserver(t *testing.T) {
 		observer.reset()
 		bad := cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: "SELECT id FROM unknown_table WHERE id = 42", Rows: cql.DynamicRows}
 		var badRow cql.DynamicRow
-		_, err = session.UnpreparedEach(context.Background(), bad, cql.EmptyParams{}, &badRow, func(*cql.DynamicRow) error { return nil }, bindOptions(session, execopt.Options{Observer: hooksOf(observer)}))
+		_, err = session.UnpreparedEach(context.Background(), bad, cql.EmptyParams{}, &badRow, func(*cql.DynamicRow) error { return nil }, bindOptions(session, execopt.Options{Hooks: hooksOf(observer)}))
 		require.Error(t, err)
 		check("SELECT id FROM unknown_table WHERE id = 42", true)
 	})
@@ -223,7 +223,7 @@ func TestObserver(t *testing.T) {
 			// Reading trace sessions is neither observed nor counted in the
 			// session's metrics.
 			observer := &cassandraObserver{}
-			session := createV2Session(t, func(c *config.ConfigBuilder) { c.WithObserver(hooksOf(observer)) })
+			session := createV2Session(t, func(c *config.ConfigBuilder) { c.WithHooks(hooksOf(observer)) })
 			defer session.Close()
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s (id int PRIMARY KEY)", table))

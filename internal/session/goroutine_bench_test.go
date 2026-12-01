@@ -57,7 +57,7 @@ func BenchmarkGoroutines(b *testing.B) {
 				values := Options{ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: 10 * time.Second}}
 				switch variant {
 				case "observer":
-					values.Observer = hooksOf(nopObserver{})
+					values.Hooks = hooksOf(nopObserver{})
 				case "speculate":
 					// A delay no loopback read reaches: the timer never fires.
 					profile := settings.InternalDefaultProfile()

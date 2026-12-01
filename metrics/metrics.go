@@ -97,7 +97,7 @@ type Snapshot struct {
 	// not a latency histogram: a sample of ten seconds of successes cannot
 	// be summed across sessions or over time. To chart latency, record
 	// each request's latency in a histogram of your own from an
-	// observe.Hooks Request hook, as Example_prometheus in package observe
+	// observe.Hooks RequestEnd hook, as Example_prometheus in package observe
 	// does.
 	LatencyP50, LatencyP95, LatencyP99 time.Duration
 }

@@ -18,7 +18,7 @@
 // execopt.Options; the execopt.Options of an execution override them field
 // by field. WithTLS encrypts connections with a fixed
 // tls.Config (TLS.Config) or an endpoint.TLSSource (TLS.Source) such as
-// NewTLSFileSource, which reloads certificates while the session runs. WithObserver installs
+// NewTLSFileSource, which reloads certificates while the session runs. WithHooks installs
 // observe.Hooks; observe.Join combines several.
 //
 // # Which setting wins

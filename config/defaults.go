@@ -35,8 +35,8 @@ import (
 //
 // The fields that describe one execution rather than defaults, Now, Target,
 // Idempotent (WithDefaultIdempotence sets the session's), CQLTrace (choose a
-// CQLTraceSampler instead), CustomPayload, Observer (WithObserver sets the
-// session's hooks) and SessionObserver, fail Build
+// CQLTraceSampler instead), CustomPayload, Hooks (WithHooks sets the
+// session's hooks) and SessionHooks, fail Build
 // with a cql.ValidationError whose Field names the field, such as
 // "WithDefaults.Target"; an invalid setting fails
 // it the same way, such as "WithDefaults.PageSize" for a negative page size
@@ -89,8 +89,8 @@ func defaultsProfile(o execopt.Options) (implSettings.Profile, error) {
 		{"WithDefaults.Target", o.Target.Set},
 		{"WithDefaults.CQLTrace", o.CQLTrace.Set},
 		{"WithDefaults.CustomPayload", len(o.CustomPayload) != 0},
-		{"WithDefaults.Observer", !o.Observer.IsZero()},
-		{"WithDefaults.SessionObserver", o.SessionObserver.Set},
+		{"WithDefaults.Hooks", !o.Hooks.IsZero()},
+		{"WithDefaults.SessionHooks", o.SessionHooks.Set},
 	} {
 		if f.set {
 			return implSettings.Profile{}, &cql.ValidationError{Field: f.name, Err: errors.New("is set per execution, not as a session default")}

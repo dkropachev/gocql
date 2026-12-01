@@ -54,7 +54,7 @@ func TestAttemptRecordsWhere(t *testing.T) {
 				profile.Speculation = neverSpeculate{}
 			}
 			hooks := observe.Hooks{
-				Attempt: func(_ context.Context, start routing2.AttemptStart) func(routing2.AttemptEvent) {
+				Attempt: func(_ context.Context, start routing2.AttemptStart) context.Context {
 					mu.Lock()
 					started = append(started, start)
 					mu.Unlock()
@@ -69,7 +69,7 @@ func TestAttemptRecordsWhere(t *testing.T) {
 			defer bound.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			page, err := RunPage(ctx, s, bound, cql.PageState{}, 0, testOptions(withProfile(Options{Observer: hooks, Target: cql.Some(metadata.Target{HostID: conns[0].InternalHostID(), ShardID: cql.Some[uint32](0)})}, &profile)))
+			page, err := RunPage(ctx, s, bound, cql.PageState{}, 0, testOptions(withProfile(Options{Hooks: hooks, Target: cql.Some(metadata.Target{HostID: conns[0].InternalHostID(), ShardID: cql.Some[uint32](0)})}, &profile)))
 			if page != nil {
 				page.Close()
 			}

@@ -49,7 +49,7 @@ func TestObserverHooks(t *testing.T) {
 	ctx := context.WithValue(context.Background(), observerCtxKey{}, "caller")
 
 	attempts := new(attemptHookOnly)
-	if _, err := Exec(ctx, s, b, testOptions(Options{Observer: hooksOf(attempts)})); err != nil {
+	if _, err := Exec(ctx, s, b, testOptions(Options{Hooks: hooksOf(attempts)})); err != nil {
 		t.Fatal(err)
 	}
 	if attempts.attempts.Load() != 1 || !attempts.sawCtx.Load() {
@@ -57,7 +57,7 @@ func TestObserverHooks(t *testing.T) {
 	}
 
 	requests := new(requestHookOnly)
-	if _, err := Exec(ctx, s, b, testOptions(Options{Observer: hooksOf(requests)})); err != nil {
+	if _, err := Exec(ctx, s, b, testOptions(Options{Hooks: hooksOf(requests)})); err != nil {
 		t.Fatal(err)
 	}
 	if requests.requests.Load() != 1 || requests.ended.Load() != 1 {
@@ -66,7 +66,7 @@ func TestObserverHooks(t *testing.T) {
 
 	// The general path, where attempts run on goroutines of their own.
 	general := new(attemptHookOnly)
-	if _, err := Exec(ctx, s, b, testOptions(withProfile(Options{Observer: hooksOf(general)}, generalPathProfile()))); err != nil {
+	if _, err := Exec(ctx, s, b, testOptions(withProfile(Options{Hooks: hooksOf(general)}, generalPathProfile()))); err != nil {
 		t.Fatal(err)
 	}
 	if general.attempts.Load() != 1 || !general.sawCtx.Load() {
@@ -87,11 +87,14 @@ func TestAttemptFields(t *testing.T) {
 	for _, general := range []bool{false, true} {
 		var start routing2.AttemptStart
 		var end routing2.AttemptEvent
-		o := observe.Hooks{Attempt: func(_ context.Context, s routing2.AttemptStart) func(routing2.AttemptEvent) {
-			start = s
-			return func(e routing2.AttemptEvent) { end = e }
-		}}
-		options := Options{Observer: o, Consistency: cql.Some(cql.ConsistencyLocalQuorum)}
+		o := observe.Hooks{
+			Attempt: func(_ context.Context, s routing2.AttemptStart) context.Context {
+				start = s
+				return nil
+			},
+			AttemptEnd: func(_ context.Context, e routing2.AttemptEvent) { end = e },
+		}
+		options := Options{Hooks: o, Consistency: cql.Some(cql.ConsistencyLocalQuorum)}
 		if general {
 			options = withProfile(options, generalPathProfile())
 		}

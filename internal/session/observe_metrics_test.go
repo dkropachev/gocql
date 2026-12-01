@@ -85,7 +85,7 @@ func TestPageAccounting(t *testing.T) {
 			b := runtimeQuery(t)
 			defer b.Close()
 			before := s.Metrics()
-			rows, err := Run(context.Background(), s, b, testOptions(withProfile(Options{Observer: hooksOf(observer)}, &profile)))
+			rows, err := Run(context.Background(), s, b, testOptions(withProfile(Options{Hooks: hooksOf(observer)}, &profile)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -138,7 +138,7 @@ func TestPageLatency(t *testing.T) {
 	b := runtimeQuery(t)
 	defer b.Close()
 	observer := new(pageObserver)
-	rows, err := Run(context.Background(), s, b, testOptions(withProfile(Options{Observer: hooksOf(observer)}, &profile)))
+	rows, err := Run(context.Background(), s, b, testOptions(withProfile(Options{Hooks: hooksOf(observer)}, &profile)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestFailedRequestWaited(t *testing.T) {
 	defer b.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), delay)
 	defer cancel()
-	if _, err := Run(ctx, s, b, testOptions(Options{Observer: hooksOf(observer)})); err == nil {
+	if _, err := Run(ctx, s, b, testOptions(Options{Hooks: hooksOf(observer)})); err == nil {
 		t.Fatal("request succeeded")
 	}
 	observer.mu.Lock()
@@ -219,7 +219,7 @@ func TestFailedPrefetchWaited(t *testing.T) {
 	b := runtimeQuery(t)
 	defer b.Close()
 	observer := new(pageObserver)
-	rows, err := Run(context.Background(), s, b, testOptions(withProfile(Options{Observer: hooksOf(observer)}, &profile)))
+	rows, err := Run(context.Background(), s, b, testOptions(withProfile(Options{Hooks: hooksOf(observer)}, &profile)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,14 +265,14 @@ func TestBoundValuesView(t *testing.T) {
 	var plain, redacted strings.Builder
 	var n int
 	var start observe.RequestStart
-	hooks := observe.Hooks{Request: func(ctx context.Context, s observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+	hooks := observe.Hooks{Request: func(ctx context.Context, s observe.RequestStart) context.Context {
 		start = s
 		n = s.Values.Len()
 		_ = s.Values.Format(&plain, nil)
 		_ = s.Values.Format(&redacted, func(c cql.ColumnSpec) bool { return c.Name == "secret" })
-		return ctx, nil
+		return ctx
 	}}
-	if _, err := Exec(context.Background(), s, b, testOptions(Options{Observer: hooks, PageSize: 10})); err != nil {
+	if _, err := Exec(context.Background(), s, b, testOptions(Options{Hooks: hooks, PageSize: 10})); err != nil {
 		t.Fatal(err)
 	}
 	if n != 2 || plain.String() != "id=42, secret='hunter2'" || redacted.String() != "id=42, secret=<redacted>" {
@@ -393,14 +393,14 @@ func TestCQLTraceSampler(t *testing.T) {
 		return sample
 	}
 	var traced []bool
-	hooks := observe.Hooks{Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+	hooks := observe.Hooks{Request: func(ctx context.Context, start observe.RequestStart) context.Context {
 		traced = append(traced, start.CQLTrace)
-		return ctx, nil
+		return ctx
 	}}
 	for _, options := range []Options{
-		withProfile(Options{Observer: hooks}, &profile),
-		withProfile(Options{Observer: hooks}, &profile),
-		withProfile(Options{Observer: hooks, CQLTrace: cql.Some(true)}, &profile),
+		withProfile(Options{Hooks: hooks}, &profile),
+		withProfile(Options{Hooks: hooks}, &profile),
+		withProfile(Options{Hooks: hooks, CQLTrace: cql.Some(true)}, &profile),
 	} {
 		if _, err := Exec(context.Background(), s, b, testOptions(options)); err != nil {
 			t.Fatal(err)
@@ -434,17 +434,15 @@ func TestObserverEventsCarryStartAndLocation(t *testing.T) {
 	var values int
 	var attempt routing2.AttemptStart
 	var attemptEnd routing2.AttemptEvent
-	end := func(e observe.RequestEvent) { ended, values = e, e.Values.Len() }
 	hooks := observe.Hooks{
-		Request: func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-			return ctx, end
-		},
-		Attempt: func(_ context.Context, start routing2.AttemptStart) func(routing2.AttemptEvent) {
+		RequestEnd: func(_ context.Context, e observe.RequestEvent) { ended, values = e, e.Values.Len() },
+		Attempt: func(_ context.Context, start routing2.AttemptStart) context.Context {
 			attempt = start
-			return func(e routing2.AttemptEvent) { attemptEnd = e }
+			return nil
 		},
+		AttemptEnd: func(_ context.Context, e routing2.AttemptEvent) { attemptEnd = e },
 	}
-	if _, err := Exec(context.Background(), s, b, testOptions(Options{Observer: hooks, PageSize: 10})); err != nil {
+	if _, err := Exec(context.Background(), s, b, testOptions(Options{Hooks: hooks, PageSize: 10})); err != nil {
 		t.Fatal(err)
 	}
 	if ended.RequestID == 0 || ended.Statement == "" || ended.PageSize != 10 || ended.Pages != 1 || values != 0 {

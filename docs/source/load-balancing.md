@@ -369,7 +369,7 @@ Each stage of a request has its own answer:
   failed call's `*cqlerr.ExecutionError` lists each attempt's host, shard,
   status and error (see [Errors](errors.md)). For every attempt as it happens,
   including speculative and cancelled ones, set
-  an `observe.Hooks` `Attempt` hook (see [Tracing](tracing.md)).
+  an `observe.Hooks` `AttemptEnd` hook (see [Tracing](tracing.md)).
 
 ## Writing your own policy
 
@@ -397,7 +397,7 @@ func (p *skipFailed) Pick(info routing.Info, m *metadata.Snapshot) (metadata.Rou
 
 func (p *skipFailed) Learn(e routing.AttemptEvent) {
 	switch {
-	case e.Canceled:
+	case e.Kind == cqlerr.KindCanceled:
 	case e.Err != nil:
 		p.failed.Store(e.HostID, struct{}{})
 	default:

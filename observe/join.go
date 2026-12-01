@@ -10,83 +10,133 @@ import (
 	"github.com/scylladb/gocql/v2/routing"
 )
 
-// Join returns Hooks that call every hooks' functions, in the order given,
-// and the end functions Request, Attempt and Prepare return in the reverse
-// order, as deferred calls run, so a span the first hooks start ends after
-// the spans of later hooks that it parents. Each field of the result calls
-// the same field of every argument that sets it, is that function when one
-// argument sets it, and is nil when none does.
+// Join returns Hooks that call every hooks' functions: the start hooks,
+// Request, Attempt and Prepare, and Retry in the order given, and the end
+// hooks, RequestEnd, AttemptEnd and PrepareEnd, in the reverse order, as
+// deferred calls run, so a span the first hooks start ends after the spans
+// of later hooks that it parents. Each field of the result calls the same
+// field of every argument that sets it, is that function when one argument
+// sets it, and is nil when none does. Join builds the result's functions
+// once: calling them allocates nothing of Join's own.
 //
-// The joined Request passes each Request the context the one before it
-// returned, and Attempt gets the context the last one returned. A panic in
-// one hook does not keep the others from being called: Join raises the
-// first panic again once they have been, for the driver to log. A panic in
-// Request, Attempt or Prepare is raised from the end function they return,
-// so every hook still sees its request, attempt or PREPARE end, and the
-// driver logs it as that one ends. That end function is returned even when no hook
-// returned one, for the panic to be raised. The joined Retry calls every
-// Retry with the same arguments and raises the first panic after the last.
+// The joined start hook passes each start hook the context the one before
+// it returned, and returns the last one's. Every end hook receives that
+// context, the one the last start hook returned, which carries the values
+// of every start hook's context, so hooks joined together keep values in
+// the context under keys of their own.
+//
+// A panic in one hook does not keep the others from being called. The
+// joined end hook and Retry raise the first panic again once every hook has
+// been called, for the driver to log. A panic in a start hook is raised
+// from the joined end hook, after the end hooks ran, so every hook still
+// sees its request, attempt or PREPARE end: the joined start hook keeps it
+// in the context it returns, and the joined end hook is set, even when no
+// argument sets one, whenever several arguments set the start hook.
 func Join(hooks ...Hooks) Hooks {
-	var requests []func(context.Context, RequestStart) (context.Context, func(RequestEvent))
-	var attempts []func(context.Context, routing.AttemptStart) func(routing.AttemptEvent)
-	var prepares []func(context.Context, PrepareStart) func(PrepareEvent)
+	var requests []func(context.Context, RequestStart) context.Context
+	var requestEnds []func(context.Context, RequestEvent)
+	var attempts []func(context.Context, routing.AttemptStart) context.Context
+	var attemptEnds []func(context.Context, routing.AttemptEvent)
+	var prepares []func(context.Context, PrepareStart) context.Context
+	var prepareEnds []func(context.Context, PrepareEvent)
 	var retries []func(context.Context, retry.Attempt, retry.Decision)
 	for _, h := range hooks {
-		if h.Retry != nil {
-			retries = append(retries, h.Retry)
-		}
 		if h.Request != nil {
 			requests = append(requests, h.Request)
+		}
+		if h.RequestEnd != nil {
+			requestEnds = append(requestEnds, h.RequestEnd)
 		}
 		if h.Attempt != nil {
 			attempts = append(attempts, h.Attempt)
 		}
+		if h.AttemptEnd != nil {
+			attemptEnds = append(attemptEnds, h.AttemptEnd)
+		}
 		if h.Prepare != nil {
 			prepares = append(prepares, h.Prepare)
 		}
+		if h.PrepareEnd != nil {
+			prepareEnds = append(prepareEnds, h.PrepareEnd)
+		}
+		if h.Retry != nil {
+			retries = append(retries, h.Retry)
+		}
 	}
 	var joined Hooks
-	switch len(requests) {
-	case 0:
-	case 1:
-		joined.Request = requests[0]
-	default:
-		joined.Request = func(ctx context.Context, start RequestStart) (context.Context, func(RequestEvent)) {
-			return startRequest(requests, ctx, start)
-		}
-	}
-	switch len(attempts) {
-	case 0:
-	case 1:
-		joined.Attempt = attempts[0]
-	default:
-		joined.Attempt = func(ctx context.Context, start routing.AttemptStart) func(routing.AttemptEvent) {
-			return startEach(attempts, ctx, start)
-		}
-	}
-	switch len(prepares) {
-	case 0:
-	case 1:
-		joined.Prepare = prepares[0]
-	default:
-		joined.Prepare = func(ctx context.Context, start PrepareStart) func(PrepareEvent) {
-			return startEach(prepares, ctx, start)
-		}
-	}
+	joined.Request, joined.RequestEnd = joinPair[RequestStart, RequestEvent, requestPanic](requests, requestEnds)
+	joined.Attempt, joined.AttemptEnd = joinPair[routing.AttemptStart, routing.AttemptEvent, attemptPanic](attempts, attemptEnds)
+	joined.Prepare, joined.PrepareEnd = joinPair[PrepareStart, PrepareEvent, preparePanic](prepares, prepareEnds)
 	switch len(retries) {
 	case 0:
 	case 1:
 		joined.Retry = retries[0]
 	default:
 		joined.Retry = func(ctx context.Context, attempt retry.Attempt, decision retry.Decision) {
-			var called hookPanic
+			var p hookPanic
 			for _, r := range retries {
-				called.call(func() { r(ctx, attempt, decision) })
+				callRetry(&p, r, ctx, attempt, decision)
 			}
-			called.raise()
+			p.raise()
 		}
 	}
 	return joined
+}
+
+// The context keys under which a joined start hook keeps the panic of a
+// start hook for its end hook. Each pair has its own, since an attempt's or
+// a PREPARE's context carries its request's.
+type (
+	requestPanic struct{}
+	attemptPanic struct{}
+	preparePanic struct{}
+)
+
+// startPanic is the value kept under a panic key.
+type startPanic struct{ value any }
+
+// joinPair joins the start hooks starts and the end hooks ends of one kind,
+// K being the key of that kind's start panics.
+func joinPair[S, E any, K comparable](starts []func(context.Context, S) context.Context, ends []func(context.Context, E)) (func(context.Context, S) context.Context, func(context.Context, E)) {
+	var start func(context.Context, S) context.Context
+	var end func(context.Context, E)
+	switch len(starts) {
+	case 0:
+	case 1:
+		start = starts[0]
+	default:
+		start = func(ctx context.Context, s S) context.Context {
+			var p hookPanic
+			for _, h := range starts {
+				if next := callStart(&p, h, ctx, s); next != nil {
+					ctx = next
+				}
+			}
+			if p.set {
+				var key K
+				ctx = context.WithValue(ctx, key, startPanic{p.value})
+			}
+			return ctx
+		}
+	}
+	if len(ends) == 1 && len(starts) < 2 {
+		end = ends[0]
+	} else if len(ends) > 0 || len(starts) > 1 {
+		end = func(ctx context.Context, e E) {
+			var p hookPanic
+			for i := len(ends) - 1; i >= 0; i-- {
+				callEnd(&p, ends[i], ctx, e)
+			}
+			if len(starts) > 1 {
+				var key K
+				if started, ok := ctx.Value(key).(startPanic); ok {
+					panic(started.value)
+				}
+			}
+			p.raise()
+		}
+	}
+	return start, end
 }
 
 // hookPanic records the first panic of the hooks it guards.
@@ -95,14 +145,11 @@ type hookPanic struct {
 	set   bool
 }
 
-// call calls fn, recording its panic, if it is the first.
-func (p *hookPanic) call(fn func()) {
-	defer func() {
-		if v := recover(); v != nil && !p.set {
-			p.value, p.set = v, true
-		}
-	}()
-	fn()
+// catch records the panic in flight, if it is the first; it is deferred.
+func (p *hookPanic) catch() {
+	if v := recover(); v != nil && !p.set {
+		p.value, p.set = v, true
+	}
 }
 
 // raise panics with the recorded panic, if any.
@@ -112,53 +159,17 @@ func (p *hookPanic) raise() {
 	}
 }
 
-func startRequest(requests []func(context.Context, RequestStart) (context.Context, func(RequestEvent)), ctx context.Context, start RequestStart) (context.Context, func(RequestEvent)) {
-	var started hookPanic
-	ends := make([]func(RequestEvent), 0, len(requests))
-	for _, r := range requests {
-		started.call(func() {
-			next, end := r(ctx, start)
-			if next != nil {
-				ctx = next
-			}
-			if end != nil {
-				ends = append(ends, end)
-			}
-		})
-	}
-	if len(ends) == 0 && !started.set {
-		return ctx, nil
-	}
-	return ctx, func(e RequestEvent) {
-		ended := started
-		for i := len(ends) - 1; i >= 0; i-- {
-			ended.call(func() { ends[i](e) })
-		}
-		ended.raise()
-	}
+func callStart[S any](p *hookPanic, h func(context.Context, S) context.Context, ctx context.Context, start S) context.Context {
+	defer p.catch()
+	return h(ctx, start)
 }
 
-// startEach calls each hook with ctx and start and returns a function that
-// calls the end functions they returned, last first, as Join's Attempt and
-// Prepare do.
-func startEach[S, E any](hooks []func(context.Context, S) func(E), ctx context.Context, start S) func(E) {
-	var started hookPanic
-	ends := make([]func(E), 0, len(hooks))
-	for _, h := range hooks {
-		started.call(func() {
-			if end := h(ctx, start); end != nil {
-				ends = append(ends, end)
-			}
-		})
-	}
-	if len(ends) == 0 && !started.set {
-		return nil
-	}
-	return func(e E) {
-		ended := started
-		for i := len(ends) - 1; i >= 0; i-- {
-			ended.call(func() { ends[i](e) })
-		}
-		ended.raise()
-	}
+func callEnd[E any](p *hookPanic, h func(context.Context, E), ctx context.Context, event E) {
+	defer p.catch()
+	h(ctx, event)
+}
+
+func callRetry(p *hookPanic, h func(context.Context, retry.Attempt, retry.Decision), ctx context.Context, attempt retry.Attempt, decision retry.Decision) {
+	defer p.catch()
+	h(ctx, attempt, decision)
 }

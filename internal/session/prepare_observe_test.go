@@ -31,18 +31,21 @@ func TestPrepareObserved(t *testing.T) {
 	var mu sync.Mutex
 	var starts []observe.PrepareStart
 	var events []observe.PrepareEvent
-	hooks := observe.Hooks{Prepare: func(_ context.Context, start observe.PrepareStart) func(observe.PrepareEvent) {
-		mu.Lock()
-		starts = append(starts, start)
-		mu.Unlock()
-		return func(e observe.PrepareEvent) {
+	hooks := observe.Hooks{
+		Prepare: func(_ context.Context, start observe.PrepareStart) context.Context {
+			mu.Lock()
+			starts = append(starts, start)
+			mu.Unlock()
+			return nil
+		},
+		PrepareEnd: func(_ context.Context, e observe.PrepareEvent) {
 			mu.Lock()
 			events = append(events, e)
 			mu.Unlock()
-		}
-	}}
-	rt.config.Observer = hooks
-	rt.observerHooks = &rt.config.Observer
+		},
+	}
+	rt.config.Hooks = hooks
+	rt.observerHooks = &rt.config.Hooks
 
 	columns := cql.NewColumns(cql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "value", Type: cql.BlobType})
 	served := make(chan error, 1)
@@ -106,7 +109,7 @@ func TestPrepareObserved(t *testing.T) {
 			start.Datacenter != "dc1" || start.Rack != "r1" || start.ShardID != connShard(conns[0]) {
 			t.Errorf("start %d = %+v, want %+v", i, start, want)
 		}
-		if (event.Err != nil) != want.failed || event.Latency < 0 || !event.Finished.Equal(event.Started.Add(event.Latency)) {
+		if (event.Err != nil) != want.failed || event.Kind != cqlerr.KindOf(event.Err) || event.Latency < 0 || !event.Finished.Equal(event.Started.Add(event.Latency)) {
 			t.Errorf("event %d = %+v, want failed %v", i, event, want.failed)
 		}
 	}
@@ -114,7 +117,7 @@ func TestPrepareObserved(t *testing.T) {
 
 // TestRequestPrepareUsesExecutionHooks checks that a PREPARE a request sends
 // reaches that execution's Prepare hook, the set its Attempt and Retry hooks
-// come from, so execopt.Options.Observer with SessionObserver
+// come from, so execopt.Options.Hooks with SessionHooks
 // cql.Some(false) keeps the session's hook out, while Session.Prepare keeps
 // the session's.
 func TestRequestPrepareUsesExecutionHooks(t *testing.T) {
@@ -124,15 +127,15 @@ func TestRequestPrepareUsesExecutionHooks(t *testing.T) {
 	var mu sync.Mutex
 	seen := map[string][]uint64{}
 	record := func(name string) observe.Hooks {
-		return observe.Hooks{Prepare: func(_ context.Context, start observe.PrepareStart) func(observe.PrepareEvent) {
+		return observe.Hooks{Prepare: func(_ context.Context, start observe.PrepareStart) context.Context {
 			mu.Lock()
 			seen[name] = append(seen[name], start.RequestID)
 			mu.Unlock()
 			return nil
 		}}
 	}
-	rt.config.Observer = record("session")
-	rt.observerHooks = &rt.config.Observer
+	rt.config.Hooks = record("session")
+	rt.observerHooks = &rt.config.Hooks
 	execution := record("execution")
 
 	columns := cql.NewColumns(cql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "value", Type: cql.BlobType})

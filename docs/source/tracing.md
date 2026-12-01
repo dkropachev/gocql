@@ -87,26 +87,31 @@ if err != nil {
 ## Client-side tracing
 
 `observe.Hooks` is the hook for client-side tracing. Each of its fields is
-one hook, a function the driver calls:
+one hook, a function the driver calls. They come in pairs, a start hook and
+an end hook: the start hook returns a context, and the driver passes that
+context to the end hook with the outcome, so a span the start hook puts in
+the context is the one the end hook ends. The events carry their start, so
+the hooks are functions built once that keep no state per request, and add
+no allocation to a request.
 
 - `Request` receives the caller's context as a request is admitted and
-  returns the context for its attempts, so a span started for the request
-  can parent one span per attempt. Its `RequestStart` names the statement,
-  the session (`SessionID`), the page size and the bound values, and says
-  whether the statement is `Prepared` and `Idempotent`; the `RequestEvent`
-  it ends with embeds that `RequestStart` and adds the outcome: the error,
-  the `Result`, when it `Finished`, how long it `Waited` for the cluster and
-  how many `Pages` it fetched. Since the event carries its start, the hook
-  can return one end function built once instead of a closure per request,
-  and add no allocation to a request.
-- `Attempt` is called for each attempt, retry or speculative attempt. A
+  returns the context for its attempts and its `RequestEnd`, so a span
+  started for the request can parent one span per attempt. Its
+  `RequestStart` names the statement, the session (`SessionID`), the page
+  size and the bound values, and says whether the statement is `Prepared`
+  and `Idempotent`; the `RequestEvent` that `RequestEnd` receives embeds
+  that `RequestStart` and adds the outcome: the error and its `Kind`, the
+  `Result`, when it `Finished`, how long it `Waited` for the cluster and how
+  many `Pages` it fetched.
+- `Attempt` and `AttemptEnd` are called for each attempt, retry or
+  speculative attempt. A
   statement that returns rows over several pages sends each page's attempts
   in turn: `Page` numbers the page within the request, and `Attempt` the
   attempt within the page, so every page's first attempt is 1. `Address`
   and `AddrPort` name the connection, the latter as an OpenTelemetry span's
   `server.address` and `server.port` take it, and `Datacenter` and `Rack`
   the host's location.
-- `Prepare` is called for each PREPARE the session sends: for
+- `Prepare` and `PrepareEnd` are called for each PREPARE the session sends: for
   `Session.Prepare`, and again when a request needs the statement prepared
   on a host that has not seen it or no longer knows it
   (`PrepareStart.Reprepare`). A steady stream of re-prepares points at a
@@ -122,41 +127,45 @@ one hook, a function the driver calls:
 - `Retry` is called after each failed attempt with the `retry.Attempt` the
   retry policy saw and the decision the driver carries out: the policy's,
   or `Stop` where the driver refused to replay an attempt that may have
-  executed, or where the execution has no retry policy.
+  executed, or where the execution has no retry policy. Its `ctx` is the
+  context `Request` returned, the one to read the request's span from;
+  `retry.Attempt.Context` is the execution's context, which carries the
+  request's deadline and cancellation, as the retry policy sees it.
 
-`Request`, `Attempt` and `Prepare` each return the function the driver calls
-when that request, attempt or PREPARE finishes. The driver skips a nil hook and the work of filling its event, so
-hooks that only need attempts build no request events. Later releases add
-hooks as new fields, so existing `Hooks` keep compiling.
+The driver calls an end hook once for each request, attempt or PREPARE,
+whether or not its start hook is set, so hooks that only record outcomes
+need only the end hook. The driver skips a nil hook and the work of filling
+its event, so hooks that only need attempts build no request events. Later
+releases add hooks as new fields, so existing `Hooks` keep compiling.
 
 ```go
 hooks := observe.Hooks{
-	Attempt: func(ctx context.Context, start routing.AttemptStart) func(routing.AttemptEvent) {
-		return func(e routing.AttemptEvent) {
-			log.Printf("attempt %d on %s at %v: %v (%v)", e.Attempt, e.Address, e.Consistency, e.Err, e.ExecutionStatus)
-		}
+	AttemptEnd: func(ctx context.Context, e routing.AttemptEvent) {
+		log.Printf("attempt %d on %s at %v: %v (%v)", e.Attempt, e.Address, e.Consistency, e.Err, e.ExecutionStatus)
 	},
 }
-cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithObserver(hooks).Build()
+cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithHooks(hooks).Build()
 ```
 
-Set the hooks for the session with `config.ConfigBuilder.WithObserver`.
+Set the hooks for the session with `config.ConfigBuilder.WithHooks`.
 To run several, such as a tracer and a metrics exporter, combine them with
-`observe.Join`: each hook of the result calls the same hook of every
-argument in order and the end functions they return in reverse order, so
-a span the first starts ends after the spans of later ones; it passes each
-`Request` the context the one before returned, and keeps a panic in one
-from skipping the others.
+`observe.Join`: each start hook of the result calls the same hook of every
+argument in order and each end hook in reverse order, so a span the first
+starts ends after the spans of later ones; it passes each start hook the
+context the one before returned, and every end hook the last one's, so
+joined hooks keep their values in the context under keys of their own. It
+keeps a panic in one from skipping the others, and builds the joined
+functions once, so calling them allocates nothing.
 
-`execopt.Options.Observer` adds hooks to one execution: they are joined after
+`execopt.Options.Hooks` adds hooks to one execution: they are joined after
 the session's, as `observe.Join(session, extra)` would join them, so each
 hook calls the session's first and the added one gets the context the
-session's `Request` returned. Set `execopt.Options.SessionObserver` to
+session's `Request` returned. Set `execopt.Options.SessionHooks` to
 `cql.Some(false)` to leave the session's hooks out of the execution, so that only
-`execopt.Options.Observer`, or nothing, observes it.
+`execopt.Options.Hooks`, or nothing, observes it.
 
-Attempt hooks usually run on the goroutine that called the execution, the
-start hook before each attempt and its end function after it, so a hook
+Attempt hooks usually run on the goroutine that called the execution,
+`Attempt` before each attempt and `AttemptEnd` after it, so a hook
 that blocks delays that call. Keep them short and hand slow work to a
 goroutine of your own. A page that `Rows`, `Each` or `All` prefetch runs on a
 goroutine of its own, and the speculative attempts of a page each run on one, concurrently
@@ -166,7 +175,7 @@ speculative attempt that lost can end after its request did.
 `RequestStart.Values`, and each `RequestStart.BatchStatements` entry's
 `Values`, view the values bound to the statement. They are borrowed from
 the request, which reuses or releases them once it ends, so read them, or
-`Format` them, before the request's end function returns. Bound values often
+`Format` them, before the request's `RequestEnd` returns. Bound values often
 hold personal data: `Format` takes a function that redacts the columns it
 chooses.
 
@@ -174,17 +183,19 @@ chooses.
 var hooks observe.Hooks
 -->
 ```go
-hooks.Request = func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+hooks.Request = func(ctx context.Context, start observe.RequestStart) context.Context {
 	var values strings.Builder
 	_ = start.Values.Format(&values, func(c cql.ColumnSpec) bool { return c.Name == "password" })
 	log.Printf("%s [%s]", start.Statement, values.String())
-	return ctx, nil
+	return ctx
 }
 ```
 
-The driver itself depends on no tracing library. To link the two kinds, an
-`Attempt` hook can record `AttemptEvent.CQLTraceID` on its attempt span when
-the request runs with `CQLTrace`.
+The driver itself depends on no tracing library: `observe.Example_openTelemetry`
+shows OpenTelemetry spans per request and per attempt through a tracer
+interface shaped like OpenTelemetry's. To link the two kinds, an
+`AttemptEnd` hook can record `AttemptEvent.CQLTraceID` on its attempt span
+when the request runs with `CQLTrace`.
 
 Hooks receive no session: the configuration that holds them is built before
 `gocql.Connect` returns the session. A hook that reads CQL traces, such as one
@@ -195,19 +206,17 @@ has the whole program):
 
 ```go
 var current atomic.Pointer[gocql.Session]
-hooks := observe.Hooks{Attempt: func(_ context.Context, _ routing.AttemptStart) func(routing.AttemptEvent) {
-	return func(e routing.AttemptEvent) {
-		ref, traced := e.CQLTrace()
-		if s := current.Load(); traced && s != nil && e.Latency > 100*time.Millisecond {
-			go func() {
-				if info, err := cqltrace.Fetch(context.Background(), s, ref); err == nil {
-					log.Printf("slow attempt:\n%s", info)
-				}
-			}()
-		}
+hooks := observe.Hooks{AttemptEnd: func(_ context.Context, e routing.AttemptEvent) {
+	ref, traced := e.CQLTrace()
+	if s := current.Load(); traced && s != nil && e.Latency > 100*time.Millisecond {
+		go func() {
+			if info, err := cqltrace.Fetch(context.Background(), s, ref); err == nil {
+				log.Printf("slow attempt:\n%s", info)
+			}
+		}()
 	}
 }}
-cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithObserver(hooks).Build()
+cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithHooks(hooks).Build()
 if err != nil {
 	return err
 }
@@ -220,7 +229,10 @@ current.Store(session)
 
 `cqltrace.Fetcher.MaxWait`, 10s by default, bounds how long `Fetch` waits for
 a session the cluster has not written, so a hook's goroutine ends even when
-its context has no deadline.
+its context has no deadline. A negative `MaxWait` leaves only the context
+to bound the wait, and a negative `Settle` returns as soon as the session is
+ready; `Poll`, which cannot be turned off, treats a negative value as its
+default, as zero.
 
 ## Metrics
 
@@ -238,19 +250,20 @@ those that failed, its shard count, connections and requests in flight. A
 host keeps its counters while it is down, so an error panel built on them
 does not go blank when a host fails. Pass it
 the slice of the previous call, `hosts = session.HostMetrics(hosts[:0])`, to
-poll without allocating.
+poll without allocating. `metrics.Example_prometheusCollector` exports them
+through a collector shaped like Prometheus's.
 
 The latency percentiles cover the pages that succeeded in the last ten
 seconds, each from sending its first attempt to its response, so the time
 the application spends reading rows stays out of them. They are meant for
 decisions that follow the cluster's current latency, such as a speculation
 delay, not for charts. To export latency, count it per request from a
-`Request` hook into a histogram of your metrics library, as
+`RequestEnd` hook into a histogram of your metrics library, as
 `observe.Example_prometheus` does with a Prometheus `HistogramVec`. A
 request that returns rows ends when its rows are closed, so `Finished`
 minus `Started` includes the time spent reading them; `RequestEvent.Waited`
 sums each page's latency as the percentiles measure it, and leaves the
-reading out. The end function is built once and shared by every request:
+reading out. The hook is built once and shared by every request:
 
 <!-- snippet
 // latency is a Prometheus HistogramVec.
@@ -259,16 +272,13 @@ var latency interface {
 }
 -->
 ```go
-record := func(e observe.RequestEvent) {
-	outcome := "ok"
-	if e.Err != nil {
-		outcome = cqlerr.KindOf(e.Err).String()
-	}
-	latency.WithLabelValues(outcome).Observe(e.Waited.Seconds())
-}
 hooks := observe.Hooks{
-	Request: func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-		return ctx, record
+	RequestEnd: func(_ context.Context, e observe.RequestEvent) {
+		outcome := "ok"
+		if e.Err != nil {
+			outcome = e.Kind.String()
+		}
+		latency.WithLabelValues(outcome).Observe(e.Waited.Seconds())
 	},
 }
 ```

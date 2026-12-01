@@ -115,7 +115,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		if attempt == 1 {
 			first = started
 		}
-		var end func(routing2.AttemptEvent)
+		var end context.Context
 		var observed time.Time
 		if observe {
 			end, observed = startDirectAttempt(request, conn, attempt, consistency)
@@ -257,32 +257,30 @@ func connShard(conn *transport.Conn) cql.Option[uint32] {
 }
 
 // startDirectAttempt tells the request's observer, on the calling
-// goroutine, that a direct attempt starts, and returns its end callback with
-// the attempt's start. That start excludes routing, as on the general path,
+// goroutine, that a direct attempt starts, and returns the context for its
+// AttemptEnd hook, nil without one, with the attempt's start. That start excludes routing, as on the general path,
 // although the execution's own latency may include it.
 //
 //go:noinline
-func startDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, attempt int, consistency cql.Consistency) (func(routing2.AttemptEvent), time.Time) {
+func startDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, attempt int, consistency cql.Consistency) (context.Context, time.Time) {
 	l := request.InternalLogical
 	started := time.Now()
 	location := conn.InternalLocation()
 	return l.startAttempt(routing2.AttemptStart{RequestID: l.id, SessionID: l.sessionID(), Page: int(request.page), Attempt: attempt, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}), started
 }
 
-// endDirectAttempt reports one finished direct attempt to the observer's end
-// callback and to a latency-aware routing policy, on the calling goroutine.
+// endDirectAttempt reports one finished direct attempt to the AttemptEnd
+// hook, with end, the context startDirectAttempt returned, and to a
+// latency-aware routing policy, on the calling goroutine.
 //
 //go:noinline
-func (s *InternalSessionRuntime) endDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, attempt int, consistency cql.Consistency, started time.Time, response *transport.InternalResponsePage, err error, end func(routing2.AttemptEvent)) {
+func (s *InternalSessionRuntime) endDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, attempt int, consistency cql.Consistency, started time.Time, response *transport.InternalResponsePage, err error, end context.Context) {
 	location := conn.InternalLocation()
 	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}, Err: err, CQLTraceID: responseTraceID(response)}
 	event.Finished = time.Now()
 	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event)
-	if end != nil {
-		perfAdd(1, 1)
-		s.Core.ObserveSafely(request.InternalLogical.logContext(), implCluster.HookAttemptEnd, event.RequestID, func() { end(event) })
-	}
+	request.InternalLogical.endAttempt(end, &event)
 	if policy := request.options.InternalProfile.Routing; routingObservesLatency(policy) {
 		s.Core.ObserveSafely(request.InternalLogical.logContext(), implCluster.HookLearn, event.RequestID, func() { policy.Learn(event) })
 	}

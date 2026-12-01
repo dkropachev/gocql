@@ -130,8 +130,8 @@ func overlayOptions(base, over Options) Options {
 	if over.Speculation != nil {
 		out.Speculation = over.Speculation
 	}
-	if !over.Observer.IsZero() {
-		out.Observer = observe.Join(base.Observer, over.Observer)
+	if !over.Hooks.IsZero() {
+		out.Hooks = observe.Join(base.Hooks, over.Hooks)
 	}
 	if over.Routing != nil {
 		out.Routing = over.Routing
@@ -157,7 +157,7 @@ func overlayOptions(base, over Options) Options {
 		out.PageSize = over.PageSize
 	}
 	overlayOption(&out.CQLTrace, over.CQLTrace)
-	overlayOption(&out.SessionObserver, over.SessionObserver)
+	overlayOption(&out.SessionHooks, over.SessionHooks)
 	overlayOption(&out.Target, over.Target)
 	return out
 }

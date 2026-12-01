@@ -109,12 +109,12 @@ type AttemptEvent struct {
 	// cluster: cqlerr.Executed when it succeeded, otherwise what
 	// cqlerr.AttemptFailure.ExecutionStatus reports for it.
 	ExecutionStatus cqlerr.ExecutionStatus
-	// Canceled reports an attempt whose error is cqlerr.KindCanceled: the
-	// caller's context was canceled or its deadline passed, or the driver
-	// canceled the attempt, as when another attempt of the request won.
-	// TimedOut reports one whose error is cqlerr.KindTimeout: the server or
-	// the driver gave up waiting.
-	Canceled, TimedOut bool
+	// Kind is cqlerr.KindOf(Err), and cqlerr.KindUnknown when Err is nil:
+	// cqlerr.KindCanceled for an attempt the caller's context or the
+	// driver canceled, as when another attempt of the request won, and
+	// cqlerr.KindTimeout for one the server or the driver gave up waiting
+	// for.
+	Kind cqlerr.Kind
 }
 
 // CQLTrace returns the reference to the attempt's CQL trace session, as

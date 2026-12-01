@@ -45,23 +45,22 @@ func TestRequestLogContext(t *testing.T) {
 	b := runtimeQuery(t)
 	defer b.Close()
 	ctx := context.WithValue(context.Background(), logCtxKey{}, "caller")
-	panics := observe.Hooks{Attempt: func(context.Context, routing.AttemptStart) func(routing.AttemptEvent) {
-		return func(routing.AttemptEvent) { panic("attempt end") }
-	}}
+	panics := observe.Hooks{AttemptEnd: func(context.Context, routing.AttemptEvent) { panic("attempt end") }}
 	withRequest := observe.Hooks{
-		Request: func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-			return context.WithValue(ctx, logCtxKey{}, "request"), func(observe.RequestEvent) { panic("request end") }
+		Request: func(ctx context.Context, _ observe.RequestStart) context.Context {
+			return context.WithValue(ctx, logCtxKey{}, "request")
 		},
-		Attempt: panics.Attempt,
+		RequestEnd: func(context.Context, observe.RequestEvent) { panic("request end") },
+		AttemptEnd: panics.AttemptEnd,
 	}
 	for _, tc := range []struct {
 		name    string
 		options Options
 		want    []any
 	}{
-		{"Direct", Options{Observer: panics}, []any{"caller"}},
-		{"General", withProfile(Options{Observer: panics}, generalPathProfile()), []any{"caller"}},
-		{"RequestHook", Options{Observer: withRequest}, []any{"request", "request"}},
+		{"Direct", Options{Hooks: panics}, []any{"caller"}},
+		{"General", withProfile(Options{Hooks: panics}, generalPathProfile()), []any{"caller"}},
+		{"RequestHook", Options{Hooks: withRequest}, []any{"request", "request"}},
 	} {
 		handler.mu.Lock()
 		handler.values = nil

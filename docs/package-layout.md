@@ -286,11 +286,12 @@ documented methods.
 ### `observe` (layer 1)
 
 - **Contains:** `Hooks`, a struct of the hook functions `Request`,
-  `Attempt`, `Prepare` and `Retry`; `Join`, which combines several; and
+  `RequestEnd`, `Attempt`, `AttemptEnd`, `Prepare`, `PrepareEnd` and
+  `Retry`; `Join`, which combines several; and
   their event payloads (`RequestStart`, `RequestEvent`, `PrepareStart`,
   `PrepareEvent`). `Retry` takes `retry.Attempt` and `retry.Decision`, so
   `observe` imports `retry`. The `Attempt` hook takes
-  `routing.AttemptStart` and ends with `routing.AttemptEvent`, which routing
+  `routing.AttemptStart` and `AttemptEnd` takes `routing.AttemptEvent`, which routing
   policies also learn from: both stay in `routing`, which `observe` imports,
   so the pair is in one package. `endpoint.ConvictionEvent` stays with the
   conviction policy.

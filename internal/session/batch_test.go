@@ -522,9 +522,9 @@ func TestBatch(t *testing.T) {
 			}
 			// The Request hook learns the batch's kind.
 			var started observe.RequestStart
-			observed, err := NewCompiledOptions(s, Options{Observer: observe.Hooks{Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+			observed, err := NewCompiledOptions(s, Options{Hooks: observe.Hooks{Request: func(ctx context.Context, start observe.RequestStart) context.Context {
 				started = start
-				return ctx, nil
+				return ctx
 			}}})
 			if err != nil {
 				t.Fatal(err)

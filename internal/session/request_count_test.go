@@ -123,7 +123,7 @@ func TestRequestCount(t *testing.T) {
 func requestCountRound(t *testing.T) {
 	s, _, peers := runtimeTestSession(t, 1)
 	observer := new(countingObserver)
-	InternalRuntimeFor(s).config.Observer = hooksOf(observer)
+	InternalRuntimeFor(s).config.Hooks = hooksOf(observer)
 	InternalRuntimeFor(s).observerHooks = hooksPtr(observer)
 	void := binary.BigEndian.AppendUint32(nil, 1)
 	go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)

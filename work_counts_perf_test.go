@@ -155,7 +155,7 @@ func TestWorkCountsPerf(t *testing.T) {
 						options = execopt.Options{}
 					}
 					if enabled {
-						options.Observer = observe.Hooks{Request: observer.StartRequest, Attempt: observer.StartAttempt}
+						options.Hooks = observe.Hooks{RequestEnd: observer.RequestEnd, AttemptEnd: observer.AttemptEnd}
 					}
 					bound := runtimeQuery(t)
 					defer bound.Close()
@@ -410,15 +410,8 @@ func TestWorkCountsPerf(t *testing.T) {
 
 type testObserver struct{ requests, attempts atomic.Int64 }
 
-func (o *testObserver) ObserveRequest(observe.RequestEvent) { o.requests.Add(1) }
-func (o *testObserver) ObserveAttempt(routing.AttemptEvent) { o.attempts.Add(1) }
-
-func (o *testObserver) StartRequest(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-	return ctx, o.ObserveRequest
-}
-func (o *testObserver) StartAttempt(context.Context, routing.AttemptStart) func(routing.AttemptEvent) {
-	return o.ObserveAttempt
-}
+func (o *testObserver) RequestEnd(context.Context, observe.RequestEvent) { o.requests.Add(1) }
+func (o *testObserver) AttemptEnd(context.Context, routing.AttemptEvent) { o.attempts.Add(1) }
 
 type speculation struct{}
 

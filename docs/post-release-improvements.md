@@ -150,3 +150,12 @@ and a public package fixes it.
 durations whose set zero means no limit, which `config.Off()` spells. An
 `execopt.Off()` would let code that sets execution options turn a timeout off
 without importing `config`. Deferred as a compatible addition.
+
+## A slog request logger built on the hooks
+
+An `observe.Hooks` that logs each request, its attempts and retries through
+`log/slog`, with bound values redacted by a caller's function, would give
+applications request logging without writing hooks. Deferred because it is
+a compatible addition that `observe.Hooks` and `BoundValues.Format` already
+make a few lines of application code, and its record shape needs users'
+input before it becomes API.
