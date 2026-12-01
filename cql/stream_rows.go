@@ -197,7 +197,8 @@ func (c streamRowsCodec[R]) compile(columns Columns, strict bool, options udtOpt
 		}
 		locations, extra, missing = positionalLocations(len(locations)), false, false
 	}
-	mapping, err := streamFieldMapping(columns, locations, extra, missing, owner)
+	// Only a UDT's fields decode NULL as zero (nullZero).
+	mapping, err := streamFieldMapping(columns, locations, extra, missing, owner, strict && nullZero)
 	if err != nil {
 		return nil, err
 	}
@@ -396,10 +397,20 @@ func (p streamRecordPlan[R]) DecodeInto(r *StreamValueReader, dst *R) error {
 	return r.RequireEnd()
 }
 
-func streamFieldMapping(columns Columns, locations []fieldLocation, extra, missing bool, owner string) ([]int, error) {
-	mapping, err := mapColumnFields(columns, locations, false, missing, extra, owner, false)
+// streamFieldMapping maps columns to the fields at locations. With udt, the
+// columns are a UDT's fields, and one no field maps fails as UDTDecoder's
+// does, naming IgnoreUnknownFields, unless extra.
+func streamFieldMapping(columns Columns, locations []fieldLocation, extra, missing bool, owner string, udt bool) ([]int, error) {
+	mapping, err := mapColumnFields(columns, locations, false, missing, extra || udt, owner, false)
 	if err != nil {
 		return nil, typeValidation("stream field", "%v", err)
+	}
+	if udt && !extra {
+		for index, field := range mapping {
+			if field < 0 {
+				return nil, typeValidation("stream field", "no accessor for UDT field %q; add a struct field for it or pass cql.IgnoreUnknownFields()", columnSlice(columns)[index].Name)
+			}
+		}
 	}
 	return mapping, nil
 }

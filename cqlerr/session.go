@@ -72,7 +72,7 @@ var (
 // replicas of the token are not available to the driver yet.
 var ErrPlacementUnknown = errors.New("gocql: tablet placement of the token is not known yet")
 
-// ErrRequestTimeout reports that a request used up the time its profile or
+// ErrRequestTimeout reports that a request used up the time the session defaults or
 // execopt.Options gave it (ExecutionTimeout, or PageTimeout for one page). It matches
 // context.DeadlineExceeded, so errors.Is(err, context.DeadlineExceeded)
 // holds for the driver's budget and for the caller's own deadline alike;

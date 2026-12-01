@@ -102,8 +102,9 @@ func (s StreamStatement[P, R]) WithIdempotent(idempotent bool) StreamStatement[P
 // decode it as its underlying type. For a UDT struct Address, pass
 // cql.WithStreamDecoder(cql.StreamUDT(cql.StreamRowOf[Address](), cql.UDTName("", "address"))).
 //
-// Every column needs a field, unless IgnoreUnknownFields is given, and a
-// field whose column is not selected is reset, keeping its storage. A NULL
+// Every column needs a field, unless IgnoreUnknownFields is given, which
+// also skips the UDT fields no field maps of the structs StreamRowOf
+// derives as UDTs, and a field whose column is not selected is reset, keeping its storage. A NULL
 // cell resets a field that cannot hold it to its zero value, as RowOf
 // reads it, unless the field's tag has notnull or NullAsError is given:
 // then it fails with an error matching ErrNull. A map field decodes NULL

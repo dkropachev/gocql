@@ -22,12 +22,15 @@ type streamDeriver struct {
 	// group, which StreamRowOf accepts beside a `stream=` tag.
 	named    map[string]bool
 	builtins []erasedStreamBuiltin
+	// ignoreUnknown makes the structs decoded as a UDT skip UDT fields no
+	// struct field maps, at any depth: StreamRowOf's IgnoreUnknownFields.
+	ignoreUnknown bool
 }
 
 func (b erasedStreamBuiltin) meta() structmap.BuiltinFieldType { return b.BuiltinFieldType }
 
-func newStreamDeriver(options map[reflect.Type]erasedStreamEntry, named map[string]bool) *streamDeriver {
-	s := &streamDeriver{builtins: erasedStreamBuiltins(), options: map[reflect.Type]erasedStreamBuiltin{}, records: map[reflect.Type]bool{}, named: named}
+func newStreamDeriver(options map[reflect.Type]erasedStreamEntry, named map[string]bool, ignoreUnknown bool) *streamDeriver {
+	s := &streamDeriver{builtins: erasedStreamBuiltins(), options: map[reflect.Type]erasedStreamBuiltin{}, records: map[reflect.Type]bool{}, named: named, ignoreUnknown: ignoreUnknown}
 	for typ, e := range options {
 		s.options[typ] = erasedStreamBuiltin{erasedStreamEntry: e}
 	}
@@ -176,12 +179,13 @@ func (s *streamDeriver) record(t reflect.Type) (func(string, uintptr) StreamOutp
 // the inner one when it is compiled, which follows the finite column type.
 func (s *streamDeriver) recordValue(t reflect.Type) (StreamDecoder[erasedBase], bool, error) {
 	if s.records[t] {
-		return &streamLazyRecord{typ: t, options: s.options, named: s.named}, true, nil
+		return &streamLazyRecord{typ: t, options: s.options, named: s.named, ignoreUnknown: s.ignoreUnknown}, true, nil
 	}
 	s.records[t] = true
 	defer delete(s.records, t)
 	var dec streamRecordAuto
 	dec.typ = t
+	dec.options.allowExtra = s.ignoreUnknown
 	err := eachStructField(t, func(sf reflect.StructField, tag structmap.FieldTag) error {
 		column, err := s.field(sf.Type, tag, false)
 		if err != nil {
@@ -203,17 +207,18 @@ func (s *streamDeriver) recordValue(t reflect.Type) (StreamDecoder[erasedBase], 
 // streamLazyRecord is the decoder of a struct inside itself, derived on
 // first use.
 type streamLazyRecord struct {
-	typ     reflect.Type
-	dec     StreamDecoder[erasedBase]
-	err     error
-	options map[reflect.Type]erasedStreamBuiltin
-	named   map[string]bool
-	once    sync.Once
+	typ           reflect.Type
+	dec           StreamDecoder[erasedBase]
+	err           error
+	options       map[reflect.Type]erasedStreamBuiltin
+	named         map[string]bool
+	ignoreUnknown bool
+	once          sync.Once
 }
 
 func (c *streamLazyRecord) decoder() (StreamDecoder[erasedBase], error) {
 	c.once.Do(func() {
-		s := &streamDeriver{builtins: erasedStreamBuiltins(), options: c.options, records: map[reflect.Type]bool{}, named: c.named}
+		s := &streamDeriver{builtins: erasedStreamBuiltins(), options: c.options, records: map[reflect.Type]bool{}, named: c.named, ignoreUnknown: c.ignoreUnknown}
 		var ok bool
 		c.dec, ok, c.err = s.recordValue(c.typ)
 		if c.err == nil && !ok {
@@ -239,13 +244,14 @@ func (c *streamLazyRecord) Reset(dst *erasedBase) {
 // position, whichever the column is, as StreamUDT and StreamTuple do.
 type streamRecordAuto struct {
 	typ               reflect.Type
+	options           udtOptions // the UDT's: IgnoreUnknownFields
 	named, positional streamRowsCodec[erasedBase]
 }
 
 func (c streamRecordAuto) Compile(t DataType) (CompiledStreamValue[erasedBase], error) {
 	switch t.Kind() {
 	case KindUDT:
-		return streamRecordCodec[erasedBase]{kind: KindUDT, decoder: c.named}.Compile(t)
+		return streamRecordCodec[erasedBase]{kind: KindUDT, decoder: c.named, options: c.options}.Compile(t)
 	case KindTuple:
 		return streamRecordCodec[erasedBase]{kind: KindTuple, decoder: c.positional}.Compile(t)
 	}

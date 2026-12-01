@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/scylladb/gocql/v2/internal/wire"
@@ -93,8 +94,15 @@ func TestStreamMaxGrowBytes(t *testing.T) {
 	})
 	t.Run("Budget", func(t *testing.T) {
 		err := decode(t, need-1, seeded())
-		if _, ok := errors.AsType[*StreamCapacityError](err); !ok {
+		capErr, ok := errors.AsType[*StreamCapacityError](err)
+		if !ok {
 			t.Fatalf("decode over budget: %v, want a StreamCapacityError", err)
+		}
+		// The error carries the budget and names the option; the
+		// CodecError around it names the column.
+		codecErr, ok := errors.AsType[*CodecError](err)
+		if capErr.BudgetBytes != need-1 || !strings.Contains(capErr.Error(), "growth budget of 125 bytes (execopt.StreamOptions.MaxGrowBytes)") || !ok || codecErr.Column != "pieces" {
+			t.Fatalf("decode over budget: %+v, %v", capErr, err)
 		}
 	})
 	t.Run("PerRow", func(t *testing.T) {

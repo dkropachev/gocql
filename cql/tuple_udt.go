@@ -292,7 +292,7 @@ func udtFieldMapping(columns Columns, locations []fieldLocation, options udtOpti
 	}
 	for index, field := range mapping {
 		if field == -1 && !options.allowExtra {
-			return nil, typeValidation("field", "no accessor for UDT field %q", columnSlice(columns)[index].Name)
+			return nil, typeValidation("field", "no accessor for UDT field %q; add a struct field for it or pass cql.IgnoreUnknownFields()", columnSlice(columns)[index].Name)
 		}
 	}
 	return mapping, nil

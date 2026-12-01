@@ -81,7 +81,8 @@ takes a `Date`, which `Value.Date` returns and `DateFromTime` converts from a
 `BigIntValue` also binds a counter. `NullValue()` and `UnsetValue()` have no
 type: they bind NULL or UNSET of whatever type the marker has, and
 `NullValue()` a NULL tuple or UDT member; a list or set element and a map key
-or value cannot be NULL. Accessors such
+or value cannot be NULL. `NullValueOf(t)` is a NULL of type `t`, which
+`DecodeRow` needs for a NULL column. Accessors such
 as `Int64`, `Float64`, `Text` and `Time` read a present value; `Int64` reads
 the integer kinds and a varint that fits, and `Time` and `TimeOfDay` a date,
 time or timestamp; `Addr` reads an inet as a `netip.Addr`; `Text` copies
@@ -307,9 +308,10 @@ tuple, which `CodecOf` matches by position. A NULL tuple member decodes as
 zero, unless `cql.NullAsError()` or its field's `notnull` tag; a UDT field
 always decodes NULL as zero, so `CodecOf` rejects `NullAsError` beside
 `UDTName`, which rules a tuple out. Either way the
-codec also maps `[]Address`, `*Address` and map values of `Address`; the
-options apply to the struct the codec maps, not to the structs of its
-fields. A tuple field maps by position without a codec, or with
+codec also maps `[]Address`, `*Address` and map values of `Address`;
+`UDTName` and `NullAsError` apply to the struct the codec maps, not to the
+structs of its fields, while `IgnoreUnknownFields` applies to every struct
+it derives as a UDT, at any depth. A tuple field maps by position without a codec, or with
 `cql.PairCodec(a, b)` for a two-member tuple, or
 `cql.TupleCodec(params, rows)`.
 
@@ -329,7 +331,9 @@ rows (`cql.StreamRowOf` always reuses that storage); `NullAsError` to
 `RowOf`, `cql.StreamRowOf` and `CodecOf`;
 `IgnoreUnknownFields` to `RowOf`, `cql.StreamRowOf`, `CodecOf` and the UDT
 encoder and decoders, which otherwise require a field for every result
-column or UDT field, so `SELECT *` keeps working after `ALTER TABLE ADD`;
+column or UDT field, so `SELECT *` keeps working after `ALTER TABLE ADD`,
+and, applied by `RowOf`, `cql.StreamRowOf` and `CodecOf` to the UDT structs
+they derive at any depth, a UDT after `ALTER TYPE ADD`;
 `AllowMissingFields` to every mapping; `UDTName` to `CodecOf`, `UDTCodec`,
 `UDTEncoder`, `UDTDecoder` and `cql.StreamUDT`; and `cql.WithStreamDecoder`
 to `cql.StreamRowOf`.

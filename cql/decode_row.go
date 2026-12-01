@@ -14,9 +14,8 @@ import (
 // decodes: it compiles dec against columns named and typed as the values
 // are, which reports what Prepare would, and decodes the values through the
 // same row path, so a test or an example can check a RowDecoder, such as
-// RowOf, without a cluster. A NULL column needs a typed NULL Value, as
-// ValueOf(TextType, MustCodecOf[*string](), nil) builds one: NullValue has
-// no type for its column. Fields the decoder borrows, such as a Text,
+// RowOf, without a cluster. A NULL column needs a typed NULL Value, such as
+// NullValueOf(TextType): NullValue has no type for its column. Fields the decoder borrows, such as a Text,
 // share storage with the values.
 func DecodeRow[R any](dec RowDecoder[R], columns ...ValueField) (R, error) {
 	var row R
@@ -27,7 +26,7 @@ func DecodeRow[R any](dec RowDecoder[R], columns ...ValueField) (R, error) {
 	values := make([]Value, len(columns))
 	for i, c := range columns {
 		if untypedMarker(c.Value) || c.Value.State() == CellUnset {
-			return row, typeValidation("column", "column %d (%s) is %v without a type; build a typed NULL, as ValueOf(TextType, MustCodecOf[*string](), nil) does", i, c.Name, c.Value.State())
+			return row, typeValidation("column", "column %d (%s) is %v without a type; build a typed NULL with NullValueOf(TextType)", i, c.Name, c.Value.State())
 		}
 		specs[i] = ColumnSpec{Name: c.Name, Type: c.Value.Type()}
 		values[i] = c.Value
