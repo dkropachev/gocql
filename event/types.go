@@ -321,7 +321,8 @@ type Filter struct {
 	// Kinds, as it rejects KindUnknown and a kind it does not define, with a
 	// cql.ValidationError.
 	Kinds []Kind
-	// Capacity is the queue length; zero means 64, and a negative value is
-	// rejected.
+	// Capacity is the queue length; zero means 64. The queue is allocated
+	// up front, so gocql.Session.Subscribe rejects a negative value and one
+	// above 65536 with a cql.ValidationError.
 	Capacity int
 }

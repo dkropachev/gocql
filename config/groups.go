@@ -197,8 +197,11 @@ type Heartbeat struct {
 type Metadata struct {
 	// Keyspaces limits schema metadata to these keyspaces. A name is exact
 	// and case-sensitive, as stored in system_schema: a keyspace created as
-	// MyApp without quotes is "myapp". Build rejects an empty or repeated
-	// name, and any under metadata.ModeNone, which loads no schema. Connect
+	// MyApp without quotes is "myapp"; metadata.Name converts a CQL
+	// identifier. Build rejects an empty or repeated name, one with a
+	// character no keyspace name has, anything but ASCII letters, digits and
+	// underscores, such as a quoted identifier, and any name under
+	// metadata.ModeNone, which loads no schema. Connect
 	// logs a warning when the session keyspace (WithKeyspace) is not among
 	// them. Empty means all.
 	Keyspaces []string
@@ -248,6 +251,9 @@ func applyMetadata(settings *implSettings.Config, m Metadata) error {
 	for _, keyspace := range m.Keyspaces {
 		if keyspace == "" || keys[keyspace] {
 			return invalid("Metadata.Keyspaces holds an empty or repeated keyspace %q", keyspace)
+		}
+		if !implSettings.IsKeyspaceName(keyspace) {
+			return invalid("Metadata.Keyspaces holds %q, which is not a keyspace name: it takes the internal name, as metadata.Name returns it", keyspace)
 		}
 		keys[keyspace] = true
 	}

@@ -6,6 +6,7 @@ package cluster
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -152,6 +153,26 @@ func TestSubscriptionErrAndAll(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("All yielded %v, want the two queued Pool events", got)
 	}
+}
+
+// TestSubscribeCapacityBounds checks that a negative Capacity and one above
+// maxSubscriptionCapacity are validation errors, and that the bound itself
+// is accepted.
+func TestSubscribeCapacityBounds(t *testing.T) {
+	s := new(Core)
+	defer s.CloseV2Peripheral()
+	for _, capacity := range []int{-1, maxSubscriptionCapacity + 1, math.MaxInt} {
+		sub, err := s.Subscribe(event.Filter{Capacity: capacity})
+		var invalid *cql.ValidationError
+		if !errors.As(err, &invalid) || sub != nil {
+			t.Errorf("Capacity %d: %v, %v, want a ValidationError", capacity, sub, err)
+		}
+	}
+	sub, err := s.Subscribe(event.Filter{Capacity: maxSubscriptionCapacity})
+	if err != nil {
+		t.Fatalf("Capacity %d: %v", maxSubscriptionCapacity, err)
+	}
+	sub.Close()
 }
 
 // TestSubscribeRejectsKinds checks that a filter naming KindOverflow, which

@@ -154,6 +154,11 @@ func TestZeroValuesRejected(t *testing.T) {
 	if snapshot != nil {
 		t.Errorf("zero Session.RefreshMetadata returned a snapshot")
 	}
+	snapshot, err = session.RefreshSchema(ctx, "ks")
+	requireValidation(t, "zero Session.RefreshSchema", err)
+	if snapshot != nil {
+		t.Errorf("zero Session.RefreshSchema returned a snapshot")
+	}
 	_, err = session.Subscribe(event.Filter{})
 	requireValidation(t, "zero Session.Subscribe", err)
 	_, err = session.CompileOptions(execopt.Options{})

@@ -16,6 +16,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/link"
 	implMetadata "github.com/scylladb/gocql/v2/internal/metadata"
 	routing "github.com/scylladb/gocql/v2/internal/routing"
+	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
@@ -134,6 +135,10 @@ func InternalSubscriptionPublish(s *Subscription, e event.Event) {
 		}
 	}
 }
+
+// maxSubscriptionCapacity bounds event.Filter.Capacity.
+const maxSubscriptionCapacity = 1 << 16
+
 func (s *Core) Subscribe(filter event.Filter) (*Subscription, error) {
 	if s == nil || s.Closed() {
 		return nil, cqlerr.ErrClosed
@@ -141,15 +146,16 @@ func (s *Core) Subscribe(filter event.Filter) (*Subscription, error) {
 	if filter.Capacity < 0 {
 		return nil, cqltype.TypeValidation("subscription capacity", "must not be negative")
 	}
+	if filter.Capacity > maxSubscriptionCapacity {
+		// The queue is allocated up front; a mistyped capacity would
+		// allocate it whole.
+		return nil, cqltype.TypeValidation("subscription capacity", "%d exceeds the maximum of %d", filter.Capacity, maxSubscriptionCapacity)
+	}
 	if filter.Capacity == 0 {
 		filter.Capacity = 64
 	}
-	for _, c := range filter.Keyspace {
-		// A keyspace name is ASCII letters, digits and underscores, in the
-		// case the server stores it in.
-		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_') {
-			return nil, cqltype.TypeValidation("event filter", "Keyspace %q is not a keyspace name: it takes the internal name, as metadata.Name returns it", filter.Keyspace)
-		}
+	if filter.Keyspace != "" && !settings.IsKeyspaceName(filter.Keyspace) {
+		return nil, cqltype.TypeValidation("event filter", "Keyspace %q is not a keyspace name: it takes the internal name, as metadata.Name returns it", filter.Keyspace)
 	}
 	for _, kind := range filter.Kinds {
 		if kind == event.KindOverflow {

@@ -12,7 +12,10 @@ import (
 // Equal reports whether ks and other hold the same keyspace: its name,
 // replication, options and every table, view, type, function, aggregate and
 // index in it, compared with their Equal methods, so that tables and views
-// compare their IDs and schema versions too. ServerCQL is not compared.
+// compare their IDs and schema versions too. Functions and aggregates are
+// matched by their Signature, not their map key, so a keyspace built by
+// hand under other keys can equal one the driver loaded. ServerCQL is not
+// compared.
 // SameSchema ignores the IDs and versions. Two nil keyspaces are equal, and
 // nil never equals non-nil.
 func (ks *Keyspace) Equal(other *Keyspace) bool {
@@ -51,8 +54,35 @@ func (ks *Keyspace) sameOptions(other *Keyspace) bool {
 		ks.Replication.Consistency == other.Replication.Consistency &&
 		ks.DurableWrites == other.DurableWrites &&
 		maps.EqualFunc(ks.Types, other.Types, (*Type).Equal) &&
-		maps.EqualFunc(ks.Functions, other.Functions, (*Function).Equal) &&
-		maps.EqualFunc(ks.Aggregates, other.Aggregates, (*Aggregate).Equal)
+		sameBySignature(ks.Functions, other.Functions, (*Function).Signature, (*Function).Equal) &&
+		sameBySignature(ks.Aggregates, other.Aggregates, (*Aggregate).Signature, (*Aggregate).Equal)
+}
+
+// sameBySignature reports whether the function or aggregate maps a and b
+// hold equal entries, matched by their Signature rather than their map key,
+// so that a map built by hand under other keys, such as "add(int, int)" or
+// "add", matches the map the driver keys by signature. A nil entry is
+// matched by its key.
+func sameBySignature[T any](a, b map[string]*T, signatureOf func(*T) string, equal func(*T, *T) bool) bool {
+	if maps.EqualFunc(a, b, equal) {
+		return true
+	}
+	bySignature := func(m map[string]*T) (map[string]*T, bool) {
+		out := make(map[string]*T, len(m))
+		for k, v := range m {
+			if v != nil {
+				k = signatureOf(v)
+			}
+			if _, dup := out[k]; dup {
+				return nil, false
+			}
+			out[k] = v
+		}
+		return out, true
+	}
+	as, okA := bySignature(a)
+	bs, okB := bySignature(b)
+	return okA && okB && maps.EqualFunc(as, bs, equal)
 }
 
 // Equal reports whether v and other are the same materialized view at the
