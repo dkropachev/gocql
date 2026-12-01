@@ -52,7 +52,7 @@ transient, which rules out the caller's own cancellation or deadline, and the
 request was not executed, or is idempotent and an ordinary statement
 (`ExecutionError.StatementKind` is `cql.OrdinaryStatement`), so not an LWT
 that may have applied. A schema change the server applied whose schema
-agreement then failed is not retryable (see [Schema agreement](#schema-agreement)).
+agreement then failed is not retryable (see Schema agreement below).
 This is the rule `retry.Attempt.Retryable()` applies.
 The idempotence is the one the driver
 resolved for the request (`execopt.Options.Idempotent`, else the
