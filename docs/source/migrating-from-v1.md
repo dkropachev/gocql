@@ -252,6 +252,7 @@ column named in one word (`createdat`).
 
 | gocqlx | v2 |
 | --- | --- |
+| a field tagged `db:"name"`, gocqlx's default tag | tag it `cql:"name"`: v2 reads only the `cql` tag, so a field with a `db` tag alone maps its name in snake_case, and a column that differs fails at Prepare, naming a field that differs only in case. The tag grammar is `cql:"name,codec=X,notnull,nilunset"`, and `cql:"-"` skips a field as `db:"-"` did |
 | a `time.Time` field | the same; `cql.TimestampTimeCodec` maps it by default, truncating to the millisecond as v1 did. Binding the zero `time.Time` fails: v1 wrote it as an empty value, which is almost always a field the application forgot to set. Bind a `cql.Nullable[time.Time]` or nil `*time.Time` for NULL. An empty value that v1 wrote still decodes, as the zero `time.Time`; a `cql.MaybeEmpty[time.Time]` field tells it apart. A date column decodes as midnight UTC, as in v1, and encodes a time at midnight in its own location as that calendar date, or one at midnight UTC as its UTC date |
 | a `time.Duration` field | a CQL duration (`cql.TimeDurationCodec`), where v1 wrote a bigint; map a bigint column to an `int64` field. A time column maps the time since midnight, as in v1 |
 | a `net.IP` field | the same: an inet column (`cql.IPCodec`), nil for NULL |
@@ -328,7 +329,7 @@ prepared metadata. See [batches](statements/batches.md) and
 | v1 | v2 |
 | --- | --- |
 | `gocql.UUID`, `gocql.ParseUUID` | `cql.UUID`, `cql.ParseUUID`; it, `cql.UUIDFromBytes` and the date, time, timestamp and duration parsers fail with a `cql.ValidationError` |
-| `gocql.TimeUUID()`, `gocql.UUIDFromTime` | `cql.NewTimeUUID()`, `cql.TimeUUIDFromTime` (type `cql.TimeUUID`) |
+| `gocql.TimeUUID()`, `gocql.UUIDFromTime` | `cql.NewTimeUUID()`, `cql.NewTimeUUIDAt` (type `cql.TimeUUID`) |
 | `gocql.UUID.Time`, `Clock`, `Node` | the same methods on `cql.TimeUUID`, with `Clock` returning `uint16` and `Node` `[6]byte`; convert a `cql.UUID` with `cql.TimeUUIDFromUUID`, which checks it is version 1 |
 | `gocql.UUID.Timestamp` | `cql.TimeUUID.Ticks`, the 100-nanosecond intervals since 1582 |
 | `gocql.UUID.MarshalJSON`, `UnmarshalJSON` | `MarshalText`/`UnmarshalText`, which `encoding/json` calls: a UUID is the same quoted string, and JSON null leaves the value unchanged; a zero `cql.TimeUUID` marshals as the nil UUID |

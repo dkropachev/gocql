@@ -242,7 +242,9 @@ func (Buffered) CQLFields() cql.StructFields[Buffered] {
 			cql.Param("b204", cql.SetCodec(cql.ValueCodec), func(v Buffered) []cql.Value { return v.F204 }),
 			cql.Param("b205", cql.VectorCodec(cql.ValueCodec), func(v Buffered) []cql.Value { return v.F205 }),
 			cql.Param("b206", cql.PointerCodec(cql.ValueCodec), func(v Buffered) *cql.Value { return v.F206 }),
-			cql.Param("b207", cql.UUIDCodec, func(v Buffered) cql.UUID { return *(*cql.UUID)(unsafe.Pointer(&v.F207)) }),
+			cql.Param("b207", cql.ByteArrayCodec[[16]byte](), func(v Buffered) [16]byte { return v.F207 }),
+			cql.Param("b208", cql.ByteArrayCodec[[32]byte](), func(v Buffered) [32]byte { return v.F208 }),
+			cql.Param("b209", cql.UUIDCodec, func(v Buffered) cql.UUID { return *(*cql.UUID)(unsafe.Pointer(&v.F209)) }),
 		},
 		Columns: []cql.OutputField[Buffered]{
 			cql.Column("b000", cql.BoolCodec, func(v *Buffered) *bool { return &v.F000 }),
@@ -467,7 +469,9 @@ func (Buffered) CQLFields() cql.StructFields[Buffered] {
 			cql.Column("b204", cql.SetCodec(cql.ValueCodec), func(v *Buffered) *[]cql.Value { return &v.F204 }),
 			cql.Column("b205", cql.VectorCodec(cql.ValueCodec), func(v *Buffered) *[]cql.Value { return &v.F205 }),
 			cql.Column("b206", cql.PointerCodec(cql.ValueCodec), func(v *Buffered) **cql.Value { return &v.F206 }),
-			cql.Column("b207", cql.UUIDCodec, func(v *Buffered) *cql.UUID { return (*cql.UUID)(unsafe.Pointer(&v.F207)) }),
+			cql.Column("b207", cql.ByteArrayCodec[[16]byte](), func(v *Buffered) *[16]byte { return &v.F207 }),
+			cql.Column("b208", cql.ByteArrayCodec[[32]byte](), func(v *Buffered) *[32]byte { return &v.F208 }),
+			cql.Column("b209", cql.UUIDCodec, func(v *Buffered) *cql.UUID { return (*cql.UUID)(unsafe.Pointer(&v.F209)) }),
 		},
 	}
 }

@@ -198,17 +198,10 @@ func TestColumnErrorPaths(t *testing.T) {
 		inner := UDTType("ks", "inner", ColumnSpec{Name: "n", Type: intType})
 		outer := UDTType("ks", "outer", ColumnSpec{Name: "in", Type: inner})
 		columns := NewColumns(ColumnSpec{Name: "u", Type: outer})
-		innerOpts, err := UDTNameOf(inner)
-		if err != nil {
-			t.Fatal(err)
-		}
-		outerOpts, err := UDTNameOf(outer)
-		if err != nil {
-			t.Fatal(err)
-		}
+		innerOpts, outerOpts := UDTName("ks", "inner"), UDTName("ks", "outer")
 		decoder := UDTDecoder(Row(Column("in", UDTDecoder(Row(Column("n", StringCodec, func(s *string) *string { return s })), innerOpts),
 			func(s *string) *string { return s })), outerOpts)
-		_, err = OneColumn(decoder).Compile(columns)
+		_, err := OneColumn(decoder).Compile(columns)
 		wantColumnError(t, err, "compile", 0, "u")
 		if e, _ := errors.AsType[*CodecError](err); e.Path != ".in.n" {
 			t.Fatalf("path %q, want .in.n", e.Path)

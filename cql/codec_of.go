@@ -36,7 +36,7 @@ import (
 // struct of a []S, *S, map value or other derived form of it, and not to
 // the structs of its fields:
 //
-//   - UDTName (or UDTNameOf) names the UDT the column must be, and makes the
+//   - UDTName names the UDT the column must be, and makes the
 //     struct map a UDT only: a tuple column fails.
 //   - IgnoreUnknownFields binds a UDT field no struct field maps as NULL and
 //     skips it when decoding; AllowMissingFields accepts struct fields the
@@ -62,8 +62,9 @@ import (
 // reaches CodecOf[T]() again from inside the method fails with a
 // ValidationError. UDTCodec and TupleCodec over ParamsOf and RowOf, which
 // cmd/cqlgen -udt generates, need no option. CodecOf also applies
-// WithCodec, and the parts of a Types group it uses, and rejects other
-// options.
+// WithCodec and WithDecoder, and the parts of a Types group it uses, and
+// rejects other options. A type WithDecoder maps, or one derived from it,
+// has no encoder, so CodecOf fails for it; OneColumnOf decodes it.
 func CodecOf[T any](opts ...StructOption) (Codec[T], error) {
 	d, _, err := deriveValue[T](opts, false)
 	if err != nil {
@@ -71,6 +72,9 @@ func CodecOf[T any](opts ...StructOption) (Codec[T], error) {
 	}
 	if !d.decodes {
 		return nil, typeValidation("codec", "%s only binds parameters; use OneParamOf", reflect.TypeFor[T]())
+	}
+	if d.noEncode {
+		return nil, typeValidation("codec", "%s only decodes columns, as WithDecoder maps it; use OneColumnOf", reflect.TypeFor[T]())
 	}
 	return derivedCodecOf[T](d), nil
 }
@@ -91,6 +95,9 @@ func MustCodecOf[T any](opts ...StructOption) Codec[T] {
 // option CodecOf rejects, fails when the statement is prepared or bound.
 func OneParamOf[T any](opts ...StructOption) ParamEncoder[T] {
 	d, _, err := deriveValue[T](opts, false)
+	if err == nil && d.noEncode {
+		err = typeValidation("codec", "%s only decodes columns, as WithDecoder maps it; use OneColumnOf", reflect.TypeFor[T]())
+	}
 	if err != nil {
 		return OneParam[T](failedCodec[T]{err: err})
 	}
@@ -182,7 +189,7 @@ func derivedCodecOf[T any](d derived) Codec[T] {
 			return c
 		}
 	}
-	return derivedCodec[T]{c: d.codec, decodes: d.decodes}
+	return derivedCodec[T]{c: d.codec, decodes: d.decodes, noEncode: d.noEncode}
 }
 
 // derivedCodec adapts an rcodec to Codec[T]. Compiled for a type, it keeps
@@ -191,11 +198,15 @@ type derivedCodec[T any] struct {
 	c        rcodec
 	typ      DataType
 	decodes  bool
+	noEncode bool
 	compiled bool
 }
 
 func (c derivedCodec[T]) dirs() rdir {
-	if c.decodes {
+	switch {
+	case c.noEncode:
+		return decDir
+	case c.decodes:
 		return encDir | decDir
 	}
 	return encDir
@@ -225,7 +236,7 @@ func (c derivedCodec[T]) forType(t DataType) (derivedCodec[T], error) {
 	if err != nil {
 		return c, err
 	}
-	return derivedCodec[T]{c: compiled, typ: t, decodes: c.decodes, compiled: true}, nil
+	return derivedCodec[T]{c: compiled, typ: t, decodes: c.decodes, noEncode: c.noEncode, compiled: true}, nil
 }
 
 func (c derivedCodec[T]) compileValueEncoder(t DataType) (Encoder[T], error) {
@@ -237,6 +248,9 @@ func (c derivedCodec[T]) compileValueDecoder(t DataType) (Decoder[T], error) {
 }
 
 func (c derivedCodec[T]) Encode(w *ValueWriter, v T) error {
+	if c.noEncode {
+		return typeValidation("codec", "%s only decodes columns", reflect.TypeFor[T]())
+	}
 	compiled, err := c.forType(w.Type())
 	if err != nil {
 		return err

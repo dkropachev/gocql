@@ -49,8 +49,8 @@ var temperatureCodec = cql.ConvertCodec(cql.Int32Codec,
 	func(v int32) (temperature, error) { return temperature(v) / 10, nil })
 
 func Example_customCodec() {
-	encoded, err := cql.ValueOf(cql.IntType, temperatureCodec, temperature(23.5))
-	if err != nil {
+	encoded := cql.ValueOf(cql.IntType, temperatureCodec, temperature(23.5))
+	if err := encoded.Err(); err != nil {
 		log.Fatal(err)
 	}
 	value, err := cql.ValueAs(encoded, temperatureCodec)

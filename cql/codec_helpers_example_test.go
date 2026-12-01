@@ -46,8 +46,8 @@ var fixed4Codec = cql.ScalarCodec([]cql.Kind{cql.KindBlob},
 // A scalar with no built-in mapping takes two functions. NULL needs a
 // nullable wrapper.
 func ExampleScalarCodec() {
-	v, err := cql.ValueOf(cql.BlobType, fixed4Codec, Fixed4{units: -123_4500})
-	if err != nil {
+	v := cql.ValueOf(cql.BlobType, fixed4Codec, Fixed4{units: -123_4500})
+	if err := v.Err(); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(v)
@@ -57,8 +57,8 @@ func ExampleScalarCodec() {
 	}
 	fmt.Println(f)
 
-	null, err := cql.ValueOf(cql.BlobType, cql.PointerCodec(fixed4Codec), nil)
-	if err != nil {
+	null := cql.ValueOf(cql.BlobType, cql.PointerCodec(fixed4Codec), nil)
+	if err := null.Err(); err != nil {
 		log.Fatal(err)
 	}
 	_, err = cql.ValueAs(null, fixed4Codec)
@@ -90,8 +90,8 @@ func (v *Version) UnmarshalBinary(b []byte) error {
 // other code.
 func ExampleBinaryMarshalerCodec() {
 	versions := cql.BinaryMarshalerCodec[Version]()
-	v, err := cql.ValueOf(cql.BlobType, versions, Version{1, 2, 3})
-	if err != nil {
+	v := cql.ValueOf(cql.BlobType, versions, Version{1, 2, 3})
+	if err := v.Err(); err != nil {
 		log.Fatal(err)
 	}
 	got, err := cql.ValueAs(v, versions)
@@ -131,8 +131,8 @@ func (l *Level) UnmarshalText(b []byte) error {
 // with no other code.
 func ExampleTextMarshalerCodec() {
 	levels := cql.TextMarshalerCodec[Level]()
-	encoded, err := cql.ValueOf(cql.TextType, levels, Level(1))
-	if err != nil {
+	encoded := cql.ValueOf(cql.TextType, levels, Level(1))
+	if err := encoded.Err(); err != nil {
 		log.Fatal(err)
 	}
 	text, err := cql.ValueAs(encoded, cql.StringCodec)
@@ -150,8 +150,8 @@ func ExampleTextMarshalerCodec() {
 // ValueOf and ValueAs move between typed values and dynamic Values.
 func ExampleValueAs() {
 	ints := cql.ListType(cql.IntType)
-	v, err := cql.ValueOf(ints, cql.MustCodecOf[[]int32](), []int32{1, 2, 3})
-	if err != nil {
+	v := cql.ValueOf(ints, cql.MustCodecOf[[]int32](), []int32{1, 2, 3})
+	if err := v.Err(); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(v, v.IsNull())

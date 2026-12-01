@@ -184,8 +184,8 @@ type mapSliceCodec[K, V any] struct {
 }
 
 // MapEntriesCodec encodes and decodes a map as a []Entry[K, V], in the order the
-// server sends; keys need not be comparable, and DecodeInto reuses the
-// slice's capacity. Struct mappings take it through WithCodec or a `codec=`
+// server sends; keys need not be comparable, and a RowOf field under
+// ReuseBuffers reuses the slice's capacity. Struct mappings take it through WithCodec or a `codec=`
 // tag. MapCodec decodes into a Go map instead. NULL and nil, and an empty
 // map and a non-nil empty slice, round-trip as for ListCodec.
 func MapEntriesCodec[K, V any](key Codec[K], value Codec[V]) Codec[[]Entry[K, V]] {

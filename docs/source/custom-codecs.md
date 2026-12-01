@@ -12,7 +12,9 @@ does need one, pick the smallest tool that fits:
 - A type with `MarshalText` and `UnmarshalText` maps a text or ascii column
   with `cql.TextMarshalerCodec[T]()`, which validates the text for the
   column's kind, and one with `MarshalBinary` and `UnmarshalBinary` a blob
-  column with `cql.BinaryMarshalerCodec[T]()`.
+  column with `cql.BinaryMarshalerCodec[T]()`. A struct mapping, `CodecOf`
+  and `OneColumnOf` derive these for a field type with no other codec,
+  choosing the text or the binary methods by the column's kind.
 - Any other scalar takes `cql.ScalarCodec(kinds, encode, decode)`: `encode`
   writes the cell's body with the `ValueWriter`, and `decode` gets the
   column's `DataType`, which tells which of `kinds` it is, and reads the

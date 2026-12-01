@@ -57,9 +57,9 @@ func TestCodecOfRecordOptions(t *testing.T) {
 	if err := MustCodecOf[thirteenthAddress]().CheckType(tuple); err != nil {
 		t.Fatalf("no option: %v", err)
 	}
-	opt := CodecTestMust(UDTNameOf(udt))
-	if err := MustCodecOf[thirteenthAddress](opt).CheckType(other); err == nil {
-		t.Fatal("UDTNameOf accepted another UDT")
+	ks, name, _ := udt.UDTName()
+	if err := MustCodecOf[thirteenthAddress](UDTName(ks, name)).CheckType(other); err == nil {
+		t.Fatal("UDTName from DataType.UDTName accepted another UDT")
 	}
 
 	// IgnoreUnknownFields and AllowMissingFields relax a UDT, not a tuple.
@@ -72,7 +72,7 @@ func TestCodecOfRecordOptions(t *testing.T) {
 	if got := CodecTestMust(ValueAs(v, ignore)); got != (thirteenthAddress{"Main", 7}) {
 		t.Fatalf("IgnoreUnknownFields: %+v", got)
 	}
-	encoded := CodecTestMust(ValueOf(wide, ignore, thirteenthAddress{"Main", 7}))
+	encoded := valueMust(ValueOf(wide, ignore, thirteenthAddress{"Main", 7}))
 	if city := CodecTestMust(encoded.Field("city")); !city.IsNull() {
 		t.Fatalf("an unmapped UDT field encoded %v", city)
 	}
@@ -120,7 +120,7 @@ func TestCodecOfRecordOptions(t *testing.T) {
 	if _, err := CodecOf[int32](Types(NullAsError())); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(CodecTestMust(ValueAs(CodecTestMust(ValueOf(udt, MustCodecOf[thirteenthUDTOnly](), thirteenthUDTOnly{"x", 1})), MustCodecOf[thirteenthAddress]())), thirteenthAddress{"x", 1}) {
+	if !reflect.DeepEqual(CodecTestMust(ValueAs(valueMust(ValueOf(udt, MustCodecOf[thirteenthUDTOnly](), thirteenthUDTOnly{"x", 1})), MustCodecOf[thirteenthAddress]())), thirteenthAddress{"x", 1}) {
 		t.Fatal("a UDTCodec CQLCodec method did not round-trip")
 	}
 	if err := MustCodecOf[thirteenthUDTOnly]().CheckType(tuple); err == nil {
@@ -156,8 +156,8 @@ func TestTimeOnDateLocalMidnight(t *testing.T) {
 	}
 	for _, loc := range locations {
 		local := time.Date(2026, 1, 2, 0, 0, 0, 0, loc)
-		v, err := ValueOf(DateType, TimestampTimeCodec, local)
-		if err != nil {
+		v := ValueOf(DateType, TimestampTimeCodec, local)
+		if err := v.Err(); err != nil {
 			t.Fatalf("%s: %v", loc, err)
 		}
 		if d, _ := v.Any(); d.(Date).String() != "2026-01-02" {
@@ -167,7 +167,7 @@ func TestTimeOnDateLocalMidnight(t *testing.T) {
 		if want := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC); !got.Equal(want) || got.Location() != time.UTC {
 			t.Fatalf("%s: decoded %v", loc, got)
 		}
-		if _, err := ValueOf(DateType, TimestampTimeCodec, local.Add(30*time.Minute)); err == nil {
+		if err := ValueOf(DateType, TimestampTimeCodec, local.Add(30*time.Minute)).Err(); err == nil {
 			t.Fatalf("%s: wrote a time that is not midnight", loc)
 		}
 	}
@@ -296,7 +296,7 @@ func TestValueAny(t *testing.T) {
 		}
 		// A decoded value gives the same.
 		if !tc.v.IsNull() {
-			decoded := CodecTestMust(ValueOf(tc.v.Type(), ValueCodec, tc.v))
+			decoded := valueMust(ValueOf(tc.v.Type(), ValueCodec, tc.v))
 			if got, err := decoded.Any(); err != nil || !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("decoded %s: %#v, %v", tc.v, got, err)
 			}
@@ -315,14 +315,14 @@ func TestValueAny(t *testing.T) {
 func TestDirectionalCodecs(t *testing.T) {
 	mt := MapType(TextType, IntType)
 	m := map[string]int32{"a": 1, "b": 2}
-	v := CodecTestMust(ValueOf(mt, MapEncoder(Encoder[string](StringCodec), Encoder[int32](Int32Codec)), m))
+	v := valueMust(ValueOf(mt, MapEncoder(Encoder[string](StringCodec), Encoder[int32](Int32Codec)), m))
 	if got := CodecTestMust(ValueAs(v, MapDecoder(Decoder[string](StringCodec), Decoder[int32](Int32Codec)))); !reflect.DeepEqual(got, m) {
 		t.Fatalf("map: %v", got)
 	}
-	if null := CodecTestMust(ValueOf(mt, MapEncoder(Encoder[string](StringCodec), Encoder[int32](Int32Codec)), nil)); !null.IsNull() {
+	if null := valueMust(ValueOf(mt, MapEncoder(Encoder[string](StringCodec), Encoder[int32](Int32Codec)), nil)); !null.IsNull() {
 		t.Fatal("a nil map did not encode NULL")
 	}
-	if got := CodecTestMust(ValueAs(CodecTestMust(ValueOf(mt, MapCodec(StringCodec, Int32Codec), nil)), MapDecoder(Decoder[string](StringCodec), Decoder[int32](Int32Codec)))); got != nil {
+	if got := CodecTestMust(ValueAs(valueMust(ValueOf(mt, MapCodec(StringCodec, Int32Codec), nil)), MapDecoder(Decoder[string](StringCodec), Decoder[int32](Int32Codec)))); got != nil {
 		t.Fatalf("NULL map: %v", got)
 	}
 	if err := MapEncoder(Encoder[string](StringCodec), Encoder[int32](Int32Codec)).CheckType(ListType(IntType)); err == nil {
@@ -334,7 +334,7 @@ func TestDirectionalCodecs(t *testing.T) {
 
 	ints := []int32{3, 4}
 	for _, typ := range []DataType{ListType(IntType), SetType(IntType), VectorType(IntType, 2)} {
-		v := CodecTestMust(ValueOf(typ, SliceEncoder(Encoder[int32](Int32Codec)), ints))
+		v := valueMust(ValueOf(typ, SliceEncoder(Encoder[int32](Int32Codec)), ints))
 		if !v.Type().Equal(typ) {
 			t.Fatalf("%s: %s", typ, v.Type())
 		}
@@ -344,11 +344,11 @@ func TestDirectionalCodecs(t *testing.T) {
 	}
 
 	n := int32(7)
-	pv := CodecTestMust(ValueOf(IntType, PointerEncoder(Encoder[int32](Int32Codec)), &n))
+	pv := valueMust(ValueOf(IntType, PointerEncoder(Encoder[int32](Int32Codec)), &n))
 	if got := CodecTestMust(ValueAs(pv, PointerDecoder(Decoder[int32](Int32Codec)))); got == nil || *got != 7 {
 		t.Fatalf("pointer: %v", got)
 	}
-	null := CodecTestMust(ValueOf(IntType, PointerEncoder(Encoder[int32](Int32Codec)), nil))
+	null := valueMust(ValueOf(IntType, PointerEncoder(Encoder[int32](Int32Codec)), nil))
 	if got := CodecTestMust(ValueAs(null, PointerDecoder(Decoder[int32](Int32Codec)))); !null.IsNull() || got != nil {
 		t.Fatalf("NULL pointer: %v %v", null, got)
 	}
@@ -415,7 +415,7 @@ func TestScalarCodecBorrows(t *testing.T) {
 	if err := BinaryMarshalerCodec[thirteenthVersion]().CheckType(TextType); err == nil {
 		t.Fatal("BinaryMarshalerCodec accepted text")
 	}
-	if _, err := ValueAs(CodecTestMust(ValueOf(BlobType, ByteSliceCodec, nil)), BinaryMarshalerCodec[thirteenthVersion]()); !errors.Is(err, ErrNull) {
+	if _, err := ValueAs(valueMust(ValueOf(BlobType, ByteSliceCodec, nil)), BinaryMarshalerCodec[thirteenthVersion]()); !errors.Is(err, ErrNull) {
 		t.Fatalf("BinaryMarshalerCodec on NULL: %v", err)
 	}
 }

@@ -158,13 +158,17 @@ func ValueAs[T any](v Value, dec Decoder[T]) (T, error) {
 // dynamic Value, such as ValueOf(TextType, StringCodec, "a") or a list from
 // a []int32 with MustCodecOf. The Value owns its bytes: it does not borrow
 // v. A value enc encodes as NULL is a NULL Value of t.
-func ValueOf[T any](t DataType, enc Encoder[T], v T) (Value, error) {
+//
+// As the other Value constructors do, it defers its error: a value enc
+// cannot encode as t, or one it encodes as UNSET, returns a Value whose Err
+// reports why, which binding it and every accessor also return.
+func ValueOf[T any](t DataType, enc Encoder[T], v T) Value {
 	encoded, err := encodeValueOwned(t, enc, v)
 	if err != nil {
-		return Value{}, err
+		return failedValue(err)
 	}
 	if encoded.state == CellUnset {
-		return Value{}, typeValidation("value", "unset is not a value")
+		return failedValue(typeValidation("value", "unset is not a value"))
 	}
-	return decodeValue(encoded, ValueCodec)
+	return builtValue(decodeValue(encoded, ValueCodec))
 }

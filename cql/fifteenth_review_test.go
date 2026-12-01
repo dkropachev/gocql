@@ -19,8 +19,8 @@ func TestValueErr(t *testing.T) {
 		"null":  NullValue(),
 		"unset": UnsetValue(),
 		"typed null": func() Value {
-			v, err := ValueOf(IntType, Int32Codec, 0)
-			if err != nil {
+			v := ValueOf(IntType, Int32Codec, 0)
+			if err := v.Err(); err != nil {
 				t.Fatal(err)
 			}
 			return v

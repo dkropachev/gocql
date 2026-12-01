@@ -173,7 +173,10 @@ func TupleType(fields ...DataType) DataType {
 // UDTType constructs a CQL UDT type from its complete type description. An
 // empty keyspace or name, more than 65535 fields, a field without a name, a
 // repeated field name or an invalid field type make an invalid DataType that
-// reports the reason (see DataType).
+// reports the reason (see DataType). A UDT field is named by its Name and
+// Type alone: UDTType clears each field's Keyspace and Table, which a UDT
+// the server describes does not have, so that Equal compares the two by
+// field name and type.
 func UDTType(keyspace, name string, fields ...ColumnSpec) DataType {
 	if keyspace == "" || name == "" {
 		return failedType(typeValidation("identity", "UDT keyspace and name must not be empty"))
@@ -182,7 +185,9 @@ func UDTType(keyspace, name string, fields ...ColumnSpec) DataType {
 		return failedType(typeValidation("fields", "UDT has too many fields"))
 	}
 	seen := make(map[string]struct{}, len(fields))
+	specs := make([]ColumnSpec, len(fields))
 	for i, c := range fields {
+		specs[i] = ColumnSpec{Name: c.Name, Type: c.Type}
 		if c.Name == "" {
 			return failedType(typeValidation("fields", "UDT field %d has no name", i))
 		}
@@ -194,7 +199,7 @@ func UDTType(keyspace, name string, fields ...ColumnSpec) DataType {
 			return failedType(fmt.Errorf("UDT field %q: %w", c.Name, err))
 		}
 	}
-	return DataType{descriptor: &dataTypeDescriptor{Kind: KindUDT, Keyspace: keyspace, Name: name, Fields: NewColumns(fields...)}}
+	return DataType{descriptor: &dataTypeDescriptor{Kind: KindUDT, Keyspace: keyspace, Name: name, Fields: Columns{columns: specs}}}
 }
 
 // VectorType constructs a vector type with an element type and fixed nonzero dimension.

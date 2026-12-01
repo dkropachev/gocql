@@ -49,16 +49,16 @@ func Example_userDefinedTypes() {
 	if err := typ.Err(); err != nil {
 		log.Fatal(err)
 	}
-	encoded, err := cql.ValueOf(typ, addressCodec, address{"Main Street", 42})
-	if err != nil {
+	encoded := cql.ValueOf(typ, addressCodec, address{"Main Street", 42})
+	if err := encoded.Err(); err != nil {
 		log.Fatal(err)
 	}
 	// CodecOf derives the codec of a type built from address, as a struct
 	// field of that type is mapped.
 	list := cql.ListType(typ)
 	listCodec := cql.MustCodecOf[[]address]()
-	encodedList, err := cql.ValueOf(list, listCodec, []address{{"High Street", 7}})
-	if err != nil {
+	encodedList := cql.ValueOf(list, listCodec, []address{{"High Street", 7}})
+	if err := encodedList.Err(); err != nil {
 		log.Fatal(err)
 	}
 	value, err := cql.ValueAs(encoded, addressCodec)

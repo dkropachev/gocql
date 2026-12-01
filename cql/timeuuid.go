@@ -9,9 +9,12 @@ import (
 	"time"
 )
 
-// TimeUUID is a version 1 UUID with canonical string, JSON and text forms.
-// String can format zero for diagnostics; JSON/text serialization, checked
-// parsing and CQL binding reject zero and other non-v1 values.
+// TimeUUID is a version 1 UUID. String formats any value, the zero one
+// included, in the canonical form. MarshalText and UnmarshalText, which
+// encoding/json uses, write and read the zero TimeUUID, an unset field, as
+// the nil UUID, and reject every other UUID that is not version 1. Checked
+// parsing (ParseTimeUUID, TimeUUIDFromUUID) and binding reject the zero
+// TimeUUID too.
 type TimeUUID UUID
 
 // Compare orders u and o as the server orders timeuuid values, returning

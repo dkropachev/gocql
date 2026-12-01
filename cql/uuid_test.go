@@ -177,11 +177,11 @@ func TestUUID(t *testing.T) {
 		})
 	})
 
-	t.Run("TimeUUIDFromTime", func(t *testing.T) {
+	t.Run("NewTimeUUIDAt", func(t *testing.T) {
 		t.Parallel()
 
 		date := time.Date(1982, 5, 5, 12, 34, 56, 400, time.UTC)
-		uuid := TimeUUIDFromTime(date)
+		uuid := NewTimeUUIDAt(date)
 
 		if uuid.Time() != date {
 			t.Errorf("embedded time incorrect. Expected %v got %v", date, uuid.Time())

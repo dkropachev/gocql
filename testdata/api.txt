@@ -301,6 +301,7 @@ package cql
 	func cql.BorrowBytes(b []byte) cql.Bytes
 	func cql.BorrowText(s string) (cql.Text, error)
 	func cql.ByPosition() cql.StructOption
+	func cql.ByteArrayCodec[A any]() cql.Codec[A]
 	var cql.ByteSliceCodec cql.Codec[[]byte]
 	type cql.Bytes struct
 		cql.Bytes method (T) AppendTo(dst []byte) ([]byte, error)
@@ -561,6 +562,7 @@ package cql
 	func cql.NewStatement[P, R any](text string, params cql.ParamEncoder[P], rows cql.RowDecoder[R]) cql.Statement[P, R]
 	func cql.NewStreamStatement[P, R any](text string, params cql.ParamEncoder[P], rows cql.StreamRowDecoder[R]) cql.StreamStatement[P, R]
 	func cql.NewTimeUUID() cql.TimeUUID
+	func cql.NewTimeUUIDAt(t time.Time) cql.TimeUUID
 	func cql.NilAsUnset() cql.StructOption
 	var cql.NoParams cql.EmptyParams
 	func cql.NonNull[T any](v T) cql.Nullable[T]
@@ -812,7 +814,6 @@ package cql
 		cql.TimeUUID method (T) Version() int
 	var cql.TimeUUIDCodec cql.Codec[cql.TimeUUID]
 	func cql.TimeUUIDFromBytes(b []byte) (cql.TimeUUID, error)
-	func cql.TimeUUIDFromTime(t time.Time) cql.TimeUUID
 	func cql.TimeUUIDFromUUID(u cql.UUID) (cql.TimeUUID, error)
 	var cql.TimeUUIDType cql.DataType
 	func cql.TimeUUIDValue(u cql.TimeUUID) cql.Value
@@ -839,7 +840,6 @@ package cql
 	func cql.UDTDecoder[T any](codec cql.RowDecoder[T], opts ...cql.StructOption) cql.Decoder[T]
 	func cql.UDTEncoder[T any](codec cql.ParamEncoder[T], opts ...cql.StructOption) cql.Encoder[T]
 	func cql.UDTName(keyspace string, name string) cql.StructOption
-	func cql.UDTNameOf(typ cql.DataType) (cql.StructOption, error)
 	func cql.UDTType(keyspace string, name string, fields ...cql.ColumnSpec) cql.DataType
 	func cql.UDTValue(t cql.DataType, fields ...cql.ValueField) cql.Value
 	type cql.UUID [16]byte
@@ -911,7 +911,7 @@ package cql
 	type cql.ValueField struct
 		cql.ValueField field Name string
 		cql.ValueField field Value cql.Value
-	func cql.ValueOf[T any](t cql.DataType, enc cql.Encoder[T], v T) (cql.Value, error)
+	func cql.ValueOf[T any](t cql.DataType, enc cql.Encoder[T], v T) cql.Value
 	type cql.ValueReader struct
 		cql.ValueReader method (T) Bytes() cql.Bytes
 		cql.ValueReader method (T) Cursor() *cql.ValueCursor
@@ -957,6 +957,7 @@ package cql
 	func cql.VectorType(element cql.DataType, dimension uint16) cql.DataType
 	func cql.VectorValue(element cql.DataType, values ...cql.Value) cql.Value
 	func cql.WithCodec[V any](codec cql.Codec[V]) cql.StructOption
+	func cql.WithDecoder[V any](decoder cql.Decoder[V]) cql.StructOption
 	func cql.WithEncoder[V any](encoder cql.Encoder[V]) cql.StructOption
 	func cql.WithNamedCodec[V any](name string, codec cql.Codec[V]) cql.StructOption
 	func cql.WithStreamDecoder[V any](decoder cql.StreamDecoder[V]) cql.StructOption

@@ -36,8 +36,8 @@ func Example_nulls() {
 	// of that type does; RowOf reads NULL into a string field as "", and
 	// fails with cql.ErrNull only under cql.NullAsError or a notnull tag.
 	codec := cql.MustCodecOf[cql.Nullable[string]]()
-	null, err := cql.ValueOf(cql.TextType, codec, cql.Nullable[string]{})
-	if err != nil {
+	null := cql.ValueOf(cql.TextType, codec, cql.Nullable[string]{})
+	if err := null.Err(); err != nil {
 		log.Fatal(err)
 	}
 	value, err := cql.ValueAs(null, codec)

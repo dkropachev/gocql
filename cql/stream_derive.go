@@ -591,10 +591,19 @@ func (s *streamDeriver) value(field, typ reflect.Type, kind Kind, leaf *streamLe
 	}
 	switch typ.Kind() {
 	case reflect.Array:
-		if kind == anySequence && typ.Len() == 16 && typ.Elem().Kind() == reflect.Uint8 {
-			// Any array of 16 bytes decodes a uuid or a timeuuid as UUID
-			// does, as RowOf maps it; UUID has its layout.
-			return s.value(field, reflect.TypeFor[UUID](), anySequence, leaf)
+		if kind == anySequence && byteArrayType(typ) {
+			// An array of bytes decodes a blob of its length and, of 16
+			// bytes, a uuid or a timeuuid as UUID does, as RowOf maps it;
+			// UUID has its layout.
+			dec := streamByteArray{typ: typ}
+			if typ.Len() == 16 {
+				uuid, err := s.value(field, reflect.TypeFor[UUID](), anySequence, leaf)
+				if err != nil {
+					return nil, err
+				}
+				dec.uuid = uuid
+			}
+			return dec, nil
 		}
 		fallthrough
 	case reflect.Slice:

@@ -102,7 +102,11 @@ var (
 		f, p := derivedShapes(e)
 		buffered, bound = append(buffered, f...), append(bound, p...)
 	}
-	buffered = append(buffered, builtinField{"[16]byte", "", "cql.UUIDCodec"})
+	// Arrays of bytes map a blob of their length, and of 16 bytes a uuid or a
+	// timeuuid too, unless a tag picks UUIDCodec.
+	buffered = append(buffered, builtinField{"[16]byte", "", "cql.ByteArrayCodec[[16]byte]()"},
+		builtinField{"[32]byte", "", "cql.ByteArrayCodec[[32]byte]()"},
+		builtinField{"[16]byte", "UUIDCodec", "cql.UUIDCodec"})
 	for _, e := range builtinFieldTypes(true) {
 		tag := ""
 		if !e.Default {

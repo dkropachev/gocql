@@ -60,3 +60,12 @@ func buildErr[T interface{ Value | DataType }](v T) error {
 	}
 	return nil
 }
+
+// valueMust returns v, panicking with its deferred error, for known-valid
+// fixture values.
+func valueMust(v Value) Value {
+	if err := v.Err(); err != nil {
+		panic(err)
+	}
+	return v
+}

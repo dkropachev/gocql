@@ -675,8 +675,8 @@ func (serializationRawEncoder) Encode(w *cql.ValueWriter, body []byte) error {
 // serializationEncode encodes v with enc as raw bytes, as a Value of typ
 // re-encodes them.
 func serializationEncode[T any](typ cql.DataType, enc cql.Encoder[T], v T) (serializationRaw, error) {
-	value, err := cql.ValueOf(typ, enc, v)
-	if err != nil {
+	value := cql.ValueOf(typ, enc, v)
+	if err := value.Err(); err != nil {
 		return serializationRaw{}, err
 	}
 	return cql.ValueAs(value, cql.Decoder[serializationRaw](serializationRawDecoder{}))

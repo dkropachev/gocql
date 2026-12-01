@@ -9,8 +9,8 @@ import "github.com/scylladb/gocql/v2/cql"
 // nil for NULL, and its state. It goes through cql.ValueOf, so the body is
 // the canonical encoding a dynamic Value of typ writes.
 func EncodeValue[T any](typ cql.DataType, enc cql.Encoder[T], v T) ([]byte, cql.CellState, error) {
-	value, err := cql.ValueOf(typ, enc, v)
-	if err != nil {
+	value := cql.ValueOf(typ, enc, v)
+	if err := value.Err(); err != nil {
 		return nil, 0, err
 	}
 	raw, err := cql.ValueAs(value, cql.Decoder[rawValue](rawDecoder{}))
@@ -21,8 +21,8 @@ func EncodeValue[T any](typ cql.DataType, enc cql.Encoder[T], v T) ([]byte, cql.
 // dec. It goes through cql.ValueOf, which checks body as a dynamic Value of
 // typ, and cql.ValueAs.
 func DecodeValue[T any](typ cql.DataType, body []byte, dec cql.Decoder[T]) (T, error) {
-	value, err := cql.ValueOf(typ, cql.Encoder[[]byte](rawEncoder{}), body)
-	if err != nil {
+	value := cql.ValueOf(typ, cql.Encoder[[]byte](rawEncoder{}), body)
+	if err := value.Err(); err != nil {
 		var zero T
 		return zero, err
 	}

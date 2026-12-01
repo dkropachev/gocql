@@ -78,8 +78,8 @@ func init() {
 	clockSeq = uint32(clockSeqRand[1])<<8 | uint32(clockSeqRand[0])
 }
 
-// ParseUUID parses a 32 digit hexadecimal number (that might contain hypens)
-// representing an UUID. It fails with a ValidationError.
+// ParseUUID parses a 32 digit hexadecimal number (that might contain hyphens)
+// representing a UUID. It fails with a ValidationError.
 func ParseUUID(input string) (UUID, error) {
 	var u UUID
 	j := 0
@@ -113,7 +113,7 @@ func MustParseUUID(input string) UUID {
 	return uuid
 }
 
-// UUIDFromBytes converts a raw byte slice to an UUID. It fails with a
+// UUIDFromBytes converts a raw byte slice to a UUID. It fails with a
 // ValidationError unless input has 16 bytes.
 func UUIDFromBytes(input []byte) (UUID, error) {
 	var u UUID
@@ -145,19 +145,30 @@ func randomUUID() (UUID, error) {
 
 var timeBase = time.Date(1582, time.October, 15, 0, 0, 0, 0, time.UTC).Unix()
 
-// getTimestamp converts time to UUID (version 1) timestamp.
-// It must be an interval of 100-nanoseconds since timeBase.
-func getTimestamp(t time.Time) int64 {
-	utcTime := t.In(time.UTC)
-	ts := int64(utcTime.Unix()-timeBase)*10000000 + int64(utcTime.Nanosecond()/100)
+// maxTimeUUIDTicks is the largest timestamp a version 1 UUID holds in its
+// 60 bits, in 100-nanosecond intervals since timeBase: early in the year
+// 5236.
+const maxTimeUUIDTicks = 1<<60 - 1
 
-	return ts
+// getTimestamp converts time to UUID (version 1) timestamp, the
+// 100-nanosecond intervals since timeBase. A time before timeBase saturates
+// to 0 and one past maxTimeUUIDTicks to it, rather than wrap around into
+// the 60 bits the UUID holds.
+func getTimestamp(t time.Time) int64 {
+	sec := t.Unix() - timeBase
+	switch {
+	case sec < 0:
+		return 0
+	case sec > maxTimeUUIDTicks/10_000_000:
+		return maxTimeUUIDTicks
+	}
+	return min(sec*10_000_000+int64(t.Nanosecond()/100), maxTimeUUIDTicks)
 }
 
 // NewTimeUUID generates a new time based UUID (version 1) using the current
 // time as the timestamp.
 func newTimeUUID() UUID {
-	return UUID(TimeUUIDFromTime(time.Now()))
+	return UUID(NewTimeUUIDAt(time.Now()))
 }
 
 // The min and max clock values for a UUID.
@@ -195,21 +206,25 @@ func maxTimeUUID(t time.Time) UUID {
 	return timeUUID(getTimestamp(t), maxClock, maxNode[:])
 }
 
-// TimeUUIDFromTime generates a new time based UUID (version 1) as described
+// NewTimeUUIDAt generates a new time based UUID (version 1) as described
 // in RFC 4122 with timestamp t. Like NewTimeUUID, it takes the next value of
 // this process's clock sequence and the node's MAC address, or a random
-// multicast node when it has none.
-func TimeUUIDFromTime(t time.Time) TimeUUID {
+// multicast node when it has none. A version 1 UUID holds times from
+// 15 October 1582 to early in the year 5236; t outside that range
+// saturates to its nearer end, as in MinTimeUUID, MaxTimeUUID and
+// TimeUUIDWith.
+func NewTimeUUIDAt(t time.Time) TimeUUID {
 	clock := atomic.AddUint32(&clockSeq, 1)
 	return TimeUUID(timeUUID(getTimestamp(t), uint16(clock), hardwareAddr))
 }
 
 // TimeUUIDWith builds a time based UUID (version 1) as described in RFC
 // 4122 from explicit parts. The UUID holds t in 100-nanosecond intervals
-// since 15 October 1582 in 60 bits, so t must lie between that date and the
-// year 5236. clock holds the clock sequence in its low 14 bits; the top two
+// since 15 October 1582 in 60 bits, so it holds times from that date to
+// early in the year 5236; t outside that range saturates to its nearer end
+// rather than wrap around. clock holds the clock sequence in its low 14 bits; the top two
 // bits carry the variant. It does not advance the process's clock sequence,
-// so uniqueness is up to the caller; NewTimeUUID and TimeUUIDFromTime
+// so uniqueness is up to the caller; NewTimeUUID and NewTimeUUIDAt
 // provide it.
 func TimeUUIDWith(t time.Time, clock uint16, node [6]byte) TimeUUID {
 	return TimeUUID(timeUUID(getTimestamp(t), clock, node[:]))
@@ -234,7 +249,7 @@ func timeUUID(t int64, clock uint16, node []byte) UUID {
 	return u
 }
 
-// String returns the UUID in it's canonical form, a 32 digit hexadecimal
+// String returns the UUID in its canonical form, a 32 digit hexadecimal
 // number in the form of xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.
 func (u UUID) String() string {
 	var offsets = [...]int{0, 2, 4, 6, 9, 11, 14, 16, 19, 21, 24, 26, 28, 30, 32, 34}
@@ -284,16 +299,20 @@ func (u UUID) Version() int {
 }
 
 // MarshalText implements encoding.TextMarshaler with the canonical string
-// form, which encoding/json quotes; a JSON null leaves the UUID unchanged.
-// Its error is always nil.
+// form, which encoding/json quotes. Its error is always nil.
 func (u UUID) MarshalText() ([]byte, error) {
 	return []byte(u.String()), nil
 }
 
-// UnmarshalText implements encoding.TextUnmarshaler with ParseUUID. On error
-// it sets u to the zero UUID.
+// UnmarshalText implements encoding.TextUnmarshaler with ParseUUID, leaving
+// the receiver unchanged on error, as TimeUUID.UnmarshalText does. A JSON
+// null leaves the receiver unchanged, as encoding/json does for any
+// TextUnmarshaler.
 func (u *UUID) UnmarshalText(data []byte) error {
 	parsed, err := ParseUUID(string(data))
+	if err != nil {
+		return err
+	}
 	*u = parsed
-	return err
+	return nil
 }

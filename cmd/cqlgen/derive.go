@@ -178,6 +178,12 @@ func (d *typeDeriver) derive(typ types.Type, forced string, top bool) (derivedSr
 		if out, ok := d.cqlCodec(typ); ok {
 			return out, nil
 		}
+		if a, ok := typ.Underlying().(*types.Array); ok && types.Identical(a.Elem().Underlying(), types.Typ[types.Uint8]) {
+			// An array of bytes maps a blob of its length, and of 16 bytes
+			// a uuid or a timeuuid too, as package cql maps it.
+			src := fmt.Sprintf("%s.ByteArrayCodec[%s]()", d.g.cqlName, types.TypeString(typ, d.g.qualifier))
+			return derivedSrc{codec: src, enc: src, dec: src, canonical: typ}, nil
+		}
 		if out, ok := d.leaf(typ, false); ok {
 			return out, nil
 		}

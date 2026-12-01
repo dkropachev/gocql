@@ -24,7 +24,8 @@ func TestBindValueZeroUnset(t *testing.T) {
 	if err != nil || plan == nil {
 		t.Fatal(err)
 	}
-	empty, err := cql.ValueOf(cql.IntType, cql.MaybeEmptyCodec(cql.Int32Codec), cql.MaybeEmpty[int32]{Empty: true})
+	empty := cql.ValueOf(cql.IntType, cql.MaybeEmptyCodec(cql.Int32Codec), cql.MaybeEmpty[int32]{Empty: true})
+	err = empty.Err()
 	if err != nil || empty.State() != cql.CellEmpty {
 		t.Fatalf("MaybeEmptyCodec: %v, %v", empty.State(), err)
 	}

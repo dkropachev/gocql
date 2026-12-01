@@ -209,7 +209,8 @@ func TestTypes(t *testing.T) {
 								if state == cql.CellPresent && body == nil {
 									body = []byte{}
 								}
-								actual, err := cql.ValueOf(typ, cql.Encoder[[]byte](serializationRawEncoder{}), body)
+								actual := cql.ValueOf(typ, cql.Encoder[[]byte](serializationRawEncoder{}), body)
+								err := actual.Err()
 								if (err != nil) != lc.ErrSelect {
 									t.Fatalf("decode error: %v (expected error %t)", err, lc.ErrSelect)
 								}

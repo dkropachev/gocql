@@ -118,7 +118,7 @@ func (w *WikiTest) CreatePages(n int) {
 	for i := 0; i < n; i++ {
 		page.Title = fmt.Sprintf("generated_%d", (i&16)+1)
 		page.Modified = t0.Add(time.Duration(i-n) * time.Minute)
-		page.RevId = cql.TimeUUIDFromTime(page.Modified)
+		page.RevId = cql.NewTimeUUIDAt(page.Modified)
 		page.Body = fmt.Sprintf("text %d", i)
 		if err := w.InsertPage(&page); err != nil {
 			w.tb.Error("CreatePages:", err)

@@ -15,7 +15,8 @@ server-side class, kind `KindCustom`, whose values are opaque bytes:
 `ParseDataType` parses it quoted. Result metadata maps the classes of native
 types, such as `DurationType`, and vectors to those types, and any other
 class to a custom type. The invalid zero `DataType` has kind `KindInvalid`.
-`UDTNameOf` derives the `UDTName` option of a UDT `DataType`.
+`DataType.UDTName` returns a UDT's keyspace and name, which the `UDTName`
+option takes.
 `Encoder[T]`/`Decoder[T]` compile typed value plans; `ParamEncoder[P]` and
 `RowDecoder[R]` compose statement plans. `Params(Param(...))` and
 `Row(Column(...))` map struct fields explicitly. `CodecOf[T]()` returns the
@@ -23,7 +24,10 @@ codec a struct field of type T derives, such as `[]int32` or
 `map[string]Address`, and `OneParamOf[T](opts...)` and `OneColumnOf[T](opts...)`
 bind or decode one value with it, taking the options `CodecOf` takes, as
 `OneParam` and `OneColumn` do with an explicit codec. `ValueOf(t, enc, v)`
-and `ValueAs(v, dec)` convert between a typed value and a dynamic `Value`.
+and `ValueAs(v, dec)` convert between a typed value and a dynamic `Value`;
+`ValueOf`, as the other `Value` constructors do, reports a value it cannot
+encode through `Value.Err`, which binding the value and its accessors also
+return.
 
 Native scalars have explicit codecs such as Int32Codec, Int64Codec, BoolCodec, UUIDCodec,
 TimestampCodec and DurationCodec. `Int64Codec` also reads and writes a counter
@@ -161,11 +165,14 @@ as a nil map; use `cql.StreamNullable` to preserve NULL there. Vectors retain th
 declared dimension and reject NULL without a nullable wrapper.
 
 `TimeUUID` is distinct from `UUID`, so struct mappings choose the appropriate
-codec automatically. `NewTimeUUID`, `TimeUUIDFromTime`, `MinTimeUUID`,
-`MaxTimeUUID`, and `TimeUUIDWith` return `TimeUUID`; `RandomUUID` returns a
+codec automatically. `NewTimeUUID`, `NewTimeUUIDAt`, `MinTimeUUID`,
+`MaxTimeUUID`, and `TimeUUIDWith` return `TimeUUID`; a version 1 UUID holds
+times from 15 October 1582 to early in the year 5236, and they saturate a
+time outside that range to its nearer end. `RandomUUID` returns a
 version 4 `UUID`. Both support canonical string formatting and
 `MarshalText`/`UnmarshalText`, which `encoding/json` uses, so a JSON null
-leaves either unchanged and a `*UUID` nil; only `TimeUUID` has the version 1
+leaves either unchanged and a `*UUID` nil, and text that does not parse
+leaves the receiver unchanged; only `TimeUUID` has the version 1
 accessors `Time`, `Ticks` (the 100-nanosecond intervals since 1582), `Clock`
 and `Node`. `ParseTimeUUID` and `TimeUUIDFromUUID` validate version 1; use
 `TimeUUIDFromUUID` to read the timestamp of a `UUID`, and `cql.UUID(id)` to
@@ -315,7 +322,9 @@ Each call constructs an independent mapping; options never mutate generated
 defaults. Each option applies to some constructors, and the others reject it
 with a `ValidationError`: `WithCodec` and `WithNamedCodec` apply to
 `ParamsOf`, `RowOf` and `CodecOf`; `WithEncoder` and `NilAsUnset` to
-`ParamsOf`; `ReuseBuffers` to `RowOf`, keeping slice field storage between
+`ParamsOf`; `WithDecoder`, the decode-only counterpart of `WithEncoder`, to
+`RowOf` and `CodecOf`, which then fails for a type it could not encode, so
+`OneColumnOf` decodes it; `ReuseBuffers` to `RowOf`, keeping slice field storage between
 rows (`cql.StreamRowOf` always reuses that storage); `NullAsError` to
 `RowOf`, `cql.StreamRowOf` and `CodecOf`;
 `IgnoreUnknownFields` to `RowOf`, `cql.StreamRowOf`, `CodecOf` and the UDT
@@ -340,11 +349,25 @@ a struct they cannot map fails when the statement is prepared, with an error
 naming the field.
 
 `cql.Types` groups the type overrides, `WithCodec`, `WithNamedCodec`,
-`WithEncoder` and `cql.WithStreamDecoder`, and the null rules, `NullAsError` and `NilAsUnset`,
+`WithEncoder`, `WithDecoder` and `cql.WithStreamDecoder`, and the null rules, `NullAsError` and `NilAsUnset`,
 into one option that every mapping accepts. Each applies the parts it uses
 and ignores the others, so one list serves a struct's INSERT, SELECT and
-streamed mappings, or every struct of an application. An option passed
-alone is still checked strictly.
+streamed mappings, or every struct of an application: a group holding
+`WithEncoder` and `WithDecoder` for one type gives `ParamsOf` the encoder
+and `RowOf` the decoder. An option passed alone is still checked strictly.
+
+An array of bytes, such as a `[32]byte` hash or a type defined from one,
+maps a blob of exactly its length (`cql.ByteArrayCodec`), and one of 16
+bytes a uuid or a timeuuid too, whichever the column is; `cql.UUID` and
+`cql.TimeUUID` map only their own kinds. A field type with no other codec
+that has `MarshalText` and `UnmarshalText`, such as `netip.Prefix`, maps a
+text or ascii column through them, and one with `MarshalBinary` and
+`UnmarshalBinary` a blob column, chosen by the column's kind when the
+statement is prepared, as `TextMarshalerCodec` and `BinaryMarshalerCodec`
+map it. A struct with exported fields maps a UDT or a tuple instead, and a
+type defined from a built-in one, such as `type Level int`, maps like it;
+`cql.StreamRowOf` and cmd/cqlgen do not derive the marshaling methods, so
+pass `cql.WithStreamDecoder` or a `codec=` tag there.
 
 <!-- snippet
 type Money struct{ Units int64 }

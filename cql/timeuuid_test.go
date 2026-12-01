@@ -26,11 +26,11 @@ func TestTimeUUIDValueAPI(t *testing.T) {
 				!bytes.Equal(id.Bytes(), uuid.Bytes()) {
 				t.Fatalf("value methods differ from UUID: %v", id)
 			}
-			if _, err := cql.ValueOf(cql.TimeUUIDType, cql.ValueCodec, cql.TimeUUIDValue(id)); err != nil {
+			if err := cql.ValueOf(cql.TimeUUIDType, cql.ValueCodec, cql.TimeUUIDValue(id)).Err(); err != nil {
 				t.Fatal(err)
 			}
-			encoded, err := cql.ValueOf(cql.TimeUUIDType, cql.TimeUUIDCodec, id)
-			if err != nil {
+			encoded := cql.ValueOf(cql.TimeUUIDType, cql.TimeUUIDCodec, id)
+			if err := encoded.Err(); err != nil {
 				t.Fatal(err)
 			}
 			decoded, err := cql.ValueAs(encoded, cql.TimeUUIDCodec)

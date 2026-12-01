@@ -15,8 +15,8 @@ import (
 func ExampleMapCodec() {
 	typ := cql.MapType(cql.TextType, cql.BigIntType)
 	counts := cql.MapCodec(cql.StringCodec, cql.Int64Codec)
-	encoded, err := cql.ValueOf(typ, counts, map[string]int64{"views": 10, "likes": 3})
-	if err != nil {
+	encoded := cql.ValueOf(typ, counts, map[string]int64{"views": 10, "likes": 3})
+	if err := encoded.Err(); err != nil {
 		log.Fatal(err)
 	}
 	decoded, err := cql.ValueAs(encoded, counts)
@@ -45,8 +45,8 @@ func ExampleCodecOf_udtName() {
 		log.Fatal(err)
 	}
 	address := cql.MustCodecOf[Address](cql.UDTName("", "address"))
-	encoded, err := cql.ValueOf(typ, address, Address{Street: "Main St", ZipCode: 12345})
-	if err != nil {
+	encoded := cql.ValueOf(typ, address, Address{Street: "Main St", ZipCode: 12345})
+	if err := encoded.Err(); err != nil {
 		log.Fatal(err)
 	}
 	decoded, err := cql.ValueAs(encoded, address)
@@ -76,8 +76,8 @@ func ExampleCodecOf_struct() {
 	tuple := cql.TupleType(cql.TextType, cql.IntType)
 	codec := cql.MustCodecOf[Address]()
 	for _, typ := range []cql.DataType{udt, tuple} {
-		encoded, err := cql.ValueOf(typ, codec, Address{Street: "Main St", ZipCode: 12345})
-		if err != nil {
+		encoded := cql.ValueOf(typ, codec, Address{Street: "Main St", ZipCode: 12345})
+		if err := encoded.Err(); err != nil {
 			log.Fatal(err)
 		}
 		decoded, err := cql.ValueAs(encoded, codec)

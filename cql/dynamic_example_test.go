@@ -14,8 +14,8 @@ import (
 // encodes it and decodes it back.
 func ExampleListValue() {
 	list := cql.ListValue(cql.TextType, cql.TextValue("a"), cql.TextValue("b"))
-	decoded, err := cql.ValueOf(list.Type(), cql.ValueCodec, list)
-	if err != nil {
+	decoded := cql.ValueOf(list.Type(), cql.ValueCodec, list)
+	if err := decoded.Err(); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(decoded, decoded.Len())
