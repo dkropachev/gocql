@@ -18,8 +18,8 @@ import (
 // the type.
 //
 // The driver's null-aware decoders implement it: NullableCodec,
-// PointerCodec, the collection codecs, which decode NULL as an empty
-// collection, ValueCodec, which decodes it as a NULL Value, and
+// PointerCodec, the collection codecs, which decode NULL as a nil slice or
+// map, ValueCodec, which decodes it as a NULL Value, and
 // ByteSliceCodec, which decodes it as a nil slice. Wrappers such as
 // ConvertCodec, MaybeEmptyCodec and the codecs CodecOf returns implement it
 // by asking the codec they wrap.

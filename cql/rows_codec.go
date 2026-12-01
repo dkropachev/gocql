@@ -6,6 +6,7 @@ package cql
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/scylladb/gocql/v2/internal/wire"
 )
@@ -347,13 +348,26 @@ func mapColumnFields(columns Columns, locations []fieldLocation, repeatedNames, 
 			case owner == "":
 				return nil, columnError(CodecStageCompile, i, column.Name, errors.New("no accessor for the column"))
 			case markers:
-				return nil, columnError(CodecStageCompile, i, column.Name, fmt.Errorf("bind marker %q has no field in %s", column.Name, owner))
+				return nil, columnError(CodecStageCompile, i, column.Name, fmt.Errorf("bind marker %q has no field in %s%s", column.Name, owner, caseHint(column.Name, locations)))
 			default:
-				return nil, columnError(CodecStageCompile, i, column.Name, fmt.Errorf("result column %q has no field in %s; add one or pass cql.IgnoreUnknownFields()", column.Name, owner))
+				return nil, columnError(CodecStageCompile, i, column.Name, fmt.Errorf("result column %q has no field in %s%s; add one or pass cql.IgnoreUnknownFields()", column.Name, owner, caseHint(column.Name, locations)))
 			}
 		}
 	}
 	return ordered, nil
+}
+
+// caseHint returns a hint naming the field of locations whose name differs
+// from column's only in case, or "": a field's name, from its `cql` tag or
+// its Go name in snake_case, must match the column's exactly, and the
+// server folds an unquoted name in CQL to lower case.
+func caseHint(column string, locations []fieldLocation) string {
+	for _, l := range locations {
+		if !l.positional && l.name != column && strings.EqualFold(l.name, column) {
+			return fmt.Sprintf(" (field %q differs only in case: names match exactly, and the server folds an unquoted name to lower case; tag the field `cql:%q`)", l.name, column)
+		}
+	}
+	return ""
 }
 
 // checkRepeatedMarkers rejects one named field mapping two bind markers that

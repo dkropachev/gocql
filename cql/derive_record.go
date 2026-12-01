@@ -59,7 +59,7 @@ func (d *deriver) record(t reflect.Type) (derived, bool, error) {
 		s.opts = *d.recOpts
 	}
 	d.records[t] = s
-	decodes := true
+	decodes, noEncode := true, false
 	err := eachStructField(t, func(sf reflect.StructField, tag structmap.FieldTag) error {
 		if err := checkStreamTag(tag); err != nil {
 			return err
@@ -69,6 +69,7 @@ func (d *deriver) record(t reflect.Type) (derived, bool, error) {
 			return err
 		}
 		decodes = decodes && m.decodes
+		noEncode = noEncode || m.noEncode
 		s.members = append(s.members, recordMember{codec: m.codec, name: tag.Column, offset: sf.Offset, notNull: tag.NotNull})
 		return nil
 	})
@@ -76,7 +77,7 @@ func (d *deriver) record(t reflect.Type) (derived, bool, error) {
 		delete(d.records, t)
 		return derived{}, false, err
 	}
-	return derived{codec: s, decodes: decodes}, true, nil
+	return derived{codec: s, decodes: decodes, noEncode: noEncode}, true, nil
 }
 
 func (s *recordShape) compile(t DataType, dir rdir) (rcodec, error) {

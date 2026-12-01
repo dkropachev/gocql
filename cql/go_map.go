@@ -30,7 +30,7 @@ type goMapCodec[K comparable, V any] struct {
 // writes the entries in Go's map iteration order; the server keeps a map in
 // key order. A response that repeats a key fails to decode. A nil map
 // encodes NULL and decodes from it, and a non-nil empty map an empty one, as
-// for ListCodec. DecodeInto clears the destination map and reuses it.
+// for ListCodec.
 func MapCodec[K comparable, V any](key Codec[K], value Codec[V]) Codec[map[K]V] {
 	return goMapCodec[K, V]{keyEnc: key, keyDec: key, valueEnc: value, valueDec: value, encodes: true, decodes: true}
 }

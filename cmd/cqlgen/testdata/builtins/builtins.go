@@ -229,7 +229,9 @@ type Buffered struct {
 	F204 []cql.Value                 `cql:"b204,codec=SetCodec"`    // cql.SetCodec(cql.ValueCodec)
 	F205 []cql.Value                 `cql:"b205,codec=VectorCodec"` // cql.VectorCodec(cql.ValueCodec)
 	F206 *cql.Value                  `cql:"b206"`                   // cql.PointerCodec(cql.ValueCodec)
-	F207 [16]byte                    `cql:"b207"`                   // cql.UUIDCodec
+	F207 [16]byte                    `cql:"b207"`                   // cql.ByteArrayCodec[[16]byte]()
+	F208 [32]byte                    `cql:"b208"`                   // cql.ByteArrayCodec[[32]byte]()
+	F209 [16]byte                    `cql:"b209,codec=UUIDCodec"`   // cql.UUIDCodec
 }
 
 type Bound struct {

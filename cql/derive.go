@@ -80,14 +80,19 @@ type derived struct {
 	entry   erasedEntry
 	codec   rcodec
 	decodes bool // false for a type that only binds parameters
+	// noEncode is true for a type that only decodes columns (WithDecoder).
+	noEncode bool
 }
 
 // fieldEntry returns d's field builders.
 func (d derived) fieldEntry() erasedEntry {
-	if d.entry.param != nil {
+	if d.entry.param != nil || d.entry.column != nil {
 		return d.entry
 	}
-	entry := erasedEntry{param: rParamOf(d.codec)}
+	var entry erasedEntry
+	if !d.noEncode {
+		entry.param = rParamOf(d.codec)
+	}
 	if d.decodes {
 		entry.column = rColumnOf(d.codec)
 	}
@@ -106,6 +111,11 @@ func deriveCodec[V any](c Codec[V]) derived {
 // deriveEncoder returns enc as a derived leaf that only binds parameters.
 func deriveEncoder[V any](enc Encoder[V]) derived {
 	return derived{entry: erasedEntry{param: erasedParamOf(enc)}, codec: leafR[V]{enc: enc}}
+}
+
+// deriveDecoder returns dec as a derived leaf that only decodes columns.
+func deriveDecoder[V any](dec Decoder[V]) derived {
+	return derived{entry: erasedEntry{column: erasedColumnOf(dec)}, codec: leafR[V]{dec: dec}, decodes: true, noEncode: true}
 }
 
 // fieldCodec is implemented by the package's codecs, so that a CQLCodec
@@ -501,6 +511,10 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 				return reflectDerived(t, codec), nil
 			}
 		}
+		if byteArrayType(t) {
+			// Any array of bytes but UUID and TimeUUID, the table's own.
+			return derived{codec: newByteArrayR(t), decodes: true}, nil
+		}
 		if out, ok := d.leafFor(t, false); ok {
 			return out, nil
 		}
@@ -519,7 +533,7 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 		if t.Kind() == reflect.Array {
 			c.length = t.Len()
 		}
-		return derived{codec: c, decodes: elem.decodes}, nil
+		return derived{codec: c, decodes: elem.decodes, noEncode: elem.noEncode}, nil
 	}
 	if forced != 0 {
 		return derived{}, fmt.Errorf("codec %s needs a slice or array, not %s", sequenceName(forced), t)
@@ -530,7 +544,7 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 		if err != nil {
 			return derived{}, err
 		}
-		return derived{codec: pointerR{elem: elem.codec, typ: t.Elem()}, decodes: elem.decodes}, nil
+		return derived{codec: pointerR{elem: elem.codec, typ: t.Elem()}, decodes: elem.decodes, noEncode: elem.noEncode}, nil
 	case reflect.Map:
 		key, err := d.derive(t.Key(), 0)
 		if err != nil {
@@ -538,13 +552,13 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 		}
 		if t.Elem() == emptyStruct {
 			// map[K]struct{}, Go's set idiom.
-			return derived{codec: setMapR{key: key.codec, typ: t}, decodes: key.decodes}, nil
+			return derived{codec: setMapR{key: key.codec, typ: t}, decodes: key.decodes, noEncode: key.noEncode}, nil
 		}
 		value, err := d.derive(t.Elem(), 0)
 		if err != nil {
 			return derived{}, fmt.Errorf("map value: %w", err)
 		}
-		return derived{codec: mapR{key: key.codec, value: value.codec, typ: t}, decodes: key.decodes && value.decodes}, nil
+		return derived{codec: mapR{key: key.codec, value: value.codec, typ: t}, decodes: key.decodes && value.decodes, noEncode: key.noEncode || value.noEncode}, nil
 	case reflect.Struct:
 		switch {
 		case genericOf(t, nullableName):
@@ -552,13 +566,13 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 			if err != nil {
 				return derived{}, err
 			}
-			return derived{codec: nullableR{elem: elem.codec, typ: t, valid: t.Field(1).Offset}, decodes: elem.decodes}, nil
+			return derived{codec: nullableR{elem: elem.codec, typ: t, valid: t.Field(1).Offset}, decodes: elem.decodes, noEncode: elem.noEncode}, nil
 		case genericOf(t, emptyName):
 			elem, err := d.derive(t.Field(0).Type, 0)
 			if err != nil {
 				return derived{}, err
 			}
-			return derived{codec: maybeEmptyR{elem: elem.codec, typ: t, empty: t.Field(1).Offset}, decodes: elem.decodes}, nil
+			return derived{codec: maybeEmptyR{elem: elem.codec, typ: t, empty: t.Field(1).Offset}, decodes: elem.decodes, noEncode: elem.noEncode}, nil
 		case genericOf(t, bindName):
 			if d.depth > 1 {
 				return derived{}, fmt.Errorf("type %s: BindValue maps only a field's own type", t)
@@ -567,7 +581,7 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 			if err != nil {
 				return derived{}, err
 			}
-			return derived{codec: bindR{elem: elem.codec, state: t.Field(1).Offset}}, nil
+			return derived{codec: bindR{elem: elem.codec, state: t.Field(1).Offset}, noEncode: elem.noEncode}, nil
 		case genericOf(t, pairName):
 			a, err := d.derive(t.Field(0).Type, 0)
 			if err != nil {
@@ -577,7 +591,7 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 			if err != nil {
 				return derived{}, err
 			}
-			return derived{codec: pairR{a: a.codec, b: b.codec, second: t.Field(1).Offset}, decodes: a.decodes && b.decodes}, nil
+			return derived{codec: pairR{a: a.codec, b: b.codec, second: t.Field(1).Offset}, decodes: a.decodes && b.decodes, noEncode: a.noEncode || b.noEncode}, nil
 		}
 	}
 	if recordStruct(t) {
@@ -585,10 +599,15 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 			return out, err
 		}
 	}
+	if forced == 0 {
+		if out, ok := marshalerDerived(t); ok {
+			return out, nil
+		}
+	}
 	if genericOf(t, optionName) {
 		return derived{}, fmt.Errorf("no codec for type %s: cql.Option is a settings type, not a column type; use a pointer or cql.Nullable for a nullable column", t)
 	}
-	return derived{}, fmt.Errorf("no codec for type %s; give it a CQLCodec method, pass cql.WithCodec, or use a supported type", t)
+	return derived{}, fmt.Errorf("no codec for type %s; give it a CQLCodec method or MarshalText and UnmarshalText methods, pass cql.WithCodec, or use a supported type", t)
 }
 
 // exactLeaf returns the built-in leaf of exactly t, which takes precedence

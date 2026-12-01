@@ -76,7 +76,7 @@ func (fourteenthNilCodec) CQLCodec() Codec[fourteenthNilCodec] { return fourteen
 func TestCodecOfOwnCodecMethod(t *testing.T) {
 	udt := UDTType("ks", "address",
 		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType})
-	v := CodecTestMust(ValueOf(udt, fourteenthAddressCodec, fourteenthAddress{"Main", 7}))
+	v := valueMust(ValueOf(udt, fourteenthAddressCodec, fourteenthAddress{"Main", 7}))
 	if got := CodecTestMust(ValueAs(v, fourteenthAddressCodec)); got != (fourteenthAddress{"Main", 7}) {
 		t.Fatalf("round trip: %+v", got)
 	}
@@ -84,7 +84,7 @@ func TestCodecOfOwnCodecMethod(t *testing.T) {
 		t.Fatal("UDTName accepted a tuple")
 	}
 	// A derived form, and a struct field, use the method.
-	list := CodecTestMust(ValueOf(ListType(udt), MustCodecOf[[]fourteenthAddress](), []fourteenthAddress{{"High", 1}}))
+	list := valueMust(ValueOf(ListType(udt), MustCodecOf[[]fourteenthAddress](), []fourteenthAddress{{"High", 1}}))
 	if got := CodecTestMust(ValueAs(list, MustCodecOf[[]fourteenthAddress]())); len(got) != 1 || got[0] != (fourteenthAddress{"High", 1}) {
 		t.Fatalf("list: %+v", got)
 	}
@@ -220,7 +220,7 @@ func TestIntegerCodecsVarint(t *testing.T) {
 		t.Fatalf("an overflowing bigint decoded: %v", err)
 	}
 	for _, n := range []int64{0, -1, 127, -128, math.MaxInt64, math.MinInt64} {
-		v := CodecTestMust(ValueOf(VarintType, Int64Codec, n))
+		v := valueMust(ValueOf(VarintType, Int64Codec, n))
 		if got := CodecTestMust(v.Varint()); got != VarintFromInt64(n) {
 			t.Fatalf("encode %d: %v", n, got)
 		}
@@ -228,7 +228,7 @@ func TestIntegerCodecsVarint(t *testing.T) {
 			t.Fatalf("Int64 of %d: %d", n, got)
 		}
 	}
-	if got := CodecTestMust(CodecTestMust(ValueOf(VarintType, Int16Codec, int16(-5))).Varint()); got != VarintFromInt64(-5) {
+	if got := CodecTestMust(valueMust(ValueOf(VarintType, Int16Codec, int16(-5))).Varint()); got != VarintFromInt64(-5) {
 		t.Fatalf("Int16Codec: %v", got)
 	}
 
@@ -246,16 +246,16 @@ func TestIntegerCodecsVarint(t *testing.T) {
 	}
 
 	// A dynamic integer binds a varint column and back.
-	if got := CodecTestMust(CodecTestMust(ValueOf(VarintType, ValueCodec, IntValue(-9))).Varint()); got != VarintFromInt64(-9) {
+	if got := CodecTestMust(valueMust(ValueOf(VarintType, ValueCodec, IntValue(-9))).Varint()); got != VarintFromInt64(-9) {
 		t.Fatalf("an int bound a varint: %v", got)
 	}
-	if got := CodecTestMust(CodecTestMust(ValueOf(IntType, ValueCodec, seven)).Int64()); got != 7 {
+	if got := CodecTestMust(valueMust(ValueOf(IntType, ValueCodec, seven)).Int64()); got != 7 {
 		t.Fatalf("a varint bound an int: %d", got)
 	}
-	if _, err := ValueOf(TinyIntType, ValueCodec, VarintValue(VarintFromInt64(1000))); err == nil {
+	if err := ValueOf(TinyIntType, ValueCodec, VarintValue(VarintFromInt64(1000))).Err(); err == nil {
 		t.Fatal("an overflowing varint bound a tinyint")
 	}
-	if _, err := ValueOf(BigIntType, ValueCodec, VarintValue(huge)); err == nil {
+	if err := ValueOf(BigIntType, ValueCodec, VarintValue(huge)).Err(); err == nil {
 		t.Fatal("a huge varint bound a bigint")
 	}
 }
@@ -294,7 +294,7 @@ func TestValueAt(t *testing.T) {
 		"vector": VectorValue(IntType, IntValue(1), IntValue(2)),
 	}
 	for name, built := range values {
-		decoded := CodecTestMust(ValueOf(built.Type(), ValueCodec, built))
+		decoded := valueMust(ValueOf(built.Type(), ValueCodec, built))
 		for _, v := range []Value{built, decoded} {
 			first := CodecTestMust(v.At(0))
 			if n := CodecTestMust(first.Int64()); n != 1 {
@@ -331,7 +331,7 @@ func TestScalarCodecGetsType(t *testing.T) {
 		func(w *ValueWriter, v string) error { _, err := w.Write([]byte(v)); return err },
 		func(typ DataType, b []byte) (string, error) { return typ.Kind().String() + ":" + string(b), nil })
 	for _, typ := range []DataType{TextType, ASCIIType} {
-		v := CodecTestMust(ValueOf(typ, codec, "x"))
+		v := valueMust(ValueOf(typ, codec, "x"))
 		if got := CodecTestMust(ValueAs(v, codec)); got != typ.Kind().String()+":x" {
 			t.Fatalf("%s: %q", typ, got)
 		}

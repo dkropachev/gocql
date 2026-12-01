@@ -163,7 +163,7 @@ func fill(v reflect.Value) {
 		v.Set(reflect.ValueOf(net.IP{10, 0, 0, 1}))
 		return
 	case reflect.TypeFor[cql.TimeUUID]():
-		v.Set(reflect.ValueOf(cql.TimeUUIDFromTime(time.Unix(1, 0))))
+		v.Set(reflect.ValueOf(cql.NewTimeUUIDAt(time.Unix(1, 0))))
 		return
 	case reflect.TypeFor[time.Time]():
 		v.Set(reflect.ValueOf(time.UnixMilli(1500).UTC()))

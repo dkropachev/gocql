@@ -269,17 +269,11 @@ func TestTupleUDT(t *testing.T) {
 			if err := typ.Err(); err != nil {
 				t.Fatal(err)
 			}
-			options, err := UDTNameOf(typ)
-			if err != nil || options != (UDTName("ks", "record")) {
-				t.Fatalf("UDTNameOf=%+v err=%v", options, err)
-			}
+			options := UDTName("ks", "record")
 			encoded := containerGolden(t, typ, UDTEncoder(Params(Param("id", Int32Codec, func(v int32) int32 { return v })), options), int32(7), "0000000400000007")
 			decoded, err := decodeValue(encoded, UDTDecoder(OneColumn(Int32Codec), options))
 			if err != nil || decoded != 7 {
 				t.Fatalf("decoded=%v err=%v", decoded, err)
-			}
-			if _, err := UDTNameOf(IntType); err == nil {
-				t.Fatal("UDTNameOf accepted a scalar type")
 			}
 		})
 		t.Run("PropagateThroughComposition", func(t *testing.T) {

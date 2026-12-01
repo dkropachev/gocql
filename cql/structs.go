@@ -98,9 +98,17 @@ type CodecProvider[T any] interface {
 // TimestampTimeCodec), time.Duration (duration, TimeDurationCodec) and
 // cql.Value (a column of any type, ValueCodec). A
 // named type defined from one of the predeclared ones, such as type Status
-// string, maps like it, and [16]byte maps a uuid or timeuuid like UUID. A
+// string, maps like it. An array of bytes, such as [32]byte, maps a blob of
+// exactly its length, and [16]byte a uuid or a timeuuid too, as UUID does,
+// whichever the column is (ByteArrayCodec). A
 // type with a CQLCodec method, func (T) CQLCodec() cql.Codec[T] or the same
 // on *T, as cmd/cqlgen -udt generates for a UDT struct, maps with its codec.
+// A type with no other codec that has MarshalText and UnmarshalText maps a
+// text or ascii column through them, and one with MarshalBinary and
+// UnmarshalBinary a blob, chosen by the column's kind when the statement is
+// prepared, as TextMarshalerCodec and BinaryMarshalerCodec map it; a struct
+// with exported fields maps a UDT or a tuple instead. cmd/cqlgen does not
+// derive the marshaling methods, and leaves such a field to a `codec=` tag.
 // From those, []V and [N]V map a list, a set or a vector, whichever the
 // column is (`codec=ListCodec`, `codec=SetCodec` or `codec=VectorCodec`
 // requires one; an array needs exactly N elements), *V maps V with NULL as
@@ -167,7 +175,7 @@ func ParamsOf[P any](opts ...StructOption) ParamEncoder[P] {
 // Explicit Params and Row are stricter: every field needs a column, and
 // every column a field.
 //
-// RowOf applies WithCodec, WithNamedCodec, ReuseBuffers,
+// RowOf applies WithCodec, WithNamedCodec, WithDecoder, ReuseBuffers,
 // IgnoreUnknownFields, AllowMissingFields, NullAsError and ByPosition, and
 // the parts of a Types group it uses, and rejects other options. Like ParamsOf, it never
 // fails: its errors surface when the decoder is compiled, at Prepare.

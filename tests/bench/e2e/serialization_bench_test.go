@@ -105,14 +105,14 @@ func BenchmarkSerialization(b *testing.B) {
 // ValueOf, which encodes it and decodes the bytes back, and the reverse,
 // ValueAs. The codecs' own costs are measured by package cql's benchmarks.
 func benchmarkValue[P, R any](b *testing.B, typ cql.DataType, enc cql.Encoder[P], dec cql.Decoder[R], value P) {
-	dynamic, err := cql.ValueOf(typ, enc, value)
-	if err != nil {
+	dynamic := cql.ValueOf(typ, enc, value)
+	if err := dynamic.Err(); err != nil {
 		b.Fatal(err)
 	}
 	b.Run("ValueOf", func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
-			if _, err := cql.ValueOf(typ, enc, value); err != nil {
+			if err := cql.ValueOf(typ, enc, value).Err(); err != nil {
 				b.Fatal(err)
 			}
 		}

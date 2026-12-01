@@ -19,7 +19,7 @@ func TestDecodeRow(t *testing.T) {
 		Email string
 		Tags  []string
 	}
-	nullText := CodecTestMust(ValueOf(TextType, MustCodecOf[*string](), nil))
+	nullText := valueMust(ValueOf(TextType, MustCodecOf[*string](), nil))
 	got, err := DecodeRow(RowOf[user](),
 		ValueField{Name: "id", Value: BigIntValue(7)},
 		ValueField{Name: "name", Value: TextValue("Ann")},

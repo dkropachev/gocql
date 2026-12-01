@@ -67,8 +67,9 @@ func (s StreamStatement[P, R]) WithIdempotent(idempotent bool) StreamStatement[P
 //
 // The field types decode as in RowOf: bool, the integers, int included,
 // float32 and float64, string, []byte (a blob; `stream=TextBytes` or
-// `stream=VarintBytes` for text, ascii or varint), UUID, TimeUUID and any
-// [16]byte array, netip.Addr, net.IP, Date, TimeOfDay, Timestamp, Duration,
+// `stream=VarintBytes` for text, ascii or varint), UUID, TimeUUID, an
+// array of bytes as a blob of its length and [16]byte as a uuid or a
+// timeuuid too, netip.Addr, net.IP, Date, TimeOfDay, Timestamp, Duration,
 // time.Time, time.Duration and Decimal, and DecimalParts for decimal in
 // reused storage. A named type maps like its underlying type, also inside a
 // slice or a Nullable. Storage of []byte and slice fields, nested lists'

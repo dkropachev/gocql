@@ -196,3 +196,30 @@ local datacenter first. An `Options.AnyDatacenter` flag would cover the
 rare execution, such as a cross-datacenter maintenance job, that wants it.
 Deferred by the seventeenth API review pass as a compatible addition no
 user has asked for.
+
+## Reading gocqlx `db` tags
+
+Struct mappings read only the `cql` tag, so code ported from gocqlx must
+retag `db:"name"` fields; the migration guide says so, and a case-only
+mismatch names the field. Reading `db` when no `cql` tag is given would ease
+the port, at the cost of a second place a mapping's name comes from, which
+reflection and cmd/cqlgen would both need. Deferred as a compatible addition;
+reconsider if users report the retagging as a blocker.
+
+## Marshaling methods in StreamRowOf and cmd/cqlgen
+
+`RowOf`, `ParamsOf` and `CodecOf` map a field type with no other codec
+through its `MarshalText`/`UnmarshalText` or `MarshalBinary`/
+`UnmarshalBinary` methods, chosen by the column's kind. `StreamRowOf` has
+no such stream decoder, and cmd/cqlgen leaves such a field to a `codec=`
+tag, since neither `TextMarshalerCodec` nor `BinaryMarshalerCodec` alone
+picks the kind at compile time. A stream decoder and a codec that choose by
+kind would close the gap. Deferred as compatible additions.
+
+## Compiled plans for custom codecs
+
+A built-in codec compiles a plan for the column type once, when the
+statement is prepared; a custom `Codec[T]` only gets `CheckType` and runs
+its checks per value. A `TypeCompiler[T]` interface, returning a codec
+compiled for one `DataType`, would let application codecs do the same.
+Deferred because it is speed, not correctness, and adds API only.

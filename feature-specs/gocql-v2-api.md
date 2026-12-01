@@ -212,7 +212,7 @@ standalone representation or a top-level binding, never in a result decode.
 
 ```go
 // package cql
-func ValueOf[T any](DataType, Encoder[T], T) (Value, error) // owned
+func ValueOf[T any](DataType, Encoder[T], T) Value // owned; Err reports an encode failure
 func ValueAs[T any](Value, Decoder[T]) (T, error)
 ```
 
@@ -304,11 +304,11 @@ func OneColumnOf[T any](...StructOption) RowDecoder[T]  // OneColumn(derived), N
 func WithCodec[V any](Codec[V]) StructOption
 func WithNamedCodec[V any](name string, c Codec[V]) StructOption // resolves `codec=name` tags for reflection
 func WithEncoder[V any](Encoder[V]) StructOption
+func WithDecoder[V any](Decoder[V]) StructOption
 func ReuseBuffers() StructOption
 func IgnoreUnknownFields() StructOption    // RowOf, StreamRowOf, CodecOf, UDTs: skip unmapped database fields
 func AllowMissingFields() StructOption   // every mapping; implied by ParamsOf, RowOf, StreamRowOf
 func UDTName(keyspace, name string) StructOption
-func UDTNameOf(DataType) (StructOption, error)
 func NullAsError() StructOption          // RowOf, StreamRowOf, CodecOf, OneColumnOf: NULL fails a field that cannot hold it
 func ByPosition() StructOption           // ParamsOf, RowOf, StreamRowOf: field i maps marker or column i
 func NilAsUnset() StructOption           // ParamsOf: a nil pointer, slice or map binds UNSET
@@ -329,7 +329,8 @@ field's codec is derived from its Go type recursively, by reflection and by
 cmd/cqlgen alike: a leaf type (the Go and cql scalars, `string`, `[]byte`,
 `cql.Text`, `cql.Bytes`, `netip.Addr`, `*big.Int`, `time.Time` as a
 timestamp and `time.Duration` as a duration, a named type defined from a
-predeclared one, and any `[16]byte` as a uuid) has a built-in codec; a type
+predeclared one, an array of bytes as a blob of its length, and any
+`[16]byte` as a uuid, a timeuuid or a blob) has a built-in codec; a type
 with a `CQLCodec() Codec[T]` method on T or *T has its own; and `[]V`,
 `[N]V` (list, set or vector), `*V`, `Nullable[V]`, `map[K]V`, `Pair[A, B]`
 (a two-member tuple) and, as a field's own type only, `BindValue[V]` are
@@ -431,11 +432,12 @@ func ConvertEncoder[A, B any](Encoder[B], func(A) (B, error)) Encoder[A]
 func ConvertDecoder[A, B any](Decoder[B], func(B) (A, error)) Decoder[A]
 var TimeDurationCodec Codec[time.Duration] // duration without months or days; time in [0, 24h)
 func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode func(DataType, []byte) (T, error)) Codec[T] // decode borrows
+func ByteArrayCodec[A any]() Codec[A]
 func TextMarshalerCodec[T any, PT interface{ *T; encoding.TextMarshaler; encoding.TextUnmarshaler }]() Codec[T]
 func BinaryMarshalerCodec[T any, PT interface{ *T; encoding.BinaryMarshaler; encoding.BinaryUnmarshaler }]() Codec[T]
 type NullDecoder[T any] interface{ DecodeNull(DataType) (T, error) } // opts a Decoder in to NULL
 func ValueAs[T any](Value, Decoder[T]) (T, error)
-func ValueOf[T any](DataType, Encoder[T], T) (Value, error)
+func ValueOf[T any](DataType, Encoder[T], T) Value
 func (v Value) IsNull() bool
 func (c *ValueCursor) Read([]byte) (int, error) // io.Reader
 func CustomType(class string) DataType
@@ -473,7 +475,7 @@ func UUIDFromBytes([]byte) (UUID, error)
 func TimeUUIDFromBytes([]byte) (TimeUUID, error) // checks version 1
 func RandomUUID() UUID
 func NewTimeUUID() TimeUUID
-func TimeUUIDFromTime(time.Time) TimeUUID
+func NewTimeUUIDAt(time.Time) TimeUUID
 func TimeUUIDWith(t time.Time, clock uint16, node [6]byte) TimeUUID
 func MinTimeUUID(time.Time) TimeUUID
 func MaxTimeUUID(time.Time) TimeUUID
@@ -483,7 +485,7 @@ func TimeUUIDFromUUID(UUID) (TimeUUID, error)
 func (u TimeUUID) Compare(TimeUUID) int // the server's order: timestamp, then signed bytes
 ```
 
-`TimeUUID` is distinct from `UUID`. `NewTimeUUID`, `TimeUUIDFromTime`,
+`TimeUUID` is distinct from `UUID`. `NewTimeUUID`, `NewTimeUUIDAt`,
 `MinTimeUUID`, `MaxTimeUUID` and `TimeUUIDWith` return `TimeUUID`;
 `RandomUUID()` returns a version 4 `UUID` and no error, since crypto/rand does
 not fail. TimeUUID provides canonical string and MarshalText/UnmarshalText
@@ -606,8 +608,8 @@ func UDTDecoder[T any](RowDecoder[T], ...StructOption) Decoder[T]
 func UDTCodec[T any](ParamEncoder[T], RowDecoder[T], ...StructOption) Codec[T]
 ```
 
-MapCodec decodes into a Go map: a repeated key fails decoding, NULL is an
-empty map, and DecodeInto clears and reuses the destination map. Encoding
+MapCodec decodes into a Go map: a repeated key fails decoding and NULL is a
+nil map. Encoding
 follows Go's map iteration order. Struct mappings use it for map[K]V fields
 whose key and value types have owning built-in codecs; MapEntriesCodec keeps
 []Entry[K, V] for non-comparable keys, server order and streaming slots.
@@ -2617,6 +2619,7 @@ untagged and custom-expression defaults of the matching Go type. Unaffected
 custom-expression defaults retain their generated implementations. Each mapping
 is independent and generated defaults are never mutated. Option scopes:
 WithCodec applies to ParamsOf, RowOf and CodecOf, WithEncoder to ParamsOf,
+WithDecoder to RowOf and CodecOf,
 ReuseBuffers to RowOf, IgnoreUnknownFields to RowOf, cql.StreamRowOf and the
 UDT constructors, and cql.WithStreamDecoder to cql.StreamRowOf; the other
 functions reject them with a

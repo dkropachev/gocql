@@ -332,11 +332,11 @@ func TestScalarCodecContract(t *testing.T) {
 
 // TestValueAsOf checks ValueAs, ValueOf and IsNull.
 func TestValueAsOf(t *testing.T) {
-	v := CodecTestMust(ValueOf(TextType, StringCodec, "a"))
+	v := valueMust(ValueOf(TextType, StringCodec, "a"))
 	if v.IsNull() || CodecTestMust(v.Text()) != "a" {
 		t.Fatalf("ValueOf: %v", v)
 	}
-	null := CodecTestMust(ValueOf(IntType, PointerCodec(Int32Codec), nil))
+	null := valueMust(ValueOf(IntType, PointerCodec(Int32Codec), nil))
 	if !null.IsNull() || !null.Type().Equal(IntType) {
 		t.Fatalf("NULL ValueOf: %v", null)
 	}

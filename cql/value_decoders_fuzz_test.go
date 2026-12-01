@@ -61,7 +61,7 @@ func fuzzDecoders(t *testing.T) []func(ColumnSpec, wire.Chain, *wire.Lease) {
 	pair := Row(ColumnAt(0, Int32Codec, func(p *Pair[int32, string]) *int32 { return &p.First }),
 		ColumnAt(1, StringCodec, func(p *Pair[int32, string]) *string { return &p.Second }))
 	udtType := UDTType("ks", "u", ColumnSpec{Name: "a", Type: intType}, ColumnSpec{Name: "b", Type: textType})
-	udtName := CodecTestMust(UDTNameOf(udtType))
+	udtName := UDTName("ks", "u")
 	udt := Row(Column("a", Int32Codec, func(p *Pair[int32, string]) *int32 { return &p.First }),
 		Column("b", StringCodec, func(p *Pair[int32, string]) *string { return &p.Second }))
 	return []func(ColumnSpec, wire.Chain, *wire.Lease){

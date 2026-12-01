@@ -40,6 +40,7 @@ func builtinFieldTypes() []structmap.BuiltinFieldType {
 //
 //   - WithCodec and WithNamedCodec: ParamsOf, RowOf and CodecOf.
 //   - WithEncoder and NilAsUnset: ParamsOf.
+//   - WithDecoder: RowOf and CodecOf.
 //   - ReuseBuffers: RowOf.
 //   - NullAsError: RowOf, StreamRowOf and CodecOf.
 //   - IgnoreUnknownFields: RowOf, StreamRowOf, CodecOf and the UDT
@@ -302,24 +303,33 @@ func bindEntry[P any](e erasedEntry) boundField[P] {
 }
 
 type codecOption[V any] struct {
-	enc   Encoder[V]
-	codec Codec[V] // nil for WithEncoder
+	enc   Encoder[V] // nil for WithDecoder
+	dec   Decoder[V] // nil for WithEncoder
+	codec Codec[V]   // nil for WithEncoder and WithDecoder
 	name  string
 }
 
 func (o codecOption[V]) option() (string, structTarget) {
-	if o.codec == nil {
-		return o.name, targetParams
+	switch {
+	case o.codec != nil:
+		return o.name, targetParams | targetRows | targetValue
+	case o.dec != nil:
+		return o.name, targetRows | targetValue
 	}
-	return o.name, targetParams | targetRows | targetValue
+	return o.name, targetParams
 }
 
 func (o codecOption[V]) apply(c *structOptionSet) {
-	if o.codec != nil {
+	switch {
+	case o.codec != nil:
 		c.codecs[reflect.TypeFor[V]()] = deriveCodec(o.codec)
-		return
+	case o.dec != nil:
+		c.codecs[reflect.TypeFor[V]()] = deriveDecoder(o.dec)
+	case o.enc != nil:
+		c.codecs[reflect.TypeFor[V]()] = deriveEncoder(o.enc)
+	default:
+		c.invalid = typeValidation(o.name, "nil %s", strings.TrimPrefix(o.name, "With"))
 	}
-	c.codecs[reflect.TypeFor[V]()] = deriveEncoder(o.enc)
 }
 
 // WithCodec maps the struct's fields of type V with codec, and V wherever a
@@ -384,6 +394,19 @@ func WithNamedCodec[V any](name string, codec Codec[V]) StructOption {
 // both directions. Only ParamsOf applies it.
 func WithEncoder[V any](encoder Encoder[V]) StructOption {
 	return codecOption[V]{enc: encoder, name: "WithEncoder"}
+}
+
+// WithDecoder maps the result fields whose type is V, or derived from V,
+// with decoder, for a type that is only ever read, as WithCodec does for
+// both directions: a decoder-only constructor such as NullableDecoder or
+// SliceDecoder, or an application Decoder. RowOf, OneColumnOf and CodecOf
+// apply it; CodecOf then fails for a type derived from V, which it could
+// not encode, as OneParamOf and ParamsOf do. Pass it with WithEncoder in a
+// Types group to map V with a separate encoder and decoder: ParamsOf
+// applies the encoder and RowOf the decoder. StreamRowOf rejects it alone
+// and ignores it in a Types group: use WithStreamDecoder.
+func WithDecoder[V any](decoder Decoder[V]) StructOption {
+	return codecOption[V]{dec: decoder, name: "WithDecoder"}
 }
 
 // GeneratedParams binds parameters from the generated mapping fields, with
@@ -997,16 +1020,6 @@ func UDTName(keyspace, name string) StructOption {
 	return udtNameOption{keyspace: keyspace, name: name}
 }
 
-// UDTNameOf returns the UDTName of typ's UDT. It fails when typ is not a
-// UDT.
-func UDTNameOf(typ DataType) (StructOption, error) {
-	keyspace, name, ok := typ.UDTName()
-	if !ok {
-		return nil, typeValidation("type", "%s is not a UDT", typ)
-	}
-	return UDTName(keyspace, name), nil
-}
-
 type nullAsErrorOption struct{}
 
 func (nullAsErrorOption) option() (string, structTarget) {
@@ -1182,8 +1195,8 @@ func (codecOption[V]) typeOverride()       {}
 func (namedCodecOption[V]) typeOverride()  {}
 func (streamCodecOption[V]) typeOverride() {}
 
-// Types groups type overrides, WithCodec, WithNamedCodec, WithEncoder and
-// WithStreamDecoder, and the null rules, NullAsError and NilAsUnset, into one option that every
+// Types groups type overrides, WithCodec, WithNamedCodec, WithEncoder,
+// WithDecoder and WithStreamDecoder, and the null rules, NullAsError and NilAsUnset, into one option that every
 // struct mapping and CodecOf accept. Each applies the parts it uses and
 // ignores the others, so one list serves the ParamsOf, RowOf and StreamRowOf
 // mappings of a struct, or of every struct of an application:
@@ -1207,7 +1220,7 @@ func Types(opts ...StructOption) StructOption {
 		}
 		if !groupable(opt) {
 			name, _ := opt.option()
-			group.err = typeValidation("Types", "a group holds WithCodec, WithNamedCodec, WithEncoder, WithStreamDecoder, NullAsError and NilAsUnset, not %s; pass it to the mapping alone", name)
+			group.err = typeValidation("Types", "a group holds WithCodec, WithNamedCodec, WithEncoder, WithDecoder, WithStreamDecoder, NullAsError and NilAsUnset, not %s; pass it to the mapping alone", name)
 			break
 		}
 	}

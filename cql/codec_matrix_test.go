@@ -343,10 +343,7 @@ func TestCodecMatrix(t *testing.T) {
 	}
 
 	udtType := cql.UDTType("ks", "pair", cql.ColumnSpec{Name: "first", Type: intType}, cql.ColumnSpec{Name: "second", Type: textType})
-	udtOpts, err := cql.UDTNameOf(udtType)
-	if err != nil {
-		t.Fatal(err)
-	}
+	udtOpts := cql.UDTName("ks", "pair")
 	wrongUDT := cql.UDTType("ks", "other", cql.ColumnSpec{Name: "first", Type: intType}, cql.ColumnSpec{Name: "second", Type: textType})
 	udt := codecMatrix[cql.Pair[int32, string]]{
 		label: "udt/Pair", typ: udtType, wrongType: wrongUDT,

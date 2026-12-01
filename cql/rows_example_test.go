@@ -64,8 +64,8 @@ func ExampleOneColumnOf() {
 	}
 	fmt.Println(tags)
 
-	nullViews, err := cql.ValueOf(cql.BigIntType, cql.MustCodecOf[*int64](), nil)
-	if err != nil {
+	nullViews := cql.ValueOf(cql.BigIntType, cql.MustCodecOf[*int64](), nil)
+	if err := nullViews.Err(); err != nil {
 		log.Fatal(err)
 	}
 	null := cql.ValueField{Name: "views", Value: nullViews}

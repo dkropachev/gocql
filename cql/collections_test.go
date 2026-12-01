@@ -28,8 +28,8 @@ func TestCollectionDecoders(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := []int32{7, -3}
-			encoded, err := cql.ValueOf(tc.typ, tc.codec, want)
-			if err != nil {
+			encoded := cql.ValueOf(tc.typ, tc.codec, want)
+			if err := encoded.Err(); err != nil {
 				t.Fatal(err)
 			}
 			for _, decoder := range []cql.Decoder[[]int32]{tc.codec, tc.decoder} {
@@ -54,8 +54,8 @@ func TestMapDecoders(t *testing.T) {
 	typ := cql.MapType(cql.BlobType, cql.IntType)
 	codec := cql.MapEntriesCodec(cql.ByteSliceCodec, cql.Int32Codec)
 	want := []cql.Entry[[]byte, int32]{{Key: []byte("z"), Value: 7}, {Key: []byte("a"), Value: 3}}
-	encoded, err := cql.ValueOf(typ, codec, want)
-	if err != nil {
+	encoded := cql.ValueOf(typ, codec, want)
+	if err := encoded.Err(); err != nil {
 		t.Fatal(err)
 	}
 	for _, decoder := range []cql.Decoder[[]cql.Entry[[]byte, int32]]{codec, cql.MapEntriesDecoder(cql.ByteSliceCodec, cql.Int32Codec)} {

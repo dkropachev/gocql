@@ -171,7 +171,8 @@ nil destination: it clears and refills the destination's map, so copy a map
 that must outlive its row. `cql.StreamRowOf` derives any other field type
 from its parts, as `cql.RowOf` derives a codec: nested slices such as
 `[][]string` reuse their elements' storage, an `[N]T` array decodes exactly
-N elements, any `[16]byte` a uuid, `map[K]V` decodes a map and
+N elements, an array of bytes a blob of its length and any `[16]byte` a
+uuid or a timeuuid too, `map[K]V` decodes a map and
 `map[K]struct{}` a set, as `cql.StreamMap` does, and a struct inside a slice
 or a map decodes a UDT or a tuple, so `map[string][]Address` needs no
 option. `cql.Varint`, `*big.Int`, `cql.Text`, `cql.Bytes` and `cql.Pair`

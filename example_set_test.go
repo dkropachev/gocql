@@ -35,8 +35,8 @@ func Example_set() {
 	typ := cql.SetType(cql.TextType)
 	// A set maps to a slice, here of owned strings.
 	codec := cql.SetCodec(cql.StringCodec)
-	encoded, err := cql.ValueOf(typ, codec, []string{"alpha", "beta"})
-	if err != nil {
+	encoded := cql.ValueOf(typ, codec, []string{"alpha", "beta"})
+	if err := encoded.Err(); err != nil {
 		log.Fatal(err)
 	}
 	values, err := cql.ValueAs(encoded, codec)
