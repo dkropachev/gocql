@@ -1026,7 +1026,7 @@ package cqlerr
 	func cqlerr.ConditionalUnknown(err error) bool
 	type cqlerr.ConnectError struct
 		cqlerr.ConnectError field Stage cqlerr.ConnectStage
-		cqlerr.ConnectError field Hosts []cqlerr.HostError
+		cqlerr.ConnectError field Hosts []cqlerr.HostFailure
 		cqlerr.ConnectError method (*T) Error() string
 		cqlerr.ConnectError method (*T) Kind() cqlerr.Kind
 		cqlerr.ConnectError method (*T) Unwrap() []error
@@ -1095,9 +1095,9 @@ package cqlerr
 		cqlerr.FunctionFailureError method (*T) Kind() cqlerr.Kind
 		cqlerr.FunctionFailureError method (*T) Message() string
 		cqlerr.FunctionFailureError method (*T) Warnings() []string
-	type cqlerr.HostError struct
-		cqlerr.HostError field Err error
-		cqlerr.HostError field Address string
+	type cqlerr.HostFailure struct
+		cqlerr.HostFailure field Err error
+		cqlerr.HostFailure field Address string
 	type cqlerr.Kind uint8
 		cqlerr.Kind method (T) String() string
 		cqlerr.Kind method (T) Transient() bool
@@ -1838,23 +1838,25 @@ package retry
 		retry.Attempt field Err error
 		retry.Attempt field Keyspace string
 		retry.Attempt field Table string
+		retry.Attempt field AttemptStart routing.AttemptStart
+		retry.Attempt field Started time.Time
+		retry.Attempt field Address string
 		retry.Attempt field Datacenter string
 		retry.Attempt field Rack string
-		retry.Attempt field Address string
 		retry.Attempt field AddrPort net/netip.AddrPort
 		retry.Attempt field RequestID uint64
 		retry.Attempt field SessionID cql.UUID
 		retry.Attempt field Page int
 		retry.Attempt field Attempt int
+		retry.Attempt field Target metadata.Target
+		retry.Attempt field Consistency cql.Consistency
+		retry.Attempt field Speculative bool
 		retry.Attempt field InFlight int
 		retry.Attempt field AttemptsStarted int
 		retry.Attempt field Idempotent bool
-		retry.Attempt field Consistency cql.Consistency
 		retry.Attempt field StatementKind cql.StatementKind
 		retry.Attempt field Batch cql.Option[cql.BatchKind]
 		retry.Attempt field ExecutionStatus cqlerr.ExecutionStatus
-		retry.Attempt field Speculative bool
-		retry.Attempt field Target metadata.Target
 		retry.Attempt field Elapsed time.Duration
 		retry.Attempt method (T) Retryable() bool
 	type retry.Backoff struct
