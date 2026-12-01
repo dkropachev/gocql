@@ -366,6 +366,10 @@ func (p *Prepared[P, R]) Routing(value P, options CompiledOptions) (routing2.Inf
 		return routing2.Info{}, err
 	}
 	rt := InternalRuntimeFor(s)
+	if err := p.privateStorage.defaultsErr; err != nil {
+		// Routing sends nothing: the view's error is returned as it is.
+		return routing2.Info{}, err
+	}
 	options, err = p.callOptions(options)
 	if err != nil {
 		return routing2.Info{}, err

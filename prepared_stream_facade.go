@@ -24,10 +24,9 @@ type PreparedStream[P, R any] implSession.PreparedStream[P, R]
 // reusing it. At most one execopt.StreamOptions may be passed; omitting it
 // buffers one page. Execution overrides are the defaults of a view made by
 // With, or else the session defaults. A view whose defaults With could not
-// lay over those of the view it was called on fails Worker with that
-// error: a cqlerr.ExecutionError around the error compiling the combination
-// would return, a cql.ValidationError whose Field is "options" for defaults
-// another session compiled.
+// lay over those of the view it was called on fails Worker with the error
+// Err returns: the cql.ValidationError compiling the combination would
+// return, whose Field is "options" for defaults another session compiled.
 func (p *PreparedStream[P, R]) Worker(options ...execopt.StreamOptions) (*StreamWorker[P, R], error) {
 	var o execopt.StreamOptions
 	switch len(options) {
@@ -49,6 +48,14 @@ func (p *PreparedStream[P, R]) Worker(options ...execopt.StreamOptions) (*Stream
 // PreparedStream that Session.PrepareStream returned.
 func (p *PreparedStream[P, R]) With(defaults execopt.CompiledOptions) *PreparedStream[P, R] {
 	return (*PreparedStream[P, R])((*implSession.PreparedStream[P, R])(p).With(implSession.CompiledOptions(defaults)))
+}
+
+// Err returns why With could not lay the defaults of a view over those of the
+// view it was called on, the cql.ValidationError Worker fails with, or nil.
+// A view whose Err is set keeps it in every view made from it by With. A
+// PreparedStream that Session.PrepareStream returned has no error.
+func (p *PreparedStream[P, R]) Err() error {
+	return (*implSession.PreparedStream[P, R])(p).DefaultsError()
 }
 
 // BindMarkers returns the immutable bind-marker metadata, one column per

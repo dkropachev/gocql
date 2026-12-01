@@ -16,9 +16,6 @@ import (
 type fixtureOptions interface {
 	execopt.Options | implSession.Options
 }
-type fixturePrepareOptions interface {
-	execopt.PrepareOptions | implSession.PrepareOptions
-}
 
 func codecTestMust[T any](v T, err error) T {
 	if err != nil {
@@ -63,13 +60,11 @@ func streamOptions(incremental bool) execopt.StreamOptions {
 
 // prepareFixture preserves connection injection only inside these historical
 // protocol fixtures. Public preparation remains free of transport hooks.
-func prepareFixture[P, R any, O fixturePrepareOptions](ctx context.Context, session *gocql.Session, statement cql.Statement[P, R], options O) (*gocql.Prepared[P, R], error) {
+// At most one options is used.
+func prepareFixture[P, R any](ctx context.Context, session *gocql.Session, statement cql.Statement[P, R], options ...implSession.PrepareOptions) (*gocql.Prepared[P, R], error) {
 	var internal implSession.PrepareOptions
-	switch o := any(options).(type) {
-	case execopt.PrepareOptions:
-		internal = implSession.PrepareOptions{HostID: o.HostID}
-	case implSession.PrepareOptions:
-		internal = o
+	if len(options) > 0 {
+		internal = options[0]
 	}
 	p, err := implSession.Prepare(ctx, (*implSession.Session)(session).Core(), fixtureStatement(statement), internal)
 	return (*gocql.Prepared[P, R])(p), err

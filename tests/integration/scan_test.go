@@ -89,7 +89,7 @@ func TestScan(t *testing.T) {
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id text PRIMARY KEY,val list<frozen<map<text,text>>>)", table))
 			type nested = []cql.Entry[string, string]
 			want := []nested{{{Key: "key1", Value: "val1"}}, {{Key: "key2", Value: "val2"}}}
-			prepared := cassandraPrepared(t, session, cql.Statement[[]nested, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,val) VALUES('key',?)", table), Params: cql.OneParam(cql.ListEncoder(cql.MapEntriesEncoder(cql.StringCodec, cql.StringCodec)))}, execopt.PrepareOptions{})
+			prepared := cassandraPrepared(t, session, cql.Statement[[]nested, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,val) VALUES('key',?)", table), Params: cql.OneParam(cql.ListEncoder(cql.MapEntriesEncoder(cql.StringCodec, cql.StringCodec)))})
 			_, err := prepared.Exec(context.Background(), want)
 			require.NoError(t, err)
 			row := cassandraUnpreparedOne(t, session, fmt.Sprintf("SELECT val FROM %s WHERE id='key'", table), cql.OneColumn(cql.ListDecoder(cql.MapEntriesDecoder(cql.TextViewCodec, cql.TextViewCodec))), execopt.Options{})
@@ -172,7 +172,7 @@ func TestScan(t *testing.T) {
 				Number int32
 			}
 			params := cql.Params(cql.Param("testtext", cql.StringCodec, func(v input) string { return v.Text }), cql.Param("testfullname", fullNameCodec{}, func(v input) FullName { return v.Name }), cql.Param("testint", cql.Int32Codec, func(v input) int32 { return v.Number }))
-			prepared := cassandraPrepared(t, session, cql.Statement[input, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(testtext,testfullname,testint) VALUES(?,?,?)", table), Params: params}, execopt.PrepareOptions{})
+			prepared := cassandraPrepared(t, session, cql.Statement[input, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(testtext,testfullname,testint) VALUES(?,?,?)", table), Params: params})
 			_, err := prepared.Exec(context.Background(), input{"testtext", FullName{"John", "Doe"}, 100})
 			require.NoError(t, err)
 			type output struct {
@@ -186,7 +186,7 @@ func TestScan(t *testing.T) {
 			require.Equal(t, FullName{"John", "Doe"}, got.Name)
 			require.Equal(t, int32(100), got.Number)
 			cassandraWrite(t, session, fmt.Sprintf("INSERT INTO %s(testtext,testint) VALUES(?,?)", table), cql.TextValue("null-int"), cql.NullValue())
-			nullable := cassandraPrepared(t, session, cql.Statement[string, cql.Nullable[int32]]{CQL: fmt.Sprintf("SELECT testint FROM %s WHERE testtext=?", table), Params: cql.OneParam(cql.StringCodec), Rows: cql.OneColumn(cql.NullableCodec(cql.Int32Codec))}, execopt.PrepareOptions{})
+			nullable := cassandraPrepared(t, session, cql.Statement[string, cql.Nullable[int32]]{CQL: fmt.Sprintf("SELECT testint FROM %s WHERE testtext=?", table), Params: cql.OneParam(cql.StringCodec), Rows: cql.OneColumn(cql.NullableCodec(cql.Int32Codec))})
 			require.False(t, cassandraReadOne(t, session, nullable, "null-int", execopt.Options{}).Valid)
 		})
 		t.Run("Rows", func(t *testing.T) {
@@ -233,7 +233,7 @@ func TestScan(t *testing.T) {
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY,time timestamp,num int)", table))
 			cassandraWrite(t, session, fmt.Sprintf("INSERT INTO %s(id,num) VALUES(?,?)", table), cql.IntValue(1), cql.IntValue(561))
-			read := cassandraPrepared(t, session, cql.Statement[int32, cql.Nullable[cql.Timestamp]]{CQL: fmt.Sprintf("SELECT time FROM %s WHERE id=?", table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.NullableCodec(cql.TimestampCodec))}, execopt.PrepareOptions{})
+			read := cassandraPrepared(t, session, cql.Statement[int32, cql.Nullable[cql.Timestamp]]{CQL: fmt.Sprintf("SELECT time FROM %s WHERE id=?", table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.NullableCodec(cql.TimestampCodec))})
 			value := cassandraReadOne(t, session, read, int32(1), execopt.Options{})
 			require.False(t, value.Valid)
 			require.Zero(t, value.Value)
@@ -249,7 +249,7 @@ func TestScan(t *testing.T) {
 			}
 			type result struct{ N int32 }
 			decoder := cql.Row(cql.IgnoreColumn[result]("foo"), cql.Column("bar", cql.Int32Codec, func(r *result) *int32 { return &r.N }))
-			prepared := cassandraPrepared(t, session, cql.Statement[string, result]{CQL: fmt.Sprintf("SELECT * FROM %s WHERE foo=?", table), Params: cql.OneParam(cql.StringCodec), Rows: decoder}, execopt.PrepareOptions{})
+			prepared := cassandraPrepared(t, session, cql.Statement[string, result]{CQL: fmt.Sprintf("SELECT * FROM %s WHERE foo=?", table), Params: cql.OneParam(cql.StringCodec), Rows: decoder})
 			rows, err := prepared.Run(context.Background(), "squares")
 			require.NoError(t, err)
 			defer rows.Close()
@@ -299,7 +299,7 @@ func TestScan(t *testing.T) {
 		rows := cassandraUnpreparedAll(t, session, "SELECT * FROM "+table, cql.DynamicRows, execopt.Options{})
 		require.Len(t, rows, 1)
 		check(rows[0])
-		selectAll := cassandraDynamicPrepared(t, session, "SELECT * FROM "+table, execopt.PrepareOptions{})
+		selectAll := cassandraDynamicPrepared(t, session, "SELECT * FROM "+table)
 		cursor, err := selectAll.Run(context.Background(), nil)
 		require.NoError(t, err)
 		defer cursor.Close()

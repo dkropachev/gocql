@@ -319,8 +319,10 @@ type PreparedStorage[P, R any] struct {
 	root *Prepared[P, R]
 	// defaults are the options of a view's calls made without options.
 	defaults CompiledOptions
-	// defaultsErr is why defaults cannot run the statement, which fails
-	// every call of the view; see viewSpeculationError.
+	// defaultsErr is why defaults cannot run the statement, as the
+	// constructors that send nothing return it: a cql.ValidationError, not
+	// wrapped. Every call of the view fails with it inside a not-executed
+	// ExecutionError; see viewSpeculationError.
 	defaultsErr error
 	// layers caches call options laid over defaults.
 	layers   layerCache
@@ -352,14 +354,14 @@ func (p *Prepared[P, R]) With(defaults CompiledOptions) *Prepared[P, R] {
 		v.privateStorage.defaultsErr = s.defaultsErr
 		return v
 	}
-	layered, err := layerOptions(s.defaults, defaults)
+	layered, err := composeOptions(s.defaults, defaults)
 	v.privateStorage.defaults = layered
 	switch {
 	case err != nil:
 		v.privateStorage.defaultsErr = err
 	case s.InternalState != nil:
 		if err := defaults.sessionError(InternalRuntimeFor(s.InternalState.InternalSession)); err != nil {
-			v.privateStorage.defaultsErr = notSent(err)
+			v.privateStorage.defaultsErr = err
 			return v
 		}
 		v.privateStorage.defaultsErr = viewSpeculationError(s.InternalState.InternalSession, layered, s.kind, s.idempotent)
@@ -368,7 +370,8 @@ func (p *Prepared[P, R]) With(defaults CompiledOptions) *Prepared[P, R] {
 }
 
 // DefaultsError returns why the defaults given to With cannot run the
-// statement, an error every call of the view fails with, or nil.
+// statement, or nil: Worker and Routing return it as it is, and every call
+// of the view fails with it inside a not-executed ExecutionError.
 func (p *Prepared[P, R]) DefaultsError() error {
 	if p == nil {
 		return nil
@@ -415,7 +418,7 @@ func (p *Prepared[P, R]) Defaults() CompiledOptions {
 // p's defaults field by field, or p's defaults when they are zero.
 func (p *Prepared[P, R]) callOptions(options CompiledOptions) (CompiledOptions, error) {
 	if err := p.privateStorage.defaultsErr; err != nil {
-		return CompiledOptions{}, err
+		return CompiledOptions{}, notSent(err)
 	}
 	if options.p == nil {
 		return p.privateStorage.defaults, nil

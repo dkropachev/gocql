@@ -68,7 +68,7 @@ func TestPrepared(t *testing.T) {
 			}
 			selects := []string{fmt.Sprintf("SELECT id,mod FROM %s WHERE id=0", table), fmt.Sprintf("SELECT id,mod FROM %s WHERE id=1", table)}
 			for _, stmt := range selects {
-				prepared := cassandraPrepared(t, session, cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: stmt, Params: cql.NoParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{})
+				prepared := cassandraPrepared(t, session, cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: stmt, Params: cql.NoParams, Rows: cql.DynamicRows})
 				cassandraReadOne(t, session, prepared, cql.EmptyParams{}, execopt.Options{})
 			}
 			update := fmt.Sprintf("UPDATE %s SET mod=? WHERE id=?", table)
@@ -133,7 +133,7 @@ func TestPrepared(t *testing.T) {
 			if _, err := v2SchemaRoutingExec(ctx, session, fmt.Sprintf(`INSERT INTO %s.%s(pk, ck, v) VALUES (?, ?, ?)`, keyspace, table), execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}}, cql.IntValue(1), cql.IntValue(2), cql.IntValue(3)); err != nil {
 				t.Fatal(err)
 			}
-			prepared, err := session.Prepare(ctx, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf(`SELECT pk FROM %s.%s WHERE pk = ? LIMIT 1`, keyspace, table), Params: cql.DynamicParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{})
+			prepared, err := session.Prepare(ctx, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf(`SELECT pk FROM %s.%s WHERE pk = ? LIMIT 1`, keyspace, table), Params: cql.DynamicParams, Rows: cql.DynamicRows})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -174,7 +174,7 @@ func TestPrepared(t *testing.T) {
 			t.Parallel()
 			session := createV2Session(t)
 			defer session.Close()
-			prepared := cassandraPrepared(t, session, cql.Statement[string, cql.DynamicRow]{CQL: "SELECT release_version,host_id FROM system.local WHERE key=?", Params: cql.OneParam(cql.StringCodec), Rows: cql.DynamicRows}, execopt.PrepareOptions{})
+			prepared := cassandraPrepared(t, session, cql.Statement[string, cql.DynamicRow]{CQL: "SELECT release_version,host_id FROM system.local WHERE key=?", Params: cql.OneParam(cql.StringCodec), Rows: cql.DynamicRows})
 			require.Equal(t, 1, prepared.BindMarkers().Len())
 			require.Equal(t, 2, prepared.Columns().Len())
 		})
@@ -185,8 +185,8 @@ func TestPrepared(t *testing.T) {
 			table := testTableName(t)
 			conn := getRandomConn(t, session)
 			statement := cql.Statement[int32, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(val) VALUES(?)", table), Params: cql.OneParam(cql.Int32Codec)}
-			options := execopt.PrepareOptions{HostID: cql.Option[cql.UUID]{Value: implEndpoint.InternalHostInfoHostUUID(conn.InternalHost), Set: true}}
-			_, err := session.Prepare(context.Background(), statement, options)
+			options := implSession.PrepareOptions{HostID: cql.Option[cql.UUID]{Value: implEndpoint.InternalHostInfoHostUUID(conn.InternalHost), Set: true}}
+			_, err := prepareFixture(context.Background(), session, statement, options)
 			require.Error(t, err)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(val int PRIMARY KEY)", table))
 			prepared := cassandraPrepared(t, session, statement, options)
@@ -209,7 +209,7 @@ func TestPrepared(t *testing.T) {
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id text PRIMARY KEY)", table))
 			cassandraWrite(t, session, fmt.Sprintf("INSERT INTO %s(id) VALUES(?)", table), cql.TextValue("test"))
 			selectCQL := fmt.Sprintf("SELECT * FROM %s WHERE id=?", table)
-			before := cassandraDynamicPrepared(t, session, selectCQL, execopt.PrepareOptions{})
+			before := cassandraDynamicPrepared(t, session, selectCQL)
 			key := []cql.Value{cql.TextValue("test")}
 			require.Equal(t, "test", cassandraText(t, cassandraReadOne(t, session, before, key, execopt.Options{}), "id"))
 			cassandraDDL(t, session, fmt.Sprintf("ALTER TABLE %s ADD val text", table))

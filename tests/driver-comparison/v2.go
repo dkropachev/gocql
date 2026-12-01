@@ -118,7 +118,7 @@ func (a *v2Adapter) prepared(paged bool) (*g.Prepared[int32, row], *g.Prepared[r
 	}
 	ctx := context.Background()
 	if a.reads[idx] == nil {
-		p, e := a.s.Prepare(ctx, cql.Statement[int32, row]{CQL: rd, Params: keyParams, Rows: bufferedDecoder}, execopt.PrepareOptions{})
+		p, e := a.s.Prepare(ctx, cql.Statement[int32, row]{CQL: rd, Params: keyParams, Rows: bufferedDecoder})
 		if e != nil {
 			return nil, nil, e
 		}
@@ -132,7 +132,7 @@ func (a *v2Adapter) prepared(paged bool) (*g.Prepared[int32, row], *g.Prepared[r
 		a.reads[idx] = p
 	}
 	if a.writes[idx] == nil {
-		p, e := a.s.Prepare(ctx, cql.Statement[row, cql.EmptyRow]{CQL: wr, Params: rowParams}, execopt.PrepareOptions{})
+		p, e := a.s.Prepare(ctx, cql.Statement[row, cql.EmptyRow]{CQL: wr, Params: rowParams})
 		if e != nil {
 			return nil, nil, e
 		}
@@ -150,7 +150,7 @@ func (a *v2Adapter) preparedStream(paged bool) (*g.PreparedStream[int32, row], e
 		idx, rd = 1, pageRead
 	}
 	if a.streams[idx] == nil {
-		p, e := a.s.PrepareStream(context.Background(), cql.StreamStatement[int32, row]{CQL: rd, Params: keyParams, Rows: streamDecoder}, execopt.PrepareOptions{})
+		p, e := a.s.PrepareStream(context.Background(), cql.StreamStatement[int32, row]{CQL: rd, Params: keyParams, Rows: streamDecoder})
 		if e != nil {
 			return nil, e
 		}

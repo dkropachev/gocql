@@ -56,12 +56,12 @@ func TestBatch(t *testing.T) {
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int,cluster int,value text,PRIMARY KEY(id,cluster))", table))
 			params := cql.Params(cql.Param("id", cql.Int32Codec, func(v ClusteredKeyValue) int32 { return v.Id }), cql.Param("cluster", cql.Int32Codec, func(v ClusteredKeyValue) int32 { return v.Cluster }), cql.Param("value", cql.StringCodec, func(v ClusteredKeyValue) string { return v.Value }))
-			prepared := cassandraPrepared(t, session, cql.Statement[ClusteredKeyValue, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,cluster,value) VALUES(?,?,?)", table), Params: params}, execopt.PrepareOptions{})
+			prepared := cassandraPrepared(t, session, cql.Statement[ClusteredKeyValue, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,cluster,value) VALUES(?,?,?)", table), Params: params})
 			require.Equal(t, 3, prepared.BindMarkers().Len())
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
 			cassandraAdd(t, batch, prepared, ClusteredKeyValue{4000, 5000, "bar"})
 			cassandraBatch(t, session, batch, execopt.Options{})
-			read := cassandraDynamicPrepared(t, session, fmt.Sprintf("SELECT id,cluster,value FROM %s WHERE id=? AND cluster=?", table), execopt.PrepareOptions{})
+			read := cassandraDynamicPrepared(t, session, fmt.Sprintf("SELECT id,cluster,value FROM %s WHERE id=? AND cluster=?", table))
 			row := cassandraReadOne(t, session, read, []cql.Value{cql.IntValue(4000), cql.IntValue(5000)}, execopt.Options{})
 			require.Equal(t, "bar", cassandraText(t, row, "value"))
 			require.Equal(t, int64(4000), cassandraInt(t, row, "id"))
@@ -80,7 +80,7 @@ func TestBatch(t *testing.T) {
 			stmt := fmt.Sprintf("INSERT INTO %s(id,my_int,my_text) VALUES(?,?,?)", table)
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
 			for _, values := range [][]cql.Value{{cql.IntValue(1), cql.IntValue(1), cql.UnsetValue()}, {cql.IntValue(1), cql.UnsetValue(), cql.TextValue("")}, {cql.IntValue(2), cql.IntValue(2), cql.UnsetValue()}} {
-				cassandraAdd(t, batch, cassandraWritePrepared(t, session, stmt, execopt.PrepareOptions{}), values)
+				cassandraAdd(t, batch, cassandraWritePrepared(t, session, stmt), values)
 			}
 			info := cassandraBatch(t, session, batch, execopt.Options{})
 			require.Positive(t, info.Attempts)
@@ -108,7 +108,7 @@ func TestBatch(t *testing.T) {
 			defer session.Close()
 			table := testTableName(t)
 			require.NoError(t, v2CreateTable(ctx, session, fmt.Sprintf("CREATE TABLE %s (id int PRIMARY KEY)", table)))
-			insert := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id) VALUES (?)", table), execopt.PrepareOptions{})
+			insert := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id) VALUES (?)", table))
 			inherited, err := resolveOptions(session, execopt.Options{})
 			require.NoError(t, err)
 			require.Equal(t, retryPolicy, inherited.InternalProfile.Retry)
@@ -167,7 +167,7 @@ func TestBatch(t *testing.T) {
 			end := "APPLY BATCH"
 			query := fmt.Sprintf("INSERT INTO %s (id) VALUES (?)", table)
 			fullQuery := strings.Join([]string{begin, query, end}, "\n")
-			prepared := cassandraWritePrepared(t, session, fullQuery, execopt.PrepareOptions{})
+			prepared := cassandraWritePrepared(t, session, fullQuery)
 			if _, err := prepared.Exec(context.Background(), []cql.Value{cql.IntValue(5)}, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyQuorum, Set: true}})); err != nil {
 				t.Fatal(err)
 			}
@@ -178,7 +178,7 @@ func TestBatch(t *testing.T) {
 			defer session.Close()
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY)", table))
-			prepared := cassandraPrepared(t, session, cql.Statement[int32, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id) VALUES(?)", table), Params: cql.OneParam(cql.Int32Codec)}, execopt.PrepareOptions{})
+			prepared := cassandraPrepared(t, session, cql.Statement[int32, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id) VALUES(?)", table), Params: cql.OneParam(cql.Int32Codec)})
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
 			for i := int32(0); i < 100; i++ {
 				cassandraAdd(t, batch, prepared, i)
@@ -216,7 +216,7 @@ func TestBatch(t *testing.T) {
 			defer session.Close()
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY)", table))
-			prepared := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id) VALUES(?)", table), execopt.PrepareOptions{})
+			prepared := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id) VALUES(?)", table))
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
 			before := session.Metrics()
 			for range 65535 {
@@ -296,11 +296,11 @@ func TestBatch(t *testing.T) {
 			table := testTableName(t)
 			require.NoError(t, v2CreateTable(ctx, session, fmt.Sprintf(`CREATE TABLE %s (id int primary key, val text)`, table)))
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
-			cassandraAdd(t, batch, cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s (id, val) VALUES (?, ?) USING TTL 20", table), execopt.PrepareOptions{}), []cql.Value{cql.IntValue(1), cql.TextValue("val")})
+			cassandraAdd(t, batch, cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s (id, val) VALUES (?, ?) USING TTL 20", table)), []cql.Value{cql.IntValue(1), cql.TextValue("val")})
 			_, err := batch.Exec(ctx, bindOptions(session, execopt.Options{Now: cql.Some(time.Unix(0, 0))}))
 			require.NoError(t, err)
 
-			prepared, err := session.Prepare(ctx, cql.Statement[int32, int32]{CQL: fmt.Sprintf(`SELECT TTL(val) FROM %s WHERE id = ?`, table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.Int32Codec)}, execopt.PrepareOptions{})
+			prepared, err := session.Prepare(ctx, cql.Statement[int32, int32]{CQL: fmt.Sprintf(`SELECT TTL(val) FROM %s WHERE id = ?`, table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.Int32Codec)})
 			require.NoError(t, err)
 			rows, err := prepared.Run(ctx, int32(1), bindOptions(session, execopt.Options{Now: cql.Some(time.Unix(10, 0))}))
 			require.NoError(t, err)
@@ -319,7 +319,7 @@ func TestBatch(t *testing.T) {
 			table := testTableName(t)
 			require.NoError(t, v2CreateTable(ctx, session, fmt.Sprintf((`CREATE TABLE `+fixtureKeyspace("")+`.%s (id int primary key, val text)`), table)))
 			micros := time.Now().UnixMicro() - 1000
-			insert := cassandraWritePrepared(t, session, fmt.Sprintf(("INSERT INTO "+fixtureKeyspace("")+".%s (id, val) VALUES (?, ?) USING TIMESTAMP %d"), table, micros), execopt.PrepareOptions{})
+			insert := cassandraWritePrepared(t, session, fmt.Sprintf(("INSERT INTO "+fixtureKeyspace("")+".%s (id, val) VALUES (?, ?) USING TIMESTAMP %d"), table, micros))
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
 			cassandraAdd(t, batch, insert, []cql.Value{cql.IntValue(1), cql.TextValue("val")})
 			cassandraAdd(t, batch, insert, []cql.Value{cql.IntValue(2), cql.TextValue("val")})
@@ -342,7 +342,7 @@ func TestBatch(t *testing.T) {
 		cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY)", table))
 		batch := &gocql.Batch{Kind: cql.LoggedBatch}
 		for _, id := range []int32{1, 2} {
-			cassandraAdd(t, batch, cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id) VALUES(?)", table), execopt.PrepareOptions{}), []cql.Value{cql.IntValue(id)})
+			cassandraAdd(t, batch, cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id) VALUES(?)", table)), []cql.Value{cql.IntValue(id)})
 		}
 		info := cassandraBatch(t, session, batch, execopt.Options{})
 		require.Positive(t, info.Attempts)

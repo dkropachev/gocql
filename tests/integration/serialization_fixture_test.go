@@ -8,7 +8,6 @@ import (
 	"fmt"
 
 	gocql "github.com/scylladb/gocql/v2"
-	"github.com/scylladb/gocql/v2/execopt"
 
 	inf "gopkg.in/inf.v0"
 
@@ -31,7 +30,7 @@ import (
 // pass through reflected parameter binding or result destination discovery.
 func serializationExec[P any](s *gocql.Session, stmt string, encoder cql.ParamEncoder[P], value P) error {
 	ctx := context.Background()
-	p, err := s.Prepare(ctx, cql.Statement[P, cql.EmptyRow]{CQL: stmt, Params: encoder}, execopt.PrepareOptions{})
+	p, err := s.Prepare(ctx, cql.Statement[P, cql.EmptyRow]{CQL: stmt, Params: encoder})
 	if err != nil {
 		return err
 	}
@@ -41,7 +40,7 @@ func serializationExec[P any](s *gocql.Session, stmt string, encoder cql.ParamEn
 
 func serializationRows[R any](s *gocql.Session, stmt string, decoder cql.RowDecoder[R], values ...cql.Value) (gocql.Rows[R], error) {
 	ctx := context.Background()
-	p, err := s.Prepare(ctx, cql.Statement[[]cql.Value, R]{CQL: stmt, Params: cql.DynamicParams, Rows: decoder}, execopt.PrepareOptions{})
+	p, err := s.Prepare(ctx, cql.Statement[[]cql.Value, R]{CQL: stmt, Params: cql.DynamicParams, Rows: decoder})
 	if err != nil {
 		return gocql.Rows[R]{}, err
 	}
@@ -62,7 +61,7 @@ func serializationOne[R any](s *gocql.Session, stmt string, decoder cql.RowDecod
 		}
 		return zero, errNoRows
 	}
-	row, err := rows.Clone()
+	row, err := rows.CloneRow()
 	if err != nil {
 		return zero, err
 	}

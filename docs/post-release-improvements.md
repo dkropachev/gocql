@@ -117,3 +117,29 @@ correctness.
 `cql.NullValue()` is untyped. A typed-null constructor, or a `DecodeRow` that
 takes column specs beside the values, would fix that. Deferred as a
 compatible addition with little use outside tests.
+
+## Clearing a view's custom payload per call
+
+`execopt.Options.CustomPayload` is a slice, and an empty slice means unset, so
+a call cannot clear the payload a `Prepared.With` view sets: the call's options
+are laid over the view's field by field. A `cql.Option[[]cql.PayloadEntry]`
+would let `cql.Some(nil)` clear it, as the other `cql.Option` fields do.
+Deferred because payloads are rare, a view without one serves such calls, and
+changing the field's type later is a compatible addition only as a new field.
+
+## Graceful Session.Shutdown
+
+`Session.Close` cancels executions in flight. A `Session.Shutdown(ctx)` that
+refuses new executions, waits for those in flight until ctx ends and then
+closes would let a server drain on SIGTERM without its own request counter.
+Deferred because it is a compatible addition and the semantics of open `Rows`
+and stream workers during a drain need a design of their own.
+
+## A fake-server package for application tests
+
+Applications test code that takes a `*gocql.Session` against a real cluster,
+or wrap the session behind an interface of their own. A `gocqltest` package
+serving scripted responses over the native protocol, which the driver's own
+tests already do internally, would make such tests cheap. Deferred because the
+need is clear but the shape, how responses are scripted and matched, is not,
+and a public package fixes it.

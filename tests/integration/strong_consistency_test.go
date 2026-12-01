@@ -70,8 +70,8 @@ func TestStrongConsistency(t *testing.T) {
 	}
 	prepared := map[string]statement{}
 	for _, ks := range []string{global, eventual} {
-		insert := codecTestMust(s.Prepare(ctx, cql.Statement[int32, cql.EmptyRow]{CQL: "INSERT INTO " + ks + ".records(pk, v) VALUES(?, 7)", Params: cql.OneParam(cql.Int32Codec)}, execopt.PrepareOptions{}))
-		selectV := codecTestMust(s.Prepare(ctx, cql.Statement[int32, cql.DynamicRow]{CQL: "SELECT v FROM " + ks + ".records WHERE pk = ?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.DynamicRows}, execopt.PrepareOptions{}))
+		insert := codecTestMust(s.Prepare(ctx, cql.Statement[int32, cql.EmptyRow]{CQL: "INSERT INTO " + ks + ".records(pk, v) VALUES(?, 7)", Params: cql.OneParam(cql.Int32Codec)}))
+		selectV := codecTestMust(s.Prepare(ctx, cql.Statement[int32, cql.DynamicRow]{CQL: "SELECT v FROM " + ks + ".records WHERE pk = ?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.DynamicRows}))
 		prepared[ks] = statement{
 			write: func(_ string, c cql.Consistency) (cql.Result, error) { return insert.Exec(ctx, 1, consistency(c)) },
 			read: func(_ string, c cql.Consistency) (cql.Result, error) {

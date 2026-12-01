@@ -199,7 +199,7 @@ if !found {
 | `query.Consistency(c)` | `execopt.Options{Consistency: cql.Some(c)}` |
 | `query.SerialConsistency(gocql.LocalSerial)` | `execopt.Options{SerialConsistency: cql.Some(cql.ConsistencyLocalSerial)}` |
 | `query.PageSize(n)` | `execopt.Options{PageSize: n}`, or the page size argument of `RunPage` |
-| `query.Prefetch(threshold)` | `execopt.Options{Prefetch: cql.Some(on)}`: prefetch is on or off, and when on `Rows` request the next page as soon as a page arrives; the `Prefetch` of `WithDefaults` sets the default, true |
+| `query.Prefetch(threshold)` | `execopt.Options{Prefetch: cql.Some(on)}`: prefetch is on or off, and when on `Rows`, `Each` and `All` request the next page as soon as a page arrives; the `Prefetch` of `WithDefaults` sets the default, true |
 | `query.Idempotent(true)` | `statement.WithIdempotent(true)` on the `cql.Statement`, or `execopt.Options{Idempotent: cql.Some(true)}` for one execution |
 | a time limit for one query other than the default | `execopt.Options{PageTimeout: cql.Some(d)}`, which replaces the default limit on each page (30s by default) for that execution, or `ExecutionTimeout: cql.Some(d)` for a limit on the whole execution (none by default); `config.Off()`, a set zero, removes either |
 | `query.RetryPolicy(p)` | `execopt.Options{Retry: p}` |

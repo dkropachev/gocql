@@ -45,7 +45,7 @@ func v2CreateRoutingKeyspace(t testing.TB, session *gocql.Session, keyspace stri
 
 func v2SchemaRoutingExec(ctx context.Context, session *gocql.Session, stmt string, options execopt.Options, values ...cql.Value) (cql.Result, error) {
 	statement := cql.Statement[[]cql.Value, cql.EmptyRow]{CQL: stmt, Params: cql.DynamicParams}
-	prepared, err := session.Prepare(ctx, statement, execopt.PrepareOptions{})
+	prepared, err := session.Prepare(ctx, statement)
 	if err != nil {
 		return cql.Result{}, err
 	}

@@ -44,7 +44,7 @@ func TestPlacementLookups(t *testing.T) {
 	if err := v2CreateTable(ctx, session, fmt.Sprintf(`CREATE TABLE %s (pk int PRIMARY KEY, v int)`, table)); err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := session.Prepare(ctx, cql.Statement[[]cql.Value, cql.EmptyRow]{CQL: fmt.Sprintf(`INSERT INTO %s (pk, v) VALUES (?, 1)`, table), Params: cql.DynamicParams}, execopt.PrepareOptions{})
+	prepared, err := session.Prepare(ctx, cql.Statement[[]cql.Value, cql.EmptyRow]{CQL: fmt.Sprintf(`INSERT INTO %s (pk, v) VALUES (?, 1)`, table), Params: cql.DynamicParams})
 	if err != nil {
 		t.Fatal(err)
 	}

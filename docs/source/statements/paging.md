@@ -16,7 +16,7 @@ with `NextInto`, which decodes each row into a caller-owned destination and
 fetches continuation pages as needed, or range over `rows.All(&dst)`, which
 closes the rows when the loop ends. Payload fields still borrow the receive page. Their lifetime ends on
 the next advancement or Close unless a retained `PageLease` pins that page.
-Clone explicitly detaches a value. A retained page survives Session.Close and
+`CloneRow` explicitly detaches the current row. A retained page survives Session.Close and
 does not retain worker input storage.
 
 For explicit paging call `RunPage(ctx, parameters, state, pageSize)` with the
@@ -56,6 +56,12 @@ uses the resolved page size. The page size `cql.Unpaged`, as that argument or
 as `execopt.Options{PageSize: cql.Unpaged}`, sends no page size, so the
 server returns the whole result in one response; `Prefetch` is then ignored,
 since there is no next page. Keep it for small results. Check iteration errors and close all delivered pages.
+
+`Rows`, `Each` and `All` prefetch by default: while you read one page, the
+next is requested, so one page is in flight. `execopt.Options{Prefetch:
+cql.Some(false)}` requests each page only when the previous one is read.
+`One` reads one row, so when no options set `PageSize` it asks for at most two
+rows.
 A server that sends back a paging state the execution has already seen fails
 it with `cqlerr.ErrPagingNoProgress`, since paging would loop, and a state
 over the session's paging limits (`config.Limits`) with

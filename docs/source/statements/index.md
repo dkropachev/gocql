@@ -38,7 +38,26 @@ parameter columns from `Statement.BindMarkers`; with `cql.DynamicParams` and
 no markers, the markers take the types of the values, and with a positional
 typed mapping (`cql.OneParam`, `cql.OneParamOf`, `cql.Params` of `cql.ParamAt`
 fields, `cql.ParamsOf` with `cql.ByPosition()`) the default CQL type of each
-Go type. To decode into caller storage,
+Go type. They take options as `execopt.CompiledOptions`. Compile options built
+from request input with `session.CompileOptions` and handle its error, which a
+value out of range returns, rather than `session.MustCompileOptions`, which
+panics on it and suits constants compiled once at setup:
+
+<!-- snippet
+var requested int
+var insert cql.Statement[int32, cql.EmptyRow]
+var value int32
+-->
+```go
+options, err := session.CompileOptions(execopt.Options{PageSize: requested})
+if err != nil {
+    return err // a cql.ValidationError naming the field
+}
+_, err = session.UnpreparedExec(ctx, insert, value, options)
+return err
+```
+
+To decode into caller storage,
 use `session.PrepareStream` with a `cql.StreamStatement[P,R]` and call
 `prepared.Worker(streamOptions)`; this checks the streaming decoder directly
 without requiring a buffered row mapping. It buffers pages by default; set

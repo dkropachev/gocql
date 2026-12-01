@@ -63,7 +63,7 @@ func (p *PreparedStream[P, R]) With(defaults CompiledOptions) *PreparedStream[P,
 	}
 	v := *p
 	if p.defaultsErr == nil {
-		v.defaults, v.defaultsErr = layerOptions(p.defaults, defaults)
+		v.defaults, v.defaultsErr = composeOptions(p.defaults, defaults)
 	}
 	return &v
 }

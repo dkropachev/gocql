@@ -47,14 +47,14 @@ func (a *v2Adapter) lwtPrepared() (*g.Prepared[lwtArgs, cql.CASResult[int32]], *
 	defer a.mu.Unlock()
 	ctx := context.Background()
 	if a.lwt == nil {
-		p, err := a.s.Prepare(ctx, cql.Statement[lwtArgs, cql.CASResult[int32]]{CQL: lwtUpdate, Params: lwtParams, Rows: lwtRows}, execopt.PrepareOptions{})
+		p, err := a.s.Prepare(ctx, cql.Statement[lwtArgs, cql.CASResult[int32]]{CQL: lwtUpdate, Params: lwtParams, Rows: lwtRows})
 		if err != nil {
 			return nil, nil, err
 		}
 		a.lwt = p
 	}
 	if a.lwtRead == nil {
-		p, err := a.s.Prepare(ctx, cql.Statement[int32, int32]{CQL: lwtRead, Params: keyParams, Rows: lwtValue}, execopt.PrepareOptions{})
+		p, err := a.s.Prepare(ctx, cql.Statement[int32, int32]{CQL: lwtRead, Params: keyParams, Rows: lwtValue})
 		if err != nil {
 			return nil, nil, err
 		}

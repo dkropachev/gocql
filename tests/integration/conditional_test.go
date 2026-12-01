@@ -98,7 +98,7 @@ func TestConditional(t *testing.T) {
 		// type mismatch can fail.
 		type modifiedAsInt struct{ Modified int32 }
 		incompatible := cql.Row(cql.Column("last_modified", cql.Int32Codec, func(r *modifiedAsInt) *int32 { return &r.Modified }))
-		invalid, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASResult[modifiedAsInt]]{CQL: deleteCQL, Params: cql.DynamicParams, Rows: cql.CASRows(incompatible)}, execopt.PrepareOptions{})
+		invalid, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASResult[modifiedAsInt]]{CQL: deleteCQL, Params: cql.DynamicParams, Rows: cql.CASRows(incompatible)})
 		if err == nil {
 			rows, e := invalid.Run(context.Background(), []cql.Value{cql.TextValue(title), revValue, cql.TimestampValue((modified + 10000).Time())})
 			defer rows.Close()
@@ -137,7 +137,7 @@ func TestConditional(t *testing.T) {
 		runCASBatch(casBatch(insert, otherValues), false, 1)
 		seed := &gocql.Batch{Kind: cql.LoggedBatch}
 		conditional := &gocql.Batch{Kind: cql.LoggedBatch}
-		seedInsert := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(title,revid,last_modified) VALUES (?,?,?)", table), execopt.PrepareOptions{})
+		seedInsert := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(title,revid,last_modified) VALUES (?,?,?)", table))
 		conditionalUpdate := cassandraCASPrepared(t, session, fmt.Sprintf("UPDATE %s SET last_modified=? WHERE title=? AND revid=? IF last_modified=?", table), cql.DynamicRows)
 		for _, id := range []string{"2c3af400-73a4-11e5-9381-29463d90c3f0", "3e4ad2f1-73a4-11e5-9381-29463d90c3f0"} {
 			r, e := cql.ParseUUID(id)
@@ -150,7 +150,7 @@ func TestConditional(t *testing.T) {
 		runCASBatch(conditional, false, 2)
 		// CASRows rejects ordinary SELECTs and unconditional batches; the former
 		// MapScanCAS silent false result is replaced by validated result metadata.
-		_, err = session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASResult[cql.DynamicRow]]{CQL: fmt.Sprintf("SELECT revid FROM %s WHERE title=?", table), Params: cql.DynamicParams, Rows: cql.CASRows(cql.DynamicRows)}, execopt.PrepareOptions{})
+		_, err = session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASResult[cql.DynamicRow]]{CQL: fmt.Sprintf("SELECT revid FROM %s WHERE title=?", table), Params: cql.DynamicParams, Rows: cql.CASRows(cql.DynamicRows)})
 		require.Error(t, err)
 		for i := 0; i < 2; i++ {
 			rows, err := seed.RunConditional(context.Background(), cql.CASRows(cql.DynamicRows))
@@ -163,14 +163,14 @@ func TestConditional(t *testing.T) {
 		for _, batch := range []bool{false, true} {
 			if batch {
 				b := &gocql.Batch{Kind: cql.LoggedBatch}
-				cassandraAdd(t, b, cassandraDynamicPrepared(t, session, updateCQL, execopt.PrepareOptions{}), updateValues)
+				cassandraAdd(t, b, cassandraDynamicPrepared(t, session, updateCQL), updateValues)
 				rows, e := b.RunConditional(context.Background(), badDecoder)
 				rows.Close()
 				require.Error(t, e)
 			} else {
 				// CAS result columns are known only at execution, so preparing with
 				// a mismatched previous-value decoder succeeds and Run fails.
-				bad, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASResult[bool]]{CQL: updateCQL, Params: cql.DynamicParams, Rows: badDecoder}, execopt.PrepareOptions{})
+				bad, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASResult[bool]]{CQL: updateCQL, Params: cql.DynamicParams, Rows: badDecoder})
 				require.NoError(t, err)
 				rows, e := bad.Run(context.Background(), updateValues)
 				rows.Close()
@@ -238,7 +238,7 @@ func TestConditional(t *testing.T) {
 			valid    bool
 		}{{"Inherit", cql.Option[cql.Consistency]{}, true}, {"Serial", cql.Some(cql.ConsistencySerial), true}, {"Local", cql.Some(cql.ConsistencyLocalSerial), true}, {"NotSerial", cql.Some(cql.ConsistencyQuorum), false}} {
 			t.Run(tc.name, func(t *testing.T) {
-				insert := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id) VALUES (?)", table), execopt.PrepareOptions{})
+				insert := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id) VALUES (?)", table))
 				// Serial consistency is checked when the options are built.
 				options, err := session.CompileOptions(execopt.Options{SerialConsistency: tc.override})
 				if err == nil {

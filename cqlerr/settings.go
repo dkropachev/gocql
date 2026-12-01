@@ -8,15 +8,14 @@ import "errors"
 // UnsupportedSettingError reports a setting that the request, the session or
 // its server cannot honor. The driver returns it filled in; its zero value is
 // an error without detail. A setter or option that the dialect rejects, at
-// config.ConfigBuilder.Build, gocql.Session.CompileOptions, an execution or
-// Prepare, fails with a *cql.ValidationError whose Field names it, wrapping
+// config.ConfigBuilder.Build, gocql.Session.CompileOptions or an execution,
+// fails with a *cql.ValidationError whose Field names it, wrapping
 // this error, so one errors.As for *cql.ValidationError covers every
 // configuration error. It matches errors.ErrUnsupported.
 type UnsupportedSettingError struct {
 	// Setting names what to change: the config.ConfigBuilder setter that
 	// chose the setting, such as "WithCompression" ("New" for the
-	// dialect), or the execopt.Options or execopt.PrepareOptions field,
-	// such as "Keyspace".
+	// dialect), or the execopt.Options field, such as "Now".
 	Setting string
 	// Reason says why it cannot be honored.
 	Reason string

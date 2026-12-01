@@ -44,6 +44,15 @@ type frozenOptions struct {
 // UnsupportedSettingError there, inside a not-executed ExecutionError.
 // It compiles the combination on every call: views cache it.
 func layerOptions(base, over CompiledOptions) (CompiledOptions, error) {
+	layered, err := composeOptions(base, over)
+	// The call fails before anything is sent.
+	return layered, notSent(err)
+}
+
+// composeOptions is layerOptions with the error as compiling returns it,
+// not wrapped in an ExecutionError: the error of a view made by With, which
+// sends nothing.
+func composeOptions(base, over CompiledOptions) (CompiledOptions, error) {
 	if over.p == nil {
 		return base, nil
 	}
@@ -54,7 +63,7 @@ func layerOptions(base, over CompiledOptions) (CompiledOptions, error) {
 	if rt == nil {
 		rt = over.p.rt
 	} else if err := over.sessionError(rt); err != nil {
-		return CompiledOptions{}, notSent(err)
+		return CompiledOptions{}, err
 	}
 	var core *implCluster.Core
 	if rt != nil {
@@ -62,9 +71,7 @@ func layerOptions(base, over CompiledOptions) (CompiledOptions, error) {
 	}
 	// Both were validated and copied when compiled; the values are shared
 	// with them, and NewCompiledOptions copies the payload again.
-	layered, err := NewCompiledOptions(core, overlayOptions(base.p.resolved.InternalOptions, over.p.resolved.InternalOptions))
-	// The call fails before anything is sent.
-	return layered, notSent(err)
+	return NewCompiledOptions(core, overlayOptions(base.p.resolved.InternalOptions, over.p.resolved.InternalOptions))
 }
 
 // layerSlots is how many call options a view keeps laid over its defaults.
@@ -199,7 +206,7 @@ func NewCompiledOptions(session *implCluster.Core, values Options) (CompiledOpti
 	if owner != nil {
 		keyspace = owner.config.Keyspace
 	}
-	resolved.templates = newOptionTemplates(&resolved.InternalProfile, &resolved.InternalOptions, keyspace)
+	resolved.setTemplates(keyspace)
 	return CompiledOptions{p: &frozenOptions{rt: owner, resolved: resolved}}, nil
 }
 
@@ -273,7 +280,7 @@ func (o CompiledOptions) resolveFixed(rt *InternalSessionRuntime) *InternalResol
 	if r.observerHooks == nil && overridesObserver(&r.InternalOptions) {
 		r.observerHooks = executionHooks(rt, &r.InternalOptions)
 	}
-	r.templates = newOptionTemplates(&r.InternalProfile, &r.InternalOptions, rt.config.Keyspace)
+	r.setTemplates(rt.config.Keyspace)
 	return r
 }
 
@@ -289,7 +296,7 @@ func InternalResolveFor(s *implCluster.Core, o CompiledOptions) InternalResolved
 func (rt *InternalSessionRuntime) InternalSetProfile(profile *settings.Profile) {
 	rt.InternalProfile = profile
 	rt.defaultOptions, _ = resolveOptionValues(profile, Options{})
-	rt.defaultOptions.templates = newOptionTemplates(&rt.defaultOptions.InternalProfile, &rt.defaultOptions.InternalOptions, rt.config.Keyspace)
+	rt.defaultOptions.setTemplates(rt.config.Keyspace)
 }
 
 // checkDialectOptions rejects values that the dialect of a session with

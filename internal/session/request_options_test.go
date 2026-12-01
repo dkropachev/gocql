@@ -14,8 +14,8 @@ import (
 )
 
 // TestRunPagePageSizeDoesNotLeak checks that RunPage's page size applies to
-// that page only: the next execution on the same query sends the page size
-// its options resolve to.
+// that page only: the next execution on the same query, a One, sends the
+// page size One sends.
 func TestRunPagePageSizeDoesNotLeak(t *testing.T) {
 	s, _, peers := runtimeTestSession(t, 1)
 	defer s.Close()
@@ -60,8 +60,9 @@ func TestRunPagePageSizeDoesNotLeak(t *testing.T) {
 		if _, _, err := exec(); err != nil {
 			t.Fatal(err)
 		}
-		if size := <-got; size != want {
-			t.Fatalf("One after RunPage sent page size %d, want %d", size, want)
+		// One sends its own page size, not RunPage's.
+		if size := <-got; size != onePageRows {
+			t.Fatalf("One after RunPage sent page size %d, want %d", size, onePageRows)
 		}
 	}
 

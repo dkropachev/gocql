@@ -15,6 +15,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/execopt"
+	implSession "github.com/scylladb/gocql/v2/internal/session"
 	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/retry"
@@ -91,9 +92,9 @@ func cassandraDDL(t testing.TB, s *gocql.Session, stmt string) {
 		t.Fatal(err)
 	}
 }
-func cassandraPrepared[P, R any, O fixturePrepareOptions](t testing.TB, s *gocql.Session, statement cql.Statement[P, R], options O) *gocql.Prepared[P, R] {
+func cassandraPrepared[P, R any](t testing.TB, s *gocql.Session, statement cql.Statement[P, R], options ...implSession.PrepareOptions) *gocql.Prepared[P, R] {
 	t.Helper()
-	p, err := prepareFixture(context.Background(), s, statement, options)
+	p, err := prepareFixture(context.Background(), s, statement, options...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func cassandraReadOne[P, R any, O fixtureOptions](t testing.TB, s *gocql.Session
 	if !rows.NextInto(&cur) {
 		t.Fatalf("expected one row: %v", rows.Err())
 	}
-	row, err := rows.Clone()
+	row, err := rows.CloneRow()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,13 +160,13 @@ func cassandraAdd[P, R any](t testing.TB, batch *gocql.Batch, p *gocql.Prepared[
 		t.Fatal(err)
 	}
 }
-func cassandraDynamicPrepared[O fixturePrepareOptions](t testing.TB, s *gocql.Session, stmt string, options O) *gocql.Prepared[[]cql.Value, cql.DynamicRow] {
+func cassandraDynamicPrepared(t testing.TB, s *gocql.Session, stmt string, options ...implSession.PrepareOptions) *gocql.Prepared[[]cql.Value, cql.DynamicRow] {
 	t.Helper()
-	return cassandraPrepared(t, s, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: stmt, Params: cql.DynamicParams, Rows: cql.DynamicRows}, options)
+	return cassandraPrepared(t, s, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: stmt, Params: cql.DynamicParams, Rows: cql.DynamicRows}, options...)
 }
-func cassandraWritePrepared[O fixturePrepareOptions](t testing.TB, s *gocql.Session, stmt string, options O) *gocql.Prepared[[]cql.Value, cql.EmptyRow] {
+func cassandraWritePrepared(t testing.TB, s *gocql.Session, stmt string, options ...implSession.PrepareOptions) *gocql.Prepared[[]cql.Value, cql.EmptyRow] {
 	t.Helper()
-	return cassandraPrepared(t, s, cql.Statement[[]cql.Value, cql.EmptyRow]{CQL: stmt, Params: cql.DynamicParams}, options)
+	return cassandraPrepared(t, s, cql.Statement[[]cql.Value, cql.EmptyRow]{CQL: stmt, Params: cql.DynamicParams}, options...)
 }
 func cassandraRows[P any, O fixtureOptions](t testing.TB, s *gocql.Session, p *gocql.Prepared[P, cql.DynamicRow], value P, options O) []cql.DynamicRow {
 	t.Helper()
@@ -177,7 +178,7 @@ func cassandraRows[P any, O fixtureOptions](t testing.TB, s *gocql.Session, p *g
 	var result []cql.DynamicRow
 	var cur cql.DynamicRow
 	for rows.NextInto(&cur) {
-		row, err := rows.Clone()
+		row, err := rows.CloneRow()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -344,7 +345,7 @@ func (fullNameCodec) Decode(r cql.ValueReader) (FullName, error) {
 func (fullNameCodec) Clone(n FullName) FullName { return n }
 func cassandraCASPrepared[R any](t testing.TB, s *gocql.Session, stmt string, decoder cql.RowDecoder[R]) *gocql.Prepared[[]cql.Value, cql.CASResult[R]] {
 	t.Helper()
-	return cassandraPrepared(t, s, cql.Statement[[]cql.Value, cql.CASResult[R]]{CQL: stmt, Params: cql.DynamicParams, Rows: cql.CASRows(decoder)}, execopt.PrepareOptions{})
+	return cassandraPrepared(t, s, cql.Statement[[]cql.Value, cql.CASResult[R]]{CQL: stmt, Params: cql.DynamicParams, Rows: cql.CASRows(decoder)})
 }
 
 func cassandraUUID(text string) cql.UUID {

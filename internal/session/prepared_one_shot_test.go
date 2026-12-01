@@ -154,8 +154,9 @@ func TestPreparedOneShot(t *testing.T) {
 				pageSize    int32
 			}{
 				{quorum, cql.ConsistencyQuorum, 7},
-				{two, cql.ConsistencyTwo, defaults.PageSize},
-				{CompiledOptions{}, defaults.Consistency, defaults.PageSize},
+				// One sends onePageRows where no options set a page size.
+				{two, cql.ConsistencyTwo, onePageRows},
+				{CompiledOptions{}, defaults.Consistency, onePageRows},
 				{quorum, cql.ConsistencyQuorum, 7},
 			} {
 				errs := make(chan error, 1)

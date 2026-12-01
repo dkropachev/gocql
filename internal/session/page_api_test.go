@@ -59,7 +59,7 @@ func TestPageAPI(t *testing.T) {
 			if n := (publicPage[cql.Bytes]{}).Remaining(); n != 0 {
 				t.Fatalf("Remaining of the zero Page = %d, want 0", n)
 			}
-			clone, err := page.Clone()
+			clone, err := page.CloneRow()
 			if err != nil {
 				t.Fatal(err)
 			}
