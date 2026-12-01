@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -93,6 +94,14 @@ type AttemptFailure struct {
 	// Address is the host:port the attempt was sent to, or the socket path
 	// of a Unix socket connection, which is why it is text.
 	Address string
+	// AddrPort is Address as an IP address and port, as in
+	// routing.AttemptStart.AddrPort, and the zero AddrPort for a Unix socket
+	// connection or an attempt without a connection.
+	AddrPort netip.AddrPort
+	// Datacenter and Rack are the location of the host the attempt was sent
+	// to, as in routing.AttemptStart, and empty when the host has not
+	// reported one.
+	Datacenter, Rack string
 	// Attempt is the 1-based attempt number.
 	Attempt int
 	// Target is the host the attempt was sent to and, when the host is
@@ -168,7 +177,7 @@ const maxRenderedAttempts = 3
 // ExecutionError is returned when a request fails after all its attempts.
 // It wraps Err only: errors.Is and errors.As see why the request stopped,
 // not what an earlier attempt failed with. Read Attempts for those, or
-// FinalAttempt for the attempt Err came from; FindAttempt finds the attempt
+// FinalAttempt for the attempt Err came from; AttemptFailureAs finds the attempt
 // that failed with an error of a given type.
 //
 // The driver returns it filled in; NewExecutionError builds one for tests.
@@ -260,17 +269,17 @@ func (e *ExecutionError) finalAttempt() int {
 	return -1
 }
 
-// FindAttempt finds the newest attempt of the request that failed with err
+// AttemptFailureAs finds the newest attempt of the request that failed with err
 // whose error holds one of type T, as errors.AsType finds it, and returns
 // that error and the attempt. It reports false when err holds no
 // ExecutionError or no attempt failed with a T. Unlike AttemptAs, which also
 // searches err's own tree, it reports which attempt failed, so a caller can
 // tell the host that answered Unavailable from the one that timed out:
 //
-//	if unavailable, attempt, ok := cqlerr.FindAttempt[*cqlerr.UnavailableError](err); ok {
+//	if unavailable, attempt, ok := cqlerr.AttemptFailureAs[*cqlerr.UnavailableError](err); ok {
 //		log.Printf("%s: %d of %d replicas alive", attempt.Address, unavailable.Alive, unavailable.Required)
 //	}
-func FindAttempt[T error](err error) (T, AttemptFailure, bool) {
+func AttemptFailureAs[T error](err error) (T, AttemptFailure, bool) {
 	if request, ok := errors.AsType[*ExecutionError](err); ok {
 		for i := len(request.Attempts) - 1; i >= 0; i-- {
 			if found, ok := errors.AsType[T](request.Attempts[i].Err); ok {

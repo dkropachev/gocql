@@ -5,6 +5,7 @@ package cqlerr
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/scylladb/gocql/v2/cql"
 )
@@ -26,21 +27,75 @@ var (
 	ErrNoCurrentRow = errors.New("gocql: no current row")
 )
 
-// SchemaChangedError reports that a prepared statement's bound parameters
-// changed between executions.
+// SchemaChangedError reports that a schema change invalidated a prepared
+// statement: preparing it again on a host, or continuing a row stream, found
+// what the statement was compiled for changed, as Reason says. The request
+// was not sent. Prepare the statement again; this *Prepared keeps failing.
 //
 // The driver returns it filled in; its zero value is an error without detail.
 type SchemaChangedError struct {
-	// Statement is the statement's CQL text.
+	// Statement is the statement's CQL text when the session was
+	// configured with config.ConfigBuilder.WithErrorStatementText, cut to
+	// that setting's limit as ExecutionError.Statement is, and empty
+	// otherwise. Error does not print it; the ExecutionError that holds this
+	// error names the statement under the same setting.
 	Statement string
 	// Previous holds the bound parameters the statement had, and Current
-	// those the server now reports.
+	// those the server now reports. They differ when Reason is
+	// SchemaChangedParameters.
 	Previous, Current cql.Columns
+	// Reason is what changed.
+	Reason SchemaChangedReason
 }
 
-// Error names the statement whose parameters changed.
+// Error says that a schema change invalidated the prepared statement, and
+// why.
 func (e *SchemaChangedError) Error() string {
-	return "gocql: bound parameter schema changed for " + e.Statement
+	return "gocql: schema change invalidated the prepared statement: " + e.Reason.String() + "; prepare it again"
+}
+
+// SchemaChangedReason is what a schema change changed in a prepared
+// statement; see SchemaChangedError. The zero value reports an unspecified
+// change. Later releases may add values, so a switch over them needs a
+// default case.
+type SchemaChangedReason uint8
+
+// Reasons of a SchemaChangedError.
+const (
+	// SchemaChangedParameters reports that the bound parameters' names,
+	// types or order changed.
+	SchemaChangedParameters SchemaChangedReason = iota + 1
+	// SchemaChangedRouting reports that the statement's routing changed:
+	// the order of its partition key parameters, its keyspace or table, or
+	// the table's partitioner.
+	SchemaChangedRouting
+	// SchemaChangedKind reports that the server now classifies the
+	// statement differently, as conditional or not
+	// (cql.StatementKind).
+	SchemaChangedKind
+	// SchemaChangedDependency reports that a table or user-defined type the
+	// statement depends on changed while a row stream that had already
+	// returned rows still needed it.
+	SchemaChangedDependency
+)
+
+// String describes the change, or returns SchemaChangedReason(n) for a value
+// it does not define.
+func (r SchemaChangedReason) String() string {
+	switch r {
+	case 0:
+		return "schema changed"
+	case SchemaChangedParameters:
+		return "bound parameters changed"
+	case SchemaChangedRouting:
+		return "partition key, table or partitioner changed"
+	case SchemaChangedKind:
+		return "statement kind changed"
+	case SchemaChangedDependency:
+		return "a table or type it depends on changed during a row stream"
+	default:
+		return fmt.Sprintf("SchemaChangedReason(%d)", uint8(r))
+	}
 }
 
 // Kind returns KindInvalid.

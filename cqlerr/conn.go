@@ -40,7 +40,7 @@ var (
 	// the connection, such as a broken frame or a failed heartbeat, the
 	// error a request reports matches both ErrConnectionClosed and that
 	// failure.
-	ErrConnectionClosed = errors.New("gocql: connection closed waiting for response")
+	ErrConnectionClosed = errors.New("gocql: connection closed")
 	// ErrNoStreams reports that the connection had no free stream ID for
 	// the request, so it was not sent.
 	ErrNoStreams = errors.New("gocql: no streams available on connection")

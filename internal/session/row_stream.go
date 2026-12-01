@@ -601,7 +601,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			// and validates the same canonical input, then sends the next page
 			// state; it never replays a page that has exposed caller output.
 			if s.Info().OutputStarted && !s.state.More() {
-				return &cqlerr.SchemaChangedError{Statement: request.statement, Previous: request.InternalValues.Columns, Current: request.InternalPrepared().InternalParameters}
+				return InternalRuntimeFor(s.privateStorage.session).schemaChanged(request.statement, cqlerr.SchemaChangedDependency, request.InternalValues.Columns, request.InternalPrepared().InternalParameters)
 			}
 			conn := s.privateStorage.reservation.InternalConn
 			if err := s.privateStorage.reservation.InternalClose(true); err != nil {

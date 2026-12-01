@@ -4,6 +4,8 @@
 package metadata
 
 import (
+	"strconv"
+
 	"github.com/scylladb/gocql/v2/cql"
 )
 
@@ -26,4 +28,14 @@ type Target struct {
 	// conditional request, or one with SERIAL or LOCAL_SERIAL consistency,
 	// stays on ShardID regardless.
 	AnyShardFallback bool
+}
+
+// String returns the host ID, followed by "/shard" and the shard when ShardID
+// is set, as in "<host ID>/shard3", the form error messages name an
+// attempt's shard in. AnyShardFallback is not shown.
+func (t Target) String() string {
+	if !t.ShardID.Set {
+		return t.HostID.String()
+	}
+	return t.HostID.String() + "/shard" + strconv.FormatUint(uint64(t.ShardID.Value), 10)
 }

@@ -17,7 +17,7 @@ import (
 
 func TestKindOf(t *testing.T) {
 	t.Parallel()
-	server := func(code ErrorCode) error { return NewOtherServerError(code, "") }
+	server := func(code ErrorCode) error { return &OtherServerError{code: code} }
 	overloaded := newQueryError(queryErrorState{InternalErr: server(CodeOverloaded), InternalPotentiallyExecuted: true})
 	dial := &net.OpError{Op: "dial", Err: errors.New("connection refused")}
 	for _, test := range []struct {
@@ -107,4 +107,51 @@ func typedRowError() error {
 func structRowError() error {
 	_, err := cql.RowOf[struct{ V int32 }]().Compile(cql.NewColumns(cql.ColumnSpec{Name: "v", Type: cql.TextType}))
 	return err
+}
+
+// TestErrorCodeKind checks that a code's Kind is the one KindOf reports for
+// the error the driver decodes for it, and that NewOtherServerError refuses
+// the codes that have a type of their own.
+func TestErrorCodeKind(t *testing.T) {
+	t.Parallel()
+	typed := map[ErrorCode]error{
+		CodeUnavailable: &UnavailableError{}, CodeWriteTimeout: &WriteTimeoutError{},
+		CodeReadTimeout: &ReadTimeoutError{}, CodeAlreadyExists: &AlreadyExistsError{},
+		CodeUnprepared: &UnpreparedError{}, CodeReadFailure: &ReadFailureError{},
+		CodeWriteFailure: &WriteFailureError{}, CodeFunctionFailure: &FunctionFailureError{},
+		CodeCASWriteUnknown: &CASWriteUnknownError{},
+	}
+	for _, code := range []ErrorCode{
+		CodeServer, CodeProtocol, CodeBadCredentials, CodeUnavailable,
+		CodeOverloaded, CodeBootstrapping, CodeTruncate, CodeWriteTimeout,
+		CodeReadTimeout, CodeReadFailure, CodeFunctionFailure, CodeWriteFailure,
+		CodeCDCWriteFailure, CodeCASWriteUnknown, CodeSyntax, CodeUnauthorized,
+		CodeInvalid, CodeConfig, CodeAlreadyExists, CodeUnprepared, 0x7777,
+	} {
+		if err, ok := typed[code]; ok {
+			if got := KindOf(err); code.Kind() != got {
+				t.Errorf("%v: Kind() = %v, KindOf(%T) = %v", code, code.Kind(), err, got)
+			}
+			if !errors.Is(err, code) {
+				t.Errorf("%T does not match %v", err, code)
+			}
+			func() {
+				defer func() {
+					if recover() == nil {
+						t.Errorf("NewOtherServerError(%v) did not panic", code)
+					}
+				}()
+				NewOtherServerError(code, "")
+			}()
+			continue
+		}
+		if got := KindOf(NewOtherServerError(code, "")); code.Kind() != got {
+			t.Errorf("%v: Kind() = %v, KindOf = %v", code, code.Kind(), got)
+		}
+	}
+	// A 0xF000 the server did not negotiate as its rate limit code is an
+	// OtherServerError the driver decodes, so a test can build one.
+	if got := KindOf(NewOtherServerError(CodeRateLimitReached, "")); CodeRateLimitReached.Kind() != got {
+		t.Errorf("CodeRateLimitReached: Kind() = %v, KindOf = %v", CodeRateLimitReached.Kind(), got)
+	}
 }

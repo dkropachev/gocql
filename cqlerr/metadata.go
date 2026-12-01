@@ -164,3 +164,9 @@ func (e *SchemaAgreementError) Error() string {
 
 // Unwrap returns Err; KindOf and ExecutionStatusOf classify it.
 func (e *SchemaAgreementError) Unwrap() error { return e.Err }
+
+// Kind returns the kind of Err, which KindOf also reports for the
+// SchemaAgreementError: KindTimeout when the agreement timeout ran out,
+// KindCanceled for the caller's context, and KindUnknown when Err is nil or
+// unclassified.
+func (e *SchemaAgreementError) Kind() Kind { return KindOf(e.Err) }

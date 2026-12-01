@@ -1724,6 +1724,11 @@ type Attempt struct {
     Context context.Context // the execution's; carries the caller's values
     Err error
     Keyspace, Table string
+    Datacenter, Rack string // the failed attempt's host location
+    Address string // host:port or socket path, as routing.AttemptStart
+    AddrPort netip.AddrPort
+    RequestID uint64 // as routing.AttemptStart
+    Page int // 1-based, as routing.AttemptStart
     Attempt int // 1-based, speculative attempts included
     Idempotent bool
     Consistency cql.Consistency
@@ -1735,7 +1740,8 @@ type Attempt struct {
     Target metadata.Target // the failed attempt's host and shard
     Elapsed time.Duration // since the page's first attempt started
 }
-// Transient Err, and NotExecuted or Idempotent and OrdinaryStatement.
+// Transient Err, and NotExecuted or Idempotent and OrdinaryStatement; never
+// an applied schema change whose agreement failed.
 func (a Attempt) Retryable() bool
 type Decision struct { // an invalid decision fails with a ValidationError wrapping Err
     Action Action
@@ -1749,6 +1755,9 @@ type Policy interface { Decide(Attempt) Decision }
 type PolicyFunc func(Attempt) Decision
 type Safe struct { MaxAttempts int } // attempts, speculative ones included; past its server-error rules it retries only when Attempt.Retryable()
 type NeverRetry struct{}                     // stops after the first failed attempt
+// Delays Policy's (nil: Safe{}) retries that set no Delay: Min*2^(Attempt-1)
+// capped at Max (zero: 100ms, 2s), jittered unless NoJitter.
+type Backoff struct { Policy Policy; Min, Max time.Duration; NoJitter bool }
 ```
 
 Built-in routing has a concrete configuration surface. The default profile selects a
@@ -2342,7 +2351,7 @@ message and warnings a server sends; `ExecutionError.StatementKind` records
 the request's resolved statement kind, and `Keyspace` and `Table` its table,
 which `Error` names when it names no statement. `AttemptAs[T](err)` finds an error of
 type `T` in `err`, then in the attempts, newest first, and `AttemptIs(err,
-target)` is its `errors.Is` counterpart; `FindAttempt[T](err)` also returns
+target)` is its `errors.Is` counterpart; `AttemptFailureAs[T](err)` also returns
 the attempt that failed with it. An `ExecutionError` literal reports the most
 severe status of its attempts, or `MaybeExecuted`, the zero status. `ConditionalUnknown(err)` reports a
 conditional request that may have applied, whatever ended it; a SERIAL read
@@ -2358,6 +2367,9 @@ groups any error by `Kind` (`KindTimeout`, `KindUnavailable`, `KindOverloaded`,
 idempotence (`ExecutionError.Idempotent`) and statement kind
 (`OrdinaryStatement` only, as `retry.Attempt.Retryable` requires), for the
 error a call returns; a retry policy reads `retry.Attempt.Retryable()`.
+Neither retries a schema change the server applied whose agreement failed
+(a `SchemaAgreementError` with `Applied`); the caller awaits agreement
+instead. `SchemaAgreementError.Kind()` is its cause's kind.
 Schema agreement, explicit or after a schema change statement, fails with
 `SchemaAgreementError{Applied, Versions, Unreachable, Skipped, Err}`: `Applied` for a
 schema change the server applied (the request is `PartiallyExecuted`), the
@@ -2374,7 +2386,9 @@ which package `cql` defines. Typed driver errors include `ValidationError`,
 `UnsupportedSettingError`, `CodecError` (column/index/nested path and stage),
 `ProtocolError` (offset/stage; one type for frame violations, which have stage
 "frame" and offset -1, and for data that does not decode),
-`SchemaChangedError`, `ServerMismatchError`, `ConnectError` (whose `Stage` is
+`SchemaChangedError` (whose `Reason` is a `SchemaChangedReason`:
+parameters, routing, statement kind or a dependency; its `Statement` follows
+`WithErrorStatementText` and its message never names it), `ServerMismatchError`, `ConnectError` (whose `Stage` is
 a `ConnectStage`: `StageControlConnection` or `StageConnectionPools`), `HostError`,
 `PartialRefreshError`, `NoHostsError`, `SchemaAgreementError`, `StreamCapabilityError` and
 `StreamCapacityError`. `cqlerr` exports only sentinels the driver returns.
@@ -2385,8 +2399,10 @@ per code with its details (`WriteTimeoutError`, `UnavailableError`, ...);
 codes without details are `OtherServerError`. `ErrorCode` is a typed `uint16`
 with one `CodeXxx` constant per native protocol code; it implements `error`,
 and each server error matches its own code, so
-`errors.Is(err, cqlerr.CodeOverloaded)` works through any wrapper.
-Unrecognized future server errors are `OtherServerError` and retain their code
+`errors.Is(err, cqlerr.CodeOverloaded)` works through any wrapper;
+`ErrorCode.Kind()` is the kind `KindOf` reports for the code, and
+`retry.Safe` classifies server errors by code. `NewOtherServerError`, for
+tests, panics for a code the driver always decodes into its own type. Unrecognized future server errors are `OtherServerError` and retain their code
 and message. A read or write failure's `ErrorMap` maps each failed replica's
 `netip.Addr` to a `FailureReason`, a typed `uint16` whose `String` prints the
 server's name, or the number for a code the driver does not name. Invalid lengths and metadata never panic or allocate based on

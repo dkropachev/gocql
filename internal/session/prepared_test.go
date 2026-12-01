@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -553,7 +554,8 @@ func TestPrepared(t *testing.T) {
 					close(release)
 					err := <-second
 					if incompatible {
-						if _, ok := errors.AsType[*cqlerr.SchemaChangedError](err); !ok {
+						// By default the error carries no statement text.
+						if changed, ok := errors.AsType[*cqlerr.SchemaChangedError](err); !ok || changed.Reason != cqlerr.SchemaChangedParameters || changed.Statement != "" {
 							t.Fatal(err)
 						}
 					} else if err != nil {
@@ -1252,9 +1254,22 @@ func TestPrepared(t *testing.T) {
 					}()
 					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 					defer cancel()
+					// Statement text is reported only under
+					// WithErrorStatementText, cut to its limit.
+					InternalRuntimeFor(s).config.ErrorStatementBytes = 4
+					state.InternalStatement = "UPDATE ks.tbl SET v = 1"
 					_, err := InternalRuntimeFor(s).prepareOnConnExpected(ctx, conns[0], state, implModel.EncodedValues{Columns: parameters}, true, old)
-					if _, ok := errors.AsType[*cqlerr.SchemaChangedError](err); !ok {
+					changed, ok := errors.AsType[*cqlerr.SchemaChangedError](err)
+					if !ok {
 						t.Fatal(mode, err)
+					}
+					want := map[string]cqlerr.SchemaChangedReason{
+						"partition-key-order": cqlerr.SchemaChangedRouting, "table": cqlerr.SchemaChangedParameters,
+						"type": cqlerr.SchemaChangedParameters, "partitioner": cqlerr.SchemaChangedRouting,
+						"conditional": cqlerr.SchemaChangedKind,
+					}[mode]
+					if changed.Reason != want || changed.Statement != "UPDA..." || !strings.Contains(changed.Error(), want.String()) || strings.Contains(changed.Error(), "UPDA") {
+						t.Fatalf("%s: Reason %v, Statement %q, message %q; want %v", mode, changed.Reason, changed.Statement, changed.Error(), want)
 					}
 					if state.host(implCql.UUID{15: 1}) != old {
 						t.Fatal("incompatible prepare installed")

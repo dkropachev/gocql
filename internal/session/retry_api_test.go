@@ -22,7 +22,7 @@ func TestRetryAPI(t *testing.T) {
 				code       cqlerr.ErrorCode
 				idempotent bool
 				want       retry.Action
-			}{{cqlerr.CodeOverloaded, true, retry.Next}, {cqlerr.CodeBootstrapping, true, retry.Next}, {cqlerr.CodeOverloaded, false, retry.Next}, {cqlerr.CodeWriteTimeout, false, retry.Stop}, {cqlerr.CodeSyntax, true, retry.Stop}, {cqlerr.CodeInvalid, true, retry.Stop}, {cqlerr.CodeProtocol, true, retry.Stop}} {
+			}{{cqlerr.CodeOverloaded, true, retry.Next}, {cqlerr.CodeBootstrapping, true, retry.Next}, {cqlerr.CodeOverloaded, false, retry.Next}, {cqlerr.CodeTruncate, false, retry.Stop}, {cqlerr.CodeSyntax, true, retry.Stop}, {cqlerr.CodeInvalid, true, retry.Stop}, {cqlerr.CodeProtocol, true, retry.Stop}} {
 				server := cqlerr.NewOtherServerError(test.code, "test error")
 				err := runtimeerrors.NewQueryError(runtimeerrors.QueryErrorState{InternalErr: server, InternalPotentiallyExecuted: true})
 				decision := policy.Decide(retry.Attempt{Err: err, Attempt: 1, Idempotent: test.idempotent, ExecutionStatus: cqlerr.ExecutionStatusOf(err)})

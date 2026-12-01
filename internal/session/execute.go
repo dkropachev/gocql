@@ -443,14 +443,17 @@ func (s *InternalSessionRuntime) prepareHost(ctx, hookCtx context.Context, conn 
 		return nil, &cql.ProtocolError{Stage: "prepare", Err: fmt.Errorf("missing response")}
 	}
 	if !state.InternalParameters.Equal(page.BindColumns()) || !parameters.Equal(page.BindColumns()) {
-		return nil, &cqlerr.SchemaChangedError{Statement: state.InternalStatement, Previous: parameters, Current: page.BindColumns()}
+		return nil, s.schemaChanged(state.InternalStatement, cqlerr.SchemaChangedParameters, parameters, page.BindColumns())
 	}
 	info, err := s.hostPreparedInfo(conn, page, state)
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Equal(info.PartitionKeyIndexes, state.InternalInfo.PartitionKeyIndexes) || info.Keyspace != state.InternalInfo.Keyspace || info.Table != state.InternalInfo.Table || info.StatementKind != state.InternalInfo.StatementKind || len(state.InternalInfo.PartitionKeyIndexes) > 0 && s.Core.PreparedPartitionerName(info.Keyspace, info.Table) != state.partitioner {
-		return nil, &cqlerr.SchemaChangedError{Statement: state.InternalStatement, Previous: state.InternalParameters, Current: page.BindColumns()}
+	if !slices.Equal(info.PartitionKeyIndexes, state.InternalInfo.PartitionKeyIndexes) || info.Keyspace != state.InternalInfo.Keyspace || info.Table != state.InternalInfo.Table || len(state.InternalInfo.PartitionKeyIndexes) > 0 && s.Core.PreparedPartitionerName(info.Keyspace, info.Table) != state.partitioner {
+		return nil, s.schemaChanged(state.InternalStatement, cqlerr.SchemaChangedRouting, state.InternalParameters, page.BindColumns())
+	}
+	if info.StatementKind != state.InternalInfo.StatementKind {
+		return nil, s.schemaChanged(state.InternalStatement, cqlerr.SchemaChangedKind, state.InternalParameters, page.BindColumns())
 	}
 	revision := uint64(1)
 	if flight.previous != nil {

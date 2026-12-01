@@ -982,6 +982,9 @@ package cqlerr
 	type cqlerr.AttemptFailure struct
 		cqlerr.AttemptFailure field Err error
 		cqlerr.AttemptFailure field Address string
+		cqlerr.AttemptFailure field AddrPort net/netip.AddrPort
+		cqlerr.AttemptFailure field Datacenter string
+		cqlerr.AttemptFailure field Rack string
 		cqlerr.AttemptFailure field Attempt int
 		cqlerr.AttemptFailure field Target metadata.Target
 		cqlerr.AttemptFailure field Consistency cql.Consistency
@@ -991,6 +994,7 @@ package cqlerr
 		cqlerr.AttemptFailure field Latency time.Duration
 		cqlerr.AttemptFailure method (T) CQLTrace() (cql.CQLTraceRef, bool)
 		cqlerr.AttemptFailure method (T) String() string
+	func cqlerr.AttemptFailureAs[T error](err error) (T, cqlerr.AttemptFailure, bool)
 	func cqlerr.AttemptIs(err error, target error) bool
 	type cqlerr.CASWriteUnknownError struct
 		cqlerr.CASWriteUnknownError field Consistency cql.Consistency
@@ -1052,6 +1056,7 @@ package cqlerr
 	var cqlerr.ErrUseStmt error
 	type cqlerr.ErrorCode uint16
 		cqlerr.ErrorCode method (T) Error() string
+		cqlerr.ErrorCode method (T) Kind() cqlerr.Kind
 	type cqlerr.ErrorMap map[net/netip.Addr]cqlerr.FailureReason
 	const cqlerr.Executed cqlerr.ExecutionStatus = 3
 	type cqlerr.ExecutionError struct
@@ -1084,7 +1089,6 @@ package cqlerr
 	const cqlerr.FailureReasonReadTooManyTombstones cqlerr.FailureReason = 1
 	const cqlerr.FailureReasonTimeout cqlerr.FailureReason = 2
 	const cqlerr.FailureReasonUnknown cqlerr.FailureReason = 0
-	func cqlerr.FindAttempt[T error](err error) (T, cqlerr.AttemptFailure, bool)
 	type cqlerr.FunctionFailureError struct
 		cqlerr.FunctionFailureError field Keyspace string
 		cqlerr.FunctionFailureError field Function string
@@ -1185,13 +1189,21 @@ package cqlerr
 		cqlerr.SchemaAgreementError field Skipped []cql.UUID
 		cqlerr.SchemaAgreementError field Applied bool
 		cqlerr.SchemaAgreementError method (*T) Error() string
+		cqlerr.SchemaAgreementError method (*T) Kind() cqlerr.Kind
 		cqlerr.SchemaAgreementError method (*T) Unwrap() error
+	const cqlerr.SchemaChangedDependency cqlerr.SchemaChangedReason = 4
 	type cqlerr.SchemaChangedError struct
 		cqlerr.SchemaChangedError field Statement string
 		cqlerr.SchemaChangedError field Previous cql.Columns
 		cqlerr.SchemaChangedError field Current cql.Columns
+		cqlerr.SchemaChangedError field Reason cqlerr.SchemaChangedReason
 		cqlerr.SchemaChangedError method (*T) Error() string
 		cqlerr.SchemaChangedError method (*T) Kind() cqlerr.Kind
+	const cqlerr.SchemaChangedKind cqlerr.SchemaChangedReason = 3
+	const cqlerr.SchemaChangedParameters cqlerr.SchemaChangedReason = 1
+	type cqlerr.SchemaChangedReason uint8
+		cqlerr.SchemaChangedReason method (T) String() string
+	const cqlerr.SchemaChangedRouting cqlerr.SchemaChangedReason = 2
 	type cqlerr.ServerError interface (sealed)
 		cqlerr.ServerError method Code() cqlerr.ErrorCode
 		cqlerr.ServerError method Error() string
@@ -1668,6 +1680,7 @@ package metadata
 		metadata.Target field HostID cql.UUID
 		metadata.Target field ShardID cql.Option[uint32]
 		metadata.Target field AnyShardFallback bool
+		metadata.Target method (T) String() string
 	type metadata.TokenRange struct
 		metadata.TokenRange field Replicas []metadata.Replica
 		metadata.TokenRange field Start int64
@@ -1813,6 +1826,10 @@ package retry
 		retry.Attempt field Table string
 		retry.Attempt field Datacenter string
 		retry.Attempt field Rack string
+		retry.Attempt field Address string
+		retry.Attempt field AddrPort net/netip.AddrPort
+		retry.Attempt field RequestID uint64
+		retry.Attempt field Page int
 		retry.Attempt field Attempt int
 		retry.Attempt field InFlight int
 		retry.Attempt field Started int
@@ -1825,6 +1842,12 @@ package retry
 		retry.Attempt field Target metadata.Target
 		retry.Attempt field Elapsed time.Duration
 		retry.Attempt method (T) Retryable() bool
+	type retry.Backoff struct
+		retry.Backoff field Policy retry.Policy
+		retry.Backoff field Min time.Duration
+		retry.Backoff field Max time.Duration
+		retry.Backoff field NoJitter bool
+		retry.Backoff method (T) Decide(a retry.Attempt) retry.Decision
 	type retry.Decision struct
 		retry.Decision field Delay time.Duration
 		retry.Decision field Action retry.Action
