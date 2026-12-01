@@ -1488,7 +1488,7 @@ also interrupts active streams; already written caller output remains valid.
 // executing session's default profile.
 func (s *Session) CompileOptions(execopt.Options) (execopt.CompiledOptions, error)
 func (s *Session) MustCompileOptions(execopt.Options) execopt.CompiledOptions // panics on error
-func (s *Session) DefaultProfile() config.Profile // derive per-call profiles: DefaultProfile().Builder()
+func (s *Session) DefaultProfile() config.Profile // the session's defaults, which Options override field by field
 
 // package execopt
 type CompiledOptions struct { /* frozen, resolved options */ }
@@ -1503,7 +1503,6 @@ type Options struct {
     Prefetch cql.Option[bool]                     // replaces the profile's prefetch
     Idempotent cql.Option[bool]                   // overrides cql.Statement.Idempotent and Profile.Idempotent
     Now cql.Option[time.Time]                     // server's now, sent in Unix seconds; outside int32 rejected
-    Keyspace string
     CQLTrace cql.Option[bool]                     // server-side CQL tracing; Some(false) clears a view's
     CustomPayload []cql.PayloadEntry
     Target cql.Option[metadata.Target]            // pins host and shard; laid over a view as a unit
@@ -1577,7 +1576,9 @@ Invalid values fail in Session.CompileOptions, the Worker constructor, or a
 call whose options laid over a view's defaults do not combine, before any
 execution. A worker uses its options as resolved when it is created; options
 passed per call use the resolution CompileOptions made. A zero execopt.Options inherits the selected session profile, is non-idempotent, and has
-no tracing/timestamp/keyspace override. Override validation returns typed
+no tracing/timestamp override. Options have no keyspace: an unprepared
+statement qualifies its table names, and a prepared one runs in the keyspace
+it was prepared in. Override validation returns typed
 errors, not panics. A profile is assembled by a `ProfileBuilder`, which
 `ProfileBuilder.Validate` and `WithDefaultProfile` check; a `Profile` is a
 read-only snapshot whose settings are read with methods, so no literal can
@@ -1599,8 +1600,8 @@ parameters are copied into the batch when AddToBatch appends them. Returned Resu
 payloads use owned storage, because Result outlives pages; this explicit escape
 is an ownership conversion, not a per-cell receive copy.
 
-Keyspace affects prepare/cache identity and v5 QUERY/BATCH flags; an
-incompatible post-bind override is rejected. v3/v4 nondefault keyspace requires
+execopt.PrepareOptions.Keyspace affects prepare/cache identity. v3/v4
+nondefault keyspace requires
 a qualified CQL statement or a session established in that keyspace. No
 concurrently mutable session-wide USE operation exists. Host pinning still
 validates host eligibility; a shard ID is strict unless metadata.Target.AnyShardFallback

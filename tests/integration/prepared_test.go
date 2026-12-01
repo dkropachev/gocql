@@ -124,12 +124,12 @@ func TestPrepared(t *testing.T) {
 			for i, keyspace := range []string{fixtureKeyspace(""), ks} {
 				batch := &gocql.Batch{Kind: cql.LoggedBatch}
 				cassandraAdd(t, batch, cassandraWritePrepared(t, session, insert, execopt.PrepareOptions{Keyspace: keyspace}), []cql.Value{cql.IntValue(int32(i + 1))})
-				cassandraBatch(t, session, batch, execopt.Options{Keyspace: keyspace})
+				cassandraBatch(t, session, batch, execopt.Options{})
 			}
 			for i, keyspace := range []string{fixtureKeyspace(""), ks} {
 				prepared := cassandraPrepared(t, session, cql.Statement[cql.EmptyParams, int32]{CQL: "SELECT * FROM " + table, Params: cql.NoParams, Rows: cql.OneColumn(cql.Int32Codec)}, execopt.PrepareOptions{Keyspace: keyspace})
 				require.Equal(t, keyspace, prepared.Info().Keyspace)
-				require.Equal(t, int32(i+1), cassandraReadOne(t, session, prepared, cql.EmptyParams{}, execopt.Options{Keyspace: keyspace}))
+				require.Equal(t, int32(i+1), cassandraReadOne(t, session, prepared, cql.EmptyParams{}, execopt.Options{}))
 			}
 		})
 	})

@@ -35,7 +35,7 @@ func (snapshotRouting) Fallback(routing.Info, *metadata.Snapshot) routing.Plan {
 func TestPublicOptionsSnapshot(t *testing.T) {
 	payload := []byte("original")
 	want := execopt.Options{
-		Retry: retry.Safe{MaxAttempts: 7}, Speculation: retry.NoSpeculation{}, Keyspace: "ks",
+		Retry: retry.Safe{MaxAttempts: 7}, Speculation: retry.NoSpeculation{},
 		Routing:          snapshotRouting{"own"},
 		CustomPayload:    []cql.PayloadEntry{{Key: "key", Value: payload}},
 		ExecutionTimeout: cql.Some(time.Second), PageTimeout: cql.Some(2 * time.Second),

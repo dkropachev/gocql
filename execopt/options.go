@@ -10,7 +10,7 @@
 // (config.ConfigBuilder.WithDefaultProfile), and each Options field that is
 // set overrides the matching field of that profile: a cql.Option whose Set
 // is true, a non-nil Retry, Speculation, Routing or CQLTraceSampler, a
-// non-empty Keyspace or CustomPayload, and a non-zero PageSize. A field left
+// non-empty CustomPayload, and a non-zero PageSize. A field left
 // unset keeps the session's value, so options never reset a setting they do
 // not name. Idempotent, when set, overrides the statement's
 // cql.Statement.Idempotent and the profile's Idempotent.
@@ -99,12 +99,6 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// no option for a write timestamp: name it in the statement, with USING
 	// TIMESTAMP ? bound to a parameter.
 	Now cql.Option[time.Time]
-	// Keyspace replaces the session's keyspace for the execution; empty keeps
-	// it. Only native protocol 5 (CassandraV5) carries a request's keyspace:
-	// on a ScyllaV4 or CassandraV4 session, a keyspace other than the
-	// session's fails Session.CompileOptions and every execution with a
-	// cqlerr.UnsupportedSettingError. Qualify the table names instead.
-	Keyspace string
 	// CQLTrace, set true, asks the cluster to record a CQL trace session of
 	// every attempt in system_traces. cql.Result.CQLTraces names the
 	// sessions, failed attempts' included; package cqltrace reads them. Set
@@ -274,7 +268,7 @@ type IncrementalLimits struct {
 func publicOptions(o implSession.Options) Options {
 	v := Options{
 		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.PublicPolicy(o.Routing),
-		CQLTraceSampler: o.CQLTraceSampler, Observer: o.Observer, Keyspace: o.Keyspace,
+		CQLTraceSampler: o.CQLTraceSampler, Observer: o.Observer,
 		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout,
 		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, Target: o.Target,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,

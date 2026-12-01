@@ -1480,7 +1480,6 @@ package execopt
 		execopt.Options field Prefetch cql.Option[bool]
 		execopt.Options field Idempotent cql.Option[bool]
 		execopt.Options field Now cql.Option[time.Time]
-		execopt.Options field Keyspace string
 		execopt.Options field CQLTrace cql.Option[bool]
 		execopt.Options field CQLTraceSampler func(routing.Info) bool
 		execopt.Options field CustomPayload []cql.PayloadEntry

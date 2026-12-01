@@ -282,6 +282,10 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 // one small allocation, and neither the view nor p needs closing. Keep a
 // view per set of defaults, as a statement read at QUORUM in one place and
 // at ONE in another, rather than passing the options on every call.
+//
+// A view's defaults do not apply to the members it adds to a batch with
+// AddToBatch, Idempotent among them: a batch runs with the options passed to
+// Batch.Exec, Batch.Apply or Batch.RunConditional.
 func (p *Prepared[P, R]) With(defaults execopt.CompiledOptions) *Prepared[P, R] {
 	return (*Prepared[P, R])(p.internal().With(implSession.CompiledOptions(defaults)))
 }
@@ -290,7 +294,9 @@ func (p *Prepared[P, R]) With(defaults execopt.CompiledOptions) *Prepared[P, R] 
 // concurrency-safe and take no pooled query, but appending to one batch
 // requires exclusive ownership of it. A batch that holds members of another
 // session, or already holds MaxBatchStatements, is rejected with a
-// *cql.ValidationError and left unchanged.
+// *cql.ValidationError and left unchanged. The defaults of a view made by
+// With, such as its Idempotent, do not apply to the member: the batch's
+// options are those passed to Batch.Exec, Batch.Apply or Batch.RunConditional.
 func (p *Prepared[P, R]) AddToBatch(batch *Batch, value P) error {
 	return p.internal().AddToBatch((*implSession.Batch)(batch), value)
 }

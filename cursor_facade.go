@@ -229,7 +229,7 @@ func (r *RowStream[R]) NextInto(dst *R) bool { return (*implSession.RowStream[R]
 // the yielded pointer is the same for every row and its storage, grown
 // within execopt.StreamOptions.MaxGrowBytes, is reused; unlike Rows.All(nil),
 // whose rows are owned copies, copy what must outlive the iteration. With
-// MaxGrowBytes cql.Some(int64(0)) that R has no capacity, and the first row
+// MaxGrowBytes cql.Some(0) that R has no capacity, and the first row
 // that needs some fails with a cql.StreamCapacityError. An error is yielded
 // once, as (nil, err), and ends the iteration. The stream is closed when
 // the loop ends, early or not, so breaking out of the loop, or a panic in

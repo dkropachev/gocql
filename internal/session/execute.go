@@ -872,21 +872,12 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	if request.connection != nil && !implCluster.InternalConnectionOwnedBy(request.connection, s) {
 		return nil, nil, nil, cqltype.TypeValidation("connection", "connection belongs to another session")
 	}
-	request.keyspace = values.Keyspace
+	request.keyspace = b.privateStorage.InternalRequest.keyspace
 	if request.keyspace == "" {
-		request.keyspace = b.privateStorage.InternalRequest.keyspace
-		if request.keyspace == "" {
-			request.keyspace = implCluster.SessionData(s).InternalCfg.Keyspace
-		}
-	}
-	if values.Keyspace != "" && request.routing.Keyspace != "" && values.Keyspace != request.routing.Keyspace {
-		return nil, nil, nil, cqltype.TypeValidation("keyspace", "override differs from bound statement")
+		request.keyspace = implCluster.SessionData(s).InternalCfg.Keyspace
 	}
 	if request.routing.Keyspace == "" {
-		request.routing.Keyspace = values.Keyspace
-		if request.routing.Keyspace == "" {
-			request.routing.Keyspace = implCluster.SessionData(s).InternalCfg.Keyspace
-		}
+		request.routing.Keyspace = implCluster.SessionData(s).InternalCfg.Keyspace
 	}
 	request.routing.Consistency = resolved.InternalProfile.Consistency
 	request.routing.Target = values.Target

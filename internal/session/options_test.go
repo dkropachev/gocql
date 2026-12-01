@@ -185,7 +185,7 @@ func TestOptions(t *testing.T) {
 		t.Run("EncodedAtResolution", func(t *testing.T) {
 			own := settings.InternalDefaultProfile()
 			own.PageSize = 10
-			o := testOptions(withProfile(Options{Keyspace: "ks"}, &own))
+			o := testOptions(withProfile(Options{}, &own))
 			resolved := o.p.resolved
 			if resolved.templates == nil {
 				t.Fatal("options resolved without templates")
@@ -193,9 +193,6 @@ func TestOptions(t *testing.T) {
 			for version := byte(4); version <= 5; version++ {
 				for _, ts := range []bool{false, true} {
 					w := &model.AttemptRequest{PageSize: 10, DefaultTimestamp: ts, SerialConsistency: own.SerialConsistency.Value}
-					if version == 5 {
-						w.Keyspace = "ks"
-					}
 					want := &resolved.templates[version-4][0]
 					if ts {
 						want = &resolved.templates[version-4][1]

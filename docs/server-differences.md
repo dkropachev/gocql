@@ -71,7 +71,7 @@ when the server reports it, is a documented no-op on the other dialect.
 | `config.Metadata.ServerTimeout`, positive (`USING TIMEOUT`) | ScyllaV4 | `ConfigBuilder.Build` fails; zero is accepted | `settings.Config.Validate`; `internal/transport/metadata_execution.go` still rejects it per query for a `ServerAny` session |
 | `execopt.Options.Target` with a `ShardID` | ScyllaV4 | `Session.CompileOptions` fails; options compiled for another session fail on execution | `checkDialectOptions` in `NewCompiledOptions` and `admit` (`internal/session`) |
 | `execopt.Options.Now` | CassandraV5 | As a shard | As a shard |
-| `execopt.Options.Keyspace` / `execopt.PrepareOptions.Keyspace` other than the session's | CassandraV5 | Fails each attempt or the PREPARE before it is sent, unless the statement names its keyspace (`ValidationError`) | `newAttempt` and `prepareTyped` (`internal/session/execute.go`) |
+| `execopt.PrepareOptions.Keyspace` other than the session's | CassandraV5 | `Prepare` fails before it is sent (`UnsupportedSettingError`) | `checkKeyspaceOption` in `prepareStatement` (`internal/session`) |
 | Shard awareness: `config.PerShard` `Connections`, `MaxExcess` | ScyllaV4 | Apply per node: a Cassandra node counts as one shard | Pool |
 | Shard-aware port: `config.PerShard.ShardAwarePort` | ScyllaV4 | No-op: Cassandra has no shard-aware port | Pool |
 | `config.PerShard.SourcePorts` | ScyllaV4 | `ConfigBuilder.Build` fails | `applyPool` (`config/pool.go`) |

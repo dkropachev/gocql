@@ -180,9 +180,8 @@ off, such as a stall timeout.
 TLS with a `config.TLS` holding a `crypto/tls` config, authentication with
 `auth.Password`, `auth.PasswordFunc` for rotating credentials, or an
 `auth.Provider`, and
-routing/retry/speculation through `WithDefaultProfile` or a per-execution
-`*config.Profile`, built with `config.NewProfile` (a `config.Profile` literal is
-rejected).
+routing/retry/speculation through `WithDefaultProfile`, and per execution
+through the `Routing`, `Retry` and `Speculation` fields of `execopt.Options`.
 Per-execution settings are written as plain `execopt.Options` values (package
 `github.com/scylladb/gocql/v2/execopt`), for example
 `execopt.Options{PageSize: 100}`, and compiled once into `execopt.CompiledOptions`,

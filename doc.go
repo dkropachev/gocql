@@ -52,8 +52,8 @@
 // Worker, with the statement's options: p.With(options).Worker() fixes others.
 // It resolves its options once and saves the pool hand-off of
 // the one-shot calls (about 2 to 4 percent of client CPU at high
-// concurrency), and has the same calls. A call while a Rows, Page or
-// RowStream of the worker is open, or while another goroutine's call runs,
+// concurrency), and has the same calls. A call while a Rows or Page of
+// the worker is open, or while another goroutine's call runs,
 // returns cqlerr.ErrBusy; a call after an execution that already returned
 // waits until its accepted writes drain. Close stops a worker and returns at
 // once; Wait joins its drain. Do not keep Worker values in a sync.Pool: a

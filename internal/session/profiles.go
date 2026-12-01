@@ -29,7 +29,6 @@ type Options struct {
 	// it.
 	CQLTraceSampler               func(routing2.Info) bool
 	privateStorage                OptionsStorage
-	Keyspace                      string
 	CustomPayload                 []cql.PayloadEntry
 	ExecutionTimeout, PageTimeout cql.Option[time.Duration]
 	Prefetch                      cql.Option[int]

@@ -210,7 +210,7 @@ if !found {
 | `iter.Host()` | `Result.HostID`; `rows.Result().HostID` on an open `Rows` |
 | `query.GetRoutingKey()` | `prepared.Routing(params)`, whose `Token` is the partition's token |
 | `query.Trace(tracer)` | `execopt.Options{CQLTrace: cql.Some(true)}`, then `cqltrace.Fetch`; see [tracing](tracing.md) |
-| a keyspace other than the session's | a qualified table name; on `CassandraV5`, also `execopt.Options{Keyspace: name}` or `execopt.PrepareOptions{Keyspace: name}` |
+| a keyspace other than the session's | a qualified table name; on `CassandraV5`, also `execopt.PrepareOptions{Keyspace: name}` for a prepared statement |
 | `query.Release()` | nothing to release; a reusable `prepared.Worker()` is closed with `Close` |
 
 v1 sent a client timestamp with every request. v2 stamps only ordinary
