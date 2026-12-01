@@ -83,6 +83,11 @@ func referenceKindOf(err error) Kind {
 	if network, ok := errors.AsType[net.Error](err); ok && network.Timeout() {
 		return KindTimeout
 	}
+	if has(ErrPlacementUnknown) {
+		// A metadata lookup ranks below the other driver errors, but above
+		// a connection error.
+		return KindUnavailable
+	}
 	switch {
 	case hasType[*ConnectError](err), hasType[*PartialRefreshError](err), hasType[net.Error](err),
 		has(ErrNoConnections, ErrConnectionClosed, ErrNoStreams,
@@ -134,7 +139,7 @@ func classifiedLeaves() []error {
 		errors.New("unclassified"),
 		context.Canceled, context.DeadlineExceeded, ErrRequestTimeout,
 		ErrClosed, ErrStaleRows, cql.ErrReleased,
-		ErrUseStmt, ErrNoKeyspace, ErrNoTable, ErrBusy, ErrConditionalExec,
+		ErrUseStmt, ErrNoKeyspace, ErrNoTable, ErrPlacementUnknown, ErrBusy, ErrConditionalExec,
 		ErrFrameTooBig, ErrTimeoutNoResponse, ErrReadHeaderTimeout,
 		ErrNoConnections, ErrConnectionClosed, ErrNoStreams,
 		io.EOF, io.ErrUnexpectedEOF, net.ErrClosed, ErrNoCurrentRow, ErrPagingStateLimit,

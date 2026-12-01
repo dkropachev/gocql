@@ -204,6 +204,12 @@ func TestSnapshotFunctionAggregate(t *testing.T) {
 	if _, ok := s.Aggregate("ks", "add", "int", "int"); ok {
 		t.Error("Aggregate found a function")
 	}
+	// The key of a collection argument has no spaces; a lookup with the
+	// server's spacing finds it.
+	ks := &metadata.Keyspace{Functions: map[string]*metadata.Function{"count(map<text,int>,tuple<int,text>)": add}}
+	if _, ok := ks.Function("count", "map<text, int>", "tuple<int, text>"); !ok {
+		t.Error("Function with the server's spacing missed the canonical key")
+	}
 }
 
 // TestSnapshotTableObjects checks ViewNames, TableViews and TableIndexes,

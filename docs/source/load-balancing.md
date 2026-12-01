@@ -47,9 +47,9 @@ the session's locality from `m.Locality()`; one that does not implement it
 uses every host. The built-in policy uses the hosts of its local datacenter,
 its own `Datacenter` or else the session's, and every host with
 `Remote.Allow` or without a local datacenter;
-`routing.SingleTarget` uses its target's host. `routing.Filter` and
-`routing.Prefer` use what the policy they wrap uses, whatever routes they
-drop or reorder, `routing.FilterHosts(p, keep)` the hosts `p` uses that
+`routing.SingleTarget` uses its target's host. `routing.Prefer` uses what
+the policy it wraps uses, whatever routes it reorders,
+`routing.FilterHosts(p, keep)` the hosts `p` uses that
 `keep` accepts, and `routing.Concat` what any of its policies uses. A
 `routing.PlanFunc` uses every host: wrap it in `FilterHosts` to narrow its
 pools. So with
@@ -145,9 +145,13 @@ perform I/O or mutate inputs. A Route is a host and, optionally, a shard
 connection for exactly that shard of that host, or any connection of the host
 when the route has no shard, and does not move to another shard or host on its own;
 moving on is the plan's next Route. A plan takes routes from the snapshot, with
-`routing.HostPlan` (every host, in the order of `Hosts`) and
-`routing.ReplicaPlan` (the replicas of a request's token, each to the shard
-that owns the token when the host's sharding is known), which read the
+`routing.HostPlan` (every host once, in the order of `Hosts` from a host
+that moves one on with each call, so that a policy that tries every host
+spreads its requests across them, as the built-in policy's fallback does)
+and `routing.ReplicaPlan` (the replicas of a request's token, each to the shard
+that owns the token when the host's sharding is known, in placement order on
+every call, since a conditional request must reach the same first replica
+each time), which read the
 snapshot one route per `Next` without copying its hosts, so a plan a request
 abandons after its first route costs little. `routing.Routes` collects a
 plan into a slice, and `AppendReplicaRoutes` appends the replica routes to a
@@ -160,20 +164,33 @@ policy compares routes with them without being given them again. These helpers r
 including hosts the host filter rejects (`Route.Enabled` reports false) and
 hosts that are down (`Route.Usable`, the pool's state now, which can differ
 from the `HostSnapshot.Up` of the snapshot at hand).
-`routing.FilterPlan` drops routes from a plan lazily, and `routing.Routes`
-ranges over one.
+`routing.FilterPlan` drops routes from a plan lazily, such as the routes to
+some shard in a `PlanFunc` for some requests, and `routing.Routes` ranges
+over one. A plan that tries the replicas, then every host, concatenates the
+two plans:
 
-Four combinators wrap whole policies, and forward `Validate` and `Learn` to
+```go
+replicasThenHosts := routing.Concat(
+	routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan { return routing.ReplicaPlan(info, m) }),
+	routing.PlanFunc(func(_ routing.Info, m *metadata.Snapshot) routing.Plan { return routing.HostPlan(m) }),
+)
+```
+
+`HostPlan` does not skip the replicas; `Concat` skips a route an earlier
+plan returned, so a replica is tried again only on any shard after its own
+shard, as the built-in policy's plan does.
+
+Three combinators wrap whole policies, and forward `Validate` and `Learn` to
 the policies they wrap: `routing.FilterHosts(p, keep)` routes only to the
-hosts `keep` accepts and opens pools only for them, `routing.Filter(p, keep)`
-drops the routes `keep` rejects from both `Pick` and `Fallback` but leaves
-the pools as `p` has them, `routing.Prefer(p, prefer)` tries the routes
-`prefer` accepts first, and `routing.Concat(p1, p2, ...)` tries each
-policy's routes in turn, skipping repeats. `Concat` validates when at least
-one of its policies does, since its requests can then take that policy's
-routes, and fails with all their errors, joined, only when none does.
-Excluding hosts is `FilterHosts`'s job, since a host `Filter` drops still
-gets a pool:
+hosts `keep` accepts and opens pools only for them,
+`routing.Prefer(p, prefer)` tries the routes `prefer` accepts first, and
+`routing.Concat(p1, p2, ...)` tries each policy's routes in turn, skipping
+repeats. `Concat` validates when at least one of its policies does, since
+its requests can then take that policy's routes, and fails with all their
+errors, joined, only when none does. A combinator given a nil policy or
+function fails `Validate` with a `cql.ValidationError`, so
+`config.ConfigBuilder.Build` and `Session.CompileOptions` reject it before
+any request. Excluding hosts is `FilterHosts`'s job:
 
 ```go
 // notDC2 is the default policy, except that it never routes to, nor opens
@@ -192,8 +209,9 @@ judges a route and the session's current one when it judges a pool, so it
 can read the session's own datacenter from `Snapshot.Locality`:
 
 ```go
-// local routes to the hosts of the session's local datacenter, in the
-// order of Hosts, and the session opens pools only for them.
+// local routes to the hosts of the session's local datacenter, starting at
+// a different one for each request, and the session opens pools only for
+// them.
 local := routing.FilterHosts(routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
 	return routing.HostPlan(m)
 }), func(m *metadata.Snapshot, h metadata.HostSnapshot) bool {
@@ -321,7 +339,8 @@ Each stage of a request has its own answer:
   ones `routing.ReplicaPlan` routes to, and
   `Snapshot.PartitionReplicas(keyspace, table, key...)` does both.
   `Replica.Target()` pins a request to one of them. A token of a tablet table whose tablet the
-  session has not learned yet is `metadata.ErrPlacementUnknown`;
+  session has not learned yet is `cqlerr.ErrPlacementUnknown`, of
+  `KindUnavailable`, since asking again later can succeed;
   `session.LoadPlacement(ctx, keyspace, table)` reads every tablet of the
   table from `system.tablets` and returns a snapshot that holds them.
   `Snapshot.TokenRanges`, `Snapshot.Hosts` and `Snapshot.HostTokens` describe the ring;

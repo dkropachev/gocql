@@ -193,12 +193,13 @@ type Event struct {
 	// ArgumentTypes lists the argument types of a changed function or
 	// aggregate, and is nil otherwise.
 	ArgumentTypes []string
-	// ConnectionIDs lists the connection IDs whose routes a ClientRoute
-	// event changed, and is nil otherwise.
-	ConnectionIDs []string
-	// HostIDs lists the hosts whose routes a ClientRoute event changed, and
-	// is nil otherwise.
-	HostIDs []cql.UUID
+	// RouteConnectionIDs lists the connection IDs whose routes a
+	// ClientRoute event changed, and is nil otherwise.
+	RouteConnectionIDs []string
+	// RouteHostIDs lists the hosts whose routes a ClientRoute event
+	// changed, and is nil otherwise. A node event names its node with
+	// HostID instead.
+	RouteHostIDs []cql.UUID
 	// Generation is the metadata generation when the event was published.
 	// The session publishes the metadata that reflects a change before it
 	// delivers the change's event, so a snapshot of this generation or later
@@ -258,15 +259,15 @@ func (e Event) String() string {
 	if e.HostID != (cql.UUID{}) {
 		add("host=" + e.HostID.String())
 	}
-	if len(e.HostIDs) > 0 {
-		ids := make([]string, len(e.HostIDs))
-		for i, id := range e.HostIDs {
+	if len(e.RouteHostIDs) > 0 {
+		ids := make([]string, len(e.RouteHostIDs))
+		for i, id := range e.RouteHostIDs {
 			ids[i] = id.String()
 		}
 		add("hosts=" + strings.Join(ids, ","))
 	}
-	if len(e.ConnectionIDs) > 0 {
-		add("connections=" + strings.Join(e.ConnectionIDs, ","))
+	if len(e.RouteConnectionIDs) > 0 {
+		add("connections=" + strings.Join(e.RouteConnectionIDs, ","))
 	}
 	add("gen=" + strconv.FormatUint(e.Generation, 10))
 	if e.Incomplete {

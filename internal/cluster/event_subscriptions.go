@@ -106,8 +106,8 @@ func InternalSubscriptionPublish(s *Subscription, e event.Event) {
 		return
 	}
 	e.ArgumentTypes = append([]string(nil), e.ArgumentTypes...)
-	e.ConnectionIDs = append([]string(nil), e.ConnectionIDs...)
-	e.HostIDs = append([]cql.UUID(nil), e.HostIDs...)
+	e.RouteConnectionIDs = append([]string(nil), e.RouteConnectionIDs...)
+	e.RouteHostIDs = append([]cql.UUID(nil), e.RouteHostIDs...)
 	// An Overflow event the session raises, such as a resync, queues as any
 	// other event does while there is room; only a full queue discards.
 	select {
@@ -299,8 +299,8 @@ func (s *Core) publishV2EventMode(source oldevents.Event, invalidate, deliver bo
 		if e.Change == "UPDATED" {
 			e.Change = event.ChangeRoutesUpdated
 		}
-		e.ConnectionIDs = append([]string(nil), v.ConnectionIDs...)
-		e.HostIDs = s.clientRouteHostIDs(v.HostIDs)
+		e.RouteConnectionIDs = append([]string(nil), v.ConnectionIDs...)
+		e.RouteHostIDs = s.clientRouteHostIDs(v.HostIDs)
 	case *oldevents.ControlConnectionRecreatedEvent:
 		e.Kind = event.KindControl
 		e.Change = event.ChangeReconnected

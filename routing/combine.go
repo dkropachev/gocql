@@ -5,39 +5,12 @@ package routing
 
 import (
 	"errors"
+	"fmt"
 
+	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/internal/link"
 	"github.com/scylladb/gocql/v2/metadata"
 )
-
-// Filter returns a policy that routes as p does, without the routes keep
-// reports false for: Pick's route when keep rejects it, which sends the
-// request to Fallback, and the routes of Fallback's plan, read lazily as
-// FilterPlan reads them. The policy implements Validator, Learner and
-// HostSelector, forwarding to p when p implements them, so wrapping a
-// *Builtin keeps its validation, latency tracking and the hosts it uses.
-// keep does not narrow the hosts the policy uses: the session still opens a
-// pool for every host p uses, since keep judges routes, not hosts. To route
-// to some hosts only and open pools only for them, use FilterHosts.
-func Filter(p Policy, keep func(metadata.Route) bool) Policy {
-	return &filterPolicy{combined: combine(p), keep: keep}
-}
-
-type filterPolicy struct {
-	keep func(metadata.Route) bool
-	combined
-}
-
-func (f *filterPolicy) Pick(info Info, m *metadata.Snapshot) (metadata.Route, bool) {
-	r, ok := f.policies[0].Pick(info, m)
-	if !ok || !f.keep(r) {
-		return metadata.Route{}, false
-	}
-	return r, true
-}
-
-func (f *filterPolicy) Fallback(info Info, m *metadata.Snapshot) Plan {
-	return FilterPlan(f.policies[0].Fallback(info, m), f.keep)
-}
 
 // FilterHosts returns a policy that routes as p does, only to the hosts keep
 // reports true for: Pick's route when keep rejects its host, which sends the
@@ -49,10 +22,24 @@ func (f *filterPolicy) Fallback(info Info, m *metadata.Snapshot) Plan {
 // whose Locality a keep that depends on the session's locality reads, and
 // the host with every field that snapshot holds. keep must be cheap, must
 // not block, and must answer the same for the same host and locality while
-// its configuration is unchanged, as HostSelector.Uses must. It implements
-// Validator and Learner as Filter's does.
+// its configuration is unchanged, as HostSelector.Uses must. The policy
+// implements Validator and Learner, forwarding to p when p implements them,
+// so wrapping a *Builtin keeps its validation and latency tracking; its
+// Validate fails with a *cql.ValidationError when p or keep is nil, so that
+// config.ConfigBuilder.Build and gocql.Session.CompileOptions reject it.
+// To drop routes by something other than their host, such as their shard,
+// for some requests only, filter a plan with FilterPlan.
 func FilterHosts(p Policy, keep func(m *metadata.Snapshot, h metadata.HostSnapshot) bool) Policy {
 	return &filterHostsPolicy{combined: combine(p), keep: keep}
+}
+
+// Validate fails when p or keep is nil, or an argument of a combinator p
+// wraps, and otherwise validates p.
+func (f *filterHostsPolicy) Validate(m *metadata.Snapshot) error {
+	if err := argumentError(f); err != nil {
+		return err
+	}
+	return f.combined.Validate(m)
 }
 
 type filterHostsPolicy struct {
@@ -88,9 +75,20 @@ func (f *filterHostsPolicy) Uses(m *metadata.Snapshot, h metadata.HostSnapshot) 
 // order. Pick returns p's pick only when prefer accepts it, and otherwise
 // sends the request to Fallback. Fallback's plan reads p's plan lazily,
 // holding back the routes prefer rejects until p's plan has no more. The
-// policy implements Validator, Learner and HostSelector as Filter's does.
+// policy implements Validator, Learner and HostSelector, forwarding to p
+// when p implements them; its Validate fails with a *cql.ValidationError
+// when p or prefer is nil, as FilterHosts's does.
 func Prefer(p Policy, prefer func(metadata.Route) bool) Policy {
 	return &preferPolicy{combined: combine(p), prefer: prefer}
+}
+
+// Validate fails when p or prefer is nil, or an argument of a combinator p
+// wraps, and otherwise validates p.
+func (f *preferPolicy) Validate(m *metadata.Snapshot) error {
+	if err := argumentError(f); err != nil {
+		return err
+	}
+	return f.combined.Validate(m)
 }
 
 type preferPolicy struct {
@@ -147,7 +145,9 @@ func (p *preferPlan) Next() (metadata.Route, bool) {
 // can then take that policy's routes; it fails with the errors of all of them,
 // joined, only when every policy fails. Its Learn feeds every policy that
 // implements Learner, and it uses a host, as HostSelector describes, when any
-// of its policies does. Concat of no policies routes nowhere.
+// of its policies does. Concat of no policies routes nowhere. When any of
+// policies is nil, its Validate fails with a *cql.ValidationError, whatever
+// the other policies, as FilterHosts's does.
 func Concat(policies ...Policy) Policy {
 	return &concatPolicy{combined: combine(policies...)}
 }
@@ -157,6 +157,9 @@ type concatPolicy struct{ combined }
 // Validate succeeds when any policy validates and otherwise returns every
 // policy's error, joined.
 func (c *concatPolicy) Validate(m *metadata.Snapshot) error {
+	if err := argumentError(c); err != nil {
+		return err
+	}
 	var errs []error
 	for _, p := range c.policies {
 		v, ok := p.(Validator)
@@ -234,13 +237,56 @@ func combine(policies ...Policy) combined {
 }
 
 // Validate validates the snapshot with every policy that implements
-// Validator, and returns the first error.
+// Validator, and returns the first error. The combinators check for nil
+// arguments first, with argumentError.
 func (c combined) Validate(m *metadata.Snapshot) error {
 	for _, p := range c.policies {
 		if v, ok := p.(Validator); ok {
 			if err := v.Validate(m); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// argumentError returns a *cql.ValidationError whose Field names the
+// combinator when p is a combinator given a nil policy or function, or wraps
+// one, at any depth: either would panic in Pick or Fallback. It returns nil
+// for any other policy.
+func argumentError(p Policy) error {
+	var (
+		name    string
+		c       combined
+		nilFunc string
+	)
+	switch v := p.(type) {
+	case *filterHostsPolicy:
+		name, c = "FilterHosts", v.combined
+		if v.keep == nil {
+			nilFunc = "keep"
+		}
+	case *preferPolicy:
+		name, c = "Prefer", v.combined
+		if v.prefer == nil {
+			nilFunc = "prefer"
+		}
+	case *concatPolicy:
+		name, c = "Concat", v.combined
+	default:
+		return nil
+	}
+	for _, inner := range c.policies {
+		if inner == nil {
+			return &cql.ValidationError{Field: name, Err: errors.New("nil routing.Policy")}
+		}
+	}
+	if nilFunc != "" {
+		return &cql.ValidationError{Field: name, Err: fmt.Errorf("nil %s function", nilFunc)}
+	}
+	for _, inner := range c.policies {
+		if err := argumentError(inner); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -266,11 +312,14 @@ func (c combined) Learn(e AttemptEvent) {
 	}
 }
 
+func init() {
+	link.Set(link.PolicyArgumentError, argumentError)
+}
+
 var (
-	_ Validator    = (*filterPolicy)(nil)
+	_ Validator    = (*preferPolicy)(nil)
 	_ Learner      = (*preferPolicy)(nil)
 	_ Validator    = (*concatPolicy)(nil)
-	_ HostSelector = (*filterPolicy)(nil)
 	_ HostSelector = (*preferPolicy)(nil)
 	_ HostSelector = (*concatPolicy)(nil)
 	_ HostSelector = (*filterHostsPolicy)(nil)

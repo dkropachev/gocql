@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	implRouting "github.com/scylladb/gocql/v2/internal/routing"
 	"github.com/scylladb/gocql/v2/internal/tablets"
 	"github.com/scylladb/gocql/v2/metadata"
@@ -391,7 +392,7 @@ func TestTabletMigration(t *testing.T) {
 			for token, want := range step.first {
 				info := routing.Info{Keyspace: "ks", Table: "tt", Token: cql.Some(token), StatementKind: cql.OrdinaryStatement}
 				replicas, err := next.Replicas("ks", "tt", token)
-				if want == ([2]int{}) && errors.Is(err, metadata.ErrPlacementUnknown) {
+				if want == ([2]int{}) && errors.Is(err, cqlerr.ErrPlacementUnknown) {
 					continue
 				}
 				if err != nil {

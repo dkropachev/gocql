@@ -5,6 +5,7 @@ package routing
 
 import (
 	"math"
+	"sync/atomic"
 
 	"github.com/scylladb/gocql/v2/cql"
 	pool "github.com/scylladb/gocql/v2/internal/pool"
@@ -97,24 +98,42 @@ func (m *MetadataSnapshot) HostRoutes() []Route {
 	return out
 }
 
+// hostPlanRound is the turn of the next hostPlan: each plan starts one host
+// further on, as the built-in policy's fallback takes turns, so that a
+// policy that tries every host spreads its first attempts.
+var hostPlanRound atomic.Uint64
+
 // hostPlan returns a plan of HostRoutes that reads the snapshot's host index
-// one route per Next, without copying it.
+// one route per Next, without copying it, starting at the next turn's host
+// and wrapping around.
 func (m *MetadataSnapshot) hostPlan() hostPlan {
 	if m == nil {
 		return hostPlan{}
 	}
-	return hostPlan{routes: m.routingIndex().routes}
+	routes := m.routingIndex().routes
+	if len(routes) == 0 {
+		return hostPlan{}
+	}
+	start := int(hostPlanRound.Add(1) % uint64(len(routes)))
+	return hostPlan{routes: routes, start: start}
 }
 
-type hostPlan struct{ routes []*pool.HostRoute }
+type hostPlan struct {
+	routes []*pool.HostRoute
+	start  int
+	cursor int
+}
 
 func (p *hostPlan) Next() (Route, bool) {
-	if len(p.routes) == 0 {
+	if p.cursor >= len(p.routes) {
 		return Route{}, false
 	}
-	r := Route{host: p.routes[0], shard: AnyShard}
-	p.routes = p.routes[1:]
-	return r, true
+	k := p.start + p.cursor
+	if k >= len(p.routes) {
+		k -= len(p.routes)
+	}
+	p.cursor++
+	return Route{host: p.routes[k], shard: AnyShard}, true
 }
 
 // replicaPlan returns a plan of ReplicaRoutes(info) that resolves one

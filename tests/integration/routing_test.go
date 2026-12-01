@@ -43,6 +43,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/event"
 	"github.com/scylladb/gocql/v2/execopt"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
@@ -475,7 +476,7 @@ func TestRouting(t *testing.T) {
 					if !hinted {
 						snapshot := session.Metadata()
 						replicas, err := snapshot.Replicas(route.Keyspace, table, route.Token.Value)
-						if err != nil && !errors.Is(err, metadata.ErrPlacementUnknown) {
+						if err != nil && !errors.Is(err, cqlerr.ErrPlacementUnknown) {
 							t.Fatal(err)
 						}
 						// V1 sends no hint when a cold request happens to hit an owning
@@ -529,7 +530,7 @@ func TestRouting(t *testing.T) {
 						}
 					}
 					actual, err := snapshot.Replicas(prepared.Info().Keyspace, table, token)
-					if expected == nil && errors.Is(err, metadata.ErrPlacementUnknown) {
+					if expected == nil && errors.Is(err, cqlerr.ErrPlacementUnknown) {
 						continue
 					}
 					if err != nil || !slices.Equal(actual, expected) {
@@ -701,7 +702,7 @@ func TestRouting(t *testing.T) {
 					// routed off it; until then the placement is unknown, which
 					// the loop retries like any other mismatch.
 					replicas, err := s.Metadata().Replicas(keyspace, "records", token.Value)
-					if err != nil && !errors.Is(err, metadata.ErrPlacementUnknown) {
+					if err != nil && !errors.Is(err, cqlerr.ErrPlacementUnknown) {
 						t.Fatal(err)
 					}
 					stable := before.stable && after.stable && before.last == after.last && sameReplicaSet(before.replicas, after.replicas)

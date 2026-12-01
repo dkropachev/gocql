@@ -175,7 +175,7 @@ func TestRoutableHostSelector(t *testing.T) {
 		{"OwnDatacenter", routing.NewPolicy(routing.Options{Datacenter: "dc2"}), "dc1", false, true},
 		{"RemoteAllowed", routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), "dc1", true, true},
 		{"SingleTarget", routing.SingleTarget(metadata.Target{HostID: dc2.HostID}), "dc1", false, true},
-		{"Filter", routing.Filter(routing.NewPolicy(routing.Options{}), func(metadata.Route) bool { return true }), "dc1", true, false},
+		{"FilterHosts", routing.FilterHosts(routing.NewPolicy(routing.Options{}), func(*metadata.Snapshot, metadata.HostSnapshot) bool { return true }), "dc1", true, false},
 		{"Concat", routing.Concat(routing.NewPolicy(routing.Options{}), routing.SingleTarget(metadata.Target{HostID: dc2.HostID})), "dc1", true, true},
 		{"Custom", routing.PlanFunc(func(routing.Info, *metadata.Snapshot) routing.Plan { return routing.PlanOf() }), "dc1", true, true},
 	} {

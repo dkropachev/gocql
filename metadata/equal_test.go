@@ -39,6 +39,15 @@ func populatedIndex() *metadata.Index {
 	}
 }
 
+func populatedAggregate() *metadata.Aggregate {
+	final := populatedFunction()
+	final.Name = "final"
+	return &metadata.Aggregate{
+		Keyspace: "ks", Name: "agg", InitCond: "0", ReturnType: "int", StateType: "int", ArgumentTypes: []string{"int"},
+		StateFunc: cql.Some(*populatedFunction()), FinalFunc: cql.Some(*final),
+	}
+}
+
 func populatedKeyspace() *metadata.Keyspace {
 	return &metadata.Keyspace{
 		Replication: metadata.Replication{Class: "NetworkTopologyStrategy", Options: map[string]string{"dc1": "3"}, InitialTablets: 8, TabletBased: true, Consistency: cql.Some(metadata.ConsistencyGlobal)},
@@ -57,7 +66,8 @@ func populatedKeyspace() *metadata.Keyspace {
 }
 
 // TestSchemaEqual checks that the Equal methods of Keyspace, View, Index,
-// Type and Function compare every field, and handle nil as Table.Equal does.
+// Type, Function and Aggregate compare every field, and handle nil as
+// Table.Equal does.
 func TestSchemaEqual(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -75,6 +85,8 @@ func TestSchemaEqual(t *testing.T) {
 			func() (bool, bool) { var n *metadata.Type; return n.Equal(nil), n.Equal(populatedType()) }},
 		"Function": {func() any { return populatedFunction() }, func(a, b any) bool { return a.(*metadata.Function).Equal(b.(*metadata.Function)) },
 			func() (bool, bool) { var n *metadata.Function; return n.Equal(nil), n.Equal(populatedFunction()) }},
+		"Aggregate": {func() any { return populatedAggregate() }, func(a, b any) bool { return a.(*metadata.Aggregate).Equal(b.(*metadata.Aggregate)) },
+			func() (bool, bool) { var n *metadata.Aggregate; return n.Equal(nil), n.Equal(populatedAggregate()) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if !c.equal(c.populated(), c.populated()) {
@@ -114,6 +126,20 @@ func TestSameSchema(t *testing.T) {
 	otherView.SynchronousUpdates = cql.Some(true)
 	if view.SameSchema(otherView) {
 		t.Error("View.SameSchema ignored SynchronousUpdates")
+	}
+
+	index, otherIndex := populatedIndex(), populatedIndex()
+	otherIndex.BackingView.ID = cql.UUID{5}
+	if index.Equal(otherIndex) || !index.SameSchema(otherIndex) {
+		t.Errorf("indexes whose backing views differ in ID: Equal %v, SameSchema %v", index.Equal(otherIndex), index.SameSchema(otherIndex))
+	}
+	otherIndex.Target = "other"
+	if index.SameSchema(otherIndex) {
+		t.Error("Index.SameSchema ignored the target")
+	}
+	var nilIndex *metadata.Index
+	if !nilIndex.SameSchema(nil) || nilIndex.SameSchema(index) {
+		t.Error("Index.SameSchema nil handling")
 	}
 
 	ks, otherKS := populatedKeyspace(), populatedKeyspace()

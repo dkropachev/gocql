@@ -37,7 +37,7 @@ func (ks *Keyspace) SameSchema(other *Keyspace) bool {
 	return ks.sameOptions(other) &&
 		maps.EqualFunc(ks.Tables, other.Tables, (*Table).SameSchema) &&
 		maps.EqualFunc(ks.Views, other.Views, (*View).SameSchema) &&
-		maps.EqualFunc(ks.Indexes, other.Indexes, indexSameSchema)
+		maps.EqualFunc(ks.Indexes, other.Indexes, (*Index).SameSchema)
 }
 
 // sameOptions compares what Equal and SameSchema compare alike: the name,
@@ -52,7 +52,7 @@ func (ks *Keyspace) sameOptions(other *Keyspace) bool {
 		ks.DurableWrites == other.DurableWrites &&
 		maps.EqualFunc(ks.Types, other.Types, (*Type).Equal) &&
 		maps.EqualFunc(ks.Functions, other.Functions, (*Function).Equal) &&
-		maps.EqualFunc(ks.Aggregates, other.Aggregates, aggregateEqual)
+		maps.EqualFunc(ks.Aggregates, other.Aggregates, (*Aggregate).Equal)
 }
 
 // Equal reports whether v and other are the same materialized view at the
@@ -102,13 +102,16 @@ func (i *Index) Equal(other *Index) bool {
 	return i.sameIndex(other) && i.BackingView.Equal(other.BackingView)
 }
 
-// indexSameSchema compares two indexes as Index.Equal does, but their
-// backing views with View.SameSchema.
-func indexSameSchema(a, b *Index) bool {
-	if a == nil || b == nil {
-		return a == b
+// SameSchema reports whether i and other describe the same secondary index
+// structure: as Equal, but their backing views are compared with
+// View.SameSchema, which ignores their IDs and schema versions, as
+// Keyspace.SameSchema compares indexes. Two nil indexes are the same, and
+// nil never matches non-nil.
+func (i *Index) SameSchema(other *Index) bool {
+	if i == nil || other == nil {
+		return i == other
 	}
-	return a.sameIndex(b) && a.BackingView.SameSchema(b.BackingView)
+	return i.sameIndex(other) && i.BackingView.SameSchema(other.BackingView)
 }
 
 func (i *Index) sameIndex(other *Index) bool {
@@ -151,20 +154,23 @@ func (f *Function) Equal(other *Function) bool {
 		f.CalledOnNullInput == other.CalledOnNullInput
 }
 
-// aggregateEqual reports whether a and b describe the same aggregate.
-func aggregateEqual(a, b *Aggregate) bool {
-	if a == nil || b == nil {
-		return a == b
+// Equal reports whether a and other describe the same user-defined
+// aggregate: names, arguments, state and return types, initial condition,
+// and the state and final functions, compared with Function.Equal, each set
+// or unset alike. Two nil aggregates are equal, and nil never equals
+// non-nil.
+func (a *Aggregate) Equal(other *Aggregate) bool {
+	if a == nil || other == nil {
+		return a == other
 	}
-	return a.Keyspace == b.Keyspace &&
-		a.Name == b.Name &&
-		a.InitCond == b.InitCond &&
-		a.ReturnType == b.ReturnType &&
-		a.StateType == b.StateType &&
-		slices.Equal(a.ArgumentTypes, b.ArgumentTypes) &&
-		a.FinalFunc.Set == b.FinalFunc.Set && a.FinalFunc.Value.Equal(&b.FinalFunc.Value) &&
-		a.StateFunc.Set == b.StateFunc.Set && a.StateFunc.Value.Equal(&b.StateFunc.Value) &&
-		a.privateStorage == b.privateStorage
+	return a.Keyspace == other.Keyspace &&
+		a.Name == other.Name &&
+		a.InitCond == other.InitCond &&
+		a.ReturnType == other.ReturnType &&
+		a.StateType == other.StateType &&
+		slices.Equal(a.ArgumentTypes, other.ArgumentTypes) &&
+		a.FinalFunc.Set == other.FinalFunc.Set && a.FinalFunc.Value.Equal(&other.FinalFunc.Value) &&
+		a.StateFunc.Set == other.StateFunc.Set && a.StateFunc.Value.Equal(&other.StateFunc.Value)
 }
 
 // columnsEqual compares the columns of two views: the map and the

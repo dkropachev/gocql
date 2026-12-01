@@ -36,6 +36,7 @@ func TestKindOf(t *testing.T) {
 		{"read timeout", &ReadTimeoutError{}, KindTimeout},
 		{"no response", ErrTimeoutNoResponse, KindTimeout},
 		{"unavailable", &UnavailableError{}, KindUnavailable},
+		{"placement unknown", fmt.Errorf("ks.t token 1: %w", ErrPlacementUnknown), KindUnavailable},
 		{"overloaded", overloaded, KindOverloaded},
 		{"bootstrapping", server(CodeBootstrapping), KindOverloaded},
 		{"rate limited", &RateLimitReachedError{}, KindRateLimited},

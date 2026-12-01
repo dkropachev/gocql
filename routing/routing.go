@@ -143,10 +143,14 @@ func SingleTarget(target metadata.Target) *Builtin {
 	return &Builtin{single: true, target: target}
 }
 
-// HostPlan returns a plan of a route to every host of snapshot, to any
-// shard, in the order of metadata.Snapshot.Hosts, that reads the snapshot
-// one route per Next instead of copying every host first: the cheap way for
-// a policy's Fallback to end with every host. It includes hosts the
+// HostPlan returns a plan of a route to every host of snapshot, each once,
+// to any shard, that reads the snapshot one route per Next instead of
+// copying every host first: the cheap way for a policy's Fallback to end
+// with every host. The plan follows the order of metadata.Snapshot.Hosts
+// from a host that moves one on with each call, wrapping around, as the
+// built-in policy's fallback takes turns, so that a policy that tries every
+// host spreads its requests across them instead of sending them all to the
+// first one. HostPlan is safe for concurrent use. It includes hosts the
 // session's host filter rejects (metadata.Route.Enabled) and hosts that are
 // down or have no connection (metadata.Route.Usable); a request skips a
 // route to a host the filter rejects. Routes collects it into a slice.
@@ -167,9 +171,17 @@ func HostPlan(snapshot *metadata.Snapshot) Plan {
 // HostPlan, it includes replicas the host filter rejects and replicas that
 // are down. It reads the snapshot's own placement, as
 // metadata.Snapshot.Replicas does, resolving one replica per Next instead of
-// building every route first. A plan that should end with every host
-// follows it with HostPlan, which returns the replicas again, skipping those
-// already tried. AppendReplicaRoutes returns the same routes in a slice
+// building every route first. Unlike HostPlan it does not rotate: the
+// replicas come in placement order on every call, since a conditional
+// (lightweight transaction) request must reach the same first replica each
+// time to avoid contention. A policy that should try the replicas, then every
+// host, concatenates the two: Concat(PlanFunc(func(info Info, m
+// *metadata.Snapshot) Plan { return ReplicaPlan(info, m) }), PlanFunc(func(_
+// Info, m *metadata.Snapshot) Plan { return HostPlan(m) })). HostPlan itself
+// skips nothing: Concat drops a route an earlier plan returned, so a
+// replica routed to any shard is not tried again, while a replica routed to
+// its shard is tried again on any shard of the host, as the built-in
+// policy's plan does. AppendReplicaRoutes returns the same routes in a slice
 // without allocating, for a policy's Pick.
 func ReplicaPlan(info Info, snapshot *metadata.Snapshot) Plan {
 	replicaPlan, ok := link.Lookup[func(*metadata.Snapshot, Info) Plan](link.ReplicaPlan)

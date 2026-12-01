@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/link"
@@ -25,8 +26,10 @@ type Keyspace struct {
 	// Tables holds the keyspace's tables by name.
 	Tables map[string]*Table
 	// Functions holds the user-defined functions by signature: the name
-	// and the argument types, comma-separated without spaces, such as
-	// "add(int,int)" or "now()". Function and FunctionsNamed look them up.
+	// and the argument types as the server writes them, comma-separated,
+	// with every space removed except within a double-quoted name, such as
+	// "add(int,int)", "merge(map<text,int>,tuple<int,text>)" or "now()".
+	// Function and FunctionsNamed look them up.
 	Functions map[string]*Function
 	// Aggregates holds the user-defined aggregates by signature, keyed like
 	// Functions. Aggregate and AggregatesNamed look them up.
@@ -89,7 +92,9 @@ func (ks *Keyspace) ParseType(schemaType string) (cql.DataType, error) {
 
 // Function returns the user-defined function name(args), where args are
 // the argument types as the server writes them, such as "int" or
-// "frozen<list<text>>".
+// "frozen<list<text>>". Spaces in a type, except within a double-quoted
+// name, do not matter: "map<text, int>" and "map<text,int>" find the same
+// function.
 func (ks *Keyspace) Function(name string, args ...string) (*Function, bool) {
 	if ks == nil {
 		return nil, false
@@ -126,9 +131,36 @@ func (ks *Keyspace) AggregatesNamed(name string) []*Aggregate {
 	return named(ks.Aggregates, name, func(a *Aggregate) string { return a.Name })
 }
 
-// signature is the key of a function or aggregate in its Keyspace map.
+// signature is the key of a function or aggregate in its Keyspace map:
+// name(args), the arguments comma-separated and each without the spaces
+// outside double-quoted names, so that the server's "map<text, int>" and a
+// caller's "map<text,int>" give the same key. The schema loader keys the
+// maps with it through link.FunctionSignature.
 func signature(name string, args []string) string {
-	return name + "(" + strings.Join(args, ",") + ")"
+	var b strings.Builder
+	b.WriteString(name)
+	b.WriteByte('(')
+	for i, arg := range args {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		quoted := false
+		for _, r := range arg {
+			switch {
+			case r == '"':
+				quoted = !quoted
+			case !quoted && unicode.IsSpace(r):
+				continue
+			}
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte(')')
+	return b.String()
+}
+
+func init() {
+	link.Set(link.FunctionSignature, signature)
 }
 
 // named returns the values of m called name, sorted by key.
@@ -396,11 +428,15 @@ type Aggregate struct {
 	StateType string
 	// ArgumentTypes lists the CQL types of the arguments, in order.
 	ArgumentTypes []string
-	// FinalFunc is the final function, unset when the aggregate has none or
-	// the snapshot does not hold it.
+	// FinalFunc is the final function, unset when the aggregate has none.
+	// The driver rejects a schema whose aggregate names a final function
+	// the keyspace does not hold, so an aggregate a snapshot holds has it
+	// whenever the aggregate names one.
 	FinalFunc cql.Option[Function]
-	// StateFunc is the state function, unset when the snapshot does not hold
-	// it.
+	// StateFunc is the state function. An aggregate a snapshot holds always
+	// has it: the driver rejects a schema whose aggregate names a state
+	// function the keyspace does not hold. It is unset only on a value built
+	// by hand, which ToCQL rejects.
 	StateFunc cql.Option[Function]
 }
 

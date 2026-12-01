@@ -30,9 +30,10 @@ func ExampleNewSnapshot() {
 		panic(err)
 	}
 	builtin := routing.NewPolicy(routing.Options{})
-	// The policy under test never routes to host 1. Filter keeps the
-	// built-in policy's validation and latency tracking.
-	policy := routing.Filter(builtin, func(r metadata.Route) bool { return r.HostID() != hosts[0].HostID })
+	// The policy under test never routes to host 1, nor opens a pool for
+	// it. FilterHosts keeps the built-in policy's validation and latency
+	// tracking.
+	policy := routing.FilterHosts(builtin, func(_ *metadata.Snapshot, h metadata.HostSnapshot) bool { return h.HostID != hosts[0].HostID })
 	// A routing.Info's StatementKind defaults to cql.UnknownStatement,
 	// which routes as a conditional request would; Request sets
 	// OrdinaryStatement, for the usual plan.

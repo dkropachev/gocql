@@ -135,6 +135,10 @@ var (
 	// error): it parses a schema type string, resolving user types from
 	// the keyspace. Package internal/metadata fills it.
 	SchemaDataType = NewSlot("metadata.schemaDataType")
+	// FunctionSignature holds func(name string, args []string) string: the
+	// key of a function or aggregate in metadata.Keyspace's maps. Package
+	// metadata fills it.
+	FunctionSignature = NewSlot("metadata.signature")
 )
 
 // Package routing's policies and package metadata's routes, which the engine
@@ -150,6 +154,10 @@ var (
 	// session's implementation behind a policy NewPolicy or SingleTarget
 	// returned. Package routing fills it.
 	BuiltinPolicy = NewSlot("routing.builtinPolicy")
+	// PolicyArgumentError holds func(routing.Policy) error: the error of a
+	// nil argument given to a routing combinator, such as FilterHosts, or to
+	// one it wraps, and nil for any other policy. Package routing fills it.
+	PolicyArgumentError = NewSlot("routing.argumentError")
 	// ReplicaRoutes holds func(dst []metadata.Route, *metadata.Snapshot,
 	// routing.Info) []metadata.Route, which appends to dst.
 	ReplicaRoutes = NewSlot("routing.replicaRoutes")

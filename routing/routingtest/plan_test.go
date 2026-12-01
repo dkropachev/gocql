@@ -30,7 +30,14 @@ func TestRouteUsable(t *testing.T) {
 	if want := map[byte]bool{1: true, 2: false, 3: true, 4: false}; !equalUsable(usable, want) {
 		t.Fatalf("Usable by host = %v, want %v", usable, want)
 	}
-	policy := routing.Filter(routing.NewPolicy(routing.Options{}), metadata.Route.Usable)
+	builtin := routing.NewPolicy(routing.Options{})
+	policy := routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
+		routes, err := routing.PlanFor(builtin, info, m)
+		if err != nil {
+			t.Error(err)
+		}
+		return routing.FilterPlan(routing.PlanOf(routes...), metadata.Route.Usable)
+	})
 	if got := planHosts(t, policy, m); !sameHosts(got, []byte{1, 3}) {
 		t.Fatalf("plan filtered on Usable = %v, want hosts 1 and 3", got)
 	}

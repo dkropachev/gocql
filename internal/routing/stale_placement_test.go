@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/routing"
 )
@@ -70,7 +71,7 @@ func TestStalePlacementPublicLookups(t *testing.T) {
 		if err != nil || len(ranges) != 1 || ranges[0].End != 100 || complete {
 			t.Fatalf("%s: TokenRanges = %v, %v, %v", when, ranges, complete, err)
 		}
-		if _, err := m.Public().Replicas("ks", "t", 500); !errors.Is(err, metadata.ErrPlacementUnknown) {
+		if _, err := m.Public().Replicas("ks", "t", 500); !errors.Is(err, cqlerr.ErrPlacementUnknown) {
 			t.Fatalf("%s: Replicas outside every tablet: %v", when, err)
 		}
 	}

@@ -16,6 +16,7 @@ import (
 
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	"github.com/scylladb/gocql/v2/internal/tablets"
@@ -74,7 +75,7 @@ func TestPlacementLookups(t *testing.T) {
 			// The token after the range, when no known tablet holds it,
 			// has no known placement.
 			if r.End < math.MaxInt64 && (i+1 == len(ranges) || ranges[i+1].Start != r.End) {
-				if _, err := snapshot.Replicas(keyspace, table, r.End+1); !errors.Is(err, metadata.ErrPlacementUnknown) {
+				if _, err := snapshot.Replicas(keyspace, table, r.End+1); !errors.Is(err, cqlerr.ErrPlacementUnknown) {
 					t.Fatalf("Replicas of a token no known tablet holds: %v, want ErrPlacementUnknown", err)
 				}
 			}

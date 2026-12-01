@@ -381,7 +381,7 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `&gocql.SimpleSpeculativeExecution{NumAttempts: n, TimeoutDelay: d}` | `retry.FixedSpeculation{After: d, MaxAttempts: n + 1}`, or implement `retry.SpeculationPolicy`; see [speculation](speculative-execution.md) |
 | `session.KeyspaceMetadata(name)` | `session.Metadata().Keyspace(name)` on an immutable `*metadata.Snapshot` |
 | `session.KeyspaceMetadata(ks)` to read one table | `session.Metadata().Table(ks, name)`, which copies one table rather than the keyspace; `KeyspaceNames()` lists the loaded keyspaces and `Host(id)` finds one host |
-| `KeyspaceMetadata.Functions[name]`, `Aggregates[name]` | keyed by signature, such as `"add(int,int)"`: `metadata.Keyspace.Function(name, argTypes...)`, or `FunctionsNamed(name)` for every overload; `session.Metadata().Function(ks, name, argTypes...)` and `Aggregate` copy only that one |
+| `KeyspaceMetadata.Functions[name]`, `Aggregates[name]` | keyed by signature, such as `"add(int,int)"` or `"merge(map<text,int>)"`, without spaces outside quoted names: `metadata.Keyspace.Function(name, argTypes...)`, or `FunctionsNamed(name)` for every overload; `session.Metadata().Function(ks, name, argTypes...)` and `Aggregate` copy only that one |
 | `AggregateMetadata.FinalFunc`, `StateFunc` | `metadata.Aggregate.FinalFunc`, `StateFunc`: a `cql.Option[metadata.Function]`, unset when the aggregate has none or the function was not found |
 | `KeyspaceMetadata.ToCQL()` | `metadata.Keyspace.ToCQL()` builds the statements from the metadata; `ServerCQL()` returns ScyllaDB's own `DESCRIBE KEYSPACE` output; `Table`, `View`, `Index`, `Type`, `Function` and `Aggregate` each have a `ToCQL` of their own |
 | `KeyspaceMetadata.Tables` to list table names | `session.Metadata().TableNames(keyspace)`, sorted, without copying the schema; `ViewNames(keyspace)` lists the views |
@@ -401,7 +401,7 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `IndexMetadata.KeyspaceName`, `TableName` | `metadata.Index.Keyspace`, `Table` |
 | `IndexMetadata.Options["target"]` | `metadata.Index.Target`, the indexed column, and `TargetKind` (column, keys, values, entries, full); `Options` still holds the server's text |
 | `IndexMetadata.Columns`, `PartitionKey`, `ClusteringColumns`, `OrderedColumns` | `metadata.Index.BackingView`, ScyllaDB's view that stores the index; nil on Cassandra |
-| `TableMetadata.Equals` and the other metadata `Equals` methods | `Equal`, which compares IDs and schema versions too; `Table`, `View` and `Keyspace` have `SameSchema` to compare the structure alone |
+| `TableMetadata.Equals` and the other metadata `Equals` methods | `Equal`, which compares IDs and schema versions too; `Table`, `View`, `Index` and `Keyspace` have `SameSchema` to compare the structure alone |
 | `TableMetadataOptions.GcGraceSeconds`, `MemtableFlushPeriodInMs`, `DefaultTimeToLive` | `metadata.TableOptions.GCGrace`, `MemtableFlushPeriod`, `DefaultTTL`, each a `time.Duration` |
 | `TableMetadataOptions.DcLocalReadRepairChance`, `BloomFilterFpChance`, `CrcCheckChance` | `metadata.TableOptions.DCLocalReadRepairChance`, `BloomFilterFPChance`, `CRCCheckChance` |
 | ScyllaDB table extensions (`tombstone_gc`, `paxos_grace_seconds`, `per_partition_rate_limit`, `scylla_encryption_options`) read from raw bytes | `metadata.TableOptions.TombstoneGC`, `PaxosGrace`, `PerPartitionRateLimit`, and `Other` (CQL literal text); a view's `synchronous_updates` is `metadata.View.SynchronousUpdates`; `ToCQL` writes them all |

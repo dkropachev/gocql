@@ -184,14 +184,20 @@ type emptyQueryPlan struct{}
 func (emptyQueryPlan) Next() (Route, bool) { return Route{}, false }
 
 // OptionsError returns the error of the options a policy routing.NewPolicy
-// built was given, and nil for any other policy, so that building a profile
-// reports them without a snapshot.
+// built was given, or of a nil argument given to a routing combinator, and
+// nil for any other policy, so that building a profile reports them without
+// a snapshot.
 func OptionsError(p RoutingPolicy) error {
-	if v, ok := p.(invalidPolicy); ok {
+	switch v := p.(type) {
+	case invalidPolicy:
 		return v.err
+	case *applicationPolicy:
+		return policyArgumentError(v.p)
 	}
 	return nil
 }
+
+var policyArgumentError = link.Get[func(routing.Policy) error](link.PolicyArgumentError)
 
 // publicPolicy is an engine policy seen as a routing.Policy.
 type publicPolicy struct{ p RoutingPolicy }
