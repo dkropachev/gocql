@@ -313,8 +313,8 @@ package cql
 	var cql.BytesViewCodec cql.Codec[cql.Bytes]
 	var cql.CASApplied cql.RowDecoder[cql.CASResult[cql.EmptyRow]]
 	type cql.CASResult[R any] struct
-		cql.CASResult field Previous cql.Option[R]
 		cql.CASResult field Applied bool
+		cql.CASResult field Previous cql.Option[R]
 	func cql.CASRows[R any](decoder cql.RowDecoder[R]) cql.RowDecoder[cql.CASResult[R]]
 	type cql.CQLTraceRef struct
 		cql.CQLTraceRef field ID cql.UUID
@@ -674,7 +674,6 @@ package cql
 		cql.SpeculationSkip method (T) String() string
 	const cql.SpeculationSkippedConditional cql.SpeculationSkip = 1
 	const cql.SpeculationSkippedNotIdempotent cql.SpeculationSkip = 2
-	func cql.StartPage() cql.PageState
 	type cql.Statement[P any, R any] struct
 		cql.Statement field CQL string
 		cql.Statement field Params cql.ParamEncoder[P]
@@ -1033,7 +1032,6 @@ package cqlerr
 	type cqlerr.ConnectStage string
 	var cqlerr.ErrBusy error
 	var cqlerr.ErrClosed error
-	var cqlerr.ErrConditionalExec error
 	var cqlerr.ErrConnectionClosed error
 	var cqlerr.ErrFrameTooBig error
 	var cqlerr.ErrNoConnections error
