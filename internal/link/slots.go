@@ -168,6 +168,14 @@ var (
 	// ReplicaRoutes holds func(dst []metadata.Route, *metadata.Snapshot,
 	// routing.Info) []metadata.Route, which appends to dst.
 	ReplicaRoutes = NewSlot("routing.replicaRoutes")
+	// ReplicaTargets holds func(*metadata.Snapshot, routing.Info)
+	// []metadata.Target: the replicas of the request's token, in placement
+	// order, as the snapshot holds them, read-only.
+	ReplicaTargets = NewSlot("routing.replicaTargets")
+	// ReplicaTargetRoute holds func(*metadata.Snapshot, metadata.Target,
+	// token int64) (metadata.Route, bool): the route ReplicaRoutes gives a
+	// replica of the token, and false when the snapshot has no such host.
+	ReplicaTargetRoute = NewSlot("routing.replicaTargetRoute")
 	// RouteTo holds func(*metadata.Snapshot, cql.UUID) (metadata.Route,
 	// bool): a route to any shard of the host with the ID.
 	RouteTo = NewSlot("routing.routeTo")

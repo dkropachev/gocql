@@ -221,7 +221,7 @@ func (p *Prepared[P, R]) Worker() (*Worker[P, R], error) {
 
 // Routing reports where an execution of the statement with value and
 // options would be routed, without executing it: the keyspace, table, token
-// and statement kind, and the consistency, host and shard the options
+// and statement kind, and the consistency, serial consistency, host and shard the options
 // resolve to. Pass the token to metadata.Snapshot.Replicas for the candidate
 // replicas, or the routing.Info to routing.PlanFor with the policy for the
 // routes, in order, that the session would try; the policy may shuffle or

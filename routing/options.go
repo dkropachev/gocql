@@ -12,6 +12,10 @@ import "time"
 // gocql.Session.CompileOptions and the policy's
 // Validate with a cql.ValidationError whose Field names the option, such as
 // "Options.Remote.MaxHostsPerDC" or "Options.Latency.ExclusionThreshold".
+// Validate also fails when the local datacenter or rack has no eligible
+// host, with Field "Options.Datacenter" or "Options.Rack" when the policy
+// names it and "WithLocalDatacenter" or "WithLocalRack" when it comes from
+// the session.
 //
 // The zero Options is the session's default policy: token-aware, with
 // replicas shuffled per request and leader-aware for strongly consistent
@@ -21,8 +25,9 @@ type Options struct {
 	// Datacenter and Rack name the local datacenter and rack. Replicas there
 	// are tried first. An empty Datacenter takes the session's local
 	// datacenter, and with it, when Rack is empty too, the session's local
-	// rack; a Rack without a Datacenter is a rack of the session's local
-	// datacenter, and Validate fails when the session has none.
+	// rack, as does a Datacenter equal to the session's; a Rack without a
+	// Datacenter is a rack of the session's local datacenter, and Validate
+	// fails when the session has none.
 	Datacenter, Rack string
 	// Remote configures the fallback to hosts outside the local datacenter.
 	// The zero RemoteOptions keeps requests in the local datacenter.
@@ -58,14 +63,19 @@ type Options struct {
 type RemoteOptions struct {
 	// MaxHostsPerDC, when positive, is the most hosts of each other
 	// datacenter a plan tries, replicas included, when Allow is set. Zero
-	// tries every one; a negative value is invalid.
+	// tries every one; a negative value is invalid. It limits each
+	// request's plan, not the connection pools: the session still opens a
+	// pool to every host of the other datacenters, since each plan may pick
+	// different ones.
 	MaxHostsPerDC int
 	// Allow lets requests fall back to hosts outside the local
 	// datacenter. Unless NoTokenAware is set, replicas there are tried
 	// before local hosts that are not replicas. A request at LOCAL_ONE,
-	// LOCAL_QUORUM or LOCAL_SERIAL consistency stays in the local
-	// datacenter unless ForLocalConsistency is set: a remote coordinator
-	// would count the replicas of its own datacenter, not of the local one.
+	// LOCAL_QUORUM or LOCAL_SERIAL consistency, or a conditional one
+	// (Info.Conditional) at LOCAL_SERIAL serial consistency, stays in the
+	// local datacenter unless ForLocalConsistency is set: a remote
+	// coordinator would count the replicas of its own datacenter, not of the
+	// local one.
 	Allow bool
 	// ForLocalConsistency lets requests at a LOCAL_* consistency fall back
 	// to other datacenters too, when Allow is set.

@@ -142,6 +142,13 @@ func init() {
 	link.Set(link.ReplicaRoutes, func(dst []metadata.Route, m *metadata.Snapshot, info routing.Info) []metadata.Route {
 		return PublicRoutes(SnapshotOf(m).AppendReplicaRoutes(EngineRoutes(dst), info))
 	})
+	link.Set(link.ReplicaTargets, func(m *metadata.Snapshot, info routing.Info) []metadata.Target {
+		return SnapshotOf(m).replicaTargets(info)
+	})
+	link.Set(link.ReplicaTargetRoute, func(m *metadata.Snapshot, t metadata.Target, token int64) (metadata.Route, bool) {
+		r, ok := SnapshotOf(m).replicaTargetRoute(t, token)
+		return PublicRoute(r), ok
+	})
 	link.Set(link.HostPlan, func(m *metadata.Snapshot) routing.Plan {
 		return &publicHostPlan{SnapshotOf(m).hostPlan()}
 	})

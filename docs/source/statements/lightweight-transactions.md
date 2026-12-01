@@ -37,7 +37,10 @@ executed with SERIAL or LOCAL_SERIAL consistency is a Paxos read, not a
 conditional statement: its `StatementKind` stays `cql.OrdinaryStatement` in
 `routing.Info`, `retry.Attempt` and errors, while the driver routes it as a
 conditional statement, so a custom routing policy checks
-`info.Consistency.IsSerial()`. Other statements whose prepare metadata has result
+`info.Conditional()`, which reports both. A conditional request whose serial
+consistency (`routing.Info.SerialConsistency`) is LOCAL_SERIAL, the default,
+stays in the local datacenter under `Remote.Allow`, unless
+`Remote.ForLocalConsistency` is set. Other statements whose prepare metadata has result
 columns, such as a SELECT, fail `Exec` before they are sent; a SERIAL read
 is sent anyway, since it completes the Paxos rounds in progress on its
 partition, and fails on its result columns.

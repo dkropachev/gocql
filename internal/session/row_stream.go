@@ -638,7 +638,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			traces = response.InternalInfo.CQLTraces()
 		}
 		finished := time.Now()
-		event := routing.AttemptEvent{AttemptStart: start, Finished: finished, Latency: finished.Sub(started), Err: err}
+		event := routing.AttemptEvent{AttemptStart: start, Finished: finished, Latency: finished.Sub(started), Err: err, Routing: request.routing}
 		attemptEnded(&event)
 		if len(traces) > 0 {
 			event.CQLTraceID = cql.Option[cql.UUID]{Value: traces[len(traces)-1].ID, Set: true}

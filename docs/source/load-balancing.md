@@ -13,7 +13,10 @@ default policy. Invalid options, such as a negative `Remote.MaxHostsPerDC`,
 fail `ConfigBuilder.Build` and `Session.CompileOptions` with a
 `cql.ValidationError` whose `Field` names the option
 (`Options.Remote.MaxHostsPerDC`, `Options.Latency.ExclusionThreshold`), and
-so does the policy's `Validate`. `routing.SingleTarget` pins a typed
+so does the policy's `Validate`. A local datacenter or rack without eligible
+hosts fails `Validate` with `Field` `Options.Datacenter` or `Options.Rack`
+when the policy names it, and `WithLocalDatacenter` or `WithLocalRack` when
+it comes from the session. `routing.SingleTarget` pins a typed
 host/shard target.
 
 ## Local datacenter
@@ -24,9 +27,11 @@ name no `Datacenter` of their own takes it: the session's default, and any
 an execution sets. Such a policy prefers
 replicas in that datacenter and, unless `Remote.Allow` is set, routes only
 there. A `routing.Options` with a `Rack` but no `Datacenter` prefers that
-rack of the session's local datacenter. The default consistency, `LOCAL_QUORUM`, is local to the datacenter of
-the coordinator, so the session needs one on a cluster with more than one
-datacenter. Without it, and without a `Datacenter` in the default policy's
+rack of the session's local datacenter, and one whose `Datacenter` is the
+session's, without a `Rack`, keeps the session's rack. The default
+consistency, `LOCAL_QUORUM`, is local to the datacenter of the coordinator,
+so the session needs one on a cluster with more than one datacenter.
+Without it, and without a `Datacenter` in the default policy's
 `routing.Options`, Connect infers it: the datacenter all the contact points
 are in, or the cluster's only one, logged at Info. When the nodes the host
 filter accepts span several datacenters and the contact points do not name
@@ -98,11 +103,10 @@ adapts a `func(routing.Info, *metadata.Snapshot) routing.Plan` to `Policy`,
 with a `Pick` that returns false and a `Fallback` that calls the function.
 
 ```go
+// The replicas, then every other host: a request without a token, or whose
+// replicas are all down, still has a route.
 policy := routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
-	if info.Token.Set {
-		return routing.ReplicaPlan(info, m)
-	}
-	return routing.HostPlan(m)
+	return routing.ConcatPlans(routing.ReplicaPlan(info, m), routing.HostPlan(m))
 })
 ```
 
@@ -114,19 +118,26 @@ A policy may also implement two optional interfaces:
   fails for the session's default policy.
 - `routing.Learner`: `Learn` receives every attempt's outcome, a
   `routing.AttemptEvent`: the `routing.AttemptStart` the attempt began with,
-  embedded, and its error, latency and status.
+  embedded, the request's `routing.Info` as `Routing`, and its error,
+  latency and status. The session calls it on the attempt's goroutine as the
+  attempt ends, so it must be cheap and must not block.
 
 Package `routing/routingtest` builds snapshots from hosts, schema, token
 ranges and tablets, so a policy can be tested without a cluster;
 `routingtest.Host` makes an up, connected host, `Cluster.Tables` adds
 tables without writing their schema, and `routingtest.Request(ks, table,
-token)` describes an ordinary request, with `StatementKind` set to
-`cql.OrdinaryStatement`. A `routing.Info` whose `StatementKind` is left at its
+token)` describes an ordinary request at a session's default levels, with
+`StatementKind` set to `cql.OrdinaryStatement`, `Consistency` to
+`LOCAL_QUORUM` and `SerialConsistency` to `LOCAL_SERIAL`.
+`routingtest.Ring(replicationFactor, tokens)` builds `Cluster.TokenRanges`
+from the token each host owns, placing replicas as `SimpleStrategy` does; a
+snapshot rejects ranges whose `Start` is not the `End` of the range before
+them. A `routing.Info` whose `StatementKind` is left at its
 zero value, `cql.UnknownStatement`, routes as possibly conditional, in replica
 order without `Pick`. A SERIAL or LOCAL_SERIAL read keeps its own kind,
 `cql.OrdinaryStatement`, but runs a Paxos round, so the built-in policies
-route it as they route a conditional statement; a custom policy that treats
-conditional statements apart checks `info.Consistency.IsSerial()` too.
+route it as they route a conditional statement; `info.Conditional()` reports
+both, for a custom policy that treats conditional statements apart.
 
 `routing.PlanFor(policy, info, m)` returns the routes a session would try,
 in order: it calls `Validate` first and returns its error, then takes the
@@ -162,8 +173,10 @@ every call, since a conditional request must reach the same first replica
 each time), which read the
 snapshot one route per `Next` without copying its hosts, so a plan a request
 abandons after its first route costs little. `routing.Routes` collects a
-plan into a slice, and `AppendReplicaRoutes` appends the replica routes to a
-buffer the policy reuses, one per concurrent call, as from a `sync.Pool`. `routing.RouteTo` gives one host,
+plan into a slice, `routing.ReplicaRoutes(info, m)` ranges over the replica
+routes without allocating, for a `Pick`, and `AppendReplicaRoutes` appends
+them to a buffer the policy reuses, one per concurrent call, as from a
+`sync.Pool`. `routing.RouteTo` gives one host,
 or one shard of it, and `WithShardID` and `ShardOf` narrow a route.
 `Route.Datacenter` and `Route.Rack` name a route's locality, from the latest
 snapshot that indexed the host. `Snapshot.Locality()` returns the session's
@@ -175,18 +188,17 @@ from the `HostSnapshot.Up` of the snapshot at hand).
 `routing.FilterPlan` drops routes from a plan lazily, such as the routes to
 some shard in a `PlanFunc` for some requests, and `routing.Routes` ranges
 over one. A plan that tries the replicas, then every host, concatenates the
-two plans:
+two plans with `routing.ConcatPlans`, as the `PlanFunc` above does:
 
 ```go
-replicasThenHosts := routing.Concat(
-	routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan { return routing.ReplicaPlan(info, m) }),
-	routing.PlanFunc(func(_ routing.Info, m *metadata.Snapshot) routing.Plan { return routing.HostPlan(m) }),
-)
+func replicasThenHosts(info routing.Info, m *metadata.Snapshot) routing.Plan {
+	return routing.ConcatPlans(routing.ReplicaPlan(info, m), routing.HostPlan(m))
+}
 ```
 
-`HostPlan` does not skip the replicas; `Concat` skips a route an earlier
-plan returned, so a replica is tried again only on any shard after its own
-shard, as the built-in policy's plan does.
+`HostPlan` does not skip the replicas; `ConcatPlans` skips a route an
+earlier plan returned, so a replica is tried again only on any shard after
+its own shard, as the built-in policy's plan does.
 
 Three combinators wrap whole policies, and forward `Validate` and `Learn` to
 the policies they wrap: `routing.FilterHosts(p, keep)` routes only to the
@@ -249,10 +261,14 @@ datacenter, or every datacenter without one), the replicas in other datacenters 
 hosts that are no replicas in the same tiers: local rack, local datacenter,
 other datacenters. So with `Remote.Allow` a remote replica comes before a local
 host that is no replica. A request at `LOCAL_ONE`, `LOCAL_QUORUM` or
-`LOCAL_SERIAL` stays in the local datacenter even with `Remote.Allow`, since a
+`LOCAL_SERIAL`, and a conditional one (`routing.Info.Conditional`) whose
+serial consistency, `Info.SerialConsistency`, is `LOCAL_SERIAL`, the
+default, stays in the local datacenter even with `Remote.Allow`, since a
 remote coordinator would count its own datacenter's replicas, unless
 `Remote.ForLocalConsistency` is set. `Remote.MaxHostsPerDC`, when positive,
-caps how many hosts of each other datacenter a plan tries, replicas included. Hosts that are down or have no connection come after
+caps how many hosts of each other datacenter a plan tries, replicas
+included; it limits plans, not pools: with `Remote.Allow` the session opens
+a pool to every host of the other datacenters. Hosts that are down or have no connection come after
 every reachable host that latency-aware routing does not hold back.
 The replicas of a tier come in an order random per request, or with
 `FixedReplicaOrder` in an order fixed for each replica set; the hosts that are no
@@ -378,6 +394,10 @@ policy, such as an adapter for a host-pool library, can live outside the
 driver. Embed the `*routing.Builtin` that `routing.NewPolicy` returns to keep
 token awareness and override what you need; its `Validate` and `Learn` are
 promoted, so the wrapper keeps the built-in validation and latency tracking.
+A request tries `Pick`'s route before `Fallback`'s, so a wrapper that
+overrides `Fallback` overrides `Pick` too, if only to return false;
+otherwise most requests take the built-in pick and never reach the new
+plan. To drop or reorder routes, `FilterHosts` and `Prefer` handle both.
 A wrapper that overrides `Learn` calls the built-in one itself:
 
 ```go

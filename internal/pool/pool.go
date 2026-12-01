@@ -593,7 +593,7 @@ func StrictTarget(target metadata.Target) bool {
 // possibly conditional statement: one not known to be ordinary, or a SERIAL
 // or LOCAL_SERIAL read, which runs Paxos as a conditional statement does.
 func ConditionalRoute(info routing.Info) bool {
-	return info.StatementKind != cql.OrdinaryStatement || info.Consistency.IsSerial()
+	return info.Conditional()
 }
 
 // PinnedShard reports whether a request info describes is pinned to its

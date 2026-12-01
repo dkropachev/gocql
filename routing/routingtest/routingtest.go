@@ -46,8 +46,9 @@ type Cluster struct {
 	// already holds is kept as it is, and Keyspaces itself is not modified.
 	Tables []Table
 	// TokenRanges holds the token ranges of each keyspace with their
-	// replicas, as a token ring places them. The last range wraps around to
-	// the first. Of each replica, only Host.HostID and ShardID are read: a
+	// replicas, as a token ring places them; Ring builds them. Each range
+	// starts where the range before it in token order ends, and the first
+	// wraps around from the last. Of each replica, only Host.HostID and ShardID are read: a
 	// snapshot's replicas carry the host as Hosts lists it.
 	TokenRanges map[string][]metadata.TokenRange
 	// Tablets holds the tablets of each tablet table with their replicas. A
@@ -103,7 +104,9 @@ type Table struct {
 //
 // It fails with a cql.ValidationError when c is not a cluster a session
 // could see: two hosts with one HostID, a replica whose HostID no host has,
-// two token ranges of a keyspace with one End, a tablet that is empty or
+// two token ranges of a keyspace with one End, a token range whose Start is
+// not the End of the range before it in token order (the last range's, for
+// the first), as Ring builds them, a tablet that is empty or
 // overlaps another tablet of its table, a tablet of a table that neither
 // Keyspaces nor Tables holds or whose keyspace in Keyspaces is not
 // Replication.TabletBased, or an empty name or nil partitioner in
@@ -202,12 +205,14 @@ func (c *Cluster) validate() error {
 		return nil
 	}
 	for ks, ranges := range c.TokenRanges {
-		ends := make(map[int64]bool, len(ranges))
-		for _, r := range ranges {
-			if ends[r.End] {
+		ring := sorted(ranges)
+		for i, r := range ring {
+			if i > 0 && r.End == ring[i-1].End {
 				return invalid("keyspace %s: two token ranges end at %d", ks, r.End)
 			}
-			ends[r.End] = true
+			if prev := ring[(i+len(ring)-1)%len(ring)]; r.Start != prev.End {
+				return invalid("keyspace %s: token range (%d, %d] does not start at %d, where the range before it ends", ks, r.Start, r.End, prev.End)
+			}
 			if err := replicas("keyspace "+ks, r); err != nil {
 				return err
 			}
@@ -269,11 +274,47 @@ func (c *Cluster) holds(t Table) bool {
 }
 
 // Request returns the routing.Info of an ordinary, not conditional, request
-// for the partition of token in keyspace's table: StatementKind is
-// cql.OrdinaryStatement, so a built-in policy routes it with its usual plan.
-// Its Consistency is zero, cql.ConsistencyAny; set it to test a LOCAL_* consistency.
+// for the partition of token in keyspace's table, at a session's default
+// consistency levels: StatementKind is cql.OrdinaryStatement, so a built-in
+// policy routes it with its usual plan, Consistency is
+// cql.ConsistencyLocalQuorum, which keeps it in the local datacenter unless
+// routing.RemoteOptions.ForLocalConsistency is set, and SerialConsistency is
+// cql.ConsistencyLocalSerial. Change them to test other levels.
 func Request(keyspace, table string, token int64) routing.Info {
-	return routing.Info{Keyspace: keyspace, Table: table, Token: cql.Some(token), StatementKind: cql.OrdinaryStatement}
+	return routing.Info{Keyspace: keyspace, Table: table, Token: cql.Some(token), Consistency: cql.ConsistencyLocalQuorum, SerialConsistency: cql.ConsistencyLocalSerial, StatementKind: cql.OrdinaryStatement}
+}
+
+// Ring returns the token ranges of a vnode ring for Cluster.TokenRanges:
+// tokens maps each token of the ring to the host that owns it. The ranges
+// come in token order, each (Start, End] ending at a token and starting at
+// the token before it, the first wrapping around from the last token, as a
+// session builds them; a ring of one token has one range, the whole ring,
+// whose Start equals its End. A range's replicas are placed as
+// SimpleStrategy places them: the owner of its End, then the owners of the
+// following tokens, wrapping around, each host once, until there are
+// replicationFactor of them or no other host. It returns nil for no
+// tokens; a replicationFactor below one places no replicas. For
+// NetworkTopologyStrategy's per-datacenter placement, list the ranges by
+// hand.
+func Ring(replicationFactor int, tokens map[int64]metadata.HostSnapshot) []metadata.TokenRange {
+	if len(tokens) == 0 {
+		return nil
+	}
+	ends := slices.Sorted(maps.Keys(tokens))
+	out := make([]metadata.TokenRange, len(ends))
+	for i, end := range ends {
+		out[i] = metadata.TokenRange{Start: ends[(i+len(ends)-1)%len(ends)], End: end}
+		for j := range ends {
+			if len(out[i].Replicas) >= replicationFactor {
+				break
+			}
+			h := tokens[ends[(i+j)%len(ends)]]
+			if !slices.ContainsFunc(out[i].Replicas, func(r metadata.Replica) bool { return r.Host.HostID == h.HostID }) {
+				out[i].Replicas = append(out[i].Replicas, metadata.Replica{Host: h})
+			}
+		}
+	}
+	return out
 }
 
 // Host returns a host of the cluster with id, in datacenter and rack, that

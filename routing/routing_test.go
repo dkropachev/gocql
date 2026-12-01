@@ -26,6 +26,26 @@ func TestAttemptEventCQLTrace(t *testing.T) {
 	}
 }
 
+// TestInfoConditional checks which requests Info.Conditional reports as
+// possibly running a Paxos round.
+func TestInfoConditional(t *testing.T) {
+	for _, test := range []struct {
+		info routing.Info
+		want bool
+	}{
+		{routing.Info{}, true},
+		{routing.Info{StatementKind: cql.OrdinaryStatement, Consistency: cql.ConsistencyQuorum}, false},
+		{routing.Info{StatementKind: cql.OrdinaryStatement, Consistency: cql.ConsistencyQuorum, SerialConsistency: cql.ConsistencyLocalSerial}, false},
+		{routing.Info{StatementKind: cql.ConditionalStatement, Consistency: cql.ConsistencyQuorum}, true},
+		{routing.Info{StatementKind: cql.OrdinaryStatement, Consistency: cql.ConsistencySerial}, true},
+		{routing.Info{StatementKind: cql.OrdinaryStatement, Consistency: cql.ConsistencyLocalSerial}, true},
+	} {
+		if got := test.info.Conditional(); got != test.want {
+			t.Errorf("%+v.Conditional() = %v, want %v", test.info, got, test.want)
+		}
+	}
+}
+
 // TestWithoutSession runs where no session is linked: this package's test
 // binary leaves out the engine that implements the built-in policies.
 func TestWithoutSession(t *testing.T) {
@@ -42,6 +62,9 @@ func TestWithoutSession(t *testing.T) {
 	p.Learn(routing.AttemptEvent{})
 	if r := routing.AppendReplicaRoutes(nil, routing.Info{}, nil); r != nil {
 		t.Errorf("AppendReplicaRoutes = %v", r)
+	}
+	for r := range routing.ReplicaRoutes(routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some(int64(1))}, nil) {
+		t.Errorf("ReplicaRoutes found %v without a session", r)
 	}
 	if _, ok := routing.HostPlan(nil).Next(); ok {
 		t.Error("HostPlan found a route without a session")
