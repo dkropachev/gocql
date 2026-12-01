@@ -324,7 +324,8 @@ name in snake_case as gocqlx maps it (`CreatedAt` is `created_at`, `UserID`
 `user_id`), `cql:"-"` to skip, `cql:"name,codec=..."` to pick a built-in
 codec. `ParamsOf` skips fields without a matching marker but requires a field
 for every marker; `RowOf` leaves fields of unselected columns zero and
-requires a field for every column unless given `IgnoreUnknownFields`. A
+requires a field for every column unless given `IgnoreUnknownFields`, which
+also skips the unmapped fields of the UDT structs it derives, at any depth. A
 field's codec is derived from its Go type recursively, by reflection and by
 cmd/cqlgen alike: a leaf type (the Go and cql scalars, `string`, `[]byte`,
 `cql.Text`, `cql.Bytes`, `netip.Addr`, `*big.Int`, `time.Time` as a
@@ -379,6 +380,7 @@ type Option[T any] struct { Value T; Set bool }
 func Some[T any](T) Option[T]
 func (Option[T]) Get() (T, bool)
 func (Option[T]) Or(def T) T
+func (Option[T]) Format(fmt.State, rune) // "unset", or Value with the same verb; %#v cql.Some(v)
 type Nullable[T any] struct { Value T; Valid bool }
 func NonNull[T any](T) Nullable[T]
 var ErrNull error
@@ -727,6 +729,7 @@ func (v Value) Elements() iter.Seq2[Value, error]
 func (v Value) Entries() iter.Seq2[ValueEntry, error]
 func (v Value) Fields() iter.Seq2[ValueField, error]
 func NullValue() Value  // untyped: NULL of whatever type it binds to
+func NullValueOf(t DataType) Value // NULL of type t, as DecodeRow needs for a NULL column
 func UnsetValue() Value // untyped UNSET
 func EmptyValue(t DataType) Value
 func BooleanValue(b bool) Value
@@ -953,9 +956,9 @@ Columns from Statement.BindMarkers. A statement with parameters (P other than
 EmptyParams) and no BindMarkers fails with a ValidationError before it is
 sent, except with cql.DynamicParams, whose markers take the values' types,
 and a positional typed mapping (OneParam, OneParamOf, Params of ParamAt
-fields), whose markers take the default CQL type of each Go type (string
+fields, ParamsOf with ByPosition), whose markers take the default CQL type of each Go type (string
 text, int32 int, int64 bigint, UUID uuid, time.Time timestamp, ...). A
-mapping by name (Param, ParamsOf) without BindMarkers sends a QUERY with the
+mapping by name (Param, ParamsOf without ByPosition) without BindMarkers sends a QUERY with the
 names-for-values flag: one value per field, in field order, named after the
 field and typed by the same Go-type defaults, which the server binds to the
 marker of that name, a ? marker's column or a :x marker's x. A BATCH cannot
@@ -1067,6 +1070,7 @@ func (p PageState) MarshalBinary() ([]byte, error)  // empty for the start; else
 func (p *PageState) UnmarshalBinary([]byte) error
 func (p PageState) MarshalText() ([]byte, error)    // unpadded URL-safe base64 of the binary form
 func (p PageState) Format(fmt.State, rune)            // every verb prints start, complete or more(<n> bytes), never the token
+func (p PageState) LogValue() slog.Value              // the Format form, which log/slog prefers to MarshalText
 func (p *PageState) UnmarshalText([]byte) error
 
 // package cql
@@ -1335,7 +1339,7 @@ var StreamEncoded StreamDecoder[StreamCell]
 
 // package cqlerr
 type StreamCapabilityError struct { Protocol int; Compression string; Reason string } // Compression: "none", "lz4" or "snappy"
-type StreamCapacityError struct { Path string; Required, Available int64 }
+type StreamCapacityError struct { Required, Available, BudgetBytes int64 } // in a CodecError naming the column; BudgetBytes is MaxGrowBytes
 func (e *StreamCapabilityError) Error() string
 func (e *StreamCapacityError) Error() string
 ```

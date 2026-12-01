@@ -4,9 +4,11 @@
 package cql
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"testing"
@@ -39,6 +41,32 @@ func TestPageStateFormat(t *testing.T) {
 	for _, verb := range []string{"%v", "%+v", "%#v"} {
 		if got := fmt.Sprintf(verb, holder); !strings.Contains(got, "more(13 bytes)") || strings.Contains(got, "partition") || strings.Contains(got, "112") {
 			t.Errorf("Sprintf(%q, holder) = %q", verb, got)
+		}
+	}
+}
+
+// TestPageStateLogValue checks that log/slog's text and JSON handlers log a
+// state's hidden form, not the MarshalText cursor that carries its token.
+func TestPageStateLogValue(t *testing.T) {
+	secret := pageStateFromToken([]byte("partition-key"))
+	cursor := secret.Cursor()
+	for _, tc := range []struct {
+		state PageState
+		want  string
+	}{
+		{startPage(), "start"},
+		{completePageState(), "complete"},
+		{secret, "more(13 bytes)"},
+	} {
+		if got := tc.state.LogValue(); got.Kind() != slog.KindString || got.String() != tc.want {
+			t.Errorf("LogValue() = %v, want %q", got, tc.want)
+		}
+		var out bytes.Buffer
+		for _, h := range []slog.Handler{slog.NewTextHandler(&out, nil), slog.NewJSONHandler(&out, nil)} {
+			slog.New(h).Info("page", "state", tc.state)
+		}
+		if got := out.String(); strings.Count(got, tc.want) != 2 || strings.Contains(got, cursor) {
+			t.Errorf("slog output for %s = %q", tc.want, got)
 		}
 	}
 }

@@ -33,8 +33,9 @@ import (
 // error matching ErrNull under the notnull tag or NullAsError.
 //
 // These options apply to the struct T maps by its fields, T itself or the
-// struct of a []S, *S, map value or other derived form of it, and not to
-// the structs of its fields:
+// struct of a []S, *S, map value or other derived form of it, and, but for
+// IgnoreUnknownFields, which applies to every struct mapped as a UDT at any
+// depth, not to the structs of its fields:
 //
 //   - UDTName names the UDT the column must be, and makes the
 //     struct map a UDT only: a tuple column fails.

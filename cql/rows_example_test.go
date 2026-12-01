@@ -64,11 +64,7 @@ func ExampleOneColumnOf() {
 	}
 	fmt.Println(tags)
 
-	nullViews := cql.ValueOf(cql.BigIntType, cql.MustCodecOf[*int64](), nil)
-	if err := nullViews.Err(); err != nil {
-		log.Fatal(err)
-	}
-	null := cql.ValueField{Name: "views", Value: nullViews}
+	null := cql.ValueField{Name: "views", Value: cql.NullValueOf(cql.BigIntType)}
 	views, err := cql.DecodeRow(cql.OneColumnOf[int64](), null)
 	fmt.Println(views, err)
 	_, err = cql.DecodeRow(cql.OneColumnOf[int64](cql.NullAsError()), null)

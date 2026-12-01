@@ -35,7 +35,7 @@ type fieldTyper interface {
 }
 
 // errNamedMarkers rejects inference for a mapping by name.
-var errNamedMarkers = errors.New("a mapping by name, such as Param or ParamsOf, does not give the order of its markers; set BindMarkers with WithBindMarkers, map them by position with ParamAt, or prepare the statement")
+var errNamedMarkers = errors.New("a mapping by name, such as Param or ParamsOf, does not give the order of its markers; set BindMarkers with WithBindMarkers, map them by position with ParamAt or ByPosition, or prepare the statement")
 
 // inferBindMarkers returns the bind markers of an unprepared execution of
 // encoder, and whether encoder can infer them at all. With byName, a mapping

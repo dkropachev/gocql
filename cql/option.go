@@ -3,6 +3,11 @@
 
 package cql
 
+import (
+	"fmt"
+	"io"
+)
+
 // Option is a value that may be absent: Set reports whether Value holds one.
 // In a setting, such as an execopt.Options field, it tells an explicit zero
 // apart from the inherited default: the zero Option inherits, Some(v)
@@ -35,4 +40,24 @@ func (o Option[T]) Or(def T) T {
 		return o.Value
 	}
 	return def
+}
+
+// Format implements fmt.Formatter: an unset Option prints "unset", quoted
+// under %q, and a set one prints its Value with the same verb and flags, so
+// that a struct of settings, such as execopt.Options, prints PageSize:100
+// or PageSize:unset rather than {Value:0 Set:false}. Under %#v it prints
+// cql.Some(<value>) or the type's zero literal, such as cql.Option[int]{}.
+func (o Option[T]) Format(f fmt.State, verb rune) {
+	switch {
+	case verb == 'v' && f.Flag('#') && o.Set:
+		_, _ = fmt.Fprintf(f, "cql.Some(%#v)", o.Value)
+	case verb == 'v' && f.Flag('#'):
+		_, _ = fmt.Fprintf(f, "%T{}", o)
+	case o.Set:
+		_, _ = fmt.Fprintf(f, fmt.FormatString(f, verb), o.Value)
+	case verb == 'q':
+		_, _ = io.WriteString(f, `"unset"`)
+	default:
+		_, _ = io.WriteString(f, "unset")
+	}
 }

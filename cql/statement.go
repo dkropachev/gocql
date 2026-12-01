@@ -22,11 +22,12 @@ type Statement[P, R any] struct {
 	Rows RowDecoder[R]
 	// BindMarkers supplies parameter metadata for unprepared execution.
 	// Without it, DynamicParams takes its markers' types from the values,
-	// and a positional mapping (OneParam, OneParamOf, Params of ParamAt fields)
-	// the default CQL type of each field's Go type, the type its built-in
-	// codec maps first: text for string, int for int32, bigint for int64
-	// and int, uuid for UUID, timestamp for time.Time, blob for []byte, a
-	// list for a slice. A mapping by name (Param, ParamsOf), whose markers'
+	// and a positional mapping (OneParam, OneParamOf, Params of ParamAt
+	// fields, ParamsOf with ByPosition) the default CQL type of each
+	// field's Go type, the type its built-in codec maps first: text for
+	// string, int for int32, bigint for int64 and int, uuid for UUID,
+	// timestamp for time.Time, blob for []byte, a list for a slice. A
+	// mapping by name (Param, ParamsOf without ByPosition), whose markers'
 	// order only the CQL gives, sends its values named, one per field typed
 	// by the same defaults, so the server binds each to the marker of its
 	// name; a batch cannot name its values and needs BindMarkers for it.

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -289,19 +290,29 @@ func completePageState() PageState { return PageState{kind: 2} }
 // holding one, never shows its token: every verb prints "start", "complete"
 // or "more(<n> bytes)", quoted under %q. Cursor is the encoded form.
 func (p PageState) Format(f fmt.State, verb rune) {
-	var s string
-	switch p.kind {
-	case 0:
-		s = "start"
-	case 2:
-		s = "complete"
-	default:
-		s = "more(" + strconv.Itoa(len(p.token)) + " bytes)"
-	}
+	s := p.hidden()
 	if verb == 'q' {
 		s = strconv.Quote(s)
 	}
 	_, _ = io.WriteString(f, s)
+}
+
+// LogValue implements slog.LogValuer so that logging a state never shows its
+// token: log/slog prefers MarshalText, which carries the token, to Format,
+// so without it a text or JSON handler would log the cursor. It logs the
+// string Format prints, "start", "complete" or "more(<n> bytes)".
+func (p PageState) LogValue() slog.Value { return slog.StringValue(p.hidden()) }
+
+// hidden is the form Format and LogValue print, without the token.
+func (p PageState) hidden() string {
+	switch p.kind {
+	case 0:
+		return "start"
+	case 2:
+		return "complete"
+	default:
+		return "more(" + strconv.Itoa(len(p.token)) + " bytes)"
+	}
 }
 
 // MarshalBinary encodes the whole state, start and completion included. The

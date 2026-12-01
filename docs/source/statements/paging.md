@@ -82,7 +82,8 @@ finished query. Use `More()` and `Complete()` to tell the states apart, and
 `IsZero()` to spot the start state, which is neither. A `cql.PageState` holds
 a slice, so `==` does not compile. A struct field tagged `json:",omitzero"`
 leaves a start cursor out. Printing a state, with any `fmt` verb or in a
-logged struct, shows `start`, `complete` or `more(<n> bytes)`, never the token.
+logged struct, and logging one with `log/slog`, shows `start`, `complete` or
+`more(<n> bytes)`, never the token.
 A page can hold fewer rows than the page size, or none, while `More()` is
 still true, so decide whether to continue with `More()`, never with the
 number of rows on the page.

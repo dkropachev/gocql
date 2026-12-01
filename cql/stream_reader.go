@@ -19,6 +19,7 @@ package cql
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -30,18 +31,21 @@ import (
 
 // StreamCapacityError reports required final storage beyond the destination's
 // capacity and the row's growth budget (execopt.StreamOptions.MaxGrowBytes).
-// The driver returns it filled in; its zero value is an error without detail.
+// The driver returns it filled in, inside a CodecError that names the
+// column; its zero value is an error without detail.
 type StreamCapacityError struct {
-	// Path names the column of the value.
-	Path string
 	// Required is the capacity the value needs, in bytes or elements, and
 	// Available the capacity the destination has.
 	Required, Available int64
+	// BudgetBytes is the row's growth budget, MaxGrowBytes: 0 in the
+	// exact-capacity mode, where a destination never grows. Values decoded
+	// earlier in the row may have spent part of it.
+	BudgetBytes int64
 }
 
-// Error names the value's path and the required and available capacity.
+// Error names the required and available capacity and the growth budget.
 func (e *StreamCapacityError) Error() string {
-	return fmt.Sprintf("gocql: streaming capacity at %s: need %d, have %d", e.Path, e.Required, e.Available)
+	return fmt.Sprintf("gocql: streaming capacity: need %d, have %d, beyond the row's growth budget of %d bytes (execopt.StreamOptions.MaxGrowBytes)", e.Required, e.Available, e.BudgetBytes)
 }
 
 // StreamDecoder compiles a value decoder that writes into caller storage,
@@ -133,7 +137,6 @@ type StreamValueReader struct {
 	shared       *streamDecodeState
 	validation   *streamValidationPlan
 	capture      *streamCapture
-	path         string
 	captureState streamCapture
 	depth        int
 	state        CellState
@@ -291,7 +294,11 @@ func (r *StreamValueReader) present() error {
 }
 func (r *StreamValueReader) capacity(n int64, available int) error {
 	if n < 0 || n > int64(available) {
-		return r.fail(&StreamCapacityError{Path: r.path, Required: n, Available: int64(available)})
+		var budget int64
+		if r.shared != nil {
+			budget = r.shared.growBytes
+		}
+		return r.fail(&StreamCapacityError{Required: n, Available: int64(available), BudgetBytes: budget})
 	}
 	return nil
 }
@@ -331,7 +338,7 @@ func (r *StreamValueReader) childBody(typ DataType, state CellState, size int64,
 	}
 	err := r.scope.Child(size, func(scope *wire.Stream) error {
 		child := r.shared.value(r.depth + 1)
-		*child = StreamValueReader{scope: scope, typ: typ, state: state, shared: r.shared, validation: validation, capture: r.capture, depth: r.depth + 1, path: r.path, active: true}
+		*child = StreamValueReader{scope: scope, typ: typ, state: state, shared: r.shared, validation: validation, capture: r.capture, depth: r.depth + 1, active: true}
 		defer func() { child.active = false; child.capture = nil }()
 		if err := fn(child); err != nil {
 			return err
@@ -587,7 +594,7 @@ func (r *StreamRowReader) column(fn func(*StreamValueReader) error) error {
 	}
 	err := r.scope.Child(size, func(scope *wire.Stream) error {
 		value := r.shared.value(r.depth)
-		*value = StreamValueReader{scope: scope, typ: column.Type, state: state, shared: r.shared, validation: r.validations[i], capture: r.capture, depth: r.depth, path: column.Name, active: true}
+		*value = StreamValueReader{scope: scope, typ: column.Type, state: state, shared: r.shared, validation: r.validations[i], capture: r.capture, depth: r.depth, active: true}
 		defer func() { value.active = false; value.capture = nil }()
 		if err := fn(value); err != nil {
 			return err
@@ -595,6 +602,13 @@ func (r *StreamRowReader) column(fn func(*StreamValueReader) error) error {
 		return value.RequireEnd()
 	})
 	if err != nil {
+		if _, ok := errors.AsType[*StreamCapacityError](r.shared.err); ok {
+			// The value failed first, and its error stuck; a capacity
+			// error names no column, so wrap it in the column's, at
+			// every level of a nested record.
+			r.shared.err = &CodecError{Column: column.Name, Index: i, Stage: CodecStageStreamDecode, Err: r.shared.err}
+			return r.shared.err
+		}
 		return r.shared.fail(&CodecError{Column: column.Name, Index: i, Stage: CodecStageStreamDecode, Err: err})
 	}
 	return nil

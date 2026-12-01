@@ -159,7 +159,8 @@ func ParamsOf[P any](opts ...StructOption) ParamEncoder[P] {
 // RowOf decodes rows into struct R by column name, mapped like ParamsOf. A
 // field whose column is not selected stays zero (AllowMissingFields is its
 // default), but every result column needs a field, unless
-// IgnoreUnknownFields is given, and a result with two columns of the same
+// IgnoreUnknownFields is given, which also skips the UDT fields no field
+// maps of the structs RowOf derives as UDTs, and a result with two columns of the same
 // name needs ByPosition, or positional Row and ColumnAt, instead. A []byte field decodes a
 // blob, not text or ascii.
 //

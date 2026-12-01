@@ -505,7 +505,7 @@ func generatedStructOptions[P any](fields StructFields[P], config structConfig[P
 			if !named && !builtinTag(codecTag) {
 				codecTag = ""
 			}
-			d, err := deriveField(sf.Type, codecTag, config.codecs, config.named)
+			d, err := deriveField(sf.Type, codecTag, config.codecs, config.named, config.udt.allowExtra)
 			if err != nil {
 				return err
 			}
@@ -976,9 +976,12 @@ func (ignoreUnknownFieldsOption) apply(c *structOptionSet) { c.udt.allowExtra = 
 // result column in RowOf and StreamRowOf, so that SELECT * keeps working
 // after ALTER TABLE ADD, and a UDT field in CodecOf, UDTCodec, UDTEncoder,
 // UDTDecoder and StreamUDT, so that a UDT keeps decoding after ALTER TYPE
-// ADD; such a UDT field is bound as NULL. CodecOf applies it to a struct it
-// maps as a UDT; a struct mapped as a tuple still needs a field for every
-// member. Without it every database field needs a struct field, which
+// ADD; such a UDT field is bound as NULL. RowOf, StreamRowOf and CodecOf
+// also apply it to every struct they derive as a UDT, at any depth: a
+// field of type Address, []Address or map[string]Address, and the UDTs
+// inside Address. A struct mapped as a tuple still needs a field for every
+// member, and a codec given by WithCodec, a CQLCodec method or a cmd/cqlgen
+// mapping keeps its own options. Without it every database field needs a struct field, which
 // catches a misspelled tag. ParamsOf rejects it: every bind marker needs a
 // value.
 func IgnoreUnknownFields() StructOption { return ignoreUnknownFieldsOption{} }
@@ -1099,7 +1102,7 @@ func reflectFields[P any](config structConfig[P]) ([]reflectedField[P], error) {
 		if err := checkStreamTag(tag); err != nil {
 			return err
 		}
-		d, err := deriveField(sf.Type, tag.Codec, config.codecs, config.named)
+		d, err := deriveField(sf.Type, tag.Codec, config.codecs, config.named, config.udt.allowExtra)
 		if err == nil {
 			fields = append(fields, reflectedField[P]{sf: sf, tag: tag, entry: bindEntry[P](d.fieldEntry())})
 		}
@@ -1558,7 +1561,7 @@ func generatedStreamRow[R any](fields StructFields[R], opts ...StructOption) (St
 // not selected is reset by its decoder and otherwise left alone. Decoders
 // reuse the storage of []byte and slice fields across rows.
 func reflectStreamRow[R any](config structConfig[R]) (StreamRowDecoder[R], error) {
-	s := newStreamDeriver(config.erasedStreams, config.tagNames)
+	s := newStreamDeriver(config.erasedStreams, config.tagNames, config.udt.allowExtra)
 	var columns []StreamOutputField[R]
 	var goFields []string
 	err := eachStructField(reflect.TypeFor[R](), func(sf reflect.StructField, tag structmap.FieldTag) error {

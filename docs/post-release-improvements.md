@@ -110,13 +110,21 @@ the settle delay, so a traced request of N pages takes N times that. Reading
 them in parallel changes behaviour only. Deferred because it is speed, not
 correctness.
 
-## A typed NULL for DecodeRow
+## A next-page cursor
 
-`cql.DecodeRow` with a NULL column needs
-`cql.ValueOf(cql.TextType, cql.MustCodecOf[*string](), nil)`, because
-`cql.NullValue()` is untyped. A typed-null constructor, or a `DecodeRow` that
-takes column specs beside the values, would fix that. Deferred as a
-compatible addition with little use outside tests.
+A web API that pages hands its client the cursor of the next page, or none
+when the query is complete, which takes `if ps.More() { cursor =
+ps.Cursor() }`: `Cursor` of a complete state is a valid cursor that returns
+an empty page. A `PageState.NextCursor() string`, empty unless `More`, would
+spell it once. Deferred as a compatible addition.
+
+## A derived single-column stream decoder
+
+`cql.OneColumnOf[T]` derives the decoder of a single column, but streaming
+one needs `cql.StreamOneColumn` with an explicit decoder, such as
+`cql.StreamOneColumn(cql.StreamString)`. A `StreamOneColumnOf[T]` would
+derive it as `StreamRowOf` derives a field's. Deferred as a compatible
+addition: `StreamRowOf` over a one-field struct covers it today.
 
 ## Clearing a view's custom payload per call
 

@@ -93,7 +93,8 @@ is too small while the row's growth stays within
 Unset, it allows 1 MiB per row, in either mode; a grown destination keeps its
 capacity for later rows, so a stream of similar rows allocates on its first
 rows only. A value that would exceed the budget fails the row with
-`cql.StreamCapacityError` before writing that value body; earlier fields may
+`cql.StreamCapacityError`, inside a `cql.CodecError` naming the column, before
+writing that value body; its `BudgetBytes` is the budget. Earlier fields may
 already have changed. For rows larger than 1 MiB, raise the budget, or seed
 the outer slice slots and each nested slice's capacity before the first
 NextInto. `cql.Some(0)` disallows growth, for a stream whose seeded

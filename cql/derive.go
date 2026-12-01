@@ -324,6 +324,10 @@ type deriver struct {
 	leafTag string // a built-in codec name from the field's `codec=` tag
 	depth   int    // of the type being derived; the field's own type is 1
 	tagUsed bool
+	// ignoreUnknown makes the structs mapped as a UDT skip UDT fields no
+	// struct field maps, at any depth: IgnoreUnknownFields given to RowOf
+	// or CodecOf.
+	ignoreUnknown bool
 }
 
 // namedCodecs maps a `codec=` tag name to the codec WithNamedCodec gave
@@ -338,16 +342,18 @@ type namedCodec struct {
 // deriveField derives the codec of a field of type t with `codec=` tag tag,
 // as ParamsOf and RowOf map it: a built-in codec the tag names, or one
 // WithNamedCodec names, else an option for t (WithCodec), else t's CQLCodec
-// method, else the built-in derivation.
-func deriveField(t reflect.Type, tag string, options map[reflect.Type]derived, named namedCodecs) (derived, error) {
-	return deriveTagged(t, tag, options, named, map[reflect.Type]*recordShape{}, 0)
+// method, else the built-in derivation. With ignoreUnknown
+// (IgnoreUnknownFields), the structs it maps as a UDT skip UDT fields no
+// struct field maps.
+func deriveField(t reflect.Type, tag string, options map[reflect.Type]derived, named namedCodecs, ignoreUnknown bool) (derived, error) {
+	return deriveTagged(t, tag, options, named, map[reflect.Type]*recordShape{}, 0, ignoreUnknown)
 }
 
 // deriveRecordField is deriveField with no tag for CodecOf, which applies
 // rec to the structs it maps by their fields. With own set, t is mapped by
 // its fields without its CQLCodec method, as are the fields of t of type t.
 func deriveRecordField(t reflect.Type, options map[reflect.Type]derived, named namedCodecs, rec *recordOptions, own bool) (derived, error) {
-	d := &deriver{options: options, named: named, records: map[reflect.Type]*recordShape{}, recOpts: rec}
+	d := &deriver{options: options, named: named, records: map[reflect.Type]*recordShape{}, recOpts: rec, ignoreUnknown: rec != nil && rec.udt.allowExtra}
 	if own {
 		d.own = t
 	}
@@ -363,8 +369,8 @@ func builtinTag(tag string) bool {
 
 // deriveTagged is deriveField for a field of a record struct (see
 // deriver.record), derived at depth, which shares records.
-func deriveTagged(t reflect.Type, tag string, options map[reflect.Type]derived, named namedCodecs, records map[reflect.Type]*recordShape, depth int) (derived, error) {
-	d := &deriver{options: options, named: named, records: records, depth: depth}
+func deriveTagged(t reflect.Type, tag string, options map[reflect.Type]derived, named namedCodecs, records map[reflect.Type]*recordShape, depth int, ignoreUnknown bool) (derived, error) {
+	d := &deriver{options: options, named: named, records: records, depth: depth, ignoreUnknown: ignoreUnknown}
 	var forced Kind
 	switch kind, ok := sequenceTags[tag]; {
 	case ok:

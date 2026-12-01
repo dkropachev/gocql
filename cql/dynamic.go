@@ -89,6 +89,18 @@ func dynamicScalar(kind Kind) Value { return Value{typ: scalarTypes[kind]} }
 // MapValue report one through Value.Err.
 func NullValue() Value { return Value{state: CellNull} }
 
+// NullValueOf constructs a NULL cell of type t, which Type reports, as a
+// decoded NULL has its column's: a NULL column for DecodeRow, which takes
+// each column's type from its value, or a NULL that binds only to a marker
+// of type t. An invalid t makes a Value that fails when it is used, as for
+// EmptyValue.
+func NullValueOf(t DataType) Value {
+	if err := ValueCodec.CheckType(t); err != nil {
+		return failedValue(err)
+	}
+	return Value{typ: t, state: CellNull}
+}
+
 // UnsetValue constructs an UNSET parameter, which leaves the bind marker's
 // column unchanged. Like NullValue it has no type; UNSET is not a valid
 // result or nested value.
