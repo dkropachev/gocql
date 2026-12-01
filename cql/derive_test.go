@@ -187,7 +187,7 @@ func TestDeriveErrors(t *testing.T) {
 	}
 	// A leaf tag applies to the leaves it maps, here the map's values.
 	type asciiValues struct {
-		V map[int32]string `cql:"v,codec=ASCIIStringCodec"`
+		V map[int32]string `cql:"v,codec=StringCodec"`
 	}
 	if err := mappingErr(ParamsOf[asciiValues]()); err != nil {
 		t.Fatal(err)

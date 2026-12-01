@@ -12,7 +12,7 @@ type streamFixture struct {
 	ID      int32
 	Key     UUID `cql:"key"`
 	Payload []byte
-	Name    []byte `cql:"name,stream=Text"`
+	Name    []byte `cql:"name,stream=TextBytes"`
 	Pieces  [][]byte
 	Tags    []int32 `cql:"tags,stream=Set"`
 	Maybe   Nullable[int64]
@@ -72,7 +72,7 @@ func streamDecodeRow[R any](t testing.TB, columns Columns, rows StreamRowDecoder
 	if err := plan.DecodeInto(r, dst); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.RequireEnd(); err != nil {
+	if err := r.requireEnd(); err != nil {
 		t.Fatal(err)
 	}
 	if err := scope.RequireEnd(); err != nil {
@@ -84,9 +84,9 @@ func streamDecodeRow[R any](t testing.TB, columns Columns, rows StreamRowDecoder
 // tag names the element decoder, as the buffered codec= tag does.
 func TestStreamRowOfElementListTag(t *testing.T) {
 	type row struct {
-		Names  [][]byte `cql:"names,stream=Text"`
-		Codes  [][]byte `cql:"codes,stream=ASCII"`
-		Counts [][]byte `cql:"counts,stream=Varint"`
+		Names  [][]byte `cql:"names,stream=TextBytes"`
+		Codes  [][]byte `cql:"codes,stream=TextBytes"`
+		Counts [][]byte `cql:"counts,stream=VarintBytes"`
 	}
 	columns := NewColumns(
 		ColumnSpec{Name: "names", Type: ListType(rowTestType(t, KindText))},

@@ -91,11 +91,14 @@ func (t structTarget) String() string {
 // structOptionSet is the options of one mapping, before they are bound to
 // its struct type.
 type structOptionSet struct {
-	codecs  map[reflect.Type]derived
-	named   namedCodecs
-	invalid error // an option that cannot apply, such as a bad codec name
-	streams map[reflect.Type]erasedStreamEntry
-	udt     udtOptions
+	codecs map[reflect.Type]derived
+	named  namedCodecs
+	// tagNames holds the `codec=` names WithNamedCodec gives, in a Types
+	// group too, where a mapping that does not apply it accepts the name.
+	tagNames map[string]bool
+	invalid  error // an option that cannot apply, such as a bad codec name
+	streams  map[reflect.Type]erasedStreamEntry
+	udt      udtOptions
 	// bare names the options passed alone, outside a Types group.
 	bare         []string
 	reuseBuffers bool
@@ -109,6 +112,7 @@ type structConfig[P any] struct {
 	named         namedCodecs
 	streams       map[reflect.Type]streamBuiltinField[P]
 	erasedStreams map[reflect.Type]erasedStreamEntry // streams, for erasedBase
+	tagNames      map[string]bool
 	udt           udtOptions
 	reuseBuffers  bool
 	nullError     bool
@@ -344,6 +348,8 @@ func (o namedCodecOption[V]) option() (string, structTarget) {
 	return "WithNamedCodec", targetParams | targetRows | targetValue
 }
 
+func (o namedCodecOption[V]) tagName() string { return o.name }
+
 func (o namedCodecOption[V]) apply(c *structOptionSet) {
 	switch {
 	case o.name == "":
@@ -365,8 +371,7 @@ func (o namedCodecOption[V]) apply(c *structOptionSet) {
 // as the elements of a []V field; a field whose type is not derived from V
 // fails. Reflection rejects a `codec=` tag that is neither a built-in codec
 // nor named by this option, rather than ignore it. name must not be a
-// built-in codec's name, so the old names `InetCodec`, `InetIPCodec` and
-// `DynamicCodec` keep mapping AddrCodec, IPCodec and ValueCodec. ParamsOf,
+// built-in codec's name. ParamsOf,
 // RowOf and CodecOf apply it, to a generated mapping too, where it replaces
 // the generated codec of the tagged fields; StreamRowOf rejects it alone
 // and ignores it in a Types group.
@@ -829,7 +834,8 @@ func (byPositionOption) apply(c *structOptionSet) { c.byPosition = true }
 // or result column 0, 1 and so on. The tags still pick codecs and set
 // notnull and nilunset; their names are ignored. The struct must have one
 // field per marker or column, or Compile fails naming the struct, so
-// IgnoreUnknownFields and AllowMissingFields do not apply.
+// IgnoreUnknownFields and AllowMissingFields do not apply: passing either
+// with it fails with a ValidationError.
 //
 // It suits a statement whose markers the server names alike, such as
 // WHERE pk = ? AND ck > ? AND ck < ?, and a result of expressions. A
@@ -1020,8 +1026,10 @@ func (nullAsErrorOption) apply(c *structOptionSet) { c.nullError = true }
 // it from. A Nullable, pointer or Value field holds NULL as invalid, nil or
 // a NULL Value with or without the option, and a slice or map field as nil.
 // A UDT's fields always decode NULL as zero: the server sends NULL for
-// every field added by ALTER TYPE ADD since the value was written, so
-// CodecOf accepts the option for a UDT but it changes nothing there.
+// every field added by ALTER TYPE ADD since the value was written, so the
+// option changes nothing there: CodecOf applies it to a struct it maps as
+// a tuple, and rejects it with UDTName, which maps the struct as a UDT
+// only.
 func NullAsError() StructOption { return nullAsErrorOption{} }
 
 type nilAsUnsetOption struct{}
@@ -1075,6 +1083,9 @@ type reflectedField[P any] struct {
 func reflectFields[P any](config structConfig[P]) ([]reflectedField[P], error) {
 	var fields []reflectedField[P]
 	err := eachStructField(reflect.TypeFor[P](), func(sf reflect.StructField, tag structmap.FieldTag) error {
+		if err := checkStreamTag(tag); err != nil {
+			return err
+		}
 		d, err := deriveField(sf.Type, tag.Codec, config.codecs, config.named)
 		if err == nil {
 			fields = append(fields, reflectedField[P]{sf: sf, tag: tag, entry: bindEntry[P](d.fieldEntry())})
@@ -1096,7 +1107,7 @@ func structOptions[P any](target structTarget, opts []StructOption) (structConfi
 	if err != nil {
 		return config, err
 	}
-	config.codecs, config.named, config.erasedStreams = set.codecs, set.named, set.streams
+	config.codecs, config.named, config.erasedStreams, config.tagNames = set.codecs, set.named, set.streams, set.tagNames
 	for typ, e := range set.streams {
 		column := e.column
 		config.streams[typ] = streamBuiltinField[P]{column: func(name string, offset uintptr) StreamOutputField[P] {
@@ -1105,13 +1116,20 @@ func structOptions[P any](target structTarget, opts []StructOption) (structConfi
 	}
 	config.udt, config.reuseBuffers, config.nullError, config.nilUnset = set.udt, set.reuseBuffers, set.nullError, set.nilUnset
 	config.byPosition = set.byPosition
+	if set.byPosition {
+		for _, name := range set.bare {
+			if name == "IgnoreUnknownFields" || name == "AllowMissingFields" {
+				return config, typeValidation(name, "%s does not apply it with ByPosition, which maps one field per marker or column", target)
+			}
+		}
+	}
 	return config, nil
 }
 
 // applyOptions applies opts for the target constructor of what, which
 // rejects an option it does not apply.
 func applyOptions(target structTarget, what string, opts []StructOption) (structOptionSet, error) {
-	set := structOptionSet{codecs: map[reflect.Type]derived{}, named: namedCodecs{}, streams: map[reflect.Type]erasedStreamEntry{}}
+	set := structOptionSet{codecs: map[reflect.Type]derived{}, named: namedCodecs{}, tagNames: map[string]bool{}, streams: map[reflect.Type]erasedStreamEntry{}}
 	for _, opt := range opts {
 		if opt == nil {
 			return set, typeValidation("StructOption", "nil option for %s of %s", target, what)
@@ -1121,6 +1139,9 @@ func applyOptions(target structTarget, what string, opts []StructOption) (struct
 				return set, group.err
 			}
 			for _, o := range group.opts {
+				if n, ok := o.(interface{ tagName() string }); ok {
+					set.tagNames[n.tagName()] = true
+				}
 				if _, targets := o.option(); targets&target != 0 {
 					o.apply(&set)
 				}
@@ -1253,7 +1274,8 @@ func eachStructField(t reflect.Type, fn func(reflect.StructField, structmap.Fiel
 // its tag, then an option for its type, then the built-in default.
 func resolveStreamField[E interface {
 	meta() structmap.BuiltinFieldType
-}](builtins []E, options map[reflect.Type]E, typ reflect.Type, codec, option string) (E, error) {
+}](builtins []E, options map[reflect.Type]E, typ reflect.Type, stream string) (E, error) {
+	codec := stream
 	var zero E
 	// A named type maps like its underlying type when that has a built-in
 	// decoder, and so do slices and Nullable wrappers of it. Their fields
@@ -1270,7 +1292,7 @@ func resolveStreamField[E interface {
 		if entry, ok := options[typ]; ok {
 			return entry, nil
 		}
-		return zero, fmt.Errorf("codec %q is not a built-in codec for %s; pass %s for %s", codec, typ, option, typ)
+		return zero, fmt.Errorf("stream %q is not a built-in stream decoder for %s; a `stream=` tag names a decoder without its Stream prefix, as stream=TextBytes names cql.StreamTextBytes, or pass cql.WithStreamDecoder for %s", codec, typ, typ)
 	}
 	if entry, ok := options[typ]; ok {
 		return entry, nil
@@ -1278,7 +1300,7 @@ func resolveStreamField[E interface {
 	if i, ok := structmap.SelectBuiltin(candidates, ""); ok {
 		return entries[i], nil
 	}
-	return zero, fmt.Errorf("no codec for type %s; pass %s or use a supported type", typ, option)
+	return zero, fmt.Errorf("no stream decoder for type %s; pass cql.WithStreamDecoder or use a supported type", typ)
 }
 
 // sameLayout reports whether field type t maps like the built-in field type
@@ -1340,10 +1362,12 @@ func sameInstance(t, u reflect.Type) bool {
 	return true
 }
 
-// Streaming rows decode with StreamDecoders, which use their own Go types: text
-// and blob columns decode into reusable []byte storage, and there is no string
-// decoder. The `stream=` tag key picks among them like `codec=` does for
-// buffered rows; a field's `codec=` tag does not apply to streaming.
+// Streaming rows decode with StreamDecoders, which use their own Go types:
+// blob columns decode into reusable []byte storage, and string, time.Time
+// and Decimal fields with allocating decoders. The `stream=` tag key picks
+// among them like `codec=` does for buffered rows; without one a field's
+// `codec=` tag stands for the `stream=` tag of the same decoder, and any
+// other `codec=` tag fails (streamDeriver.streamTag).
 
 type streamBuiltinField[P any] struct {
 	column func(name string, offset uintptr) StreamOutputField[P]
@@ -1380,33 +1404,31 @@ type erasedStreamBuiltin struct {
 func erasedStreamBuiltins() []erasedStreamBuiltin {
 	var fields []erasedStreamBuiltin
 	add := func(entries ...erasedStreamBuiltin) { fields = append(fields, entries...) }
-	add(streamBuiltin(StreamBool, "bool", "Bool", "Bool", true)...)
-	add(streamBuiltin(StreamInt8, "int8", "Int8", "Int8", true)...)
-	add(streamBuiltin(StreamInt16, "int16", "Int16", "Int16", true)...)
-	add(streamBuiltin(StreamInt32, "int32", "Int32", "Int32", true)...)
-	add(streamBuiltin(StreamInt64, "int64", "Int64", "Int64", true)...)
-	add(streamBuiltin(StreamFloat32, "float32", "Float32", "Float32", true)...)
-	add(streamBuiltin(StreamFloat64, "float64", "Float64", "Float64", true)...)
-	add(streamBuiltin(StreamByteSlice, "[]byte", "ByteSlice", "Blob", true)...)
-	// ASCII names StreamTextBytes, which decodes ascii too, in a tag.
-	add(streamBuiltin(StreamTextBytes, "[]byte", "TextBytes", "Text", false, "ASCII", "TextBytes")...)
-	add(streamBuiltin(StreamVarintBytes, "[]byte", "VarintBytes", "Varint", false, "VarintBytes")...)
-	add(streamBuiltin(StreamUUID, "cql.UUID", "UUID", "UUID", true)...)
-	add(streamBuiltin(StreamTimeUUID, "cql.TimeUUID", "TimeUUID", "TimeUUID", true)...)
-	// A stream= tag names the CQL type: Inet and InetIP, with the
-	// decoders' names, Addr and IP, as aliases.
-	add(streamBuiltin(StreamAddr, "netip.Addr", "Addr", "Inet", true, "Addr")...)
-	add(streamBuiltin(StreamIP, "net.IP", "IP", "InetIP", true, "IP")...)
-	add(streamBuiltin(StreamDecimalParts, "cql.DecimalParts", "DecimalParts", "Decimal", true, "DecimalParts")...)
-	add(streamBuiltin(StreamDate, "cql.Date", "Date", "Date", true)...)
-	add(streamBuiltin(StreamTimeOfDay, "cql.TimeOfDay", "TimeOfDay", "Time", true, "TimeOfDay")...)
-	add(streamBuiltin(StreamTimestamp, "cql.Timestamp", "Timestamp", "Timestamp", true)...)
-	add(streamBuiltin(StreamDuration, "cql.Duration", "Duration", "Duration", true)...)
+	add(streamBuiltin(StreamBool, "bool", "Bool", true)...)
+	add(streamBuiltin(StreamInt8, "int8", "Int8", true)...)
+	add(streamBuiltin(StreamInt16, "int16", "Int16", true)...)
+	add(streamBuiltin(StreamInt32, "int32", "Int32", true)...)
+	add(streamBuiltin(StreamInt64, "int64", "Int64", true)...)
+	add(streamBuiltin(StreamInt, "int", "Int", true)...)
+	add(streamBuiltin(StreamFloat32, "float32", "Float32", true)...)
+	add(streamBuiltin(StreamFloat64, "float64", "Float64", true)...)
+	add(streamBuiltin(StreamByteSlice, "[]byte", "ByteSlice", true)...)
+	add(streamBuiltin(StreamTextBytes, "[]byte", "TextBytes", false)...)
+	add(streamBuiltin(StreamVarintBytes, "[]byte", "VarintBytes", false)...)
+	add(streamBuiltin(StreamUUID, "cql.UUID", "UUID", true)...)
+	add(streamBuiltin(StreamTimeUUID, "cql.TimeUUID", "TimeUUID", true)...)
+	add(streamBuiltin(StreamAddr, "netip.Addr", "Addr", true)...)
+	add(streamBuiltin(StreamIP, "net.IP", "IP", true)...)
+	add(streamBuiltin(StreamDecimalParts, "cql.DecimalParts", "DecimalParts", true)...)
+	add(streamBuiltin(StreamDate, "cql.Date", "Date", true)...)
+	add(streamBuiltin(StreamTimeOfDay, "cql.TimeOfDay", "TimeOfDay", true)...)
+	add(streamBuiltin(StreamTimestamp, "cql.Timestamp", "Timestamp", true)...)
+	add(streamBuiltin(StreamDuration, "cql.Duration", "Duration", true)...)
 	// The allocating decoders, for the types the reusing ones do not cover.
-	add(streamBuiltin(StreamString, "string", "String", "String", true)...)
-	add(streamBuiltin(StreamTimestampTime, "time.Time", "TimestampTime", "TimestampTime", true)...)
-	add(streamBuiltin(StreamTimeDuration, "time.Duration", "TimeDuration", "TimeDuration", true)...)
-	add(streamBuiltin(StreamDecimal, "cql.Decimal", "Decimal", "DecimalValue", true)...)
+	add(streamBuiltin(StreamString, "string", "String", true)...)
+	add(streamBuiltin(StreamTimestampTime, "time.Time", "TimestampTime", true)...)
+	add(streamBuiltin(StreamTimeDuration, "time.Duration", "TimeDuration", true)...)
+	add(streamBuiltin(StreamDecimal, "cql.Decimal", "Decimal", true)...)
 	return fields
 }
 
@@ -1414,7 +1436,7 @@ func erasedStreamBuiltins() []erasedStreamBuiltin {
 // that has an empty value (see MaybeEmptyCodec), which streamBuiltin gives a
 // MaybeEmpty entry.
 var streamEmptyCapable = map[string]bool{
-	"Bool": true, "Int8": true, "Int16": true, "Int32": true, "Int64": true, "Float32": true, "Float64": true,
+	"Bool": true, "Int8": true, "Int16": true, "Int32": true, "Int64": true, "Int": true, "Float32": true, "Float64": true,
 	"VarintBytes": true, "UUID": true, "TimeUUID": true, "Addr": true, "IP": true, "DecimalParts": true,
 	"Date": true, "TimeOfDay": true, "Timestamp": true, "TimestampTime": true, "TimeDuration": true, "Decimal": true,
 }
@@ -1422,12 +1444,14 @@ var streamEmptyCapable = map[string]bool{
 // streamBuiltin returns the entries for V, Nullable[V], MaybeEmpty[V] for a
 // decoder streamEmptyCapable names, and []V as whichever of a list, a set or
 // a vector the column is (the default), or as a list (`stream=List`), a set
-// (`stream=Set`) or a vector (`stream=Vector`). For a decoder that is not
-// its type's default, as Text is not for []byte, the tag that names it, or
-// one of aliases, also selects the slice of it, and there is no list, set or
-// vector entry: those tags already select the default decoder's.
-func streamBuiltin[V any](dec StreamDecoder[V], typeSrc, goName, name string, def bool, aliases ...string) []erasedStreamBuiltin {
-	names := append([]string{name}, aliases...)
+// (`stream=Set`) or a vector (`stream=Vector`). A `stream=` tag names the
+// decoder without its Stream prefix, goName: StreamTextBytes is
+// `stream=TextBytes`. For a decoder that is not its type's default, as
+// TextBytes is not for []byte, the tag that names it also selects the
+// slice of it, and there is no list, set or vector entry: those tags
+// already select the default decoder's.
+func streamBuiltin[V any](dec StreamDecoder[V], typeSrc, goName string, def bool) []erasedStreamBuiltin {
+	names := []string{goName}
 	entry := func(typ reflect.Type, typeSrc, decSrc string, names []string, def bool, e erasedStreamEntry) erasedStreamBuiltin {
 		return erasedStreamBuiltin{erasedStreamEntry: e, BuiltinFieldType: structmap.BuiltinFieldType{
 			Type: typ, TypeSrc: typeSrc, DecoderSrc: decSrc, Names: names, Default: def,
@@ -1486,11 +1510,13 @@ func (o streamCodecOption[V]) apply(c *structOptionSet) {
 	c.streams[reflect.TypeFor[[]V]()] = erasedStreamEntryOf(StreamSlice(o.decoder))
 }
 
-// WithStreamDecoder maps the struct's fields of type V, Nullable[V] and []V
-// (a list, set or vector, whichever the column is) with decoder in
-// StreamRowOf. V is inferred from decoder.
-// Recognized built-in stream tags take precedence, including in generated
-// mappings. Only StreamRowOf applies it.
+// WithStreamDecoder maps V with decoder in StreamRowOf wherever V appears in
+// a field's type, at any depth: a field of type V, Nullable[V] or []V (a
+// list, set or vector, whichever the column is), and V inside the types
+// StreamRowOf derives, such as map[string][]V, *V or a struct's field. V is
+// inferred from decoder. A built-in decoder a field's `stream=` tag names
+// takes precedence, including in generated mappings. Only StreamRowOf
+// applies it.
 func WithStreamDecoder[V any](decoder StreamDecoder[V]) StructOption {
 	return streamCodecOption[V]{decoder: decoder}
 }
@@ -1519,7 +1545,7 @@ func generatedStreamRow[R any](fields StructFields[R], opts ...StructOption) (St
 // not selected is reset by its decoder and otherwise left alone. Decoders
 // reuse the storage of []byte and slice fields across rows.
 func reflectStreamRow[R any](config structConfig[R]) (StreamRowDecoder[R], error) {
-	s := newStreamDeriver(config.erasedStreams)
+	s := newStreamDeriver(config.erasedStreams, config.tagNames)
 	var columns []StreamOutputField[R]
 	var goFields []string
 	err := eachStructField(reflect.TypeFor[R](), func(sf reflect.StructField, tag structmap.FieldTag) error {

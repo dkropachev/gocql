@@ -89,7 +89,7 @@ func StreamDecodeFixture[T any](t testing.TB, typ DataType, decoder StreamDecode
 	if err := plan.DecodeInto(r, dst); err != nil {
 		return err
 	}
-	if err := r.RequireEnd(); err != nil {
+	if err := r.requireEnd(); err != nil {
 		return err
 	}
 	return scope.RequireEnd()

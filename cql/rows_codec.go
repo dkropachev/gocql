@@ -1030,7 +1030,8 @@ type compiledPairedRow[A, B any] struct {
 // the highest index plus one, RowOf with ByPosition its fields, and a
 // PairRows the sum of its sides. When a has one, b decodes the columns after
 // it; otherwise b decodes the trailing columns and a the leading rest, as in
-// PairRows(RowOf[User](), OneColumn(Int64Codec)) for SELECT *, count(*).
+// PairRows(RowOf[User](), OneColumn(Int64Codec)) for SELECT id, name,
+// writetime(name), whose last column is a bigint.
 // Compile rejects a pair neither side of which has one, such as named
 // fields or RowOf by name on both sides.
 func PairRows[A, B any](a RowDecoder[A], b RowDecoder[B]) RowDecoder[Pair[A, B]] {

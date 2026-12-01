@@ -256,7 +256,7 @@ func (p streamRowsPlan[R]) DecodeInto(r *StreamRowReader, dst *R) error {
 			return r.shared.fail(err)
 		}
 	}
-	return r.RequireEnd()
+	return r.requireEnd()
 }
 
 type streamOneColumn[T any] struct{ decoder StreamDecoder[T] }
@@ -302,7 +302,7 @@ func (p streamOneColumnPlan[T]) DecodeInto(r *StreamRowReader, dst *T) error {
 	if err := r.ReadColumn(p.plan, dst); err != nil {
 		return err
 	}
-	return r.RequireEnd()
+	return r.requireEnd()
 }
 
 type streamRecordCodec[R any] struct {
@@ -390,7 +390,7 @@ func (p streamRecordPlan[R]) DecodeInto(r *StreamValueReader, dst *R) error {
 	if err := p.plan.DecodeInto(row, dst); err != nil {
 		return r.fail(err)
 	}
-	if err := row.RequireEnd(); err != nil {
+	if err := row.requireEnd(); err != nil {
 		return r.fail(err)
 	}
 	return r.RequireEnd()

@@ -61,6 +61,9 @@ func (d *deriver) record(t reflect.Type) (derived, bool, error) {
 	d.records[t] = s
 	decodes := true
 	err := eachStructField(t, func(sf reflect.StructField, tag structmap.FieldTag) error {
+		if err := checkStreamTag(tag); err != nil {
+			return err
+		}
 		m, err := deriveTagged(sf.Type, tag.Codec, d.options, d.named, d.records, d.depth)
 		if err != nil {
 			return err

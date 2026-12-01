@@ -36,6 +36,7 @@ func init() {
 	link.Set(link.NewRowReader, newRowReader)
 	link.Set(link.FinishRowReader, finishRowReader)
 	link.Set(link.BeginStreamRow, beginStreamRow)
+	link.Set(link.FinishStreamRow, (*StreamRowReader).requireEnd)
 	link.Set(link.NewStreamRowReader, newStreamRowReaderReusingValidation)
 	link.Set(link.StreamReaderStorageBytes, streamReaderWorkingStorageBytes)
 	link.Set(link.DetachRow, func(plan any, dst any) bool {

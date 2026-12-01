@@ -19,7 +19,7 @@ import (
 // Value is an explicitly typed CQL value: a type, a cell state (present,
 // NULL, UNSET or empty) and the payload that type selects. Type and State
 // report the first two. The accessors Bool, Int64, Float64, Text, TextView,
-// Bytes, UUID, TimeUUID, Inet, Time, Date, TimeOfDay, Duration, Varint and
+// Bytes, UUID, TimeUUID, Addr, Time, Date, TimeOfDay, Duration, Varint and
 // Decimal return the payload of a present scalar of a matching type, and an
 // error otherwise, a ValidationError naming the accessor and the kinds it
 // reads, which matches ErrNull for a NULL; Text copies text into a
@@ -499,8 +499,7 @@ func (v Value) Clone() Value {
 }
 
 // ValueCodec encodes a Value whose Type matches the column's, and decodes
-// any cell into a Value. A `codec=DynamicCodec`
-// tag, its name before the thirteenth review pass, still names it.
+// any cell into a Value.
 var ValueCodec Codec[Value] = dynamicCodec{}
 
 type dynamicCodec struct{}

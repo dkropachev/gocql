@@ -204,7 +204,7 @@ func TestIgnoreExtraColumns(t *testing.T) {
 
 	type streamed struct {
 		ID   int32
-		Name []byte `cql:"name,stream=Text"`
+		Name []byte `cql:"name,stream=TextBytes"`
 	}
 	if _, err := StreamRowOf[streamed]().Compile(columns); err == nil {
 		t.Fatal("StreamRowOf accepted a column without a field")

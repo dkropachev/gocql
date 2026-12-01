@@ -454,7 +454,7 @@ func InternalDecodeStreamRow[R any](response *InternalStreamResponse, plan cql.C
 		if err := plan.DecodeInto(response.InternalReader, dst); err != nil {
 			return err
 		}
-		if err := response.InternalReader.RequireEnd(); err != nil {
+		if err := codec.FinishStreamRow(response.InternalReader); err != nil {
 			return err
 		}
 		response.InternalIndex++

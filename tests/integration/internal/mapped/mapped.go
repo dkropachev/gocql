@@ -33,7 +33,7 @@ type Event struct { //nolint:govet // field order mirrors the table, not memory 
 type StreamEvent struct { //nolint:govet // field order mirrors the table, not memory layout
 	Bucket int32
 	ID     cql.UUID `cql:"id"`
-	Name   []byte   `cql:"name,stream=Text"`
+	Name   []byte   `cql:"name,stream=TextBytes"`
 	Blob   []byte
 	Big    int64
 	Maybe  cql.Nullable[int32]

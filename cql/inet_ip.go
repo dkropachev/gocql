@@ -13,8 +13,7 @@ import (
 // encodes NULL and NULL decodes to nil; an IPv4 address, in its 4-byte or
 // 16-byte form, encodes as 4 bytes, and any other length than 4 or 16 fails.
 // A decoded net.IP is a new 4- or 16-byte slice. AddrCodec maps
-// netip.Addr, which does not allocate. A `codec=InetIPCodec` tag, its name
-// before the thirteenth review pass, still names it.
+// netip.Addr, which does not allocate.
 var IPCodec Codec[net.IP] = inetIPCodec{}
 
 type inetIPCodec struct{}

@@ -691,12 +691,14 @@ hold explicitly supplied `[]Value` descriptors on input or encoded bytes on
 output, but neither form causes eager payload flattening.
 
 ```go
-// package dynamic
+// package cql
 type Value struct { /* explicit discriminant; no any field */ }
-type Field struct { Name string; Value Value }
+type ValueField struct { Name string; Value Value }
 type ValueEntry = Entry[Value, Value]
 func (v Value) Type() DataType
 func (v Value) State() CellState
+func (v Value) IsNull() bool
+func (v Value) Err() error                      // why a constructor could not build it
 func (v Value) Clone() Value // copies out of the page; panics with ErrReleased after it is released
 func (v Value) Bool() (bool, error)
 func (v Value) Int64() (int64, error)          // an integer kind or a varint that fits
@@ -709,55 +711,58 @@ func (v Value) UUID() (UUID, error)
 func (v Value) TimeUUID() (TimeUUID, error)
 func (v Value) Addr() (netip.Addr, error)
 func (v Value) Time() (time.Time, error)        // timestamp, or date at midnight UTC
+func (v Value) Date() (Date, error)
 func (v Value) TimeOfDay() (TimeOfDay, error)
 func (v Value) Duration() (Duration, error)
 func (v Value) Varint() (Varint, error)
 func (v Value) Decimal() (Decimal, error)
 func (v Value) Len() int
-func (v Value) Field(string) (Value, error)     // UDT field
-func (v Value) At(int) (Value, error)           // tuple member, list, set or vector element
+func (v Value) Field(name string) (Value, error) // UDT field
+func (v Value) At(i int) (Value, error)          // tuple member, list, set or vector element
 func (v Value) String() string                  // CQL literal, for logs
 func (v Value) Any() (any, error)               // natural Go type per kind; NULL is nil
 func (v Value) Elements() iter.Seq2[Value, error]
 func (v Value) Entries() iter.Seq2[ValueEntry, error]
-func (v Value) Fields() iter.Seq2[Field, error]
-func Null() Value  // untyped: NULL of whatever type it binds to
-func Unset() Value // untyped UNSET
-func Empty(DataType) Value
-func Bool(bool) Value
-func TinyInt(int8) Value
-func SmallInt(int16) Value
-func Int(int32) Value
-func BigInt(int64) Value                        // also binds a counter
-func Float(float32) Value
-func Double(float64) Value
-func Text(string) Value                         // payloads are checked at bind
-func ASCII(string) Value
-func Blob([]byte) Value
-func UUID(UUID) Value
-func TimeUUID(TimeUUID) Value
-func Inet(netip.Addr) Value
-func Date(Date) Value
-func TimeOfDay(TimeOfDay) Value
-func Timestamp(time.Time) Value                 // range checked at bind
-func Duration(Duration) Value
-func Varint(Varint) Value
-func Decimal(Decimal) Value
-func List(element DataType, values ...Value) Value // a mismatch fails at bind and in accessors
-func Set(element DataType, values ...Value) Value
-func Map(key, value DataType, entries ...Entry) Value
-func Tuple(DataType, ...Value) Value
-func UDT(DataType, ...Field) Value      // fields in any order; one not named binds NULL
-func Vector(element DataType, values ...Value) Value // dimension len(values)
-var Codec cql.Codec[Value]
-var Params cql.ParamEncoder[[]Value]
-var NamedParams cql.ParamEncoder[[]Field]
-var Rows cql.RowDecoder[Row]
-type Row struct { /* ordered Columns and lazy Values */ }
-func (r Row) Columns() Columns
-func (r Row) At(int) (Value, error)
-func (r Row) Get(string) (Value, error)
-func (r Row) Clone() Row
+func (v Value) Fields() iter.Seq2[ValueField, error]
+func NullValue() Value  // untyped: NULL of whatever type it binds to
+func UnsetValue() Value // untyped UNSET
+func EmptyValue(t DataType) Value
+func BooleanValue(b bool) Value
+func TinyIntValue(n int8) Value
+func SmallIntValue(n int16) Value
+func IntValue(n int32) Value
+func BigIntValue(n int64) Value                 // also binds a counter
+func FloatValue(n float32) Value
+func DoubleValue(n float64) Value
+func TextValue(s string) Value                  // payloads are checked at bind
+func ASCIIValue(s string) Value
+func BlobValue(b []byte) Value
+func UUIDValue(u UUID) Value
+func TimeUUIDValue(u TimeUUID) Value
+func InetValue(a netip.Addr) Value
+func DateValue(n Date) Value
+func TimeOfDayValue(n TimeOfDay) Value
+func TimestampValue(t time.Time) Value          // range checked when built; Err reports it
+func DurationValue(d Duration) Value
+func VarintValue(n Varint) Value
+func DecimalValue(n Decimal) Value
+func ListValue(element DataType, values ...Value) Value // a mismatch is reported by Err
+func SetValue(element DataType, values ...Value) Value
+func MapValue(key, value DataType, entries ...ValueEntry) Value
+func TupleValue(t DataType, values ...Value) Value
+func UDTValue(t DataType, fields ...ValueField) Value // fields in any order; one not named binds NULL
+func VectorValue(element DataType, values ...Value) Value // dimension len(values)
+var ValueCodec Codec[Value]
+var DynamicParams ParamEncoder[[]Value]
+var NamedDynamicParams ParamEncoder[[]ValueField]
+var DynamicRows RowDecoder[DynamicRow]
+type DynamicRow struct { /* ordered Columns and lazy Values */ }
+func (r DynamicRow) Columns() Columns
+func (r DynamicRow) At(index int) (Value, error)
+func (r DynamicRow) Get(name string) (Value, error)
+func (r DynamicRow) All() iter.Seq2[ValueField, error]
+func (r DynamicRow) Map() (map[string]any, error)
+func (r DynamicRow) Clone() DynamicRow
 ```
 
 Named dynamic binding uses `cql.Params[[]cql.ValueField]` accessors or
@@ -1263,7 +1268,8 @@ func StreamIgnoreColumn[R any](string) StreamOutputField[R]
 func StreamRowWithReset[R any](reset func(*R), fields ...StreamOutputField[R]) StreamRowDecoder[R] // reset may be nil
 func StreamRow[R any](fields ...StreamOutputField[R]) StreamRowDecoder[R] // StreamRowWithReset(nil, fields...)
 func StreamOneColumn[T any](StreamDecoder[T]) StreamRowDecoder[T]
-func StreamRowOf[R any](...StructOption) StreamRowDecoder[R] // errors at Compile; field decoders derived recursively, as CodecOf derives codecs
+func StreamRowOf[R any](...StructOption) StreamRowDecoder[R] // errors at Compile; field decoders derived recursively, as CodecOf derives codecs;
+// `stream=X` names StreamX; without it `codec=` stands for the same decoder (SetCodec for Set, StringCodec for String), any other codec= fails
 func WithStreamDecoder[V any](StreamDecoder[V]) StructOption
 
 // Readers are scoped mutable limited readers, never retained-byte views.
@@ -1271,7 +1277,7 @@ type StreamRowReader struct { /* checked count and column cursor */ }
 func (r *StreamRowReader) ReadColumn[T any](CompiledStreamValue[T], *T) error
 func (r *StreamRowReader) Context() context.Context
 func (r *StreamRowReader) SkipColumn() error
-func (r *StreamRowReader) RequireEnd() error
+// The driver checks that every column was read or skipped after DecodeInto.
 
 type StreamValueReader struct { /* checked type/state and exact body boundary */ }
 func (r *StreamValueReader) Context() context.Context
@@ -1292,6 +1298,7 @@ var StreamInt8 StreamDecoder[int8]
 var StreamInt16 StreamDecoder[int16]   // widens tinyint
 var StreamInt32 StreamDecoder[int32]   // widens smallint and tinyint
 var StreamInt64 StreamDecoder[int64]   // bigint, counter; widens the narrower integers
+var StreamInt StreamDecoder[int]       // as StreamInt64, into int, as IntCodec
 var StreamFloat32 StreamDecoder[float32]
 var StreamFloat64 StreamDecoder[float64] // widens float
 var StreamDate StreamDecoder[Date]

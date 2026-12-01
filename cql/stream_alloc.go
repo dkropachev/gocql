@@ -10,11 +10,12 @@ import (
 )
 
 // The stream decoders below allocate their result, as the buffered codecs
-// do, instead of reusing the destination's storage: they never reuse a
-// buffer between rows, so a value they decode stays valid after the next
-// row. They suit fields an application keeps; the reusing decoders, such as
-// StreamTextBytes and StreamMapEntries, suit a scan that copies or aggregates as it
-// goes.
+// do, instead of reusing the destination's storage, so a value they decode
+// stays valid after the next row; StreamMap is the exception, as it clears
+// and refills the destination's map, so copy a map that must outlive its
+// row. They suit fields an application keeps; the reusing decoders, such
+// as StreamTextBytes and StreamMapEntries, suit a scan that copies or
+// aggregates as it goes.
 
 // StreamString decodes text and ascii into a newly allocated string,
 // validating UTF-8 for text and ASCII for ascii, as StringCodec does.
@@ -272,7 +273,9 @@ func (p streamPointerPlan[T]) DecodeInto(r *StreamValueReader, dst **T) error {
 }
 
 // StreamMap decodes a map into a Go map, as MapCodec does: a newly
-// allocated one, or the destination's, cleared, when it has one. NULL, how
+// allocated one, or the destination's, cleared and refilled, when it has
+// one, so a map kept from one row is overwritten by the next; copy it, or
+// set the field to nil after reading it, to keep it. NULL, how
 // CQL stores an empty map, decodes as a nil map, as MapCodec decodes it; a
 // response that repeats a key fails. Reset clears the map and keeps it for
 // the next row. key and value decode into fresh, reset values, so they

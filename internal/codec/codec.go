@@ -32,6 +32,7 @@ var (
 	newRowReader            = link.Get[func(cql.Columns, wire.Chain, *wire.Lease) *cql.RowReader](link.NewRowReader)
 	finishRowReader         = link.Get[func(*cql.RowReader) error](link.FinishRowReader)
 	beginStreamRow          = link.Get[func(*cql.StreamRowReader)](link.BeginStreamRow)
+	finishStreamRow         = link.Get[func(*cql.StreamRowReader) error](link.FinishStreamRow)
 	newStreamRowReader      = link.Get[func(cql.Columns, *wire.Stream, *cql.StreamRowReader) (*cql.StreamRowReader, error)](link.NewStreamRowReader)
 	streamReaderBytes       = link.Get[func(*cql.StreamRowReader) int64](link.StreamReaderStorageBytes)
 	detachRow               = link.Get[func(any, any) bool](link.DetachRow)
@@ -107,6 +108,9 @@ func FinishRowReader(r *cql.RowReader) error { return finishRowReader(r) }
 
 // BeginStreamRow starts the next row of r.
 func BeginStreamRow(r *cql.StreamRowReader) { beginStreamRow(r) }
+
+// FinishStreamRow checks that the row's columns were all read or skipped.
+func FinishStreamRow(r *cql.StreamRowReader) error { return finishStreamRow(r) }
 
 // NewStreamRowReader returns a streaming reader over scope's rows.
 func NewStreamRowReader(columns cql.Columns, scope *wire.Stream) (*cql.StreamRowReader, error) {

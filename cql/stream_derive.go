@@ -6,8 +6,13 @@ package cql
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"reflect"
+	"slices"
+	"strings"
 	"unsafe"
+
+	"github.com/scylladb/gocql/v2/internal/structmap"
 )
 
 // StreamRowOf derives a field's stream decoder from its Go type
@@ -68,11 +73,13 @@ type sliceHeader struct {
 // streamDerivedSlice decodes a list, a set or a vector into a []E of any
 // element type, as StreamSlice does for a known one: it reuses the slots
 // within the slice's capacity, and their storage, and grows it within the
-// row's budget (MaxGrowBytes).
+// row's budget (MaxGrowBytes). For an [N]E array it decodes exactly N
+// elements in place, as RowOf does.
 type streamDerivedSlice struct {
-	typ  reflect.Type // the slice type
-	elem StreamDecoder[erasedBase]
-	kind Kind // anySequence, KindList, KindSet or KindVector
+	typ    reflect.Type // the slice or array type
+	elem   StreamDecoder[erasedBase]
+	kind   Kind // anySequence, KindList, KindSet or KindVector
+	length int  // an array's length, or -1 for a slice
 }
 type streamDerivedSlicePlan struct {
 	typ          reflect.Type
@@ -81,6 +88,7 @@ type streamDerivedSlicePlan struct {
 	ctyp, ctElem DataType
 	size         uintptr
 	width        int64
+	length       int
 }
 
 func (c streamDerivedSlice) Compile(t DataType) (CompiledStreamValue[erasedBase], error) {
@@ -96,23 +104,36 @@ func (c streamDerivedSlice) Compile(t DataType) (CompiledStreamValue[erasedBase]
 	if err != nil {
 		return nil, err
 	}
-	return streamDerivedSlicePlan{typ: c.typ, size: c.typ.Elem().Size(), ctyp: t, ctElem: e, plan: plan, validation: validation, width: width}, nil
+	return streamDerivedSlicePlan{typ: c.typ, size: c.typ.Elem().Size(), ctyp: t, ctElem: e, plan: plan, validation: validation, width: width, length: c.length}, nil
 }
 func (c streamDerivedSlice) Reset(dst *erasedBase) {
 	if dst == nil {
 		return
 	}
-	h := (*sliceHeader)(unsafe.Pointer(dst))
 	size := c.typ.Elem().Size()
+	if c.length >= 0 {
+		for i := range c.length {
+			c.elem.Reset((*erasedBase)(unsafe.Add(unsafe.Pointer(dst), uintptr(i)*size)))
+		}
+		return
+	}
+	h := (*sliceHeader)(unsafe.Pointer(dst))
 	for i := range h.len {
 		c.elem.Reset((*erasedBase)(unsafe.Add(h.data, uintptr(i)*size)))
 	}
 	h.len = 0
 }
 func (p streamDerivedSlicePlan) Reset(dst *erasedBase) {
-	if dst != nil {
-		(*sliceHeader)(unsafe.Pointer(dst)).len = 0
+	if dst == nil {
+		return
 	}
+	if p.length >= 0 {
+		for i := range p.length {
+			p.plan.Reset((*erasedBase)(unsafe.Add(unsafe.Pointer(dst), uintptr(i)*p.size)))
+		}
+		return
+	}
+	(*sliceHeader)(unsafe.Pointer(dst)).len = 0
 }
 func (p streamDerivedSlicePlan) DecodeInto(r *StreamValueReader, dst *erasedBase) error {
 	if dst == nil {
@@ -124,9 +145,8 @@ func (p streamDerivedSlicePlan) DecodeInto(r *StreamValueReader, dst *erasedBase
 	if !r.matches(p.ctyp) {
 		return r.fail(typeValidation("type", "compiled sequence metadata changed"))
 	}
-	h := (*sliceHeader)(unsafe.Pointer(dst))
-	if r.state == CellNull && p.ctyp.Kind() != KindVector {
-		h.len = 0
+	if r.state == CellNull && p.ctyp.Kind() != KindVector && p.length < 0 {
+		(*sliceHeader)(unsafe.Pointer(dst)).len = 0
 		return r.RequireEnd()
 	}
 	if err := r.present(); err != nil {
@@ -148,12 +168,23 @@ func (p streamDerivedSlicePlan) DecodeInto(r *StreamValueReader, dst *erasedBase
 			return err
 		}
 	}
-	if err := r.reserveErased(dst, p.typ, p.size, int64(count)); err != nil {
-		return err
+	data := unsafe.Pointer(dst)
+	if p.length >= 0 {
+		if count != p.length {
+			return r.fail(typeValidation("length", "%s has %d elements, %s needs %d", p.ctyp.Kind(), count, p.typ, p.length))
+		}
+	} else {
+		if err := r.reserveErased(dst, p.typ, p.size, int64(count)); err != nil {
+			return err
+		}
+		// Only a slice destination holds a slice header; an array's
+		// alignment is its element's.
+		h := (*sliceHeader)(unsafe.Pointer(dst))
+		h.len = count
+		data = h.data
 	}
-	h.len = count
 	for i := range count {
-		slot := (*erasedBase)(unsafe.Add(h.data, uintptr(i)*p.size))
+		slot := (*erasedBase)(unsafe.Add(data, uintptr(i)*p.size))
 		p.plan.Reset(slot)
 		decode := func(child *StreamValueReader) error { return p.plan.DecodeInto(child, slot) }
 		var err error
@@ -415,34 +446,133 @@ func (p streamDerivedNullablePlan) DecodeInto(r *StreamValueReader, dst *erasedB
 }
 
 // streamDecoderError is the error of a field type no stream decoder is
-// derived for: it names the type that needs one, inside the field's.
+// derived for: it names the type that needs one, inside the field's, and
+// the field type that decodes its column instead where there is one.
 func streamDecoderError(field, typ reflect.Type) error {
+	in := ""
+	if field != typ {
+		in = ", in " + field.String()
+	}
+	if hint := streamTypeHint(typ); hint != "" {
+		return fmt.Errorf("StreamRowOf has no stream decoder for type %s%s; %s", typ, in, hint)
+	}
 	if field == typ {
 		return fmt.Errorf("StreamRowOf has no stream decoder for type %s; pass cql.WithStreamDecoder with a cql.StreamDecoder[%s]", typ, typ)
 	}
-	return fmt.Errorf("StreamRowOf has no stream decoder for type %s, in %s; pass cql.WithStreamDecoder with a cql.StreamDecoder[%s], or one of the whole field's type", typ, field, typ)
+	return fmt.Errorf("StreamRowOf has no stream decoder for type %s%s; pass cql.WithStreamDecoder with a cql.StreamDecoder[%s], or one of the whole field's type", typ, in, typ)
 }
 
-// value derives the decoder of a value of type typ, part of a field of
-// type field, from its parts: an option's or the built-in default decoder
-// of typ itself, else a slice, map, pointer, Nullable or struct of its
-// parts. kind picks the sequence kind of an outermost slice: anySequence,
-// or the kind a `stream=List`, `stream=Set` or `stream=Vector` tag names.
-func (s *streamDeriver) value(field, typ reflect.Type, kind Kind) (StreamDecoder[erasedBase], error) {
-	if kind == anySequence {
-		if e, ok := s.options[typ]; ok && e.value != nil {
-			return e.value, nil
+// streamTypeHint names the field type StreamRowOf decodes the column of a
+// type RowOf maps, but StreamRowOf does not, into.
+func streamTypeHint(typ reflect.Type) string {
+	switch {
+	case typ == reflect.TypeFor[Varint]() || typ == reflect.TypeFor[*big.Int]() || typ == reflect.TypeFor[big.Int]():
+		return "decode varint into a []byte field tagged `stream=VarintBytes`, the big-endian two's-complement integer"
+	case typ == reflect.TypeFor[Text]():
+		return "decode text and ascii into a string field, or a []byte field tagged `stream=TextBytes`"
+	case typ == reflect.TypeFor[Bytes]():
+		return "decode blob into a []byte field, which reuses its storage across rows"
+	case genericOf(typ, pairName):
+		return "decode a two-member tuple into a struct of two fields, which StreamRowOf maps as a tuple"
+	}
+	return ""
+}
+
+// streamCQLCodecError is the error of a field type that has, or is
+// derived from a type that has, a CQLCodec method: that codec decodes
+// whole values, not streams. For a struct, the documented UDT idiom, it
+// spells the stream decoder that decodes the UDT by the struct's fields.
+func streamCQLCodecError(field reflect.Type) error {
+	typ := cqlCodecHolder(field)
+	if typ == nil {
+		typ = field
+	}
+	name := typ.Name()
+	if name == "" {
+		name = typ.String()
+	}
+	if typ.Kind() == reflect.Struct {
+		return fmt.Errorf("type %s has a CQLCodec method, whose codec decodes whole values, not streams; decode it as a UDT with cql.WithStreamDecoder(cql.StreamUDT(cql.StreamRowOf[%s](), cql.UDTName(\"\", %q))), or pass cql.WithStreamDecoder with another cql.StreamDecoder[%s]", typ, name, structmap.SnakeCase(name), name)
+	}
+	return fmt.Errorf("type %s has a CQLCodec method, whose codec decodes whole values, not streams; pass cql.WithStreamDecoder with a cql.StreamDecoder[%s]", typ, name)
+}
+
+// cqlCodecHolder returns t, or the type t is derived from, that has a
+// CQLCodec method, as hasCQLCodec finds it, or nil.
+func cqlCodecHolder(t reflect.Type) reflect.Type {
+	if ownCQLCodec(t) {
+		return t
+	}
+	switch t.Kind() {
+	case reflect.Slice, reflect.Array, reflect.Pointer:
+		return cqlCodecHolder(t.Elem())
+	case reflect.Map:
+		if h := cqlCodecHolder(t.Key()); h != nil {
+			return h
 		}
-		if entries := builtinsFor(s.builtins, typ); len(entries) != 0 {
-			for _, e := range entries {
-				if e.Default && e.value != nil {
-					return e.value, nil
+		return cqlCodecHolder(t.Elem())
+	case reflect.Struct:
+		if derivedForm(t) {
+			for i := range t.NumField() {
+				if h := cqlCodecHolder(t.Field(i).Type); h != nil {
+					return h
 				}
 			}
 		}
 	}
-	if hasCQLCodec(typ) {
-		return nil, fmt.Errorf("type %s has a CQLCodec method, which StreamRowOf cannot use; pass cql.WithStreamDecoder with a cql.StreamDecoder[%s]", typ, typ)
+	return nil
+}
+
+// ownCQLCodec reports whether t itself has a CQLCodec method.
+func ownCQLCodec(t reflect.Type) bool {
+	_, ok := reflect.PointerTo(t).MethodByName("CQLCodec")
+	return ok
+}
+
+// streamLeaf is a field's `stream=` tag naming a leaf decoder, which
+// applies to the leaves of the field's type it decodes, as a `codec=` tag
+// naming a leaf codec does in RowOf; used records whether one did.
+type streamLeaf struct {
+	name string
+	used bool
+}
+
+// value derives the decoder of a value of type typ, part of a field of
+// type field, from its parts: the built-in decoder leaf names, an
+// option's (WithStreamDecoder, at any depth) or the built-in default
+// decoder of typ itself, else a slice, array, map, pointer, Nullable or
+// struct of its parts. kind picks the sequence kind of an outermost slice
+// or array: anySequence, or the kind a `stream=List`, `stream=Set` or
+// `stream=Vector` tag names. A type with, or derived from one with, a
+// CQLCodec method takes no built-in decoder by its layout.
+func (s *streamDeriver) value(field, typ reflect.Type, kind Kind, leaf *streamLeaf) (StreamDecoder[erasedBase], error) {
+	if kind == anySequence {
+		entries := builtinsFor(s.builtins, typ)
+		if hasCQLCodec(typ) {
+			entries = nil
+		}
+		if leaf.name != "" {
+			for _, e := range entries {
+				if e.value != nil && slices.Contains(e.Names, leaf.name) {
+					leaf.used = true
+					return e.value, nil
+				}
+			}
+		}
+		if e, ok := s.options[typ]; ok && e.value != nil {
+			return e.value, nil
+		}
+		for _, e := range entries {
+			// With a leaf tag a composite built-in, such as []string's
+			// StreamSlice(StreamString), gives way to the derivation, which
+			// applies the tag to its leaves.
+			if e.Default && e.value != nil && (leaf.name == "" || !strings.Contains(e.DecoderSrc, "(")) {
+				return e.value, nil
+			}
+		}
+	}
+	if ownCQLCodec(typ) {
+		return nil, streamCQLCodecError(typ)
 	}
 	switch {
 	case recordStruct(typ):
@@ -453,34 +583,45 @@ func (s *streamDeriver) value(field, typ reflect.Type, kind Kind) (StreamDecoder
 	case genericOf(typ, nullableName):
 		valid, _ := typ.FieldByName("Valid")
 		inner, _ := typ.FieldByName("Value")
-		elem, err := s.value(field, inner.Type, anySequence)
+		elem, err := s.value(field, inner.Type, anySequence, leaf)
 		if err != nil {
 			return nil, err
 		}
 		return streamDerivedNullable{valid: valid.Offset, elem: elem}, nil
 	}
 	switch typ.Kind() {
+	case reflect.Array:
+		if kind == anySequence && typ.Len() == 16 && typ.Elem().Kind() == reflect.Uint8 {
+			// Any array of 16 bytes decodes a uuid or a timeuuid as UUID
+			// does, as RowOf maps it; UUID has its layout.
+			return s.value(field, reflect.TypeFor[UUID](), anySequence, leaf)
+		}
+		fallthrough
 	case reflect.Slice:
-		elem, err := s.value(field, typ.Elem(), anySequence)
+		elem, err := s.value(field, typ.Elem(), anySequence, leaf)
 		if err != nil {
 			return nil, err
 		}
-		return streamDerivedSlice{typ: typ, elem: elem, kind: kind}, nil
+		length := -1
+		if typ.Kind() == reflect.Array {
+			length = typ.Len()
+		}
+		return streamDerivedSlice{typ: typ, elem: elem, kind: kind, length: length}, nil
 	case reflect.Pointer:
-		elem, err := s.value(field, typ.Elem(), anySequence)
+		elem, err := s.value(field, typ.Elem(), anySequence, leaf)
 		if err != nil {
 			return nil, err
 		}
 		return streamDerivedPointer{typ: typ, elem: elem}, nil
 	case reflect.Map:
-		key, err := s.value(field, typ.Key(), anySequence)
+		key, err := s.value(field, typ.Key(), anySequence, leaf)
 		if err != nil {
 			return nil, err
 		}
 		if typ.Elem() == emptyStruct {
 			return streamDerivedMap{typ: typ, key: key, set: true}, nil
 		}
-		value, err := s.value(field, typ.Elem(), anySequence)
+		value, err := s.value(field, typ.Elem(), anySequence, leaf)
 		if err != nil {
 			return nil, err
 		}

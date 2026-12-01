@@ -11,14 +11,14 @@ import (
 
 type download struct {
 	Payload []byte
-	Name    []byte `cql:"name,stream=Text"`
+	Name    []byte `cql:"name,stream=TextBytes"`
 	Pieces  [][]byte
 	ID      int32
 }
 
 // StreamRowOf maps a struct by column name, as RowOf does, with the
 // streaming decoders, which reuse the struct's []byte and slice storage
-// from row to row; a []byte field decodes a blob unless tagged stream=Text.
+// from row to row; a []byte field decodes a blob unless tagged stream=TextBytes.
 // Compile checks the mapping against the result metadata, as
 // Session.PrepareStream does.
 func ExampleStreamRowOf() {

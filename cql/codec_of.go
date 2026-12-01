@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"unsafe"
 )
 
@@ -42,7 +43,9 @@ import (
 //     UDT does not have. Neither relaxes a tuple, which is matched by
 //     position.
 //   - NullAsError fails a NULL tuple member whose field cannot hold NULL
-//     with an error matching ErrNull; a UDT field still decodes as zero.
+//     with an error matching ErrNull; a UDT field still decodes as zero,
+//     so passing it with UDTName, which rules a tuple out, fails with a
+//     ValidationError.
 //
 // Each fails with a ValidationError when T maps no struct by its fields,
 // such as a []S of a type S with its own CQLCodec method; in a Types group
@@ -127,6 +130,9 @@ func deriveValue[T any](opts []StructOption, rowNull bool) (derived, bool, error
 	set, err := applyOptions(targetValue, t.String(), opts)
 	if err != nil {
 		return derived{}, false, err
+	}
+	if set.udt.named && !rowNull && slices.Contains(set.bare, "NullAsError") {
+		return derived{}, false, typeValidation("NullAsError", "a UDT field decodes NULL as zero, and UDTName maps %s as a UDT only, so it would change nothing", t)
 	}
 	rec := &recordOptions{udt: set.udt, nullError: set.nullError}
 	fieldOption, strictOption := "", ""

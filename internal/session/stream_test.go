@@ -37,6 +37,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
+	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/model"
 	"github.com/scylladb/gocql/v2/internal/protocol"
 	implProtocol "github.com/scylladb/gocql/v2/internal/protocol"
@@ -1793,7 +1794,7 @@ func TestStream(t *testing.T) {
 			if err := plan.DecodeInto(next.InternalReader, &dst); err != nil || string(dst) != "abc" {
 				t.Fatal("new reader depended on released prior owner", string(dst), err)
 			}
-			if err := next.InternalReader.RequireEnd(); err != nil {
+			if err := codec.FinishStreamRow(next.InternalReader); err != nil {
 				t.Fatal(err)
 			}
 			next.InternalReleaseMetadata()

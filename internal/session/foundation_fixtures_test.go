@@ -53,7 +53,7 @@ func streamDecodeFixture[T any](t testing.TB, typ cql.DataType, decoder cql.Stre
 	if err := plan.DecodeInto(r, dst); err != nil {
 		return err
 	}
-	if err := r.RequireEnd(); err != nil {
+	if err := codec.FinishStreamRow(r); err != nil {
 		return err
 	}
 	return scope.RequireEnd()

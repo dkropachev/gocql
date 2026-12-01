@@ -115,7 +115,7 @@ type CodecProvider[T any] interface {
 // every struct field a UDT field; pass CodecOf with UDTName,
 // IgnoreUnknownFields or AllowMissingFields to WithCodec, or return UDTCodec
 // from a CQLCodec method, to relax that or check the UDT's name. A `codec=` tag naming a leaf
-// codec, such as `codec=ASCIIStringCodec`, applies to the leaves of the
+// codec, such as `codec=IntCodec`, applies to the leaves of the
 // field's type it maps, and so does one naming a codec WithNamedCodec
 // gives. Any other tag is a Go expression, which only cmd/cqlgen evaluates
 // into the struct's FieldMapper: reflection rejects it rather than ignore

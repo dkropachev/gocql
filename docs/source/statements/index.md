@@ -71,7 +71,8 @@ as `system.min(ck)`. `cql.ByPosition()` maps the struct's exported fields,
 in declaration order and without those a `cql:"-"` tag skips, to marker or
 column 0, 1 and so on; the tags still choose codecs and set `notnull` and
 `nilunset`. The struct needs exactly one field per marker or column, or
-`Prepare` fails naming the struct:
+`Prepare` fails naming the struct, so `cql.IgnoreUnknownFields()` and
+`cql.AllowMissingFields()` do not apply and are rejected beside it:
 
 ```go
 type timeRange struct {

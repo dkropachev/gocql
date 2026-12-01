@@ -20,7 +20,7 @@ type structFixture struct {
 	Float     float32
 	Double    float64
 	Text      string
-	ASCII     string `cql:"ascii,codec=ASCIIStringCodec"`
+	ASCII     string `cql:"ascii,codec=StringCodec"`
 	Blob      []byte
 	ID        UUID `cql:"id"`
 	TimeID    TimeUUID

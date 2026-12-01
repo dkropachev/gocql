@@ -16,12 +16,14 @@ import (
 
 // staleStreamDoc matches the wording of the streaming contract before
 // execopt.StreamOptions.MaxGrowBytes: a destination no longer needs seeded
-// or provisioned capacity, since a stream decoder grows it.
-var staleStreamDoc = regexp.MustCompile(`(?i)\b(seed|provision)`)
+// or provisioned capacity, nor fails for a value beyond its existing
+// capacity, since a stream decoder grows it.
+var staleStreamDoc = regexp.MustCompile(`(?i)\b(seed|provision)|existing capacity|does not fit`)
 
 // TestStreamDocsNoSeeding fails when the godoc of a streaming declaration in
 // package gocql or cql, or either package's documentation, tells users to
-// seed or provision destination capacity: stream decoders reuse the
+// seed or provision destination capacity, or that a value beyond its
+// existing capacity does not fit: stream decoders reuse the
 // destination's storage, growing it within MaxGrowBytes.
 func TestStreamDocsNoSeeding(t *testing.T) {
 	for _, dir := range []string{".", "cql"} {

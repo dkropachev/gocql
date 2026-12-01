@@ -357,13 +357,11 @@ func TestDirectionalCodecs(t *testing.T) {
 	}
 }
 
-// TestRenamedCodecTags checks that the codecs' names before the thirteenth
-// review pass still name them in tags.
+// TestRenamedCodecTags checks that the codecs' and stream decoders' names
+// select them in tags, and that the names they had before the thirteenth
+// review pass, kept as aliases until the sixteenth, no longer do.
 func TestRenamedCodecTags(t *testing.T) {
 	type row struct {
-		Addr  netip.Addr `cql:"addr,codec=InetCodec"`
-		IP    net.IP     `cql:"ip,codec=InetIPCodec"`
-		Value Value      `cql:"value,codec=DynamicCodec"`
 		Addr2 netip.Addr `cql:"addr2,codec=AddrCodec"`
 		IP2   net.IP     `cql:"ip2,codec=IPCodec"`
 		Any   Value      `cql:"any,codec=ValueCodec"`
@@ -372,13 +370,35 @@ func TestRenamedCodecTags(t *testing.T) {
 		t.Fatal(err)
 	}
 	type streamed struct {
-		A netip.Addr `cql:"a,stream=Inet"`
 		B netip.Addr `cql:"b,stream=Addr"`
-		C net.IP     `cql:"c,stream=InetIP"`
 		D net.IP     `cql:"d,stream=IP"`
 	}
 	if err := mappingErr(StreamRowOf[streamed]()); err != nil {
 		t.Fatal(err)
+	}
+	type oldAddr struct {
+		A netip.Addr `cql:"a,codec=InetCodec"`
+	}
+	type oldIP struct {
+		A net.IP `cql:"a,codec=InetIPCodec"`
+	}
+	type oldValue struct {
+		A Value `cql:"a,codec=DynamicCodec"`
+	}
+	type oldASCII struct {
+		A string `cql:"a,codec=ASCIIStringCodec"`
+	}
+	type oldInet struct {
+		A netip.Addr `cql:"a,stream=Inet"`
+	}
+	for name, err := range map[string]error{
+		"InetCodec": mappingErr(RowOf[oldAddr]()), "InetIPCodec": mappingErr(RowOf[oldIP]()),
+		"DynamicCodec": mappingErr(RowOf[oldValue]()), "ASCIIStringCodec": mappingErr(RowOf[oldASCII]()),
+		"Inet": mappingErr(StreamRowOf[oldInet]()),
+	} {
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -463,7 +483,7 @@ func TestWithNamedCodec(t *testing.T) {
 	type row struct {
 		N  int32      `cql:"n,codec=myInt"`
 		Ns []int32    `cql:"ns,codec=myInt"`
-		A  netip.Addr `cql:"a,codec=InetCodec"`
+		A  netip.Addr `cql:"a,codec=AddrCodec"`
 	}
 	cols := NewColumns(ColumnSpec{Name: "n", Type: IntType}, ColumnSpec{Name: "ns", Type: ListType(IntType)}, ColumnSpec{Name: "a", Type: InetType})
 	named := WithNamedCodec("myInt", Int32Codec)

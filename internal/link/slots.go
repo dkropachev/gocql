@@ -44,6 +44,9 @@ var (
 	FinishRowReader = NewSlot("cql.finishRowReader")
 	// BeginStreamRow holds func(*cql.StreamRowReader).
 	BeginStreamRow = NewSlot("cql.beginStreamRow")
+	// FinishStreamRow holds func(*cql.StreamRowReader) error: it fails
+	// unless every column of the row was read or skipped.
+	FinishStreamRow = NewSlot("cql.finishStreamRow")
 	// NewStreamRowReader holds func(cql.Columns, *wire.Stream, *cql.StreamRowReader) (*cql.StreamRowReader, error);
 	// a nil prior validates the columns afresh.
 	NewStreamRowReader = NewSlot("cql.newStreamRowReader")

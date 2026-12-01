@@ -44,7 +44,7 @@ func (Event) CQLFields() cql.StructFields[Event] {
 			cql.StreamColumn("big", cql.StreamInt64, func(v *Event) *int64 { return &v.Big }),
 			cql.StreamColumn("maybe", cql.StreamNullable(cql.StreamInt32), func(v *Event) *cql.Nullable[int32] { return &v.Maybe }),
 			cql.StreamColumn("tags", cql.StreamSlice(cql.StreamString), func(v *Event) *[]string { return &v.Tags }),
-			cql.StreamColumn("scores", cql.StreamSlice(cql.StreamInt32), func(v *Event) *[]int32 { return &v.Scores }),
+			cql.StreamColumn("scores", cql.StreamSet(cql.StreamInt32), func(v *Event) *[]int32 { return &v.Scores }),
 			cql.StreamColumn("created_at", cql.StreamTimestamp, func(v *Event) *cql.Timestamp { return &v.Audit.CreatedAt }),
 			cql.StreamColumn("updated_at", cql.StreamTimestamp, func(v *Event) *cql.Timestamp { return &v.Audit.UpdatedAt }),
 		},
