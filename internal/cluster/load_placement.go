@@ -137,7 +137,7 @@ func (s *Core) readTablets(ctx context.Context, keyspace, table string, id cql.U
 	if timeout <= 0 {
 		timeout = time.Minute
 	}
-	uuidType, _ := cql.ScalarType(cql.KindUUID)
+	uuidType := cql.ScalarType(cql.KindUUID)
 	columns := cql.NewColumns(cql.ColumnSpec{Name: "table_id", Type: uuidType})
 	for range 2 {
 		rows, err := readV2SystemRowsVia(ctx, conn.InternalVersion, timeout, conn.InternalExecuteV2System, tabletsStatement(), columns, id)

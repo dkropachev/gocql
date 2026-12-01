@@ -52,7 +52,7 @@ func TestDerivedFieldTypes(t *testing.T) {
 	uuid, float := rowTestType(t, KindUUID), rowTestType(t, KindFloat)
 	duration := rowTestType(t, KindDuration)
 	list := func(e DataType) DataType { return ListType(e) }
-	udt := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: text}, ColumnSpec{Name: "zip", Type: integer}))
+	udt := UDTType("ks", "address", ColumnSpec{Name: "street", Type: text}, ColumnSpec{Name: "zip", Type: integer})
 
 	type row struct {
 		Nested   [][]int32
@@ -198,7 +198,7 @@ func TestDeriveErrors(t *testing.T) {
 // whatever type the field is.
 func TestNullFieldEncoder(t *testing.T) {
 	integer, text := rowTestType(t, KindInt), rowTestType(t, KindText)
-	udt := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: text}))
+	udt := UDTType("ks", "address", ColumnSpec{Name: "street", Type: text})
 	encoder := Encoder[struct{}](nullFieldEncoder{})
 	for _, typ := range []DataType{integer, text, udt} {
 		if err := encoder.CheckType(typ); err != nil {

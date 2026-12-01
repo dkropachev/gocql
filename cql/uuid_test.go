@@ -26,6 +26,7 @@ package cql
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -116,8 +117,8 @@ func TestUUID(t *testing.T) {
 			t.Parallel()
 
 			_, err := ParseUUID("z4f00409-cef8-4822-802c-deb20704c365")
-			if err == nil || !strings.Contains(err.Error(), "invalid UUID") {
-				t.Fatalf("expected invalid UUID error, got '%v' ", err)
+			if v, ok := errors.AsType[*ValidationError](err); !ok || v.Field != "uuid" {
+				t.Fatalf("expected invalid uuid error, got '%v' ", err)
 			}
 		})
 
@@ -125,13 +126,13 @@ func TestUUID(t *testing.T) {
 			t.Parallel()
 
 			_, err := ParseUUID("4f00")
-			if err == nil || !strings.Contains(err.Error(), "invalid UUID") {
-				t.Fatalf("expected invalid UUID error, got '%v' ", err)
+			if v, ok := errors.AsType[*ValidationError](err); !ok || v.Field != "uuid" {
+				t.Fatalf("expected invalid uuid error, got '%v' ", err)
 			}
 
 			_, err = UUIDFromBytes(newTimeUUID().Bytes()[:15])
-			if err == nil || err.Error() != "UUIDs must be exactly 16 bytes long" {
-				t.Fatalf("expected error '%v', got '%v'", "UUIDs must be exactly 16 bytes long", err)
+			if err == nil || err.Error() != "gocql: invalid uuid: 15 bytes, want 16" {
+				t.Fatalf("expected error '%v', got '%v'", "gocql: invalid uuid: 15 bytes, want 16", err)
 			}
 		})
 	})

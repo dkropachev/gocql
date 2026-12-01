@@ -26,7 +26,7 @@ type directRow struct {
 }
 
 func directColumns(t testing.TB) Columns {
-	typ := func(kind Kind) DataType { return CodecTestMust(ScalarType(kind)) }
+	typ := func(kind Kind) DataType { return ScalarType(kind) }
 	return NewColumns(
 		ColumnSpec{Name: "i8", Type: typ(KindTinyInt)},
 		ColumnSpec{Name: "i16", Type: typ(KindSmallInt)},

@@ -29,14 +29,7 @@ func wantColumnError(t *testing.T, err error, stage CodecStage, index int, colum
 	}
 }
 
-func matrixType(kind Kind) DataType { return mustMatrixType(ScalarType(kind)) }
-
-func mustMatrixType(t DataType, err error) DataType {
-	if err != nil {
-		panic(err)
-	}
-	return t
-}
+func matrixType(kind Kind) DataType { return ScalarType(kind) }
 
 // TestColumnErrorPaths checks that failures inside a typed plan, a struct
 // mapping, a custom plan and a tuple or UDT member name the outer column,
@@ -202,8 +195,8 @@ func TestColumnErrorPaths(t *testing.T) {
 		}
 	})
 	t.Run("UDT", func(t *testing.T) {
-		inner := mustMatrixType(UDTType("ks", "inner", ColumnSpec{Name: "n", Type: intType}))
-		outer := mustMatrixType(UDTType("ks", "outer", ColumnSpec{Name: "in", Type: inner}))
+		inner := UDTType("ks", "inner", ColumnSpec{Name: "n", Type: intType})
+		outer := UDTType("ks", "outer", ColumnSpec{Name: "in", Type: inner})
 		columns := NewColumns(ColumnSpec{Name: "u", Type: outer})
 		innerOpts, err := UDTNameOf(inner)
 		if err != nil {

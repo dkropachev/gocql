@@ -26,8 +26,6 @@ package cql
 
 import (
 	"crypto/rand"
-	"errors"
-	"fmt"
 	"net"
 	"sync/atomic"
 	"time"
@@ -81,7 +79,7 @@ func init() {
 }
 
 // ParseUUID parses a 32 digit hexadecimal number (that might contain hypens)
-// representing an UUID.
+// representing an UUID. It fails with a ValidationError.
 func ParseUUID(input string) (UUID, error) {
 	var u UUID
 	j := 0
@@ -96,12 +94,12 @@ func ParseUUID(input string) (UUID, error) {
 		case r >= 'A' && r <= 'F' && j < 32:
 			u[j/2] |= byte(r-'A'+10) << uint(4-j&1*4)
 		default:
-			return UUID{}, fmt.Errorf("invalid UUID %q", input)
+			return UUID{}, typeValidation("uuid", "%q is not 32 hexadecimal digits", input)
 		}
 		j += 1
 	}
 	if j != 32 {
-		return UUID{}, fmt.Errorf("invalid UUID %q", input)
+		return UUID{}, typeValidation("uuid", "%q is not 32 hexadecimal digits", input)
 	}
 	return u, nil
 }
@@ -115,11 +113,12 @@ func MustParseUUID(input string) UUID {
 	return uuid
 }
 
-// UUIDFromBytes converts a raw byte slice to an UUID.
+// UUIDFromBytes converts a raw byte slice to an UUID. It fails with a
+// ValidationError unless input has 16 bytes.
 func UUIDFromBytes(input []byte) (UUID, error) {
 	var u UUID
 	if len(input) != 16 {
-		return u, errors.New("UUIDs must be exactly 16 bytes long")
+		return u, typeValidation("uuid", "%d bytes, want 16", len(input))
 	}
 
 	copy(u[:], input)

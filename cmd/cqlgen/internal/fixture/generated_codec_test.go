@@ -72,10 +72,10 @@ func TestGeneratedCodec(t *testing.T) {
 		if _, ok := any(Address{}).(interface{ CQLCodec() cql.Codec[Address] }); !ok {
 			t.Fatal("no generated CQLCodec method for Address")
 		}
-		text, _ := cql.ScalarType(cql.KindText)
-		integer, _ := cql.ScalarType(cql.KindInt)
-		udt, err := cql.UDTType("ks", "address", cql.ColumnSpec{Name: "street", Type: text}, cql.ColumnSpec{Name: "zip", Type: integer})
-		if err != nil {
+		text := cql.ScalarType(cql.KindText)
+		integer := cql.ScalarType(cql.KindInt)
+		udt := cql.UDTType("ks", "address", cql.ColumnSpec{Name: "street", Type: text}, cql.ColumnSpec{Name: "zip", Type: integer})
+		if err := udt.Err(); err != nil {
 			t.Fatal(err)
 		}
 		list := cql.ListType(udt)

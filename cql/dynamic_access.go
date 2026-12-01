@@ -296,7 +296,7 @@ func (v Value) Any() (any, error) {
 	case KindTimeUUID:
 		return v.TimeUUID()
 	case KindInet:
-		return v.Inet()
+		return v.Addr()
 	case KindDate:
 		return Date(int32(v.bits)), nil
 	case KindTime:

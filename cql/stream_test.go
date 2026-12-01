@@ -404,7 +404,7 @@ func TestStream(t *testing.T) {
 	t.Run("Reset", func(t *testing.T) {
 		t.Run("AbsentCustomResetterSucceeds", func(t *testing.T) {
 			integer := FoundationScalar(t, KindInt)
-			udt := CodecTestMust(UDTType("ks", "one", ColumnSpec{Name: "id", Type: integer}))
+			udt := UDTType("ks", "one", ColumnSpec{Name: "id", Type: integer})
 			options := []StructOption{UDTName("ks", "one"), IgnoreUnknownFields(), AllowMissingFields()}
 			row := StreamRowWithReset(func(*int32) {}, StreamColumn("missing", customStreamResettable{}, func(value *int32) *int32 { return value }))
 			value := int32(42)
@@ -421,7 +421,7 @@ func TestStream(t *testing.T) {
 				Wrapped Nullable[int32]
 			}
 			integer := FoundationScalar(t, KindInt)
-			udt := CodecTestMust(UDTType("ks", "one", ColumnSpec{Name: "id", Type: integer}))
+			udt := UDTType("ks", "one", ColumnSpec{Name: "id", Type: integer})
 			options := []StructOption{UDTName("ks", "one"), AllowMissingFields()}
 			row := StreamRowWithReset(func(*destination) {}, StreamColumn("id", StreamInt32, func(d *destination) *int32 { return &d.ID }), StreamColumn("payload", StreamByteSlice, func(d *destination) *[]byte { return &d.Payload }), StreamColumn("nested", StreamList(StreamByteSlice), func(d *destination) *[][]byte { return &d.Nested }))
 			backing, child := make([]byte, 16), make([]byte, 32)
@@ -465,14 +465,14 @@ func TestStream(t *testing.T) {
 				t.Fatal("ambiguous result alias accepted")
 			}
 			type value struct{ ID, Missing int32 }
-			udt := CodecTestMust(UDTType("ks", "entry", ColumnSpec{Name: "id", Type: integer}))
+			udt := UDTType("ks", "entry", ColumnSpec{Name: "id", Type: integer})
 			row := StreamRowWithReset(func(*value) {}, StreamColumn("id", StreamInt32, func(v *value) *int32 { return &v.ID }), StreamColumn("missing", StreamInt32, func(v *value) *int32 { return &v.Missing }))
 			out := value{Missing: 9}
 			options := []StructOption{UDTName("ks", "entry"), AllowMissingFields()}
 			if err := StreamDecodeFixture(t, udt, StreamUDT(row, options...), streamCellBytes(streamCellBytes([]byte{0, 0, 0, 7})), &out, 1); err != nil || out.ID != 7 || out.Missing != 0 {
 				t.Fatal("missing application field reset", out, err)
 			}
-			extra := CodecTestMust(UDTType("ks", "entry", ColumnSpec{Name: "id", Type: integer}, ColumnSpec{Name: "extra", Type: integer}))
+			extra := UDTType("ks", "entry", ColumnSpec{Name: "id", Type: integer}, ColumnSpec{Name: "extra", Type: integer})
 			options = append(options, IgnoreUnknownFields())
 			var single int32
 			if err := StreamDecodeFixture(t, extra, StreamUDT(StreamOneColumn(StreamInt32), options...), streamCellBytes(data), &single, 1); err != nil || single != 1 {
@@ -502,7 +502,7 @@ func TestStream(t *testing.T) {
 			if err := StreamDecodeFixture(t, tuple, StreamTuple(row), short, &out, 1); err != nil || out.Name.Valid || cap(out.Name.Value) != 10 {
 				t.Fatal("omitted suffix", out, err)
 			}
-			udt := CodecTestMust(UDTType("ks", "entry", ColumnSpec{Name: "id", Type: integer}, ColumnSpec{Name: "name", Type: text}))
+			udt := UDTType("ks", "entry", ColumnSpec{Name: "id", Type: integer}, ColumnSpec{Name: "name", Type: text})
 			named := StreamRowWithReset(func(r *record) { r.Unmapped = 0 }, StreamColumn("id", StreamInt32, func(r *record) *int32 { return &r.ID }), StreamColumn("name", StreamNullable(StreamTextBytes), func(r *record) *Nullable[[]byte] { return &r.Name }))
 			decoder := StreamUDT(named, UDTName("ks", "entry"))
 			if err := StreamDecodeFixture(t, udt, decoder, data, &out, 1); err != nil || out.ID != 7 {

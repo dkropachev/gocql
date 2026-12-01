@@ -46,6 +46,9 @@ type MetadataReuse struct {
 	next uint8
 }
 
+// wireText is the protocol's legacy text ID, which cql has no Kind for.
+const wireText cql.Kind = 0x000A
+
 const metadataReuseEntries = 4
 
 type metadataReuseEntry struct {
@@ -355,11 +358,11 @@ func (p *TypedParser) dataType(depth int) cql.DataType {
 		for i := range fields {
 			fields[i] = cql.ColumnSpec{Name: p.Str(), Type: p.dataType(depth + 1)}
 		}
-		result, err = cql.UDTType(keyspace, name, fields...)
+		result, err = Checked(cql.UDTType(keyspace, name, fields...))
 	case cql.KindCustom:
 		name := p.Str()
 		if scalar := GetApacheCassandraType(name); scalar != cql.KindCustom {
-			result, err = cql.ScalarType(scalar)
+			result, err = Checked(cql.ScalarType(scalar))
 			break
 		}
 		prefix := ApacheCassandraTypePrefix + "VectorType("
@@ -392,8 +395,11 @@ func (p *TypedParser) dataType(depth int) cql.DataType {
 				err = fmt.Errorf("gocql: custom protocol type with an empty class")
 			}
 		}
+	case wireText:
+		// Text and varchar are one CQL type, cql.KindText (varchar's ID).
+		result, err = Checked(cql.ScalarType(cql.KindText))
 	default:
-		result, err = cql.ScalarType(kind)
+		result, err = Checked(cql.ScalarType(kind))
 	}
 	p.Check(err)
 	return result

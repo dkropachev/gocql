@@ -95,7 +95,7 @@ func (p *schemaTypeBuilder) build(depth int) (cql.DataType, error) {
 	}
 	if !quoted {
 		if kind, ok := schemaScalarTypes[name]; ok {
-			return cql.ScalarType(kind)
+			return cqltype.Checked(cql.ScalarType(kind))
 		}
 	}
 	return p.userType(name, depth)
@@ -189,5 +189,5 @@ func (p *schemaTypeBuilder) userType(name string, depth int) (cql.DataType, erro
 		}
 		fields[i] = cql.ColumnSpec{Name: udt.FieldNames[i], Type: t}
 	}
-	return cql.UDTType(p.keyspace, name, fields...)
+	return cqltype.Checked(cql.UDTType(p.keyspace, name, fields...))
 }

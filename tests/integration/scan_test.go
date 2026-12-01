@@ -207,7 +207,7 @@ func TestScan(t *testing.T) {
 				row := rows[i]
 				require.Equal(t, want.name, cassandraText(t, row, "fullname"))
 				require.Equal(t, want.age, cassandraInt(t, row, "age"))
-				ip, err := cassandraField(t, row, "address").Inet()
+				ip, err := cassandraField(t, row, "address").Addr()
 				require.NoError(t, err)
 				require.Equal(t, want.address, ip.String())
 				data := cassandraField(t, row, "data")

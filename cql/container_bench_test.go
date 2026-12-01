@@ -49,7 +49,7 @@ func BenchmarkContainer(b *testing.B) {
 					typ = ListType(tuple)
 					enc, dec = ListEncoder(TupleEncoder(OneParam(Int32Codec))), ListDecoder(TupleDecoder(OneColumn(Int32Codec)))
 				case "udt":
-					udt := CodecTestMust(UDTType("ks", "r", ColumnSpec{Name: "n", Type: integer}))
+					udt := UDTType("ks", "r", ColumnSpec{Name: "n", Type: integer})
 					typ = ListType(udt)
 					opts := UDTName("ks", "r")
 					enc, dec = ListEncoder(UDTEncoder(OneParam(Int32Codec), opts)), ListDecoder(UDTDecoder(OneColumn(Int32Codec), opts))

@@ -15,11 +15,11 @@ import (
 // DataType is an immutable, complete CQL type descriptor. Its zero value is
 // invalid: functions that take a DataType reject it with a ValidationError.
 //
-// ListType, SetType, MapType, TupleType and VectorType do not return an
-// error: a type they cannot build, such as a list of the zero DataType, is
-// an invalid DataType of KindInvalid that holds the reason, and every
-// function that takes it, a Value constructor, a codec or a statement,
-// fails with that reason. Err returns it, and String prints it as
+// ScalarType, ListType, SetType, MapType, TupleType, UDTType and VectorType
+// do not return an error: a type they cannot build, such as a list of the
+// zero DataType or a UDT with a repeated field name, is an invalid DataType
+// of KindInvalid that holds the reason, and every function that takes it, a
+// Value constructor, a codec or a statement, fails with that reason. Err returns it, and String prints it as
 // "<invalid: reason>".
 type DataType struct{ descriptor *dataTypeDescriptor }
 type dataTypeDescriptor struct {
@@ -65,19 +65,19 @@ type ColumnSpec struct {
 // The zero Columns is empty.
 type Columns struct{ columns []ColumnSpec }
 
-// wireText is the native protocol's legacy ID for text. It decodes to
-// KindText, the ID of varchar, since the two are one CQL type.
+// wireText is the native protocol's legacy ID for text. The protocol
+// decoder reads it as KindText, the ID of varchar, since the two are one
+// CQL type; it is not a Kind of this package.
 const wireText Kind = 0x000A
 
 // scalarTypes holds one shared descriptor per scalar kind, indexed by Kind.
-// The legacy text ID shares KindText's descriptor.
+// The legacy text ID has none.
 var scalarTypes = func() (t [KindDuration + 1]DataType) {
 	for k := KindASCII; k <= KindDuration; k++ {
 		if k != wireText {
 			t[k] = DataType{descriptor: &dataTypeDescriptor{Kind: k}}
 		}
 	}
-	t[wireText] = t[KindText]
 	return t
 }()
 
@@ -108,29 +108,30 @@ var (
 	DurationType  = scalarTypes[KindDuration]
 )
 
-// ScalarType returns the shared descriptor for a supported scalar kind. The
-// protocol's legacy text ID, Kind(0x000A), returns TextType. It fails only
-// for non-scalar kinds; use the predeclared values such as TextType
-// when the kind is known at compile time.
-func ScalarType(kind Kind) (DataType, error) {
+// ScalarType returns the shared descriptor of a scalar kind, the value of
+// the matching predeclared variable such as TextType. It does not fail: a
+// kind that is not one of the scalar Kind constants, such as KindList,
+// KindCustom or Kind(0x000A), which is no Kind constant, makes an invalid
+// DataType that reports the reason (see DataType).
+func ScalarType(kind Kind) DataType {
 	if err := validateScalarKind(kind); err != nil {
-		return DataType{}, err
+		return failedType(err)
 	}
-	return scalarTypes[kind], nil
+	return scalarTypes[kind]
 }
 
 // ValidateScalarKind checks scalar support without constructing a descriptor.
 func validateScalarKind(kind Kind) error {
-	if kind < KindASCII || kind > KindDuration {
+	if kind < KindASCII || kind > KindDuration || kind == wireText {
 		return typeValidation("kind", "unsupported scalar kind %v", kind)
 	}
 	return nil
 }
 
 // ListType constructs a CQL list type with the supplied element type. It,
-// SetType, MapType, TupleType and VectorType do not fail: an invalid
-// element, a zero dimension or more than 65535 tuple fields make an invalid
-// DataType that reports the reason when it is used (see DataType).
+// SetType, MapType, TupleType, UDTType, VectorType and ScalarType do not
+// fail: an invalid element, a zero dimension or more than 65535 tuple fields
+// make an invalid DataType that reports the reason (see DataType).
 // MustParseDataType builds a type from its CQL text, such as "list<int>".
 func ListType(element DataType) DataType { return collectionDataType(KindList, element) }
 
@@ -169,28 +170,31 @@ func TupleType(fields ...DataType) DataType {
 	return DataType{descriptor: &dataTypeDescriptor{Kind: KindTuple, Fields: Columns{columns: columns}}}
 }
 
-// UDTType constructs a CQL UDT type from its complete type description.
-func UDTType(keyspace, name string, fields ...ColumnSpec) (DataType, error) {
+// UDTType constructs a CQL UDT type from its complete type description. An
+// empty keyspace or name, more than 65535 fields, a field without a name, a
+// repeated field name or an invalid field type make an invalid DataType that
+// reports the reason (see DataType).
+func UDTType(keyspace, name string, fields ...ColumnSpec) DataType {
 	if keyspace == "" || name == "" {
-		return DataType{}, typeValidation("identity", "UDT keyspace and name must not be empty")
+		return failedType(typeValidation("identity", "UDT keyspace and name must not be empty"))
 	}
 	if len(fields) > math.MaxUint16 {
-		return DataType{}, typeValidation("fields", "UDT has too many fields")
+		return failedType(typeValidation("fields", "UDT has too many fields"))
 	}
 	seen := make(map[string]struct{}, len(fields))
 	for i, c := range fields {
 		if c.Name == "" {
-			return DataType{}, typeValidation("fields", "UDT field %d has no name", i)
+			return failedType(typeValidation("fields", "UDT field %d has no name", i))
 		}
 		if _, ok := seen[c.Name]; ok {
-			return DataType{}, typeValidation("fields", "duplicate UDT field %q", c.Name)
+			return failedType(typeValidation("fields", "duplicate UDT field %q", c.Name))
 		}
 		seen[c.Name] = struct{}{}
 		if err := validateDataType(c.Type); err != nil {
-			return DataType{}, fmt.Errorf("UDT field %q: %w", c.Name, err)
+			return failedType(fmt.Errorf("UDT field %q: %w", c.Name, err))
 		}
 	}
-	return DataType{descriptor: &dataTypeDescriptor{Kind: KindUDT, Keyspace: keyspace, Name: name, Fields: NewColumns(fields...)}}, nil
+	return DataType{descriptor: &dataTypeDescriptor{Kind: KindUDT, Keyspace: keyspace, Name: name, Fields: NewColumns(fields...)}}
 }
 
 // VectorType constructs a vector type with an element type and fixed nonzero dimension.
@@ -506,8 +510,9 @@ func (t DataType) String() string {
 	return s
 }
 
-// Err returns the reason t is invalid: the error a ListType, SetType,
-// MapType, TupleType or VectorType call could not build it with, which
+// Err returns the reason t is invalid: the error a ScalarType, ListType,
+// SetType, MapType, TupleType, UDTType or VectorType call could not build it
+// with, which
 // every function that takes t also returns, or the "invalid zero DataType"
 // error for the zero DataType. It is nil for a valid type.
 func (t DataType) Err() error { return validateDataType(t) }

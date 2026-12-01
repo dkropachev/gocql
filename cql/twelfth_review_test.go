@@ -164,7 +164,7 @@ type twelfthPoint struct{ X, Y float64 }
 // TestRecordAutoMapping checks that a plain struct field maps a UDT by
 // field name, or a tuple by position, whichever the column is.
 func TestRecordAutoMapping(t *testing.T) {
-	udt := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "postal_code", Type: IntType}))
+	udt := UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "postal_code", Type: IntType})
 	tuple := TupleType(DoubleType, DoubleType)
 	columns := NewColumns(
 		ColumnSpec{Name: "name", Type: TextType},
@@ -203,7 +203,7 @@ func TestRecordAutoMapping(t *testing.T) {
 		t.Fatalf("OneColumnOf: %+v", got)
 	}
 	// A UDT field the struct lacks fails, as CodecOf does by default.
-	wide := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "postal_code", Type: IntType}, ColumnSpec{Name: "city", Type: TextType}))
+	wide := UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "postal_code", Type: IntType}, ColumnSpec{Name: "city", Type: TextType})
 	if _, err := OneParamOf[twelfthAddress]().Compile(NewColumns(ColumnSpec{Name: "home", Type: wide})); err == nil {
 		t.Fatal("mapped a UDT with an unmapped field")
 	}
@@ -242,8 +242,8 @@ type twelfthNode struct {
 // compiling follows the column type, which is finite, and fails where the
 // struct needs a field the type does not have.
 func TestRecursiveRecord(t *testing.T) {
-	leaf := CodecTestMust(UDTType("ks", "leaf", ColumnSpec{Name: "name", Type: TextType}, ColumnSpec{Name: "kids", Type: ListType(TextType)}))
-	node := CodecTestMust(UDTType("ks", "node", ColumnSpec{Name: "name", Type: TextType}, ColumnSpec{Name: "kids", Type: ListType(leaf)}))
+	leaf := UDTType("ks", "leaf", ColumnSpec{Name: "name", Type: TextType}, ColumnSpec{Name: "kids", Type: ListType(TextType)})
+	node := UDTType("ks", "node", ColumnSpec{Name: "name", Type: TextType}, ColumnSpec{Name: "kids", Type: ListType(leaf)})
 	columns := NewColumns(ColumnSpec{Name: "n", Type: node})
 	// The leaf's kids are a list of text, which a twelfthNode cannot be.
 	if _, err := OneParamOf[twelfthNode]().Compile(columns); err == nil || !strings.Contains(err.Error(), "twelfthNode") {

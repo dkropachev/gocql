@@ -240,7 +240,7 @@ func TestCodecPerf(t *testing.T) {
 				sequenceWork(t, ListType(tuple), ListEncoder(TupleEncoder(OneParam(Int32Codec))), ListDecoder(TupleDecoder(OneColumn(Int32Codec))), make([]int32, n))
 			})
 			t.Run(fmt.Sprintf("udt%d", n), func(t *testing.T) {
-				udt := CodecTestMust(UDTType("ks", "record", ColumnSpec{Name: "n", Type: integer}))
+				udt := UDTType("ks", "record", ColumnSpec{Name: "n", Type: integer})
 				o := UDTName("ks", "record")
 				sequenceWork(t, ListType(udt), ListEncoder(UDTEncoder(OneParam(Int32Codec), o)), ListDecoder(UDTDecoder(OneColumn(Int32Codec), o)), make([]int32, n))
 			})

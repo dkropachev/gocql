@@ -74,7 +74,7 @@ func BenchmarkSerialization(b *testing.B) {
 		b.Run("Tuple", func(b *testing.B) {
 			benchmarkValue(b, tuple, cql.TupleEncoder(params), cql.TupleDecoder(rows), record{Name: "test tuple", Value: 123})
 		})
-		udt, _ := cql.UDTType("myks", "myudt", cql.ColumnSpec{Name: "id", Type: scalar(cql.KindUUID)}, cql.ColumnSpec{Name: "name", Type: text}, cql.ColumnSpec{Name: "value", Type: integer})
+		udt := cql.UDTType("myks", "myudt", cql.ColumnSpec{Name: "id", Type: scalar(cql.KindUUID)}, cql.ColumnSpec{Name: "name", Type: text}, cql.ColumnSpec{Name: "value", Type: integer})
 		opts := cql.UDTName("myks", "myudt")
 		udtEnc := cql.UDTEncoder(params, opts)
 		udtDec := cql.UDTDecoder(rows, opts)
@@ -127,8 +127,8 @@ func benchmarkValue[P, R any](b *testing.B, typ cql.DataType, enc cql.Encoder[P]
 	})
 }
 func scalar(kind cql.Kind) cql.DataType {
-	t, err := cql.ScalarType(kind)
-	if err != nil {
+	t := cql.ScalarType(kind)
+	if err := t.Err(); err != nil {
 		panic(err)
 	}
 	return t

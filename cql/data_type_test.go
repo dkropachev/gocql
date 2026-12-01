@@ -14,8 +14,8 @@ func TestDataType(t *testing.T) {
 		integer := FoundationScalar(t, KindInt)
 		text := FoundationScalar(t, KindText)
 		fields := []ColumnSpec{{Name: "a", Type: integer}, {Name: "b", Type: text}}
-		udt, err := UDTType("ks", "record", fields...)
-		if err != nil {
+		udt := UDTType("ks", "record", fields...)
+		if err := udt.Err(); err != nil {
 			t.Fatal(err)
 		}
 		fields[0] = ColumnSpec{Name: "changed", Type: text}
@@ -42,7 +42,7 @@ func TestDataType(t *testing.T) {
 		if uf || uk || !ff || !fk || !udt.Equal(frozen) || typeFingerprint(udt) != typeFingerprint(frozen) {
 			t.Fatal("frozen annotation changed wire compatibility or was lost")
 		}
-		changed, _ := UDTType("ks", "record", ColumnSpec{Name: "other", Type: integer}, ColumnSpec{Name: "b", Type: text})
+		changed := UDTType("ks", "record", ColumnSpec{Name: "other", Type: integer}, ColumnSpec{Name: "b", Type: text})
 		if udt.Equal(changed) || typeFingerprint(udt) == typeFingerprint(changed) {
 			t.Fatal("UDT names missing from identity")
 		}
@@ -76,8 +76,10 @@ func TestDataType(t *testing.T) {
 	t.Run("Constructors", func(t *testing.T) {
 		t.Run("Validation", func(t *testing.T) {
 			integer := FoundationScalar(t, KindInt)
-			cases := []func() (DataType, error){func() (DataType, error) { return ScalarType(KindList) }, func() (DataType, error) { return ScalarType(KindCustom) }, func() (DataType, error) { return checkedType(ListType(DataType{})) }, func() (DataType, error) { return checkedType(MapType(integer, DataType{})) }, func() (DataType, error) { return checkedType(VectorType(integer, 0)) }, func() (DataType, error) { return UDTType("", "record") }, func() (DataType, error) {
-				return UDTType("ks", "record", ColumnSpec{Name: "x", Type: integer}, ColumnSpec{Name: "x", Type: integer})
+			cases := []func() (DataType, error){func() (DataType, error) { return checkedType(ScalarType(KindList)) }, func() (DataType, error) { return checkedType(ScalarType(KindCustom)) }, func() (DataType, error) { return checkedType(ScalarType(wireText)) }, func() (DataType, error) { return checkedType(ListType(DataType{})) }, func() (DataType, error) { return checkedType(MapType(integer, DataType{})) }, func() (DataType, error) { return checkedType(VectorType(integer, 0)) }, func() (DataType, error) { return checkedType(UDTType("", "record")) }, func() (DataType, error) {
+				return checkedType(UDTType("ks", "record", ColumnSpec{Name: "x", Type: integer}, ColumnSpec{Name: "x", Type: integer}))
+			}, func() (DataType, error) { return checkedType(UDTType("ks", "record", ColumnSpec{Type: integer})) }, func() (DataType, error) {
+				return checkedType(UDTType("ks", "record", ColumnSpec{Name: "x"}))
 			}}
 			for i, test := range cases {
 				_, err := test()
@@ -93,6 +95,9 @@ func TestDataType(t *testing.T) {
 
 	t.Run("ValidateScalarKind", func(t *testing.T) {
 		for kind := KindASCII; kind <= KindDuration; kind++ {
+			if kind == wireText {
+				continue
+			}
 			if err := validateScalarKind(kind); err != nil {
 				t.Fatalf("valid scalar %v: %v", kind, err)
 			}
@@ -104,13 +109,13 @@ func TestDataType(t *testing.T) {
 				t.Fatalf("scalar %v validation allocated: %g", kind, allocations)
 			}
 		}
-		for _, kind := range []Kind{KindCustom, KindDuration + 1, KindList, KindMap, KindSet, KindTuple, KindUDT, 65535} {
+		for _, kind := range []Kind{KindCustom, wireText, KindDuration + 1, KindList, KindMap, KindSet, KindTuple, KindUDT, 65535} {
 			err := validateScalarKind(kind)
 			if validation, ok := errors.AsType[*ValidationError](err); !ok || validation.Field != "kind" {
 				t.Fatalf("unsupported scalar %v: expected kind ValidationError, got %v", kind, err)
 			}
-			if _, constructorErr := ScalarType(kind); constructorErr == nil || constructorErr.Error() != err.Error() {
-				t.Fatalf("constructor and validation disagree for %v: %v / %v", kind, constructorErr, err)
+			if got := ScalarType(kind); got.Kind() != KindInvalid || got.Err() == nil || got.Err().Error() != err.Error() {
+				t.Fatalf("constructor and validation disagree for %v: %v / %v", kind, got, err)
 			}
 		}
 	})
@@ -133,34 +138,36 @@ func TestDataType(t *testing.T) {
 				if !ok {
 					t.Fatalf("no predeclared type for %v", kind)
 				}
-				got, err := ScalarType(kind)
-				if err != nil {
+				got := ScalarType(kind)
+				if err := got.Err(); err != nil {
 					t.Fatal(err)
 				}
 				if descriptorOf(got) != descriptorOf(want) || got.Kind() != kind {
 					t.Fatalf("ScalarType(%v) = %v, want shared %v", kind, got, want)
 				}
 			}
-			if _, err := ScalarType(KindList); err == nil {
+			if err := ScalarType(KindList).Err(); err == nil {
 				t.Fatal("ScalarType accepted a collection kind")
 			}
-			if allocs := testing.AllocsPerRun(100, func() { _, _ = ScalarType(KindText) }); allocs != 0 {
+			if allocs := testing.AllocsPerRun(100, func() { _ = ScalarType(KindText) }); allocs != 0 {
 				t.Fatalf("ScalarType allocated %v times", allocs)
 			}
 		})
 	})
 }
 
-// Text and varchar are one CQL type: the protocol's legacy text ID, the
-// varchar ID and the schema names all produce TextType, so types that differ
-// only in which spelling the server used are Equal, also when nested.
+// Text and varchar are one CQL type: the varchar ID and the schema names
+// both produce TextType, so types that differ only in which spelling the
+// server used are Equal, also when nested. The protocol's legacy text ID is
+// no Kind of this package: ScalarType rejects it, and the protocol decoder
+// reads it as KindText (TestLegacyTextTypeID).
 func TestTextVarcharOneKind(t *testing.T) {
-	legacy, err := ScalarType(wireText)
-	if err != nil {
-		t.Fatal(err)
-	}
+	legacy := MustParseDataType("varchar")
 	if legacy.Kind() != KindText || descriptorOf(legacy) != descriptorOf(TextType) || !legacy.Equal(TextType) {
-		t.Fatalf("legacy text ID = %v, want TextType", legacy)
+		t.Fatalf("varchar = %v, want TextType", legacy)
+	}
+	if got := ScalarType(wireText); got.Kind() != KindInvalid || got.Err() == nil {
+		t.Fatalf("ScalarType(Kind(0x000A)) = %v, want an invalid type", got)
 	}
 	if got := KindText.String(); got != "text" {
 		t.Fatalf("KindText.String() = %q", got)
@@ -170,19 +177,12 @@ func TestTextVarcharOneKind(t *testing.T) {
 		set := SetType(text)
 		m := MapType(text, list)
 		tuple := TupleType(text, set)
-		udt := dataTypeTestMust(UDTType("ks", "u", ColumnSpec{Name: "f", Type: tuple}))
+		udt := UDTType("ks", "u", ColumnSpec{Name: "f", Type: tuple})
 		return MapType(m, udt)
 	}
 	if a, b := nest(TextType), nest(legacy); !a.Equal(b) || a.String() != b.String() {
 		t.Fatalf("nested text types differ: %v / %v", a, b)
 	}
-}
-
-func dataTypeTestMust(t DataType, err error) DataType {
-	if err != nil {
-		panic(err)
-	}
-	return t
 }
 
 // TestColumnsAllIndex checks that All yields every column in order and stops

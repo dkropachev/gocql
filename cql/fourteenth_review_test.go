@@ -74,8 +74,8 @@ func (fourteenthNilCodec) CQLCodec() Codec[fourteenthNilCodec] { return fourteen
 // type with a CQLCodec method by its fields, that a method recursing into
 // CodecOf fails instead of overflowing the stack, and the nil codec hint.
 func TestCodecOfOwnCodecMethod(t *testing.T) {
-	udt := CodecTestMust(UDTType("ks", "address",
-		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
+	udt := UDTType("ks", "address",
+		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType})
 	v := CodecTestMust(ValueOf(udt, fourteenthAddressCodec, fourteenthAddress{"Main", 7}))
 	if got := CodecTestMust(ValueAs(v, fourteenthAddressCodec)); got != (fourteenthAddress{"Main", 7}) {
 		t.Fatalf("round trip: %+v", got)
@@ -88,14 +88,14 @@ func TestCodecOfOwnCodecMethod(t *testing.T) {
 	if got := CodecTestMust(ValueAs(list, MustCodecOf[[]fourteenthAddress]())); len(got) != 1 || got[0] != (fourteenthAddress{"High", 1}) {
 		t.Fatalf("list: %+v", got)
 	}
-	other := CodecTestMust(UDTType("ks", "place",
-		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
+	other := UDTType("ks", "place",
+		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType})
 	if err := MustCodecOf[[]fourteenthAddress]().CheckType(ListType(other)); err == nil {
 		t.Fatal("a list element ignored the method's UDTName")
 	}
 
 	// The method's own type inside its fields maps by the same fields.
-	node := CodecTestMust(UDTType("ks", "node", ColumnSpec{Name: "value", Type: IntType}, ColumnSpec{Name: "next", Type: IntType}))
+	node := UDTType("ks", "node", ColumnSpec{Name: "value", Type: IntType}, ColumnSpec{Name: "next", Type: IntType})
 	if err := fourteenthNodeCodec.CheckType(node); err == nil {
 		t.Fatal("a recursive field accepted an int")
 	}
@@ -160,8 +160,8 @@ func TestCodecOfOwnCodecMethod(t *testing.T) {
 // calls of a CQLCodec method in flight on every goroutine without
 // reporting concurrent builders of the same type as recursion.
 func TestCodecOfConcurrentCodecMethod(t *testing.T) {
-	udt := CodecTestMust(UDTType("ks", "address",
-		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
+	udt := UDTType("ks", "address",
+		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType})
 	const goroutines = 512
 	var wg sync.WaitGroup
 	start := make(chan struct{})

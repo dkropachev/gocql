@@ -293,14 +293,14 @@ func TestColumnType(t *testing.T) {
 		t.Fatal(err)
 	}
 	scalar := func(k cql.Kind) cql.DataType {
-		typ, err := cql.ScalarType(k)
-		if err != nil {
+		typ := cql.ScalarType(k)
+		if err := typ.Err(); err != nil {
 			t.Fatal(err)
 		}
 		return typ
 	}
-	addr, err := cql.UDTType("ks", "addr", cql.ColumnSpec{Name: "street", Type: scalar(cql.KindText)}, cql.ColumnSpec{Name: "zip", Type: scalar(cql.KindInt)})
-	if err != nil {
+	addr := cql.UDTType("ks", "addr", cql.ColumnSpec{Name: "street", Type: scalar(cql.KindText)}, cql.ColumnSpec{Name: "zip", Type: scalar(cql.KindInt)})
+	if err := addr.Err(); err != nil {
 		t.Fatal(err)
 	}
 	for column, want := range map[string]cql.DataType{

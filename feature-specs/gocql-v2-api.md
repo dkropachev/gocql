@@ -49,7 +49,7 @@ compared structure and names; equality never relies solely on a hash.
 type DataType struct { /* immutable private descriptor */ }
 type ColumnSpec struct { Keyspace, Table, Name string; Type DataType }
 type Columns struct { /* immutable private ordered column specs */ }
-func ScalarType(kind Kind) (DataType, error) // shared descriptor; fails only for non-scalar kinds
+func ScalarType(kind Kind) DataType // shared descriptor; invalid for a non-scalar kind or Kind(0x000A)
 var ASCIIType, BigIntType, BlobType, BooleanType, CounterType, DecimalType,
     DoubleType, FloatType, IntType, TextType, TimestampType, UUIDType,
     VarintType, TimeUUIDType, InetType, DateType, TimeType,
@@ -58,7 +58,7 @@ func ListType(element DataType) DataType // an invalid element makes an invalid 
 func SetType(element DataType) DataType
 func MapType(key, value DataType) DataType
 func TupleType(fields ...DataType) DataType
-func UDTType(keyspace, name string, fields ...ColumnSpec) (DataType, error)
+func UDTType(keyspace, name string, fields ...ColumnSpec) DataType // invalid for an empty or repeated name
 func VectorType(element DataType, dimension uint16) DataType
 func NewColumns(columns ...ColumnSpec) Columns
 func ParseDataType(string) (DataType, error) // "map<text, frozen<list<int>>>"; no UDTs
@@ -497,7 +497,9 @@ protocol type ID, plus Dimension. The zero DataType has Kind KindInvalid,
 also driver-defined. CustomType(class) is a KindCustom type whose values are
 opaque bytes, which ByteSliceCodec, BytesViewCodec and ValueCodec read;
 result metadata maps the classes of native types and vectors specially and
-any other class to CustomType. ScalarType(KindCustom) fails.
+any other class to CustomType. ScalarType(KindCustom) is invalid, as is
+ScalarType(Kind(0x000A)): the protocol decoder reads that legacy text ID as
+KindText, and no Kind constant has it.
 
 A plan never calls the Decode of a decoder outside package cql with a NULL
 cell: it fails with ErrNull, or calls DecodeNull when the decoder implements
@@ -534,7 +536,10 @@ integer.
 
 Public type descriptions use DataType and ColumnSpec only; protocol metadata
 descriptors are internal.
-ParseConsistency and ParseUUID return errors; MustParseConsistency and
+ParseConsistency, ParseUUID, UUIDFromBytes, the TimeUUID constructors,
+ParseDate, ParseTimeOfDay, ParseTimestamp, ParseDuration, ParseVarint,
+ParseDecimal, VarintFromBytes and Duration.TimeDuration return a
+*ValidationError, whose text has one gocql: prefix; MustParseConsistency and
 MustParseUUID panic on invalid input. EncodeValue owns its output payloads; the
 driver's own zero-copy encoding is internal.
 
@@ -689,10 +694,10 @@ output, but neither form causes eager payload flattening.
 // package dynamic
 type Value struct { /* explicit discriminant; no any field */ }
 type Field struct { Name string; Value Value }
-type Entry struct { Key, Value Value }
+type ValueEntry = Entry[Value, Value]
 func (v Value) Type() DataType
 func (v Value) State() CellState
-func (v Value) Clone() Value
+func (v Value) Clone() Value // copies out of the page; panics with ErrReleased after it is released
 func (v Value) Bool() (bool, error)
 func (v Value) Int64() (int64, error)          // an integer kind or a varint that fits
 func (v Value) Float64() (float64, error)
@@ -702,7 +707,7 @@ func (v Value) Bytes() ([]byte, error)          // owned copy of a blob
 func (v Value) BytesView() (Bytes, error)        // borrowed view
 func (v Value) UUID() (UUID, error)
 func (v Value) TimeUUID() (TimeUUID, error)
-func (v Value) Inet() (netip.Addr, error)
+func (v Value) Addr() (netip.Addr, error)
 func (v Value) Time() (time.Time, error)        // timestamp, or date at midnight UTC
 func (v Value) TimeOfDay() (TimeOfDay, error)
 func (v Value) Duration() (Duration, error)
@@ -714,7 +719,7 @@ func (v Value) At(int) (Value, error)           // tuple member, list, set or ve
 func (v Value) String() string                  // CQL literal, for logs
 func (v Value) Any() (any, error)               // natural Go type per kind; NULL is nil
 func (v Value) Elements() iter.Seq2[Value, error]
-func (v Value) Entries() iter.Seq2[Entry, error]
+func (v Value) Entries() iter.Seq2[ValueEntry, error]
 func (v Value) Fields() iter.Seq2[Field, error]
 func Null() Value  // untyped: NULL of whatever type it binds to
 func Unset() Value // untyped UNSET

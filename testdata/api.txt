@@ -656,7 +656,7 @@ package cql
 		cql.RowReader method (*T) SkipColumn() error
 	func cql.RowWithReset[R any](reset func(*R), fields ...cql.OutputField[R]) cql.RowDecoder[R]
 	func cql.ScalarCodec[T any](kinds []cql.Kind, encode func(*cql.ValueWriter, T) error, decode func(t cql.DataType, b []byte) (T, error)) cql.Codec[T]
-	func cql.ScalarType(kind cql.Kind) (cql.DataType, error)
+	func cql.ScalarType(kind cql.Kind) cql.DataType
 	func cql.Select[P, R any](text string, params cql.ParamEncoder[P], rows cql.RowDecoder[R]) cql.Statement[P, R]
 	func cql.SetCodec[T any](element cql.Codec[T]) cql.Codec[[]T]
 	func cql.SetDecoder[T any](element cql.Decoder[T]) cql.Decoder[[]T]
@@ -838,7 +838,7 @@ package cql
 	func cql.UDTEncoder[T any](codec cql.ParamEncoder[T], opts ...cql.StructOption) cql.Encoder[T]
 	func cql.UDTName(keyspace string, name string) cql.StructOption
 	func cql.UDTNameOf(typ cql.DataType) (cql.StructOption, error)
-	func cql.UDTType(keyspace string, name string, fields ...cql.ColumnSpec) (cql.DataType, error)
+	func cql.UDTType(keyspace string, name string, fields ...cql.ColumnSpec) cql.DataType
 	func cql.UDTValue(t cql.DataType, fields ...cql.ValueField) cql.Value
 	type cql.UUID [16]byte
 		cql.UUID method (T) Bytes() []byte
@@ -862,6 +862,7 @@ package cql
 		cql.ValidationError method (*T) Error() string
 		cql.ValidationError method (*T) Unwrap() error
 	type cql.Value struct
+		cql.Value method (T) Addr() (net/netip.Addr, error)
 		cql.Value method (T) Any() (#rv1 any, #rv2 error)
 		cql.Value method (T) At(i int) (cql.Value, error)
 		cql.Value method (T) Bool() (bool, error)
@@ -877,7 +878,6 @@ package cql
 		cql.Value method (T) Field(name string) (cql.Value, error)
 		cql.Value method (T) Fields() iter.Seq2[cql.ValueField, error]
 		cql.Value method (T) Float64() (float64, error)
-		cql.Value method (T) Inet() (net/netip.Addr, error)
 		cql.Value method (T) Int64() (int64, error)
 		cql.Value method (T) IsNull() bool
 		cql.Value method (T) Len() int
@@ -903,7 +903,7 @@ package cql
 		cql.ValueCursor method (*T) Uint32() (uint32, error)
 		cql.ValueCursor method (*T) Uint64() (uint64, error)
 		cql.ValueCursor method (*T) Uint8() (uint8, error)
-	type cql.ValueEntry struct
+	type cql.ValueEntry = cql.Entry[cql.Value, cql.Value]
 		cql.ValueEntry field Key cql.Value
 		cql.ValueEntry field Value cql.Value
 	type cql.ValueField struct

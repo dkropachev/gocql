@@ -21,7 +21,7 @@ type Codec[T any] interface {
 // A plan does not pass a NULL cell to the Decode of a decoder defined
 // outside this package: it fails with an error matching ErrNull without
 // calling it, unless the decoder implements NullDecoder, whose DecodeNull
-// it calls instead. Wrap a decoder in NullableDecoder or PointerCodec to
+// it calls instead. Wrap a decoder in NullableDecoder or PointerDecoder to
 // read NULL as a value; ScalarCodec and TextMarshalerCodec build the common
 // scalar decoders.
 type Decoder[T any] interface {

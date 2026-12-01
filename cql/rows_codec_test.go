@@ -31,8 +31,8 @@ import (
 
 func rowTestType(t testing.TB, kind Kind) DataType {
 	t.Helper()
-	v, err := ScalarType(kind)
-	if err != nil {
+	v := ScalarType(kind)
+	if err := v.Err(); err != nil {
 		t.Fatal(err)
 	}
 	return v

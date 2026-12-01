@@ -23,7 +23,7 @@ func streamReconcile(t *testing.T, failContinuation bool) {
 	defer peer.Close()
 	defer s.Close()
 	implCluster.SessionData(s).InternalCfg.Keyspace = "ks"
-	blob := codecTestMust(cql.ScalarType(cql.KindBlob))
+	blob := cql.ScalarType(cql.KindBlob)
 	columns := cql.NewColumns(cql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "value", Type: blob})
 	state, _ := preparedState(t, s, columns)
 	changed := cql.NewColumns(cqltype.ColumnSlice(columns)[0], cql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "added", Type: blob})

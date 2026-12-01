@@ -129,7 +129,7 @@ func TestScalarString(t *testing.T) {
 
 func TestValueString(t *testing.T) {
 	tuple := TupleType(IntType, TextType)
-	udt := CodecTestMust(UDTType("ks", "point", ColumnSpec{Name: "x", Type: IntType}, ColumnSpec{Name: "label", Type: TextType}))
+	udt := UDTType("ks", "point", ColumnSpec{Name: "x", Type: IntType}, ColumnSpec{Name: "label", Type: TextType})
 	uuid := CodecTestMust(ParseUUID("00112233-4455-6677-8899-aabbccddeeff"))
 	for _, test := range []struct {
 		value Value
@@ -174,7 +174,7 @@ func TestValueString(t *testing.T) {
 }
 
 func TestValueMembers(t *testing.T) {
-	udt := CodecTestMust(UDTType("ks", "point", ColumnSpec{Name: "x", Type: IntType}, ColumnSpec{Name: "label", Type: TextType}))
+	udt := UDTType("ks", "point", ColumnSpec{Name: "x", Type: IntType}, ColumnSpec{Name: "label", Type: TextType})
 	tuple := TupleType(IntType, TextType)
 	built := map[string]Value{
 		"list":  ListValue(IntType, IntValue(10), IntValue(20), IntValue(30)),

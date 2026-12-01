@@ -38,8 +38,11 @@ func scalarTypes(t *testing.T) []cql.DataType {
 	t.Helper()
 	var out []cql.DataType
 	for kind := cql.KindASCII; kind <= cql.KindDuration; kind++ {
-		typ, err := cql.ScalarType(kind)
-		if err != nil {
+		if kind == 0x000A { // the protocol's legacy text ID, no Kind
+			continue
+		}
+		typ := cql.ScalarType(kind)
+		if err := typ.Err(); err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, typ)

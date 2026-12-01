@@ -26,12 +26,12 @@ func mapType(t *testing.T) cql.DataType {
 func columns(t *testing.T) cql.Columns {
 	t.Helper()
 	collection := func(name string, of func(cql.DataType) cql.DataType, kind cql.Kind) cql.ColumnSpec {
-		element, _ := cql.ScalarType(kind)
+		element := cql.ScalarType(kind)
 		return cql.ColumnSpec{Name: name, Type: of(element)}
 	}
 	spec := func(name string, kind cql.Kind) cql.ColumnSpec {
-		typ, err := cql.ScalarType(kind)
-		if err != nil {
+		typ := cql.ScalarType(kind)
+		if err := typ.Err(); err != nil {
 			t.Fatal(err)
 		}
 		return cql.ColumnSpec{Name: name, Type: typ}
@@ -120,8 +120,8 @@ func decode[R any](t *testing.T, cols cql.Columns, rows cql.RowDecoder[R], chain
 func streamColumns(t *testing.T) cql.Columns {
 	t.Helper()
 	scalar := func(kind cql.Kind) cql.DataType {
-		typ, err := cql.ScalarType(kind)
-		if err != nil {
+		typ := cql.ScalarType(kind)
+		if err := typ.Err(); err != nil {
 			t.Fatal(err)
 		}
 		return typ

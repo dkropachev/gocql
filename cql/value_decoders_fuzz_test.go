@@ -28,7 +28,7 @@ func fuzzType(t *testing.T, sel *[]byte, depth int) DataType {
 	b := next()
 	kind := int(b) % (len(scalars) + 6)
 	if depth == 0 || kind < len(scalars) {
-		return CodecTestMust(ScalarType(scalars[int(b)%len(scalars)]))
+		return ScalarType(scalars[int(b)%len(scalars)])
 	}
 	switch kind - len(scalars) {
 	case 0:
@@ -48,7 +48,7 @@ func fuzzType(t *testing.T, sel *[]byte, depth int) DataType {
 		for i := range fields {
 			fields[i] = ColumnSpec{Name: string(rune('a' + i)), Type: fuzzType(t, sel, depth-1)}
 		}
-		return CodecTestMust(UDTType("ks", "u", fields...))
+		return UDTType("ks", "u", fields...)
 	default:
 		return VectorType(fuzzType(t, sel, depth-1), uint16(1+next()%4))
 	}
@@ -57,10 +57,10 @@ func fuzzType(t *testing.T, sel *[]byte, depth int) DataType {
 // fuzzDecoders are typed decoders of a fixed column type each.
 func fuzzDecoders(t *testing.T) []func(ColumnSpec, wire.Chain, *wire.Lease) {
 	intType, textType := IntType, TextType
-	floatType := CodecTestMust(ScalarType(KindFloat))
+	floatType := ScalarType(KindFloat)
 	pair := Row(ColumnAt(0, Int32Codec, func(p *Pair[int32, string]) *int32 { return &p.First }),
 		ColumnAt(1, StringCodec, func(p *Pair[int32, string]) *string { return &p.Second }))
-	udtType := CodecTestMust(UDTType("ks", "u", ColumnSpec{Name: "a", Type: intType}, ColumnSpec{Name: "b", Type: textType}))
+	udtType := UDTType("ks", "u", ColumnSpec{Name: "a", Type: intType}, ColumnSpec{Name: "b", Type: textType})
 	udtName := CodecTestMust(UDTNameOf(udtType))
 	udt := Row(Column("a", Int32Codec, func(p *Pair[int32, string]) *int32 { return &p.First }),
 		Column("b", StringCodec, func(p *Pair[int32, string]) *string { return &p.Second }))
@@ -74,10 +74,10 @@ func fuzzDecoders(t *testing.T) []func(ColumnSpec, wire.Chain, *wire.Lease) {
 		fuzzDecoder(VectorType(textType, 2), VectorCodec(StringCodec)),
 		fuzzDecoder(TupleType(intType, textType), TupleDecoder(pair)),
 		fuzzDecoder(udtType, UDTDecoder(udt, udtName, AllowMissingFields())),
-		fuzzDecoder(CodecTestMust(ScalarType(KindVarint)), VarintCodec),
-		fuzzDecoder(CodecTestMust(ScalarType(KindDecimal)), DecimalCodec),
-		fuzzDecoder(CodecTestMust(ScalarType(KindDuration)), DurationCodec),
-		fuzzDecoder(CodecTestMust(ScalarType(KindInet)), AddrCodec),
+		fuzzDecoder(ScalarType(KindVarint), VarintCodec),
+		fuzzDecoder(ScalarType(KindDecimal), DecimalCodec),
+		fuzzDecoder(ScalarType(KindDuration), DurationCodec),
+		fuzzDecoder(ScalarType(KindInet), AddrCodec),
 	}
 }
 
@@ -107,7 +107,7 @@ func walkValue(v Value, depth int) {
 	_, _ = v.Varint()
 	_, _ = v.Decimal()
 	_, _ = v.Duration()
-	_, _ = v.Inet()
+	_, _ = v.Addr()
 	if depth > 8 {
 		return
 	}

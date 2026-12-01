@@ -6,7 +6,6 @@ package cql
 import (
 	"cmp"
 	"encoding/binary"
-	"errors"
 	"time"
 )
 
@@ -42,29 +41,31 @@ func timeUUIDOrderKey(u TimeUUID) uint64 {
 	return msb<<48 | msb<<16&0xFFFF00000000 | msb>>32
 }
 
-// TimeUUIDFromUUID checks that u has version 1, as required for a CQL timeuuid.
+// TimeUUIDFromUUID checks that u has version 1, as required for a CQL
+// timeuuid, and fails with a ValidationError otherwise.
 func TimeUUIDFromUUID(u UUID) (TimeUUID, error) {
 	if u.Version() != 1 {
-		return TimeUUID{}, errors.New("gocql: timeuuid must have version 1")
+		return TimeUUID{}, typeValidation("timeuuid", "version %d, want 1", u.Version())
 	}
 	return TimeUUID(u), nil
 }
 
 // TimeUUIDFromBytes converts 16 bytes to a TimeUUID and checks that it has
-// version 1, as UUIDFromBytes and TimeUUIDFromUUID do.
+// version 1, as UUIDFromBytes and TimeUUIDFromUUID do. It fails with a
+// ValidationError.
 func TimeUUIDFromBytes(b []byte) (TimeUUID, error) {
-	u, err := UUIDFromBytes(b)
-	if err != nil {
-		return TimeUUID{}, err
+	if len(b) != 16 {
+		return TimeUUID{}, typeValidation("timeuuid", "%d bytes, want 16", len(b))
 	}
-	return TimeUUIDFromUUID(u)
+	return TimeUUIDFromUUID(UUID(b))
 }
 
-// ParseTimeUUID parses a UUID and checks that it has version 1.
+// ParseTimeUUID parses a UUID and checks that it has version 1. It fails
+// with a ValidationError.
 func ParseTimeUUID(input string) (TimeUUID, error) {
 	u, err := ParseUUID(input)
 	if err != nil {
-		return TimeUUID{}, err
+		return TimeUUID{}, typeValidation("timeuuid", "%q is not 32 hexadecimal digits", input)
 	}
 	return TimeUUIDFromUUID(u)
 }

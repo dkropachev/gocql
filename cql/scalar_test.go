@@ -21,8 +21,8 @@ import (
 
 func scalarType(t testing.TB, kind Kind) DataType {
 	t.Helper()
-	typ, err := ScalarType(kind)
-	if err != nil {
+	typ := ScalarType(kind)
+	if err := typ.Err(); err != nil {
 		t.Fatal(err)
 	}
 	return typ
@@ -620,7 +620,7 @@ func TestScalar(t *testing.T) {
 	t.Run("TextViewCodec", func(t *testing.T) {
 		for _, s := range []string{"", "plain ASCII", "é€😀\x00", "\u007f\u0080\u07ff\u0800\ud7ff\ue000\uffff\U00010000\U0010ffff"} {
 			for split := 0; split <= len(s); split++ {
-				value, err := TextViewCodec.Decode(ScalarReader(t, Kind(0x000A), CellPresent, []byte(s[:split]), []byte(s[split:])))
+				value, err := TextViewCodec.Decode(ScalarReader(t, KindText, CellPresent, []byte(s[:split]), []byte(s[split:])))
 				if err != nil || value.string() != s {
 					t.Fatalf("valid UTF-8 split %d: %v", split, err)
 				}

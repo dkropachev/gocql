@@ -151,7 +151,7 @@ func TestStreamRowOfResetsRecordField(t *testing.T) {
 		Home address
 	}
 	decoder := StreamRowOf[row]()
-	udt := CodecTestMust(UDTType("ks", "one", ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)}))
+	udt := UDTType("ks", "one", ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)})
 	got := row{ID: 3, Home: address{Street: "Main", Zip: 10}}
 	data := streamCellBytes(streamCellBytes([]byte{0, 0, 0, 7}))
 	if err := StreamDecodeFixture(t, udt, StreamUDT(decoder, UDTName("ks", "one"), AllowMissingFields()), data, &got, 1); err != nil {

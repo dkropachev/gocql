@@ -230,8 +230,8 @@ func TestDynamicBindingRules(t *testing.T) {
 
 	// A UDT value built before ALTER TYPE ADD binds the altered type, the
 	// added field as NULL; UDTValue may name a subset of the fields.
-	before := CodecTestMust(UDTType("ks", "addr", ColumnSpec{Name: "street", Type: TextType}))
-	after := CodecTestMust(UDTType("ks", "addr", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
+	before := UDTType("ks", "addr", ColumnSpec{Name: "street", Type: TextType})
+	after := UDTType("ks", "addr", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType})
 	old := UDTValue(before, ValueField{Name: "street", Value: TextValue("Main")})
 	v = CodecTestMust(encode(after, old))
 	decoded := CodecTestMust(decodeValue(v, ValueCodec))
@@ -246,7 +246,7 @@ func TestDynamicBindingRules(t *testing.T) {
 	if _, err := encode(before, UDTValue(after, ValueField{Name: "zip", Value: IntValue(5)})); err == nil || !strings.Contains(err.Error(), `"zip"`) {
 		t.Fatalf("superset value into narrower UDT: %v", err)
 	}
-	other := CodecTestMust(UDTType("ks", "other", ColumnSpec{Name: "street", Type: TextType}))
+	other := UDTType("ks", "other", ColumnSpec{Name: "street", Type: TextType})
 	if _, err := encode(other, old); err == nil {
 		t.Fatal("UDT bound another UDT")
 	}
