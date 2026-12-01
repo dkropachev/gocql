@@ -213,3 +213,67 @@ func TestStreamRowOfDerivedAllocs(t *testing.T) {
 		t.Fatalf("a steady derived row allocates %.1f, skipping it %.1f", derived, skipped)
 	}
 }
+
+// fourteenthResetRow holds every derived stream decoder form, and itself in
+// Kids, whose decoder is derived on first use.
+type fourteenthResetRow struct {
+	ID   int64
+	P    *fourteenthStreamAddress
+	PL   *[]string
+	M    map[string][]string
+	L    [][]string
+	N    Nullable[[]string]
+	Kids []fourteenthResetRow
+}
+
+// TestStreamRowOfDerivedReset checks that the compiled plan and the decoder
+// of a derived stream mapping reset every form of field: pointers, maps,
+// slices, Nullable and a struct inside itself.
+func TestStreamRowOfDerivedReset(t *testing.T) {
+	address := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
+	columns := NewColumns(
+		ColumnSpec{Name: "id", Type: BigIntType},
+		ColumnSpec{Name: "p", Type: address},
+		ColumnSpec{Name: "pl", Type: ListType(TextType)},
+		ColumnSpec{Name: "m", Type: MapType(TextType, ListType(TextType))},
+		ColumnSpec{Name: "l", Type: ListType(ListType(TextType))},
+		ColumnSpec{Name: "n", Type: ListType(TextType)},
+	)
+	list := []string{"x", "y"}
+	full := fourteenthResetRow{
+		ID: 3,
+		P:  &fourteenthStreamAddress{"main", 1},
+		PL: &list,
+		M:  map[string][]string{"k": {"v"}},
+		L:  [][]string{{"a"}},
+		N:  Nullable[[]string]{Value: []string{"n"}, Valid: true},
+	}
+	rows := StreamRowOf[fourteenthResetRow]()
+	plan := CodecTestMust(rows.Compile(columns))
+	data := chainBytes(t, encodeTestParams(t, columns, ParamsOf[fourteenthResetRow](), full))
+	var dst fourteenthResetRow
+	if err := streamGrowRow(t, columns, plan, data, &dst, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if dst.ID != 3 || dst.P == nil || *dst.P != *full.P || dst.PL == nil || !reflect.DeepEqual(*dst.PL, list) ||
+		!reflect.DeepEqual(dst.M, full.M) || !reflect.DeepEqual(dst.L, full.L) || !reflect.DeepEqual(dst.N, full.N) {
+		t.Fatalf("decoded %+v, want %+v", dst, full)
+	}
+
+	plan.Reset(&dst)
+	if dst.ID != 0 || dst.P != nil || dst.PL != nil || len(dst.M) != 0 || dst.N.Valid {
+		t.Fatalf("plan reset left %+v", dst)
+	}
+
+	kid := full
+	kid.Kids = []fourteenthResetRow{{ID: 5, P: &fourteenthStreamAddress{"kid", 2}, N: Nullable[[]string]{Valid: true}}}
+	dst = fourteenthResetRow{ID: 4, P: full.P, PL: &list, M: map[string][]string{"k": nil}, L: [][]string{{"a"}}, N: full.N, Kids: []fourteenthResetRow{kid}}
+	reset, ok := rows.(interface{ Reset(*fourteenthResetRow) })
+	if !ok {
+		t.Fatalf("%T has no Reset", rows)
+	}
+	reset.Reset(&dst)
+	if dst.ID != 0 || dst.P != nil || dst.PL != nil || len(dst.M) != 0 || dst.N.Valid {
+		t.Fatalf("decoder reset left %+v", dst)
+	}
+}
