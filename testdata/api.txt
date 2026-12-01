@@ -162,6 +162,7 @@ package config
 		config.ConfigBuilder method (*T) WithContactPoints(contactPoints ...string) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithConviction(policy endpoint.ConvictionPolicy) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithDNSTimeout(d time.Duration) *config.ConfigBuilder
+		config.ConfigBuilder method (*T) WithDefaultIdempotence(on bool) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithDefaults(o execopt.Options) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithDialer(dialer endpoint.Dialer) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithDiscovery(on bool) *config.ConfigBuilder
@@ -1470,7 +1471,6 @@ package execopt
 		execopt.Options field Observer observe.Hooks
 		execopt.Options field SessionObserver cql.Option[bool]
 	type execopt.PrepareOptions struct
-		execopt.PrepareOptions field Keyspace string
 		execopt.PrepareOptions field HostID cql.Option[cql.UUID]
 	type execopt.StreamOptions struct
 		execopt.StreamOptions field Incremental cql.Option[execopt.IncrementalLimits]
