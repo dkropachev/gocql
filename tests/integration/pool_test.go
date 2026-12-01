@@ -130,7 +130,7 @@ func TestPool(t *testing.T) {
 		cfg := createV2ClusterWithout(skip)
 		cfg.WithPool(config.PerHost{Connections: 1}).WithHeartbeat(config.Heartbeat{Interval: config.Off()})
 		if *flagProto < 5 {
-			cfg.WithCompression(cql.NoCompression)
+			cfg.WithCompression(config.NoCompression)
 		}
 		s := createV2SessionFromConfig(cfg, t, false)
 		defer s.Close()

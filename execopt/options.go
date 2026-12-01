@@ -205,12 +205,12 @@ type PrepareOptions struct {
 // value buffers one response page on a multiplexed connection. A set
 // Incremental reserves a connection for bounded receive scratch, so
 // cql.Some(execopt.IncrementalLimits{}) is an incremental stream with the
-// default limits. Both modes require seeded output capacity and disable
-// prefetch and speculation. Cancelling a stream while it waits for a
-// response never reuses its stream ID early: a buffered stream leaves the ID
-// in use until the response arrives, while an incremental stream, which
-// reads its reserved connection itself, closes that connection. Closing an
-// incremental stream between rows instead reads the rest of a current
+// default limits. Both modes decode into the caller's storage, growing it
+// within MaxGrowBytes, and disable prefetch and speculation. Cancelling a
+// stream while it waits for a response never reuses its stream ID early: a
+// buffered stream leaves the ID in use until the response arrives, while an
+// incremental stream, which reads its reserved connection itself, closes
+// that connection. Closing an incremental stream between rows instead reads the rest of a current
 // response of up to 1 MiB and keeps the connection.
 //
 // Back-pressure comes from paging: a stream requests the next page only when
@@ -242,7 +242,7 @@ type StreamOptions struct {
 	// DiscardBytes is the scratch used to skip unread data, by a buffered
 	// stream as well as an incremental one. Zero takes the default, 32 KiB.
 	DiscardBytes int
-	// MaxGrowBytes lets a row outgrow its seeded storage, buffered or
+	// MaxGrowBytes lets a row outgrow its destinations' storage, buffered or
 	// incremental: a []byte or slice destination, at any depth (a blob, a
 	// list or set, a map's entries, a StreamCell, a Decimal's digits),
 	// whose value needs more than its capacity grows to fit while the row's
@@ -251,7 +251,7 @@ type StreamOptions struct {
 	// cql.StreamCapacityError. A grown destination keeps its capacity for
 	// later rows, so growth is paid once per destination. Unset, the
 	// default, allows 1 MiB per row; cql.Some(0) allows none, for a stream
-	// whose seeded capacities are exact, so that an oversized value fails
+	// whose destinations' capacities are exact, so that an oversized value fails
 	// instead of allocating.
 	MaxGrowBytes cql.Option[int]
 }

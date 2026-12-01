@@ -114,7 +114,8 @@
 // contracts differ.
 //
 // A StreamStatement pairs CQL and a ParamEncoder with a StreamRowDecoder;
-// NewStreamStatement builds one and Session.PrepareStream prepares it.
+// StreamSelect (a SELECT, Idempotent) or NewStreamStatement builds one and
+// Session.PrepareStream prepares it.
 // Stream decoders write payloads directly into the destination's storage and
 // reuse it from row to row, growing a buffer that is too small within the
 // row's budget, execopt.StreamOptions.MaxGrowBytes (1 MiB unless set), as

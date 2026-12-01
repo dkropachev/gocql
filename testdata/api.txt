@@ -141,6 +141,10 @@ package config
 	type config.ClientRoute struct
 		config.ClientRoute field ConnectionID string
 		config.ClientRoute field Hostname string
+	type config.Compression uint8
+		config.Compression method (T) MarshalText() ([]byte, error)
+		config.Compression method (T) String() string
+		config.Compression method (*T) UnmarshalText(text []byte) error
 	type config.Config struct
 		config.Config method (T) DefaultProfile() config.Profile
 		config.Config method (T) Observer() observe.Hooks
@@ -151,7 +155,7 @@ package config
 		config.ConfigBuilder method (*T) WithAddressTranslator(translator endpoint.Translator) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithAuth(provider auth.Provider) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithClientRoutes(routes ...config.ClientRoute) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithCompression(compression cql.Compression) *config.ConfigBuilder
+		config.ConfigBuilder method (*T) WithCompression(compression config.Compression) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithConfigReport(on bool) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithConnectRetry(policy endpoint.ReconnectPolicy) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithConnectTimeout(d time.Duration) *config.ConfigBuilder
@@ -192,6 +196,7 @@ package config
 	type config.Heartbeat struct
 		config.Heartbeat field Interval cql.Option[time.Duration]
 		config.Heartbeat field Timeout time.Duration
+	const config.LZ4Compression config.Compression = 1
 	type config.Limits struct
 		config.Limits field MaxFrameBytes int64
 		config.Limits field MaxDecompressedBytes int64
@@ -208,10 +213,13 @@ package config
 		config.Metadata field ServerTimeout cql.Option[time.Duration]
 		config.Metadata field Timeout time.Duration
 		config.Metadata field Mode cql.Option[metadata.Mode]
+	func config.MustParseCompression(s string) config.Compression
 	func config.New(dialect config.Dialect, contactPoints ...string) *config.ConfigBuilder
 	func config.NewProfile() *config.ProfileBuilder
 	func config.NewTLSFileSource(base *crypto/tls.Config, files config.TLSFiles, interval time.Duration) (*config.TLSFileSource, error)
+	const config.NoCompression config.Compression = 0
 	func config.Off() cql.Option[time.Duration]
+	func config.ParseCompression(s string) (config.Compression, error)
 	func config.ParseDialect(s string) (config.Dialect, error)
 	type config.PerHost struct
 		config.PerHost field Connections int
@@ -266,6 +274,7 @@ package config
 	const config.SchemaChangeWaitNone config.SchemaChangeWait = 2
 	const config.SchemaChangeWaitRefresh config.SchemaChangeWait = 0
 	const config.ScyllaV4 config.Dialect = 1
+	const config.SnappyCompression config.Compression = 2
 	type config.Socket struct
 		config.Socket field LocalAddress net/netip.Addr
 		config.Socket field Nagle cql.Option[bool]
@@ -383,6 +392,7 @@ package cql
 		cql.Columns method (T) Equal(other cql.Columns) bool
 		cql.Columns method (T) Index(name string) (int, error)
 		cql.Columns method (T) Len() int
+		cql.Columns method (T) Specs() []cql.ColumnSpec
 	type cql.CompiledParams[P any] interface
 		cql.CompiledParams method Encode(*cql.ParamWriter, P) error
 	type cql.CompiledRow[R any] interface
@@ -393,10 +403,6 @@ package cql
 	type cql.CompiledStreamValue[T any] interface
 		cql.CompiledStreamValue method DecodeInto(*cql.StreamValueReader, *T) error
 		cql.CompiledStreamValue method Reset(*T)
-	type cql.Compression uint8
-		cql.Compression method (T) MarshalText() ([]byte, error)
-		cql.Compression method (T) String() string
-		cql.Compression method (*T) UnmarshalText(text []byte) error
 	const cql.ConditionalStatement cql.StatementKind = 2
 	type cql.Consistency uint16
 		cql.Consistency method (T) IsSerial() bool
@@ -546,7 +552,6 @@ package cql
 	const cql.KindUUID cql.Kind = 12
 	const cql.KindVarint cql.Kind = 14
 	const cql.KindVector cql.Kind = 256
-	const cql.LZ4Compression cql.Compression = 1
 	func cql.ListCodec[T any](element cql.Codec[T]) cql.Codec[[]T]
 	func cql.ListDecoder[T any](element cql.Decoder[T]) cql.Decoder[[]T]
 	func cql.ListEncoder[T any](element cql.Encoder[T]) cql.Encoder[[]T]
@@ -568,7 +573,6 @@ package cql
 	func cql.MaybeEmptyCodec[T any](base cql.Codec[T]) cql.Codec[cql.MaybeEmpty[T]]
 	func cql.MinTimeUUID(t time.Time) cql.TimeUUID
 	func cql.MustCodecOf[T any](opts ...cql.StructOption) cql.Codec[T]
-	func cql.MustParseCompression(s string) cql.Compression
 	func cql.MustParseConsistency(s string) cql.Consistency
 	func cql.MustParseDataType(s string) cql.DataType
 	func cql.MustParseTimeUUID(input string) cql.TimeUUID
@@ -579,7 +583,6 @@ package cql
 	func cql.NewStreamStatement[P, R any](text string, params cql.ParamEncoder[P], rows cql.StreamRowDecoder[R]) cql.StreamStatement[P, R]
 	func cql.NewTimeUUID() cql.TimeUUID
 	func cql.NilAsUnset() cql.StructOption
-	const cql.NoCompression cql.Compression = 0
 	var cql.NoParams cql.EmptyParams
 	func cql.NonNull[T any](v T) cql.Nullable[T]
 	func cql.NullAsError() cql.StructOption
@@ -599,11 +602,14 @@ package cql
 	type cql.Option[T any] struct
 		cql.Option field Value T
 		cql.Option field Set bool
+		cql.Option method (T) Get() (T, bool)
+		cql.Option method (T) Or(def T) T
 	const cql.OrdinaryStatement cql.StatementKind = 1
 	type cql.OutputField[R any] interface (sealed)
 	type cql.PageState struct
 		cql.PageState method (T) Complete() bool
 		cql.PageState method (T) Cursor() string
+		cql.PageState method (T) Format(f fmt.State, verb rune)
 		cql.PageState method (T) IsZero() bool
 		cql.PageState method (T) MarshalBinary() ([]byte, error)
 		cql.PageState method (T) MarshalText() ([]byte, error)
@@ -624,7 +630,6 @@ package cql
 		cql.ParamWriter method (*T) WriteParam[T any](encoder cql.Encoder[T], value T) error
 	func cql.Params[P any](fields ...cql.InputField[P]) cql.ParamEncoder[P]
 	func cql.ParamsOf[P any](opts ...cql.StructOption) cql.ParamEncoder[P]
-	func cql.ParseCompression(s string) (cql.Compression, error)
 	func cql.ParseConsistency(s string) (cql.Consistency, error)
 	func cql.ParseDataType(s string) (cql.DataType, error)
 	func cql.ParseDate(s string) (cql.Date, error)
@@ -683,7 +688,6 @@ package cql
 	func cql.SliceEncoder[T any](element cql.Encoder[T]) cql.Encoder[[]T]
 	var cql.SmallIntType cql.DataType
 	func cql.SmallIntValue(n int16) cql.Value
-	const cql.SnappyCompression cql.Compression = 2
 	func cql.Some[T any](v T) cql.Option[T]
 	const cql.SpeculationNotSkipped cql.SpeculationSkip = 0
 	type cql.SpeculationSkip uint8
@@ -704,11 +708,6 @@ package cql
 	var cql.StreamAddr cql.StreamDecoder[net/netip.Addr]
 	var cql.StreamBool cql.StreamDecoder[bool]
 	var cql.StreamByteSlice cql.StreamDecoder[[]byte]
-	type cql.StreamCapabilityError struct
-		cql.StreamCapabilityError field Reason string
-		cql.StreamCapabilityError field Protocol int
-		cql.StreamCapabilityError field Compression cql.Compression
-		cql.StreamCapabilityError method (*T) Error() string
 	type cql.StreamCapacityError struct
 		cql.StreamCapacityError field Path string
 		cql.StreamCapacityError field Required int64
@@ -754,6 +753,7 @@ package cql
 		cql.StreamRowReader method (*T) RequireEnd() error
 		cql.StreamRowReader method (*T) SkipColumn() error
 	func cql.StreamRowWithReset[R any](reset func(*R), fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
+	func cql.StreamSelect[P, R any](text string, params cql.ParamEncoder[P], rows cql.StreamRowDecoder[R]) cql.StreamStatement[P, R]
 	func cql.StreamSet[T any](child cql.StreamDecoder[T]) cql.StreamDecoder[[]T]
 	func cql.StreamSlice[T any](child cql.StreamDecoder[T]) cql.StreamDecoder[[]T]
 	type cql.StreamStatement[P any, R any] struct
@@ -1226,6 +1226,12 @@ package cqlerr
 		cqlerr.ServerMismatchError method (*T) Kind() cqlerr.Kind
 	const cqlerr.StageConnectionPools cqlerr.ConnectStage = "connection pools"
 	const cqlerr.StageControlConnection cqlerr.ConnectStage = "control connection"
+	type cqlerr.StreamCapabilityError struct
+		cqlerr.StreamCapabilityError field Reason string
+		cqlerr.StreamCapabilityError field Compression string
+		cqlerr.StreamCapabilityError field Protocol int
+		cqlerr.StreamCapabilityError method (*T) Error() string
+		cqlerr.StreamCapabilityError method (*T) Kind() cqlerr.Kind
 	type cqlerr.UnavailableError struct
 		cqlerr.UnavailableError field Consistency cql.Consistency
 		cqlerr.UnavailableError field Required int

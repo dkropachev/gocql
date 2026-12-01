@@ -10,8 +10,8 @@ package cql
 // Its fields are ordered for memory layout, not as Statement's are.
 //
 // The zero StreamStatement has no CQL or decoder, which preparation rejects
-// with a ValidationError. NewStreamStatement builds one with its type
-// arguments inferred.
+// with a ValidationError. StreamSelect and NewStreamStatement build one with
+// its type arguments inferred, as Select and NewStatement build a Statement.
 type StreamStatement[P, R any] struct {
 	// Params encodes P. It may be nil when P is cql.EmptyParams.
 	Params ParamEncoder[P]
@@ -20,17 +20,31 @@ type StreamStatement[P, R any] struct {
 	// CQL is the statement's text.
 	CQL string
 	// Idempotent marks the statement safe to run more than once, as
-	// Statement.Idempotent does. NewStreamStatement sets it; a literal
-	// leaves it false.
+	// Statement.Idempotent does. StreamSelect sets it; NewStreamStatement
+	// and a literal leave it false.
 	Idempotent bool
+	// selectBuilt marks a statement StreamSelect built: preparation rejects
+	// one that is not a SELECT. Copies and WithIdempotent keep it.
+	selectBuilt bool
+}
+
+// StreamSelect returns a streaming statement that reads rows, a SELECT, with
+// params and rows, its type arguments inferred from them. As Select's, it is
+// Idempotent and remembers, also in its copies, that StreamSelect built it:
+// Session.PrepareStream rejects it with a ValidationError, before anything
+// is sent, when its CQL is not a SELECT or resolves conditional, so a write
+// never streams Idempotent by accident. Build any other streaming statement
+// with NewStreamStatement.
+func StreamSelect[P, R any](text string, params ParamEncoder[P], rows StreamRowDecoder[R]) StreamStatement[P, R] {
+	return StreamStatement[P, R]{CQL: text, Params: params, Rows: rows, Idempotent: true, selectBuilt: true}
 }
 
 // NewStreamStatement returns a streaming statement of text with params and
-// rows, its type arguments inferred from them. A stream reads rows, so, as
-// Select's, the statement is Idempotent; WithIdempotent(false) clears it for
-// one whose CQL changes something, such as a conditional write.
+// rows, its type arguments inferred from them. As NewStatement's, it is not
+// Idempotent; use WithIdempotent(true) when running it twice is safe, or
+// StreamSelect for a SELECT.
 func NewStreamStatement[P, R any](text string, params ParamEncoder[P], rows StreamRowDecoder[R]) StreamStatement[P, R] {
-	return StreamStatement[P, R]{CQL: text, Params: params, Rows: rows, Idempotent: true}
+	return StreamStatement[P, R]{CQL: text, Params: params, Rows: rows}
 }
 
 // WithIdempotent returns a copy of s with Idempotent set to idempotent.

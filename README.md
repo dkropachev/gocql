@@ -130,7 +130,7 @@ Close unless a retained `PageLease` pins the page. `Clone` explicitly detaches
 values. `NextInto` writes typed fields into caller structs while payloads still
 borrow their pages.
 
-`session.PrepareStream(ctx, cql.NewStreamStatement(text, params, decoder))`
+`session.PrepareStream(ctx, cql.StreamSelect(text, params, decoder))`
 prepares directly for caller-storage decoding. Share its immutable handle and
 create a `StreamWorker` per goroutine with `prepared.Worker(streamOptions)`. It decodes into
 caller storage, reused from row to row. It buffers each page on
@@ -163,7 +163,7 @@ per object and 64 objects per session.
 
 Normal buffered execution supports negotiated LZ4 and Snappy subject to native
 protocol rules; protocol 5 compression uses LZ4. Configure
-`config.New(config.ScyllaV4, hosts...).WithCompression(cql.LZ4Compression)` without a
+`config.New(config.ScyllaV4, hosts...).WithCompression(config.LZ4Compression)` without a
 compressor import.
 
 ## Configuration and extensions

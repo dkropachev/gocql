@@ -35,7 +35,7 @@ an input format. A loader could decode straight into the value groups
 (`config.Metadata`, `config.SchemaChange`, `config.PerShard` and the others)
 once they can be decoded: `cql.Option` needs JSON methods where absent or
 null means unset, and `SchemaChangeWait`, `metadata.Mode` and `event.Kind`
-need `MarshalText`/`UnmarshalText`, as `Dialect`, `cql.Compression` and
+need `MarshalText`/`UnmarshalText`, as `Dialect`, `config.Compression` and
 `cql.Consistency` have. Durations need a text form, since JSON decodes
 `time.Duration` as nanoseconds.
 

@@ -135,7 +135,7 @@ func internalStatement[P, R any](s cql.Statement[P, R]) implBinding.Statement[P,
 }
 
 func internalStreamStatement[P, R any](s cql.StreamStatement[P, R]) implSession.StreamStatement[P, R] {
-	return implSession.StreamStatement[P, R]{CQL: s.CQL, Params: s.Params, Rows: s.Rows, Idempotent: s.Idempotent}
+	return implSession.FromPublicStream(&s)
 }
 
 // prefetchPages is the internal prefetch depth of a public override.

@@ -6,8 +6,42 @@ package cql
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
+	"strings"
 	"testing"
 )
+
+// TestPageStateFormat checks that every verb prints a state's kind and its
+// token's length, never the token: Cursor is the only encoded form.
+func TestPageStateFormat(t *testing.T) {
+	secret := pageStateFromToken([]byte("partition-key"))
+	for _, tc := range []struct {
+		state PageState
+		want  string
+	}{
+		{startPage(), "start"},
+		{completePageState(), "complete"},
+		{pageStateFromToken(nil), "more(0 bytes)"},
+		{secret, "more(13 bytes)"},
+	} {
+		for _, verb := range []string{"%v", "%+v", "%s", "%#v", "%d", "%x"} {
+			if got := fmt.Sprintf(verb, tc.state); got != tc.want {
+				t.Errorf("Sprintf(%q, %s) = %q, want %q", verb, tc.want, got, tc.want)
+			}
+		}
+		if got := fmt.Sprintf("%q", tc.state); got != strconv.Quote(tc.want) {
+			t.Errorf("Sprintf(%%q, %s) = %q", tc.want, got)
+		}
+	}
+	// A value holding a state prints it the same way.
+	holder := struct{ State PageState }{secret}
+	for _, verb := range []string{"%v", "%+v", "%#v"} {
+		if got := fmt.Sprintf(verb, holder); !strings.Contains(got, "more(13 bytes)") || strings.Contains(got, "partition") || strings.Contains(got, "112") {
+			t.Errorf("Sprintf(%q, holder) = %q", verb, got)
+		}
+	}
+}
 
 // stateToken returns a copy of p's continuation token, nil for the start and
 // complete states.

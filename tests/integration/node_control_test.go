@@ -33,7 +33,7 @@ func TestRunStreamCoordinatorStop(t *testing.T) {
 			// Streaming rejects frame compression before protocol v5, and the
 			// suite's default compressor would skip this test on every v4 lane.
 			// Compression is not what it tests.
-			WithCompression(cql.NoCompression)
+			WithCompression(config.NoCompression)
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()

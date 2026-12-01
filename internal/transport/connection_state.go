@@ -30,7 +30,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	frm "github.com/scylladb/gocql/v2/internal/frame"
@@ -272,13 +271,13 @@ func (c *Conn) InternalReserveExclusiveWithLimits(ctx context.Context, limits St
 	}
 	reader, ok := c.InternalR.(*InternalConnReader)
 	if !ok || reader.InternalConn == nil || reader.InternalR != nil && !reader.transferable {
-		return nil, &cql.StreamCapabilityError{Protocol: int(c.InternalVersion), Reason: "connection has no transferable reader"}
+		return nil, c.streamCapabilityError("connection has no transferable reader")
 	}
 	if !c.InternalWire().Segments && c.InternalCompressor != nil {
-		return nil, &cql.StreamCapabilityError{Protocol: int(c.InternalVersion), Reason: "frame compression has no incremental receive transform"}
+		return nil, c.streamCapabilityError("frame compression has no incremental receive transform")
 	}
 	if c.InternalWire().Segments && c.InternalCompressor != nil && c.InternalCompressor.Name() != "lz4" {
-		return nil, &cql.StreamCapabilityError{Protocol: int(c.InternalVersion), Reason: "v5 streaming requires raw or LZ4 segments"}
+		return nil, c.streamCapabilityError("v5 streaming requires raw or LZ4 segments")
 	}
 	c.InternalMu.Lock()
 	if c.InternalClosed {
@@ -287,7 +286,7 @@ func (c *Conn) InternalReserveExclusiveWithLimits(ctx context.Context, limits St
 	}
 	if c.InternalCfg != nil && c.InternalCfg.InternalIsControlConn {
 		c.InternalMu.Unlock()
-		return nil, &cql.StreamCapabilityError{Protocol: int(c.InternalVersion), Reason: "control connection cannot be reserved"}
+		return nil, c.streamCapabilityError("control connection cannot be reserved")
 	}
 	if c.admission.Load()&admissionExclusive != 0 {
 		c.InternalMu.Unlock()

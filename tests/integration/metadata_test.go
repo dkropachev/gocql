@@ -281,7 +281,7 @@ func TestMetadata(t *testing.T) {
 			fixture := &incompletePeerDialer{}
 			// TLS is never set here: the test skips under -runssl above.
 			cfg := createV2ClusterWithout(fixtureProtocol|fixtureCompression, func(c *config.ConfigBuilder) {
-				c.WithCompression(cql.NoCompression).WithDialer(fixture)
+				c.WithCompression(config.NoCompression).WithDialer(fixture)
 			})
 			session, err := gocql.Connect(context.Background(), mustBuild(t, cfg))
 			require.NoError(t, err)

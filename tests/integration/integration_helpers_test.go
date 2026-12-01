@@ -79,11 +79,11 @@ func newFixtureConfigFor(dialect config.Dialect, hosts []string, skip fixturePar
 	if skip&fixtureCompression == 0 {
 		switch *flagCompressTest {
 		case "snappy":
-			b.WithCompression(cql.SnappyCompression)
+			b.WithCompression(config.SnappyCompression)
 		case "lz4":
-			b.WithCompression(cql.LZ4Compression)
+			b.WithCompression(config.LZ4Compression)
 		case "no-compression", "":
-			b.WithCompression(cql.NoCompression)
+			b.WithCompression(config.NoCompression)
 		default:
 			panic("invalid compressor: " + *flagCompressTest)
 		}

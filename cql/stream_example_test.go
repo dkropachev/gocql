@@ -23,7 +23,7 @@ type download struct {
 // Session.PrepareStream does.
 func ExampleStreamRowOf() {
 	downloads := cql.StreamRowOf[download]()
-	_ = cql.NewStreamStatement("SELECT id, name, payload, pieces FROM app.downloads", cql.NoParams, downloads)
+	_ = cql.StreamSelect("SELECT id, name, payload, pieces FROM app.downloads", cql.NoParams, downloads)
 
 	_, err := downloads.Compile(cql.NewColumns(
 		cql.ColumnSpec{Name: "id", Type: cql.IntType},

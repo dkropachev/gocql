@@ -24,9 +24,9 @@ func TestEnumStrings(t *testing.T) {
 		value fmt.Stringer
 		want  string
 	}{
-		{cql.NoCompression, "none"},
-		{cql.SnappyCompression, "snappy"},
-		{cql.Compression(9), "Compression(9)"},
+		{config.NoCompression, "none"},
+		{config.SnappyCompression, "snappy"},
+		{config.Compression(9), "Compression(9)"},
 		{cql.UnloggedBatch, "unlogged"},
 		{cql.BatchKind(9), "BatchKind(9)"},
 		{cql.ConditionalStatement, "conditional"},

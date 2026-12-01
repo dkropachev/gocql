@@ -45,8 +45,8 @@ func run() (resultErr error) {
 	incremental := flag.Bool("incremental", false, "use bounded incremental receive instead of page buffering")
 	var d config.Dialect
 	flag.TextVar(&d, "dialect", config.ScyllaV4, "ScyllaV4, CassandraV4 or CassandraV5")
-	var frameCompression cql.Compression
-	flag.TextVar(&frameCompression, "compression", cql.NoCompression, "none, lz4 or snappy")
+	var frameCompression config.Compression
+	flag.TextVar(&frameCompression, "compression", config.NoCompression, "none, lz4 or snappy")
 	username := flag.String("username", "", "authentication username")
 	password := flag.String("password", "", "authentication password (prefer GOCQL_PASSWORD)")
 	ca := flag.String("ca", "", "TLS CA PEM file")
@@ -107,7 +107,7 @@ func run() (resultErr error) {
 // streamTable connects with cfg and streams the example table. segments
 // reports that the dialect's protocol compresses transport segments rather
 // than frames.
-func streamTable(ctx context.Context, cfg config.Config, incremental, segments bool, frameCompression cql.Compression) (resultErr error) {
+func streamTable(ctx context.Context, cfg config.Config, incremental, segments bool, frameCompression config.Compression) (resultErr error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	s, err := gocql.Connect(ctx, cfg)
@@ -180,7 +180,7 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	// StreamRowOf maps the struct by column name, as RowOf does, with the
 	// streaming decoders: blob and list<blob> decode into the struct's own
 	// []byte and [][]byte storage.
-	prepared, err := s.PrepareStream(ctx, cql.NewStreamStatement("SELECT id,payload,pieces FROM "+table, cql.NoParams, cql.StreamRowOf[record]()))
+	prepared, err := s.PrepareStream(ctx, cql.StreamSelect("SELECT id,payload,pieces FROM "+table, cql.NoParams, cql.StreamRowOf[record]()))
 	if err != nil {
 		return err
 	}
@@ -203,8 +203,8 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	}
 	defer worker.Close()
 	stream, err := worker.Run(ctx, cql.NoParams)
-	if incremental && !segments && frameCompression != cql.NoCompression {
-		if _, ok := errors.AsType[*cql.StreamCapabilityError](err); !ok {
+	if incremental && !segments && frameCompression != config.NoCompression {
+		if _, ok := errors.AsType[*cqlerr.StreamCapabilityError](err); !ok {
 			return fmt.Errorf("expected frame compression capability error, got %w", err)
 		}
 		fmt.Println("frame compression explicitly rejected before streaming submission")

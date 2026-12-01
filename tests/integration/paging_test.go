@@ -42,6 +42,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/event"
 	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
@@ -349,7 +350,7 @@ func TestPaging(t *testing.T) {
 		}
 		if *flagProto < 5 && fixtureCompressed() {
 			_, err := pagingRunStream(ctx, t, s, streamPrepared, cql.EmptyParams{}, true, options)
-			if _, ok := errors.AsType[*cql.StreamCapabilityError](err); !ok {
+			if _, ok := errors.AsType[*cqlerr.StreamCapabilityError](err); !ok {
 				t.Fatal("frame compression pre-submit capability", err)
 			}
 			t.Log("frame-compressed streaming explicitly rejected before query")

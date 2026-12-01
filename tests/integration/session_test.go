@@ -580,7 +580,7 @@ func TestSession(t *testing.T) {
 		// The dialect fixes the protocol version; nothing is negotiated.
 		t.Run("DialectProtocol", func(t *testing.T) {
 			t.Parallel()
-			cfg := createV2ClusterWithout(fixtureCompression).WithCompression(cql.NoCompression)
+			cfg := createV2ClusterWithout(fixtureCompression).WithCompression(config.NoCompression)
 			session, err := gocql.Connect(context.Background(), mustBuild(t, cfg))
 			require.NoError(t, err)
 			defer session.Close()
@@ -593,7 +593,7 @@ func TestSession(t *testing.T) {
 			if testDialectDistribution != "scylla" {
 				other = config.ScyllaV4
 			}
-			cfg := mustBuild(t, newFixtureConfigFor(other, getClusterHosts(), fixtureCompression).WithCompression(cql.NoCompression))
+			cfg := mustBuild(t, newFixtureConfigFor(other, getClusterHosts(), fixtureCompression).WithCompression(config.NoCompression))
 			s, err := gocql.Connect(context.Background(), cfg)
 			if err == nil {
 				s.Close()
@@ -976,9 +976,9 @@ func TestSession(t *testing.T) {
 			WithDefaultProfile(config.NewProfile().WithExecutionTimeout(30 * time.Second).WithConsistency(cql.ConsistencyLocalQuorum))
 		switch v2SmokeOption("compressor", "no-compression") {
 		case "lz4":
-			cfg.WithCompression(cql.LZ4Compression)
+			cfg.WithCompression(config.LZ4Compression)
 		case "snappy":
-			cfg.WithCompression(cql.SnappyCompression)
+			cfg.WithCompression(config.SnappyCompression)
 		}
 		if v2SmokeOption("runauth", "false") == "true" {
 			cfg.WithAuth(auth.Password("cassandra", "cassandra"))

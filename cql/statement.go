@@ -98,7 +98,9 @@ func (s Statement[P, R]) WithIdempotent(idempotent bool) Statement[P, R] {
 
 // WithBindMarkers returns a copy of s whose BindMarkers are markers, the
 // parameter metadata of unprepared execution, for a statement whose markers
-// unprepared execution cannot infer (see BindMarkers).
+// unprepared execution cannot infer (see BindMarkers). Columns.Specs
+// passes metadata the driver returned, such as a prepared statement's
+// BindMarkers.
 func (s Statement[P, R]) WithBindMarkers(markers ...ColumnSpec) Statement[P, R] {
 	s.BindMarkers = NewColumns(markers...)
 	return s

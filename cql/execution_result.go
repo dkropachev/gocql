@@ -6,6 +6,8 @@ package cql
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"time"
@@ -278,6 +280,25 @@ func (p PageState) Complete() bool { return p.kind == 2 }
 func (p PageState) IsZero() bool { return p.kind == 0 }
 
 func completePageState() PageState { return PageState{kind: 2} }
+
+// Format implements fmt.Formatter so that printing a state, or a value
+// holding one, never shows its token: every verb prints "start", "complete"
+// or "more(<n> bytes)", quoted under %q. Cursor is the encoded form.
+func (p PageState) Format(f fmt.State, verb rune) {
+	var s string
+	switch p.kind {
+	case 0:
+		s = "start"
+	case 2:
+		s = "complete"
+	default:
+		s = "more(" + strconv.Itoa(len(p.token)) + " bytes)"
+	}
+	if verb == 'q' {
+		s = strconv.Quote(s)
+	}
+	_, _ = io.WriteString(f, s)
+}
 
 // MarshalBinary encodes the whole state, start and completion included. The
 // start state encodes as empty, so an absent cursor starts paging; any other

@@ -36,14 +36,31 @@ func TestStatementConstructors(t *testing.T) {
 	if m := w.WithBindMarkers(ColumnSpec{Name: "k", Type: IntType}); m.BindMarkers.Len() != 1 || w.BindMarkers.Len() != 0 {
 		t.Errorf("WithBindMarkers = %+v, original %+v", m, w)
 	}
-	stream := NewStreamStatement("SELECT v FROM t WHERE k=?", params, StreamOneColumn(StreamInt32))
-	// A stream reads rows, so NewStreamStatement marks it idempotent, as
-	// Select does.
-	if stream.CQL != "SELECT v FROM t WHERE k=?" || stream.Params == nil || stream.Rows == nil || !stream.Idempotent {
-		t.Errorf("NewStreamStatement = %+v", stream)
+	// Specs copies metadata the driver returned into another statement's
+	// markers, and changing the copy leaves the Columns unchanged.
+	markers := NewColumns(ColumnSpec{Keyspace: "ks", Table: "t", Name: "k", Type: IntType}, ColumnSpec{Name: "v", Type: TextType})
+	if m := w.WithBindMarkers(markers.Specs()...); !m.BindMarkers.Equal(markers) {
+		t.Errorf("WithBindMarkers(Specs()) = %+v, want %+v", m.BindMarkers, markers)
 	}
-	if i := stream.WithIdempotent(false); i.Idempotent || !stream.Idempotent {
+	specs := markers.Specs()
+	specs[0].Name = "changed"
+	if c, _ := markers.At(0); c.Name != "k" {
+		t.Errorf("changing Specs() changed the Columns: %+v", c)
+	}
+	if got := (Columns{}).Specs(); len(got) != 0 {
+		t.Errorf("zero Columns Specs() = %+v", got)
+	}
+	stream := StreamSelect("SELECT v FROM t WHERE k=?", params, StreamOneColumn(StreamInt32))
+	// A stream of a SELECT reads rows, so StreamSelect marks it idempotent,
+	// as Select does; NewStreamStatement does not, as NewStatement does not.
+	if stream.CQL != "SELECT v FROM t WHERE k=?" || stream.Params == nil || stream.Rows == nil || !stream.Idempotent || !stream.selectBuilt {
+		t.Errorf("StreamSelect = %+v", stream)
+	}
+	if i := stream.WithIdempotent(false); i.Idempotent || !stream.Idempotent || !i.selectBuilt {
 		t.Errorf("StreamStatement.WithIdempotent = %+v", i)
+	}
+	if n := NewStreamStatement("UPDATE c SET n = n + 1 WHERE k=?", params, StreamOneColumn(StreamInt32)); n.Idempotent || n.selectBuilt {
+		t.Errorf("NewStreamStatement = %+v", n)
 	}
 	if _, err := NoParams.Compile(Columns{}); err != nil {
 		t.Errorf("NoParams: %v", err)

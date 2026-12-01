@@ -41,6 +41,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	endpoint2 "github.com/scylladb/gocql/v2/endpoint"
+	"github.com/scylladb/gocql/v2/internal/connectivity"
 	"github.com/scylladb/gocql/v2/internal/endpoint"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	"github.com/scylladb/gocql/v2/internal/eventbus"
@@ -394,6 +395,9 @@ func TestSession(t *testing.T) {
 			&cqlerr.ConnectError{Hosts: []cqlerr.HostError{{Err: cqlerr.NewOtherServerError(cqlerr.CodeBadCredentials, "bad password")}}}: false,
 			fmt.Errorf("connect: %w", &cqlerr.ServerMismatchError{}):                                                                      false,
 			&cqlerr.ConnectError{Hosts: []cqlerr.HostError{{Err: &cql.ValidationError{Field: "WithAuth"}}}}:                               false,
+			// A route that changed while the connection opened is a race
+			// with the topology, which another attempt can win.
+			&cqlerr.ConnectError{Hosts: []cqlerr.HostError{{Err: connectivity.Superseded("route generation", "route changed while opening")}}}: true,
 			// An authenticator class auth.Password does not allow cannot
 			// change by retrying.
 			&cqlerr.ConnectError{Hosts: []cqlerr.HostError{{Err: fmt.Errorf("auth: %w", auth.ErrNotAllowed)}}}: false,

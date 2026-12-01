@@ -44,23 +44,6 @@ func (e *StreamCapacityError) Error() string {
 	return fmt.Sprintf("gocql: streaming capacity at %s: need %d, have %d", e.Path, e.Required, e.Available)
 }
 
-// StreamCapabilityError identifies a mode or mapping without an incremental path.
-//
-// The driver returns it filled in; its zero value is an error without detail.
-type StreamCapabilityError struct {
-	// Reason says what cannot be streamed.
-	Reason string
-	// Protocol is the connection's protocol version.
-	Protocol int
-	// Compression is the connection's compression.
-	Compression Compression
-}
-
-// Error names the protocol version, the compression and the reason.
-func (e *StreamCapabilityError) Error() string {
-	return fmt.Sprintf("gocql: streaming protocol %d/compression %v: %s", e.Protocol, e.Compression, e.Reason)
-}
-
 // StreamDecoder compiles a value decoder that writes into caller storage,
 // reusing the destination's storage and growing it within
 // execopt.StreamOptions.MaxGrowBytes.

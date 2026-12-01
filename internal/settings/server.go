@@ -28,6 +28,13 @@ func (s Server) String() string {
 	return "any server"
 }
 
+// The values of the public config.Compression.
+const (
+	CompressionNone uint8 = iota
+	CompressionLZ4
+	CompressionSnappy
+)
+
 // The values of the public config.Dialect. DialectSpec and DialectOf map them
 // to and from the protocol version and server they set.
 const (

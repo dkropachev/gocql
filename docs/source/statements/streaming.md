@@ -1,9 +1,12 @@
 # Streaming into caller storage
 
-`session.PrepareStream(ctx, cql.NewStreamStatement(text, params, decoder))`
-prepares directly for caller-storage decoding. A stream reads rows, so
-`NewStreamStatement` marks it idempotent, as `cql.Select` does; call
-`WithIdempotent(false)` on one whose CQL changes something. Its immutable
+`session.PrepareStream(ctx, cql.StreamSelect(text, params, decoder))`
+prepares directly for caller-storage decoding. `StreamSelect` pairs with
+`cql.Select`: its statement is idempotent, and `PrepareStream` rejects it with
+a `cql.ValidationError`, before anything is sent, when its CQL is not a
+`SELECT` or is conditional. Build any other streaming statement, such as a
+conditional write returning rows, with `cql.NewStreamStatement`, which, as
+`cql.NewStatement`, is not idempotent until `WithIdempotent(true)`. Its immutable
 `PreparedStream` handle can be shared; `prepared.Worker()` creates
 a `StreamWorker` for one goroutine. Streaming is always prepared; `Rows` supplies the
 streaming decoder. The worker's `Run(ctx, parameters)` method returns a cursor; `NextInto(&row)` decodes
@@ -24,7 +27,7 @@ type Download struct {
     Pieces  [][]byte
 }
 var row Download
-prepared, err := session.PrepareStream(ctx, cql.NewStreamStatement(
+prepared, err := session.PrepareStream(ctx, cql.StreamSelect(
     "SELECT id,payload,pieces FROM app.downloads", cql.NoParams, cql.StreamRowOf[Download]()))
 if err != nil { return err }
 worker, err := prepared.Worker()
@@ -126,7 +129,7 @@ protocol/compression combinations.
 Protocol 4 uncompressed raw/TLS and protocol 5 uncompressed or LZ4 raw/TLS are
 supported. Raw eligible payload reads target caller arrays directly; TLS,
 segment integrity and LZ4 use bounded staging/transform units. Protocol 4 LZ4
-or Snappy frame compression is explicitly rejected with StreamCapabilityError
+or Snappy frame compression is explicitly rejected with cqlerr.StreamCapabilityError
 before streaming submission. Incremental mode reports its capability error explicitly.
 `execopt.StreamOptions` sets the discard (`DiscardBytes`) and growth
 (`MaxGrowBytes`) budgets of either mode; the metadata, read-ahead and

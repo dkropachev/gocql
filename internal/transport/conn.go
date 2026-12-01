@@ -606,6 +606,16 @@ func (c *Conn) InternalTracksResultMetadataID() bool {
 // InternalWire returns what c's protocol version puts on the wire.
 func (c *Conn) InternalWire() *protocol.Version { return protocol.VersionFor(c.InternalVersion) }
 
+// streamCapabilityError reports that c cannot stream for reason, naming c's
+// protocol version and compression.
+func (c *Conn) streamCapabilityError(reason string) *cqlerr.StreamCapabilityError {
+	compression := "none"
+	if c.InternalCompressor != nil {
+		compression = c.InternalCompressor.Name()
+	}
+	return &cqlerr.StreamCapabilityError{Protocol: int(c.InternalVersion), Compression: compression, Reason: reason}
+}
+
 func (c *Conn) close() error {
 	return c.InternalR.Close()
 }
