@@ -79,9 +79,14 @@ type Attempt struct {
 	// AttemptsStarted counts the page's attempts started so far, speculative ones
 	// and the failed one included, plus the retries a policy scheduled with
 	// a Delay that have not started yet. Attempts can fail out of order, so
-	// Attempt+InFlight does not bound it. Zero means unknown.
+	// Attempt+InFlight does not bound it. The driver always sets it; it is
+	// zero only in an Attempt a test builds, for which StartedCount falls
+	// back to Attempt+InFlight.
 	AttemptsStarted int
-	// Idempotent reports that the request was marked idempotent.
+	// Idempotent reports that the request is idempotent as the driver
+	// resolved it, as cqlerr.ExecutionError.Idempotent does:
+	// execopt.Options.Idempotent when set, else the statement's (for a
+	// batch, every member's) or the session defaults'.
 	Idempotent bool
 	// StatementKind classifies the request's statement, or a batch's statements
 	// together: ConditionalStatement when one of them is conditional, else
@@ -100,6 +105,17 @@ type Attempt struct {
 	// failed attempt included, as in Speculation.Elapsed. A policy that
 	// bounds a page's retries by time reads it.
 	Elapsed time.Duration
+}
+
+// StartedCount returns the page's attempts started so far, as
+// AttemptsStarted counts them, or Attempt+InFlight when AttemptsStarted is
+// zero, as in an Attempt a test builds without it. Safe bounds the
+// attempts by it.
+func (a Attempt) StartedCount() int {
+	if a.AttemptsStarted > 0 {
+		return a.AttemptsStarted
+	}
+	return a.Attempt + a.InFlight
 }
 
 // Retryable reports whether sending the request again after this attempt can

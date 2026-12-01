@@ -34,6 +34,7 @@ type executionErrorRep struct {
 	BatchSize     int
 	Idempotent    bool
 	StatementKind cql.StatementKind
+	Batch         cql.Option[cql.BatchKind]
 	status        cqlerr.ExecutionStatus
 	statusSet     bool
 }
@@ -41,6 +42,7 @@ type executionErrorRep struct {
 var (
 	serverErrorMessage = link.Get[func(cqlerr.ServerError, string, []string)](link.ServerErrorMessage)
 	newAttemptError    = link.Get[func(error, time.Duration, int, bool) error](link.NewAttemptError)
+	partialBatch       = link.Get[func(error) error](link.PartialBatchAttempt)
 )
 
 // NewQueryError returns the error of a failed attempt. It reports
@@ -48,6 +50,12 @@ var (
 func NewQueryError(state QueryErrorState) error {
 	return newAttemptError(state.InternalErr, state.InternalTimeout, state.InternalInFlight, state.InternalPotentiallyExecuted)
 }
+
+// PartialBatchAttempt returns err, the error of an attempt of an unlogged or
+// counter batch, so that cqlerr.ExecutionStatusOf reports an Unavailable or
+// Overloaded rejection as cqlerr.MaybeExecuted: a server may have applied
+// the batch in part before it rejected it.
+func PartialBatchAttempt(err error) error { return partialBatch(err) }
 
 // NewExecutionError returns the error of a request that stopped with err
 // after attempts, with status describing what it may have done.

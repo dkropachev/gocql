@@ -110,6 +110,33 @@ func TestExecutionStatus(t *testing.T) {
 		}
 	})
 
+	// An unlogged or counter batch's attempt reports an Unavailable or
+	// Overloaded rejection as MaybeExecuted, in its own error.
+	t.Run("PartialBatch", func(t *testing.T) {
+		unavailable := &UnavailableError{}
+		for _, test := range []struct {
+			name string
+			err  error
+			want ExecutionStatus
+		}{
+			{"attempt", newQueryError(queryErrorState{InternalErr: unavailable, InternalPotentiallyExecuted: true}), MaybeExecuted},
+			{"unsent attempt", newQueryError(queryErrorState{InternalErr: NewOtherServerError(CodeOverloaded, "")}), MaybeExecuted},
+			{"bare", unavailable, MaybeExecuted},
+			{"syntax", newQueryError(queryErrorState{InternalErr: NewOtherServerError(CodeSyntax, ""), InternalPotentiallyExecuted: true}), NotExecuted},
+		} {
+			err := partialBatchAttempt(test.err)
+			if got := ExecutionStatusOf(err); got != test.want {
+				t.Errorf("%s: status %v want %v", test.name, got, test.want)
+			}
+			if !errors.Is(err, test.err) && !errors.Is(err, errors.Unwrap(test.err)) {
+				t.Errorf("%s: %v does not match its cause", test.name, err)
+			}
+			if test.want == MaybeExecuted && !strings.HasSuffix(err.Error(), " (maybe executed)") {
+				t.Errorf("%s: message %q lacks the status", test.name, err.Error())
+			}
+		}
+	})
+
 	t.Run("ExecutionStatusOf", func(t *testing.T) {
 		attempt := newQueryError(queryErrorState{InternalErr: ErrTimeoutNoResponse, InternalPotentiallyExecuted: true})
 		request := NewExecutionError(attempt, PartiallyExecuted)
@@ -235,5 +262,24 @@ func TestExecutionErrorTable(t *testing.T) {
 		if got := e.Error(); !strings.HasSuffix(got, tc.want) {
 			t.Errorf("%+v: Error() = %q, want suffix %q", tc, got, tc.want)
 		}
+	}
+}
+
+// foreignStatusError is an application's error with an ExecutionStatus
+// method, which ExecutionStatusOf must not mistake for the driver's.
+type foreignStatusError struct{}
+
+func (foreignStatusError) Error() string                    { return "foreign" }
+func (foreignStatusError) ExecutionStatus() ExecutionStatus { return NotExecuted }
+
+// TestExecutionStatusReporterSealed checks that only the driver's errors
+// report their own execution status.
+func TestExecutionStatusReporterSealed(t *testing.T) {
+	t.Parallel()
+	if got := ExecutionStatusOf(foreignStatusError{}); got != MaybeExecuted {
+		t.Fatalf("ExecutionStatusOf(foreign) = %v, want MaybeExecuted", got)
+	}
+	if got := ExecutionStatusOf(fmt.Errorf("%w: %w", foreignStatusError{}, ErrNoConnections)); got != NotExecuted {
+		t.Fatalf("ExecutionStatusOf(foreign, unsent) = %v, want NotExecuted", got)
 	}
 }

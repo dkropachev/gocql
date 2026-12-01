@@ -278,7 +278,7 @@ func (s *InternalSessionRuntime) endDirectAttempt(request *InternalExecutionRequ
 	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}, Err: err, CQLTraceID: responseTraceID(response)}
 	event.Finished = time.Now()
 	event.Latency = event.Finished.Sub(started)
-	attemptEnded(&event, request.partialBatch())
+	attemptEnded(&event)
 	if end != nil {
 		perfAdd(1, 1)
 		s.Core.ObserveSafely(request.InternalLogical.logContext(), implCluster.HookAttemptEnd, event.RequestID, func() { end(event) })

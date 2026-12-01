@@ -131,6 +131,12 @@ func TestFinalAttempt(t *testing.T) {
 	if final, ok := e.FinalAttempt(); !ok || final.Address != "b:9042" || !final.Speculative {
 		t.Fatalf("FinalAttempt() = %+v, %v", final, ok)
 	}
+	if final, ok := FinalAttemptOf(fmt.Errorf("op: %w", e)); !ok || final.Address != "b:9042" {
+		t.Fatalf("FinalAttemptOf(wrapped) = %+v, %v", final, ok)
+	}
+	if _, ok := FinalAttemptOf(overloaded); ok {
+		t.Fatal("FinalAttemptOf of an error without an ExecutionError reports an attempt")
+	}
 	if got := e.Error(); !strings.HasPrefix(got, "gocql: request: #2 b:9042: overloaded: busy; earlier attempts: #1 a:9042: unavailable (QUORUM: 1 of 3 alive)") {
 		t.Fatalf("Error() = %q", got)
 	}

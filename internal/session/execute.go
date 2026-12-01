@@ -196,14 +196,14 @@ func (rt *InternalSessionRuntime) countErrorKind(err error) {
 	rt.errorKinds[kind].Add(1)
 }
 
-// attemptEnded fills the outcome fields of an attempt event from its error;
-// partial reports a batch a server may apply in part (see attemptStatus).
-func attemptEnded(event *routing2.AttemptEvent, partial bool) {
+// attemptEnded fills the outcome fields of an attempt event from its error,
+// which partialBatchError has marked.
+func attemptEnded(event *routing2.AttemptEvent) {
 	if event.Err == nil {
 		event.ExecutionStatus = cqlerr.Executed
 		return
 	}
-	event.ExecutionStatus = attemptStatus(event.Err, partial)
+	event.ExecutionStatus = cqlerr.ExecutionStatusOf(event.Err)
 	switch cqlerr.KindOf(event.Err) {
 	case cqlerr.KindCanceled:
 		event.Canceled = true
@@ -1309,7 +1309,7 @@ func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionReques
 	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative}, Err: err, CQLTraceID: responseTraceID(response)}
 	event.Finished = time.Now()
 	event.Latency = event.Finished.Sub(started)
-	attemptEnded(&event, request.partialBatch())
+	attemptEnded(&event)
 	s.countAttemptEnd(request, conn, err)
 	if end != nil {
 		perfAdd(1, 1)
@@ -1973,7 +1973,20 @@ func (s *InternalSessionRuntime) newAttempt(w *model.AttemptRequest, conn *trans
 	}
 	return nil
 }
+
+// executeTypedAttempt sends one attempt of request on conn. Its error reports
+// the attempt's execution status, a batch's partial application included
+// (see partialBatchError).
 func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *transport.Conn, request *InternalExecutionRequest, state cql.PageState, consistency cql.Consistency) (*transport.InternalResponsePage, error) {
+	response, err := s.sendTypedAttempt(ctx, conn, request, state, consistency)
+	if err != nil && request.batch != nil {
+		err = partialBatchError(err, request)
+	}
+	return response, err
+}
+
+// sendTypedAttempt is executeTypedAttempt before its error is marked.
+func (s *InternalSessionRuntime) sendTypedAttempt(ctx context.Context, conn *transport.Conn, request *InternalExecutionRequest, state cql.PageState, consistency cql.Consistency) (*transport.InternalResponsePage, error) {
 	wireRequest := new(model.AttemptRequest)
 	if err := s.newAttempt(wireRequest, conn, request, state, consistency); err != nil {
 		return nil, err

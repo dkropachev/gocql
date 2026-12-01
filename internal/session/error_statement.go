@@ -11,7 +11,7 @@ import (
 	"github.com/scylladb/gocql/v2/cqlerr"
 )
 
-// describeStatement records request's resolved idempotence, statement
+// describeStatement records request's resolved idempotence, statement kind, batch
 // kind, keyspace and table in the ExecutionError in err, and adds its statement when the session reports
 // statements in errors
 // (ConfigBuilder.WithErrorStatementText): its CQL text cut to the configured
@@ -23,6 +23,7 @@ func (rt *InternalSessionRuntime) describeStatement(err error, request *Internal
 	}
 	if failure, ok := errors.AsType[*ExecutionError](err); ok {
 		failure.StatementKind = request.statementKind()
+		failure.Batch = request.batchKind()
 		failure.Keyspace, failure.Table = request.routing.Keyspace, request.routing.Table
 		if request.options != nil {
 			// A request refused before its options were resolved keeps
@@ -40,9 +41,13 @@ func (rt *InternalSessionRuntime) describeStatement(err error, request *Internal
 // describeBatch is describeStatement for a batch refused before it became a
 // request.
 func (rt *InternalSessionRuntime) describeBatch(err error, batch *Batch) {
-	if batch != nil {
-		rt.describe(err, "", batch.entries, true)
+	if batch == nil {
+		return
 	}
+	if failure, ok := errors.AsType[*ExecutionError](err); ok {
+		failure.Batch = cql.Some(batch.Kind)
+	}
+	rt.describe(err, "", batch.entries, true)
 }
 
 // describe adds statement, or the first of a batch's entries, to the

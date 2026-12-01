@@ -16,7 +16,10 @@ const (
 
 // Backoff wraps a Policy and delays its retries exponentially: when Policy
 // retries (Same or Next) and sets no Delay of its own, Decide waits
-// Min*2^(Attempt-1), capped at Max, before the next attempt. A Stop, or a
+// Min*2^(Attempt-1), capped at Max, before the next attempt. Attempt
+// numbers the page's attempts, speculative ones included, so a failure
+// after a speculative attempt waits as if each speculative attempt had been
+// a retry. A Stop, or a
 // decision that sets its own Delay, is returned as Policy made it. Since
 // Policy still decides whether to retry, wrapping Safe keeps its replay
 // rules:

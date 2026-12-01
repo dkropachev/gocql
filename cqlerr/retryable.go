@@ -34,14 +34,18 @@ import (
 //     sending it again does not make the nodes agree. Call
 //     Session.AwaitSchemaAgreement instead.
 //
-// An error that holds no ExecutionError comes from a call that sends no
-// statement of the caller's, such as Connect's ConnectError, a metadata
-// refresh's PartialRefreshError or Session.AwaitSchemaAgreement's
-// SchemaAgreementError, which can be called again: it is retryable when its
-// Kind is Transient, a schema change the server applied excepted. A retry
-// policy's retry.Attempt.Err holds no ExecutionError either, so a policy
-// reads retry.Attempt.Retryable, which knows the request's idempotence,
-// instead of calling Retryable.
+// An error that holds no ExecutionError and no ConnectError,
+// PartialRefreshError or SchemaAgreementError, such as a retry.Attempt's
+// Err or an attempt's error taken from ExecutionError.Attempts, is
+// retryable only when its Kind is Transient and ExecutionStatusOf reports
+// NotExecuted: Retryable cannot see the request's idempotence, so an
+// attempt that may have executed, such as a write timeout, is not
+// retryable. A retry policy reads retry.Attempt.Retryable, which knows the
+// request's idempotence, instead. Connect's ConnectError, a metadata
+// refresh's PartialRefreshError and Session.AwaitSchemaAgreement's
+// SchemaAgreementError come from a call that sends no statement of the
+// caller's and can be called again: they are retryable when their Kind is
+// Transient, a schema change the server applied excepted.
 //
 // The driver's own Timeout and PageTimeout, which match ErrRequestTimeout,
 // are retryable under the rules above.
@@ -60,7 +64,7 @@ func Retryable(err error) bool {
 	}
 	failure, ok := errors.AsType[*ExecutionError](err)
 	if !ok {
-		return true
+		return callAgain(err) || ExecutionStatusOf(err) == NotExecuted
 	}
 	switch ExecutionStatusOf(err) {
 	case NotExecuted:
@@ -77,4 +81,18 @@ func Retryable(err error) bool {
 func schemaChangeApplied(err error) bool {
 	agreement, ok := errors.AsType[*SchemaAgreementError](err)
 	return ok && agreement.Applied
+}
+
+// callAgain reports whether err holds the error of a call that sends no
+// statement of the caller's and can be called again: a ConnectError, a
+// PartialRefreshError or a SchemaAgreementError.
+func callAgain(err error) bool {
+	if _, ok := errors.AsType[*ConnectError](err); ok {
+		return true
+	}
+	if _, ok := errors.AsType[*PartialRefreshError](err); ok {
+		return true
+	}
+	_, ok := errors.AsType[*SchemaAgreementError](err)
+	return ok
 }

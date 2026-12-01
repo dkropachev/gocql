@@ -11,8 +11,9 @@ import (
 )
 
 // TestFixedSpeculation checks that FixedSpeculation waits After before each
-// additional attempt until MaxAttempts have started, and that its zero
-// value starts one speculative attempt.
+// additional attempt until MaxAttempts have started, that a MaxAttempts of
+// zero starts one speculative attempt, and that an After of zero or less
+// starts none, rather than every attempt at once.
 func TestFixedSpeculation(t *testing.T) {
 	t.Parallel()
 	policy := retry.FixedSpeculation{After: 5 * time.Millisecond, MaxAttempts: 3}
@@ -22,11 +23,17 @@ func TestFixedSpeculation(t *testing.T) {
 			t.Errorf("Delay(started %d) = %v, %t; want %v, %t", started, delay, ok, policy.After, want)
 		}
 	}
-	var zero retry.FixedSpeculation
-	if _, ok := zero.Delay(retry.Speculation{AttemptsStarted: 1}); !ok {
-		t.Error("the zero FixedSpeculation does not speculate")
+	two := retry.FixedSpeculation{After: time.Millisecond}
+	if _, ok := two.Delay(retry.Speculation{AttemptsStarted: 1}); !ok {
+		t.Error("a FixedSpeculation without MaxAttempts does not speculate")
 	}
-	if _, ok := zero.Delay(retry.Speculation{AttemptsStarted: 2}); ok {
-		t.Error("the zero FixedSpeculation starts a third attempt")
+	if _, ok := two.Delay(retry.Speculation{AttemptsStarted: 2}); ok {
+		t.Error("a FixedSpeculation without MaxAttempts starts a third attempt")
+	}
+	for _, after := range []time.Duration{0, -time.Millisecond} {
+		wrapped := retry.SpeculationPolicyFunc(retry.FixedSpeculation{After: after, MaxAttempts: 3}.Delay)
+		if delay, ok := wrapped.Delay(retry.Speculation{AttemptsStarted: 1}); ok {
+			t.Errorf("FixedSpeculation{After: %v}.Delay = %v, true; want no attempt", after, delay)
+		}
 	}
 }

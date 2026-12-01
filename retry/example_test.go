@@ -38,16 +38,17 @@ func ExamplePolicyFunc() {
 	// stop
 }
 
-// A policy for a profile that runs only reads replays a timed out read on
-// the next host even when the statement is not marked idempotent. Without
+// A policy for options that run only reads replays a read the server
+// reported as timed out on the next host even when the statement is not
+// marked idempotent. Without
 // Replay the driver would refuse the retry: the attempt may have executed
 // and the request is not idempotent, so it returns the error instead.
 func ExampleDecision_replay() {
 	reads := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
-		readTimeout := errors.Is(a.Err, cqlerr.CodeReadTimeout) || errors.Is(a.Err, cqlerr.ErrTimeoutNoResponse)
-		if a.Attempt < 3 && a.StatementKind == cql.OrdinaryStatement && readTimeout {
+		if a.Attempt < 3 && a.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeReadTimeout) {
 			// Reads change nothing, so sending one again is safe. A write
-			// timeout reports a write and is left to Safe.
+			// timeout reports a write, and an attempt that got no response
+			// proves nothing about its statement: both are left to Safe.
 			return retry.Decision{Action: retry.Next, Replay: true}
 		}
 		return retry.Safe{}.Decide(a)

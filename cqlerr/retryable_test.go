@@ -41,8 +41,13 @@ func TestRetryable(t *testing.T) {
 		{"unavailable", &UnavailableError{}, true},
 		{"overloaded", NewOtherServerError(CodeOverloaded, ""), true},
 		{"syntax", failed(NewOtherServerError(CodeSyntax, ""), NotExecuted, true), false},
-		// Without an ExecutionError, the Kind decides.
-		{"write timeout outside a request", writeTimeout, true},
+		// Without an ExecutionError, the attempt must not have executed.
+		{"write timeout outside a request", writeTimeout, false},
+		{"partial write timeout outside a request", &WriteTimeoutError{WriteType: WriteTypeSimple, Received: 1, BlockFor: 2}, false},
+		{"partial write timeout attempt", newQueryError(queryErrorState{InternalErr: &WriteTimeoutError{WriteType: WriteTypeSimple, Received: 1, BlockFor: 2}, InternalPotentiallyExecuted: true}), false},
+		{"unavailable attempt", fmt.Errorf("op: %w", newQueryError(queryErrorState{InternalErr: &UnavailableError{}, InternalPotentiallyExecuted: true})), true},
+		{"lost connection attempt", newQueryError(queryErrorState{InternalErr: ErrConnectionClosed, InternalPotentiallyExecuted: true}), false},
+		{"unsent connection attempt", newQueryError(queryErrorState{InternalErr: ErrConnectionClosed}), true},
 		{"write timeout", failed(writeTimeout, MaybeExecuted, false), false},
 		{"write timeout idempotent", failed(writeTimeout, MaybeExecuted, true), true},
 		{"wrapped idempotent", fmt.Errorf("op: %w", failed(writeTimeout, MaybeExecuted, true)), true},

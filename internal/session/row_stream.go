@@ -632,13 +632,14 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		}
 		response, err := s.privateStorage.reservation.InternalExchange(pagectx, wireRequest)
 		wireRequest.Lease.Release()
+		err = partialBatchError(err, request)
 		var traces []cql.CQLTraceRef
 		if response != nil {
 			traces = response.InternalInfo.CQLTraces()
 		}
 		finished := time.Now()
 		event := routing.AttemptEvent{AttemptStart: start, Finished: finished, Latency: finished.Sub(started), Err: err}
-		attemptEnded(&event, request.partialBatch())
+		attemptEnded(&event)
 		if len(traces) > 0 {
 			event.CQLTraceID = cql.Option[cql.UUID]{Value: traces[len(traces)-1].ID, Set: true}
 		}
