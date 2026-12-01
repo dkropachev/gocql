@@ -164,7 +164,7 @@ Driver handling:
   `Batch.RunConditional`, which returns `CASBatchRows`: rows that
   iterate like `Rows`, plus `Applied`, which applies the rule above
   (`internal/session/cas_batch.go`). `Batch.Exec` rejects a batch known
-  to be conditional before sending it (`cqlerr.ErrConditionalExec`), and
+  to be conditional before sending it (a `cql.ValidationError` for `Exec`), and
   `Batch.RunConditional` one known to have no conditional member, whose VOID
   result has no `[applied]`.
 - On ScyllaDB row i is member i, so the caller's row counter is the member
@@ -202,7 +202,7 @@ decoder's leading `[applied]` column against ScyllaDB's prepared metadata,
 and fails when ScyllaDB reports the statement is not a lightweight
 transaction; Cassandra omits that metadata, so the check waits for EXECUTE.
 `Exec` and `Batch.Exec` reject a conditional request before sending it
-(`cqlerr.ErrConditionalExec`).
+(a `cql.ValidationError` whose `Field` is `"Exec"`).
 A statement executed with SERIAL or LOCAL_SERIAL consistency is a Paxos read,
 not a conditional statement: `Exec` does not reject it up front, and fails on
 its result columns like any other row-returning statement.

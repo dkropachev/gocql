@@ -220,20 +220,28 @@ type InternalExecutionRequest struct {
 	// idempotent is the statement's cql.Statement.Idempotent, or for a
 	// batch whether every member is; Options.Idempotent overrides it.
 	idempotent bool
-	// serialRead reports a SERIAL or LOCAL_SERIAL read: admission sets
-	// routing.StatementKind to ConditionalStatement for its routing and keeps
-	// the statement's own kind in ownKind for what the caller sees.
+	// serialRead reports a SERIAL or LOCAL_SERIAL read, which admission
+	// sets: it runs as a conditional statement does (see routedKind), while
+	// routing.StatementKind keeps the statement's own kind for what the
+	// caller and the routing policy see.
 	serialRead bool
-	ownKind    cql.StatementKind
 }
 
 // statementKind returns the kind of r's statement the caller sees, in
-// ExecutionError.StatementKind and retry.Attempt.StatementKind: its
-// routing kind, except for a SERIAL or LOCAL_SERIAL read, which is routed
-// as a conditional statement but reports its own kind.
+// routing.Info.StatementKind, ExecutionError.StatementKind and
+// retry.Attempt.StatementKind: the statement's own kind, a SERIAL or
+// LOCAL_SERIAL read's included.
 func (r *InternalExecutionRequest) statementKind() cql.StatementKind {
+	return r.routing.StatementKind
+}
+
+// routedKind returns the kind r runs as: ConditionalStatement for a SERIAL
+// or LOCAL_SERIAL read, which gets no client timestamp, no speculation and
+// a strict shard pin as a conditional statement does, and its own kind
+// otherwise.
+func (r *InternalExecutionRequest) routedKind() cql.StatementKind {
 	if r.serialRead {
-		return r.ownKind
+		return cql.ConditionalStatement
 	}
 	return r.routing.StatementKind
 }
@@ -256,7 +264,7 @@ func (r *InternalExecutionRequest) isIdempotent() bool {
 	if r.idempotent {
 		return true
 	}
-	return r.options.InternalProfile.Idempotent && r.routing.StatementKind != cql.ConditionalStatement && !r.hasCounter
+	return r.options.InternalProfile.Idempotent && r.routedKind() != cql.ConditionalStatement && !r.hasCounter
 }
 
 // batchKind returns the kind of batch r sends, unset when r is not a batch.

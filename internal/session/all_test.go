@@ -254,7 +254,7 @@ func TestHandleAll(t *testing.T) {
 	t.Run("Page", func(t *testing.T) {
 		q, serve := eachTestQuery(t)
 		served := serve(runtimeRowsBody([]byte{1}, "a", "b"))
-		page, err := q.RunPage(ctx, cql.NoParams, cql.StartPage(), 0)
+		page, err := q.RunPage(ctx, cql.NoParams, cql.PageState{}, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

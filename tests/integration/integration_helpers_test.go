@@ -380,7 +380,10 @@ func v2CreateTable(ctx context.Context, session *gocql.Session, stmt string) err
 	if err != nil {
 		return err
 	}
-	if _, err := session.UnpreparedExec(ctx, cql.Write(stmt, cql.NoParams), cql.EmptyParams{}, options); err != nil {
+	if err := resendOnGroup0Conflict(ctx, func() error {
+		_, err := session.UnpreparedExec(ctx, cql.Write(stmt, cql.NoParams), cql.EmptyParams{}, options)
+		return err
+	}); err != nil {
 		return err
 	}
 	if err := session.AwaitSchemaAgreement(ctx); err != nil {
@@ -412,4 +415,21 @@ func skipIfTabletsReject(tb testing.TB, err error) {
 func isGroup0ConflictErr(err error) bool {
 	server, ok := errors.AsType[cqlerr.ServerError](err)
 	return ok && server.Message() == "Failed to apply group 0 change due to concurrent modification"
+}
+
+// resendOnGroup0Conflict runs send, a schema change, and runs it again, up
+// to four times in all, while it fails with isGroup0ConflictErr, which
+// applied nothing (docs/flaky-tests.md).
+func resendOnGroup0Conflict(ctx context.Context, send func() error) error {
+	for attempt := 1; ; attempt++ {
+		err := send()
+		if !isGroup0ConflictErr(err) || attempt == 4 {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
+		}
+	}
 }

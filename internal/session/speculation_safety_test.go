@@ -160,7 +160,7 @@ func TestSpeculationSafety(t *testing.T) {
 		ctx, cancel := context.WithCancel(bounded)
 		defer cancel()
 		go func() { wg.Wait(); cancel() }()
-		page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: cql.Some(true)}, profileFor(routes, retry.NeverRetry{}))))
+		page, err := RunPage(ctx, s, bound, cql.PageState{}, 0, testOptions(withProfile(Options{Idempotent: cql.Some(true)}, profileFor(routes, retry.NeverRetry{}))))
 		if page != nil {
 			page.Close()
 		}

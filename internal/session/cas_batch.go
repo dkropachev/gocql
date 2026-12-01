@@ -131,8 +131,8 @@ func (r CASBatchRows[X]) Info() cql.Result { return r.rows.Info() }
 
 // RunConditionalBatch sends batch as RunBatch does and returns its rows as
 // CASBatchRows, whose Applied reports whether the batch applied. decoder is
-// a CASRows decoder, typically the Rows of a member's statement; nil reads
-// [applied] alone, as cql.CASRows[X](nil) does. A batch
+// a CASRows decoder, typically the Rows of a member's statement, and must not
+// be nil: cql.CASApplied reads [applied] alone. A batch
 // whose members are all known not to be conditional is rejected before it is
 // sent.
 func (s *Session) RunConditionalBatch[X any](ctx context.Context, batch *Batch, decoder cql.RowDecoder[cql.CASResult[X]], options CompiledOptions) (CASBatchRows[X], error) {
@@ -152,8 +152,9 @@ func (b *Batch) RunConditional[X any](ctx context.Context, decoder cql.RowDecode
 // runConditionalBatch sends batch on core; see Session.RunConditionalBatch.
 func runConditionalBatch[X any](ctx context.Context, core *implCluster.Core, batch *Batch, decoder cql.RowDecoder[cql.CASResult[X]], options CompiledOptions) (CASBatchRows[X], error) {
 	if decoder == nil {
-		// [applied] alone, as cql.CASApplied reads it.
-		decoder = cql.CASRows[X](nil)
+		// One way to read [applied] alone is enough: cql.CASApplied, or
+		// Apply with nothing to close.
+		return CASBatchRows[X]{}, notSent(cqltype.TypeValidation("decoder", "nil decoder; pass cql.CASApplied to read [applied] alone, or send the batch with Apply"))
 	}
 	if err := validateBatch(core, batch); err != nil {
 		err = notSent(err)

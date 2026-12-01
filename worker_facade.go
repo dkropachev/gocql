@@ -75,8 +75,9 @@ func (w *Worker[P, R]) Each(ctx context.Context, value P, dst *R, fn func(*R) er
 // decoded into a new R with its borrowed fields detached, which the loop may
 // keep. An error is yielded once as
 // (nil, err) and ends the loop. Breaking out of the loop releases the
-// execution. There is no cursor to close and no Result; use Each or Run when
-// the Result matters. dst is decoded into as for Each.
+// execution. There is no cursor to close. A successful run's cql.Result, its warnings, CQL trace and achieved
+// consistency, is not available; use Each or Run when the Result matters. dst is decoded into as
+// for Each.
 func (w *Worker[P, R]) All(ctx context.Context, value P, dst *R) iter.Seq2[*R, error] {
 	return w.internal().All(ctx, value, dst)
 }

@@ -72,7 +72,7 @@ func referenceKindOf(err error) Kind {
 	case hasType[*cql.ValidationError](err), invalidCodecError(err),
 		hasType[*SchemaChangedError](err),
 		hasType[*UnsupportedSettingError](err), hasType[*ServerMismatchError](err),
-		has(ErrUseStmt, ErrNoKeyspace, ErrNoTable, ErrBusy, ErrConditionalExec,
+		has(ErrUseStmt, ErrNoKeyspace, ErrNoTable, ErrBusy,
 			ErrPagingStateLimit, ErrNoCurrentRow):
 		return KindInvalid
 	case hasType[*cql.ProtocolError](err), has(ErrFrameTooBig, ErrPagingNoProgress):
@@ -112,7 +112,7 @@ func referenceExecutionStatusOf(err error) ExecutionStatus {
 	if hasType[*SchemaChangedError](err) {
 		return NotExecuted
 	}
-	for _, target := range []error{ErrNoConnections, ErrBusy, ErrConditionalExec,
+	for _, target := range []error{ErrNoConnections, ErrBusy,
 		ErrNoStreams, ErrUseStmt, context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, target) {
 			return NotExecuted
@@ -139,7 +139,7 @@ func classifiedLeaves() []error {
 		errors.New("unclassified"),
 		context.Canceled, context.DeadlineExceeded, ErrRequestTimeout,
 		ErrClosed, ErrStaleRows, cql.ErrReleased,
-		ErrUseStmt, ErrNoKeyspace, ErrNoTable, ErrPlacementUnknown, ErrBusy, ErrConditionalExec,
+		ErrUseStmt, ErrNoKeyspace, ErrNoTable, ErrPlacementUnknown, ErrBusy,
 		ErrFrameTooBig, ErrTimeoutNoResponse, ErrReadHeaderTimeout,
 		ErrNoConnections, ErrConnectionClosed, ErrNoStreams,
 		io.EOF, io.ErrUnexpectedEOF, net.ErrClosed, ErrNoCurrentRow, ErrPagingStateLimit,

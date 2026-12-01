@@ -383,8 +383,9 @@ func (p *Prepared[P, R]) Routing(value P, options CompiledOptions) (routing2.Inf
 
 // fillOptionRouting completes info with what resolved options add to an
 // execution's routing, as executions do: the keyspace when the statement
-// names none, the consistency, the host and shard pins, and the conditional
-// routing of a SERIAL or LOCAL_SERIAL read. Options the session's dialect
+// names none, the consistency, and the host and shard pins. A SERIAL or
+// LOCAL_SERIAL read keeps its own StatementKind: its consistency routes it
+// as conditional. Options the session's dialect
 // does not support, which options compiled for another session can hold, are
 // rejected, as an execution rejects them.
 func fillOptionRouting(info *routing2.Info, rt *InternalSessionRuntime, resolved *InternalResolvedOptions) error {
@@ -397,9 +398,6 @@ func fillOptionRouting(info *routing2.Info, rt *InternalSessionRuntime, resolved
 	}
 	info.Consistency = resolved.InternalProfile.Consistency
 	info.Target = values.Target
-	if info.Consistency == cql.ConsistencySerial || info.Consistency == cql.ConsistencyLocalSerial {
-		info.StatementKind = cql.ConditionalStatement
-	}
 	return nil
 }
 

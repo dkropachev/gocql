@@ -498,12 +498,12 @@ var gridCases = []gridCase{
 	},
 	{
 		name: "ExecConditional",
-		rows: "", err: cqlerr.ErrConditionalExec.Error(), sent: 0,
+		rows: "", err: "validation", sent: 0,
 		answer: func(t *testing.T) func(gridRequest) []byte { return gridPages(t) },
 		call: func(ctx context.Context, s *Session, m gridMode) (gridOutcome, bool) {
 			var o gridOutcome
 			_, err := m.exec(ctx, s, gridUpdate(cql.ConditionalStatement), gridOptions)
-			gridClassify(&o, err, cqlerr.ErrConditionalExec)
+			gridClassify(&o, err)
 			return o, true
 		},
 	},
@@ -690,7 +690,7 @@ var gridCases = []gridCase{
 			}
 			var o gridOutcome
 			var got []string
-			state := cql.StartPage()
+			state := cql.PageState{}
 			for range 3 {
 				page, done, err := m.runPage(ctx, s, gridSelect(), state, gridOptions)
 				if err != nil {
@@ -825,7 +825,7 @@ func TestExecutionGridTooManyOptions(t *testing.T) {
 		"Prepared.Each":          gridErr2(p.Each(ctx, gridKey, &dst, nop, c, c)),
 		"Prepared.All":           firstErr(p.All(ctx, gridKey, &dst, c, c)),
 		"Prepared.Run":           gridErr2(p.Run(ctx, gridKey, c, c)),
-		"Prepared.RunPage":       gridErr2(p.RunPage(ctx, gridKey, cql.StartPage(), 0, c, c)),
+		"Prepared.RunPage":       gridErr2(p.RunPage(ctx, gridKey, cql.PageState{}, 0, c, c)),
 	} {
 		var validation *cql.ValidationError
 		if !errors.As(err, &validation) {

@@ -152,8 +152,9 @@ page state. Explicit paging is the pages column only.
   (`config.ConfigBuilder.WithDefaults`); all three are `int`. Prefetch, in `execopt.Options`, is a `cql.Option[bool]`:
   unset keeps the default, and a set value turns prefetch on or off.
 - The none column (`Exec`, `UnpreparedExec`, `Batch.Exec`) rejects a statement
-  or batch the driver knows to be conditional with `cqlerr.ErrConditionalExec`
-  before sending it. A conditional result reports whether the write applied,
+  or batch the driver knows to be conditional with a `cql.ValidationError`
+  whose `Field` is `"Exec"` before sending it, as it rejects a statement with
+  result columns. A conditional result reports whether the write applied,
   and the none shape cannot return that. The driver infers the kind on every
   server, and the server may mark it, as ScyllaDB does in prepared metadata:
   a `cql.CASRows` decoder, or an INSERT, UPDATE, DELETE or BATCH whose CQL has

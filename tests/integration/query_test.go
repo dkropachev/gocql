@@ -267,7 +267,7 @@ func TestQuery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			page, err := prepared.RunPage(context.Background(), []cql.Value{cql.IntValue(42)}, cql.StartPage(), 0, bindOptions(session, options))
+			page, err := prepared.RunPage(context.Background(), []cql.Value{cql.IntValue(42)}, cql.PageState{}, 0, bindOptions(session, options))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -321,7 +321,7 @@ func TestQuery(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, customPayload := range values {
-				page, err := prepared.RunPage(context.Background(), []cql.Value{cql.IntValue(42)}, cql.StartPage(), 0, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}, CustomPayload: customPayload}))
+				page, err := prepared.RunPage(context.Background(), []cql.Value{cql.IntValue(42)}, cql.PageState{}, 0, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}, CustomPayload: customPayload}))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -739,7 +739,7 @@ func TestQuery(t *testing.T) {
 			}
 			previous = rows
 		}
-		state := cql.StartPage()
+		state := cql.PageState{}
 		pageRows := 0
 		var stalePage gocql.Page[record]
 		for {
@@ -769,7 +769,7 @@ func TestQuery(t *testing.T) {
 		t.Log("query reuse, stale cursors, owned destinations and explicit paging passed")
 		unpaged := codecTestMust(read.With(bindOptions(session, execopt.Options{PageSize: cql.Unpaged, Prefetch: cql.Some(false)})).Worker())
 		defer unpaged.Close()
-		page := codecTestMust(unpaged.RunPage(ctx, int32(1), cql.StartPage(), 0))
+		page := codecTestMust(unpaged.RunPage(ctx, int32(1), cql.PageState{}, 0))
 		n := 0
 		var unpagedRow record
 		for page.NextInto(&unpagedRow) {

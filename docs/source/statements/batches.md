@@ -87,12 +87,13 @@ writes. Such a failure therefore reports `cqlerr.MaybeExecuted`, and
 [retries](../retry-policy.md).
 
 `batch.Exec` rejects a batch known to be conditional with
-`cqlerr.ErrConditionalExec` before sending it. To learn only whether a
+a `cql.ValidationError` whose `Field` is `"Exec"` before sending it. To learn only whether a
 conditional batch applied, send it with
 `applied, result, err := batch.Apply(ctx)`, which leaves
 nothing to close. To read the rows the server returns, use
 `batch.RunConditional(ctx, decoder)`, which takes a
-`cql.CASRows` decoder, or nil for `[applied]` alone, and returns
+`cql.CASRows` decoder, or `cql.CASApplied` for `[applied]` alone (a nil
+decoder is a `cql.ValidationError`), and returns
 `CASBatchRows`. Iterate them with
 `NextInto`, like the `Rows` of `prepared.Run`, or call `Applied`, which
 reports whether the batch applied without you checking every row. Close the

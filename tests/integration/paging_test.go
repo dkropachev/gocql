@@ -100,7 +100,7 @@ func TestPaging(t *testing.T) {
 			for _, c := range []cql.Consistency{cql.ConsistencyOne, cql.ConsistencyQuorum} {
 				t.Run(c.String(), func(t *testing.T) {
 					var result []cql.DynamicRow
-					state := cql.StartPage()
+					state := cql.PageState{}
 					for {
 						page, err := prepared.RunPage(context.Background(), cql.EmptyParams{}, state, 0, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: c, Set: true}, PageSize: pageSize}))
 						require.NoError(t, err)
@@ -180,7 +180,7 @@ func TestPaging(t *testing.T) {
 		}
 		// Manual paging needs a page cursor, which only prepared statements return.
 		prepared := cassandraPrepared(t, session, cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: "SELECT id,count FROM " + table, Params: cql.NoParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{})
-		state := cql.StartPage()
+		state := cql.PageState{}
 		fetched := 0
 		for {
 			page, err := prepared.RunPage(context.Background(), cql.EmptyParams{}, state, 0, bindOptions(session, execopt.Options{PageSize: 2}))

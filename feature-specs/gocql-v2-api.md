@@ -807,8 +807,8 @@ owns its type:
 | `config.LoadTLSFiles(*tls.Config, config.TLSFiles) (*tls.Config, error)` | a TLS configuration loaded from files once, for `WithTLS` |
 | `cql.ParsePageState(string) (cql.PageState, error)` | a state from a `MarshalText` cursor, start and completion included; `PageState` fields are private |
 
-Package `cql` also exports `func StartPage() PageState` (the zero `PageState`);
-the root package exports `var StopIteration` (see below).
+The zero `cql.PageState` is the start state; the root package exports
+`var StopIteration` (see below).
 
 ## Statements, preparation, queries and execution
 
@@ -1062,7 +1062,6 @@ func (l *PageLease) Close() error // returns nil
 
 // package cql
 type PageState struct { /* start / more / complete, opaque owned token */ }
-func StartPage() PageState // the zero PageState
 func ParsePageState(string) (PageState, error) // decodes MarshalText; empty is the start
 func (p PageState) More() bool
 func (p PageState) Complete() bool
@@ -1176,7 +1175,7 @@ PageState distinguishes an absent start token, present empty continuation, and
 completion. State remains available after page closure. The raw server token
 is not exported, because it alone cannot tell start from completion; the
 MarshalBinary/MarshalText forms and ParsePageState carry the whole state. The
-zero PageState (StartPage() returns it) means start; use More/Complete to distinguish
+zero PageState, cql.PageState{}, means start; use More/Complete to distinguish
 the others. A continuation with zero token bytes still has More()==true.
 PageState.Cursor() is the MarshalText form as a string; ParsePageState reads
 it back, completion included. Passing a complete state to RunPage returns an
@@ -1222,7 +1221,7 @@ func (s *RowStream[R]) All(*R) iter.Seq2[*R, error] // closes the stream when th
 func (s *RowStream[R]) Err() error
 func (s *RowStream[R]) Close() error
 func (s *RowStream[R]) Columns() cql.Columns
-func (s *RowStream[R]) Result() Result // FetchedRows counts delivered rows
+func (s *RowStream[R]) Result() Result // FetchedRows counts the rows of every received page
 func (s *RowStream[R]) OutputStarted() bool // a row reached caller storage
 
 // package execopt
@@ -1377,7 +1376,7 @@ Result's warnings and custom payload describe only the latest
 page/attempt, bounded by MaxMetadataBytes, rather than accumulating per-page
 payloads forever; its CQL trace IDs accumulate across pages and attempts. OutputStarted becomes true before the first decoder operation
 that can modify a destination, including Reset; it never becomes false again.
-Result().FetchedRows increments only after complete checked rows. Pages counts checked
+Result().FetchedRows adds each checked page's row count, so it can exceed the rows NextInto delivered. Pages counts checked
 response pages, including empty pages. Errors retain this information through
 Result and Progress even when a StreamWorker has already returned a cursor. An error before cursor
 construction returns normally through the StreamWorker Run method's error result.
@@ -2410,7 +2409,7 @@ last check's version per host, unreachable hosts and skipped down hosts, and the
 conditions are sentinels tested with `errors.Is`: among them `ErrBusy`,
 `ErrClosed`, `ErrStaleRows`, `ErrNoKeyspace`,
 `ErrNoTable`, `ErrNoCurrentRow`, `ErrRequestTimeout`, `ErrNoConnections`,
-`ErrConditionalExec`, `ErrPagingNoProgress` and
+`ErrPagingNoProgress` and
 `ErrPagingStateLimit`; `ErrPlacementUnknown`, `KindUnavailable`, is a tablet
 token whose placement the snapshot does not hold yet; `ErrNoKeyspace` and `ErrNoTable` are metadata lookup
 errors that a server's CodeInvalid error for a missing keyspace or table also

@@ -23,8 +23,9 @@ import (
 func TestConditionalExecRejected(t *testing.T) {
 	check := func(t *testing.T, err error) {
 		t.Helper()
-		if !errors.Is(err, cqlerr.ErrConditionalExec) {
-			t.Fatalf("err = %v, want ErrConditionalExec", err)
+		var validation *cql.ValidationError
+		if !errors.As(err, &validation) || validation.Field != "Exec" {
+			t.Fatalf("err = %v, want a cql.ValidationError for Exec", err)
 		}
 		if status := cqlerr.ExecutionStatusOf(err); status != cqlerr.NotExecuted {
 			t.Fatalf("status = %v, want NotExecuted", status)
@@ -87,7 +88,7 @@ func TestExecSerialConsistencyReadIsNotRejectedUpFront(t *testing.T) {
 	if err == nil {
 		t.Fatal("Exec of a row-returning statement succeeded")
 	}
-	if errors.Is(err, cqlerr.ErrConditionalExec) {
+	if validation, ok := errors.AsType[*cql.ValidationError](err); ok && validation.Field == "Exec" && strings.Contains(err.Error(), "conditional") {
 		t.Fatalf("err = %v, rejected up front as conditional", err)
 	}
 	if !strings.Contains(err.Error(), "result columns require Run") {

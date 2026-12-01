@@ -303,7 +303,7 @@ func (p *InternalTypedConnPicker) InternalPickTarget(target metadata.Target, rou
 	if requested.Set {
 		if uint64(requested.Value) < uint64(len(p.InternalConns)) {
 			shard = int(requested.Value)
-		} else if StrictTarget(target) || PinnedShard(routing) || routing.StatementKind != cql.OrdinaryStatement {
+		} else if StrictTarget(target) || PinnedShard(routing) || ConditionalRoute(routing) {
 			return nil
 		}
 	} else if routing.Token.Set {
@@ -322,7 +322,7 @@ func (p *InternalTypedConnPicker) InternalPickTarget(target metadata.Target, rou
 			return preferred
 		}
 	}
-	if (StrictTarget(target) || PinnedShard(routing) || routing.StatementKind != cql.OrdinaryStatement) && shard >= 0 {
+	if (StrictTarget(target) || PinnedShard(routing) || ConditionalRoute(routing)) && shard >= 0 {
 		return preferred
 	}
 
@@ -377,7 +377,7 @@ func (pool *InternalHostConnPool) InternalReserveStreamWithLimits(ctx context.Co
 		if p, ok := pool.InternalConnPicker.(*InternalTypedConnPicker); ok {
 			p.InternalMu.RLock()
 			shard := -1
-			strict := StrictTarget(target) || PinnedShard(routing) || routing.StatementKind != cql.OrdinaryStatement
+			strict := StrictTarget(target) || PinnedShard(routing) || ConditionalRoute(routing)
 			requested := target.ShardID
 			if routing.Target.Value.ShardID.Set {
 				requested = routing.Target.Value.ShardID
@@ -587,6 +587,13 @@ type HostPoolInfo interface {
 // shard: it names one without AnyShardFallback.
 func StrictTarget(target metadata.Target) bool {
 	return target.ShardID.Set && !target.AnyShardFallback
+}
+
+// ConditionalRoute reports whether a request info describes is routed as a
+// possibly conditional statement: one not known to be ordinary, or a SERIAL
+// or LOCAL_SERIAL read, which runs Paxos as a conditional statement does.
+func ConditionalRoute(info routing.Info) bool {
+	return info.StatementKind != cql.OrdinaryStatement || info.Consistency.IsSerial()
 }
 
 // PinnedShard reports whether a request info describes is pinned to its

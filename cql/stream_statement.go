@@ -7,8 +7,6 @@ package cql
 // into caller-owned storage. Session.PrepareStream prepares it; streaming is
 // always prepared. No buffered row decoder is required.
 //
-// Its fields are ordered for memory layout, not as Statement's are.
-//
 // The zero StreamStatement has no CQL or decoder, which preparation rejects
 // with a ValidationError. StreamSelect and NewStreamStatement build one with
 // its type arguments inferred, as Select and NewStatement build a Statement.

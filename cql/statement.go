@@ -84,8 +84,9 @@ func Select[P, R any](text string, params ParamEncoder[P], rows RowDecoder[R]) S
 }
 
 // Write returns a statement that returns no rows, such as an INSERT, UPDATE
-// or DELETE, with params, P inferred from it. It is not Idempotent; use
-// WithIdempotent when running it twice is safe.
+// or DELETE, with params, P inferred from it; a conditional one, with an IF,
+// returns the [applied] row instead and is run with Apply. It is not
+// Idempotent; use WithIdempotent when running it twice is safe.
 func Write[P any](text string, params ParamEncoder[P]) Statement[P, EmptyRow] {
 	return Statement[P, EmptyRow]{CQL: text, Params: params, Rows: emptyRows}
 }

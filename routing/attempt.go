@@ -31,8 +31,10 @@ type Info struct {
 	Consistency cql.Consistency
 	// StatementKind classifies the statement, or a batch's statements
 	// together. Any StatementKind but OrdinaryStatement is routed as possibly
-	// conditional, and so is a request with SERIAL or LOCAL_SERIAL
-	// consistency.
+	// conditional. A SERIAL or LOCAL_SERIAL read keeps its own kind,
+	// OrdinaryStatement, but runs a Paxos round, so the built-in policies
+	// route it as a conditional statement; a custom policy that treats
+	// conditional statements apart checks Consistency.IsSerial() too.
 	StatementKind cql.StatementKind
 	// Target pins the request to a host, and to a shard of it when its
 	// ShardID is set, when set: it is execopt.Options.Target.

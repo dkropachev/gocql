@@ -213,7 +213,10 @@ func runMetadataChangedFlow(t *testing.T, session *gocql.Session, conn *driverCo
 	}()
 	// Unprepared statements take only public options, which pin the host but
 	// not the connection.
-	_, err := session.UnpreparedExec(ctx, cql.Write("CREATE TABLE "+qualified+"(id int PRIMARY KEY)", cql.NoParams), cql.EmptyParams{}, bindOptions(session, execopt.Options{Target: cql.Some(metadata.Target{HostID: host.Value})}))
+	err := resendOnGroup0Conflict(ctx, func() error {
+		_, err := session.UnpreparedExec(ctx, cql.Write("CREATE TABLE "+qualified+"(id int PRIMARY KEY)", cql.NoParams), cql.EmptyParams{}, bindOptions(session, execopt.Options{Target: cql.Some(metadata.Target{HostID: host.Value})}))
+		return err
+	})
 	require.NoError(t, err)
 	require.NoError(t, (*implSession.Session)(session).Core().AwaitV2SchemaAgreementOn(ctx, conn))
 	_, err = cassandraWritePrepared(t, session, "INSERT INTO "+qualified+"(id) VALUES(?)", prepareOptions).Exec(ctx, []cql.Value{cql.IntValue(1)}, bindOptions(session, options))

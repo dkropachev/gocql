@@ -312,6 +312,12 @@ if _, err := config.New(config.CassandraV4, "10.0.0.1").WithClientRoutes(config.
 }
 ```
 
+A verb that does not fit the statement fails the same way before anything is
+sent, with `Field` naming the verb: `"Exec"` for a statement with result
+columns or a statement or batch known to be conditional, `"Apply"` for a
+statement known not to be conditional. `cqlerr.ExecutionStatusOf` reports
+`cqlerr.NotExecuted` for both.
+
 ## Decoding
 
 A row that does not decode fails with a `*cql.CodecError` naming the column;

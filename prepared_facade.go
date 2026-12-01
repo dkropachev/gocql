@@ -40,8 +40,8 @@ func (p *Prepared[P, R]) internal() *implSession.Prepared[P, R] {
 // cql.ValidationError before it is sent, unless it runs at SERIAL or
 // LOCAL_SERIAL consistency: such a read completes the Paxos rounds in
 // progress on its partition, so it is sent, and fails on its columns. A
-// conditional statement is rejected with cqlerr.ErrConditionalExec: use
-// Apply. Exec is safe for concurrent use. At most one execopt.CompiledOptions
+// conditional statement is rejected with a cql.ValidationError whose Field
+// is "Exec", as a statement with result columns is: use Apply. Exec is safe for concurrent use. At most one execopt.CompiledOptions
 // may be passed.
 //
 // A failed execution returns its Result alongside the error: the one the
@@ -133,8 +133,10 @@ func (p *Prepared[P, R]) Each(ctx context.Context, value P, dst *R, fn func(*R) 
 // The yielded row is dst, reused for every row, whose borrowed fields are
 // valid only until the next iteration, or, when dst is nil, a new R for each
 // row with its borrowed fields detached, which the loop may keep. An error is
-// yielded once as (nil, err); breaking out of the loop releases the execution. All is
-// safe for concurrent use with independent destinations. At most one
+// yielded once as (nil, err); breaking out of the loop releases the execution.
+// A successful run's cql.Result, its warnings, CQL trace and achieved
+// consistency, is not available; use Each or Run when the Result matters.
+// All is safe for concurrent use with independent destinations. At most one
 // execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) All(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) iter.Seq2[*R, error] {
 	// All stays small enough to inline, so a range loop over it keeps the

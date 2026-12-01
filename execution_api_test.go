@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -50,8 +51,10 @@ func TestPreparedRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info, err := f.p.Routing(gridKey, serial); err != nil || info.StatementKind != cql.ConditionalStatement {
-		t.Fatalf("Routing of a SERIAL read = %+v, %v; want it routed as conditional", info, err)
+	// A SERIAL read keeps its own kind; its consistency routes it as
+	// conditional.
+	if info, err := f.p.Routing(gridKey, serial); err != nil || info.StatementKind != cql.OrdinaryStatement || !info.Consistency.IsSerial() {
+		t.Fatalf("Routing of a SERIAL read = %+v, %v; want an ordinary statement at SERIAL", info, err)
 	}
 	if _, err := f.p.Routing(gridKey, options, options); err == nil {
 		t.Fatal("Routing took two CompiledOptions")
@@ -181,6 +184,16 @@ func TestApplyBatch(t *testing.T) {
 	}
 	if len(srv.sent()) != sent {
 		t.Fatal("Batch.Apply sent an ordinary batch")
+	}
+	// A nil decoder is a third way to read [applied] alone: it is rejected,
+	// pointing to cql.CASApplied and Apply, before anything is sent.
+	if _, err := batch.RunConditional[cql.EmptyRow](ctx, nil); err == nil || !strings.Contains(err.Error(), "cql.CASApplied") {
+		t.Fatalf("Batch.RunConditional with a nil decoder = %v, want a cql.ValidationError", err)
+	} else if invalid, ok := errors.AsType[*cql.ValidationError](err); !ok || invalid.Field != "decoder" {
+		t.Fatalf("Batch.RunConditional with a nil decoder = %v, want a cql.ValidationError for decoder", err)
+	}
+	if len(srv.sent()) != sent {
+		t.Fatal("Batch.RunConditional sent a batch with a nil decoder")
 	}
 	// A BATCH response is a single page: paging options do not apply to a
 	// batch and are ignored, so options compiled for statements serve

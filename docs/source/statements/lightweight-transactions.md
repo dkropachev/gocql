@@ -10,7 +10,7 @@ metadata at prepare time, as ScyllaDB does, `Prepare` also fails if it lacks
 the leading `[applied]` column `CASRows` needs, or if ScyllaDB reports the
 statement is not a lightweight transaction. `prepared.Exec` and
 `batch.Exec` reject a statement or batch known to be conditional with
-`cqlerr.ErrConditionalExec` before sending it, because the result of a
+a `cql.ValidationError` whose `Field` is `"Exec"` before sending it, because the result of a
 conditional write reports whether it applied. `prepared.Apply(ctx, params)`
 returns `(applied, result, err)` for a statement, as `batch.Apply`
 does for a batch, whatever the statement's row decoder; `Apply` rejects a
@@ -34,7 +34,10 @@ consistent (`consistency = 'global'`) keyspace, the built-in policy puts
 the tablet's Raft leader ahead of that order, unless
 `routing.Options.NoLeaderAware` is set or the consistency is ONE or LOCAL_ONE (see "Strongly consistent tables" in [Routing](../load-balancing.md)). A statement
 executed with SERIAL or LOCAL_SERIAL consistency is a Paxos read, not a
-conditional statement. Other statements whose prepare metadata has result
+conditional statement: its `StatementKind` stays `cql.OrdinaryStatement` in
+`routing.Info`, `retry.Attempt` and errors, while the driver routes it as a
+conditional statement, so a custom routing policy checks
+`info.Consistency.IsSerial()`. Other statements whose prepare metadata has result
 columns, such as a SELECT, fail `Exec` before they are sent; a SERIAL read
 is sent anyway, since it completes the Paxos rounds in progress on its
 partition, and fails on its result columns.

@@ -447,7 +447,7 @@ func (p *InternalRoutingPolicy) Pick(info routing2.Info, m *MetadataSnapshot) (R
 	if m == nil || info.Target.Set || o.FixedReplicaOrder || o.NoTokenAware || !info.Token.Set || info.Keyspace == "" || info.Table == "" {
 		return Route{}, false
 	}
-	if info.StatementKind != cql.OrdinaryStatement || info.Consistency == cql.ConsistencySerial || info.Consistency == cql.ConsistencyLocalSerial {
+	if info.StatementKind != cql.OrdinaryStatement || info.Consistency.IsSerial() {
 		return Route{}, false
 	}
 	if d := p.InternalDecisions.Load(); d != nil && len(d.InternalSlow) > 0 {
@@ -552,7 +552,7 @@ func (p *InternalRoutingPolicy) planWith(info routing2.Info, m *MetadataSnapshot
 	if !o.NoTokenAware && info.Token.Set && info.Keyspace != "" && info.Table != "" {
 		plan.replicas, _ = m.lookupReplicas(lookup, info.Keyspace, info.Table, info.Token.Value)
 	}
-	plan.conditional = info.StatementKind != cql.OrdinaryStatement || info.Consistency == cql.ConsistencySerial || info.Consistency == cql.ConsistencyLocalSerial
+	plan.conditional = info.StatementKind != cql.OrdinaryStatement || info.Consistency.IsSerial()
 	plan.remote = o.Remote.Allow && (o.Remote.ForLocalConsistency || !localConsistency(info.Consistency))
 	if !o.NoLeaderAware {
 		plan.leader = p.leader(info, m, lookup)
@@ -580,7 +580,7 @@ func (plan *InternalLazyRoutingPlan) init(info routing2.Info) {
 	plan.emitted = plan.smallEmitted[:0]
 	plan.token, plan.tokenSet = info.Token.Value, info.Token.Set
 	plan.shard = info.Target.Value.ShardID
-	plan.strict = info.StatementKind != cql.OrdinaryStatement || info.Target.Value.ShardID.Set && !info.Target.Value.AnyShardFallback
+	plan.strict = info.StatementKind != cql.OrdinaryStatement || info.Consistency.IsSerial() || info.Target.Value.ShardID.Set && !info.Target.Value.AnyShardFallback
 }
 
 // prepare builds the replica permutation and the fallback groups.

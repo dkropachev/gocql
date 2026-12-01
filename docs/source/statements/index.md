@@ -7,7 +7,9 @@ once from any goroutine, call `prepared.Exec(ctx, input)`,
 `prepared.One(ctx, input, &dst)`, `prepared.Each(ctx, input, &dst, fn)` or
 `prepared.All(ctx, input, &dst)`. `Exec` and `Each` return `(Result, error)`,
 `One` returns `(bool, Result, error)`, and `All` returns an iterator for a
-range loop that yields each row and, once, any error. They run on queries the statement keeps, and take at
+range loop that yields each row and, once, any error; a successful `All`
+run's `Result`, with its warnings, trace and achieved consistency, is not
+available, so use `Each` or `Run` when it matters. They run on queries the statement keeps, and take at
 most one `execopt.CompiledOptions` for that call: compile `execopt.Options` once
 with `session.CompileOptions(options)`, which runs the session's dialect
 checks up front and picks the compiled form its protocol uses; reuse the

@@ -19,6 +19,7 @@ import (
 var documentedValidationFields = []string{
 	"Consistency",
 	"CustomPayload",
+	"Exec",
 	"ExecutionTimeout",
 	"FixedSpeculation.After",
 	"New",
@@ -41,6 +42,7 @@ var documentedValidationFields = []string{
 	"WithTLS",
 	"compression",
 	"consistency",
+	"decoder",
 	"dialect",
 	"options",
 }
