@@ -206,7 +206,7 @@ if !found {
 | `query.MapScanCAS(m)`, `query.ScanCAS(...)` for whether a write applied | `prepared.Apply(ctx, params)`, or `session.UnpreparedApply(ctx, statement, params)` for an occasional one, which return `(applied, result, err)`; `prepared.One` with a `cql.CASRows` decoder reads the previous values too |
 | `query.Attempts()`, `query.Latency()` | the returned `cql.Result`'s `Attempts` and `AttemptLatency`, the sum of the completed attempts' latencies |
 | `iter.NumRows()` | `Result.FetchedRows`, the rows fetched over every page; `rows.Result().FetchedRows` on an open `Rows` |
-| `query.Observer(o)` | `execopt.Options{Observer: o}`, which v2 joins after the session's observer; add `NoSessionObserver: cql.Some(true)` for v1's replacement |
+| `query.Observer(o)` | `execopt.Options{Observer: o}`, which v2 joins after the session's observer; add `SessionObserver: cql.Some(false)` for v1's replacement |
 | `iter.Host()` | `Result.HostID`; `rows.Result().HostID` on an open `Rows` |
 | `query.GetRoutingKey()` | `prepared.Routing(params)`, whose `Token` is the partition's token |
 | `query.Trace(tracer)` | `execopt.Options{CQLTrace: cql.Some(true)}`, then `cqltrace.Fetch`; see [tracing](tracing.md) |

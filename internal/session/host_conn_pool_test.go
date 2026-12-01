@@ -327,7 +327,7 @@ func TestHostConnPool(t *testing.T) {
 			pinned := implEndpoint.InternalHostInfoHostUUID(cs[0].InternalHost)
 			other := implEndpoint.InternalHostInfoHostUUID(cs[1].InternalHost)
 			plan := &routing.InternalTargetPlan{InternalTargets: []metadata.Target{{HostID: other}}}
-			if conn, err := s.SelectTypedConn(context.Background(), routing2.Info{HostID: implCql.Option[implCql.UUID]{Set: true, Value: pinned}}, plan); conn != nil || !errors.Is(err, cqlerr.ErrNoConnections) {
+			if conn, err := s.SelectTypedConn(context.Background(), routing2.Info{Target: implCql.Some(metadata.Target{HostID: pinned})}, plan); conn != nil || !errors.Is(err, cqlerr.ErrNoConnections) {
 				t.Fatal("host pin escaped", conn, err)
 			}
 		})
@@ -361,12 +361,12 @@ func TestHostConnPool(t *testing.T) {
 				t.Fatal("invalid strict target relaxed")
 			}
 			// A request pinned to a shard stays on it unless it allows the
-			// fallback, as execopt.Options.AnyShardFallback does.
-			pinned := routing2.Info{StatementKind: implCql.OrdinaryStatement, ShardID: implCql.Option[uint32]{Value: 9, Set: true}}
+			// fallback, as metadata.Target.AnyShardFallback does.
+			pinned := routing2.Info{StatementKind: implCql.OrdinaryStatement, Target: implCql.Some(metadata.Target{ShardID: implCql.Some[uint32](9)})}
 			if got := p.InternalPickTarget(metadata.Target{}, pinned); got != nil {
 				t.Fatal("a pin to a missing shard fell back")
 			}
-			pinned.AnyShardFallback = true
+			pinned.Target.Value.AnyShardFallback = true
 			if got := p.InternalPickTarget(metadata.Target{}, pinned); got != b {
 				t.Fatalf("a pin with AnyShardFallback did not fall back: %v", got)
 			}
@@ -479,7 +479,7 @@ func TestHostConnPool(t *testing.T) {
 			defer bound.Close()
 			done := make(chan error, 1)
 			go func() {
-				rows, err := Run(ctx, s, bound, testOptions(Options{HostID: implCql.Option[implCql.UUID]{Value: implEndpoint.InternalHostInfoHostUUID(c.InternalHost), Set: true}}))
+				rows, err := Run(ctx, s, bound, testOptions(Options{Target: implCql.Some(metadata.Target{HostID: implEndpoint.InternalHostInfoHostUUID(c.InternalHost)})}))
 				rows.Close()
 				done <- err
 			}()
@@ -510,7 +510,7 @@ func TestHostConnPool(t *testing.T) {
 			defer r.InternalClose(true)
 			wait, cancelWait := context.WithTimeout(context.Background(), 10*time.Millisecond)
 			defer cancelWait()
-			_, err := Run(wait, s, bound, testOptions(Options{HostID: implCql.Option[implCql.UUID]{Value: implEndpoint.InternalHostInfoHostUUID(c.InternalHost), Set: true}}))
+			_, err := Run(wait, s, bound, testOptions(Options{Target: implCql.Some(metadata.Target{HostID: implEndpoint.InternalHostInfoHostUUID(c.InternalHost)})}))
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatal("waiting ignored caller cancellation", err)
 			}

@@ -139,11 +139,12 @@ func learnTablets(ctx context.Context, t *testing.T, session *gocql.Session, pre
 		options := execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)}
 		if hosts := session.Metadata().Hosts(); len(hosts) > 0 {
 			h := hosts[int(i)%len(hosts)]
-			options.HostID = cql.Some(h.HostID)
+			target := metadata.Target{HostID: h.HostID}
 			if h.Shards > 0 {
-				options.ShardID = cql.Some(uint32(i) % h.Shards)
-				options.AnyShardFallback = cql.Some(true)
+				target.ShardID = cql.Some(uint32(i) % h.Shards)
+				target.AnyShardFallback = true
 			}
+			options.Target = cql.Some(target)
 		}
 		if _, err := prepared.Exec(ctx, []cql.Value{cql.IntValue(i)}, bindOptions(session, options)); err != nil {
 			t.Fatal(err)

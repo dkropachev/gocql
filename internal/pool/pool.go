@@ -297,8 +297,8 @@ func (p *InternalTypedConnPicker) InternalPickTarget(target metadata.Target, rou
 	}
 	shard := -1
 	requested := target.ShardID
-	if routing.ShardID.Set {
-		requested = routing.ShardID
+	if routing.Target.Value.ShardID.Set {
+		requested = routing.Target.Value.ShardID
 	}
 	if requested.Set {
 		if uint64(requested.Value) < uint64(len(p.InternalConns)) {
@@ -363,7 +363,7 @@ func (pool *InternalHostConnPool) InternalReserveStreamWithLimits(ctx context.Co
 	if ctx == nil {
 		return nil, cqltype.TypeValidation("stream context", "nil context")
 	}
-	if (!target.HostID.IsZero() && target.HostID != implEndpoint.InternalHostInfoHostUUID(pool.InternalHost)) || routing.HostID.Set && routing.HostID.Value != implEndpoint.InternalHostInfoHostUUID(pool.InternalHost) {
+	if (!target.HostID.IsZero() && target.HostID != implEndpoint.InternalHostInfoHostUUID(pool.InternalHost)) || routing.Target.Set && routing.Target.Value.HostID != implEndpoint.InternalHostInfoHostUUID(pool.InternalHost) {
 		return nil, cqlerr.ErrNoConnections
 	}
 	for {
@@ -378,8 +378,8 @@ func (pool *InternalHostConnPool) InternalReserveStreamWithLimits(ctx context.Co
 			shard := -1
 			strict := StrictTarget(target) || PinnedShard(routing) || routing.StatementKind != cql.OrdinaryStatement
 			requested := target.ShardID
-			if routing.ShardID.Set {
-				requested = routing.ShardID
+			if routing.Target.Value.ShardID.Set {
+				requested = routing.Target.Value.ShardID
 			}
 			if requested.Set {
 				if uint64(requested.Value) < uint64(len(p.InternalConns)) {
@@ -411,8 +411,8 @@ func (pool *InternalHostConnPool) InternalReserveStreamWithLimits(ctx context.Co
 		} else if p, ok := pool.InternalConnPicker.(*InternalDefaultConnPicker); ok {
 			p.InternalMu.RLock()
 			shard := target.ShardID
-			if routing.ShardID.Set {
-				shard = routing.ShardID
+			if routing.Target.Value.ShardID.Set {
+				shard = routing.Target.Value.ShardID
 			}
 			strict := StrictTarget(target) || PinnedShard(routing)
 			for _, c := range p.InternalConns {
@@ -587,5 +587,5 @@ func StrictTarget(target metadata.Target) bool {
 // PinnedShard reports whether a request info describes is pinned to its
 // shard: it names one without AnyShardFallback.
 func PinnedShard(info routing.Info) bool {
-	return info.ShardID.Set && !info.AnyShardFallback
+	return info.Target.Value.ShardID.Set && !info.Target.Value.AnyShardFallback
 }

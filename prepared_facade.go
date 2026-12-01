@@ -108,7 +108,7 @@ func (p *Prepared[P, R]) One(ctx context.Context, value P, dst *R, options ...ex
 // use with independent destinations. At most one execopt.CompiledOptions may be passed.
 // dst is decoded into for every row and passed to fn, the same pointer each
 // time: copy a row to keep it. A nil dst decodes each row into a new R with
-// its borrowed fields detached, which fn may keep. With cql.ReuseBuffers, or a RowWithReset reset that keeps slices,
+// its borrowed fields detached, which fn may keep. With cql.ReuseBuffers, or a [cql.RowWithReset] reset that keeps slices,
 // []byte fields reuse their capacity, so a slice kept from one call of fn
 // aliases the next row's data: keep bytes.Clone(row.Field).
 func (p *Prepared[P, R]) Each(ctx context.Context, value P, dst *R, fn func(*R) error, options ...execopt.CompiledOptions) (cql.Result, error) {

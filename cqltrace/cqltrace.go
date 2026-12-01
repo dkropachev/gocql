@@ -33,6 +33,7 @@ import (
 	"github.com/scylladb/gocql/v2/execopt"
 	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/link"
+	"github.com/scylladb/gocql/v2/metadata"
 )
 
 // Info is one CQL trace session: a row of system_traces.sessions and its
@@ -233,7 +234,7 @@ func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRe
 	if consistency == cql.ConsistencyAny {
 		consistency = cql.ConsistencyOne
 	}
-	base := execopt.Options{Consistency: cql.Some(consistency), Idempotent: cql.Some(true), NoSessionObserver: cql.Some(true)}
+	base := execopt.Options{Consistency: cql.Some(consistency), Idempotent: cql.Some(true), SessionObserver: cql.Some(false)}
 	anywhere, err := compileUntracked(s, base)
 	if err != nil {
 		return empty, err
@@ -241,7 +242,7 @@ func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRe
 	options := anywhere
 	pinned := !ref.HostID.IsZero()
 	if pinned {
-		base.HostID = cql.Some(ref.HostID)
+		base.Target = cql.Some(metadata.Target{HostID: ref.HostID})
 		if options, err = compileUntracked(s, base); err != nil {
 			return empty, err
 		}

@@ -18,7 +18,7 @@ dialects, before anything is sent to the cluster:
 |---|---|---|
 | `config.ConfigBuilder.WithClientRoutes` | `ScyllaV4` | `config.ConfigBuilder.Build` fails |
 | `config.Metadata.ServerTimeout` with a positive duration | `ScyllaV4` | `config.ConfigBuilder.Build` fails |
-| `execopt.Options.ShardID` | `ScyllaV4` | `Session.CompileOptions` and the execution fail |
+| `execopt.Options.Target` with a `ShardID` | `ScyllaV4` | `Session.CompileOptions` and the execution fail |
 | `execopt.Options.Now` | `CassandraV5` | `Session.CompileOptions` and the execution fail |
 
 `execopt.Options.Keyspace` or `execopt.PrepareOptions.Keyspace` naming a keyspace

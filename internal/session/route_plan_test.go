@@ -34,7 +34,7 @@ func TestRoutePlanPinned(t *testing.T) {
 		if _, err := routePlan(policy, routing2.Info{}, m, new(implRouting.InternalLazyRoutingPlan), nil); err == nil {
 			t.Fatalf("%T: an unpinned request ignored validation", policy)
 		}
-		plan, err := routePlan(policy, routing2.Info{HostID: cql.Some(host)}, m, new(implRouting.InternalLazyRoutingPlan), nil)
+		plan, err := routePlan(policy, routing2.Info{Target: cql.Some(metadata2.Target{HostID: host})}, m, new(implRouting.InternalLazyRoutingPlan), nil)
 		if err != nil {
 			t.Fatalf("%T: %v", policy, err)
 		}

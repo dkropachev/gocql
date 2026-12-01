@@ -58,7 +58,7 @@ func TestPerformance(t *testing.T) {
 		ks := testKeyspaceName(t, fmt.Sprintf("%x", time.Now().UnixNano()))
 		runDDL := func(stmt string) {
 			t.Helper()
-			if _, e := s.UnpreparedExec(ctx, cql.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: stmt, Params: cql.NoParams}, cql.EmptyParams{}); e != nil {
+			if _, e := s.UnpreparedCommand(ctx, stmt); e != nil {
 				t.Fatal(e)
 			}
 		}
@@ -66,7 +66,7 @@ func TestPerformance(t *testing.T) {
 		defer func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 			defer stop()
-			_, e := s.UnpreparedExec(cleanup, cql.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: "DROP KEYSPACE " + ks, Params: cql.NoParams}, cql.EmptyParams{})
+			_, e := s.UnpreparedCommand(cleanup, "DROP KEYSPACE "+ks)
 			if e != nil {
 				t.Error(e)
 			}
@@ -157,7 +157,7 @@ func TestPerformance(t *testing.T) {
 							run := func() error {
 								options := execopt.Options{PageSize: 128, Prefetch: cql.Some(false)}
 								if api == "stream" {
-									query, e := streamPrepared.With(bindOptions(s, options)).Worker(execopt.StreamOptions{Incremental: true})
+									query, e := streamPrepared.With(bindOptions(s, options)).Worker(streamOptions(true))
 									if e != nil {
 										return e
 									}
@@ -352,7 +352,7 @@ func TestPerformance(t *testing.T) {
 		ks := testKeyspaceName(t, fmt.Sprintf("%x", time.Now().UnixNano()))
 		runDDL := func(stmt string) {
 			t.Helper()
-			if _, e := s.UnpreparedExec(ctx, cql.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: stmt, Params: cql.NoParams}, cql.EmptyParams{}); e != nil {
+			if _, e := s.UnpreparedCommand(ctx, stmt); e != nil {
 				t.Fatal(e)
 			}
 		}
@@ -360,7 +360,7 @@ func TestPerformance(t *testing.T) {
 		defer func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 			defer stop()
-			_, e := s.UnpreparedExec(cleanup, cql.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: "DROP KEYSPACE " + ks, Params: cql.NoParams}, cql.EmptyParams{})
+			_, e := s.UnpreparedCommand(cleanup, "DROP KEYSPACE "+ks)
 			if e != nil {
 				t.Error("owned cleanup", e)
 			}
@@ -423,7 +423,7 @@ func TestPerformance(t *testing.T) {
 							return nil
 						}
 						if api == "stream" {
-							query, e := streamPrepared.With(bindOptions(s, options)).Worker(execopt.StreamOptions{Incremental: true})
+							query, e := streamPrepared.With(bindOptions(s, options)).Worker(streamOptions(true))
 							if e != nil {
 								return 0, 0, e
 							}

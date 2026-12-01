@@ -268,7 +268,7 @@ func TestWorkCountsPerf(t *testing.T) {
 						info := routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true, Value: 1}, Consistency: cql.ConsistencyQuorum, StatementKind: cql.OrdinaryStatement}
 						opts := routing.Options{Datacenter: "a", Rack: "r1", NoLeaderAware: kind != "leader", FixedReplicaOrder: true}
 						if kind == "pinned" {
-							info.HostID = cql.Option[cql.UUID]{Set: true, Value: storage.InternalHosts[0].HostID}
+							info.Target = cql.Some(metadata.Target{HostID: storage.InternalHosts[0].HostID})
 						}
 						if kind == "conditional" {
 							info.StatementKind = cql.ConditionalStatement

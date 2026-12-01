@@ -161,7 +161,9 @@ func (s *Session) UnpreparedAddToBatch[P, R any](batch *Batch, statement binding
 	if err := binding.ValidateStatement(&statement); err != nil {
 		return err
 	}
-	if err := unpreparedMarkers(&statement, value); err != nil {
+	// A BATCH sends its members' values unnamed, so a mapping by name needs
+	// its BindMarkers.
+	if _, err := unpreparedMarkers(&statement, value, false); err != nil {
 		return err
 	}
 	plan, err := codec.CompileParams(statement.Params, statement.BindMarkers)

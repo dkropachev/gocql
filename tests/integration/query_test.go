@@ -44,6 +44,7 @@ import (
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	"github.com/scylladb/gocql/v2/internal/logging"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/retry"
 )
 
@@ -510,22 +511,22 @@ func TestQuery(t *testing.T) {
 			hosts := session.Metadata().Hosts()
 			for _, host := range hosts {
 				for i := 0; i < 5; i++ {
-					require.Equal(t, host.HostID, cassandraUnpreparedOne(t, session, hostIDQuery, cql.OneColumn(cql.UUIDCodec), execopt.Options{HostID: cql.Option[cql.UUID]{Value: host.HostID, Set: true}}))
+					require.Equal(t, host.HostID, cassandraUnpreparedOne(t, session, hostIDQuery, cql.OneColumn(cql.UUIDCodec), execopt.Options{Target: cql.Some(metadata.Target{HostID: host.HostID})}))
 				}
 			}
 			_, err := cql.ParseUUID("[invalid]")
 			require.Error(t, err, "invalid host IDs are rejected while constructing typed UUIDs")
-			_, err = session.CompileOptions(execopt.Options{HostID: cql.Option[cql.UUID]{Value: cql.UUID{}, Set: true}})
+			_, err = session.CompileOptions(execopt.Options{Target: cql.Some(metadata.Target{HostID: cql.UUID{}})})
 			var invalidHost *cql.ValidationError
 			require.ErrorAs(t, err, &invalidHost, "an empty host ID is rejected when options are built")
-			err = runOn(execopt.Options{HostID: cql.Option[cql.UUID]{Value: cql.RandomUUID(), Set: true}})
+			err = runOn(execopt.Options{Target: cql.Some(metadata.Target{HostID: cql.RandomUUID()})})
 			require.ErrorIs(t, err, cqlerr.ErrNoConnections)
 			host := hosts[0]
 			pool, ok := (*implSession.Session)(session).Data().InternalPool.InternalGetPoolByHostID(host.HostID.String())
 			require.True(t, ok)
 			implEndpoint.InternalHostInfoSetState(pool.InternalHost, NodeDown)
 			defer implEndpoint.InternalHostInfoSetState(pool.InternalHost, NodeUp)
-			err = runOn(execopt.Options{HostID: cql.Option[cql.UUID]{Value: host.HostID, Set: true}})
+			err = runOn(execopt.Options{Target: cql.Some(metadata.Target{HostID: host.HostID})})
 			require.ErrorIs(t, err, cqlerr.ErrNoConnections)
 		})
 		t.Run("Keyspace", func(t *testing.T) {
@@ -800,7 +801,7 @@ func TestQuery(t *testing.T) {
 		for _, incremental := range []bool{false, true} {
 			streamDecoder := cql.StreamRowWithReset(func(*record) {}, cql.StreamColumn("c", cql.StreamInt32, func(r *record) *int32 { return &r.C }), cql.StreamColumn("p", cql.StreamByteSlice, func(r *record) *[]byte { return &r.P }))
 			readStream := codecTestMust(session.PrepareStream(ctx, cql.StreamStatement[int32, record]{CQL: "SELECT c,p FROM " + table + " WHERE k=?", Params: cql.OneParam(cql.Int32Codec), Rows: streamDecoder}))
-			streamQuery := codecTestMust(readStream.With(bindOptions(session, execopt.Options{PageSize: 2})).Worker(execopt.StreamOptions{Incremental: incremental}))
+			streamQuery := codecTestMust(readStream.With(bindOptions(session, execopt.Options{PageSize: 2})).Worker(streamOptions(incremental)))
 			cursor, err := streamQuery.Run(ctx, int32(1))
 			if incremental && *flagProto < 5 && fixtureCompressed() {
 				if _, ok := errors.AsType[*cql.StreamCapabilityError](err); !ok {

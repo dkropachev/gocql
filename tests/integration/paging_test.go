@@ -45,6 +45,7 @@ import (
 	"github.com/scylladb/gocql/v2/event"
 	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
+	"github.com/scylladb/gocql/v2/metadata"
 )
 
 func TestPaging(t *testing.T) {
@@ -290,7 +291,7 @@ func TestPaging(t *testing.T) {
 		keyspace := testKeyspaceName(t, fmt.Sprintf("%x", time.Now().UnixNano()))
 		runDDL := func(stmt string) {
 			t.Helper()
-			if _, err := s.UnpreparedExec(ctx, cql.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: stmt, Params: cql.NoParams}, cql.EmptyParams{}); err != nil {
+			if _, err := s.UnpreparedCommand(ctx, stmt); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -298,7 +299,7 @@ func TestPaging(t *testing.T) {
 		defer func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 			defer stop()
-			_, err := s.UnpreparedExec(cleanup, cql.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: "DROP KEYSPACE " + keyspace, Params: cql.NoParams}, cql.EmptyParams{})
+			_, err := s.UnpreparedCommand(cleanup, "DROP KEYSPACE "+keyspace)
 			if err != nil {
 				t.Error("unique keyspace cleanup", err)
 			}
@@ -464,7 +465,7 @@ func TestPaging(t *testing.T) {
 		}
 		defer sub.Close()
 		blockedCtx, blockedCancel := context.WithTimeout(ctx, 100*time.Millisecond)
-		second, blockedErr := pagingRunStream(blockedCtx, t, s, streamPrepared, cql.EmptyParams{}, true, execopt.Options{HostID: cql.Option[cql.UUID]{Set: true, Value: changed.Result().HostID}})
+		second, blockedErr := pagingRunStream(blockedCtx, t, s, streamPrepared, cql.EmptyParams{}, true, execopt.Options{Target: cql.Some(metadata.Target{HostID: changed.Result().HostID})})
 		blockedCancel()
 		if second != nil {
 			second.Close()
@@ -517,7 +518,7 @@ func TestPaging(t *testing.T) {
 // pagingRunStream runs ps once with options. The stream query is closed when
 // the test ends, after the deferred closes of its streams.
 func pagingRunStream[P, R any](ctx context.Context, t testing.TB, s *gocql.Session, ps *gocql.PreparedStream[P, R], value P, incremental bool, options execopt.Options) (*gocql.RowStream[R], error) {
-	q, err := ps.With(bindOptions(s, options)).Worker(execopt.StreamOptions{Incremental: incremental})
+	q, err := ps.With(bindOptions(s, options)).Worker(streamOptions(incremental))
 	if err != nil {
 		return nil, err
 	}

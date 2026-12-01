@@ -6,11 +6,13 @@
 package integration
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/big"
 	"reflect"
 	"testing"
+	"time"
 
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/cql"
@@ -609,7 +611,7 @@ func TestStructMapping(t *testing.T) {
 		// incremental stream is rejected before the query is sent.
 		frameCompressed := *flagProto < 5 && fixtureCompressed()
 		for _, incremental := range []bool{false, true} {
-			q, err := read.With(bindOptions(f.session, execopt.Options{PageSize: 2})).Worker(execopt.StreamOptions{Incremental: incremental})
+			q, err := read.With(bindOptions(f.session, execopt.Options{PageSize: 2})).Worker(streamOptions(incremental))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -730,6 +732,55 @@ func TestStructMapping(t *testing.T) {
 		}
 		requireRecord(t, got, r)
 	})
+}
+
+// TestUnpreparedByName checks that a mapping by name binds an unprepared
+// statement without BindMarkers, its values sent named, on ScyllaDB and
+// Cassandra alike: a ? marker takes the value named after its column, in
+// whatever order the fields are, and a :x marker the value named x.
+func TestUnpreparedByName(t *testing.T) {
+	session := createV2Session(t)
+	defer session.Close()
+	table := testTableName(t)
+	cassandraDDL(t, session, "CREATE TABLE "+table+" (id int PRIMARY KEY, label text, note text)")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	type entry struct {
+		ID    int32
+		Label string
+		Note  *string
+	}
+	note := "n"
+	// The markers name label, id and note; the fields go id, label, note.
+	if _, err := session.UnpreparedExec(ctx, cql.Write("INSERT INTO "+table+" (label, id, note) VALUES (?, ?, ?)", cql.ParamsOf[entry]()), entry{ID: 1, Label: "anonymous", Note: &note}); err != nil {
+		t.Fatal(err)
+	}
+	type named struct {
+		ID    int32  `cql:"k"`
+		Label string `cql:"x"`
+	}
+	if _, err := session.UnpreparedExec(ctx, cql.Write("INSERT INTO "+table+" (id, label) VALUES (:k, :x)", cql.ParamsOf[named]()), named{ID: 2, Label: "named"}); err != nil {
+		t.Fatal(err)
+	}
+	type key struct{ ID int32 }
+	read := cql.NewStatement("SELECT id, label, note FROM "+table+" WHERE id = ?", cql.ParamsOf[key](), cql.RowOf[entry]())
+	for id, want := range map[int32]entry{1: {ID: 1, Label: "anonymous", Note: &note}, 2: {ID: 2, Label: "named"}} {
+		var got entry
+		found, _, err := session.UnpreparedOne(ctx, read, key{ID: id}, &got)
+		if err != nil || !found {
+			t.Fatalf("row %d: found %v, %v", id, found, err)
+		}
+		if got.ID != want.ID || got.Label != want.Label || (got.Note == nil) != (want.Note == nil) || got.Note != nil && *got.Note != *want.Note {
+			t.Fatalf("row %d = %+v, want %+v", id, got, want)
+		}
+	}
+	// A BATCH cannot name its values, so a mapping by name still needs
+	// BindMarkers there.
+	var batch gocql.Batch
+	if err := session.UnpreparedAddToBatch(&batch, cql.Write("INSERT INTO "+table+" (id, label) VALUES (?, ?)", cql.ParamsOf[key]()), key{ID: 3}); err == nil {
+		t.Fatal("UnpreparedAddToBatch bound a mapping by name without BindMarkers")
+	}
 }
 
 // reflectedEvent and reflectedStreamEvent have the fields of mapped.Event and

@@ -18,10 +18,11 @@
 // The options of a call to a view made by gocql.Prepared.With are laid over
 // the view's defaults by the same rule, field by field, before they are laid
 // over the profile, so the order, lowest first, is: the session's default
-// profile, the view's fields, and the call's. Observers join, the view's first, and a HostID
-// brings its ShardID and AnyShardFallback with it. The cql.Option flags,
-// CQLTrace, NoSessionObserver and AnyShardFallback among them, let a call
-// clear what a view sets: cql.Some(false) replaces the view's cql.Some(true).
+// profile, the view's fields, and the call's. Observers join, the view's
+// first, and a Target replaces the view's as a unit, its shard and fallback
+// with it. The cql.Option flags, CQLTrace and SessionObserver among them,
+// let a call clear what a view sets: cql.Some(false) replaces the view's
+// cql.Some(true).
 // gocql.Prepared.With on a view lays its options over the view's defaults by
 // the same rule.
 //
@@ -48,6 +49,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	implRouting "github.com/scylladb/gocql/v2/internal/routing"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/retry"
 	"github.com/scylladb/gocql/v2/routing"
@@ -120,34 +122,27 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// execution. Compiling copies the entries and their values, so the
 	// caller may change or reuse the slice afterwards.
 	CustomPayload []cql.PayloadEntry
-	// HostID sends the request to the host with this host ID when set,
-	// without consulting the profile's routing policy: a pin here takes
-	// precedence over a routing.SingleTarget policy, whose target and
-	// AnyShardFallback then do not apply.
-	HostID cql.Option[cql.UUID]
-	// ShardID sends the request on a connection of this shard of the node
-	// HostID names; it requires HostID. The request stays on the shard,
-	// failing when it has no connection, unless AnyShardFallback is set.
-	// Only ScyllaDB has shards: on a session of another dialect,
-	// Session.CompileOptions and every execution fail with a
-	// cqlerr.UnsupportedSettingError, and nothing is sent.
-	ShardID cql.Option[uint32]
-	// AnyShardFallback, set true, lets a request pinned to ShardID use
-	// another shard of HostID when ShardID has no connection or the host has
-	// no such shard, as metadata.Target.AnyShardFallback does for a
-	// routing.SingleTarget policy; set true, it requires ShardID. Set false,
-	// or unset, the request stays on ShardID; a call sets false to keep the
-	// shard of a view whose defaults fall back. A HostID brings its own
-	// AnyShardFallback when laid over a view. A conditional request, or one
-	// with SERIAL or LOCAL_SERIAL consistency, stays on ShardID regardless.
-	AnyShardFallback cql.Option[bool]
+	// Target, when set, sends the request to its host, without consulting
+	// the profile's routing policy, and to its shard when its ShardID is
+	// set: the request stays on that shard, failing when it has no
+	// connection, unless its AnyShardFallback lets it use another shard of
+	// the host, as for a routing.SingleTarget policy, whose own target then
+	// does not apply. A conditional request, or one with SERIAL or
+	// LOCAL_SERIAL consistency, stays on the shard regardless. A Target
+	// with a zero HostID, or with AnyShardFallback and no ShardID, is
+	// rejected with a cql.ValidationError. Only ScyllaDB has shards: a
+	// ShardID on a session of another dialect fails
+	// Session.CompileOptions and every execution with a
+	// cqlerr.UnsupportedSettingError, and nothing is sent. Laid over a
+	// view, a set Target replaces the view's whole.
+	Target cql.Option[metadata.Target]
 	// Retry replaces the profile's retry policy; nil keeps it. Use
 	// retry.NeverRetry{} to disable retries.
 	Retry retry.Policy
 	// Routing replaces the profile's routing policy,
 	// config.ProfileBuilder.WithRouting, for the execution; nil keeps it.
 	// A routing.NewPolicy built with invalid options fails
-	// Session.CompileOptions with its error. HostID, when set, still pins
+	// Session.CompileOptions with its error. Target, when set, still pins
 	// the request without consulting it.
 	Routing routing.Policy
 	// Speculation replaces the profile's speculation policy; nil keeps it.
@@ -162,13 +157,14 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// joins them: each hook calls the session's first, then this one's, and
 	// the context this Request hook receives is the one the session's
 	// returned. The zero Hooks adds nothing. To observe an execution with
-	// Observer alone, set NoSessionObserver too.
+	// Observer alone, set SessionObserver to cql.Some(false) too.
 	Observer observe.Hooks
-	// NoSessionObserver, set true, leaves the session's hooks out of the
-	// execution, so Observer alone observes it, or nothing does when
-	// Observer is the zero Hooks. Set false, it keeps them in, for a call on
-	// a view whose defaults leave them out.
-	NoSessionObserver cql.Option[bool]
+	// SessionObserver, set false, leaves the session's hooks
+	// (config.ConfigBuilder.WithObserver) out of the execution, so Observer
+	// alone observes it, or nothing does when Observer is the zero Hooks.
+	// Set true, it keeps them in, for a call on a view whose defaults leave
+	// them out. Unset keeps them, or what the view chose.
+	SessionObserver cql.Option[bool]
 }
 
 // CompiledOptions is an immutable snapshot of execution overrides, made by
@@ -206,14 +202,16 @@ type PrepareOptions struct {
 }
 
 // StreamOptions chooses caller-storage decoding and its receive mode. The zero
-// value buffers one response page on a multiplexed connection. Incremental
-// reserves a connection for bounded receive scratch. Both modes require seeded
-// output capacity and disable prefetch and speculation. Cancelling a stream
-// while it waits for a response never reuses its stream ID early: a buffered
-// stream leaves the ID in use until the response arrives, while an
-// incremental stream, which reads its reserved connection itself, closes that
-// connection. Closing an incremental stream between rows instead reads the
-// rest of a current response of up to 1 MiB and keeps the connection.
+// value buffers one response page on a multiplexed connection. A set
+// Incremental reserves a connection for bounded receive scratch, so
+// cql.Some(execopt.IncrementalLimits{}) is an incremental stream with the
+// default limits. Both modes require seeded output capacity and disable
+// prefetch and speculation. Cancelling a stream while it waits for a
+// response never reuses its stream ID early: a buffered stream leaves the ID
+// in use until the response arrives, while an incremental stream, which
+// reads its reserved connection itself, closes that connection. Closing an
+// incremental stream between rows instead reads the rest of a current
+// response of up to 1 MiB and keeps the connection.
 //
 // Back-pressure comes from paging: a stream requests the next page only when
 // NextInto reaches the end of the current one. An incremental stream also
@@ -228,40 +226,22 @@ type PrepareOptions struct {
 // the time the consumer spends on that page's rows counts toward
 // PageTimeout; a consumer slower than that sets a longer PageTimeout.
 //
+// A buffered stream holds one response page at a time, bounded by the
+// session's frame and decompression limits; an incremental stream holds no
+// response page, and its memory is the IncrementalLimits budgets, whatever
+// the size of the result. Streams never prefetch. A negative DiscardBytes
+// or MaxGrowBytes is rejected with a cql.ValidationError.
+//
 // Execution overrides come from the CompiledOptions of
 // gocql.PreparedStream.With, as for a prepared statement.
 type StreamOptions struct {
-	// Limits bounds the receive scratch of the stream. Only DiscardBytes and
-	// MaxGrowBytes apply to a buffered stream: a non-zero MaxMetadataBytes,
-	// ReadAheadBytes or MaxTransformBytes without Incremental is rejected
-	// with a cql.ValidationError.
-	Limits StreamLimits
-	// Incremental decodes the response as it arrives on a reserved
-	// connection, instead of buffering one page.
-	Incremental bool
-}
-
-// StreamLimits bounds the receive scratch of an incremental stream, which
-// holds no response page: its memory is these budgets, whatever the size of
-// the result. A buffered stream instead holds one response page at a time,
-// bounded by the session's frame and decompression limits; of these fields
-// only DiscardBytes and MaxGrowBytes apply to it. Streams never prefetch.
-//
-// Zero or unset fields take defaults, so the zero StreamLimits is ready to
-// use. A negative field, or a MaxTransformBytes below 16, is rejected with a
-// cql.ValidationError.
-type StreamLimits struct {
-	// MaxMetadataBytes caps a page's result metadata. Default 1 MiB.
-	MaxMetadataBytes int64
-	// ReadAheadBytes is how much the stream reads ahead of the decoder.
-	// Default 32 KiB.
-	ReadAheadBytes int
+	// Incremental, when set, decodes the response as it arrives on a
+	// reserved connection, within its limits, instead of buffering one
+	// page. Unset buffers one page.
+	Incremental cql.Option[IncrementalLimits]
 	// DiscardBytes is the scratch used to skip unread data, by a buffered
-	// stream as well as an incremental one. Default 32 KiB.
+	// stream as well as an incremental one. Zero takes the default, 32 KiB.
 	DiscardBytes int
-	// MaxTransformBytes caps the scratch a decompressing stream holds.
-	// Default two maximum protocol v5 segment payloads, about 256 KiB.
-	MaxTransformBytes int64
 	// MaxGrowBytes lets a row outgrow its seeded storage, buffered or
 	// incremental: a []byte or slice destination, at any depth (a blob, a
 	// list or set, a map's entries, a StreamCell, a Decimal's digits),
@@ -270,10 +250,25 @@ type StreamLimits struct {
 	// size; a value that would exceed it fails the row with a
 	// cql.StreamCapacityError. A grown destination keeps its capacity for
 	// later rows, so growth is paid once per destination. Unset, the
-	// default, allows 1 MiB per row; cql.Some(int64(0)) allows none, for a
-	// stream whose seeded capacities are exact, so that an oversized value
-	// fails instead of allocating.
-	MaxGrowBytes cql.Option[int64]
+	// default, allows 1 MiB per row; cql.Some(0) allows none, for a stream
+	// whose seeded capacities are exact, so that an oversized value fails
+	// instead of allocating.
+	MaxGrowBytes cql.Option[int]
+}
+
+// IncrementalLimits bounds the receive scratch of an incremental stream,
+// StreamOptions.Incremental. A zero field takes its default, so the zero
+// IncrementalLimits is ready to use. A negative field, or a
+// MaxTransformBytes below 16, is rejected with a cql.ValidationError.
+type IncrementalLimits struct {
+	// MaxMetadataBytes caps a page's result metadata. Default 1 MiB.
+	MaxMetadataBytes int
+	// ReadAheadBytes is how much the stream reads ahead of the decoder.
+	// Default 32 KiB.
+	ReadAheadBytes int
+	// MaxTransformBytes caps the scratch a decompressing stream holds.
+	// Default two maximum protocol v5 segment payloads, about 256 KiB.
+	MaxTransformBytes int
 }
 
 func publicOptions(o implSession.Options) Options {
@@ -281,10 +276,9 @@ func publicOptions(o implSession.Options) Options {
 		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.PublicPolicy(o.Routing),
 		CQLTraceSampler: o.CQLTraceSampler, Observer: o.Observer, Keyspace: o.Keyspace,
 		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout,
-		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, ShardID: o.ShardID,
+		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, Target: o.Target,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
-		HostID: o.HostID, Idempotent: o.Idempotent, CQLTrace: o.CQLTrace,
-		NoSessionObserver: o.NoSessionObserver, AnyShardFallback: o.AnyShardFallback,
+		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace, SessionObserver: o.SessionObserver,
 	}
 	if o.Now.Set {
 		v.Now = cql.Some(time.Unix(int64(o.Now.Value), 0).UTC())

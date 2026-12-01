@@ -24,8 +24,9 @@
 
 // Package gocql implements the typed Cassandra and ScyllaDB native protocol API.
 // Connect opens a validated config.Config as a Session of a Dialect, the database
-// and native protocol version the caller connects to: ScyllaV4, CassandraV4
-// or CassandraV5. The driver negotiates no version. Statements declare
+// and native protocol version the caller connects to: [config.ScyllaV4],
+// [config.CassandraV4] or [config.CassandraV5]. The driver negotiates no
+// version. Statements declare
 // parameter encoders and row decoders. Session.Prepare creates shareable
 // immutable plans, which run with the verbs Exec, One, Each, All, Run and
 // Apply.

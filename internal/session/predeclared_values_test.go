@@ -29,7 +29,7 @@ func TestDriverIgnoresReassignedPredeclaredValues(t *testing.T) {
 	// DynamicParams is recognised by type: the original encoder still infers
 	// markers, with blob standing in for an untyped NULL.
 	dynamic := binding.Statement[[]cql.Value, cql.EmptyRow]{CQL: "INSERT INTO ks.t(k, v) VALUES(?, ?)", Params: dynamicParams}
-	if err := unpreparedMarkers(&dynamic, []cql.Value{cql.BigIntValue(1), cql.NullValue()}); err != nil {
+	if _, err := unpreparedMarkers(&dynamic, []cql.Value{cql.BigIntValue(1), cql.NullValue()}, true); err != nil {
 		t.Fatal(err)
 	}
 	if second, _ := dynamic.BindMarkers.At(1); dynamic.BindMarkers.Len() != 2 || second.Type.Kind() != cql.KindBlob {
@@ -37,7 +37,7 @@ func TestDriverIgnoresReassignedPredeclaredValues(t *testing.T) {
 	}
 	// A wrapped encoder is not DynamicParams, so it needs BindMarkers.
 	wrapped := binding.Statement[[]cql.Value, cql.EmptyRow]{CQL: dynamic.CQL, Params: cql.DynamicParams}
-	if err := unpreparedMarkers(&wrapped, []cql.Value{cql.BigIntValue(1), cql.NullValue()}); err == nil {
+	if _, err := unpreparedMarkers(&wrapped, []cql.Value{cql.BigIntValue(1), cql.NullValue()}, true); err == nil {
 		t.Error("a wrapped DynamicParams inferred markers")
 	}
 

@@ -41,6 +41,7 @@ import (
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	"github.com/scylladb/gocql/v2/internal/tests"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -215,7 +216,7 @@ func TestPrepared(t *testing.T) {
 			require.Error(t, err)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(val int PRIMARY KEY)", table))
 			prepared := cassandraPrepared(t, session, statement, options)
-			_, err = prepared.Exec(context.Background(), int32(5), bindOptions(session, execopt.Options{HostID: options.HostID}))
+			_, err = prepared.Exec(context.Background(), int32(5), bindOptions(session, execopt.Options{Target: cql.Some(metadata.Target{HostID: options.HostID.Value})}))
 			require.NoError(t, err)
 		})
 	})
@@ -253,7 +254,7 @@ func TestPrepared(t *testing.T) {
 			cassandraAdd(t, batch, prepared, "bar")
 			cassandraBatch(t, session, batch, *func() *implSession.Options {
 				opaqueStorageValuexxx := new(implSession.Options)
-				opaqueStorageValuexxx.HostID = cql.Option[cql.UUID]{Value: implEndpoint.InternalHostInfoHostUUID(conn.InternalHost), Set: true}
+				opaqueStorageValuexxx.Target = cql.Some(metadata.Target{HostID: implEndpoint.InternalHostInfoHostUUID(conn.InternalHost)})
 				implSession.OptionsData(opaqueStorageValuexxx).InternalConnection = conn
 				return opaqueStorageValuexxx
 			}())
@@ -270,7 +271,7 @@ func TestPrepared(t *testing.T) {
 			prepared, conn := injectInvalidPreparedStatement(t, session, table)
 			_, err := prepared.Exec(context.Background(), "bar", bindOptions(session, *func() *implSession.Options {
 				opaqueStorageValuexx := new(implSession.Options)
-				opaqueStorageValuexx.HostID = cql.Option[cql.UUID]{Value: implEndpoint.InternalHostInfoHostUUID(conn.InternalHost), Set: true}
+				opaqueStorageValuexx.Target = cql.Some(metadata.Target{HostID: implEndpoint.InternalHostInfoHostUUID(conn.InternalHost)})
 				implSession.OptionsData(opaqueStorageValuexx).InternalConnection = conn
 				return opaqueStorageValuexx
 			}()))

@@ -76,7 +76,8 @@ func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement binding
 // unpreparedCall builds the query that runs a throwaway call with its
 // compiled options, used as they are.
 func unpreparedCall[P, R any](s *Session, statement binding.Statement[P, R], value P, options []CompiledOptions) (*Query[P, R], error) {
-	if err := unpreparedMarkers(&statement, value); err != nil {
+	names, err := unpreparedMarkers(&statement, value, true)
+	if err != nil {
 		return nil, notSent(err)
 	}
 	var o CompiledOptions
@@ -87,7 +88,7 @@ func unpreparedCall[P, R any](s *Session, statement binding.Statement[P, R], val
 	default:
 		return nil, notSent(cqltype.TypeValidation("options", "at most one CompiledOptions"))
 	}
-	q, err := newUnpreparedQuery(s.Core(), statement, o)
+	q, err := newUnpreparedQuery(s.Core(), statement, o, names)
 	return q, notSent(err)
 }
 
@@ -95,15 +96,19 @@ func unpreparedCall[P, R any](s *Session, statement binding.Statement[P, R], val
 // execution with value. Without them, cql.DynamicParams takes its markers'
 // types from the values, and a built-in positional mapping (cql.OneParam,
 // cql.OneParamOf, cql.Params of cql.ParamAt fields) from the default CQL types
-// of its fields' Go types; any other statement with parameters, P other than
-// cql.EmptyParams, is rejected, since its encoder would bind nothing.
-func unpreparedMarkers[P, R any](statement *binding.Statement[P, R], value P) error {
+// of its fields' Go types. With byName, for a QUERY, which can name its
+// values, a built-in mapping by name (cql.Param, cql.ParamsOf) takes one
+// marker per field, named after it, and names returns the names the request
+// sends its values with; a BATCH cannot name them. Any other statement with
+// parameters, P other than cql.EmptyParams, is rejected, since its encoder
+// would bind nothing.
+func unpreparedMarkers[P, R any](statement *binding.Statement[P, R], value P, byName bool) (names []string, err error) {
 	if statement.BindMarkers.Len() != 0 {
-		return nil
+		return nil, nil
 	}
 	switch v := any(value).(type) {
 	case cql.EmptyParams:
-		return nil
+		return nil, nil
 	case []cql.Value:
 		if codec.DynamicParams(statement.Params) {
 			specs := make([]cql.ColumnSpec, len(v))
@@ -118,16 +123,24 @@ func unpreparedMarkers[P, R any](statement *binding.Statement[P, R], value P) er
 				specs[i] = cql.ColumnSpec{Type: typ}
 			}
 			statement.BindMarkers = cql.NewColumns(specs...)
-			return nil
+			return nil, nil
 		}
 	}
-	markers, ok, err := codec.InferBindMarkers(statement.Params)
+	markers, ok, err := codec.InferBindMarkers(statement.Params, byName)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if ok {
-		statement.BindMarkers = markers
-		return nil
+	if !ok {
+		return nil, cqltype.TypeValidation("bind markers", "a statement with parameters executed without preparation needs BindMarkers")
 	}
-	return cqltype.TypeValidation("bind markers", "a statement with parameters executed without preparation needs BindMarkers")
+	statement.BindMarkers = markers
+	if first, ok := markers.At(0); !ok || first.Name == "" {
+		return nil, nil
+	}
+	names = make([]string, markers.Len())
+	for i := range names {
+		column, _ := markers.At(i)
+		names[i] = column.Name
+	}
+	return names, nil
 }

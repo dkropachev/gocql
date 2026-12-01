@@ -26,12 +26,14 @@ type Statement[P, R any] struct {
 	// the default CQL type of each field's Go type, the type its built-in
 	// codec maps first: text for string, int for int32, bigint for int64
 	// and int, uuid for UUID, timestamp for time.Time, blob for []byte, a
-	// list for a slice. Unprepared execution rejects any other statement
-	// with parameters (P other than EmptyParams) without BindMarkers: a
-	// mapping by name (Param, ParamsOf), since only the CQL gives its
-	// markers' order, or a Go type without a default, such as a struct with
-	// a CQLCodec method. Preparation obtains this metadata from the server
-	// instead.
+	// list for a slice. A mapping by name (Param, ParamsOf), whose markers'
+	// order only the CQL gives, sends its values named, one per field typed
+	// by the same defaults, so the server binds each to the marker of its
+	// name; a batch cannot name its values and needs BindMarkers for it.
+	// Unprepared execution rejects any other statement with parameters (P
+	// other than EmptyParams) without BindMarkers, such as one of a Go type
+	// without a default, a struct with a CQLCodec method. Preparation
+	// obtains this metadata from the server instead.
 	BindMarkers Columns
 	// Idempotent marks the statement safe to run more than once: speculative
 	// execution requires it, and retry.Safe moves a request that may have

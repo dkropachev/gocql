@@ -8,7 +8,7 @@ import (
 )
 
 // Target pins a request to a host, and optionally to a shard of it, through
-// routing.SingleTarget. Placement lookups describe replicas as Replica, whose
+// routing.SingleTarget or execopt.Options.Target. Placement lookups describe replicas as Replica, whose
 // Target method makes one.
 //
 // The zero Target names no host; a request that routing.SingleTarget sends to
@@ -21,8 +21,8 @@ type Target struct {
 	ShardID cql.Option[uint32]
 	// AnyShardFallback lets a request for ShardID use another shard of the
 	// host when ShardID has no connection or the host has no such shard. It
-	// requires ShardID. The zero value keeps the request on ShardID, as
-	// execopt.Options.AnyShardFallback does for a pinned request. A
+	// requires ShardID. The zero value keeps the request on ShardID, for a
+	// routing.SingleTarget policy and an execopt.Options.Target pin alike. A
 	// conditional request, or one with SERIAL or LOCAL_SERIAL consistency,
 	// stays on ShardID regardless.
 	AnyShardFallback bool

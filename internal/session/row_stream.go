@@ -458,8 +458,8 @@ func (s *RowStream[R]) acquire(plan implRouting.QueryPlan) error {
 		// A stream's route may fall back to another shard of its host.
 		target.AnyShardFallback = target.ShardID.Set
 		routed = r.InternalHost().Pool()
-	} else if request.routing.HostID.Set {
-		target = metadata.Target{HostID: request.routing.HostID.Value, ShardID: request.routing.ShardID, AnyShardFallback: request.routing.ShardID.Set && request.routing.AnyShardFallback}
+	} else if request.routing.Target.Set {
+		target = request.routing.Target.Value
 	} else {
 		hosts := implCluster.SessionData(s.privateStorage.session).InternalHostSource.InternalGetHostsList()
 		for _, host := range hosts {

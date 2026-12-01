@@ -75,7 +75,7 @@ func PlanFor(p routing.Policy, info routing.Info, m *metadata.Snapshot) routing.
 func PlanRoutes(p routing.Policy, info routing.Info, m *metadata.Snapshot) ([]metadata.Route, error) {
 	engine, s := EngineOf(p), SnapshotOf(m)
 	var plan QueryPlan
-	if info.HostID.Set {
+	if info.Target.Set {
 		plan = PinnedPlan(info, s, new(InternalLazyRoutingPlan))
 	} else {
 		if err := engine.Validate(s); err != nil {

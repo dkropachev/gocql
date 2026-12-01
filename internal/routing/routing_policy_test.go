@@ -92,8 +92,7 @@ func TestRoutingPolicy(t *testing.T) {
 			plans := make([]QueryPlan, len(tests))
 			info := routing.Info{Keyspace: "ks", Table: "table", Token: cql.Option[int64]{Set: true, Value: 1}, Consistency: cql.ConsistencyLocalQuorum}
 			for i, test := range tests {
-				info.HostID = cql.Option[cql.UUID]{Value: cql.UUID{15: test.host}, Set: true}
-				info.ShardID = test.shard
+				info.Target = cql.Some(metadata.Target{HostID: cql.UUID{15: test.host}, ShardID: test.shard})
 				plans[i] = NewPlan(policy, info, m)
 			}
 			// Consume in reverse after all plans have been created, including different

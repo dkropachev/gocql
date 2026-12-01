@@ -59,12 +59,12 @@ func (s *Core) SelectTypedConn(ctx context.Context, routing routing.Info, plan i
 			}
 		}
 	}
-	if routing.HostID.Set {
+	if routing.Target.Set {
 		shard := implRouting.AnyShard
-		if routing.ShardID.Set {
-			shard = int32(min(routing.ShardID.Value, math.MaxInt32))
+		if routing.Target.Value.ShardID.Set {
+			shard = int32(min(routing.Target.Value.ShardID.Value, math.MaxInt32))
 		}
-		r := implRouting.InternalNewRoute(s.privateStorage.InternalPool.InternalRoute(routing.HostID.Value), shard)
+		r := implRouting.InternalNewRoute(s.privateStorage.InternalPool.InternalRoute(routing.Target.Value.HostID), shard)
 		if conn := sessionPickRoute(s, r, routing); conn != nil {
 			return conn, nil
 		}
@@ -109,7 +109,7 @@ var errClosedNoConnection = fmt.Errorf("%w (%w)", cqlerr.ErrClosed, cqlerr.ErrNo
 // or nil. A route that belongs to no session resolves its host by ID.
 func sessionPickRoute(s *Core, r implRouting.Route, routing routing.Info) *transport.Conn {
 	host := r.InternalHost()
-	if host == nil || routing.HostID.Set && host.ID() != routing.HostID.Value {
+	if host == nil || routing.Target.Set && host.ID() != routing.Target.Value.HostID {
 		return nil
 	}
 	pool := host.Pool()
@@ -171,15 +171,15 @@ func pickTypedPoolLocked(s *Core, pool *implPool.InternalHostConnPool, target me
 	}
 	picker, ok := pool.InternalConnPicker.(*implPool.InternalScyllaConnPicker)
 	if !ok {
-		if routing.Token.Set && !target.ShardID.Set && !routing.ShardID.Set {
+		if routing.Token.Set && !target.ShardID.Set && !routing.Target.Value.ShardID.Set {
 			if p, ok := pool.InternalConnPicker.(implPool.InternalInt64ConnPicker); ok {
 				return p.PickInt64(routing.Token.Value)
 			}
 		}
 		conn := pool.InternalConnPicker.Pick(nil)
 		shard := target.ShardID
-		if routing.ShardID.Set {
-			shard = routing.ShardID
+		if routing.Target.Value.ShardID.Set {
+			shard = routing.Target.Value.ShardID
 		}
 		if conn != nil && shard.Set && (implPool.StrictTarget(target) || implPool.PinnedShard(routing)) && uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard) != shard.Value {
 			return nil

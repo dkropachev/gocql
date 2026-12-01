@@ -6,6 +6,7 @@ package gocql
 import (
 	"errors"
 	"iter"
+	"unsafe"
 
 	"github.com/scylladb/gocql/v2/cql"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
@@ -284,18 +285,39 @@ func (r *RowStream[R]) OutputStarted() bool {
 // Pass a nil dst to that All, so that each yielded row is an owned copy:
 // with a dst, every row is decoded into dst and its borrowed fields, such as
 // cql.Text and cql.Bytes values, and slices it reused, alias the response or
-// the next row, so the collected rows would share storage.
+// the next row, so the collected rows would share storage. Collect detects
+// that case, a row yielded through the same pointer as the row before it,
+// and stops there with a cql.ValidationError for "dst", returning the rows
+// read before it. Collect does not apply to RowStream.All, which always
+// decodes into the caller's storage: copy what each row needs inside the
+// loop instead.
 //
 //	users, err := gocql.Collect(listUsers.All(ctx, cql.NoParams, nil))
 func Collect[R any](seq iter.Seq2[*R, error]) ([]R, error) {
 	var rows []R
+	var last *R
+	// Distinct values of a zero-size type, such as cql.EmptyRow, may share
+	// an address, so only a sized row can tell a reused destination.
+	sized := unsafe.Sizeof(*new(R)) != 0
 	for row, err := range seq {
 		if err != nil {
 			return rows, err
 		}
+		if row == last && sized && row != nil {
+			return rows, collectSharedDestination()
+		}
+		last = row
 		rows = append(rows, *row)
 	}
 	return rows, nil
+}
+
+// collectSharedDestination is the error of Collect given rows yielded
+// through one destination.
+//
+//go:noinline
+func collectSharedDestination() error {
+	return &cql.ValidationError{Field: "dst", Err: errors.New("Collect needs the All of a nil dst: rows decoded into one destination would alias each other")}
 }
 
 // nilStreamDestination is the error of RowStream.All given a nil dst.

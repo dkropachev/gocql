@@ -29,7 +29,7 @@ import (
 )
 
 // StreamCapacityError reports required final storage beyond the destination's
-// capacity and the row's growth budget (execopt.StreamLimits.MaxGrowBytes).
+// capacity and the row's growth budget (execopt.StreamOptions.MaxGrowBytes).
 // The driver returns it filled in; its zero value is an error without detail.
 type StreamCapacityError struct {
 	// Path names the column of the value.
@@ -111,7 +111,7 @@ type streamDecodeState struct {
 	discard      []byte
 	discardBytes int
 	// growBytes is how many bytes a row may allocate beyond its seeded
-	// capacity (execopt.StreamLimits.MaxGrowBytes), and grown how many the
+	// capacity (execopt.StreamOptions.MaxGrowBytes), and grown how many the
 	// current row has; beginStreamRow resets grown.
 	growBytes, grown int64
 	scalar           [32]byte
@@ -305,7 +305,7 @@ func (r *StreamValueReader) capacity(n int64, available int) error {
 // that fills seeded storage, as the built-in decoders do. Within its
 // capacity it does nothing; beyond it, it grows *dst to exactly n elements,
 // keeping the seeded slots and its length, when the row's growth budget
-// (execopt.StreamLimits.MaxGrowBytes) covers the extra elements' bytes, and
+// (execopt.StreamOptions.MaxGrowBytes) covers the extra elements' bytes, and
 // fails with a StreamCapacityError otherwise. The budget is shared by every
 // decoder of the row.
 func (r *StreamValueReader) Reserve[T any](dst *[]T, n int64) error {

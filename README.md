@@ -134,7 +134,7 @@ borrow their pages.
 prepares directly for caller-storage decoding. Share its immutable handle and
 create a `StreamWorker` per goroutine with `prepared.Worker(streamOptions)`. It decodes into
 caller storage, reused from row to row. It buffers each page on
-normal multiplexed connections by default. `execopt.StreamOptions{Incremental: true}`
+normal multiplexed connections by default. `execopt.StreamOptions{Incremental: cql.Some(execopt.IncrementalLimits{})}`
 selects bounded incremental receive with an exclusive connection reservation. Read the
 [streaming guide](docs/source/statements/streaming.md) and run the complete
 [standalone example](examples/streaming/main.go):

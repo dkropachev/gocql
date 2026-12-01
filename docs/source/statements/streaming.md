@@ -8,7 +8,7 @@ prepares directly for caller-storage decoding. A stream reads rows, so
 a `StreamWorker` for one goroutine. Streaming is always prepared; `Rows` supplies the
 streaming decoder. The worker's `Run(ctx, parameters)` method returns a cursor; `NextInto(&row)` decodes
 into caller storage, which it reuses from row to row. By default it buffers a complete response page on
-normal multiplexed connections. `execopt.StreamOptions{Incremental: true}` selects
+normal multiplexed connections. `execopt.StreamOptions{Incremental: cql.Some(execopt.IncrementalLimits{})}` selects
 bounded incremental receive through an exclusive connection reservation. The standalone
 [`examples/streaming/main.go`](../../../examples/streaming/main.go) program
 creates its schema, checks exact results and backing identity, and runs through
@@ -69,7 +69,7 @@ Choose execution and receive behavior independently:
 | --- | --- |
 | Ordinary application reads | `One` for an owned result, `Each` for synchronous consumption, or `Run` for a borrowed cursor |
 | Reusing caller output buffers with normal connection multiplexing | Page-buffered `StreamWorker`, the default |
-| Large responses needing bounded receive scratch | `StreamWorker` with `Incremental: true`, reserving one connection |
+| Large responses needing bounded receive scratch | `StreamWorker` with a set `Incremental`, reserving one connection |
 
 Both stream modes decode into caller-owned output. Page buffering holds a full
 page; incremental mode bounds receive scratch and has the protocol/compression
@@ -79,14 +79,14 @@ Decoders write a value into the destination's existing capacity, at any
 depth (a blob, a list or set and its elements, a map's entries, a
 `StreamCell`, a `DecimalParts`' digits), and grow a `[]byte` or slice that
 is too small while the row's growth stays within
-`execopt.StreamLimits.MaxGrowBytes`, counted as elements times their size.
+`execopt.StreamOptions.MaxGrowBytes`, counted as elements times their size.
 Unset, it allows 1 MiB per row, in either mode; a grown destination keeps its
 capacity for later rows, so a stream of similar rows allocates on its first
 rows only. A value that would exceed the budget fails the row with
 `cql.StreamCapacityError` before writing that value body; earlier fields may
 already have changed. For rows larger than 1 MiB, raise the budget, or seed
 the outer slice slots and each nested slice's capacity before the first
-NextInto. `cql.Some(int64(0))` disallows growth, for a stream whose seeded
+NextInto. `cql.Some(0)` disallows growth, for a stream whose seeded
 capacities are exact: an oversized value then fails instead of allocating.
 Provision capacity from the application's bounds, not from untrusted remote
 lengths. A custom decoder grows its slices within the same budget with
@@ -128,9 +128,11 @@ supported. Raw eligible payload reads target caller arrays directly; TLS,
 segment integrity and LZ4 use bounded staging/transform units. Protocol 4 LZ4
 or Snappy frame compression is explicitly rejected with StreamCapabilityError
 before streaming submission. Incremental mode reports its capability error explicitly.
-Set execopt.StreamOptions.Limits for metadata, read-ahead, discard, transform and growth budgets.
-Only DiscardBytes and MaxGrowBytes apply to a buffered stream; the others require Incremental,
-and setting them without it is rejected with a `cql.ValidationError`.
+`execopt.StreamOptions` sets the discard (`DiscardBytes`) and growth
+(`MaxGrowBytes`) budgets of either mode; the metadata, read-ahead and
+transform budgets are the fields of the `execopt.IncrementalLimits` that
+`Incremental` holds, so a buffered stream cannot be given them. A zero field
+takes its default.
 The `MaxFrameBytes`, `MaxDecompressedBytes` and `MaxMetadataDepth` fields of
 `config.Limits`, which the configuration builder's `WithLimits` sets, bound
 response sizes and nesting. A limit error is terminal. `stream.Result()` reports the delivered rows and

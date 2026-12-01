@@ -18,7 +18,7 @@ func NewPlan(policy RoutingPolicy, info routing.Info, m *MetadataSnapshot) Query
 		// Built-in routing picks and falls back within one cursor.
 		return p.InternalPlanInto(info, m, new(InternalLazyRoutingPlan))
 	}
-	if info.HostID.Set {
+	if info.Target.Set {
 		return PinnedPlan(info, m, new(InternalLazyRoutingPlan))
 	}
 	if p, ok := policy.(*singleTargetRouting); ok {
@@ -66,7 +66,7 @@ func (p *pickPlan) Next() (Route, bool) {
 }
 
 // PinnedPlan initializes plan as the plan of a request pinned to the host
-// info.HostID, and to the shard info.ShardID when set: that one route, when
+// info.HostID, and to the shard info.Target.Value.ShardID when set: that one route, when
 // the host is known and enabled, and no other. info must name a host.
 func PinnedPlan(info routing.Info, m *MetadataSnapshot, plan *InternalLazyRoutingPlan) QueryPlan {
 	if m == nil {
@@ -77,6 +77,6 @@ func PinnedPlan(info routing.Info, m *MetadataSnapshot, plan *InternalLazyRoutin
 	// is kept, in the leader slot.
 	*plan = InternalLazyRoutingPlan{metadata: m, index: m.routingIndex(), pinned: true}
 	plan.init(info)
-	plan.leader = cql.Option[Target]{Value: Target{HostID: info.HostID.Value}, Set: true}
+	plan.leader = cql.Option[Target]{Value: Target{HostID: info.Target.Value.HostID}, Set: true}
 	return plan
 }

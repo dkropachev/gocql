@@ -18,13 +18,15 @@ import (
 // default CQL type, the one its built-in codec maps first (string is text,
 // int32 int, int64 and int bigint, []byte blob, time.Time timestamp, and so
 // on; see defaultTypes). The field's encoder must accept it, as compiling
-// the plan checks. A mapping by name (Param, ParamsOf) is not inferred: the
-// order of its markers is in the CQL text only.
+// the plan checks. The order of the markers of a mapping by name (Param,
+// ParamsOf) is in the CQL text only, so its markers are inferred only when
+// the request can name its values, as a QUERY can and a BATCH cannot: one
+// marker per field, in field order, named after the field.
 
 // markerInferrer is a parameter encoder that can supply its own bind
-// markers.
+// markers; byName lets a mapping by name supply named markers.
 type markerInferrer interface {
-	inferMarkers() (Columns, error)
+	inferMarkers(byName bool) (Columns, error)
 }
 
 // fieldTyper is an input field whose Go type has a default CQL type.
@@ -36,20 +38,25 @@ type fieldTyper interface {
 var errNamedMarkers = errors.New("a mapping by name, such as Param or ParamsOf, does not give the order of its markers; set BindMarkers with WithBindMarkers, map them by position with ParamAt, or prepare the statement")
 
 // inferBindMarkers returns the bind markers of an unprepared execution of
-// encoder, and whether encoder can infer them at all.
-func inferBindMarkers(encoder any) (Columns, bool, error) {
+// encoder, and whether encoder can infer them at all. With byName, a mapping
+// by name infers markers named after its fields, which only a request that
+// sends its values with their names can bind.
+func inferBindMarkers(encoder any, byName bool) (Columns, bool, error) {
 	inferrer, ok := encoder.(markerInferrer)
 	if !ok {
 		return Columns{}, false, nil
 	}
-	columns, err := inferrer.inferMarkers()
+	columns, err := inferrer.inferMarkers(byName)
 	if err != nil {
 		return Columns{}, true, &ValidationError{Field: "bind markers", Err: err}
 	}
 	return columns, true, nil
 }
 
-func (c paramsCodec[P]) inferMarkers() (Columns, error) {
+func (c paramsCodec[P]) inferMarkers(byName bool) (Columns, error) {
+	if byName && len(c.fields) != 0 && c.fields[0] != nil && !c.fields[0].location().positional {
+		return c.inferNamedMarkers()
+	}
 	specs := make([]ColumnSpec, len(c.fields))
 	seen := make([]bool, len(c.fields))
 	for _, field := range c.fields {
@@ -74,25 +81,64 @@ func (c paramsCodec[P]) inferMarkers() (Columns, error) {
 	return NewColumns(specs...), nil
 }
 
-func (c mappedParams[A, B]) inferMarkers() (Columns, error) {
+// inferNamedMarkers returns one marker per field of a mapping by name, in
+// field order, named after the field and typed with the default CQL type of
+// its Go type.
+func (c paramsCodec[P]) inferNamedMarkers() (Columns, error) {
+	specs := make([]ColumnSpec, len(c.fields))
+	seen := make(map[string]bool, len(c.fields))
+	for i, field := range c.fields {
+		if field == nil {
+			return Columns{}, fmt.Errorf("nil parameter field at index %d", i)
+		}
+		loc := field.location()
+		if loc.positional {
+			return Columns{}, errors.New("a mapping that mixes fields by name and by position has no default bind markers; set BindMarkers with WithBindMarkers")
+		}
+		if seen[loc.name] {
+			return Columns{}, fmt.Errorf("two fields bind %q; set BindMarkers with WithBindMarkers", loc.name)
+		}
+		seen[loc.name] = true
+		typer, ok := field.(fieldTyper)
+		if !ok {
+			return Columns{}, fmt.Errorf("parameter %q has no default type; set BindMarkers with WithBindMarkers", loc.name)
+		}
+		typ, err := typer.defaultType()
+		if err != nil {
+			return Columns{}, fmt.Errorf("parameter %q: %w", loc.name, err)
+		}
+		specs[i] = ColumnSpec{Name: loc.name, Type: typ}
+	}
+	return NewColumns(specs...), nil
+}
+
+func (c mappedParams[A, B]) inferMarkers(byName bool) (Columns, error) {
 	if inferrer, ok := c.codec.(markerInferrer); ok {
-		return inferrer.inferMarkers()
+		return inferrer.inferMarkers(byName)
 	}
 	return Columns{}, errors.New("the converted encoder has no default bind markers; set BindMarkers with WithBindMarkers")
 }
 
 func (f inputField[P, V]) defaultType() (DataType, error) {
-	t := reflect.TypeFor[V]()
+	if f.codec == nil {
+		return defaultTypeOf(reflect.TypeFor[V](), nil)
+	}
+	return defaultTypeOf(reflect.TypeFor[V](), f.codec.CheckType)
+}
+
+// defaultTypeOf returns the default CQL type of Go type t that check
+// accepts, the first of defaultTypes(t) with a nil check.
+func defaultTypeOf(t reflect.Type, check func(DataType) error) (DataType, error) {
 	candidates := defaultTypes(t)
 	if len(candidates) == 0 {
 		return DataType{}, fmt.Errorf("Go type %s has no default CQL type; set BindMarkers with WithBindMarkers", t)
 	}
-	if f.codec == nil {
+	if check == nil {
 		return candidates[0], nil
 	}
 	var first error
 	for _, typ := range candidates {
-		err := f.codec.CheckType(typ)
+		err := check(typ)
 		if err == nil {
 			return typ, nil
 		}
@@ -101,6 +147,21 @@ func (f inputField[P, V]) defaultType() (DataType, error) {
 		}
 	}
 	return DataType{}, fmt.Errorf("the encoder of Go type %s rejects its default CQL type %s (%w); set BindMarkers with WithBindMarkers", t, candidates[0], first)
+}
+
+// typedParam is a reflected struct field, which knows its Go type, so that
+// an unprepared execution without bind markers can take the field's default
+// CQL type. Compiling it returns the field it wraps.
+type typedParam[P any] struct {
+	InputField[P]
+	goType reflect.Type
+}
+
+func (f typedParam[P]) defaultType() (DataType, error) {
+	return defaultTypeOf(f.goType, func(typ DataType) error {
+		_, err := f.InputField.compile(typ)
+		return err
+	})
 }
 
 var (

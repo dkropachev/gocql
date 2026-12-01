@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/retry"
 	"github.com/scylladb/gocql/v2/routing"
@@ -104,31 +105,31 @@ func TestLayeredOptionsCache(t *testing.T) {
 
 // TestOverlayOptionFlags checks that a call can clear the flags a view sets.
 func TestOverlayOptionFlags(t *testing.T) {
-	base := Options{HostID: cql.Some(cql.UUID{1}), ShardID: cql.Some(uint32(1)), AnyShardFallback: cql.Some(true), CQLTrace: cql.Some(true), NoSessionObserver: cql.Some(true)}
-	out := overlayOptions(base, Options{AnyShardFallback: cql.Some(false), CQLTrace: cql.Some(false), NoSessionObserver: cql.Some(false)})
-	if out.AnyShardFallback.Value || out.CQLTrace.Value || out.NoSessionObserver.Value || !out.ShardID.Set {
+	base := Options{CQLTrace: cql.Some(true), SessionObserver: cql.Some(false)}
+	out := overlayOptions(base, Options{CQLTrace: cql.Some(false), SessionObserver: cql.Some(true)})
+	if out.CQLTrace.Value || !out.SessionObserver.Value {
 		t.Fatalf("a call did not clear the view's flags: %+v", out)
 	}
-	if kept := overlayOptions(base, Options{}); !kept.AnyShardFallback.Value || !kept.CQLTrace.Value || !kept.NoSessionObserver.Value {
+	if kept := overlayOptions(base, Options{}); !kept.CQLTrace.Value || kept.SessionObserver != cql.Some(false) {
 		t.Fatalf("unset flags did not keep the view's: %+v", kept)
 	}
 }
 
 // TestOverlayOptions checks overlayOptions field by field: each field over
 // sets wins, unset fields keep base's, flags add up, observers join and a
-// host pin brings its shard with it.
+// Target replaces the base's as a unit.
 func TestOverlayOptions(t *testing.T) {
 	hostA, hostB := cql.UUID{1}, cql.UUID{2}
 	base := Options{
 		Keyspace: "a", PageSize: 10, Consistency: cql.Some(cql.ConsistencyQuorum), SerialConsistency: cql.Some(cql.ConsistencyLocalSerial),
-		HostID: cql.Some(hostA), ShardID: cql.Some(uint32(1)), AnyShardFallback: cql.Some(true),
+		Target:   cql.Some(metadata.Target{HostID: hostA, ShardID: cql.Some(uint32(1)), AnyShardFallback: true}),
 		CQLTrace: cql.Some(true), Idempotent: cql.Some(true), CustomPayload: []cql.PayloadEntry{{Key: "a"}},
 	}
-	out := overlayOptions(base, Options{Keyspace: "b", Consistency: cql.Some(cql.ConsistencyOne), HostID: cql.Some(hostB)})
+	out := overlayOptions(base, Options{Keyspace: "b", Consistency: cql.Some(cql.ConsistencyOne), Target: cql.Some(metadata.Target{HostID: hostB})})
 	if out.Keyspace != "b" || out.Consistency.Value != cql.ConsistencyOne || out.PageSize != 10 || out.SerialConsistency != cql.Some(cql.ConsistencyLocalSerial) {
 		t.Fatalf("overlay = %+v", out)
 	}
-	if out.HostID.Value != hostB || out.ShardID.Set || out.AnyShardFallback.Set {
+	if out.Target != cql.Some(metadata.Target{HostID: hostB}) {
 		t.Fatalf("a host pin kept the base's shard: %+v", out)
 	}
 	if !out.CQLTrace.Value || !out.Idempotent.Value || len(out.CustomPayload) != 1 {

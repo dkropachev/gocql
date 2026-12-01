@@ -37,10 +37,9 @@ func internalOptions(o execopt.Options) (implSession.Options, error) {
 	v := implSession.Options{
 		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.EngineOf(o.Routing), CQLTraceSampler: o.CQLTraceSampler, Observer: o.Observer, Keyspace: o.Keyspace,
 		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout,
-		Prefetch: prefetchPages(o.Prefetch), PageSize: o.PageSize, ShardID: o.ShardID,
+		Prefetch: prefetchPages(o.Prefetch), PageSize: o.PageSize, Target: o.Target,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
-		HostID: o.HostID, Idempotent: o.Idempotent, CQLTrace: o.CQLTrace,
-		NoSessionObserver: o.NoSessionObserver, AnyShardFallback: o.AnyShardFallback,
+		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace, SessionObserver: o.SessionObserver,
 	}
 	if o.Now.Set {
 		seconds := o.Now.Value.Unix()

@@ -18,6 +18,7 @@ import (
 	"github.com/scylladb/gocql/v2/execopt"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
+	"github.com/scylladb/gocql/v2/metadata"
 )
 
 // TestRunStreamCoordinatorStop stops the coordinator of an incremental
@@ -43,7 +44,7 @@ func TestRunStreamCoordinatorStop(t *testing.T) {
 	defer s.Close()
 	runDDL := func(stmt string) {
 		t.Helper()
-		if _, err := s.UnpreparedExec(ctx, cql.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: stmt, Params: cql.NoParams}, cql.EmptyParams{}); err != nil {
+		if _, err := s.UnpreparedCommand(ctx, stmt); err != nil {
 			t.Fatal(stmt, err)
 		}
 	}
@@ -65,7 +66,7 @@ func TestRunStreamCoordinatorStop(t *testing.T) {
 	if target.IsZero() {
 		t.Fatal("no host for", node.IP())
 	}
-	pinned := execopt.Options{HostID: cql.Option[cql.UUID]{Set: true, Value: target}}
+	pinned := execopt.Options{Target: cql.Some(metadata.Target{HostID: target})}
 
 	statement := cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: "SELECT id,value FROM " + keyspace + ".records", Params: cql.NoParams, Rows: cql.DynamicRows}
 	prepared := codecTestMust(s.Prepare(ctx, statement, execopt.PrepareOptions{}))

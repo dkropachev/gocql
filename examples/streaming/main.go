@@ -24,6 +24,7 @@ import (
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/endpoint"
 	"github.com/scylladb/gocql/v2/execopt"
+	"github.com/scylladb/gocql/v2/metadata"
 )
 
 // record maps a row of the example table by column name; StreamRowOf
@@ -183,11 +184,16 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	if len(hostsSnapshot) == 0 {
 		return fmt.Errorf("missing discovered hosts")
 	}
-	pinned, err := s.CompileOptions(execopt.Options{PageSize: 2, HostID: cql.Some(hostsSnapshot[0].HostID)})
+	pinned, err := s.CompileOptions(execopt.Options{PageSize: 2, Target: cql.Some(metadata.Target{HostID: hostsSnapshot[0].HostID})})
 	if err != nil {
 		return err
 	}
-	worker, err := prepared.With(pinned).Worker(execopt.StreamOptions{Incremental: incremental})
+	var streamOptions execopt.StreamOptions
+	if incremental {
+		// The zero IncrementalLimits takes the default receive limits.
+		streamOptions.Incremental = cql.Some(execopt.IncrementalLimits{})
+	}
+	worker, err := prepared.With(pinned).Worker(streamOptions)
 	if err != nil {
 		return err
 	}
@@ -212,7 +218,7 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 		return fmt.Errorf("worker admission: %w", blockedErr)
 	}
 	// The first row grows the empty storage, within the default
-	// execopt.StreamLimits.MaxGrowBytes of 1 MiB per row; later rows reuse
+	// execopt.StreamOptions.MaxGrowBytes of 1 MiB per row; later rows reuse
 	// it instead of allocating.
 	var row record
 	var backing, nested *byte

@@ -62,8 +62,8 @@ func (o *orderObserver) StartAttempt(context.Context, routing2.AttemptStart) fun
 // session's observer, each hook calling the session's first and the
 // per-call observer getting the session's request context, for options
 // compiled for the session, for another session, and for a reusable query;
-// that NoSessionObserver leaves the session's observer out, with or without
-// a per-call one; and that Session.Observer returns the session's.
+// and that SessionObserver set false leaves the session's observer out,
+// with or without a per-call one.
 func TestObserverJoin(t *testing.T) {
 	s, _, peers := runtimeTestSession(t, 1)
 	void := binary.BigEndian.AppendUint32(nil, 1)
@@ -73,9 +73,6 @@ func TestObserverJoin(t *testing.T) {
 	rt := InternalRuntimeFor(s)
 	rt.config.Observer = hooksOf(sessionObserver)
 	rt.observerHooks = hooksPtr(sessionObserver)
-	if got := InternalWrapSession(s).Observer(); got.Request == nil || got.Attempt == nil {
-		t.Fatalf("Session.Observer = %+v, want the configured hooks", got)
-	}
 	call := &orderObserver{name: "call", after: "session", log: log}
 	alone := &orderObserver{name: "call", log: log}
 	compile := func(v Options) CompiledOptions {
@@ -95,9 +92,9 @@ func TestObserverJoin(t *testing.T) {
 		{"none", CompiledOptions{}, []string{"session request", "session attempt", "session attempt end", "session request end"}},
 		{"compiled", compile(Options{Observer: hooksOf(call)}), joined},
 		{"unbound", testOptions(Options{Observer: hooksOf(call)}), joined},
-		{"NoSessionObserver", compile(Options{Observer: hooksOf(alone), NoSessionObserver: cql.Some(true)}), []string{"call request", "call attempt", "call attempt end", "call request end"}},
-		{"NoSessionObserver unbound", testOptions(Options{Observer: hooksOf(alone), NoSessionObserver: cql.Some(true)}), []string{"call request", "call attempt", "call attempt end", "call request end"}},
-		{"NoSessionObserver alone", compile(Options{NoSessionObserver: cql.Some(true)}), nil},
+		{"NoSessionObserver", compile(Options{Observer: hooksOf(alone), SessionObserver: cql.Some(false)}), []string{"call request", "call attempt", "call attempt end", "call request end"}},
+		{"NoSessionObserver unbound", testOptions(Options{Observer: hooksOf(alone), SessionObserver: cql.Some(false)}), []string{"call request", "call attempt", "call attempt end", "call request end"}},
+		{"NoSessionObserver alone", compile(Options{SessionObserver: cql.Some(false)}), nil},
 	} {
 		b := runtimeQuery(t)
 		if _, err := Exec(context.Background(), s, b, c.options); err != nil {
@@ -111,7 +108,7 @@ func TestObserverJoin(t *testing.T) {
 
 	for name, options := range map[string]CompiledOptions{"compiled": compile(Options{Observer: hooksOf(call)}), "unbound": testOptions(Options{Observer: hooksOf(call)})} {
 		statement := binding.Statement[cql.EmptyParams, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "UPDATE ks.tbl SET v = 1 WHERE k = 1"}
-		q, err := newUnpreparedQuery(s, statement, options)
+		q, err := newUnpreparedQuery(s, statement, options, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -140,7 +137,7 @@ func TestInlineExecutionDropsContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	statement := binding.Statement[cql.EmptyParams, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "UPDATE ks.tbl SET v = 1 WHERE k = 1"}
-	q, err := newUnpreparedQuery(s, statement, options)
+	q, err := newUnpreparedQuery(s, statement, options, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

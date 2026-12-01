@@ -87,6 +87,9 @@ func (c *Settings) writeTemplatedParams(e *TypedEnvelope, r *model.AttemptReques
 	flags := t.Flags
 	if r.ValueCount > 0 {
 		flags |= frm.FlagValues
+		if r.ValueNames != nil {
+			flags |= frm.FlagWithNameValues
+		}
 	}
 	if r.SkipMetadata {
 		flags |= frm.FlagSkipMetaData
@@ -113,7 +116,7 @@ func (c *Settings) writeTemplatedParams(e *TypedEnvelope, r *model.AttemptReques
 	}
 	if r.ValueCount > 0 {
 		binary.BigEndian.PutUint16(p, uint16(r.ValueCount))
-		e.Chain(r.Values)
+		e.values(r)
 	}
 	tail, at := t.Tail, 0
 	if r.PagingState != nil {

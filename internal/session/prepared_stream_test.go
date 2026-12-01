@@ -227,7 +227,7 @@ func TestPreparedStream(t *testing.T) {
 		}
 	})
 
-	t.Run("RejectsIncrementalLimitsWhenBuffered", func(t *testing.T) {
+	t.Run("AcceptsLimits", func(t *testing.T) {
 		s := loopbackTestSession(t, "pone")
 		defer s.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -241,9 +241,6 @@ func TestPreparedStream(t *testing.T) {
 			"ReadAheadBytes":    {ReadAheadBytes: 1024},
 			"MaxTransformBytes": {MaxTransformBytes: 1024},
 		} {
-			if _, err := p.Query(StreamOptions{Limits: limits}); !errors.As(err, new(*cql.ValidationError)) {
-				t.Errorf("buffered stream with %s = %v, want a cql.ValidationError", name, err)
-			}
 			q, err := p.Query(StreamOptions{Limits: limits, Incremental: true})
 			if err != nil {
 				t.Errorf("incremental stream with %s = %v", name, err)
@@ -257,6 +254,38 @@ func TestPreparedStream(t *testing.T) {
 			t.Fatalf("buffered stream with DiscardBytes = %v", err)
 		}
 		q.Close()
+	})
+
+	// A view's worker uses the view's compiled defaults as they are, not
+	// a recompiled copy of their values.
+	t.Run("DefaultsQueryKeepsCompiledOptions", func(t *testing.T) {
+		s := loopbackTestSession(t, "pone")
+		defer s.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		p, err := PrepareStream(ctx, s, StreamStatement[int32, []byte]{CQL: oneShotStatement().CQL, Params: cql.OneParam(cql.Int32Codec), Rows: new(countStreamDecoder)}, PrepareOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		compiled, err := NewCompiledOptions(s, Options{PageSize: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, err := p.With(compiled).DefaultsQuery(StreamOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer q.Close()
+		if q.query.options.p != compiled.p {
+			t.Fatal("the worker recompiled the view's defaults")
+		}
+		prefetch, err := NewCompiledOptions(s, Options{Prefetch: cql.Some(1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.With(prefetch).DefaultsQuery(StreamOptions{}); !hasErrorType[*cql.ValidationError](err) {
+			t.Fatalf("a stream view with prefetch = %v, want a ValidationError", err)
+		}
 	})
 
 	t.Run("RevalidatesChangedMetadata", func(t *testing.T) {

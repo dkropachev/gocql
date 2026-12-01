@@ -182,7 +182,7 @@ func (a *v2Adapter) Worker(paged, stream bool) (worker, error) {
 		writeQuery.Close()
 		return nil, e
 	}
-	streamQuery, e := readStream.Worker(execopt.StreamOptions{Incremental: *incremental})
+	streamQuery, e := readStream.Worker(streamOptions(*incremental))
 	if e != nil {
 		readQuery.Close()
 		writeQuery.Close()
@@ -216,4 +216,13 @@ func (w *v2Worker) Read(ctx context.Context, k int32, consume consumer) (resultE
 	// row count the consumer validates, which One (first row only) would not.
 	_, e := w.read.Each(ctx, k, &w.out, consume)
 	return e
+}
+
+// streamOptions returns the options of a buffered stream, or of an
+// incremental one with the default limits.
+func streamOptions(incremental bool) execopt.StreamOptions {
+	if incremental {
+		return execopt.StreamOptions{Incremental: cql.Some(execopt.IncrementalLimits{})}
+	}
+	return execopt.StreamOptions{}
 }

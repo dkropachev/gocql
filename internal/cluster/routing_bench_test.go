@@ -81,7 +81,7 @@ func BenchmarkRouting(b *testing.B) {
 						options.Latency.Enabled = true
 					}
 					if kind == "pinned" {
-						info.HostID = cql.Option[cql.UUID]{Value: routing.SnapshotData(m).InternalHosts[0].HostID, Set: true}
+						info.Target = cql.Some(metadata.Target{HostID: routing.SnapshotData(m).InternalHosts[0].HostID})
 					}
 					p := codecTestMust(implRouting.NewRoutingPolicy(options))
 					if kind == "latency" {

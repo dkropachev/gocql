@@ -107,6 +107,25 @@ func (p *PreparedStream[P, R]) Query(options StreamOptions) (*StreamQuery[P, R],
 	return q, nil
 }
 
+// DefaultsQuery returns a reusable stream query of p with p's defaults, the
+// options of a worker of a view, used as they are compiled: options.Options
+// is ignored. It fails with the error the view's defaults could not be laid
+// with.
+func (p *PreparedStream[P, R]) DefaultsQuery(options StreamOptions) (*StreamQuery[P, R], error) {
+	if p != nil && p.defaultsErr != nil {
+		return nil, p.defaultsErr
+	}
+	if p == nil || p.prepared == nil {
+		return nil, cqltype.TypeValidation("prepared stream", "nil handle")
+	}
+	q, err := newStreamQueryCompiled(p.prepared, p.decoder, options, p.defaults)
+	if err != nil {
+		return nil, err
+	}
+	q.plans.columns, q.plans.plan = p.columns, p.plan
+	return q, nil
+}
+
 func (p *PreparedStream[P, R]) BindMarkers() cql.Columns {
 	if p == nil {
 		return cql.Columns{}

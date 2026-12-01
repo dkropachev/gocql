@@ -57,7 +57,7 @@ that uses none of the cluster's hosts, such as one naming a datacenter the
 cluster lacks, fails `Connect` with its validation error.
 
 A request routed to a host that has no pool still runs: an
-`execopt.Options.Routing` policy or an `execopt.Options.HostID` that sends it
+`execopt.Options.Routing` policy or an `execopt.Options.Target` that sends it
 to another datacenter opens that host's pool, which the session then keeps
 and reconnects like any other. While the pool opens, the request goes on to
 the next route of its plan; when no route has a connection, it waits for the
@@ -68,11 +68,11 @@ never wait and allocate nothing for this.
 
 A custom `routing.Policy` implements Pick and Fallback against
 immutable `metadata.Snapshot` and `routing.Info` values. A request pinned to a
-host with `execopt.Options.HostID` goes there, to `ShardID` when set, without
-consulting the policy; it takes precedence over a `routing.SingleTarget`
-policy too. A pinned shard is strict: the request fails rather than use
-another shard of the host, unless `execopt.Options.AnyShardFallback` is set,
-just as for `SingleTarget` and `metadata.Target.AnyShardFallback`. The split
+host with `execopt.Options.Target`, a `cql.Option[metadata.Target]`, goes
+there, to the target's `ShardID` when set, without consulting the policy; it
+takes precedence over a `routing.SingleTarget` policy too. A pinned shard is
+strict: the request fails rather than use another shard of the host, unless
+the target's `AnyShardFallback` is set, just as for `SingleTarget`. The split
 serves the happy
 path, where the first route serves the request:
 
@@ -128,9 +128,9 @@ partitioners, as `WithPartitioner` does, and `routingtest.PartitionKey`
 encodes a key, so a custom `routing.TokenPartitioner` can be tested on its
 own.
 
-A request pinned with `execopt.Options.HostID` goes to that host without
-consulting the policy, so `Pick` and `Fallback` never see the `HostID`,
-`ShardID` and `AnyShardFallback` of a `routing.Info` set.
+A request pinned with `execopt.Options.Target` goes to that target without
+consulting the policy, so `Pick` and `Fallback` never see the `Target` of a
+`routing.Info` set.
 
 The session combines Pick and Fallback into the plan a request follows.
 `Plan.Next` lazily returns `metadata.Route` values; Pick and Next must not

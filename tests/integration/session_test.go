@@ -254,7 +254,7 @@ func TestSession(t *testing.T) {
 			created := false
 			runDDL := func(stmt string) {
 				t.Helper()
-				if _, e := s.UnpreparedExec(ctx, cql.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: stmt, Params: cql.NoParams}, cql.EmptyParams{}); e != nil {
+				if _, e := s.UnpreparedCommand(ctx, stmt); e != nil {
 					t.Fatal(e)
 				}
 			}
@@ -272,7 +272,7 @@ func TestSession(t *testing.T) {
 					return
 				}
 				defer cleanupSession.Close()
-				_, e = cleanupSession.UnpreparedExec(cleanup, cql.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: "DROP KEYSPACE " + ks, Params: cql.NoParams}, cql.EmptyParams{})
+				_, e = cleanupSession.UnpreparedCommand(cleanup, "DROP KEYSPACE "+ks)
 				if e != nil {
 					t.Error(e)
 				}

@@ -90,7 +90,6 @@ package gocql
 		gocql.Session method (*T) Metadata() *metadata.Snapshot
 		gocql.Session method (*T) Metrics() metrics.Snapshot
 		gocql.Session method (*T) MustCompileOptions(options execopt.Options) execopt.CompiledOptions
-		gocql.Session method (*T) Observer() observe.Hooks
 		gocql.Session method (*T) Prepare[P, R any](ctx context.Context, statement cql.Statement[P, R], options ...execopt.PrepareOptions) (*gocql.Prepared[P, R], error)
 		gocql.Session method (*T) PrepareStream[P, R any](ctx context.Context, statement cql.StreamStatement[P, R], options ...execopt.PrepareOptions) (*gocql.PreparedStream[P, R], error)
 		gocql.Session method (*T) RefreshMetadata(ctx context.Context) (*metadata.Snapshot, error)
@@ -1439,6 +1438,10 @@ package event
 package execopt
 	type execopt.CompiledOptions struct
 		execopt.CompiledOptions method (T) Values() execopt.Options
+	type execopt.IncrementalLimits struct
+		execopt.IncrementalLimits field MaxMetadataBytes int
+		execopt.IncrementalLimits field ReadAheadBytes int
+		execopt.IncrementalLimits field MaxTransformBytes int
 	type execopt.Options struct
 		execopt.Options field Consistency cql.Option[cql.Consistency]
 		execopt.Options field SerialConsistency cql.Option[cql.Consistency]
@@ -1452,26 +1455,19 @@ package execopt
 		execopt.Options field CQLTrace cql.Option[bool]
 		execopt.Options field CQLTraceSampler func(routing.Info) bool
 		execopt.Options field CustomPayload []cql.PayloadEntry
-		execopt.Options field HostID cql.Option[cql.UUID]
-		execopt.Options field ShardID cql.Option[uint32]
-		execopt.Options field AnyShardFallback cql.Option[bool]
+		execopt.Options field Target cql.Option[metadata.Target]
 		execopt.Options field Retry retry.Policy
 		execopt.Options field Routing routing.Policy
 		execopt.Options field Speculation retry.SpeculationPolicy
 		execopt.Options field Observer observe.Hooks
-		execopt.Options field NoSessionObserver cql.Option[bool]
+		execopt.Options field SessionObserver cql.Option[bool]
 	type execopt.PrepareOptions struct
 		execopt.PrepareOptions field Keyspace string
 		execopt.PrepareOptions field HostID cql.Option[cql.UUID]
-	type execopt.StreamLimits struct
-		execopt.StreamLimits field MaxMetadataBytes int64
-		execopt.StreamLimits field ReadAheadBytes int
-		execopt.StreamLimits field DiscardBytes int
-		execopt.StreamLimits field MaxTransformBytes int64
-		execopt.StreamLimits field MaxGrowBytes cql.Option[int64]
 	type execopt.StreamOptions struct
-		execopt.StreamOptions field Limits execopt.StreamLimits
-		execopt.StreamOptions field Incremental bool
+		execopt.StreamOptions field Incremental cql.Option[execopt.IncrementalLimits]
+		execopt.StreamOptions field DiscardBytes int
+		execopt.StreamOptions field MaxGrowBytes cql.Option[int]
 
 package metadata
 	type metadata.Aggregate struct
@@ -1919,11 +1915,9 @@ package routing
 		routing.Info field Keyspace string
 		routing.Info field Table string
 		routing.Info field Token cql.Option[int64]
-		routing.Info field ShardID cql.Option[uint32]
 		routing.Info field Consistency cql.Consistency
 		routing.Info field StatementKind cql.StatementKind
-		routing.Info field HostID cql.Option[cql.UUID]
-		routing.Info field AnyShardFallback bool
+		routing.Info field Target cql.Option[metadata.Target]
 	type routing.LatencyOptions struct
 		routing.LatencyOptions field Enabled bool
 		routing.LatencyOptions field ExclusionThreshold float64

@@ -42,6 +42,7 @@ import (
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	frm "github.com/scylladb/gocql/v2/internal/frame"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
+	"github.com/scylladb/gocql/v2/metadata"
 )
 
 func TestFraming(t *testing.T) {
@@ -244,7 +245,7 @@ func TestFraming(t *testing.T) {
 			}())
 			cassandraReadOne(t, session, prepared, int32(1), *func() *implSession.Options {
 				opaqueStorageValuexxxxxxx := new(implSession.Options)
-				opaqueStorageValuexxxxxxx.HostID = host
+				opaqueStorageValuexxxxxxx.Target = cql.Some(metadata.Target{HostID: host.Value})
 				implSession.OptionsData(opaqueStorageValuexxxxxxx).InternalConnection = conn
 				return opaqueStorageValuexxxxxxx
 			}())
@@ -256,7 +257,7 @@ func TestFraming(t *testing.T) {
 			implSession.InternalSetHostPrepared(preparedData(prepared).InternalState, host.Value, cached)
 			row := cassandraReadOne(t, session, prepared, int32(1), *func() *implSession.Options {
 				opaqueStorageValuexxxxxxxx := new(implSession.Options)
-				opaqueStorageValuexxxxxxxx.HostID = host
+				opaqueStorageValuexxxxxxxx.Target = cql.Some(metadata.Target{HostID: host.Value})
 				implSession.OptionsData(opaqueStorageValuexxxxxxxx).InternalConnection = conn
 				return opaqueStorageValuexxxxxxxx
 			}())

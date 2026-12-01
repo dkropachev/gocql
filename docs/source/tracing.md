@@ -128,7 +128,7 @@ cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithObserver(hooks).Bu
 ```
 
 Set the hooks for the session with `config.ConfigBuilder.WithObserver`;
-`Session.Observer` returns them. To run several, such as a tracer and a
+`Config.Observer` returns them. To run several, such as a tracer and a
 metrics exporter, combine them with `observe.Join`: each hook of the result
 calls the same hook of every argument in order, passes each `Request` the
 context the one before returned, and keeps a panic in one from skipping the
@@ -137,8 +137,8 @@ others.
 `execopt.Options.Observer` adds hooks to one execution: they are joined after
 the session's, as `observe.Join(session, extra)` would join them, so each
 hook calls the session's first and the added one gets the context the
-session's `Request` returned. Set `execopt.Options.NoSessionObserver` to leave
-the session's hooks out of the execution, so that only
+session's `Request` returned. Set `execopt.Options.SessionObserver` to
+`cql.Some(false)` to leave the session's hooks out of the execution, so that only
 `execopt.Options.Observer`, or nothing, observes it.
 
 Attempt hooks usually run on the goroutine that called the execution, the

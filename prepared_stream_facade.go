@@ -37,12 +37,7 @@ func (p *PreparedStream[P, R]) Worker(options ...execopt.StreamOptions) (*Stream
 	default:
 		return nil, tooManyStreamWorkerOptions()
 	}
-	internal := (*implSession.PreparedStream[P, R])(p)
-	if err := internal.DefaultsError(); err != nil {
-		return nil, err
-	}
-	values := internal.Defaults().Values()
-	q, err := internal.Query(implSession.StreamOptions{Options: values, Limits: streamLimits(o.Limits), Incremental: o.Incremental})
+	q, err := (*implSession.PreparedStream[P, R])(p).DefaultsQuery(implSession.StreamOptions{Limits: streamLimits(o), Incremental: o.Incremental.Set})
 	return (*StreamWorker[P, R])(q), err
 }
 
@@ -73,19 +68,24 @@ func (p *PreparedStream[P, R]) Info() PreparedInfo {
 }
 
 // defaultMaxGrowBytes is the per-row growth an unset
-// execopt.StreamLimits.MaxGrowBytes allows.
+// execopt.StreamOptions.MaxGrowBytes allows.
 const defaultMaxGrowBytes = 1 << 20
 
-// streamLimits is the internal form of limits, with an unset MaxGrowBytes
-// taking its default.
-func streamLimits(limits execopt.StreamLimits) implTransport.StreamLimits {
+// streamLimits is the internal form of the limits of o, with an unset
+// MaxGrowBytes taking its default; only an incremental stream has the
+// receive limits of IncrementalLimits.
+func streamLimits(o execopt.StreamOptions) implTransport.StreamLimits {
 	grow := int64(defaultMaxGrowBytes)
-	if limits.MaxGrowBytes.Set {
-		grow = limits.MaxGrowBytes.Value
+	if o.MaxGrowBytes.Set {
+		grow = int64(o.MaxGrowBytes.Value)
+	}
+	var l execopt.IncrementalLimits
+	if o.Incremental.Set {
+		l = o.Incremental.Value
 	}
 	return implTransport.StreamLimits{
-		MaxMetadataBytes: limits.MaxMetadataBytes, ReadAheadBytes: limits.ReadAheadBytes,
-		DiscardBytes: limits.DiscardBytes, MaxTransformBytes: limits.MaxTransformBytes,
+		MaxMetadataBytes: int64(l.MaxMetadataBytes), ReadAheadBytes: l.ReadAheadBytes,
+		DiscardBytes: o.DiscardBytes, MaxTransformBytes: int64(l.MaxTransformBytes),
 		MaxGrowBytes: grow,
 	}
 }

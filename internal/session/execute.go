@@ -290,7 +290,7 @@ func (s *InternalSessionRuntime) prepareTypedOnce(ctx context.Context, statement
 	}()
 	conn := options.privateStorage.InternalConnection
 	if conn == nil {
-		conn, err = s.Core.SelectTypedConn(ctx, routing2.Info{HostID: options.HostID, StatementKind: cql.OrdinaryStatement}, nil)
+		conn, err = s.Core.SelectTypedConn(ctx, routing2.Info{Target: cql.Option[metadata.Target]{Value: metadata.Target{HostID: options.HostID.Value}, Set: options.HostID.Set}, StatementKind: cql.OrdinaryStatement}, nil)
 	}
 	if err != nil {
 		return nil, false, err
@@ -838,9 +838,7 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 		}
 	}
 	request.routing.Consistency = resolved.InternalProfile.Consistency
-	request.routing.HostID = values.HostID
-	request.routing.ShardID = values.ShardID
-	request.routing.AnyShardFallback = values.AnyShardFallback.Value
+	request.routing.Target = values.Target
 	// SERIAL/LOCAL_SERIAL main consistency is a Paxos read. It is routed and
 	// retried like a conditional statement (strict replica order, no
 	// speculation, no client timestamp), but its result is ordinary rows, so
@@ -1389,7 +1387,7 @@ func (s *InternalSessionRuntime) pagePlan(request *InternalExecutionRequest, met
 // consulting the policy; any other first has the policy validated against
 // m. A built-in policy's plan uses storage and the request's tablet.
 func routePlan(policy routing.RoutingPolicy, info routing2.Info, m *routing.MetadataSnapshot, storage *routing.InternalLazyRoutingPlan, tablet *routing.InternalTabletLookup) (routing.QueryPlan, error) {
-	if info.HostID.Set {
+	if info.Target.Set {
 		return routing.PinnedPlan(info, m, storage), nil
 	}
 	if err := policy.Validate(m); err != nil {
@@ -1906,7 +1904,7 @@ func (s *InternalSessionRuntime) newAttempt(w *model.AttemptRequest, conn *trans
 	if opts.Now.Set && !version.NowInSeconds {
 		return cqltype.TypeValidation("now in seconds", "requires protocol v5")
 	}
-	*w = model.AttemptRequest{TabletVersionBlock: request.tabletVersionBlock, Statement: request.statement, Values: request.InternalValues.Framed, ValueCount: len(request.InternalValues.Cells), Consistency: consistency, PageSize: int(request.options.InternalProfile.PageSize), Keyspace: request.keyspace, Trace: request.cqlTrace, Payload: opts.CustomPayload}
+	*w = model.AttemptRequest{TabletVersionBlock: request.tabletVersionBlock, Statement: request.statement, Values: request.InternalValues.Framed, ValueCount: len(request.InternalValues.Cells), Consistency: consistency, PageSize: int(request.options.InternalProfile.PageSize), Keyspace: request.keyspace, Trace: request.cqlTrace, Payload: opts.CustomPayload, ValueNames: valueNames(request)}
 	if !version.QueryKeyspace {
 		w.Keyspace = ""
 	}

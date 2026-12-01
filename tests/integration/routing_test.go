@@ -470,8 +470,7 @@ func TestRouting(t *testing.T) {
 						hosts := session.Metadata().Hosts()
 						if len(hosts) > 0 && hosts[0].Shards > 1 {
 							values := options
-							values.HostID = cql.Option[cql.UUID]{Value: hosts[0].HostID, Set: true}
-							values.ShardID = cql.Option[uint32]{Value: uint32(attempt) % hosts[0].Shards, Set: true}
+							values.Target = cql.Some(metadata.Target{HostID: hosts[0].HostID, ShardID: cql.Some(uint32(attempt) % hosts[0].Shards)})
 							options = values
 						}
 					}
@@ -702,7 +701,7 @@ func TestRouting(t *testing.T) {
 					before := tabletAuthority(t, ctx, s, id, token.Value)
 					opts := execopt.Options{}
 					if attempt < 3 {
-						opts = execopt.Options{HostID: cql.Option[cql.UUID]{Value: implRouting.SnapshotData(implRouting.SnapshotOf(s.Metadata())).InternalHosts[attempt%len(implRouting.SnapshotData(implRouting.SnapshotOf(s.Metadata())).InternalHosts)].HostID, Set: true}}
+						opts = execopt.Options{Target: cql.Some(metadata.Target{HostID: implRouting.SnapshotData(implRouting.SnapshotOf(s.Metadata())).InternalHosts[attempt%len(implRouting.SnapshotData(implRouting.SnapshotOf(s.Metadata())).InternalHosts)].HostID})}
 					}
 					rows, err := read.Run(ctx, key, bindOptions(s, opts))
 					if err != nil {
