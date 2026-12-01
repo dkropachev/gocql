@@ -526,7 +526,7 @@ func (s *RowStream[R]) acquire(plan implRouting.QueryPlan) error {
 			return err
 		}
 		s.privateStorage.reservation = nil
-		s.privateStorage.prepared, err = request.source().onConn(s.privateStorage.ctx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, false, nil, request.InternalLogical.requestID())
+		s.privateStorage.prepared, err = request.source().onConn(s.privateStorage.ctx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, false, nil, request.InternalLogical.prepareCaller())
 		if err != nil {
 			return err
 		}
@@ -608,7 +608,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 				return err
 			}
 			s.privateStorage.reservation = nil
-			prepared, err := request.source().onConn(pagectx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, false, nil, request.InternalLogical.requestID())
+			prepared, err := request.source().onConn(pagectx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, false, nil, request.InternalLogical.prepareCaller())
 			if err != nil {
 				return err
 			}
@@ -642,7 +642,8 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		if response != nil {
 			traces = response.InternalInfo.CQLTraces()
 		}
-		event := routing.AttemptEvent{AttemptStart: start, Latency: time.Since(started), Err: err}
+		finished := time.Now()
+		event := routing.AttemptEvent{AttemptStart: start, Finished: finished, Latency: finished.Sub(started), Err: err}
 		attemptEnded(&event, request.partialBatch())
 		if len(traces) > 0 {
 			event.CQLTraceID = cql.Option[cql.UUID]{Value: traces[len(traces)-1].ID, Set: true}
@@ -749,7 +750,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			}
 			s.privateStorage.reservation = nil
 			s.privateStorage.retryTarget = &metadata.Target{HostID: conn.InternalHostID(), ShardID: cql.Option[uint32]{Set: implEndpoint.ScyllaHostFeaturesData(&conn.InternalScyllaSupported.ScyllaHostFeatures).InternalNrShards > 0, Value: uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard)}}
-			s.privateStorage.prepared, err = request.source().onConn(pagectx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, true, s.privateStorage.prepared, request.InternalLogical.requestID())
+			s.privateStorage.prepared, err = request.source().onConn(pagectx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, true, s.privateStorage.prepared, request.InternalLogical.prepareCaller())
 			if err != nil {
 				return err
 			}

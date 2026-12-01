@@ -248,10 +248,18 @@ func routingObservesLatency(policy routing.RoutingPolicy) bool {
 // attemptTarget is the host and shard an attempt on conn goes to.
 func attemptTarget(request *InternalExecutionRequest, conn *transport.Conn) metadata.Target {
 	target := metadata.Target{HostID: conn.InternalHostID(), ShardID: request.routing.Target.Value.ShardID}
-	if implEndpoint.ScyllaHostFeaturesData(&conn.InternalScyllaSupported.ScyllaHostFeatures).InternalNrShards > 0 {
-		target.ShardID = cql.Option[uint32]{Value: uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard), Set: true}
+	if shard := connShard(conn); shard.Set {
+		target.ShardID = shard
 	}
 	return target
+}
+
+// connShard returns the shard of conn, set when its host is shard-aware.
+func connShard(conn *transport.Conn) cql.Option[uint32] {
+	if implEndpoint.ScyllaHostFeaturesData(&conn.InternalScyllaSupported.ScyllaHostFeatures).InternalNrShards > 0 {
+		return cql.Option[uint32]{Value: uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard), Set: true}
+	}
+	return cql.Option[uint32]{}
 }
 
 // startDirectAttempt tells the request's observer, on the calling
@@ -273,7 +281,9 @@ func startDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn,
 //go:noinline
 func (s *InternalSessionRuntime) endDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, attempt int, consistency cql.Consistency, started time.Time, response *transport.InternalResponsePage, err error, end func(routing2.AttemptEvent)) {
 	location := conn.InternalLocation()
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Target: attemptTarget(request, conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}, Latency: time.Since(started), Err: err, CQLTraceID: responseTraceID(response)}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Target: attemptTarget(request, conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}, Err: err, CQLTraceID: responseTraceID(response)}
+	event.Finished = time.Now()
+	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event, request.partialBatch())
 	if end != nil {
 		perfAdd(1, 1)

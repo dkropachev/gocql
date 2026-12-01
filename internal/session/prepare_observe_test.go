@@ -11,6 +11,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	"github.com/scylladb/gocql/v2/internal/model"
 	"github.com/scylladb/gocql/v2/observe"
 )
@@ -18,10 +19,14 @@ import (
 // TestPrepareObserved checks that each PREPARE the session sends, for
 // Session.Prepare and again on a host, reaches the Prepare hook and the
 // session's metrics, failures included, and that only a PREPARE a request
-// sends names that request.
+// sends names that request. Each names the host's location and says when
+// it finished.
 func TestPrepareObserved(t *testing.T) {
 	s, conns, peers := runtimeTestSession(t, 1)
 	defer s.Close()
+	host := implEndpoint.HostInfoData(conns[0].InternalHost)
+	host.InternalDataCenter = "dc1"
+	host.InternalRack = "r1"
 	rt := InternalRuntimeFor(s)
 	var mu sync.Mutex
 	var starts []observe.PrepareStart
@@ -68,7 +73,7 @@ func TestPrepareObserved(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The host forgot the statement: request 42 prepares it again.
-	if _, err := rt.prepareForRequest(ctx, conns[0], state, model.EncodedValues{Columns: cql.NewColumns()}, true, nil, 42); err != nil {
+	if _, err := rt.prepareForRequest(ctx, conns[0], state, model.EncodedValues{Columns: cql.NewColumns()}, true, nil, prepareCaller{id: 42}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := rt.prepareTyped(ctx, "SELECT bad FROM ks.tbl", "ks", *options); err == nil {
@@ -97,10 +102,11 @@ func TestPrepareObserved(t *testing.T) {
 		requestID uint64
 	}{{"SELECT value FROM ks.tbl", false, false, 0}, {"SELECT value FROM ks.tbl", true, false, 42}, {"SELECT bad FROM ks.tbl", false, true, 0}} {
 		start, event := starts[i], events[i]
-		if start.Statement != want.statement || start.Keyspace != "ks" || start.Reprepare != want.reprepare || start.RequestID != want.requestID || start.HostID != conns[0].InternalHostID() || start.SessionID != s.ID() || start.Started.IsZero() {
+		if start.Statement != want.statement || start.Keyspace != "ks" || start.Reprepare != want.reprepare || start.RequestID != want.requestID || start.HostID != conns[0].InternalHostID() || start.SessionID != s.ID() || start.Started.IsZero() ||
+			start.Datacenter != "dc1" || start.Rack != "r1" || start.ShardID != connShard(conns[0]) {
 			t.Errorf("start %d = %+v, want %+v", i, start, want)
 		}
-		if (event.Err != nil) != want.failed || event.Latency < 0 {
+		if (event.Err != nil) != want.failed || event.Latency < 0 || !event.Finished.Equal(event.Started.Add(event.Latency)) {
 			t.Errorf("event %d = %+v, want failed %v", i, event, want.failed)
 		}
 	}

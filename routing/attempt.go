@@ -87,6 +87,10 @@ type AttemptStart struct {
 type AttemptEvent struct {
 	// Err is the attempt's error, or nil when it succeeded.
 	Err error
+	// Finished is when the attempt's response or failure arrived, or when
+	// the request stopped waiting for it; Finished minus Started is
+	// Latency.
+	Finished time.Time
 	AttemptStart
 	// Latency is how long the attempt took, from sending it to its
 	// response or its failure.

@@ -354,13 +354,33 @@ func (s *InternalSessionRuntime) prepareOnConn(ctx context.Context, conn *transp
 	return s.prepareOnConnExpected(ctx, conn, state, values, force, nil)
 }
 func (s *InternalSessionRuntime) prepareOnConnExpected(ctx context.Context, conn *transport.Conn, state *InternalPreparedState, values model.EncodedValues, force bool, failed *InternalHostPrepared) (*InternalHostPrepared, error) {
-	return s.prepareForRequest(ctx, conn, state, values, force, failed, 0)
+	return s.prepareForRequest(ctx, conn, state, values, force, failed, prepareCaller{})
 }
 
-// prepareForRequest is prepareOnConnExpected for the request requestID,
-// which the Prepare hook sees in observe.PrepareStart.RequestID when this
-// call starts the PREPARE; zero names no request.
-func (s *InternalSessionRuntime) prepareForRequest(ctx context.Context, conn *transport.Conn, state *InternalPreparedState, values model.EncodedValues, force bool, failed *InternalHostPrepared, requestID uint64) (*InternalHostPrepared, error) {
+// prepareCaller is the request a re-PREPARE is sent for, as its Prepare
+// hook sees it: ctx, the request's observer context (see logContext), and
+// id, its ID. The zero prepareCaller names no request, and the hook then
+// sees the context of the call that prepares.
+type prepareCaller struct {
+	ctx context.Context
+	id  uint64
+}
+
+// prepareCaller returns l's request as a re-PREPARE's Prepare hook sees it,
+// or the zero prepareCaller without a logical execution.
+func (l *logicalExecution) prepareCaller() prepareCaller {
+	if l == nil {
+		return prepareCaller{}
+	}
+	return prepareCaller{ctx: l.observerCtx, id: l.id}
+}
+
+// prepareForRequest is prepareOnConnExpected for the request caller names:
+// when this call starts the PREPARE, the Prepare hook sees caller.ctx, the
+// context the request's Request hook returned, as the Attempt and Retry
+// hooks do, and caller.id in observe.PrepareStart.RequestID. ctx bounds the
+// wait; it is the hook's context only for the zero caller.
+func (s *InternalSessionRuntime) prepareForRequest(ctx context.Context, conn *transport.Conn, state *InternalPreparedState, values model.EncodedValues, force bool, failed *InternalHostPrepared, caller prepareCaller) (*InternalHostPrepared, error) {
 	if err := transport.ContextError(ctx); err != nil {
 		return nil, err
 	}
@@ -395,12 +415,16 @@ func (s *InternalSessionRuntime) prepareForRequest(ctx context.Context, conn *tr
 		}
 		state.preparing[id] = flight
 		parameters := values.Columns
+		hookCtx := caller.ctx
+		if hookCtx == nil {
+			hookCtx = ctx
+		}
 		go func() {
 			defer rt.prepareWorkers.Done()
 			timeout := s.config.Metadata.RequestTimeout
 			sharedCtx, cancel := InternalExecutionContext(conn.InternalCtx, timeout)
 			defer cancel()
-			result, err := s.prepareHost(sharedCtx, ctx, conn, state, parameters, flight, requestID)
+			result, err := s.prepareHost(sharedCtx, hookCtx, conn, state, parameters, flight, caller.id)
 			state.InternalMu.Lock()
 			flight.result = result
 			flight.err = err
@@ -700,7 +724,7 @@ func (l *logicalExecution) failPage(started time.Time) {
 func (l *logicalExecution) startRequest(ctx context.Context) {
 	l.observerCtx = ctx
 	request := l.request
-	start := observe.RequestStart{ID: l.id, SessionID: l.rt.ID(), Started: l.started, Statement: request.statement, Routing: request.routing, PageSize: requestPageSize(request), CQLTrace: request.cqlTrace, Idempotent: request.isIdempotent()}
+	start := observe.RequestStart{ID: l.id, SessionID: l.rt.ID(), Started: l.started, Statement: request.statement, Routing: request.routing, PageSize: requestPageSize(request), CQLTrace: request.cqlTrace, Idempotent: request.isIdempotent(), Batch: request.batchKind()}
 	if source := request.InternalSource; source != nil && source.prepared() != nil {
 		start.Prepared = true
 	}
@@ -1285,7 +1309,9 @@ func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionReques
 		requestID = request.InternalLogical.id
 	}
 	location := conn.InternalLocation()
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative}, Latency: time.Since(started), Err: err, CQLTraceID: responseTraceID(response)}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative}, Err: err, CQLTraceID: responseTraceID(response)}
+	event.Finished = time.Now()
+	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event, request.partialBatch())
 	s.countAttemptEnd(request, conn, err)
 	if end != nil {
@@ -1956,13 +1982,13 @@ func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *
 		return nil, err
 	}
 	source := request.source()
-	prepared, err := source.onConn(ctx, s, conn, request.InternalValues, false, nil, request.InternalLogical.requestID())
+	prepared, err := source.onConn(ctx, s, conn, request.InternalValues, false, nil, request.InternalLogical.prepareCaller())
 	if err != nil {
 		return nil, err
 	}
 	setPrepared(wireRequest, prepared, conn)
 	if request.batch != nil {
-		wireRequest.Batch, err = s.prepareBatchAttempt(ctx, conn, request.batch, nil, request.InternalLogical.requestID())
+		wireRequest.Batch, err = s.prepareBatchAttempt(ctx, conn, request.batch, nil, request.InternalLogical.prepareCaller())
 		defer request.batch.releaseAttempt(wireRequest.Batch)
 		if err != nil {
 			return nil, err
@@ -1998,7 +2024,7 @@ func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *
 				response.Owner.Release()
 			}
 			if source.rejected(unprepared.StatementID, wireRequest.PreparedID) {
-				prepared, err = source.onConn(ctx, s, conn, request.InternalValues, true, prepared, request.InternalLogical.requestID())
+				prepared, err = source.onConn(ctx, s, conn, request.InternalValues, true, prepared, request.InternalLogical.prepareCaller())
 				if err != nil {
 					return nil, err
 				}
@@ -2006,10 +2032,10 @@ func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *
 				continue
 			}
 			if request.batch != nil {
-				if err = s.repairBatch(ctx, conn, request.batch, unprepared.StatementID, request.InternalLogical.requestID()); err != nil {
+				if err = s.repairBatch(ctx, conn, request.batch, unprepared.StatementID, request.InternalLogical.prepareCaller()); err != nil {
 					return nil, err
 				}
-				wireRequest.Batch, err = s.prepareBatchAttempt(ctx, conn, request.batch, wireRequest.Batch, request.InternalLogical.requestID())
+				wireRequest.Batch, err = s.prepareBatchAttempt(ctx, conn, request.batch, wireRequest.Batch, request.InternalLogical.prepareCaller())
 				if err != nil {
 					return nil, err
 				}

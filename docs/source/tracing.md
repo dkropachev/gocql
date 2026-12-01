@@ -109,8 +109,13 @@ one hook, a function the driver calls:
   `Session.Prepare`, and again when a request needs the statement prepared
   on a host that has not seen it or no longer knows it
   (`PrepareStart.Reprepare`). A steady stream of re-prepares points at a
-  host that keeps losing its prepared statements. Only the session's hooks
-  see PREPAREs. The `PrepareEvent` embeds the `PrepareStart`.
+  host that keeps losing its prepared statements. `PrepareStart` names the
+  host's `Datacenter` and `Rack` and, on a shard-aware host, the
+  connection's `ShardID`. A request's PREPARE gets the context the request's
+  `Request` hook returned, as its attempts do, so its span can be a child of
+  the request's. Only the session's hooks see PREPAREs. The `PrepareEvent`
+  embeds the `PrepareStart` and adds `Finished`, as `routing.AttemptEvent`
+  and `RequestEvent` do.
 - `Retry` is called after each failed attempt with the `retry.Attempt` the
   retry policy saw and the decision the driver carries out: the policy's,
   or `Stop` where the driver refused to replay an attempt that may have

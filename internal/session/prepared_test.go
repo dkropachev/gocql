@@ -1157,19 +1157,23 @@ func TestPrepared(t *testing.T) {
 			}()
 			profile := settings.InternalDefaultProfile()
 			profile.Retry = retryOnce{}
-			// The PREPARE the request sends carries its request's ID.
+			// The PREPARE the request sends carries its request's ID, and
+			// its Prepare hook sees the context the Request hook returned.
+			type spanKey struct{}
 			var requestID atomic.Uint64
 			var mu sync.Mutex
 			var prepares []observe.PrepareStart
+			var prepareSpans []any
 			rt := InternalRuntimeFor(s)
 			rt.config.Observer = observe.Hooks{
 				Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
 					requestID.Store(start.ID)
-					return ctx, nil
+					return context.WithValue(ctx, spanKey{}, "request span"), nil
 				},
-				Prepare: func(_ context.Context, start observe.PrepareStart) func(observe.PrepareEvent) {
+				Prepare: func(ctx context.Context, start observe.PrepareStart) func(observe.PrepareEvent) {
 					mu.Lock()
 					prepares = append(prepares, start)
+					prepareSpans = append(prepareSpans, ctx.Value(spanKey{}))
 					mu.Unlock()
 					return nil
 				},
@@ -1202,6 +1206,9 @@ func TestPrepared(t *testing.T) {
 			defer mu.Unlock()
 			if len(prepares) != 1 || !prepares[0].Reprepare || prepares[0].RequestID == 0 || prepares[0].RequestID != requestID.Load() {
 				t.Fatalf("PREPAREs %+v, want one re-prepare of request %d", prepares, requestID.Load())
+			}
+			if prepareSpans[0] != "request span" {
+				t.Fatalf("Prepare hook context carries %v, want the Request hook's", prepareSpans[0])
 			}
 			if spy.bytes.Load() != int64(4*len(input)) {
 				t.Fatal("canonical writer bytes", spy.bytes.Load())

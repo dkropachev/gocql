@@ -74,6 +74,12 @@ func (h *panicAttrs) take() []panicRecord {
 // TestObserverPanicAttributes checks that a hook's panic is logged naming
 // the hook, the request, when there is one, and the stack of the panic.
 func TestObserverPanicAttributes(t *testing.T) {
+	// The hook attribute names the observe.Hooks member, or the end
+	// function it returned, in one style, as the observe.Hooks doc lists them.
+	names := []string{implCluster.HookRequest, implCluster.HookRequestEnd, implCluster.HookAttempt, implCluster.HookAttemptEnd, implCluster.HookPrepare, implCluster.HookPrepareEnd, implCluster.HookRetry, implCluster.HookLearn, implCluster.HookCQLTraceSampler}
+	if got, want := strings.Join(names, " "), "Request RequestEnd Attempt AttemptEnd Prepare PrepareEnd Retry Learn CQLTraceSampler"; got != want {
+		t.Fatalf("hook names %q, want %q", got, want)
+	}
 	check := func(t *testing.T, logs *panicAttrs, requestID uint64, want ...string) {
 		t.Helper()
 		got := logs.take()
@@ -183,7 +189,7 @@ func TestObserverPanicAttributes(t *testing.T) {
 		}
 		// Session.Prepare's PREPARE belongs to no request.
 		check(t, logs, 0, implCluster.HookPrepare)
-		if _, err := rt.prepareForRequest(ctx, conns[0], state, model.EncodedValues{Columns: cql.NewColumns()}, true, nil, 42); err != nil {
+		if _, err := rt.prepareForRequest(ctx, conns[0], state, model.EncodedValues{Columns: cql.NewColumns()}, true, nil, prepareCaller{id: 42}); err != nil {
 			t.Fatal(err)
 		}
 		check(t, logs, 42, implCluster.HookPrepareEnd)

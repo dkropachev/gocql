@@ -161,13 +161,13 @@ func (s *Core) ObserveSafely(ctx context.Context, hook string, requestID uint64,
 // function one returned, that panicked.
 const (
 	HookRequest         = "Request"
-	HookRequestEnd      = "Request end"
+	HookRequestEnd      = "RequestEnd"
 	HookAttempt         = "Attempt"
-	HookAttemptEnd      = "Attempt end"
+	HookAttemptEnd      = "AttemptEnd"
 	HookPrepare         = "Prepare"
-	HookPrepareEnd      = "Prepare end"
+	HookPrepareEnd      = "PrepareEnd"
 	HookRetry           = "Retry"
-	HookLearn           = "routing Learn"
+	HookLearn           = "Learn"
 	HookCQLTraceSampler = "CQLTraceSampler"
 )
 
