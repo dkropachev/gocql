@@ -10,8 +10,8 @@ or `execopt.Options.Idempotent` when set), its
 `Consistency`, its `StatementKind` (`cql.ConditionalStatement` when it or a
 batch member is conditional), the kind of batch it sends (`Batch`, unset for a
 single statement), `ExecutionStatus`, which reports whether the attempt
-may have changed data (see [Errors](errors.md)), the `Target` host and shard
-it went to, the connection's `Address` and `AddrPort`, the host's
+may have changed data (see [Errors](errors.md)), the `HostID` and,
+on a shard-aware host, the `ShardID` it went to, the connection's `Address` and `AddrPort`, the host's
 `Datacenter` and `Rack`, its `Started` time, and the `RequestID`, `SessionID`
 and `Page`: these are the fields of the observer's `routing.AttemptStart`,
 which `retry.Attempt` embeds. It also carries the statement's `Keyspace` and `Table`, `Elapsed`, the time

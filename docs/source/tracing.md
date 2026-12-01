@@ -50,7 +50,7 @@ the event count stays the same for 200ms; `Info.Settled` reports whether it
 did, and is false when `ctx` or the 10s ended first. A `cqltrace.Fetcher`
 changes that wait with `Settle` (negative skips it), `MaxWait` (negative
 leaves only `ctx` to bound it), `Poll`, the poll interval (zero or negative
-means 100ms), and the read consistency. Its reads are never CQL traced
+means 100ms), and the read consistency, `Consistency`, ONE when unset. Its reads are never CQL traced
 themselves, so no sampler is asked about them, and they never
 speculate.
 When `ctx` ends or `MaxWait` passes before the session is ready, the error
@@ -114,7 +114,9 @@ one hook, a function the driver calls:
   host's `Datacenter` and `Rack` and, on a shard-aware host, the
   connection's `ShardID`. A request's PREPARE gets the context the request's
   `Request` hook returned, as its attempts do, so its span can be a child of
-  the request's. Only the session's hooks see PREPAREs. The `PrepareEvent`
+  the request's, and the hooks that observe the request's execution see
+  it, as they see its attempts; `Session.Prepare`'s PREPARE reaches the
+  session's hooks. The `PrepareEvent`
   embeds the `PrepareStart` and adds `Finished`, as `routing.AttemptEvent`
   and `RequestEvent` do.
 - `Retry` is called after each failed attempt with the `retry.Attempt` the
@@ -138,12 +140,13 @@ hooks := observe.Hooks{
 cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithObserver(hooks).Build()
 ```
 
-Set the hooks for the session with `config.ConfigBuilder.WithObserver`;
-`Config.Observer` returns them. To run several, such as a tracer and a
-metrics exporter, combine them with `observe.Join`: each hook of the result
-calls the same hook of every argument in order, passes each `Request` the
-context the one before returned, and keeps a panic in one from skipping the
-others.
+Set the hooks for the session with `config.ConfigBuilder.WithObserver`.
+To run several, such as a tracer and a metrics exporter, combine them with
+`observe.Join`: each hook of the result calls the same hook of every
+argument in order and the end functions they return in reverse order, so
+a span the first starts ends after the spans of later ones; it passes each
+`Request` the context the one before returned, and keeps a panic in one
+from skipping the others.
 
 `execopt.Options.Observer` adds hooks to one execution: they are joined after
 the session's, as `observe.Join(session, extra)` would join them, so each

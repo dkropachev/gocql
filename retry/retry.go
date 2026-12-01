@@ -49,12 +49,13 @@ func (a Action) String() string {
 //
 // It embeds the routing.AttemptStart the failed attempt began with, as an
 // observer's routing.AttemptEvent does: its Started, Address and AddrPort,
-// Datacenter and Rack, RequestID and SessionID, Page, Attempt, Target,
-// Consistency and Speculative, which a policy reads as a.Attempt, a.Target
-// and so on. Target, Address, AddrPort, Datacenter and Rack are zero when
-// the attempt failed before a connection was chosen, and Datacenter and Rack
-// also when the host has not reported a location; RequestID, SessionID and
-// Page are zero when unknown. A policy can, say, retry in the local
+// Datacenter and Rack, HostID and ShardID, RequestID and SessionID, Page,
+// Attempt, Consistency and Speculative, which a policy reads as a.Attempt,
+// a.HostID and so on. HostID, ShardID, Address, AddrPort, Datacenter and
+// Rack are zero when the attempt failed before a connection was chosen,
+// ShardID also on a host that is not shard-aware, and Datacenter and Rack
+// when the host has not reported a location; RequestID, SessionID and Page
+// are zero when unknown. A policy can, say, retry in the local
 // datacenter only, or match its log line with the request's events by
 // SessionID and RequestID.
 //

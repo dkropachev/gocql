@@ -623,8 +623,8 @@ func (b *ConfigBuilder) WithLogRateLimit(window time.Duration) *ConfigBuilder {
 // WithObserver installs hooks that observe every request, attempt, retry
 // and PREPARE of the session. Each call replaces the hooks an earlier one
 // installed; to install several, combine them with observe.Join. An
-// execution's execopt.Options.Observer runs with them, except for PREPAREs,
-// which only these hooks see. The zero Hooks observes nothing. Default none.
+// execution's execopt.Options.Observer runs with them, the PREPAREs its
+// request sends included. The zero Hooks observes nothing. Default none.
 func (b *ConfigBuilder) WithObserver(hooks observe.Hooks) *ConfigBuilder {
 	b.settings.Observer = hooks
 	return b
@@ -679,16 +679,6 @@ func (c Config) String() string {
 		fmt.Fprintf(&w, " consistency=%v page timeout=%v execution timeout=%v page size=%d default idempotence=%t", p.Consistency, p.PageTimeout, p.ExecutionTimeout, p.PageSize, p.Idempotent)
 	}
 	return w.String()
-}
-
-// Observer returns the hooks WithObserver chose, which every execution of a
-// session connected with c calls unless its execopt.Options.SessionObserver
-// is cql.Some(false); the zero Hooks without them or for the zero Config.
-func (c Config) Observer() observe.Hooks {
-	if c.settings == nil {
-		return observe.Hooks{}
-	}
-	return c.settings.Observer
 }
 
 // resolved returns the settings to connect with, or an error for the zero

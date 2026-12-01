@@ -111,3 +111,69 @@ func TestPrepareObserved(t *testing.T) {
 		}
 	}
 }
+
+// TestRequestPrepareUsesExecutionHooks checks that a PREPARE a request sends
+// reaches that execution's Prepare hook, the set its Attempt and Retry hooks
+// come from, so execopt.Options.Observer with SessionObserver
+// cql.Some(false) keeps the session's hook out, while Session.Prepare keeps
+// the session's.
+func TestRequestPrepareUsesExecutionHooks(t *testing.T) {
+	s, conns, peers := runtimeTestSession(t, 1)
+	defer s.Close()
+	rt := InternalRuntimeFor(s)
+	var mu sync.Mutex
+	seen := map[string][]uint64{}
+	record := func(name string) observe.Hooks {
+		return observe.Hooks{Prepare: func(_ context.Context, start observe.PrepareStart) func(observe.PrepareEvent) {
+			mu.Lock()
+			seen[name] = append(seen[name], start.RequestID)
+			mu.Unlock()
+			return nil
+		}}
+	}
+	rt.config.Observer = record("session")
+	rt.observerHooks = &rt.config.Observer
+	execution := record("execution")
+
+	columns := cql.NewColumns(cql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "value", Type: cql.BlobType})
+	served := make(chan error, 1)
+	go func() {
+		for i := range 3 {
+			_, stream, _, err := readRequest(peers[0])
+			if err != nil {
+				served <- err
+				return
+			}
+			if _, err := peers[0].Write(typedTestResponse(t, 4, stream, preparedBody([]byte{byte(i + 1)}, cql.NewColumns(), columns))); err != nil {
+				served <- err
+				return
+			}
+		}
+		served <- nil
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	options := new(PrepareOptions)
+	PrepareOptionsData(options).InternalConnection = conns[0]
+	state, err := rt.prepareTyped(ctx, "SELECT value FROM ks.tbl", "ks", *options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Request 7 runs with its own hooks only; request 8 with none.
+	for _, l := range []*logicalExecution{{id: 7, observerCtx: ctx, hooks: &execution}, {id: 8, observerCtx: ctx}} {
+		if _, err := rt.prepareForRequest(ctx, conns[0], state, model.EncodedValues{Columns: cql.NewColumns()}, true, nil, l.prepareCaller()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got := seen["session"]; len(got) != 1 || got[0] != 0 {
+		t.Errorf("session hook saw requests %v, want only Session.Prepare's 0", got)
+	}
+	if got := seen["execution"]; len(got) != 1 || got[0] != 7 {
+		t.Errorf("execution hook saw requests %v, want [7]", got)
+	}
+}

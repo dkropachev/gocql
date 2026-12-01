@@ -1564,7 +1564,7 @@ func (o *v2TabletAttemptObserver) ObserveAttempt(event routing.AttemptEvent) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if event.Err == nil {
-		o.targets = append(o.targets, event.Target)
+		o.targets = append(o.targets, metadata.Target{HostID: event.HostID, ShardID: event.ShardID})
 	}
 }
 

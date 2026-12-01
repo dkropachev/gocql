@@ -147,7 +147,6 @@ package config
 		config.Compression method (*T) UnmarshalText(text []byte) error
 	type config.Config struct
 		config.Config method (T) Defaults() execopt.Options
-		config.Config method (T) Observer() observe.Hooks
 		config.Config method (T) String() string
 	type config.ConfigBuilder struct
 		config.ConfigBuilder method (*T) Build() (config.Config, error)
@@ -978,11 +977,12 @@ package cqlerr
 		cqlerr.AttemptFailure field AddrPort net/netip.AddrPort
 		cqlerr.AttemptFailure field Datacenter string
 		cqlerr.AttemptFailure field Rack string
+		cqlerr.AttemptFailure field HostID cql.UUID
+		cqlerr.AttemptFailure field ShardID cql.Option[uint32]
 		cqlerr.AttemptFailure field RequestID uint64
 		cqlerr.AttemptFailure field SessionID cql.UUID
 		cqlerr.AttemptFailure field Page int
 		cqlerr.AttemptFailure field Attempt int
-		cqlerr.AttemptFailure field Target metadata.Target
 		cqlerr.AttemptFailure field Consistency cql.Consistency
 		cqlerr.AttemptFailure field CQLTraceID cql.Option[cql.UUID]
 		cqlerr.AttemptFailure field ExecutionStatus cqlerr.ExecutionStatus
@@ -1288,7 +1288,7 @@ package cqltrace
 		cqltrace.Fetcher field MaxWait time.Duration
 		cqltrace.Fetcher field Poll time.Duration
 		cqltrace.Fetcher field Settle time.Duration
-		cqltrace.Fetcher field Consistency cql.Consistency
+		cqltrace.Fetcher field Consistency cql.Option[cql.Consistency]
 		cqltrace.Fetcher method (T) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRef) (cqltrace.Info, error)
 		cqltrace.Fetcher method (T) FetchAll(ctx context.Context, s *gocql.Session, refs []cql.CQLTraceRef) ([]cqltrace.Info, error)
 	type cqltrace.Info struct
@@ -1303,7 +1303,6 @@ package cqltrace
 		cqltrace.Info field RequestSize cql.Option[int32]
 		cqltrace.Info field ResponseSize cql.Option[int32]
 		cqltrace.Info field Ref cql.CQLTraceRef
-		cqltrace.Info field ID cql.UUID
 		cqltrace.Info field Settled bool
 		cqltrace.Info method (T) Nodes() []net/netip.Addr
 		cqltrace.Info method (T) String() string
@@ -1808,7 +1807,7 @@ package observe
 		observe.RequestEvent field Values observe.BoundValues
 		observe.RequestEvent field Routing routing.Info
 		observe.RequestEvent field SessionID cql.UUID
-		observe.RequestEvent field ID uint64
+		observe.RequestEvent field RequestID uint64
 		observe.RequestEvent field PageSize int
 		observe.RequestEvent field CQLTrace bool
 		observe.RequestEvent field Prepared bool
@@ -1823,7 +1822,7 @@ package observe
 		observe.RequestStart field Values observe.BoundValues
 		observe.RequestStart field Routing routing.Info
 		observe.RequestStart field SessionID cql.UUID
-		observe.RequestStart field ID uint64
+		observe.RequestStart field RequestID uint64
 		observe.RequestStart field PageSize int
 		observe.RequestStart field CQLTrace bool
 		observe.RequestStart field Prepared bool
@@ -1844,11 +1843,12 @@ package retry
 		retry.Attempt field Datacenter string
 		retry.Attempt field Rack string
 		retry.Attempt field AddrPort net/netip.AddrPort
+		retry.Attempt field HostID cql.UUID
+		retry.Attempt field ShardID cql.Option[uint32]
 		retry.Attempt field RequestID uint64
 		retry.Attempt field SessionID cql.UUID
 		retry.Attempt field Page int
 		retry.Attempt field Attempt int
-		retry.Attempt field Target metadata.Target
 		retry.Attempt field Consistency cql.Consistency
 		retry.Attempt field Speculative bool
 		retry.Attempt field InFlight int
@@ -1914,11 +1914,12 @@ package routing
 		routing.AttemptEvent field Datacenter string
 		routing.AttemptEvent field Rack string
 		routing.AttemptEvent field AddrPort net/netip.AddrPort
+		routing.AttemptEvent field HostID cql.UUID
+		routing.AttemptEvent field ShardID cql.Option[uint32]
 		routing.AttemptEvent field RequestID uint64
 		routing.AttemptEvent field SessionID cql.UUID
 		routing.AttemptEvent field Page int
 		routing.AttemptEvent field Attempt int
-		routing.AttemptEvent field Target metadata.Target
 		routing.AttemptEvent field Consistency cql.Consistency
 		routing.AttemptEvent field Speculative bool
 		routing.AttemptEvent field Latency time.Duration
@@ -1933,11 +1934,12 @@ package routing
 		routing.AttemptStart field Datacenter string
 		routing.AttemptStart field Rack string
 		routing.AttemptStart field AddrPort net/netip.AddrPort
+		routing.AttemptStart field HostID cql.UUID
+		routing.AttemptStart field ShardID cql.Option[uint32]
 		routing.AttemptStart field RequestID uint64
 		routing.AttemptStart field SessionID cql.UUID
 		routing.AttemptStart field Page int
 		routing.AttemptStart field Attempt int
-		routing.AttemptStart field Target metadata.Target
 		routing.AttemptStart field Consistency cql.Consistency
 		routing.AttemptStart field Speculative bool
 	type routing.Builtin struct

@@ -57,9 +57,10 @@ func (rt *InternalSessionRuntime) countAttemptEnd(request *InternalExecutionRequ
 
 // startPrepare counts a PREPARE of statement in keyspace that is about to
 // be sent on conn for the request requestID, zero for none, and tells the
-// session's Prepare hook, with ctx. It
+// Prepare hook of hooks, the request's execution's or, for
+// Session.Prepare, the session's, with ctx. It
 // returns the function to call with the PREPARE's error once it ends.
-func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, conn *transport.Conn, statement, keyspace string, reprepare bool, requestID uint64) func(error) {
+func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, hooks *observe.Hooks, conn *transport.Conn, statement, keyspace string, reprepare bool, requestID uint64) func(error) {
 	rt.prepares.Add(1)
 	if reprepare {
 		rt.reprepares.Add(1)
@@ -67,7 +68,7 @@ func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, conn *transp
 	var end func(observe.PrepareEvent)
 	var start observe.PrepareStart
 	started := time.Now()
-	if hooks := rt.observerHooks; hooks != nil && hooks.Prepare != nil {
+	if hooks != nil && hooks.Prepare != nil {
 		location := conn.InternalLocation()
 		start = observe.PrepareStart{Started: started, Statement: statement, Keyspace: keyspace, Address: conn.Address(), AddrPort: conn.AddrPort(), HostID: conn.InternalHostID(), Datacenter: location.Datacenter, Rack: location.Rack, ShardID: connShard(conn), SessionID: rt.ID(), RequestID: requestID, Reprepare: reprepare}
 		rt.ObserveSafely(ctx, implCluster.HookPrepare, requestID, func() { end = hooks.Prepare(ctx, start) })

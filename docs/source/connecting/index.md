@@ -161,9 +161,9 @@ reads, err := session.CompileOptions(execopt.Options{
 })
 ```
 
-`Config.Observer` returns the hooks `WithObserver` chose, which every
-execution calls unless its `execopt.Options.SessionObserver` is
-`cql.Some(false)`. `Metadata.IgnoreEvents` lists the server
+Every execution calls the hooks `WithObserver` chose unless its
+`execopt.Options.SessionObserver` is `cql.Some(false)`.
+`Metadata.IgnoreEvents` lists the server
 events the session does not listen for; empty listens for all.
 
 `WithContactPoints` replaces the contact points. Slice arguments are copied,

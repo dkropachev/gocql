@@ -198,7 +198,7 @@ func TestObserver(t *testing.T) {
 					trace, err := cqltrace.Fetch(ctx, session, ref)
 					cancel()
 					require.NoError(t, err)
-					require.Equal(t, ref.ID, trace.ID)
+					require.Equal(t, ref.ID, trace.Ref.ID)
 					require.NotEmpty(t, trace.Events)
 					require.True(t, trace.Settled)
 				}
@@ -286,7 +286,7 @@ func TestObserver(t *testing.T) {
 			for _, ref := range append(inserted.CQLTraces(), selected.CQLTraces()...) {
 				info, err := cqltrace.Fetch(ctx, session, ref)
 				require.NoError(t, err)
-				require.Equal(t, ref.ID, info.ID)
+				require.Equal(t, ref.ID, info.Ref.ID)
 				require.True(t, info.Coordinator.IsValid(), "trace coordinator missing")
 				require.False(t, info.Started.IsZero(), "trace start missing")
 				require.NotEmpty(t, info.Request, "trace request missing")

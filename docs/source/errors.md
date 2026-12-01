@@ -155,8 +155,8 @@ last attempt's error, the caller's cancellation, or a failure before any
 attempt. `FinalAttempt()` returns the attempt whose error is `Err`, and
 reports false when the caller's context or the driver's timeout ended the
 request, or nothing was sent. `Attempts` lists every failed attempt with its
-host address (`Address`, and `AddrPort` as an IP address and port), host and
-shard (`Target`), the host's `Datacenter` and `Rack`, the `RequestID`,
+host address (`Address`, and `AddrPort` as an IP address and port), host
+(`HostID`) and, on a shard-aware host, shard (`ShardID`), the host's `Datacenter` and `Rack`, the `RequestID`,
 `SessionID` and `Page` the observer's `routing.AttemptStart` reported for it,
 consistency, execution status, whether it was
 speculative, how long it ran (`Latency`), error and, when the request ran with
@@ -194,9 +194,11 @@ _, err := insert.Exec(ctx, row)
 if failure, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
 	log.Printf("stopped: %v (%s)", failure.Err, failure.ExecutionStatus())
 	for _, a := range failure.Attempts {
-		// Target prints as "<host ID>/shard3", or the host ID alone.
+		// The target prints as "<host ID>/shard3", or the host ID alone:
+		// ShardID is set only on a shard-aware host.
+		target := metadata.Target{HostID: a.HostID, ShardID: a.ShardID}
 		log.Printf("attempt %d: %s (%s) in %s/%s at %s: %s: %v",
-			a.Attempt, a.Target, a.Address, a.Datacenter, a.Rack, a.Consistency, a.ExecutionStatus, a.Err)
+			a.Attempt, target, a.Address, a.Datacenter, a.Rack, a.Consistency, a.ExecutionStatus, a.Err)
 	}
 }
 ```
@@ -267,8 +269,9 @@ attempt's own error. Build a server error with its type, such as
 without a type, `cqlerr.NewOtherServerError(code, message)`, and give it the message and
 warnings a server would send with `cqlerr.WithServerMessage(err, message,
 warnings...)`, which keeps its type. A successful call names its coordinator host
-in `Result.HostID`; an `observe.Hooks` attempt hook sees the shard of every attempt in
-`AttemptEvent.Target`.
+in `Result.HostID`; an `observe.Hooks` attempt hook sees the host and, on a
+shard-aware host, the shard of every attempt in `AttemptEvent.HostID` and
+`ShardID`.
 
 ## Connecting
 

@@ -622,13 +622,10 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		wireRequest.Lease = request.InternalOwner.InternalWriterLease(request.InternalValues.Framed)
 		observed := request.source().observe()
 		conn := s.privateStorage.reservation.InternalConn
-		target := metadata.Target{HostID: conn.InternalHostID()}
-		if implEndpoint.ScyllaHostFeaturesData(&conn.InternalScyllaSupported.ScyllaHostFeatures).InternalNrShards > 0 {
-			target.ShardID = cql.Option[uint32]{Set: true, Value: uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard)}
-		}
+		hostID := conn.InternalHostID()
 		started := time.Now()
 		location := conn.InternalLocation()
-		start := routing.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Target: target, Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}
+		start := routing.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, HostID: hostID, ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}
 		var end func(routing.AttemptEvent)
 		if request.InternalLogical.observesAttempts() {
 			end = request.InternalLogical.startAttempt(start)
@@ -657,7 +654,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		s.privateStorage.mu.Lock()
 		s.privateStorage.info.Result.Attempts++
 		s.privateStorage.info.Result.AttemptLatency += event.Latency
-		s.privateStorage.info.Result.HostID = event.Target.HostID
+		s.privateStorage.info.Result.HostID = event.HostID
 		s.privateStorage.info.Result.Address, s.privateStorage.info.Result.AddrPort = event.Address, event.AddrPort
 		s.privateStorage.info.Result.AchievedConsistency = cql.Some(consistency)
 
@@ -674,7 +671,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		tracedOK := err == nil && len(traces) > 0
 		all := s.privateStorage.info.Result.CQLTraces()
 		for _, trace := range traces {
-			trace.HostID, trace.Page, trace.Attempt, trace.Failed = target.HostID, int(request.page), attempt, err != nil
+			trace.HostID, trace.Page, trace.Attempt, trace.Failed = hostID, int(request.page), attempt, err != nil
 			all = append(all, trace)
 		}
 		codec.SetDiagnostics(&s.privateStorage.info.Result, warnings, all, payload)

@@ -1167,7 +1167,7 @@ func TestPrepared(t *testing.T) {
 			rt := InternalRuntimeFor(s)
 			rt.config.Observer = observe.Hooks{
 				Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-					requestID.Store(start.ID)
+					requestID.Store(start.RequestID)
 					return context.WithValue(ctx, spanKey{}, "request span"), nil
 				},
 				Prepare: func(ctx context.Context, start observe.PrepareStart) func(observe.PrepareEvent) {
