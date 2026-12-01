@@ -25,7 +25,7 @@ type statementSource interface {
 	// onConn returns the statement's prepared entry on conn, preparing it
 	// first when needed or when force is set; failed names the entry an
 	// UNPREPARED answer rejected. CQL text has no entry and returns nil.
-	onConn(ctx context.Context, rt *InternalSessionRuntime, conn *transport.Conn, values model.EncodedValues, force bool, failed *InternalHostPrepared) (*InternalHostPrepared, error)
+	onConn(ctx context.Context, rt *InternalSessionRuntime, conn *transport.Conn, values model.EncodedValues, force bool, failed *InternalHostPrepared, requestID uint64) (*InternalHostPrepared, error)
 	// rejected reports whether an UNPREPARED answer naming id rejected the
 	// statement sent with the prepared ID sent, so that re-preparing it can
 	// repair the attempt. It takes the ID, not the request: an interface
@@ -42,7 +42,7 @@ func (cqlText) prepared() *InternalPreparedState { return nil }
 func (cqlText) token([]model.EncodedCell) (cql.Option[int64], error) {
 	return cql.Option[int64]{}, nil
 }
-func (cqlText) onConn(context.Context, *InternalSessionRuntime, *transport.Conn, model.EncodedValues, bool, *InternalHostPrepared) (*InternalHostPrepared, error) {
+func (cqlText) onConn(context.Context, *InternalSessionRuntime, *transport.Conn, model.EncodedValues, bool, *InternalHostPrepared, uint64) (*InternalHostPrepared, error) {
 	return nil, nil
 }
 func (cqlText) rejected(_, _ []byte) bool { return false }
@@ -85,8 +85,8 @@ func (p preparedSource) token(cells []model.EncodedCell) (cql.Option[int64], err
 	state := p.state
 	return routing.InternalComputeRoutingToken(cells, state.InternalInfo.PartitionKeyIndexes, state.InternalSession.CapturedRoutingPartitioner(state.partitioner))
 }
-func (p preparedSource) onConn(ctx context.Context, rt *InternalSessionRuntime, conn *transport.Conn, values model.EncodedValues, force bool, failed *InternalHostPrepared) (*InternalHostPrepared, error) {
-	return rt.prepareOnConnExpected(ctx, conn, p.state, values, force, failed)
+func (p preparedSource) onConn(ctx context.Context, rt *InternalSessionRuntime, conn *transport.Conn, values model.EncodedValues, force bool, failed *InternalHostPrepared, requestID uint64) (*InternalHostPrepared, error) {
+	return rt.prepareForRequest(ctx, conn, p.state, values, force, failed, requestID)
 }
 func (preparedSource) rejected(id, sent []byte) bool {
 	return bytes.Equal(id, sent)

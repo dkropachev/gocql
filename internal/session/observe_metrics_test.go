@@ -8,10 +8,12 @@ import (
 	"encoding/binary"
 	"net"
 	"net/netip"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/binding"
@@ -413,10 +415,14 @@ func TestCQLTraceSampler(t *testing.T) {
 // TestObserverEventsCarryStartAndLocation checks that a RequestEvent carries
 // the start its hook received, values included, so one end function serves
 // every request, and that an attempt's start and the routing policy's event
-// carry the host's datacenter and rack.
+// carry the host's datacenter and rack and the session's ID.
 func TestObserverEventsCarryStartAndLocation(t *testing.T) {
 	s, conns, peers := runtimeTestSession(t, 1)
 	defer s.Close()
+	// The test session has no ID; give it one so that a zero SessionID
+	// fails.
+	id := reflect.ValueOf(implCluster.SessionData(s)).Elem().FieldByName("id")
+	reflect.NewAt(id.Type(), unsafe.Pointer(id.UnsafeAddr())).Elem().Set(reflect.ValueOf(cql.UUID{15: 9}))
 	host := implEndpoint.HostInfoData(conns[0].InternalHost)
 	host.InternalDataCenter = "dc1"
 	host.InternalRack = "r1"
@@ -445,5 +451,8 @@ func TestObserverEventsCarryStartAndLocation(t *testing.T) {
 	}
 	if attempt.Datacenter != "dc1" || attempt.Rack != "r1" {
 		t.Fatalf("AttemptStart in %q/%q, want dc1/r1", attempt.Datacenter, attempt.Rack)
+	}
+	if attempt.SessionID != (cql.UUID{15: 9}) || attempt.SessionID != s.ID() || attempt.RequestID != ended.ID {
+		t.Fatalf("AttemptStart of session %v request %d, want session %v request %d", attempt.SessionID, attempt.RequestID, s.ID(), ended.ID)
 	}
 }

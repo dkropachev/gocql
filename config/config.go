@@ -581,8 +581,9 @@ func (b *ConfigBuilder) WithStartup(startup Startup) *ConfigBuilder {
 	return b
 }
 
-// WithLogger receives the driver's structured log records. Default slog.Default().
-// Use slog.New(slog.DiscardHandler) to silence the driver, or a Debug-level handler for
+// WithLogger receives the driver's structured log records. Default:
+// slog.Default() as of Connect; a later slog.SetDefault doesn't apply to the
+// session. Use slog.New(slog.DiscardHandler) to silence the driver, or a Debug-level handler for
 // per-connection detail. To log through a *log.Logger l at level lvl, pass
 //
 //	slog.New(slog.NewTextHandler(l.Writer(), &slog.HandlerOptions{Level: lvl}))
@@ -604,9 +605,11 @@ func (b *ConfigBuilder) WithLogRateLimit(window time.Duration) *ConfigBuilder {
 	return b
 }
 
-// WithObserver installs hooks that observe every request and attempt of the
-// session; observe.Join combines several. The zero Hooks observes nothing.
-// Default none.
+// WithObserver installs hooks that observe every request, attempt, retry
+// and PREPARE of the session. Each call replaces the hooks an earlier one
+// installed; to install several, combine them with observe.Join. An
+// execution's execopt.Options.Observer runs with them, except for PREPAREs,
+// which only these hooks see. The zero Hooks observes nothing. Default none.
 func (b *ConfigBuilder) WithObserver(hooks observe.Hooks) *ConfigBuilder {
 	b.settings.Observer = hooks
 	return b

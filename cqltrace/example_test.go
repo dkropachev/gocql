@@ -5,7 +5,6 @@ package cqltrace_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"sync/atomic"
@@ -14,7 +13,6 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
-	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/cqltrace"
 	"github.com/scylladb/gocql/v2/execopt"
 	"github.com/scylladb/gocql/v2/observe"
@@ -51,8 +49,8 @@ func ExampleFetch() {
 	}
 }
 
-// A failed request's attempts are traced too: the ExecutionError's Result
-// names their trace sessions, and FetchAll reads them all.
+// A failed request's attempts are traced too: the Result returned with the
+// error names their trace sessions, and FetchAll reads them all.
 func ExampleFetchAll() {
 	ctx := context.Background()
 	cfg, err := config.New(config.ScyllaV4, "localhost:9042").Build()
@@ -69,14 +67,13 @@ func ExampleFetchAll() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	_, err = session.UnpreparedExec(ctx, insert, 42, traced)
-	failure, ok := errors.AsType[*cqlerr.ExecutionError](err)
-	if !ok {
+	result, err := session.UnpreparedExec(ctx, insert, 42, traced)
+	if err == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	infos, err := cqltrace.FetchAll(ctx, session, failure.Result.CQLTraces())
+	infos, err := cqltrace.FetchAll(ctx, session, result.CQLTraces())
 	if err != nil {
 		log.Print(err) // the sessions that could not be read hold only their ID
 	}

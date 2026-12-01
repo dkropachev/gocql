@@ -31,6 +31,13 @@ type PrepareStart struct {
 	HostID cql.UUID
 	// SessionID identifies the session, as RequestStart.SessionID does.
 	SessionID cql.UUID
+	// RequestID is the ID of the request whose execution sends the
+	// PREPARE, as RequestStart.ID names it, when a request prepares its
+	// statement again on a host, and zero for the PREPARE of
+	// Session.Prepare, which belongs to no request. When concurrent
+	// requests need the same PREPARE, one is sent, under the ID of the
+	// request that started it.
+	RequestID uint64
 	// Reprepare reports that the session had already prepared the
 	// statement: it is now preparing it on a host that has not seen it, or
 	// again on a host that answered that it no longer knows it, such as

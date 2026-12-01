@@ -34,6 +34,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/link"
 	"github.com/scylladb/gocql/v2/metadata"
+	"github.com/scylladb/gocql/v2/retry"
 )
 
 // Info is one CQL trace session: a row of system_traces.sessions and its
@@ -148,7 +149,8 @@ type Fetcher struct {
 	// wait. A session not ready within it fails with ErrNotReady, which
 	// errors.Is also matches with context.DeadlineExceeded.
 	MaxWait time.Duration
-	// Poll is the wait between readiness checks. Zero means 100ms.
+	// Poll is the wait between readiness checks. Zero or negative means
+	// 100ms.
 	Poll time.Duration
 	// Settle is how long a ready trace session's event count must stay the
 	// same before Fetch returns, so that events nodes write late are
@@ -177,10 +179,10 @@ func FetchAll(ctx context.Context, s *gocql.Session, refs []cql.CQLTraceRef) ([]
 }
 
 // FetchAll reads the trace session of every reference in refs, in order, as
-// Fetch reads one: the sessions cql.Result.CQLTraces lists, or a failed
-// execution's cqlerr.ExecutionError.Result.CQLTraces. It returns one Info per
-// reference, also for a session it could not read, which holds only its Ref
-// and ID, and the errors of those sessions joined, each naming its session; a
+// Fetch reads one: the sessions cql.Result.CQLTraces lists, also on the
+// Result a failed execution returns alongside its error. It returns one Info
+// per reference, also for a session it could not read, which holds only its
+// Ref and ID, and the errors of those sessions joined, each naming its session; a
 // session that fails does not keep the later ones from being read. Once ctx
 // ends, the remaining sessions fail with ErrNotReady; f.MaxWait bounds each
 // session's wait apart.
@@ -223,7 +225,9 @@ var compileUntracked = link.Get[func(*gocql.Session, execopt.Options) (execopt.C
 // the host is down or has no connection, the reads that follow are routed
 // as the session's default profile routes them, to any replica; a ref
 // without a HostID is routed that way from the start. The reads run without
-// the session's observe.Hooks and are not counted in its metrics.
+// the session's observe.Hooks and are not counted in its metrics. They are
+// never CQL traced, so the profile's CQL trace sampler is not asked about
+// them, and they never speculate.
 func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRef) (Info, error) {
 	id := ref.ID
 	empty := Info{ID: id, Ref: ref}
@@ -234,7 +238,7 @@ func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRe
 	if consistency == cql.ConsistencyAny {
 		consistency = cql.ConsistencyOne
 	}
-	base := execopt.Options{Consistency: cql.Some(consistency), Idempotent: cql.Some(true), SessionObserver: cql.Some(false)}
+	base := readOptions(consistency)
 	anywhere, err := compileUntracked(s, base)
 	if err != nil {
 		return empty, err
@@ -277,6 +281,22 @@ func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRe
 		})
 		return events, err
 	})
+}
+
+// readOptions are the options of Fetch's reads at consistency. They are
+// idempotent, so a failed read can be retried, but they neither speculate,
+// which would only add load while the trace is being written, nor ask for a
+// CQL trace: the profile's sampler is not offered them, so sampling a
+// profile's requests neither traces its trace reads nor counts them in its
+// rate.
+func readOptions(consistency cql.Consistency) execopt.Options {
+	return execopt.Options{
+		Consistency:     cql.Some(consistency),
+		Idempotent:      cql.Some(true),
+		CQLTrace:        cql.Some(false),
+		Speculation:     retry.NoSpeculation{},
+		SessionObserver: cql.Some(false),
+	}
 }
 
 // fetch is Fetch reading the session row with readSession and its events

@@ -32,6 +32,8 @@ const (
 	KeyErr        = "err"
 	KeySuppressed = "suppressed"
 	KeySession    = "session"
+	KeyHook       = "hook"
+	KeyRequestID  = "request_id"
 )
 
 // Err returns the standard error attribute.

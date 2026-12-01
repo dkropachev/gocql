@@ -10,6 +10,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/link"
 	"github.com/scylladb/gocql/v2/internal/model"
@@ -45,16 +46,20 @@ func (rt *InternalSessionRuntime) countAttemptEnd(request *InternalExecutionRequ
 	}
 	if c := pool.CountersOf(conn); c != nil {
 		c.Errors.Add(1)
-		if cqlerr.KindOf(err) == cqlerr.KindTimeout {
+		switch cqlerr.KindOf(err) {
+		case cqlerr.KindCanceled:
+			c.Canceled.Add(1)
+		case cqlerr.KindTimeout:
 			c.Timeouts.Add(1)
 		}
 	}
 }
 
 // startPrepare counts a PREPARE of statement in keyspace that is about to
-// be sent on conn, and tells the session's Prepare hook, with ctx. It
+// be sent on conn for the request requestID, zero for none, and tells the
+// session's Prepare hook, with ctx. It
 // returns the function to call with the PREPARE's error once it ends.
-func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, conn *transport.Conn, statement, keyspace string, reprepare bool) func(error) {
+func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, conn *transport.Conn, statement, keyspace string, reprepare bool, requestID uint64) func(error) {
 	rt.prepares.Add(1)
 	if reprepare {
 		rt.reprepares.Add(1)
@@ -63,8 +68,8 @@ func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, conn *transp
 	var start observe.PrepareStart
 	started := time.Now()
 	if hooks := rt.observerHooks; hooks != nil && hooks.Prepare != nil {
-		start = observe.PrepareStart{Started: started, Statement: statement, Keyspace: keyspace, Address: conn.Address(), AddrPort: conn.AddrPort(), HostID: conn.InternalHostID(), SessionID: rt.ID(), Reprepare: reprepare}
-		rt.ObserveSafely(ctx, func() { end = hooks.Prepare(ctx, start) })
+		start = observe.PrepareStart{Started: started, Statement: statement, Keyspace: keyspace, Address: conn.Address(), AddrPort: conn.AddrPort(), HostID: conn.InternalHostID(), SessionID: rt.ID(), RequestID: requestID, Reprepare: reprepare}
+		rt.ObserveSafely(ctx, implCluster.HookPrepare, requestID, func() { end = hooks.Prepare(ctx, start) })
 	}
 	return func(err error) {
 		if err != nil {
@@ -72,7 +77,7 @@ func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, conn *transp
 		}
 		if end != nil {
 			event := observe.PrepareEvent{PrepareStart: start, Err: err, Latency: time.Since(started)}
-			rt.ObserveSafely(ctx, func() { end(event) })
+			rt.ObserveSafely(ctx, implCluster.HookPrepareEnd, requestID, func() { end(event) })
 		}
 	}
 }
@@ -106,7 +111,7 @@ func (rt *InternalSessionRuntime) recordPage(request *InternalExecutionRequest, 
 // leaves the request untraced.
 func sampleCQLTrace(rt *InternalSessionRuntime, l *logicalExecution, sample func(routing2.Info) bool, info routing2.Info) bool {
 	traced := false
-	rt.ObserveSafely(l.logContext(), func() { traced = sample(info) })
+	rt.ObserveSafely(l.logContext(), implCluster.HookCQLTraceSampler, l.requestID(), func() { traced = sample(info) })
 	return traced
 }
 

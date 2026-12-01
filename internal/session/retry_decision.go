@@ -9,6 +9,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/internal/transport"
@@ -82,7 +83,7 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 //go:noinline
 func observeRetry(l *logicalExecution, attempt retry.Attempt, decision retry.Decision) {
 	ctx := l.logContext()
-	l.rt.ObserveSafely(ctx, func() { l.hooks.Retry(ctx, attempt, decision) })
+	l.rt.ObserveSafely(ctx, implCluster.HookRetry, l.id, func() { l.hooks.Retry(ctx, attempt, decision) })
 }
 
 // replaySafe reports whether a request may be sent again after attempt

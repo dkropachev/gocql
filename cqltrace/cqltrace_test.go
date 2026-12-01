@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/retry"
 )
 
 func TestNodes(t *testing.T) {
@@ -108,6 +109,21 @@ func TestNotReady(t *testing.T) {
 	}
 	if err := wait(ctx, time.Hour); !errors.Is(err, ErrNotReady) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("wait: %v", err)
+	}
+}
+
+// TestReadOptions checks that Fetch's reads are idempotent, untraced, never
+// speculate and leave the session's hooks out, so the profile's CQL trace
+// sampler is never offered a trace read. The session package's
+// TestCQLTraceReadOptions runs these options against a profile that samples
+// and speculates.
+func TestReadOptions(t *testing.T) {
+	o := readOptions(cql.ConsistencyLocalOne)
+	if o.Consistency != cql.Some(cql.ConsistencyLocalOne) || o.Idempotent != cql.Some(true) || o.CQLTrace != cql.Some(false) || o.SessionObserver != cql.Some(false) {
+		t.Fatalf("readOptions = %+v", o)
+	}
+	if _, ok := o.Speculation.(retry.NoSpeculation); !ok {
+		t.Fatalf("readOptions speculation %T, want retry.NoSpeculation", o.Speculation)
 	}
 }
 

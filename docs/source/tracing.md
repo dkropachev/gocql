@@ -14,8 +14,10 @@ traces the request when it returns true. `Result.CQLTraces` lists the
 sessions in the order the attempts finished, page after page. Each
 `cql.CQLTraceRef` carries the session ID and the attempt it records: its
 coordinator `HostID`, the `Page` it fetched, its `Attempt` number within
-that page, and whether it `Failed` or was `Speculative`. The `Result` of a failed request lists its failed attempts'
-sessions too, so tracing a timeout needs no error unwrapping. The IDs also
+that page, and whether it `Failed` or was `Speculative`. An execution returns
+its `Result` alongside its error, and the `Result` of a failed request lists
+its failed attempts' sessions too, so tracing a timeout needs no error
+unwrapping. The IDs also
 come back on each `cqlerr.AttemptFailure.CQLTraceID` and each
 `routing.AttemptEvent.CQLTraceID`, whose `CQLTrace()` methods return them as
 the `cql.CQLTraceRef` `cqltrace.Fetch` takes. Package `cqltrace` reads a
@@ -46,7 +48,10 @@ at most 10s. Events can still arrive after that, so `Fetch` then waits until
 the event count stays the same for 200ms; `Info.Settled` reports whether it
 did, and is false when `ctx` or the 10s ended first. A `cqltrace.Fetcher`
 changes that wait with `Settle` (negative skips it), `MaxWait` (negative
-leaves only `ctx` to bound it), the poll interval and the read consistency.
+leaves only `ctx` to bound it), `Poll`, the poll interval (zero or negative
+means 100ms), and the read consistency. Its reads are never CQL traced
+themselves, so a profile's sampler is not asked about them, and they never
+speculate.
 When `ctx` ends or `MaxWait` passes before the session is ready, the error
 matches `cqltrace.ErrNotReady`, since a session the cluster never wrote, as
 when tracing failed on the server, would otherwise be polled for as long as
@@ -57,20 +62,20 @@ reads run without the session's hooks and stay out of `Session.Metrics` and
 `Session.HostMetrics`.
 
 `cqltrace.FetchAll` reads every session a list of references names, which is
-how to trace a request that failed: its `*cqlerr.ExecutionError` carries the
-`Result` with the failed attempts' sessions. It returns one `Info` per
-reference, and the errors of the sessions it could not read joined:
+how to trace a request that failed: the `Result` returned with the error
+lists the failed attempts' sessions. It returns one `Info` per reference,
+and the errors of the sessions it could not read joined:
 
 <!-- snippet
 var insert cql.Statement[int32, cql.EmptyRow]
 var traced execopt.CompiledOptions
 -->
 ```go
-_, err := session.UnpreparedExec(ctx, insert, 42, traced)
-if failure, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
-	infos, err := cqltrace.FetchAll(ctx, session, failure.Result.CQLTraces())
-	if err != nil {
-		log.Print(err)
+result, err := session.UnpreparedExec(ctx, insert, 42, traced)
+if err != nil {
+	infos, ferr := cqltrace.FetchAll(ctx, session, result.CQLTraces())
+	if ferr != nil {
+		log.Print(ferr)
 	}
 	for _, info := range infos {
 		fmt.Print(info)

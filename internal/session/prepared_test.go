@@ -24,6 +24,8 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,6 +45,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/internal/transport"
 	metadata2 "github.com/scylladb/gocql/v2/metadata"
+	"github.com/scylladb/gocql/v2/observe"
 )
 
 func TestPrepared(t *testing.T) {
@@ -1154,6 +1157,24 @@ func TestPrepared(t *testing.T) {
 			}()
 			profile := settings.InternalDefaultProfile()
 			profile.Retry = retryOnce{}
+			// The PREPARE the request sends carries its request's ID.
+			var requestID atomic.Uint64
+			var mu sync.Mutex
+			var prepares []observe.PrepareStart
+			rt := InternalRuntimeFor(s)
+			rt.config.Observer = observe.Hooks{
+				Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+					requestID.Store(start.ID)
+					return ctx, nil
+				},
+				Prepare: func(_ context.Context, start observe.PrepareStart) func(observe.PrepareEvent) {
+					mu.Lock()
+					prepares = append(prepares, start)
+					mu.Unlock()
+					return nil
+				},
+			}
+			rt.observerHooks = &rt.config.Observer
 			options := testOptions(withProfile(Options{}, new(profile)))
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
@@ -1176,6 +1197,11 @@ func TestPrepared(t *testing.T) {
 			}
 			if err := <-serverDone; err != nil {
 				t.Fatal(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(prepares) != 1 || !prepares[0].Reprepare || prepares[0].RequestID == 0 || prepares[0].RequestID != requestID.Load() {
+				t.Fatalf("PREPAREs %+v, want one re-prepare of request %d", prepares, requestID.Load())
 			}
 			if spy.bytes.Load() != int64(4*len(input)) {
 				t.Fatal("canonical writer bytes", spy.bytes.Load())

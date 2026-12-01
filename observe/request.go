@@ -36,7 +36,13 @@ import (
 // A panic in a hook, or in a function a hook returns, neither reaches the
 // caller nor stops the request: the driver recovers it and logs it at error
 // level with the request's context, the one Request returned or the caller's
-// without a Request hook. The driver calls each end function a hook returns
+// without a Request hook. The record's attributes are hook, the hook that
+// panicked ("Request", "Request end", "Attempt", "Attempt end",
+// "Prepare", "Prepare end" or "Retry"; a profile's CQL trace sampler and
+// a routing policy's Learn are logged the same way as "CQLTraceSampler" and
+// "routing Learn"), request_id, the RequestStart.ID of the request, absent
+// for the PREPARE of Session.Prepare, panic, the value, and stack, the
+// panicking goroutine's stack. The driver calls each end function a hook returns
 // once, as its request or attempt ends, so a panic that Join recovers in a
 // start hook and raises from the end function it returns is logged then.
 //
@@ -46,8 +52,9 @@ type Hooks struct {
 	// caller's context. The context it returns is passed to Attempt for each
 	// of the request's attempts, so a span started for the request can
 	// parent the attempts' spans; the driver uses it for nothing else and
-	// never derives cancellation from it. The function it returns, if not
-	// nil, is called once with the completed request.
+	// never derives cancellation from it. A nil context keeps the caller's.
+	// The function it returns, if not nil, is called once with the
+	// completed request.
 	Request func(ctx context.Context, start RequestStart) (context.Context, func(RequestEvent))
 	// Attempt is called as each attempt, retry or speculative attempt is
 	// sent, with the context Request returned, or the caller's context

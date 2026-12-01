@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"runtime/debug"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
@@ -132,21 +133,43 @@ func sessionPickRoute(s *Core, r implRouting.Route, routing routing.Info) *trans
 
 // ObserveSafely calls fn, an observer hook or a policy's Learn, logging a
 // panic in it with ctx, the request's context, instead of raising it. A nil
-// ctx logs without one.
-func (s *Core) ObserveSafely(ctx context.Context, fn func()) {
+// ctx logs without one. The record names hook, the call that panicked (see
+// the Hook constants), the request requestID, unless it is zero, the panic
+// value and the goroutine's stack.
+func (s *Core) ObserveSafely(ctx context.Context, hook string, requestID uint64, fn func()) {
 	defer func() {
 		if v := recover(); v != nil && s.privateStorage.InternalLogger != nil {
+			stack := debug.Stack()
 			func() {
 				defer func() { _ = recover() }()
 				if ctx == nil {
 					ctx = context.Background()
 				}
-				s.logger().ErrorContext(ctx, "observer panicked", "panic", v)
+				args := []any{logging.KeyHook, hook}
+				if requestID != 0 {
+					args = append(args, logging.KeyRequestID, requestID)
+				}
+				args = append(args, "panic", v, "stack", string(stack))
+				s.logger().ErrorContext(ctx, "observer panicked", args...)
 			}()
 		}
 	}()
 	fn()
 }
+
+// The hook names ObserveSafely logs: the observe.Hooks member, or the
+// function one returned, that panicked.
+const (
+	HookRequest         = "Request"
+	HookRequestEnd      = "Request end"
+	HookAttempt         = "Attempt"
+	HookAttemptEnd      = "Attempt end"
+	HookPrepare         = "Prepare"
+	HookPrepareEnd      = "Prepare end"
+	HookRetry           = "Retry"
+	HookLearn           = "routing Learn"
+	HookCQLTraceSampler = "CQLTraceSampler"
+)
 
 // pickTypedPool carries native shard targets through connection selection without
 // manufacturing an old query object or discarding table-specific tablet routing.
