@@ -18,7 +18,9 @@ which `retry.Attempt` embeds. It also carries the statement's `Keyspace` and `Ta
 since the page's first attempt started, `Speculative`, which reports that the
 failed attempt was a speculative one, `InFlight`, the page's other
 attempts still pending, and `AttemptsStarted`, the page's attempts started so far plus
-retries scheduled with a `Delay`. `Attempt`, `AttemptsStarted` and `Safe.MaxAttempts`
+retries scheduled with a `Delay`, which the driver always sets; `StartedCount()`
+reads it, or `Attempt`+`InFlight` in an `Attempt` a test builds without it.
+`Attempt`, `AttemptsStarted` and `Safe.MaxAttempts`
 count speculative attempts with the others. A `retry.Decision` selects
 `retry.Stop` (the zero value), `retry.Same` (the same host) or `retry.Next`
 (the next host of the plan), with an optional `Consistency` for the next attempt and a
@@ -40,8 +42,7 @@ anyway, such as a read that timed out, sets `Decision.Replay`:
 
 ```go
 policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
-	readTimeout := errors.Is(a.Err, cqlerr.CodeReadTimeout) || errors.Is(a.Err, cqlerr.ErrTimeoutNoResponse)
-	if a.Attempt < 3 && a.StatementKind == cql.OrdinaryStatement && readTimeout {
+	if a.Attempt < 3 && a.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeReadTimeout) {
 		// These options run only reads, which change nothing. A possible
 		// lightweight transaction is left to Safe: its read may be the
 		// Paxos round of a write.
@@ -51,10 +52,12 @@ policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
 })
 ```
 
-It replays a read timeout or an attempt that got no response, not every
-`KindTimeout`: a write timeout or a `cqlerr.CASWriteUnknownError` reports a
-write, so a statement that reached these options by mistake would be applied
-twice.
+It replays a read timeout only, which the server reports for a read, not
+every `KindTimeout`: a write timeout or a `cqlerr.CASWriteUnknownError`
+reports a write, and an attempt that got no response
+(`cqlerr.ErrTimeoutNoResponse`) or lost its connection proves nothing about
+the statement, so a write that reached these options by mistake would be
+applied twice.
 
 `execopt.Options.Retry == nil` inherits the session's default retry policy. Use
 `execopt.Options{Retry: retry.NeverRetry{}}` to stop after the first failed attempt without
@@ -101,7 +104,9 @@ its decision, so the replay rules above still apply. `retry.Backoff` wraps a
 policy and delays the retries it decides without a delay of its own
 exponentially: `Min` before the first retry (zero is 100ms), doubling up to
 `Max` (zero is 2s), drawn at random from half the delay up to it unless
-`NoJitter` is set. A nil `Policy` is `retry.Safe{}`:
+`NoJitter` is set. The exponent is the failed attempt's `Attempt`, which
+counts speculative attempts, so each speculative attempt lengthens the next
+delay as a retry would. A nil `Policy` is `retry.Safe{}`:
 
 ```go
 policy := retry.Backoff{Policy: retry.Safe{MaxAttempts: 5}, Min: 50 * time.Millisecond, Max: time.Second}
@@ -126,15 +131,16 @@ A policy that decides on its own, without `Safe`, should gate every retry on
 a transient error, and an attempt that did not execute or an idempotent
 request that is not a possible lightweight transaction.
 `cqlerr.Retryable(a.Err)` cannot, since `Attempt.Err` holds no
-`ExecutionError` and so no idempotence, and it reports an idempotent attempt
-that timed out as not retryable. `cqlerr.KindOf` and the attempt's
+`ExecutionError` and so no idempotence: it reports any attempt that may have
+executed as not retryable, an idempotent write timeout included. `cqlerr.KindOf` and the attempt's
 `ExecutionStatus` refine the choice. `Attempt.StatementKind` of a SERIAL or
 LOCAL_SERIAL read is `OrdinaryStatement`.
 
 A non-idempotent unlogged or counter batch is not retried after Unavailable or
 Overloaded. Cassandra checks such a batch one partition at a time and can
 reject it after it sent the earlier partitions' writes, so a replay could
-apply them twice; the attempt reports `cqlerr.MaybeExecuted`. The rule applies
+apply them twice; the attempt reports `cqlerr.MaybeExecuted`, and so does
+`cqlerr.ExecutionStatusOf` of its error. The rule applies
 to ScyllaDB as well: the driver does not rely on the order in which a server
 checks a batch's partitions, and it covers conditional batches too. A
 logged batch is checked whole before its batch log is written, so it is

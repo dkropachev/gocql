@@ -55,15 +55,39 @@ type queryError struct {
 }
 
 // ExecutionStatus reports what this attempt may have done on the cluster.
+// An attempt of a batch a server may apply in part reports an Unavailable
+// or Overloaded rejection as MaybeExecuted.
 func (e *queryError) ExecutionStatus() ExecutionStatus {
 	d := &e.state
 	if !d.InternalPotentiallyExecuted {
 		return NotExecuted
 	}
-	if server, ok := errors.AsType[ServerError](d.InternalErr); ok {
-		return serverErrorExecutionStatus(server)
+	server, ok := errors.AsType[ServerError](d.InternalErr)
+	if !ok {
+		return MaybeExecuted
 	}
-	return MaybeExecuted
+	status := serverErrorExecutionStatus(server)
+	if status == NotExecuted && d.InternalPartialBatch {
+		if code := server.Code(); code == CodeUnavailable || code == CodeOverloaded {
+			return MaybeExecuted
+		}
+	}
+	return status
+}
+
+func (*queryError) reportsExecutionStatus() {}
+
+// partialBatchAttempt returns err, the error of an attempt of an unlogged
+// or counter batch, reporting an Unavailable or Overloaded rejection as
+// MaybeExecuted: Cassandra checks such a batch one partition at a time and
+// can reject it after it sent the earlier partitions' writes.
+func partialBatchAttempt(err error) error {
+	if q, ok := err.(*queryError); ok { //nolint:errorlint // the attempt error itself, not one it wraps
+		c := *q
+		c.state.InternalPotentiallyExecuted, c.state.InternalPartialBatch = true, true
+		return &c
+	}
+	return &queryError{state: queryErrorState{InternalErr: err, InternalPotentiallyExecuted: true, InternalPartialBatch: true}}
 }
 
 // Error returns the attempt's error, with its timeout and in-flight count
@@ -100,4 +124,7 @@ type queryErrorState struct {
 	InternalTimeout             time.Duration
 	InternalInFlight            int
 	InternalPotentiallyExecuted bool
+	// InternalPartialBatch reports an attempt of a batch a server may
+	// apply in part; see partialBatchAttempt.
+	InternalPartialBatch bool
 }

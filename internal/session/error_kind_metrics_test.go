@@ -72,8 +72,12 @@ func TestErrorKindMetrics(t *testing.T) {
 			// partitions, as AttemptFailure reports.
 			{unavailable, true, false, false, cqlerr.MaybeExecuted},
 		} {
-			event := routing2.AttemptEvent{Err: tc.err}
-			attemptEnded(&event, tc.partial)
+			err := tc.err
+			if tc.partial {
+				err = partialBatchError(err, &InternalExecutionRequest{batch: &batchState{kind: implCql.UnloggedBatch}})
+			}
+			event := routing2.AttemptEvent{Err: err}
+			attemptEnded(&event)
 			if event.Canceled != tc.canceled || event.TimedOut != tc.timedOut || event.ExecutionStatus != tc.status {
 				t.Errorf("%v: Canceled %t, TimedOut %t, ExecutionStatus %v", tc.err, event.Canceled, event.TimedOut, event.ExecutionStatus)
 			}

@@ -1067,6 +1067,7 @@ package cqlerr
 		cqlerr.ExecutionError field BatchSize int
 		cqlerr.ExecutionError field Idempotent bool
 		cqlerr.ExecutionError field StatementKind cql.StatementKind
+		cqlerr.ExecutionError field Batch cql.Option[cql.BatchKind]
 		cqlerr.ExecutionError method (*T) Error() string
 		cqlerr.ExecutionError method (*T) ExecutionStatus() cqlerr.ExecutionStatus
 		cqlerr.ExecutionError method (*T) FinalAttempt() (cqlerr.AttemptFailure, bool)
@@ -1087,6 +1088,7 @@ package cqlerr
 	const cqlerr.FailureReasonReadTooManyTombstones cqlerr.FailureReason = 1
 	const cqlerr.FailureReasonTimeout cqlerr.FailureReason = 2
 	const cqlerr.FailureReasonUnknown cqlerr.FailureReason = 0
+	func cqlerr.FinalAttemptOf(err error) (cqlerr.AttemptFailure, bool)
 	type cqlerr.FunctionFailureError struct
 		cqlerr.FunctionFailureError field Keyspace string
 		cqlerr.FunctionFailureError field Function string
@@ -1861,6 +1863,7 @@ package retry
 		retry.Attempt field ExecutionStatus cqlerr.ExecutionStatus
 		retry.Attempt field Elapsed time.Duration
 		retry.Attempt method (T) Retryable() bool
+		retry.Attempt method (T) StartedCount() int
 	type retry.Backoff struct
 		retry.Backoff field Policy retry.Policy
 		retry.Backoff field Min time.Duration

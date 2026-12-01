@@ -14,9 +14,15 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 )
 
+// executionStatusReporter is an error that reports its own execution
+// status, which ExecutionStatusOf returns: an attempt's error or an
+// ExecutionError. The unexported method seals it, so that an application's
+// error with an ExecutionStatus method does not override the driver's
+// classification.
 type executionStatusReporter interface {
 	error
 	ExecutionStatus() ExecutionStatus
+	reportsExecutionStatus()
 }
 
 // statusWalk is the state of one ExecutionStatusOf walk over an error tree.
@@ -65,6 +71,8 @@ func unsent(err error) bool {
 // an error the driver cannot attribute.
 // A call that refuses a request before sending it, for example for an
 // invalid argument, returns an ExecutionError reporting NotExecuted.
+// Only the driver's errors report their own status: an error of another
+// package with an ExecutionStatus method is classified as any other.
 func ExecutionStatusOf(err error) ExecutionStatus {
 	if err == nil {
 		return Executed
@@ -245,15 +253,31 @@ type ExecutionError struct {
 	// though the driver routes it as a conditional statement.
 	// ConditionalUnknown reads it.
 	StatementKind cql.StatementKind
-	status        ExecutionStatus
-	statusSet     bool
+	// Batch is the kind of batch the request sent, as retry.Attempt.Batch
+	// reports it; it is unset for any other request. An unlogged or counter
+	// batch rejected as Unavailable or Overloaded may have been applied in
+	// part, and reports MaybeExecuted.
+	Batch     cql.Option[cql.BatchKind]
+	status    ExecutionStatus
+	statusSet bool
+}
+
+// FinalAttemptOf returns the attempt whose failure ended the request that
+// failed with err, as ExecutionError.FinalAttempt reports it, without the
+// caller finding the ExecutionError first. It reports false when err holds
+// no ExecutionError or no attempt's failure ended the request.
+func FinalAttemptOf(err error) (AttemptFailure, bool) {
+	if request, ok := errors.AsType[*ExecutionError](err); ok {
+		return request.FinalAttempt()
+	}
+	return AttemptFailure{}, false
 }
 
 // NewExecutionError returns the failure of a request that stopped with err
 // after attempts, whose ExecutionStatus reports status: the error a call
 // returns. Tests of code that handles a call's error, such as a caller's
 // retry loop over Retryable or a check of ConditionalUnknown, can use it;
-// set Statement, Result, Keyspace, Table, BatchSize, Idempotent and
+// set Statement, Result, Keyspace, Table, BatchSize, Idempotent, Batch and
 // StatementKind directly. A retry.Policy never sees one: it reads
 // retry.Attempt, whose Err is the attempt's own error.
 func NewExecutionError(err error, status ExecutionStatus, attempts ...AttemptFailure) *ExecutionError {
@@ -425,6 +449,8 @@ func (e *ExecutionError) ExecutionStatus() ExecutionStatus {
 	}
 	return worst
 }
+
+func (*ExecutionError) reportsExecutionStatus() {}
 
 // severity orders statuses NotExecuted < MaybeExecuted < PartiallyExecuted
 // < Executed; an undefined status counts as MaybeExecuted.

@@ -1694,7 +1694,7 @@ type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe
 type SpeculationPolicy interface { Delay(Speculation) (time.Duration, bool) }
 type SpeculationPolicyFunc func(Speculation) (time.Duration, bool)
 type NoSpeculation struct{} // for execopt.Options.Speculation: disables it
-type FixedSpeculation struct { After time.Duration; MaxAttempts int } // After > 0, validated; attempts, the first included; 0 = 2
+type FixedSpeculation struct { After time.Duration; MaxAttempts int } // After > 0, validated, and Delay starts none otherwise; attempts, the first included; 0 = 2
 // A negative delay fails the execution with a cql.ValidationError.
 type Speculation struct {
     Context context.Context // the execution's; carries the caller's values and deadline
@@ -1753,8 +1753,8 @@ type Attempt struct {
     Keyspace, Table string
     routing.AttemptStart // the failed attempt's Started, Address, AddrPort, Datacenter, Rack, RequestID, SessionID, Page, Attempt, Target, Consistency, Speculative
     InFlight int // the page's other attempts whose outcome is still pending
-    AttemptsStarted int
-    Idempotent bool
+    AttemptsStarted int // always set by the driver
+    Idempotent bool // as resolved, as ExecutionError.Idempotent
     StatementKind cql.StatementKind
     Batch cql.Option[cql.BatchKind]
     ExecutionStatus cqlerr.ExecutionStatus
@@ -1763,6 +1763,7 @@ type Attempt struct {
 // Transient Err, and NotExecuted or Idempotent and OrdinaryStatement; never
 // an applied schema change whose agreement failed.
 func (a Attempt) Retryable() bool
+func (a Attempt) StartedCount() int // AttemptsStarted, or Attempt+InFlight when it is zero
 type Decision struct { // an invalid decision fails with a ValidationError wrapping Err
     Action Action
     Consistency cql.Option[cql.Consistency]
@@ -1776,7 +1777,8 @@ type PolicyFunc func(Attempt) Decision
 type Safe struct { MaxAttempts int } // attempts, speculative ones included; past its server-error rules it retries only when Attempt.Retryable()
 type NeverRetry struct{}                     // stops after the first failed attempt
 // Delays Policy's (nil: Safe{}) retries that set no Delay: Min*2^(Attempt-1)
-// capped at Max (zero: 100ms, 2s), jittered unless NoJitter.
+// capped at Max (zero: 100ms, 2s), jittered unless NoJitter. Attempt counts
+// speculative attempts.
 type Backoff struct { Policy Policy; Min, Max time.Duration; NoJitter bool }
 ```
 
@@ -2373,8 +2375,10 @@ Errors live in package `cqlerr` and preserve `errors.Is`/`errors.As` and
 server error codes/details. A failed request returns an `*ExecutionError`,
 which unwraps only the error the request stopped with, lists every failed
 attempt (`AttemptFailure`, whose `ExecutionStatus`, `Speculative` and
-`Latency` are the attempt's; `FinalAttempt()` returns the one whose error
-ended the request, none for a cancellation or a request never sent) and
+`Latency` are the attempt's, and whose `Err` reports that `ExecutionStatus`
+through `ExecutionStatusOf`; `FinalAttempt()` returns the one whose error
+ended the request, none for a cancellation or a request never sent, and
+`FinalAttemptOf(err)` finds it through the `ExecutionError` in `err`) and
 reports an `ExecutionStatus` (`NotExecuted`, `MaybeExecuted`,
 `PartiallyExecuted`, and `Executed`, which `ExecutionStatusOf(nil)` returns;
 `ExecutionStatusOf(err)`; compare with `==`, as the
@@ -2382,7 +2386,8 @@ numeric order is not the severity order). `NewExecutionError(err, status,
 attempts...)` builds one for tests of code that handles a call's error, and
 `WithServerMessage(err, message, warnings...)` gives a server error the
 message and warnings a server sends; `ExecutionError.StatementKind` records
-the request's resolved statement kind, and `Keyspace` and `Table` its table,
+the request's resolved statement kind, `Batch` the kind of batch it sent
+(unset for a single statement), and `Keyspace` and `Table` its table,
 which `Error` names when it names no statement. `AttemptAs[T](err)` finds an error of
 type `T` in `err`, then in the attempts, newest first, and `AttemptIs(err,
 target)` is its `errors.Is` counterpart; `AttemptFailureAs[T](err)` also returns
@@ -2401,9 +2406,10 @@ groups any error by `Kind` (`KindTimeout`, `KindUnavailable`, `KindOverloaded`,
 idempotence (`ExecutionError.Idempotent`) and statement kind
 (`OrdinaryStatement` only, as `retry.Attempt.Retryable` requires), for the
 error a call returns; a retry policy reads `retry.Attempt.Retryable()`.
-An error without an `ExecutionError`, such as `ConnectError`,
-`PartialRefreshError` or an explicit agreement's `SchemaAgreementError`, is
-retryable when its kind is transient.
+An error without an `ExecutionError` that is a `ConnectError`,
+`PartialRefreshError` or an explicit agreement's `SchemaAgreementError` is
+retryable when its kind is transient; any other, such as an attempt's error,
+only when its kind is transient and `ExecutionStatusOf` reports `NotExecuted`.
 Neither retries a schema change the server applied whose agreement failed
 (a `SchemaAgreementError` with `Applied`); the caller awaits agreement
 instead. `SchemaAgreementError.Kind()` is its cause's kind.

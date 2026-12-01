@@ -39,7 +39,8 @@ func (p *sameHostSafe) Decide(a retry.Attempt) retry.Decision {
 }
 
 // TestBatchRejectedAfterPartialApply checks that an unlogged or counter
-// batch rejected as Unavailable or Overloaded reports MaybeExecuted and that
+// batch rejected as Unavailable or Overloaded reports MaybeExecuted, in the
+// attempt's error as beside it, and that
 // retry.Safe does not replay it, while a logged batch is replayed. A member
 // left unclassified without an IF resolves to an ordinary one, so the
 // attempt's Kind is OrdinaryStatement either way.
@@ -106,6 +107,20 @@ func testBatchRejected(t *testing.T, kind cql.BatchKind, code cqlerr.ErrorCode, 
 	}
 	if a.StatementKind != cql.OrdinaryStatement {
 		t.Errorf("Attempt.Kind = %v for a member of kind %v, want ordinary", a.StatementKind, member)
+	}
+	// The attempt's error carries the status reported beside it.
+	if got := cqlerr.ExecutionStatusOf(a.Err); got != a.ExecutionStatus {
+		t.Errorf("ExecutionStatusOf(Attempt.Err) = %v, Attempt.ExecutionStatus = %v", got, a.ExecutionStatus)
+	}
+	if failure, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
+		if failure.Batch != cql.Some(kind) {
+			t.Errorf("ExecutionError.Batch = %+v, want %v", failure.Batch, kind)
+		}
+		for _, f := range failure.Attempts {
+			if got := cqlerr.ExecutionStatusOf(f.Err); got != f.ExecutionStatus {
+				t.Errorf("ExecutionStatusOf(AttemptFailure.Err) = %v, AttemptFailure.ExecutionStatus = %v", got, f.ExecutionStatus)
+			}
+		}
 	}
 	if !partial {
 		if err != nil || len(policy.attempts) != 1 || a.ExecutionStatus != cqlerr.NotExecuted {

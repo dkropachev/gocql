@@ -10,7 +10,26 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/retry"
+	"github.com/scylladb/gocql/v2/routing"
 )
+
+// TestAttemptStartedCount checks that StartedCount reads AttemptsStarted,
+// and Attempt+InFlight when a hand-built Attempt leaves it zero.
+func TestAttemptStartedCount(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		attempt retry.Attempt
+		want    int
+	}{
+		{retry.Attempt{}, 0},
+		{retry.Attempt{AttemptsStarted: 4, InFlight: 1, AttemptStart: routing.AttemptStart{Attempt: 2}}, 4},
+		{retry.Attempt{InFlight: 1, AttemptStart: routing.AttemptStart{Attempt: 2}}, 3},
+	} {
+		if got := tc.attempt.StartedCount(); got != tc.want {
+			t.Errorf("%+v: StartedCount() = %d, want %d", tc.attempt, got, tc.want)
+		}
+	}
+}
 
 // TestAttemptRetryable checks that Attempt.Retryable reads the attempt's
 // own idempotence and statement kind, which cqlerr.Retryable cannot see in

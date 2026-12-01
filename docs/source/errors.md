@@ -88,6 +88,11 @@ statement of yours returns, such as `Connect`'s `*cqlerr.ConnectError`, a
 metadata refresh's `*cqlerr.PartialRefreshError` or
 `AwaitSchemaAgreement`'s `*cqlerr.SchemaAgreementError`, is retryable when
 its kind is transient, unless it reports a schema change the server applied.
+Any other error without one, such as an attempt's error from
+`ExecutionError.Attempts` or a retry policy's `Attempt.Err`, is retryable only
+when its kind is transient and `cqlerr.ExecutionStatusOf` reports
+`NotExecuted`: `Retryable` cannot see its request's idempotence, so it
+rejects an attempt that may have executed, such as a write timeout.
 
 When an error wraps several others, a cancellation decides first, then the
 driver's timeout, then the caller's deadline, then a server error, then the
@@ -160,7 +165,8 @@ A failed request returns `*cqlerr.ExecutionError`. `Err` is why it stopped: the
 last attempt's error, the caller's cancellation, or a failure before any
 attempt. `FinalAttempt()` returns the attempt whose error is `Err`, and
 reports false when the caller's context or the driver's timeout ended the
-request, or nothing was sent. `Attempts` lists every failed attempt with its
+request, or nothing was sent; `cqlerr.FinalAttemptOf(err)` does the same
+from any error that holds an `ExecutionError`. `Attempts` lists every failed attempt with its
 host address (`Address`, and `AddrPort` as an IP address and port), host
 (`HostID`) and, on a shard-aware host, shard (`ShardID`), the host's `Datacenter` and `Rack`, the `RequestID`,
 `SessionID` and `Page` the observer's `routing.AttemptStart` reported for it,
@@ -226,6 +232,8 @@ gocql: request: #1 10.0.0.1:9042/shard3: invalid query: unconfigured table t; st
 ```
 
 A prepared statement reports the CQL text it was prepared from. A batch
+reports its kind in `failure.Batch`, unset for a single statement, whatever
+the statement setting; with the setting it also
 reports its statement count in `failure.BatchSize` and its first
 statement in `failure.Statement`, rendered as
 `batch of 3 statements, first "INSERT ..."`. Bound values are left out in

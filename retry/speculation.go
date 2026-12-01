@@ -52,7 +52,8 @@ func (NoSpeculation) Delay(Speculation) (time.Duration, bool) { return 0, false 
 // pointer to one, whose After is zero or negative fails validation with a
 // cql.ValidationError of Field "FixedSpeculation.After". A zero After would start every
 // attempt at once; to hedge at once, say so with time.Nanosecond. The zero
-// FixedSpeculation is therefore not a usable policy.
+// FixedSpeculation is therefore not a usable policy: its Delay starts no
+// attempt.
 type FixedSpeculation struct {
 	// After is the wait before each additional attempt. It must be
 	// positive.
@@ -63,8 +64,14 @@ type FixedSpeculation struct {
 }
 
 // Delay returns f.After while fewer than f.MaxAttempts attempts have
-// started.
+// started. It returns false when After is zero or negative, which the
+// driver's validation rejects for a FixedSpeculation set directly, so that
+// one reached through another policy, such as a SpeculationPolicyFunc that
+// calls it, starts no attempt rather than all of them at once.
 func (f FixedSpeculation) Delay(s Speculation) (time.Duration, bool) {
+	if f.After <= 0 {
+		return 0, false
+	}
 	limit := f.MaxAttempts
 	if limit <= 0 {
 		limit = 2

@@ -48,38 +48,39 @@ func statusSeverity(s cqlerr.ExecutionStatus) int {
 }
 
 // fail records a failed attempt of request and returns its execution status;
-// a request whose batch a server may apply in part (see partialBatch) makes an
-// Unavailable or Overloaded attempt MaybeExecuted, speculative reports a
-// speculative attempt, and latency how long it ran. request may be nil in
-// tests. It stays out of line
-// so the request loops keep their happy-path frame small.
+// speculative reports a speculative attempt, and latency how long it ran.
+// request may be nil in tests. It stays out of line so the request loops
+// keep their happy-path frame small.
 //
 //go:noinline
 func (l *attemptLog) fail(err error, request *InternalExecutionRequest, conn *transport.Conn, number int, consistency cql.Consistency, trace cql.Option[cql.UUID], speculative bool, latency time.Duration) cqlerr.ExecutionStatus {
-	status := attemptStatus(err, request != nil && request.partialBatch())
+	status := cqlerr.ExecutionStatusOf(err)
 	l.record(AttemptFailure{Err: err, Attempt: number, Consistency: consistency, ExecutionStatus: status, CQLTraceID: trace, Speculative: speculative, Latency: latency}, request, conn)
 	return status
 }
 
-// attemptStatus returns what an attempt that failed with err may have done;
-// partial reports an unlogged or counter batch. Unavailable and Overloaded
-// report a request the server rejected, but Cassandra checks such a batch one
-// partition at a time and can reject it after it sent the earlier
-// partitions' writes, so the batch may have been applied in part. The driver
-// assumes so on every server: it does not rely on the order in which a
-// server checks a batch's partitions. A logged batch is checked whole before
-// its batch log is written.
-func attemptStatus(err error, partial bool) cqlerr.ExecutionStatus {
-	status := cqlerr.ExecutionStatusOf(err)
-	if status != cqlerr.NotExecuted || !partial {
-		return status
+// partialBatchError returns err, the error of an attempt of request, so
+// that cqlerr.ExecutionStatusOf reports what the attempt may have done when
+// request is a batch a server may apply in part (see partialBatch).
+// Unavailable and Overloaded report a request the server rejected, but
+// Cassandra checks such a batch one partition at a time and can reject it
+// after it sent the earlier partitions' writes, so the batch may have been
+// applied in part: the error then reports MaybeExecuted. The driver assumes
+// so on every server: it does not rely on the order in which a server checks
+// a batch's partitions. A logged batch is checked whole before its batch log
+// is written. The attempt's error carries the status, so that the retry
+// policy's Attempt.Err, the observer's AttemptEvent.Err and
+// ExecutionError.Attempts agree with the status reported beside them.
+func partialBatchError(err error, request *InternalExecutionRequest) error {
+	if err == nil || request == nil || !request.partialBatch() || cqlerr.ExecutionStatusOf(err) != cqlerr.NotExecuted {
+		return err
 	}
 	if server, ok := errors.AsType[cqlerr.ServerError](err); ok {
 		if code := server.Code(); code == cqlerr.CodeUnavailable || code == cqlerr.CodeOverloaded {
-			return cqlerr.MaybeExecuted
+			return runtimeerrors.PartialBatchAttempt(err)
 		}
 	}
-	return status
+	return err
 }
 
 // record adds failure, filling in its request and page from request and
