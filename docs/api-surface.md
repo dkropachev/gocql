@@ -228,9 +228,9 @@ and no options.
     Cassandra rows are partition rows, so the mapping is documented, not
     computed.
 - **Options.** As for the shared form: an optional `execopt.CompiledOptions`, so the
-  send resolves nothing per call. Options that set paging, `PageSize` or
-  `Prefetch`, are rejected with a `cql.ValidationError` before sending,
-  since a BATCH response is a single page.
+  send resolves nothing per call. The paging options, `PageSize` and
+  `Prefetch`, are ignored, since a BATCH response is a single page, so the
+  options compiled for statements serve batches too.
 - **Performance contract.** Once a reused batch has reached its working size,
   appending, `Reset` and `Batch.Exec` allocate nothing
   (`internal/session/batch_allocs_test.go`), and `BenchmarkBatch` is the

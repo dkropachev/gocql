@@ -887,7 +887,7 @@ func (w *Worker[P, R]) Close() error                 // stop at once; returns ni
 func (w *Worker[P, R]) Wait(context.Context) error   // join the drain
 
 // A batch sends itself on the session of its members; an empty batch is rejected.
-func (b *Batch) Exec(context.Context, ...execopt.CompiledOptions) (Result, error)          // sends b.Kind; PageSize and Prefetch rejected
+func (b *Batch) Exec(context.Context, ...execopt.CompiledOptions) (Result, error)          // sends b.Kind; PageSize and Prefetch ignored
 func (b *Batch) Apply(context.Context, ...execopt.CompiledOptions) (bool, Result, error)
 func (b *Batch) RunConditional[X any](context.Context, cql.RowDecoder[cql.CASResult[X]], ...execopt.CompiledOptions) (CASBatchRows[X], error) // cql.CASApplied: [applied] alone
 ```
@@ -1167,7 +1167,7 @@ PageState distinguishes an absent start token, present empty continuation, and
 completion. State remains available after page closure. The raw server token
 is not exported, because it alone cannot tell start from completion; the
 MarshalBinary/MarshalText forms and ParsePageState carry the whole state. The
-zero PageState and StartPage() mean start; use More/Complete to distinguish
+zero PageState (StartPage() returns it) means start; use More/Complete to distinguish
 the others. A continuation with zero token bytes still has More()==true.
 PageState.Cursor() is the MarshalText form as a string; ParsePageState reads
 it back, completion included. Passing a complete state to RunPage returns an
@@ -1227,10 +1227,10 @@ type IncrementalLimits struct { // a zero field takes its default
 }
 
 // package cql: the streaming plans carry a Stream prefix.
-type StreamStatement[P, R any] struct { // fields in memory-layout order
+type StreamStatement[P, R any] struct { // fields in Statement's order
+    CQL string
     Params ParamEncoder[P]     // nil when P is EmptyParams
     Rows StreamRowDecoder[R]   // must not be nil
-    CQL string
     Idempotent bool
     // unexported: whether StreamSelect built it
 }

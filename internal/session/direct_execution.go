@@ -132,7 +132,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		aggregate.Attempts = attempt
 		aggregate.AttemptLatency += latency
 		aggregate.HostID = conn.InternalHostID()
-		aggregate.Address = conn.Address()
+		aggregate.Address, aggregate.AddrPort = conn.Address(), conn.AddrPort()
 		aggregate.AchievedConsistency = cql.Some(consistency)
 		mergeResponseResult(&aggregate, response, cql.CQLTraceRef{HostID: aggregate.HostID, Page: int(request.page), Attempt: attempt, Failed: err != nil})
 		trace := responseTraceID(response)

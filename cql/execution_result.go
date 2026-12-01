@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"net/netip"
 	"slices"
 	"strconv"
 	"time"
@@ -25,6 +26,10 @@ type Result struct {
 	// used, the coordinator HostID names, or the socket path of a Unix
 	// socket connection.
 	Address string
+	// AddrPort is Address as an IP address and port, for a metric or span
+	// attribute without parsing; the zero AddrPort for a Unix socket
+	// connection.
+	AddrPort netip.AddrPort
 	// HostID is the host ID of the coordinator of the last completed attempt.
 	HostID UUID
 	// Attempts is the number of attempts started, speculative ones included.
@@ -222,7 +227,7 @@ func cloneResult(result Result) Result {
 	return result
 }
 func mergeResult(dst *Result, src Result) {
-	dst.HostID, dst.Address = src.HostID, src.Address
+	dst.HostID, dst.Address, dst.AddrPort = src.HostID, src.Address, src.AddrPort
 	dst.Attempts += src.Attempts
 	dst.AttemptLatency += src.AttemptLatency
 	dst.FetchedRows += src.FetchedRows

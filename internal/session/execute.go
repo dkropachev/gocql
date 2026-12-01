@@ -1074,10 +1074,7 @@ func (rt *InternalSessionRuntime) runSinglePageOnce[R any](ctx context.Context, 
 		return nil, notSent(fmt.Errorf("%w: page state token of %d bytes is over the %d-byte limit", cqlerr.ErrPagingStateLimit, len(cqltype.PageToken(state)), limit))
 	}
 	if pageSize < 0 {
-		return nil, notSent(cqltype.TypeValidation("page size", "must not be negative"))
-	}
-	if v := options.values(); v.Prefetch.Set && v.Prefetch.Value != 0 {
-		return nil, notSent(&settings.UnsupportedSettingError{Setting: "Prefetch", Reason: "single-page execution has no automatic pager"})
+		return nil, notSent(cqltype.TypeValidation("pageSize", "must not be negative"))
 	}
 	runctx, cancel, request, err := rt.admit(ctx, b, options)
 	if err != nil {
@@ -1860,7 +1857,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 			aggregate.Attempts = startedCount
 			aggregate.AttemptLatency += outcome.event.Latency
 			aggregate.HostID = outcome.event.Target.HostID
-			aggregate.Address = outcome.event.Address
+			aggregate.Address, aggregate.AddrPort = outcome.event.Address, outcome.event.AddrPort
 			aggregate.AchievedConsistency = cql.Some(outcome.consistency)
 			if response != nil {
 				mergeResponseResult(&aggregate, response, cql.CQLTraceRef{HostID: outcome.event.Target.HostID, Page: outcome.event.Page, Attempt: outcome.event.Attempt, Failed: attemptErr != nil, Speculative: outcome.event.Speculative})

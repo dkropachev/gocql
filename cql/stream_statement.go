@@ -12,13 +12,13 @@ package cql
 // The zero StreamStatement has no CQL or decoder, which preparation rejects
 // with a ValidationError. StreamSelect and NewStreamStatement build one with
 // its type arguments inferred, as Select and NewStatement build a Statement.
-type StreamStatement[P, R any] struct {
+type StreamStatement[P, R any] struct { //nolint:govet // field order is Statement's, not memory layout
+	// CQL is the statement's text.
+	CQL string
 	// Params encodes P. It may be nil when P is cql.EmptyParams.
 	Params ParamEncoder[P]
 	// Rows decodes into caller storage and must not be nil.
 	Rows StreamRowDecoder[R]
-	// CQL is the statement's text.
-	CQL string
 	// Idempotent marks the statement safe to run more than once, as
 	// Statement.Idempotent does. StreamSelect sets it; NewStreamStatement
 	// and a literal leave it false.

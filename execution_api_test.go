@@ -182,23 +182,25 @@ func TestApplyBatch(t *testing.T) {
 	if len(srv.sent()) != sent {
 		t.Fatal("Batch.Apply sent an ordinary batch")
 	}
-	// A BATCH response is a single page: paging options are rejected, naming
-	// the field, before anything is sent.
+	// A BATCH response is a single page: paging options do not apply to a
+	// batch and are ignored, so options compiled for statements serve
+	// batches too.
+	appliedBody := casAppliedBody(true)
+	answer.Store(&appliedBody)
 	for field, options := range map[string]execopt.Options{
 		"PageSize": {PageSize: 10},
 		"Prefetch": {Prefetch: cql.Some(false)},
 	} {
 		compiled := s.MustCompileOptions(options)
-		if _, _, err := batch.Apply(ctx, compiled); !isValidationField(err, field) {
-			t.Fatalf("Batch.Apply with %s = %v, want a %s cql.ValidationError", field, err, field)
+		if ok, _, err := batch.Apply(ctx, compiled); err != nil || !ok {
+			t.Fatalf("Batch.Apply with %s = %v, %v; want it applied, %s ignored", field, ok, err, field)
 		}
-		if _, err := plain.Exec(ctx, compiled); !isValidationField(err, field) {
-			t.Fatalf("Batch.Exec with %s = %v, want a %s cql.ValidationError", field, err, field)
-		}
+		waitPooledIdle(t, s, field)
 	}
-	if len(srv.sent()) != sent {
-		t.Fatal("a batch with paging options was sent")
+	if len(srv.sent()) != sent+2 {
+		t.Fatalf("batches with paging options sent %d requests, want 2", len(srv.sent())-sent)
 	}
+	sent = len(srv.sent())
 
 	// UnpreparedApply reports [applied] of an occasional conditional
 	// statement, and rejects one known not to be conditional before sending.

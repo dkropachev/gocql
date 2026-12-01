@@ -24,8 +24,6 @@
 // with it. The cql.Option flags, CQLTrace and SessionObserver among them,
 // let a call clear what a view sets: cql.Some(false) replaces the view's
 // cql.Some(true).
-// gocql.Prepared.With on a view lays its options over the view's defaults by
-// the same rule.
 //
 // Options.ExecutionTimeout, when set, replaces the default ExecutionTimeout, so it can
 // lengthen the limit as well as shorten it, and config.Off(), a set zero,
@@ -61,6 +59,11 @@ import (
 // once; compile recurring overrides once and pass them to concurrent calls,
 // or give them to a statement with Prepared.With. Use context deadlines for
 // request time limits without rebuilding options.
+//
+// A value Session.CompileOptions rejects fails with a cql.ValidationError
+// whose Field is the Go name of the field: "Consistency",
+// "SerialConsistency", "ExecutionTimeout", "PageTimeout", "PageSize",
+// "Prefetch", "Now", "Target" or "CustomPayload".
 type Options struct { //nolint:govet // field order is the reading order of the API spec, not memory layout
 	// Consistency replaces the default consistency level when set.
 	Consistency cql.Option[cql.Consistency]
@@ -78,12 +81,18 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// PageSize is the rows per page; zero keeps the default, and
 	// cql.Unpaged requests the whole result in one response. A negative
 	// value, or one above cql.Unpaged, the largest the protocol carries, is
-	// rejected with a cql.ValidationError.
+	// rejected with a cql.ValidationError. Where a result has one page it
+	// is ignored: Exec, Apply, One and the batch calls. RunPage takes its
+	// page size as an argument, and uses this one when that is zero.
 	PageSize int
 	// Prefetch, when set, chooses whether Rows request the next page as soon
 	// as a page arrives (true), so they hold at most two response pages, or
 	// only when the current one is consumed (false). Unset keeps the
-	// default, true.
+	// default, true. Only Rows prefetch: elsewhere, in Exec, Apply, One,
+	// Each, All, RunPage, the batch calls and streams, it is ignored. A set
+	// true with an unpaged PageSize, which leaves no next page, is
+	// rejected with a cql.ValidationError wrapping a
+	// cqlerr.UnsupportedSettingError.
 	Prefetch cql.Option[bool]
 	// Idempotent, when set, replaces the statement's cql.Statement.Idempotent
 	// and the default Idempotent for the execution: cql.Some(true) marks it

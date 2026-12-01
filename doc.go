@@ -72,7 +72,7 @@
 // applied, or with Batch.RunConditional, which returns its rows as
 // CASBatchRows, whose Applied reports the same. Both reject a batch known to have no
 // conditional member. A BATCH response is a single page, so the batch calls
-// reject options that set paging.
+// ignore the paging options, PageSize and Prefetch.
 //
 // Session.PrepareStream prepares a cql.StreamStatement directly for caller
 // storage; its shareable PreparedStream creates a StreamWorker per goroutine.

@@ -3,7 +3,10 @@
 
 package cql
 
-import "testing"
+import (
+	"net/netip"
+	"testing"
+)
 
 func TestResultDiagnostics(t *testing.T) {
 	t.Run("ZeroValue", func(t *testing.T) {
@@ -31,10 +34,20 @@ func TestResultDiagnostics(t *testing.T) {
 		var a, b, merged Result
 		a.addWarnings("w1", "w2")
 		b.addWarnings("w1", "other")
+		a.Address, a.AddrPort = "10.0.0.1:9042", netip.MustParseAddrPort("10.0.0.1:9042")
+		b.Address = "/run/scylla/cql.sock"
 		mergeResult(&merged, a)
+		if merged.AddrPort != a.AddrPort {
+			t.Fatal(merged.AddrPort)
+		}
 		mergeResult(&merged, b)
 		if len(merged.Warnings()) != 4 || len(a.Warnings()) != 2 {
 			t.Fatal(merged.Warnings(), a.Warnings())
+		}
+		// The last page's coordinator wins, a Unix socket's zero AddrPort
+		// included.
+		if merged.Address != b.Address || merged.AddrPort.IsValid() {
+			t.Fatal(merged.Address, merged.AddrPort)
 		}
 	})
 

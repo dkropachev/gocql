@@ -661,7 +661,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		s.privateStorage.info.Result.Attempts++
 		s.privateStorage.info.Result.AttemptLatency += event.Latency
 		s.privateStorage.info.Result.HostID = event.Target.HostID
-		s.privateStorage.info.Result.Address = event.Address
+		s.privateStorage.info.Result.Address, s.privateStorage.info.Result.AddrPort = event.Address, event.AddrPort
 		s.privateStorage.info.Result.AchievedConsistency = cql.Some(consistency)
 
 		// Warnings and custom payload describe the latest attempt, including

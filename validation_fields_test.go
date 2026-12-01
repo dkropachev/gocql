@@ -17,10 +17,19 @@ import (
 // names, the only ones callers may match on (see ValidationError.Field).
 // Naming another value in a doc makes it stable: add it here.
 var documentedValidationFields = []string{
+	"Consistency",
+	"CustomPayload",
+	"ExecutionTimeout",
 	"FixedSpeculation.After",
 	"New",
+	"Now",
 	"Options.Latency.ExclusionThreshold",
 	"Options.Remote.MaxHostsPerDC",
+	"PageSize",
+	"PageTimeout",
+	"Prefetch",
+	"SerialConsistency",
+	"Target",
 	"WithAuth",
 	"WithContactPoints",
 	"WithDefaults.Target",

@@ -626,6 +626,7 @@ package cql
 	func cql.RandomUUID() cql.UUID
 	type cql.Result struct
 		cql.Result field Address string
+		cql.Result field AddrPort net/netip.AddrPort
 		cql.Result field HostID cql.UUID
 		cql.Result field Attempts int
 		cql.Result field AttemptLatency time.Duration
@@ -728,9 +729,9 @@ package cql
 	func cql.StreamSet[T any](child cql.StreamDecoder[T]) cql.StreamDecoder[[]T]
 	func cql.StreamSlice[T any](child cql.StreamDecoder[T]) cql.StreamDecoder[[]T]
 	type cql.StreamStatement[P any, R any] struct
+		cql.StreamStatement field CQL string
 		cql.StreamStatement field Params cql.ParamEncoder[P]
 		cql.StreamStatement field Rows cql.StreamRowDecoder[R]
-		cql.StreamStatement field CQL string
 		cql.StreamStatement field Idempotent bool
 		cql.StreamStatement method (T) WithIdempotent(idempotent bool) cql.StreamStatement[P, R]
 	var cql.StreamString cql.StreamDecoder[string]

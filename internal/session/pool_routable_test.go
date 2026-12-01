@@ -101,6 +101,9 @@ func TestRoutableOnlyPools(t *testing.T) {
 			if result.HostID != remoteHostID {
 				t.Fatalf("Exec ran on %v, want the dc2 host %v", result.HostID, remoteHostID)
 			}
+			if !result.AddrPort.IsValid() || result.AddrPort.String() != result.Address {
+				t.Fatalf("Result.AddrPort = %v, want the address %q", result.AddrPort, result.Address)
+			}
 			if len(remote.poolConns()) == 0 {
 				t.Fatal("the dc2 node has no pool connection after a request routed there")
 			}

@@ -82,9 +82,9 @@ func (b *Batch) Reset() { (*implSession.Batch)(b).Reset() }
 // before anything is sent. A batch known to be conditional is rejected with
 // cqlerr.ErrConditionalExec before it is sent; send it with Apply, or with
 // RunConditional to read its rows. At most one execopt.CompiledOptions may
-// be passed. A BATCH response is a single page, so options that set paging,
-// execopt.Options.PageSize or Prefetch, are rejected with a
-// cql.ValidationError naming the field before anything is sent. Options are
+// be passed. A BATCH response is a single page, so the paging options,
+// execopt.Options.PageSize and Prefetch, do not apply and are ignored: the
+// options compiled for statements serve batches too. Options are
 // compiled once with Session.CompileOptions and reused, for a one-off batch
 // too, so that sending resolves nothing. Do not modify b until the call
 // returns. A reused batch sends without allocating.

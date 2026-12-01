@@ -72,7 +72,7 @@ func pageSize32(pageSize int) (int32, error) {
 //
 //go:noinline
 func pageSizeRange() error {
-	return &cql.ValidationError{Field: "page size", Err: errors.New("must not be negative or above cql.Unpaged")}
+	return &cql.ValidationError{Field: "pageSize", Err: errors.New("must not be negative or above cql.Unpaged")}
 }
 
 // tooManyPrepareOptions is the error of a call given more than one

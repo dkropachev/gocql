@@ -5,6 +5,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -100,20 +101,29 @@ func TestOptions(t *testing.T) {
 		})
 
 		t.Run("RejectsInvalidValues", func(t *testing.T) {
+			// Each error's Field is the execopt.Options field's Go name.
 			invalid := map[string]Options{
-				"consistency":  {Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.Consistency(0xff)}},
-				"serial":       {SerialConsistency: cql.Some(cql.ConsistencyQuorum)},
-				"timeout":      {ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: -1}},
-				"page size":    {PageSize: -1},
-				"prefetch":     {Prefetch: cql.Option[int]{Set: true, Value: 2}},
-				"host":         {Target: cql.Some(metadata.Target{ShardID: cql.Some[uint32](1)})},
-				"fallback":     {Target: cql.Some(metadata.Target{HostID: cql.UUID{1}, AnyShardFallback: true})},
-				"payload keys": {CustomPayload: []cql.PayloadEntry{{Key: "k"}, {Key: "k"}}},
+				"Consistency":       {Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.Consistency(0xff)}},
+				"SerialConsistency": {SerialConsistency: cql.Some(cql.ConsistencyQuorum)},
+				"ExecutionTimeout":  {ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: -1}},
+				"PageTimeout":       {PageTimeout: cql.Option[time.Duration]{Set: true, Value: -1}},
+				"PageSize":          {PageSize: -1},
+				"Prefetch":          {Prefetch: cql.Option[int]{Set: true, Value: 2}},
+				"Target":            {Target: cql.Some(metadata.Target{ShardID: cql.Some[uint32](1)})},
+				"CustomPayload":     {CustomPayload: []cql.PayloadEntry{{Key: "k"}, {Key: "k"}}},
 			}
-			for name, values := range invalid {
-				if _, err := NewCompiledOptions(nil, values); err == nil {
-					t.Errorf("%s: invalid values accepted", name)
+			for field, values := range invalid {
+				_, err := NewCompiledOptions(nil, values)
+				if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != field {
+					t.Errorf("%s: NewCompiledOptions = %v, want a cql.ValidationError for %s", field, err, field)
 				}
+			}
+			fallback := Options{Target: cql.Some(metadata.Target{HostID: cql.UUID{1}, AnyShardFallback: true})}
+			if _, err := NewCompiledOptions(nil, fallback); err == nil {
+				t.Error("AnyShardFallback without a shard accepted")
+			}
+			if _, err := NewCompiledOptions(nil, Options{PageSize: cql.Unpaged}); err != nil {
+				t.Errorf("cql.Unpaged rejected: %v", err)
 			}
 		})
 

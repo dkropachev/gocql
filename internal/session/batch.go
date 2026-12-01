@@ -193,7 +193,7 @@ func (b *Batch) requestRouting() routing.Info {
 	return b.routing
 }
 
-// validate checks that batch can be sent on s. A BATCH response is one page
+// validateBatch checks that batch can be sent on s. A BATCH response is one page
 // with no continuation, so paging options do not apply to it and are
 // ignored: the options compiled for statements serve batches too.
 func validateBatch(s *implCluster.Core, batch *Batch) error {

@@ -17,8 +17,9 @@ the next advancement or Close unless a retained `PageLease` pins that page.
 Clone explicitly detaches a value. A retained page survives Session.Close and
 does not retain worker input storage.
 
-For explicit paging use `RunPage(ctx, parameters, cql.StartPage(), pageSize)` and
-carry the returned page state to the next call:
+For explicit paging call `RunPage(ctx, parameters, state, pageSize)` with the
+zero `cql.PageState` for the first page, and carry the returned page state to
+the next call:
 
 <!-- snippet
 var prepared *gocql.Prepared[int32, string]
@@ -52,7 +53,10 @@ sends the last cursor back reads no rows instead of an error. The page size is a
 uses the resolved page size. The page size `cql.Unpaged`, as that argument or
 as `execopt.Options{PageSize: cql.Unpaged}`, sends no page size, so the
 server returns the whole result in one response; keep it for small results. Check iteration errors and close all delivered pages.
-Cyclic/nonprogressing state and retained paging-history limits report errors.
+A server that sends back a paging state the execution has already seen fails
+it with `cqlerr.ErrPagingNoProgress`, since paging would loop, and a state
+over the session's paging limits (`config.Limits`) with
+`cqlerr.ErrPagingStateLimit`.
 
 `page.State()` remains available after the page closes. A state distinguishes
 the initial page, a continuation, and completion. `cql.PageState` implements
