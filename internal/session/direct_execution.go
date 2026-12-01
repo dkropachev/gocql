@@ -266,7 +266,7 @@ func startDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn,
 	l := request.InternalLogical
 	started := time.Now()
 	location := conn.InternalLocation()
-	return l.startAttempt(routing2.AttemptStart{RequestID: l.id, SessionID: l.sessionID(), Page: int(request.page), Attempt: attempt, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}), started
+	return l.startAttempt(routing2.AttemptStart{RequestID: l.id, SessionID: l.sessionID(), Page: int(request.page), Attempt: attempt, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Routing: request.routing}), started
 }
 
 // endDirectAttempt reports one finished direct attempt to the AttemptEnd
@@ -276,7 +276,7 @@ func startDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn,
 //go:noinline
 func (s *InternalSessionRuntime) endDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, attempt int, consistency cql.Consistency, started time.Time, response *transport.InternalResponsePage, err error, end context.Context) {
 	location := conn.InternalLocation()
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}, Err: err, Routing: request.routing, CQLTraceID: responseTraceID(response)}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Routing: request.routing}, Err: err, CQLTraceID: responseTraceID(response)}
 	event.Finished = time.Now()
 	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event)

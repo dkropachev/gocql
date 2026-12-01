@@ -105,8 +105,8 @@ func testBatchRejected(t *testing.T, kind cql.BatchKind, code cqlerr.ErrorCode, 
 	if a.Batch != cql.Some(kind) {
 		t.Errorf("Attempt.Batch = %+v, want %v", a.Batch, kind)
 	}
-	if a.StatementKind != cql.OrdinaryStatement {
-		t.Errorf("Attempt.Kind = %v for a member of kind %v, want ordinary", a.StatementKind, member)
+	if a.Routing.StatementKind != cql.OrdinaryStatement {
+		t.Errorf("Attempt.Kind = %v for a member of kind %v, want ordinary", a.Routing.StatementKind, member)
 	}
 	// The attempt's error carries the status reported beside it.
 	if got := cqlerr.ExecutionStatusOf(a.Err); got != a.ExecutionStatus {

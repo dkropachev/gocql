@@ -16,6 +16,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	"github.com/scylladb/gocql/v2/internal/runtimeerrors"
 	"github.com/scylladb/gocql/v2/retry"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 // The error that closes a connection reaches every call in flight on it. A
@@ -56,7 +57,7 @@ func TestCloseErrorForCallsKind(t *testing.T) {
 				t.Errorf("message %q, want %q", err, tc.cause)
 			}
 			attemptErr := runtimeerrors.NewQueryError(runtimeerrors.QueryErrorState{InternalErr: err, InternalPotentiallyExecuted: true})
-			a := retry.Attempt{Err: attemptErr, Attempt: 1, Idempotent: true, StatementKind: cql.OrdinaryStatement, ExecutionStatus: cqlerr.ExecutionStatusOf(attemptErr)}
+			a := retry.Attempt{Err: attemptErr, Attempt: 1, Idempotent: true, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}, ExecutionStatus: cqlerr.ExecutionStatusOf(attemptErr)}
 			want := retry.Stop
 			if tc.next {
 				want = retry.Next

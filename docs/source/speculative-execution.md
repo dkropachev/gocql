@@ -7,8 +7,9 @@ default. Set the `Speculation` of the session's execution defaults
 `retry.NoSpeculation{}` turns it off. `Delay` receives a
 `retry.Speculation` and returns how long to wait before starting another
 attempt and whether to start one at all. The `Speculation` holds the attempts
-started so far, the time since the first, the statement's keyspace, table and
-consistency, and the session's latency percentiles. Its `Context` is the
+started so far, the time since the first, the request's `routing.Info` as
+`Routing` (its keyspace, table, token, statement kind and consistency), and
+the session's latency percentiles. Its `Context` is the
 execution's context, so a value the application attached with
 `context.WithValue`, such as a request's priority, reaches the policy, and
 `Context.Deadline` reports when the page's context ends;

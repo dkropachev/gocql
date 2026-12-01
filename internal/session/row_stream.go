@@ -625,7 +625,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		hostID := conn.InternalHostID()
 		started := time.Now()
 		location := conn.InternalLocation()
-		start := routing.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, HostID: hostID, ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}
+		start := routing.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, HostID: hostID, ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Routing: request.routing}
 		var end context.Context
 		if request.InternalLogical.observesAttempts() {
 			end = request.InternalLogical.startAttempt(start)
@@ -638,7 +638,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			traces = response.InternalInfo.CQLTraces()
 		}
 		finished := time.Now()
-		event := routing.AttemptEvent{AttemptStart: start, Finished: finished, Latency: finished.Sub(started), Err: err, Routing: request.routing}
+		event := routing.AttemptEvent{AttemptStart: start, Finished: finished, Latency: finished.Sub(started), Err: err}
 		attemptEnded(&event)
 		if len(traces) > 0 {
 			event.CQLTraceID = cql.Option[cql.UUID]{Value: traces[len(traces)-1].ID, Set: true}

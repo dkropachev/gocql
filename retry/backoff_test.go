@@ -10,12 +10,13 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/retry"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 func TestBackoff(t *testing.T) {
 	t.Parallel()
 	unavailable := func(n int) retry.Attempt {
-		return retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: n, StatementKind: cql.OrdinaryStatement, ExecutionStatus: cqlerr.NotExecuted}
+		return retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: n, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}, ExecutionStatus: cqlerr.NotExecuted}
 	}
 	t.Run("Exponential", func(t *testing.T) {
 		b := retry.Backoff{Policy: retry.Safe{MaxAttempts: 100}, Min: 10 * time.Millisecond, Max: 50 * time.Millisecond, NoJitter: true}

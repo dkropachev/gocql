@@ -89,6 +89,9 @@ func TestAttemptRecordsWhere(t *testing.T) {
 			if start.HostID != conns[0].InternalHostID() || start.ShardID.Set {
 				t.Errorf("AttemptStart on host %v shard %+v, want %v and no shard", start.HostID, start.ShardID, conns[0].InternalHostID())
 			}
+			if !start.Routing.Target.Set || start.Routing.Target.Value.HostID != conns[0].InternalHostID() {
+				t.Errorf("AttemptStart.Routing %+v, want the request's routing with its target", start.Routing)
+			}
 			// retry.Attempt embeds the AttemptStart the observer saw.
 			if a.RequestID == 0 || a.Page != 1 || a.Started.IsZero() || a.AttemptStart != start {
 				t.Errorf("retry.Attempt %+v, AttemptStart %+v", a.AttemptStart, start)

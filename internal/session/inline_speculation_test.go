@@ -368,7 +368,7 @@ func TestSpeculationInput(t *testing.T) {
 		t.Fatalf("Delay called %d times", len(seen))
 	}
 	for i, s := range seen {
-		if got, _ := s.Context.Deadline(); s.Context.Value(key{}) != "tier-1" || !got.Equal(deadline) || s.AttemptsStarted != i+1 || s.Keyspace != "ks" || s.Table != "tbl" || s.Consistency != cql.ConsistencyLocalQuorum {
+		if got, _ := s.Context.Deadline(); s.Context.Value(key{}) != "tier-1" || !got.Equal(deadline) || s.AttemptsStarted != i+1 || s.Routing.Keyspace != "ks" || s.Routing.Table != "tbl" || s.Routing.Consistency != cql.ConsistencyLocalQuorum {
 			t.Errorf("call %d: %+v", i+1, s)
 		}
 	}

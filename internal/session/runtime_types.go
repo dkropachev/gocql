@@ -229,7 +229,7 @@ type InternalExecutionRequest struct {
 
 // statementKind returns the kind of r's statement the caller sees, in
 // routing.Info.StatementKind, ExecutionError.StatementKind and
-// retry.Attempt.StatementKind: the statement's own kind, a SERIAL or
+// retry.Attempt.Routing.StatementKind: the statement's own kind, a SERIAL or
 // LOCAL_SERIAL read's included.
 func (r *InternalExecutionRequest) statementKind() cql.StatementKind {
 	return r.routing.StatementKind

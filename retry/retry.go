@@ -48,10 +48,18 @@ func (a Action) String() string {
 // read it.
 //
 // It embeds the routing.AttemptStart the failed attempt began with, as an
-// observer's routing.AttemptEvent does: its Started, Address and AddrPort,
-// Datacenter and Rack, HostID and ShardID, RequestID and SessionID, Page,
-// Attempt, Consistency and Speculative, which a policy reads as a.Attempt,
-// a.HostID and so on. HostID, ShardID, Address, AddrPort, Datacenter and
+// observer's routing.AttemptEvent does: its Started, Routing, Address and
+// AddrPort, Datacenter and Rack, HostID and ShardID, RequestID and
+// SessionID, Page, Attempt, Consistency and Speculative, which a policy
+// reads as a.Attempt, a.HostID and so on. Routing describes the request:
+// its keyspace and table, when known, its token and its StatementKind, which
+// classifies the request's statement, or a batch's statements together:
+// ConditionalStatement when one of them is conditional, else
+// OrdinaryStatement. A SERIAL or LOCAL_SERIAL read is OrdinaryStatement,
+// though the driver routes it as it routes a conditional statement. The
+// driver resolves an UnknownStatement before sending it (see
+// cql.UnknownStatement); a policy should still treat anything but
+// OrdinaryStatement as a possible lightweight transaction. HostID, ShardID, Address, AddrPort, Datacenter and
 // Rack are zero when the attempt failed before a connection was chosen,
 // ShardID also on a host that is not shard-aware, and Datacenter and Rack
 // when the host has not reported a location; RequestID, SessionID and Page
@@ -68,8 +76,6 @@ type Attempt struct {
 	Context context.Context
 	// Err is the attempt's error.
 	Err error
-	// Keyspace and Table name the statement's table, when known.
-	Keyspace, Table string
 	routing.AttemptStart
 	// InFlight counts the page's other attempts whose outcome the driver
 	// has not handled yet: still running, or finished but not yet reported.
@@ -88,14 +94,6 @@ type Attempt struct {
 	// execopt.Options.Idempotent when set, else the statement's (for a
 	// batch, every member's) or the session defaults'.
 	Idempotent bool
-	// StatementKind classifies the request's statement, or a batch's statements
-	// together: ConditionalStatement when one of them is conditional, else
-	// OrdinaryStatement. A SERIAL or LOCAL_SERIAL read is OrdinaryStatement,
-	// though the driver routes it as it routes a conditional statement. The
-	// driver resolves an UnknownStatement before sending it (see
-	// cql.UnknownStatement); a policy should still treat anything but
-	// OrdinaryStatement as a possible lightweight transaction.
-	StatementKind cql.StatementKind
 	// Batch is the kind of batch the request sends; it is unset for any
 	// other request.
 	Batch cql.Option[cql.BatchKind]
@@ -122,7 +120,7 @@ func (a Attempt) StartedCount() int {
 // succeed and is safe, as cqlerr.Retryable does for the error a call
 // returns: Err's Kind is Transient, and the attempt did not execute
 // (ExecutionStatus is cqlerr.NotExecuted) or the request is Idempotent and
-// not a possible lightweight transaction (StatementKind is
+// not a possible lightweight transaction (Routing.StatementKind is
 // cql.OrdinaryStatement). Err holds no cqlerr.ExecutionError, so
 // cqlerr.Retryable(a.Err) cannot see the request's idempotence; a policy
 // reads this instead. Like cqlerr.Retryable, it is false for a schema change
@@ -142,7 +140,7 @@ func (a Attempt) Retryable() bool {
 	case cqlerr.NotExecuted:
 		return true
 	case cqlerr.MaybeExecuted, cqlerr.PartiallyExecuted:
-		return a.Idempotent && a.StatementKind == cql.OrdinaryStatement
+		return a.Idempotent && a.Routing.StatementKind == cql.OrdinaryStatement
 	default:
 		return false
 	}
@@ -153,7 +151,8 @@ func (a Attempt) Retryable() bool {
 // The driver replays a request only when that is safe: when the failed
 // attempt did not execute (Attempt.ExecutionStatus is cqlerr.NotExecuted),
 // or the request is idempotent and not a possible lightweight transaction
-// (Attempt.Idempotent, and Attempt.StatementKind is cql.OrdinaryStatement).
+// (Attempt.Idempotent, and Attempt.Routing.StatementKind is
+// cql.OrdinaryStatement).
 // Otherwise it treats Same and Next as Stop and returns the attempt's error,
 // unless Replay is set.
 type Decision struct {

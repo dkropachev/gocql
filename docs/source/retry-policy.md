@@ -42,7 +42,7 @@ anyway, such as a read that timed out, sets `Decision.Replay`:
 
 ```go
 policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
-	if a.Attempt < 3 && a.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeReadTimeout) {
+	if a.Attempt < 3 && a.Routing.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeReadTimeout) {
 		// These options run only reads, which change nothing. A possible
 		// lightweight transaction is left to Safe: its read may be the
 		// Paxos round of a write.
@@ -133,8 +133,10 @@ request that is not a possible lightweight transaction.
 `cqlerr.Retryable(a.Err)` cannot, since `Attempt.Err` holds no
 `ExecutionError` and so no idempotence: it reports any attempt that may have
 executed as not retryable, an idempotent write timeout included. `cqlerr.KindOf` and the attempt's
-`ExecutionStatus` refine the choice. `Attempt.StatementKind` of a SERIAL or
-LOCAL_SERIAL read is `OrdinaryStatement`.
+`ExecutionStatus` refine the choice. `Attempt.Routing`, from the embedded
+`routing.AttemptStart`, describes the request: its keyspace, table, token
+and statement kind. `Routing.StatementKind` of a SERIAL or LOCAL_SERIAL
+read is `OrdinaryStatement`.
 
 A non-idempotent unlogged or counter batch is not retried after Unavailable or
 Overloaded. Cassandra checks such a batch one partition at a time and can

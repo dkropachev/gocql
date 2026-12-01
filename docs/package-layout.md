@@ -257,7 +257,8 @@ documented methods.
   `observe.Hooks.Attempt` hook takes with it and `AttemptEvent` embeds, the built-in policy
   constructors (`NewPolicy`, `SingleTarget`) and the `*Builtin` they return,
   and the functions a custom policy picks with (`PlanOf`, `HostPlan`,
-  `ReplicaPlan`, `FilterHosts`, `PlanFor`, and the `PlanFunc` adapter). The built-in policies are the session's: `NewPolicy`
+  `ReplicaPlan`, `FilterHosts`, `PlanFor`, the `PlanFunc` adapter, and
+  `Forward`, which a wrapper embeds to forward the optional interfaces). The built-in policies are the session's: `NewPolicy`
   returns a `*Builtin` that builds the session's policy on first use, and
   invalid options fail `config.ConfigBuilder.Build`, `Session.CompileOptions`
   and the policy's `Validate`.
@@ -269,8 +270,8 @@ documented methods.
 
 - **Contains:** the retry `Policy` and its built-ins, and
   `SpeculationPolicy`. Both decide whether another
-  attempt is made. `Attempt` embeds `routing.AttemptStart`, so `retry`
-  imports `routing`.
+  attempt is made. `Attempt` embeds `routing.AttemptStart` and
+  `Speculation` holds a `routing.Info`, so `retry` imports `routing`.
 - **Must not contain:** timers or attempt execution.
 
 ### `endpoint` (layer 1)

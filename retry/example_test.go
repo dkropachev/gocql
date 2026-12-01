@@ -11,6 +11,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/retry"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 // A custom policy wraps Safe, so that its replay rules still apply, and
@@ -26,7 +27,7 @@ func ExamplePolicyFunc() {
 	overloaded := retry.Attempt{
 		Err:             cqlerr.NewOtherServerError(cqlerr.CodeOverloaded, "overloaded"),
 		Attempt:         1,
-		StatementKind:   cql.OrdinaryStatement,
+		Routing:         routing.Info{StatementKind: cql.OrdinaryStatement},
 		ExecutionStatus: cqlerr.NotExecuted,
 	}
 	d := policy.Decide(overloaded)
@@ -45,7 +46,7 @@ func ExamplePolicyFunc() {
 // and the request is not idempotent, so it returns the error instead.
 func ExampleDecision_replay() {
 	reads := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
-		if a.Attempt < 3 && a.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeReadTimeout) {
+		if a.Attempt < 3 && a.Routing.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeReadTimeout) {
 			// Reads change nothing, so sending one again is safe. A write
 			// timeout reports a write, and an attempt that got no response
 			// proves nothing about its statement: both are left to Safe.
@@ -56,7 +57,7 @@ func ExampleDecision_replay() {
 	timedOut := retry.Attempt{
 		Err:             &cqlerr.ReadTimeoutError{Received: 1, BlockFor: 2},
 		Attempt:         1,
-		StatementKind:   cql.OrdinaryStatement,
+		Routing:         routing.Info{StatementKind: cql.OrdinaryStatement},
 		ExecutionStatus: cqlerr.MaybeExecuted,
 	}
 	d := reads.Decide(timedOut)
@@ -72,7 +73,7 @@ func ExampleBackoff() {
 	policy := retry.Backoff{Policy: retry.Safe{MaxAttempts: 4}, Min: 50 * time.Millisecond, Max: 150 * time.Millisecond, NoJitter: true}
 	unavailable := retry.Attempt{
 		Err:             &cqlerr.UnavailableError{Required: 2, Alive: 1},
-		StatementKind:   cql.OrdinaryStatement,
+		Routing:         routing.Info{StatementKind: cql.OrdinaryStatement},
 		ExecutionStatus: cqlerr.NotExecuted,
 	}
 	for attempt := 1; attempt <= 4; attempt++ {

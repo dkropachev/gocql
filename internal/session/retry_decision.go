@@ -43,15 +43,13 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 			Attempt:     number,
 			Consistency: consistency,
 			Speculative: speculative,
+			Routing:     request.routing,
 		},
 		Idempotent:      request.isIdempotent(),
-		StatementKind:   request.statementKind(),
 		Batch:           request.batchKind(),
 		ExecutionStatus: status,
 		InFlight:        inFlight,
 		AttemptsStarted: attemptsStarted,
-		Keyspace:        request.routing.Keyspace,
-		Table:           request.routing.Table,
 	}
 	if l != nil {
 		attempt.RequestID, attempt.SessionID = l.id, l.sessionID()
@@ -95,7 +93,7 @@ func observeRetry(l *logicalExecution, attempt retry.Attempt, decision retry.Dec
 // without the policy's Replay: the attempt did not execute, or the request
 // is idempotent and not a possible lightweight transaction.
 func replaySafe(attempt retry.Attempt) bool {
-	return attempt.ExecutionStatus == cqlerr.NotExecuted || attempt.Idempotent && attempt.StatementKind == cql.OrdinaryStatement
+	return attempt.ExecutionStatus == cqlerr.NotExecuted || attempt.Idempotent && attempt.Routing.StatementKind == cql.OrdinaryStatement
 }
 
 // checkDecision reports whether d, a decision other than Stop, is one the

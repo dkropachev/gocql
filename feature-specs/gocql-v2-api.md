@@ -1666,7 +1666,6 @@ func PlanOf(routes ...metadata.Route) Plan                         // a plan of 
 func HostPlan(*metadata.Snapshot) Plan                             // every host once, to any shard, lazily, from a host that rotates per call; filtered-out and down hosts included
 func ReplicaPlan(Info, *metadata.Snapshot) Plan                    // Info's replicas, lazily, from the snapshot's own placement, in placement order
 func ReplicaRoutes(Info, *metadata.Snapshot) iter.Seq[metadata.Route] // ReplicaPlan's routes, allocation-free, for Pick
-func AppendReplicaRoutes(dst []metadata.Route, Info, *metadata.Snapshot) []metadata.Route // ReplicaPlan's routes into a buffer
 func PlanFor(Policy, Info, *metadata.Snapshot) ([]metadata.Route, error) // the routes a session tries: Validate, Pick, Fallback, de-duplicated; pins honoured
 func RouteTo(*metadata.Snapshot, metadata.Target) (metadata.Route, bool) // false: no such host; AnyShardFallback: a missing shard routes to any
 func FilterPlan(Plan, keep func(metadata.Route) bool) Plan         // lazy
@@ -1678,17 +1677,18 @@ func Routes(Plan) iter.Seq[metadata.Route]                         // consumes t
 func FilterHosts(p Policy, keep func(*metadata.Snapshot, metadata.HostSnapshot) bool) Policy // p to the hosts keep accepts; Uses = p's && keep
 func Prefer(p Policy, prefer func(metadata.Route) bool) Policy     // p's preferred routes first
 func Concat(policies ...Policy) Policy                             // each policy's routes in turn; validates when any policy does
+type Forward struct{ Policy } // embedded by a wrapper: forwards Validate, Learn and Uses to Policy; nil Policy fails Validate
 type AttemptEvent struct {
     AttemptStart // how the attempt began
     Latency time.Duration
     Err error
-    Routing Info // the attempt's request
     ExecutionStatus cqlerr.ExecutionStatus // Executed when Err is nil
     CQLTraceID cql.Option[cql.UUID]
     Kind cqlerr.Kind // cqlerr.KindOf(Err); KindUnknown when Err is nil
 }
 func (AttemptEvent) CQLTrace() (cql.CQLTraceRef, bool) // the reference cqltrace.Fetch takes; false without CQLTraceID
 type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe imports routing
+    Routing Info // the attempt's request
     RequestID uint64
     SessionID cql.UUID // as RequestStart.SessionID
     Page int    // 1-based, within the request
@@ -1711,7 +1711,7 @@ type FixedSpeculation struct { After time.Duration; MaxAttempts int } // After >
 type Speculation struct {
     Context context.Context // the execution's; carries the caller's values and deadline
     Started int; Elapsed time.Duration
-    Keyspace, Table string; Consistency cql.Consistency
+    Routing routing.Info // the execution's request
     LatencyP50, LatencyP95, LatencyP99 time.Duration
 }
 type Hooks struct { // a nil hook is skipped; later hooks are new fields
@@ -1770,12 +1770,10 @@ const (Stop Action = iota; Same; Next)
 type Attempt struct {
     Context context.Context // the execution's; carries the caller's values
     Err error
-    Keyspace, Table string
-    routing.AttemptStart // the failed attempt's Started, Address, AddrPort, Datacenter, Rack, RequestID, SessionID, Page, Attempt, Target, Consistency, Speculative
+    routing.AttemptStart // the failed attempt's Started, Routing, Address, AddrPort, Datacenter, Rack, RequestID, SessionID, Page, Attempt, Target, Consistency, Speculative
     InFlight int // the page's other attempts whose outcome is still pending
     AttemptsStarted int // always set by the driver
     Idempotent bool // as resolved, as ExecutionError.Idempotent
-    StatementKind cql.StatementKind
     Batch cql.Option[cql.BatchKind]
     ExecutionStatus cqlerr.ExecutionStatus
     Elapsed time.Duration // since the page's first attempt started

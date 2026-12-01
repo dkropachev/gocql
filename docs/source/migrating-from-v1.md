@@ -220,7 +220,7 @@ statements. A statement is conditional when its rows decode through
 condition, and ordinary otherwise, on every server; v1's `Query.IsLWT` knew
 it only from ScyllaDB's prepared metadata. A statement has no kind to
 declare: the driver infers it, and reports it as `PreparedInfo.StatementKind` and
-`retry.Attempt.StatementKind`. Reading a SELECT through `cql.CASRows` fails
+`retry.Attempt.Routing.StatementKind`. Reading a SELECT through `cql.CASRows` fails
 before it is sent.
 
 One-shot calls take `execopt.CompiledOptions`, from `session.CompileOptions`,

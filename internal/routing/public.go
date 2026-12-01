@@ -19,7 +19,7 @@ import (
 // application on metadata.Route, routing.Policy and routing.Plan.
 //
 // unsafe: metadata.Route's unsafe.Pointer mirrors Route's *pool.HostRoute,
-// so the conversions in this file (PublicRoute, EngineRoute, PublicRoutes)
+// so the conversions in this file (PublicRoute, EngineRoute)
 // keep the host visible to the GC. The RouteHost and RouteShardOf links
 // receive only pointers that came from a Route.
 
@@ -29,16 +29,6 @@ func PublicRoute(r Route) metadata.Route { return *(*metadata.Route)(unsafe.Poin
 
 // EngineRoute returns r as a Route.
 func EngineRoute(r metadata.Route) Route { return *(*Route)(unsafe.Pointer(&r)) }
-
-// PublicRoutes returns routes as metadata.Routes, sharing their storage.
-func PublicRoutes(routes []Route) []metadata.Route {
-	return unsafe.Slice((*metadata.Route)(unsafe.Pointer(unsafe.SliceData(routes))), len(routes))
-}
-
-// EngineRoutes returns routes as Routes, sharing their storage.
-func EngineRoutes(routes []metadata.Route) []Route {
-	return unsafe.Slice((*Route)(unsafe.Pointer(unsafe.SliceData(routes))), cap(routes))[:len(routes)]
-}
 
 // EngineOf returns the engine policy of p: the session's own for a policy
 // routing.NewPolicy or routing.SingleTarget made, an adapter for an
@@ -139,9 +129,6 @@ func init() {
 		return publicPolicy{p}
 	})
 	link.Set(link.PlanRoutes, PlanRoutes)
-	link.Set(link.ReplicaRoutes, func(dst []metadata.Route, m *metadata.Snapshot, info routing.Info) []metadata.Route {
-		return PublicRoutes(SnapshotOf(m).AppendReplicaRoutes(EngineRoutes(dst), info))
-	})
 	link.Set(link.ReplicaTargets, func(m *metadata.Snapshot, info routing.Info) []metadata.Target {
 		return SnapshotOf(m).replicaTargets(info)
 	})

@@ -45,16 +45,16 @@ func TestAttemptRetryable(t *testing.T) {
 	}{
 		{"zero", retry.Attempt{}, false},
 		{"unavailable", retry.Attempt{Err: &cqlerr.UnavailableError{}, ExecutionStatus: cqlerr.NotExecuted}, true},
-		{"timeout idempotent", retry.Attempt{Err: timeout, ExecutionStatus: cqlerr.MaybeExecuted, Idempotent: true, StatementKind: cql.OrdinaryStatement}, true},
-		{"timeout not idempotent", retry.Attempt{Err: timeout, ExecutionStatus: cqlerr.MaybeExecuted, StatementKind: cql.OrdinaryStatement}, false},
-		{"partial idempotent", retry.Attempt{Err: timeout, ExecutionStatus: cqlerr.PartiallyExecuted, Idempotent: true, StatementKind: cql.OrdinaryStatement}, true},
-		{"conditional idempotent", retry.Attempt{Err: timeout, ExecutionStatus: cqlerr.MaybeExecuted, Idempotent: true, StatementKind: cql.ConditionalStatement}, false},
+		{"timeout idempotent", retry.Attempt{Err: timeout, ExecutionStatus: cqlerr.MaybeExecuted, Idempotent: true, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}}, true},
+		{"timeout not idempotent", retry.Attempt{Err: timeout, ExecutionStatus: cqlerr.MaybeExecuted, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}}, false},
+		{"partial idempotent", retry.Attempt{Err: timeout, ExecutionStatus: cqlerr.PartiallyExecuted, Idempotent: true, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}}, true},
+		{"conditional idempotent", retry.Attempt{Err: timeout, ExecutionStatus: cqlerr.MaybeExecuted, Idempotent: true, Routing: routing.Info{StatementKind: cql.ConditionalStatement}}, false},
 		{"unknown kind idempotent", retry.Attempt{Err: timeout, ExecutionStatus: cqlerr.MaybeExecuted, Idempotent: true}, false},
-		{"conditional not executed", retry.Attempt{Err: &cqlerr.UnavailableError{}, ExecutionStatus: cqlerr.NotExecuted, StatementKind: cql.ConditionalStatement}, true},
-		{"driver timeout idempotent", retry.Attempt{Err: cqlerr.ErrRequestTimeout, ExecutionStatus: cqlerr.MaybeExecuted, Idempotent: true, StatementKind: cql.OrdinaryStatement}, true},
+		{"conditional not executed", retry.Attempt{Err: &cqlerr.UnavailableError{}, ExecutionStatus: cqlerr.NotExecuted, Routing: routing.Info{StatementKind: cql.ConditionalStatement}}, true},
+		{"driver timeout idempotent", retry.Attempt{Err: cqlerr.ErrRequestTimeout, ExecutionStatus: cqlerr.MaybeExecuted, Idempotent: true, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}}, true},
 		{"caller deadline", retry.Attempt{Err: context.DeadlineExceeded, ExecutionStatus: cqlerr.NotExecuted, Idempotent: true}, false},
 		{"invalid", retry.Attempt{Err: cqlerr.NewOtherServerError(cqlerr.CodeSyntax, ""), ExecutionStatus: cqlerr.NotExecuted}, false},
-		{"schema change applied", retry.Attempt{Err: &cqlerr.SchemaAgreementError{Applied: true, Err: cqlerr.ErrRequestTimeout}, ExecutionStatus: cqlerr.PartiallyExecuted, Idempotent: true, StatementKind: cql.OrdinaryStatement}, false},
+		{"schema change applied", retry.Attempt{Err: &cqlerr.SchemaAgreementError{Applied: true, Err: cqlerr.ErrRequestTimeout}, ExecutionStatus: cqlerr.PartiallyExecuted, Idempotent: true, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}}, false},
 		{"schema agreement timed out", retry.Attempt{Err: &cqlerr.SchemaAgreementError{Err: cqlerr.ErrRequestTimeout}, ExecutionStatus: cqlerr.NotExecuted}, true},
 	} {
 		if got := tc.attempt.Retryable(); got != tc.want {
@@ -86,7 +86,7 @@ func TestRetryableAgreesWithAttempt(t *testing.T) {
 			for _, idempotent := range []bool{false, true} {
 				want := status == cqlerr.NotExecuted ||
 					idempotent && kind == cql.OrdinaryStatement
-				a := retry.Attempt{Err: timeout, ExecutionStatus: status, Idempotent: idempotent, StatementKind: kind}
+				a := retry.Attempt{Err: timeout, ExecutionStatus: status, Idempotent: idempotent, Routing: routing.Info{StatementKind: kind}}
 				e := cqlerr.NewExecutionError(timeout, status)
 				e.Idempotent = idempotent
 				e.StatementKind = kind
