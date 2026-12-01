@@ -296,6 +296,7 @@ package cql
 	func cql.BooleanValue(b bool) cql.Value
 	func cql.BorrowBytes(b []byte) cql.Bytes
 	func cql.BorrowText(s string) (cql.Text, error)
+	func cql.ByPosition() cql.StructOption
 	var cql.ByteSliceCodec cql.Codec[[]byte]
 	type cql.Bytes struct
 		cql.Bytes method (T) AppendTo(dst []byte) ([]byte, error)
@@ -338,6 +339,7 @@ package cql
 		cql.CodecError field Column string
 		cql.CodecError field Path string
 		cql.CodecError field Stage cql.CodecStage
+		cql.CodecError field GoField string
 		cql.CodecError field Index int
 		cql.CodecError method (*T) Error() string
 		cql.CodecError method (*T) Unwrap() error
@@ -404,6 +406,7 @@ package cql
 		cql.DataType method (T) Dimension() (uint16, bool)
 		cql.DataType method (T) Element() (cql.DataType, bool)
 		cql.DataType method (T) Equal(other cql.DataType) bool
+		cql.DataType method (T) Err() error
 		cql.DataType method (T) Fields() cql.Columns
 		cql.DataType method (T) Frozen() (frozen bool, known bool)
 		cql.DataType method (T) KeyValue() (cql.DataType, cql.DataType, bool)
@@ -423,9 +426,10 @@ package cql
 	type cql.Decimal struct
 		cql.Decimal field Unscaled cql.Varint
 		cql.Decimal field Scale int32
-		cql.Decimal method (T) Cmp(e cql.Decimal) int
+		cql.Decimal method (T) Compare(e cql.Decimal) int
 		cql.Decimal method (T) MarshalText() ([]byte, error)
 		cql.Decimal method (T) Rat() *math/big.Rat
+		cql.Decimal method (T) Sign() int
 		cql.Decimal method (T) String() string
 		cql.Decimal method (*T) UnmarshalText(text []byte) error
 	var cql.DecimalCodec cql.Codec[cql.Decimal]
@@ -563,6 +567,8 @@ package cql
 	type cql.Nullable[T any] struct
 		cql.Nullable field Value T
 		cql.Nullable field Valid bool
+		cql.Nullable method (T) Get() (T, bool)
+		cql.Nullable method (T) Or(def T) T
 	func cql.NullableCodec[T any](base cql.Codec[T]) cql.Codec[cql.Nullable[T]]
 	func cql.NullableDecoder[T any](base cql.Decoder[T]) cql.Decoder[cql.Nullable[T]]
 	func cql.NullableEncoder[T any](base cql.Encoder[T]) cql.Encoder[cql.Nullable[T]]
@@ -611,6 +617,7 @@ package cql
 	func cql.ParseTimeUUID(input string) (cql.TimeUUID, error)
 	func cql.ParseTimestamp(s string) (cql.Timestamp, error)
 	func cql.ParseUUID(input string) (cql.UUID, error)
+	func cql.ParseVarint(s string) (cql.Varint, error)
 	type cql.PayloadEntry struct
 		cql.PayloadEntry field Key string
 		cql.PayloadEntry field Value []byte
@@ -748,9 +755,9 @@ package cql
 		cql.StreamValueReader method (*T) Child(typ cql.DataType, fn func(*cql.StreamValueReader) error) error
 		cql.StreamValueReader method (*T) Context() context.Context
 		cql.StreamValueReader method (*T) Read(p []byte) (int, error)
-		cql.StreamValueReader method (*T) Remaining() int64
+		cql.StreamValueReader method (*T) Remaining() int
 		cql.StreamValueReader method (*T) RequireEnd() error
-		cql.StreamValueReader method (*T) Reserve[T any](dst *[]T, n int64) error
+		cql.StreamValueReader method (*T) Reserve[T any](dst *[]T, n int) error
 		cql.StreamValueReader method (*T) Skip() error
 		cql.StreamValueReader method (*T) State() cql.CellState
 		cql.StreamValueReader method (*T) Type() cql.DataType
@@ -779,9 +786,9 @@ package cql
 	var cql.TextViewCodec cql.Codec[cql.Text]
 	var cql.TimeDurationCodec cql.Codec[time.Duration]
 	type cql.TimeOfDay int64
-		cql.TimeOfDay method (T) Duration() time.Duration
 		cql.TimeOfDay method (T) MarshalText() ([]byte, error)
 		cql.TimeOfDay method (T) String() string
+		cql.TimeOfDay method (T) TimeDuration() time.Duration
 		cql.TimeOfDay method (*T) UnmarshalText(text []byte) error
 	var cql.TimeOfDayCodec cql.Codec[cql.TimeOfDay]
 	func cql.TimeOfDayFromTime(t time.Time) cql.TimeOfDay
@@ -860,10 +867,12 @@ package cql
 		cql.Value method (T) Bytes() ([]byte, error)
 		cql.Value method (T) BytesView() (cql.Bytes, error)
 		cql.Value method (T) Clone() cql.Value
+		cql.Value method (T) Date() (cql.Date, error)
 		cql.Value method (T) Decimal() (cql.Decimal, error)
 		cql.Value method (T) Duration() (cql.Duration, error)
 		cql.Value method (T) Elements() iter.Seq2[cql.Value, error]
 		cql.Value method (T) Entries() iter.Seq2[cql.ValueEntry, error]
+		cql.Value method (T) Err() error
 		cql.Value method (T) Field(name string) (cql.Value, error)
 		cql.Value method (T) Fields() iter.Seq2[cql.ValueField, error]
 		cql.Value method (T) Float64() (float64, error)
@@ -886,9 +895,9 @@ package cql
 	type cql.ValueCursor struct
 		cql.ValueCursor method (*T) Child(typ cql.DataType) (cql.ValueReader, error)
 		cql.ValueCursor method (*T) Read(p []byte) (int, error)
-		cql.ValueCursor method (*T) Remaining() int64
+		cql.ValueCursor method (*T) Remaining() int
 		cql.ValueCursor method (*T) RequireEnd() error
-		cql.ValueCursor method (*T) Take(n int64) (cql.Bytes, error)
+		cql.ValueCursor method (*T) Take(n int) (cql.Bytes, error)
 		cql.ValueCursor method (*T) Uint16() (uint16, error)
 		cql.ValueCursor method (*T) Uint32() (uint32, error)
 		cql.ValueCursor method (*T) Uint64() (uint64, error)
@@ -924,7 +933,8 @@ package cql
 	const cql.VariantNCSCompat untyped int = 0
 	type cql.Varint struct
 		cql.Varint method (T) BigInt() *math/big.Int
-		cql.Varint method (T) Cmp(w cql.Varint) int
+		cql.Varint method (T) Bytes() []byte
+		cql.Varint method (T) Compare(w cql.Varint) int
 		cql.Varint method (T) Int64() (int64, error)
 		cql.Varint method (T) MarshalText() ([]byte, error)
 		cql.Varint method (T) Sign() int
@@ -966,6 +976,9 @@ package cqlerr
 		cqlerr.AttemptFailure field AddrPort net/netip.AddrPort
 		cqlerr.AttemptFailure field Datacenter string
 		cqlerr.AttemptFailure field Rack string
+		cqlerr.AttemptFailure field RequestID uint64
+		cqlerr.AttemptFailure field SessionID cql.UUID
+		cqlerr.AttemptFailure field Page int
 		cqlerr.AttemptFailure field Attempt int
 		cqlerr.AttemptFailure field Target metadata.Target
 		cqlerr.AttemptFailure field Consistency cql.Consistency
@@ -1102,12 +1115,6 @@ package cqlerr
 	const cqlerr.MaybeExecuted cqlerr.ExecutionStatus = 0
 	func cqlerr.NewExecutionError(err error, status cqlerr.ExecutionStatus, attempts ...cqlerr.AttemptFailure) *cqlerr.ExecutionError
 	func cqlerr.NewOtherServerError(code cqlerr.ErrorCode, message string) *cqlerr.OtherServerError
-	type cqlerr.NoHostsError struct
-		cqlerr.NoHostsError field Operation string
-		cqlerr.NoHostsError field Causes []error
-		cqlerr.NoHostsError method (*T) Error() string
-		cqlerr.NoHostsError method (*T) Kind() cqlerr.Kind
-		cqlerr.NoHostsError method (*T) Unwrap() []error
 	const cqlerr.NotExecuted cqlerr.ExecutionStatus = 1
 	type cqlerr.OpType uint8
 		cqlerr.OpType method (T) String() string
@@ -1605,11 +1612,10 @@ package metadata
 		metadata.Snapshot method (*T) Aggregate(keyspace string, name string, args ...string) (*metadata.Aggregate, bool)
 		metadata.Snapshot method (*T) ClusterName() string
 		metadata.Snapshot method (*T) ColumnType(keyspace string, table string, column string) (cql.DataType, error)
-		metadata.Snapshot method (*T) Diagnostics() []error
 		metadata.Snapshot method (*T) Function(keyspace string, name string, args ...string) (*metadata.Function, bool)
 		metadata.Snapshot method (*T) Generation() uint64
 		metadata.Snapshot method (*T) Host(id cql.UUID) (metadata.HostSnapshot, bool)
-		metadata.Snapshot method (*T) HostByAddr(addr net/netip.Addr) (metadata.HostSnapshot, bool)
+		metadata.Snapshot method (*T) HostByAddr(addr net/netip.AddrPort) (metadata.HostSnapshot, bool)
 		metadata.Snapshot method (*T) HostTokens(id cql.UUID) ([]int64, bool)
 		metadata.Snapshot method (*T) Hosts() []metadata.HostSnapshot
 		metadata.Snapshot method (*T) Index(keyspace string, name string) (*metadata.Index, bool)
@@ -1759,13 +1765,17 @@ package observe
 	func observe.Join(hooks ...observe.Hooks) observe.Hooks
 	type observe.PrepareEvent struct
 		observe.PrepareEvent field Err error
+		observe.PrepareEvent field Finished time.Time
 		observe.PrepareEvent field PrepareStart observe.PrepareStart
 		observe.PrepareEvent field Started time.Time
 		observe.PrepareEvent field Statement string
 		observe.PrepareEvent field Keyspace string
 		observe.PrepareEvent field Address string
+		observe.PrepareEvent field Datacenter string
+		observe.PrepareEvent field Rack string
 		observe.PrepareEvent field AddrPort net/netip.AddrPort
 		observe.PrepareEvent field HostID cql.UUID
+		observe.PrepareEvent field ShardID cql.Option[uint32]
 		observe.PrepareEvent field SessionID cql.UUID
 		observe.PrepareEvent field RequestID uint64
 		observe.PrepareEvent field Reprepare bool
@@ -1775,8 +1785,11 @@ package observe
 		observe.PrepareStart field Statement string
 		observe.PrepareStart field Keyspace string
 		observe.PrepareStart field Address string
+		observe.PrepareStart field Datacenter string
+		observe.PrepareStart field Rack string
 		observe.PrepareStart field AddrPort net/netip.AddrPort
 		observe.PrepareStart field HostID cql.UUID
+		observe.PrepareStart field ShardID cql.Option[uint32]
 		observe.PrepareStart field SessionID cql.UUID
 		observe.PrepareStart field RequestID uint64
 		observe.PrepareStart field Reprepare bool
@@ -1796,6 +1809,7 @@ package observe
 		observe.RequestEvent field CQLTrace bool
 		observe.RequestEvent field Prepared bool
 		observe.RequestEvent field Idempotent bool
+		observe.RequestEvent field Batch cql.Option[cql.BatchKind]
 		observe.RequestEvent field Waited time.Duration
 		observe.RequestEvent field Pages int
 	type observe.RequestStart struct
@@ -1810,6 +1824,7 @@ package observe
 		observe.RequestStart field CQLTrace bool
 		observe.RequestStart field Prepared bool
 		observe.RequestStart field Idempotent bool
+		observe.RequestStart field Batch cql.Option[cql.BatchKind]
 
 package retry
 	type retry.Action uint8
@@ -1824,10 +1839,11 @@ package retry
 		retry.Attempt field Address string
 		retry.Attempt field AddrPort net/netip.AddrPort
 		retry.Attempt field RequestID uint64
+		retry.Attempt field SessionID cql.UUID
 		retry.Attempt field Page int
 		retry.Attempt field Attempt int
 		retry.Attempt field InFlight int
-		retry.Attempt field Started int
+		retry.Attempt field AttemptsStarted int
 		retry.Attempt field Idempotent bool
 		retry.Attempt field Consistency cql.Consistency
 		retry.Attempt field StatementKind cql.StatementKind
@@ -1869,7 +1885,7 @@ package retry
 		retry.Speculation field Context context.Context
 		retry.Speculation field Keyspace string
 		retry.Speculation field Table string
-		retry.Speculation field Started int
+		retry.Speculation field AttemptsStarted int
 		retry.Speculation field Elapsed time.Duration
 		retry.Speculation field LatencyP50 time.Duration
 		retry.Speculation field LatencyP95 time.Duration
@@ -1882,9 +1898,10 @@ package retry
 	const retry.Stop retry.Action = 0
 
 package routing
-	func routing.AppendReplicaRoutes(dst []metadata.Route, snapshot *metadata.Snapshot, info routing.Info) []metadata.Route
+	func routing.AppendReplicaRoutes(dst []metadata.Route, info routing.Info, snapshot *metadata.Snapshot) []metadata.Route
 	type routing.AttemptEvent struct
 		routing.AttemptEvent field Err error
+		routing.AttemptEvent field Finished time.Time
 		routing.AttemptEvent field AttemptStart routing.AttemptStart
 		routing.AttemptEvent field Started time.Time
 		routing.AttemptEvent field Address string
@@ -1921,16 +1938,16 @@ package routing
 		routing.Builtin method (*T) Fallback(info routing.Info, m *metadata.Snapshot) routing.Plan
 		routing.Builtin method (*T) Learn(e routing.AttemptEvent)
 		routing.Builtin method (*T) Pick(info routing.Info, m *metadata.Snapshot) (metadata.Route, bool)
-		routing.Builtin method (*T) Uses(h metadata.HostSnapshot) bool
+		routing.Builtin method (*T) Uses(m *metadata.Snapshot, h metadata.HostSnapshot) bool
 		routing.Builtin method (*T) Validate(m *metadata.Snapshot) error
 	func routing.CDCPartitioner() routing.TokenPartitioner
 	func routing.Concat(policies ...routing.Policy) routing.Policy
 	func routing.Filter(p routing.Policy, keep func(metadata.Route) bool) routing.Policy
-	func routing.FilterHosts(p routing.Policy, keep func(metadata.HostSnapshot) bool) routing.Policy
+	func routing.FilterHosts(p routing.Policy, keep func(m *metadata.Snapshot, h metadata.HostSnapshot) bool) routing.Policy
 	func routing.FilterPlan(plan routing.Plan, keep func(metadata.Route) bool) routing.Plan
 	func routing.HostPlan(snapshot *metadata.Snapshot) routing.Plan
 	type routing.HostSelector interface
-		routing.HostSelector method Uses(h metadata.HostSnapshot) bool
+		routing.HostSelector method Uses(m *metadata.Snapshot, h metadata.HostSnapshot) bool
 	type routing.Info struct
 		routing.Info field Keyspace string
 		routing.Info field Table string
@@ -1973,7 +1990,7 @@ package routing
 		routing.RemoteOptions field MaxHostsPerDC int
 		routing.RemoteOptions field Allow bool
 		routing.RemoteOptions field ForLocalConsistency bool
-	func routing.ReplicaPlan(snapshot *metadata.Snapshot, info routing.Info) routing.Plan
+	func routing.ReplicaPlan(info routing.Info, snapshot *metadata.Snapshot) routing.Plan
 	func routing.RouteTo(snapshot *metadata.Snapshot, target metadata.Target) (metadata.Route, bool)
 	func routing.Routes(plan routing.Plan) iter.Seq[metadata.Route]
 	func routing.SingleTarget(target metadata.Target) *routing.Builtin
@@ -1995,11 +2012,10 @@ package routing/routingtest
 		routing/routingtest.Cluster field Partitioners map[string]routing.TokenPartitioner
 		routing/routingtest.Cluster field Hosts []metadata.HostSnapshot
 		routing/routingtest.Cluster field Generation uint64
-		routing/routingtest.Cluster field Mode cql.Option[metadata.Mode]
+		routing/routingtest.Cluster field Mode metadata.Mode
 	func routing/routingtest.Host(id cql.UUID, datacenter string, rack string) metadata.HostSnapshot
 	func routing/routingtest.NewSnapshot(c routing/routingtest.Cluster) (*metadata.Snapshot, error)
 	func routing/routingtest.PartitionKey(components ...[]byte) routing.PartitionKey
-	func routing/routingtest.Plan(p routing.Policy, info routing.Info, m *metadata.Snapshot) ([]metadata.Route, error)
 	func routing/routingtest.Request(keyspace string, table string, token int64) routing.Info
 	func routing/routingtest.SetUsable(m *metadata.Snapshot, id cql.UUID, usable bool) bool
 	type routing/routingtest.Table struct
