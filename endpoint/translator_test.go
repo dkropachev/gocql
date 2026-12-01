@@ -31,3 +31,29 @@ func TestMapTranslator(t *testing.T) {
 		}
 	}
 }
+
+// TestMapAddrPortTranslator checks that MapAddrPortTranslator maps each
+// address and port on its own, leaves an unmapped one unchanged, unmaps
+// IPv4-in-IPv6 keys and lookups, and copies its map.
+func TestMapAddrPortTranslator(t *testing.T) {
+	addrs := map[netip.AddrPort]Address{
+		netip.MustParseAddrPort("172.18.0.2:9042"):          {Host: "localhost", Port: 19042},
+		netip.MustParseAddrPort("172.18.0.2:19042"):         {Host: "localhost", Port: 19043},
+		netip.MustParseAddrPort("[::ffff:172.18.0.3]:9042"): {Host: "127.0.0.1", Port: 29042},
+	}
+	tr := MapAddrPortTranslator(addrs)
+	addrs[netip.MustParseAddrPort("172.18.0.4:9042")] = Address{Host: "localhost", Port: 39042}
+	for in, want := range map[string]Address{
+		"172.18.0.2:9042":          {Host: "localhost", Port: 19042},
+		"172.18.0.2:19042":         {Host: "localhost", Port: 19043},
+		"[::ffff:172.18.0.2]:9042": {Host: "localhost", Port: 19042},
+		"172.18.0.3:9042":          {Host: "127.0.0.1", Port: 29042},
+		"172.18.0.2:9142":          {Host: "172.18.0.2", Port: 9142},
+		"172.18.0.4:9042":          {Host: "172.18.0.4", Port: 9042},
+	} {
+		got, err := tr.Translate(context.Background(), Peer{}, netip.MustParseAddrPort(in), PortCQL)
+		if err != nil || got != want {
+			t.Errorf("Translate(%s) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+}

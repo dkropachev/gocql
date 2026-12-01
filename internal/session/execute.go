@@ -969,11 +969,11 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	}
 	if mode := rt.config.Timestamps.Mode(); mode != settings.ServerTimestampMode && request.routedKind() == cql.OrdinaryStatement && !request.hasCounter {
 		if mode == settings.DriverTimestampMode {
-			request.timestamp = rt.timestamps.next(started)
+			request.timestamp, request.hasTimestamp = rt.timestamps.next(started), true
 		} else {
-			request.timestamp = rt.config.Timestamps.Generator()()
+			// A generator that returns no timestamp leaves it to the server.
+			request.timestamp, request.hasTimestamp = rt.config.Timestamps.Generator()()
 		}
-		request.hasTimestamp = true
 	}
 	return runctx, cancel, request, nil
 }

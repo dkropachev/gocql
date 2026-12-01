@@ -1797,8 +1797,10 @@ A request pinned with execopt.Options.Target follows the pinned plan without
 consulting any policy. The session validates a policy that implements
 routing.Validator once per snapshot. ConfigBuilder.WithLocalDatacenter and
 WithLocalRack set the session's locality, which every built-in policy without a Datacenter of
-its own takes; Connect logs a warning for a multi-datacenter cluster without
-one.
+its own takes. Without either, Connect infers the local datacenter from the
+contact points, or the cluster's only one; a cluster with several
+datacenters whose contact points span more than one fails Connect with a
+cql.ValidationError naming WithLocalDatacenter and the datacenters.
 
 ```go
 // package routing
@@ -2204,18 +2206,21 @@ is a value of its own is a `cql.Option` (`Heartbeat.Interval`, `Metadata.Refresh
 `Socket` options, where a set option is required of a custom dialer's
 connection and an unset one applied best-effort). `config.Off()` is the set
 zero duration, `cql.Some(time.Duration(0))`, that turns off a heartbeat,
-periodic refresh, server timeout, TCP keepalive or an `execopt.Options`
-timeout; it does not fit `Socket.Linger`, whose set zero resets connections
+periodic refresh, server timeout, TCP keepalive, the log rate limit or an
+`execopt.Options` timeout; it does not fit `Socket.Linger`, whose set zero resets connections
 on close. Cross rules are checked
 within the one value, and the error's `Field` names the setter and its
 message the field. An on/off setting takes a bool (`WithDiscovery(false)`),
-and a size or interval whose zero has no other meaning turns its feature off
-at zero (`WithPreparedCacheSize(0)`), so no setting has a separate `No*` twin. A
+a size or interval of a feature that is off by default turns it off at
+zero (`WithErrorStatementText(0)`), and one that is on by default takes a
+`cql.Option` whose unset value keeps the default and whose set zero turns it
+off (`WithPreparedCacheSize(cql.Some(0))`, `WithLogRateLimit(config.Off())`),
+so no setting has a separate `No*` twin. A
 nil provider or policy restores the driver's default in every setter
 (`WithReconnect(nil)`, `WithDialer(nil)`), and a nil `Retry` or `Routing` of
 `WithDefaults` keeps the default, as the zero `TLS` restores plaintext; "off" is an explicit
 value (`retry.NeverRetry{}`, a reconnect policy that declines,
-`WithTimestampGenerator(config.ServerTimestamps())`, which sends no client
+`WithTimestampGenerator(config.ServerTimestamps)`, which sends no client
 timestamp). Settings not
 chosen keep the driver's behavior, and when a setting is chosen again the last
 call wins. Setters store the latest value without validation or call history.
@@ -2246,7 +2251,8 @@ func (*ConfigBuilder) Build() (Config, error)
 func (*ConfigBuilder) Clone() *ConfigBuilder // an independent copy to specialize
 func (*ConfigBuilder) WithDefaults(execopt.Options) *ConfigBuilder // zero: the driver's defaults
 func (Config) Defaults() execopt.Options
-func (*ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder
+func (Config) Dialect() Dialect // the one passed to New
+func (*ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder // none: inferred from the contact points
 func (*ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder
 func (*ConfigBuilder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *ConfigBuilder // one node: keep host.HostID == id
 func (*ConfigBuilder) WithPool(Pool) *ConfigBuilder // PerShard or PerHost; nil: PerShard{}
@@ -2266,8 +2272,10 @@ func (*ConfigBuilder) WithPartitioner(name string, routing.TokenPartitioner) *Co
 func (*ConfigBuilder) WithReadStallTimeout(time.Duration) *ConfigBuilder  // a socket that delivers nothing; not a request timeout
 func (*ConfigBuilder) WithWriteStallTimeout(time.Duration) *ConfigBuilder // a socket that accepts nothing; not a request timeout
 func (*ConfigBuilder) WithLimits(Limits) *ConfigBuilder // a zero field keeps its default
-func (*ConfigBuilder) WithTimestampGenerator(next func() time.Time) *ConfigBuilder // sent in microseconds; nil: default; ServerTimestamps(): none
-func ServerTimestamps() func() time.Time
+func (*ConfigBuilder) WithTimestampGenerator(next func() time.Time) *ConfigBuilder // sent in microseconds; nil: default; a zero time: none
+func ServerTimestamps() time.Time // always the zero time: WithTimestampGenerator(ServerTimestamps) sends none
+func (*ConfigBuilder) WithPreparedCacheSize(n cql.Option[int]) *ConfigBuilder          // unset: 1000; cql.Some(0): off
+func (*ConfigBuilder) WithLogRateLimit(window cql.Option[time.Duration]) *ConfigBuilder // unset: 10s; Off(): off
 type Limits struct {
     MaxFrameBytes, MaxDecompressedBytes, MaxPagingStateBytes int64 // 256 MiB, 256 MiB, 16 MiB
     MaxMetadataDepth, MaxPagingStates int                         // 64, 65536
@@ -2471,8 +2479,8 @@ type DialTarget struct {
     ShardID cql.Option[uint32]
     Kind PortKind // zero for a Unix socket
 }
-type Dialer interface { DialContext(context.Context, DialTarget) (net.Conn, error) }
-type DialerFunc func(context.Context, DialTarget) (net.Conn, error)
+type Dialer interface { DialContext(ctx context.Context, target DialTarget) (net.Conn, error) }
+type DialerFunc func(ctx context.Context, target DialTarget) (net.Conn, error)
 type DefaultDialer struct{} // dial bounded by its context; options set afterwards
 type Resolver interface {
     LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
@@ -2488,6 +2496,8 @@ type Translator interface {
     Translate(ctx context.Context, peer Peer, addr netip.AddrPort, kind PortKind) (Address, error)
 }
 type TranslatorFunc func(ctx context.Context, peer Peer, addr netip.AddrPort, kind PortKind) (Address, error)
+func MapTranslator(addrs map[netip.Addr]netip.Addr) Translator              // by IP, keeping the port
+func MapAddrPortTranslator(addrs map[netip.AddrPort]Address) Translator   // by address and port, as for Docker Compose
 type PortKind uint8 // PortCQL, PortTLS, PortShardAware, PortShardAwareTLS
 type Address struct { Host string; Port uint16 } // Host: an IP address or a DNS name
 func AddressOf(netip.AddrPort) Address

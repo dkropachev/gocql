@@ -49,11 +49,11 @@ type Dialer interface {
 	// DialContext opens a raw connection to the target. It must honor the
 	// target's address and source, and return promptly once the context is
 	// done.
-	DialContext(context.Context, DialTarget) (net.Conn, error)
+	DialContext(ctx context.Context, target DialTarget) (net.Conn, error)
 }
 
 // DialerFunc adapts a context-aware raw connection hook to Dialer.
-type DialerFunc func(context.Context, DialTarget) (net.Conn, error)
+type DialerFunc func(ctx context.Context, target DialTarget) (net.Conn, error)
 
 // DialContext calls f.
 func (f DialerFunc) DialContext(ctx context.Context, target DialTarget) (net.Conn, error) {

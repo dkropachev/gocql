@@ -117,12 +117,12 @@ defer session.Close()
 | `cluster.SocketKeepalive` | `WithSocket(config.Socket{Keepalive: cql.Some(period)})`; `Socket` also holds the source address, Nagle's algorithm, linger and buffer sizes |
 | `cluster.DisableShardAwarePort` | `WithPool(config.PerShard{ShardAwarePort: cql.Some(false)})`; `PerShard.SourcePorts` sets the source ports |
 | `cluster.ClientRoutesConfig` | `WithClientRoutes(config.ClientRoute{ConnectionID: id, Hostname: host}, ...)` |
-| `cluster.Logger` | `WithLogger(*slog.Logger)`; `WithLogRateLimit(d)` sets how repeated records are collapsed, zero for none |
+| `cluster.Logger` | `WithLogger(*slog.Logger)`; `WithLogRateLimit(cql.Some(d))` sets how repeated records are collapsed, `config.Off()` for none |
 | `cluster.QueryObserver`, `BatchObserver` | `WithObserver(observe.Hooks{...})` |
 | `cluster.DisableInitialHostLookup` (contact points only) | `WithDiscovery(false)` |
-| `cluster.DefaultTimestamp = false` | `WithTimestampGenerator(config.ServerTimestamps())` |
+| `cluster.DefaultTimestamp = false` | `WithTimestampGenerator(config.ServerTimestamps)` |
 | `cluster.CQLVersion` | `WithStartup(config.Startup{CQLVersion: version})` |
-| `cluster.MaxPreparedStmts` | `WithPreparedCacheSize(n)` |
+| `cluster.MaxPreparedStmts` | `WithPreparedCacheSize(cql.Some(n))` |
 | `cluster.MaxWaitSchemaAgreement` | `WithSchemaChange(config.SchemaChange{Timeout: d})`; its `Poll` sets the poll interval, its `Wait` whether a schema change waits for agreement, and its `Hosts` whether down hosts are waited for (by default they are skipped) |
 | `cluster.MetadataSchemaRequestTimeout` | `WithMetadata(config.Metadata{Timeout: d})`; on ScyllaDB its `ServerTimeout` sets the `USING TIMEOUT` of metadata queries |
 | `cluster.ApplicationInfo` | `WithStartup(config.Startup{ApplicationName: name, ApplicationVersion: version, ClientID: id})` |

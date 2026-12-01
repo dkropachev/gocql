@@ -149,6 +149,7 @@ package config
 		config.Compression method (*T) UnmarshalText(text []byte) error
 	type config.Config struct
 		config.Config method (T) Defaults() execopt.Options
+		config.Config method (T) Dialect() config.Dialect
 		config.Config method (T) String() string
 	type config.ConfigBuilder struct
 		config.ConfigBuilder method (*T) Build() (config.Config, error)
@@ -174,14 +175,14 @@ package config
 		config.ConfigBuilder method (*T) WithLimits(limits config.Limits) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithLocalDatacenter(dc string) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithLocalRack(rack string) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithLogRateLimit(window time.Duration) *config.ConfigBuilder
+		config.ConfigBuilder method (*T) WithLogRateLimit(window cql.Option[time.Duration]) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithLogger(logger *log/slog.Logger) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithMetadata(metadata config.Metadata) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithObserver(hooks observe.Hooks) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithPartitioner(name string, partitioner routing.TokenPartitioner) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithPool(pool config.Pool) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithPort(port uint16) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithPreparedCacheSize(n int) *config.ConfigBuilder
+		config.ConfigBuilder method (*T) WithPreparedCacheSize(n cql.Option[int]) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithReadStallTimeout(d time.Duration) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithReconnect(policy endpoint.ReconnectPolicy) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithResolver(resolver endpoint.Resolver) *config.ConfigBuilder
@@ -247,7 +248,7 @@ package config
 	const config.SchemaChangeWaitNone config.SchemaChangeWait = 2
 	const config.SchemaChangeWaitRefresh config.SchemaChangeWait = 0
 	const config.ScyllaV4 config.Dialect = 1
-	func config.ServerTimestamps() func() time.Time
+	func config.ServerTimestamps() time.Time
 	const config.SnappyCompression config.Compression = 2
 	type config.Socket struct
 		config.Socket field LocalAddress net/netip.Addr
@@ -1327,8 +1328,8 @@ package endpoint
 		endpoint.ConvictionEvent field ShardID cql.Option[uint32]
 		endpoint.ConvictionEvent field Source endpoint.ConvictionSource
 	type endpoint.ConvictionPolicy interface
-		endpoint.ConvictionPolicy method AddFailure(endpoint.ConvictionEvent) bool
-		endpoint.ConvictionPolicy method Reset(endpoint.ConvictionEvent)
+		endpoint.ConvictionPolicy method AddFailure(event endpoint.ConvictionEvent) bool
+		endpoint.ConvictionPolicy method Reset(event endpoint.ConvictionEvent)
 	const endpoint.ConvictionPool endpoint.ConvictionSource = 0
 	type endpoint.ConvictionSource uint8
 		endpoint.ConvictionSource method (T) String() string
@@ -1343,9 +1344,10 @@ package endpoint
 		endpoint.DialTarget field ShardID cql.Option[uint32]
 		endpoint.DialTarget field Kind endpoint.PortKind
 	type endpoint.Dialer interface
-		endpoint.Dialer method DialContext(context.Context, endpoint.DialTarget) (net.Conn, error)
-	type endpoint.DialerFunc func(context.Context, endpoint.DialTarget) (net.Conn, error)
+		endpoint.Dialer method DialContext(ctx context.Context, target endpoint.DialTarget) (net.Conn, error)
+	type endpoint.DialerFunc func(ctx context.Context, target endpoint.DialTarget) (net.Conn, error)
 		endpoint.DialerFunc method (T) DialContext(ctx context.Context, target endpoint.DialTarget) (net.Conn, error)
+	func endpoint.MapAddrPortTranslator(addrs map[net/netip.AddrPort]endpoint.Address) endpoint.Translator
 	func endpoint.MapTranslator(addrs map[net/netip.Addr]net/netip.Addr) endpoint.Translator
 	type endpoint.Peer struct
 		endpoint.Peer field RPCAddress net/netip.AddrPort

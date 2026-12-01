@@ -26,7 +26,9 @@ type Limits struct {
 	// MaxMetadataDepth caps the nesting depth of result type metadata, at
 	// most 128. Default 64.
 	MaxMetadataDepth int
-	// MaxPagingStates caps the paging states a session keeps. Default 65536.
+	// MaxPagingStates caps the paging states one execution keeps to detect a
+	// server that repeats a state, as MaxPagingStateBytes caps their size.
+	// Default 65536.
 	MaxPagingStates int
 	// MaxRequestsPerConnection caps the requests in flight on one
 	// connection, at most 32768. Default 32768.

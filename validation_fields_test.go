@@ -34,6 +34,7 @@ var documentedValidationFields = []string{
 	"WithAuth",
 	"WithContactPoints",
 	"WithDefaults.Target",
+	"WithLocalDatacenter",
 	"WithMetadata",
 	"WithPool",
 	"WithSchemaChange",

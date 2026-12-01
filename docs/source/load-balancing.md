@@ -25,10 +25,15 @@ an execution sets. Such a policy prefers
 replicas in that datacenter and, unless `Remote.Allow` is set, routes only
 there. A `routing.Options` with a `Rack` but no `Datacenter` prefers that
 rack of the session's local datacenter. The default consistency, `LOCAL_QUORUM`, is local to the datacenter of
-the coordinator, so set it on a cluster with more than one datacenter.
-Without it every datacenter is local, and Connect logs a warning when the
-cluster has more than one. Connect fails when the local datacenter, or rack,
-has no eligible host; `Build` rejects a rack without a datacenter.
+the coordinator, so the session needs one on a cluster with more than one
+datacenter. Without it, and without a `Datacenter` in the default policy's
+`routing.Options`, Connect infers it: the datacenter all the contact points
+are in, or the cluster's only one, logged at Info. When the nodes the host
+filter accepts span several datacenters and the contact points do not name
+one, Connect fails with a `*cql.ValidationError` whose `Field` is
+`WithLocalDatacenter` and whose message lists the datacenters. Connect also
+fails when the local datacenter, or rack, has no eligible host; `Build`
+rejects a rack without a datacenter.
 
 ```go
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1").

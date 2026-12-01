@@ -151,9 +151,6 @@ func (s *Core) initV2Peripheral(config settings.Config) error {
 			}
 		}
 	}
-	if dcs := unsetLocality(config, s.Metadata()); len(dcs) > 1 {
-		s.logger().Warn("the cluster has more than one datacenter and the session has no local one, so requests go to every datacenter and LOCAL_* consistency is local to whichever coordinator serves them; set config.ConfigBuilder.WithLocalDatacenter", "datacenters", dcs)
-	}
 	if keyspaceExcluded(config) {
 		s.logger().Warn("the session keyspace is not among the metadata keyspaces, so its schema and replication are not loaded and its tables are not routed to their replicas; add it to config.Metadata.Keyspaces", "keyspace", config.Keyspace, "metadata_keyspaces", config.Metadata.Keyspaces)
 	}
@@ -169,26 +166,6 @@ func (s *Core) initV2Peripheral(config settings.Config) error {
 // metadata keyspaces leave out.
 func keyspaceExcluded(config settings.Config) bool {
 	return config.Keyspace != "" && len(config.Metadata.Keyspaces) > 0 && config.Metadata.Mode != metadata.ModeNone && !slices.Contains(config.Metadata.Keyspaces, config.Keyspace)
-}
-
-// unsetLocality returns the datacenters of m's enabled hosts when config
-// sets no locality: no local datacenter, and a default routing policy that
-// is built in and names none either. It returns nil otherwise.
-func unsetLocality(config settings.Config, m *routing.MetadataSnapshot) []string {
-	if config.LocalDatacenter != "" || config.DefaultProfile == nil {
-		return nil
-	}
-	if p, ok := config.DefaultProfile.Routing.(*routing.InternalRoutingPolicy); !ok || p.InternalOptions.Datacenter != "" {
-		return nil
-	}
-	var dcs []string
-	for _, h := range routing.SnapshotData(m).InternalHosts {
-		if h.Enabled && !slices.Contains(dcs, h.Datacenter) {
-			dcs = append(dcs, h.Datacenter)
-		}
-	}
-	slices.Sort(dcs)
-	return dcs
 }
 
 func (s *Core) ConfigureV2Peripheral(config settings.Config) {

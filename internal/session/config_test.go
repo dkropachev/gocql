@@ -314,7 +314,7 @@ func TestConfig(t *testing.T) {
 			s, _, peers := runtimeTestSession(t, 1)
 			defer s.Close()
 			var calls atomic.Int32
-			InternalRuntimeFor(s).config.Timestamps = settings.GeneratedTimestamps(func() int64 { calls.Add(1); return 987654321 })
+			InternalRuntimeFor(s).config.Timestamps = settings.GeneratedTimestamps(func() (int64, bool) { calls.Add(1); return 987654321, true })
 			done := make(chan error, 1)
 			go func() {
 				for step := 0; step < 4; step++ {
