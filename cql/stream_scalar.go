@@ -328,7 +328,7 @@ func (c streamBytesCodec) Compile(t DataType) (CompiledStreamValue[[]byte], erro
 		return nil, err
 	}
 	if c.kind == KindText {
-		if err := checkTextType(t); err != nil {
+		if err := checkTextType("StreamTextBytes", t); err != nil {
 			return nil, err
 		}
 	} else if t.Kind() != c.kind {

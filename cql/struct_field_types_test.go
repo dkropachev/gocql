@@ -100,11 +100,7 @@ func TestStructFieldTypes(t *testing.T) {
 
 func mustBorrowText(t *testing.T, s string) cql.Text {
 	t.Helper()
-	text, err := cql.BorrowText(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return text
+	return cql.BorrowText(s)
 }
 
 type fieldStatuses []fieldStatus

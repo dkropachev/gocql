@@ -56,7 +56,7 @@ type FieldMapper[T any] interface {
 // by its fields without calling it, so the method can return a package
 // variable that CodecOf sets (see CodecOf):
 //
-//	var addressCodec = cql.MustCodecOf[address](cql.UDTName("ks", "address"))
+//	var addressCodec = cql.CodecOf[address](cql.UDTName("ks", "address"))
 //
 //	func (address) CQLCodec() cql.Codec[address] { return addressCodec }
 type CodecProvider[T any] interface {

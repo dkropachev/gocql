@@ -456,11 +456,16 @@ func (v Value) Duration() (Duration, error) {
 	return v.duration, nil
 }
 
-// Varint returns a present varint, which owns its bytes. It fails with
+// Varint returns a present varint, which owns its bytes, or a present
+// tinyint, smallint, int, bigint or counter as a Varint. It fails with
 // ErrReleased for a decoded value whose response was released.
 func (v Value) Varint() (Varint, error) {
-	if err := v.require("Varint", KindVarint); err != nil {
+	if err := v.require("Varint", KindVarint, KindTinyInt, KindSmallInt, KindInt, KindBigInt, KindCounter); err != nil {
 		return Varint{}, err
+	}
+	if v.typ.Kind() != KindVarint {
+		n, err := dynamicInt64(v)
+		return VarintFromInt64(n), err
 	}
 	return varintOf(v.bytes)
 }

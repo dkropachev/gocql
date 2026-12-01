@@ -6,6 +6,8 @@ package cql
 import (
 	"errors"
 	"fmt"
+	"reflect"
+	"sync"
 
 	"github.com/scylladb/gocql/v2/internal/link"
 )
@@ -35,10 +37,51 @@ func (nullWord) Error() string { return "null" }
 func (nullWord) Unwrap() error { return ErrNull }
 
 // nullCellError is the failure of decoding NULL into a non-nullable value.
-type nullCellError struct{ kind Kind }
+type nullCellError struct {
+	// goType is the Go type that cannot hold NULL, or nil when the decoder
+	// that failed does not know it.
+	goType reflect.Type
+	kind   Kind
+}
 
 func (e nullCellError) Error() string {
-	return fmt.Sprintf("gocql: nonnullable %s cannot decode cell state null", e.kind)
+	if e.goType == nil {
+		return fmt.Sprintf("gocql: cannot decode NULL %s into a non-nullable value", e.kind)
+	}
+	return fmt.Sprintf("gocql: cannot decode NULL %s into %s", e.kind, e.goType)
+}
+
+// nullError returns the nullCellError of kind and goType, boxed once per
+// pair: a struct mapping reads NULL as zero by catching it, and must not
+// allocate per cell.
+func nullError(kind Kind, goType reflect.Type) error {
+	key := nullCellError{kind: kind, goType: goType}
+	if err, ok := nullErrors.Load(key); ok {
+		return err.(error)
+	}
+	err, _ := nullErrors.LoadOrStore(key, error(key))
+	return err.(error)
+}
+
+// nullErrors maps a nullCellError to its boxed error.
+var nullErrors sync.Map
+
+// nullAs names t as the Go type of err when err is a nullCellError that
+// names none.
+//
+//go:noinline
+func nullAs(err error, t reflect.Type) error {
+	if n, ok := err.(nullCellError); ok && n.goType == nil { //nolint:errorlint // bare value from requirePresent
+		return nullError(n.kind, t)
+	}
+	return err
+}
+
+// nullInto is nullAs for the Go type T.
+//
+//go:noinline
+func nullInto[T any](err error) error {
+	return nullAs(err, reflect.TypeFor[T]())
 }
 
 // Unwrap returns ErrNull.

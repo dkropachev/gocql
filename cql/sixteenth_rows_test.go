@@ -85,7 +85,7 @@ func TestStreamTagNames(t *testing.T) {
 		"StreamRowOf Inet":         mappingErr(StreamRowOf[inet]()),
 		"RowOf Bogus":              mappingErr(RowOf[bogus]()),
 		"ParamsOf Bogus":           mappingErr(ParamsOf[bogus]()),
-		"CodecOf Bogus":            func() error { _, err := CodecOf[bogus](); return err }(),
+		"CodecOf Bogus":            func() error { return CheckMapping(CodecOf[bogus]()) }(),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "is not a built-in stream decoder") {
 			t.Errorf("%s: %v", name, err)
@@ -285,7 +285,7 @@ type sixteenthAddress struct {
 	Zip    int32
 }
 
-var sixteenthAddressCodec = MustCodecOf[sixteenthAddress](UDTName("", "sixteenth_address"))
+var sixteenthAddressCodec = CodecOf[sixteenthAddress](UDTName("", "sixteenth_address"))
 
 func (sixteenthAddress) CQLCodec() Codec[sixteenthAddress] { return sixteenthAddressCodec }
 
@@ -336,12 +336,12 @@ func TestByPositionRejectsLenientOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := CodecOf[row](UDTName("ks", "u"), NullAsError())
+	err := CheckMapping(CodecOf[row](UDTName("ks", "u"), NullAsError()))
 	var verr *ValidationError
 	if !errors.As(err, &verr) || verr.Field != "NullAsError" {
 		t.Fatalf("CodecOf with UDTName and NullAsError: %v", err)
 	}
-	if _, err := CodecOf[row](NullAsError()); err != nil {
+	if err := CheckMapping(CodecOf[row](NullAsError())); err != nil {
 		t.Fatalf("CodecOf with NullAsError for a tuple: %v", err)
 	}
 	if err := mappingErr(OneColumnOf[row](UDTName("ks", "u"), NullAsError())); err != nil {

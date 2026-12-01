@@ -267,11 +267,11 @@ func TestDynamicBindingRules(t *testing.T) {
 // TestCodecOf checks that CodecOf, OneParamOf and OneColumnOf derive a value's
 // codec as a struct field's.
 func TestCodecOf(t *testing.T) {
-	if c := MustCodecOf[int32](); fmt.Sprintf("%T", c) != fmt.Sprintf("%T", Int32Codec) {
+	if c := CodecOf[int32](); fmt.Sprintf("%T", c) != fmt.Sprintf("%T", Int32Codec) {
 		t.Fatalf("CodecOf[int32] = %T, want Int32Codec", c)
 	}
 	list := ListType(IntType)
-	listCodec := MustCodecOf[[]int32]()
+	listCodec := CodecOf[[]int32]()
 	encoded := CodecTestMust(encodeValueOwned(list, listCodec, []int32{1, 2, 3}))
 	got := CodecTestMust(decodeValue(encoded, listCodec))
 	if len(got) != 3 || got[2] != 3 {
@@ -281,7 +281,7 @@ func TestCodecOf(t *testing.T) {
 		t.Fatalf("Clone = %v, want a copy", clone)
 	}
 	mapType := MapType(TextType, list)
-	mapCodec := MustCodecOf[map[string][]int32]()
+	mapCodec := CodecOf[map[string][]int32]()
 	encoded = CodecTestMust(encodeValueOwned(mapType, mapCodec, map[string][]int32{"a": {4}}))
 	if m := CodecTestMust(decodeValue(encoded, mapCodec)); len(m["a"]) != 1 || m["a"][0] != 4 {
 		t.Fatalf("map round trip = %v", m)
@@ -289,18 +289,18 @@ func TestCodecOf(t *testing.T) {
 	if err := listCodec.CheckType(TextType); err == nil {
 		t.Fatal("[]int32 codec accepted text")
 	}
-	if _, err := CodecOf[BindValue[int32]](); err == nil {
+	if err := CheckMapping(CodecOf[BindValue[int32]]()); err == nil {
 		t.Fatal("CodecOf accepted an encode-only type")
 	}
-	if _, err := CodecOf[chan int](); err == nil {
+	if err := CheckMapping(CodecOf[chan int]()); err == nil {
 		t.Fatal("CodecOf accepted a channel")
 	}
-	if _, err := CodecOf[int32](NullAsError()); err == nil {
+	if err := CheckMapping(CodecOf[int32](NullAsError())); err == nil {
 		t.Fatal("CodecOf accepted an option it does not apply")
 	}
 	type status string
 	statusCodec := ConvertCodec(StringCodec, func(s status) (string, error) { return "s:" + string(s), nil }, func(s string) (status, error) { return status(s), nil })
-	sc := MustCodecOf[[]status](WithCodec(statusCodec))
+	sc := CodecOf[[]status](WithCodec(statusCodec))
 	encoded = CodecTestMust(encodeValueOwned(ListType(TextType), sc, []status{"x"}))
 	if s := CodecTestMust(decodeValue(encoded, sc)); len(s) != 1 || s[0] != "s:x" {
 		t.Fatalf("WithCodec element = %v", s)

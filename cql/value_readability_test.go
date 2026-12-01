@@ -19,7 +19,7 @@ func TestErrNull(t *testing.T) {
 	null := []byte{0xff, 0xff, 0xff, 0xff}
 	t.Run("Decoder", func(t *testing.T) {
 		_, err := decodeValue(CodecTestMust(newEncodedValue(BigIntType, CellNull, Bytes{})), Int64Codec)
-		if !errors.Is(err, ErrNull) || err.Error() != "gocql: nonnullable bigint cannot decode cell state null" {
+		if !errors.Is(err, ErrNull) || err.Error() != "gocql: cannot decode NULL bigint into int64" {
 			t.Fatalf("got %v", err)
 		}
 		if _, err := decodeValue(CodecTestMust(newEncodedValue(BigIntType, CellNull, Bytes{})), NullableDecoder(Int64Codec)); err != nil {

@@ -150,12 +150,12 @@ func ExampleTextMarshalerCodec() {
 // ValueOf and ValueAs move between typed values and dynamic Values.
 func ExampleValueAs() {
 	ints := cql.ListType(cql.IntType)
-	v := cql.ValueOf(ints, cql.MustCodecOf[[]int32](), []int32{1, 2, 3})
+	v := cql.ValueOf(ints, cql.CodecOf[[]int32](), []int32{1, 2, 3})
 	if err := v.Err(); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(v, v.IsNull())
-	wide, err := cql.ValueAs(v, cql.MustCodecOf[[]int64]())
+	wide, err := cql.ValueAs(v, cql.CodecOf[[]int64]())
 	if err != nil {
 		log.Fatal(err)
 	}

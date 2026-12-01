@@ -95,9 +95,9 @@ func TestGenerator(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, want := range []string{
-				`cql.Param("home", cql.MustCodecOf[Addr](), func(v T) Addr { return v.Home })`,
-				`cql.Column("all", cql.SliceCodec(cql.MustCodecOf[Addr]()), func(v *T) *[]Addr { return &v.All })`,
-				`cql.Param("tree", cql.MustCodecOf[Node](),`,
+				`cql.Param("home", cql.CodecOf[Addr](), func(v T) Addr { return v.Home })`,
+				`cql.Column("all", cql.SliceCodec(cql.CodecOf[Addr]()), func(v *T) *[]Addr { return &v.All })`,
+				`cql.Param("tree", cql.CodecOf[Node](),`,
 			} {
 				if !strings.Contains(out, want) {
 					t.Errorf("missing %s in:\n%s", want, out)

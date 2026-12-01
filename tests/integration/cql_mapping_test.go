@@ -29,12 +29,12 @@ func TestUDTAlterTypeAdd(t *testing.T) {
 		Nick *string
 	}
 	insert := fmt.Sprintf("INSERT INTO %s(id,udt_col) VALUES(1,?)", table)
-	if err := serializationExec(s, insert, cql.OneParam(cql.MustCodecOf[before]()), before{Name: "ann"}); err != nil {
+	if err := serializationExec(s, insert, cql.OneParam(cql.CodecOf[before]()), before{Name: "ann"}); err != nil {
 		t.Fatal(err)
 	}
 	serializationDDL(t, s, fmt.Sprintf("ALTER TYPE %s ADD age int", typ))
 	serializationDDL(t, s, fmt.Sprintf("ALTER TYPE %s ADD nick text", typ))
-	got, err := serializationOne(s, fmt.Sprintf("SELECT udt_col FROM %s WHERE id=1", table), cql.OneColumn(cql.MustCodecOf[person]()))
+	got, err := serializationOne(s, fmt.Sprintf("SELECT udt_col FROM %s WHERE id=1", table), cql.OneColumn(cql.CodecOf[person]()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestUDTAlterTypeAdd(t *testing.T) {
 		t.Fatalf("value predating ALTER TYPE ADD: %+v", got)
 	}
 	// A struct that predates the change still decodes with IgnoreUnknownFields.
-	old, err := serializationOne(s, fmt.Sprintf("SELECT udt_col FROM %s WHERE id=1", table), cql.OneColumn(cql.MustCodecOf[before](cql.IgnoreUnknownFields())))
+	old, err := serializationOne(s, fmt.Sprintf("SELECT udt_col FROM %s WHERE id=1", table), cql.OneColumn(cql.CodecOf[before](cql.IgnoreUnknownFields())))
 	if err != nil || old.Name != "ann" {
 		t.Fatalf("struct predating ALTER TYPE ADD: %+v, %v", old, err)
 	}

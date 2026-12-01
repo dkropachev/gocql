@@ -297,8 +297,7 @@ func CheckMapping(any) error // the struct-level error of a mapping, through the
 func DecodeRow[R any](RowDecoder[R], ...ValueField) (R, error) // one row of Values, through the row path
 func UDTCodec[T any](ParamEncoder[T], RowDecoder[T], ...StructOption) Codec[T]
 func PairCodec[A, B any](Codec[A], Codec[B]) Codec[Pair[A, B]] // tuple<a, b>
-func CodecOf[T any](...StructOption) (Codec[T], error) // a field's derived codec; a struct maps a UDT or a tuple
-func MustCodecOf[T any](...StructOption) Codec[T]
+func CodecOf[T any](...StructOption) Codec[T] // a field's derived codec; a struct maps a UDT or a tuple; errors at CheckType
 func OneParamOf[T any](...StructOption) ParamEncoder[T] // OneParam(derived); errors at Compile
 func OneColumnOf[T any](...StructOption) RowDecoder[T]  // OneColumn(derived), NULL as zero unless NullAsError; errors at Compile
 func WithCodec[V any](Codec[V]) StructOption
@@ -421,9 +420,9 @@ var UUIDCodec Codec[UUID]                     // uuid and timeuuid; version 1 ch
 var TimeUUIDCodec Codec[TimeUUID]
 var AddrCodec Codec[netip.Addr]
 var IPCodec Codec[net.IP]           // inet; nil is NULL; the net.IP field default
-var VarintCodec Codec[Varint]            // decodes an owned Varint
+var VarintCodec Codec[Varint]            // decodes an owned Varint; also the integer kinds, range-checked on encode
 var VarintViewCodec Codec[Bytes]         // varint body as a borrowed view
-var VarintBigIntCodec Codec[*big.Int]    // varint; nil is NULL
+var VarintBigIntCodec Codec[*big.Int]    // varint and the integer kinds; nil is NULL
 var DecimalCodec Codec[Decimal]
 var StringCodec Codec[string]                 // text and ascii; decodes an owned copy
 var ByteSliceCodec Codec[[]byte]               // blob or custom; nil is NULL, []byte{} empty; decodes an owned copy
@@ -563,7 +562,7 @@ empty state; wrap its underlying encoder with MaybeEmptyCodec when needed.
 type Bytes struct { /* chain range + stable page-owner generation */ }
 type Text struct { /* validated UTF-8/ASCII Bytes */ }
 func BorrowBytes([]byte) Bytes
-func BorrowText(string) (Text, error)
+func BorrowText(string) Text
 func (b Bytes) Len() int
 func (b Bytes) At(int) (byte, error)
 func (b Bytes) Slice(offset, length int) (Bytes, error)
@@ -616,8 +615,8 @@ follows Go's map iteration order. Struct mappings use it for map[K]V fields
 whose key and value types have owning built-in codecs; MapEntriesCodec keeps
 []Entry[K, V] for non-comparable keys, server order and streaming slots.
 
-BorrowText validates UTF-8 and returns ValidationError for invalid input.
-Value.Text likewise returns an error for invalid UTF-8. StringCodec and
+BorrowText does not validate; encoding the Text checks UTF-8 or ASCII.
+Value.Text returns an error for invalid UTF-8. StringCodec and
 TextViewCodec return ordinary codec errors for invalid encoded input: UTF-8 for
 text, ASCII for ascii. Malformed
 input is never a reason for a constructor panic.

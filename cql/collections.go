@@ -153,6 +153,29 @@ func resolveSequenceKind(typ DataType, kind Kind) Kind {
 	return anySequence
 }
 
+// sequenceKinds are the kinds SliceCodec maps.
+var sequenceKinds = []Kind{KindList, KindSet, KindVector}
+
+// sequenceCodecName names the codec of a sequence of kind in a type error.
+func sequenceCodecName(kind Kind) string {
+	switch kind {
+	case KindList:
+		return "ListCodec"
+	case KindSet:
+		return "SetCodec"
+	case KindVector:
+		return "VectorCodec"
+	}
+	return "SliceCodec"
+}
+
+// mapTypeError is the type error of a map codec for typ.
+//
+//go:noinline
+func mapTypeError(typ DataType) error {
+	return codecTypeError("MapCodec", []Kind{KindMap}, typ)
+}
+
 func sequenceElement(typ DataType, kind Kind) (DataType, int64, error) {
 	if err := validateDataType(typ); err != nil {
 		return DataType{}, 0, err
@@ -160,12 +183,12 @@ func sequenceElement(typ DataType, kind Kind) (DataType, int64, error) {
 	element, ok := typ.Element()
 	if kind == anySequence {
 		if !ok || resolveSequenceKind(typ, kind) == anySequence {
-			return DataType{}, 0, typeValidation("type", "expected list, set or vector, got %s", typ)
+			return DataType{}, 0, codecTypeError("SliceCodec", sequenceKinds, typ)
 		}
 		kind = typ.Kind()
 	}
 	if !ok || typ.Kind() != kind {
-		return DataType{}, 0, typeValidation("type", "expected %s, got %s", kind, typ)
+		return DataType{}, 0, codecTypeError(sequenceCodecName(kind), []Kind{kind}, typ)
 	}
 	if kind != KindVector {
 		return element, 0, nil
@@ -316,7 +339,7 @@ func (c mapEncoder[K, V]) CheckType(typ DataType) error {
 func (c mapEncoder[K, V]) compileValueEncoder(typ DataType) (Encoder[[]Entry[K, V]], error) {
 	kt, vt, ok := typ.KeyValue()
 	if !ok {
-		return nil, typeValidation("type", "expected map, got %s", typ)
+		return nil, mapTypeError(typ)
 	}
 	key, err := compileValueEncoder(c.key, kt)
 	if err != nil {
@@ -384,7 +407,7 @@ func (c mapDecoder[K, V]) CheckType(typ DataType) error {
 func (c mapDecoder[K, V]) compileValueDecoder(typ DataType) (Decoder[[]Entry[K, V]], error) {
 	kt, vt, ok := typ.KeyValue()
 	if !ok {
-		return nil, typeValidation("type", "expected map, got %s", typ)
+		return nil, mapTypeError(typ)
 	}
 	key, err := compileValueDecoder(c.key, kt)
 	if err != nil {
@@ -493,7 +516,7 @@ func validateMapBody(r ValueReader) (Bytes, int, error) {
 	}
 	key, value, ok := r.Type().KeyValue()
 	if !ok {
-		return Bytes{}, 0, typeValidation("type", "expected map, got %s", r.Type())
+		return Bytes{}, 0, mapTypeError(r.Type())
 	}
 	cursor := r.cursorValue()
 	count, err := collectionCount(&cursor, 8)

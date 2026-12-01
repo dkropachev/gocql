@@ -133,7 +133,7 @@ func TestMaybeEmptyField(t *testing.T) {
 			t.Fatalf("%+v round-tripped as %+v", v, got.N)
 		}
 	}
-	codec := MustCodecOf[MaybeEmpty[int32]]()
+	codec := CodecOf[MaybeEmpty[int32]]()
 	got, err := decodeValue(CodecTestMust(encodeValueOwned(IntType, codec, MaybeEmpty[int32]{Empty: true})), codec)
 	if err != nil || !got.Empty {
 		t.Fatalf("CodecOf: %+v, %v", got, err)
@@ -279,10 +279,10 @@ func TestTypesGroup(t *testing.T) {
 	if err := mappingErr(StreamRowOf[struct{ N int32 }](group)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CodecOf[fieldTag](group); err != nil {
+	if err := CheckMapping(CodecOf[fieldTag](group)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CodecOf[row](group); err != nil {
+	if err := CheckMapping(CodecOf[row](group)); err != nil {
 		t.Fatal(err)
 	}
 	var verr *ValidationError
@@ -336,8 +336,8 @@ func TestNilCollectionsBindNull(t *testing.T) {
 	}
 	// A nil element of a collection is still an empty collection.
 	nested := ListType(frozen(ListType(IntType)))
-	v := CodecTestMust(encodeValueOwned(nested, MustCodecOf[[][]int32](), [][]int32{nil}))
-	got := CodecTestMust(decodeValue(v, MustCodecOf[[][]int32]()))
+	v := CodecTestMust(encodeValueOwned(nested, CodecOf[[][]int32](), [][]int32{nil}))
+	got := CodecTestMust(decodeValue(v, CodecOf[[][]int32]()))
 	if len(got) != 1 || got[0] == nil || len(got[0]) != 0 {
 		t.Fatalf("nil element: %#v", got)
 	}
@@ -347,7 +347,7 @@ func TestNilCollectionsBindNull(t *testing.T) {
 // list.
 func TestSetMapField(t *testing.T) {
 	set := SetType(IntType)
-	codec := MustCodecOf[map[int32]struct{}]()
+	codec := CodecOf[map[int32]struct{}]()
 	want := map[int32]struct{}{1: {}, 2: {}}
 	got := CodecTestMust(decodeValue(CodecTestMust(encodeValueOwned(set, codec, want)), codec))
 	if !reflect.DeepEqual(got, want) {

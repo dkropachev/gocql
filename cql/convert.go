@@ -26,9 +26,10 @@ func ConvertEncoder[A, B any](base Encoder[B], to func(A) (B, error)) Encoder[A]
 }
 
 // ConvertDecoder is the decoding half of ConvertCodec, for a type that is
-// only ever read. Clone clones the value through base only when it has no
-// way back to B, so it returns the value as it is: from must return a value
-// that holds no borrowed storage, such as an owned string or slice.
+// only ever read. It has no way back to B to clone a value through base, so
+// it passes from the base.Clone of what base decodes, which holds no
+// borrowed storage, and Clone returns the value as it is: from may keep its
+// argument, such as a Text or Bytes, in the value it returns.
 func ConvertDecoder[A, B any](base Decoder[B], from func(B) (A, error)) Decoder[A] {
 	return convertDecoder[A, B]{base: base, from: from}
 }
@@ -135,6 +136,11 @@ func (c convertDecoder[A, B]) Decode(r ValueReader) (A, error) {
 	v, e := decodeCell(decoder, r)
 	if e != nil {
 		return zero, e
+	}
+	if c.to == nil {
+		// Without to, Clone cannot detach the value from returns, so from
+		// gets a value that borrows nothing.
+		v = c.base.Clone(v)
 	}
 	return c.from(v)
 }

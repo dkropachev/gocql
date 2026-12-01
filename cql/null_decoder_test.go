@@ -117,16 +117,16 @@ func TestDecodeNull(t *testing.T) {
 			checkDecodeNull(t, MaybeEmptyCodec(PointerCodec(Int32Codec)), IntType, MaybeEmpty[*int32]{}, false)
 		}},
 		{"CodecOfPointer", func(t *testing.T) {
-			checkDecodeNull(t, MustCodecOf[*int32](), IntType, (*int32)(nil), false)
+			checkDecodeNull(t, CodecOf[*int32](), IntType, (*int32)(nil), false)
 		}},
 		{"CodecOfNullable", func(t *testing.T) {
-			checkDecodeNull(t, MustCodecOf[Nullable[int32]](), IntType, Nullable[int32]{}, false)
+			checkDecodeNull(t, CodecOf[Nullable[int32]](), IntType, Nullable[int32]{}, false)
 		}},
 		{"CodecOfSlice", func(t *testing.T) {
-			checkDecodeNull(t, MustCodecOf[[]int32](), listType, []int32(nil), false)
+			checkDecodeNull(t, CodecOf[[]int32](), listType, []int32(nil), false)
 		}},
 		{"CodecOfScalar", func(t *testing.T) {
-			codec := MustCodecOf[nullTestInt]()
+			codec := CodecOf[nullTestInt]()
 			if _, ok := codec.(derivedCodec[nullTestInt]); !ok {
 				t.Fatalf("CodecOf[nullTestInt] is %T", codec)
 			}

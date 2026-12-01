@@ -23,7 +23,7 @@ func TestDetachRow(t *testing.T) {
 			ColumnSpec{Name: "owned", Type: BlobType},
 			ColumnSpec{Name: "nested", Type: list},
 		)
-		text := CodecTestMust(BorrowText("nested"))
+		text := BorrowText("nested")
 		input := row{View: BorrowBytes([]byte("view")), Owned: []byte("owned"), Nested: []Text{text}}
 		encoder := Params(
 			Param("view", BytesViewCodec, func(r row) Bytes { return r.View }),
@@ -131,7 +131,7 @@ func TestDetachNestedValues(t *testing.T) {
 		ColumnSpec{Name: "mapping", Type: mapping},
 		ColumnSpec{Name: "record", Type: record},
 	)
-	text := CodecTestMust(BorrowText("name"))
+	text := BorrowText("name")
 	blob := BorrowBytes([]byte("payload"))
 	pairParams := PairParams(OneParam(TextViewCodec), OneParam(BytesViewCodec))
 	pairRows := PairRows(OneColumn(TextViewCodec), OneColumn(BytesViewCodec))

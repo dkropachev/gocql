@@ -173,7 +173,7 @@ func TestByPosition(t *testing.T) {
 	}
 
 	// ByPosition is one mapping's option.
-	if _, err := CodecOf[fifteenthRange](ByPosition()); err == nil {
+	if err := CheckMapping(CodecOf[fifteenthRange](ByPosition())); err == nil {
 		t.Fatal("CodecOf accepted ByPosition")
 	}
 	if err := CheckMapping(RowOf[fifteenthRange](Types(ByPosition()))); err == nil {
@@ -184,7 +184,7 @@ func TestByPosition(t *testing.T) {
 // TestOneColumnOfNull checks that OneColumnOf reads NULL as zero unless
 // NullAsError, while OneColumn stays strict.
 func TestOneColumnOfNull(t *testing.T) {
-	null := ValueField{Name: "n", Value: valueMust(ValueOf(BigIntType, MustCodecOf[*int64](), nil))}
+	null := ValueField{Name: "n", Value: valueMust(ValueOf(BigIntType, CodecOf[*int64](), nil))}
 	if v, err := DecodeRow(OneColumnOf[int64](), null); err != nil || v != 0 {
 		t.Fatalf("OneColumnOf NULL = %d, %v", v, err)
 	}
@@ -270,7 +270,7 @@ func TestMappingErrorsNameGoField(t *testing.T) {
 	}
 	_, err = DecodeRow(RowOf[fifteenthNotNull](),
 		ValueField{Name: "id", Value: BigIntValue(1)},
-		ValueField{Name: "name", Value: valueMust(ValueOf(TextType, MustCodecOf[*string](), nil))})
+		ValueField{Name: "name", Value: valueMust(ValueOf(TextType, CodecOf[*string](), nil))})
 	if !errors.As(err, &cerr) || cerr.GoField != "cql.fifteenthNotNull.Name" || !errors.Is(err, ErrNull) {
 		t.Fatalf("decode: %v", err)
 	}

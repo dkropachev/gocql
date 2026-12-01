@@ -294,6 +294,7 @@ package cql
 	func cql.BindNull[T any]() cql.BindValue[T]
 	func cql.BindUnset[T any]() cql.BindValue[T]
 	type cql.BindValue[T any] struct
+		cql.BindValue method (T) Format(f fmt.State, verb rune)
 		cql.BindValue method (T) Get() (T, cql.CellState)
 	var cql.BlobType cql.DataType
 	func cql.BlobValue(b []byte) cql.Value
@@ -301,7 +302,7 @@ package cql
 	var cql.BooleanType cql.DataType
 	func cql.BooleanValue(b bool) cql.Value
 	func cql.BorrowBytes(b []byte) cql.Bytes
-	func cql.BorrowText(s string) (cql.Text, error)
+	func cql.BorrowText(s string) cql.Text
 	func cql.ByPosition() cql.StructOption
 	func cql.ByteArrayCodec[A any]() cql.Codec[A]
 	var cql.ByteSliceCodec cql.Codec[[]byte]
@@ -350,7 +351,7 @@ package cql
 		cql.CodecError field Index int
 		cql.CodecError method (*T) Error() string
 		cql.CodecError method (*T) Unwrap() error
-	func cql.CodecOf[T any](opts ...cql.StructOption) (cql.Codec[T], error)
+	func cql.CodecOf[T any](opts ...cql.StructOption) cql.Codec[T]
 	type cql.CodecProvider[T any] interface
 		cql.CodecProvider method CQLCodec() cql.Codec[T]
 	type cql.CodecStage string
@@ -552,9 +553,9 @@ package cql
 	type cql.MaybeEmpty[T any] struct
 		cql.MaybeEmpty field Value T
 		cql.MaybeEmpty field Empty bool
+		cql.MaybeEmpty method (T) Format(f fmt.State, verb rune)
 	func cql.MaybeEmptyCodec[T any](base cql.Codec[T]) cql.Codec[cql.MaybeEmpty[T]]
 	func cql.MinTimeUUID(t time.Time) cql.TimeUUID
-	func cql.MustCodecOf[T any](opts ...cql.StructOption) cql.Codec[T]
 	func cql.MustParseConsistency(s string) cql.Consistency
 	func cql.MustParseDataType(s string) cql.DataType
 	func cql.MustParseTimeUUID(input string) cql.TimeUUID
@@ -576,6 +577,7 @@ package cql
 	type cql.Nullable[T any] struct
 		cql.Nullable field Value T
 		cql.Nullable field Valid bool
+		cql.Nullable method (T) Format(f fmt.State, verb rune)
 		cql.Nullable method (T) Get() (T, bool)
 		cql.Nullable method (T) Or(def T) T
 	func cql.NullableCodec[T any](base cql.Codec[T]) cql.Codec[cql.Nullable[T]]

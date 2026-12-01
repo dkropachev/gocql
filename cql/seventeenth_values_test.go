@@ -172,7 +172,7 @@ func TestWithDecoder(t *testing.T) {
 	if err != nil || len(temps) != 2 || temps[0].deci != 3 {
 		t.Fatalf("OneColumnOf = %v, %v", temps, err)
 	}
-	if _, err := CodecOf[[]seventeenthCelsius](WithDecoder(celsiusDecoder)); err == nil || !strings.Contains(err.Error(), "only decodes columns") {
+	if err := CheckMapping(CodecOf[[]seventeenthCelsius](WithDecoder(celsiusDecoder))); err == nil || !strings.Contains(err.Error(), "only decodes columns") {
 		t.Fatalf("CodecOf = %v", err)
 	}
 	if _, err := OneParamOf[seventeenthCelsius](WithDecoder(celsiusDecoder)).Compile(one); err == nil || !strings.Contains(err.Error(), "only decodes columns") {
@@ -271,7 +271,7 @@ func TestByteArrayFields(t *testing.T) {
 			t.Errorf("%s: %v, %v", typ, back, err)
 		}
 	}
-	derived := MustCodecOf[[3]byte]()
+	derived := CodecOf[[3]byte]()
 	if back, err := ValueAs(ValueOf(BlobType, derived, [3]byte{1, 2, 3}), derived); err != nil || back != [3]byte{1, 2, 3} {
 		t.Fatalf("CodecOf[[3]byte] = %v, %v", back, err)
 	}
@@ -363,7 +363,7 @@ func TestMarshalerFallback(t *testing.T) {
 	}
 
 	// CodecOf derives it too.
-	c := MustCodecOf[marshaled]()
+	c := CodecOf[marshaled]()
 	for _, typ := range []DataType{TextType, BlobType} {
 		if back, err := ValueAs(ValueOf(typ, c, marshaled{'m', 'n'}), c); err != nil || back != (marshaled{'m', 'n'}) {
 			t.Errorf("%s: %v, %v", typ, back, err)
@@ -389,7 +389,7 @@ func TestMarshalerFallback(t *testing.T) {
 	}
 
 	// A type with only MarshalText binds text, and no column decodes it.
-	if _, err := CodecOf[textOnly](); err == nil || !strings.Contains(err.Error(), "only binds parameters") {
+	if err := CheckMapping(CodecOf[textOnly]()); err == nil || !strings.Contains(err.Error(), "only binds parameters") {
 		t.Fatalf("CodecOf[textOnly] = %v", err)
 	}
 	type bound struct{ V textOnly }

@@ -330,7 +330,7 @@ func (d *typeDeriver) derive(typ types.Type, forced string, top bool) (derivedSr
 	if d.record(typ) {
 		// Any other struct maps a UDT or a tuple of its fields, whichever the
 		// column is, as package cql derives it by reflection.
-		src := cql + ".MustCodecOf[" + types.TypeString(typ, d.g.qualifier) + "]()"
+		src := cql + ".CodecOf[" + types.TypeString(typ, d.g.qualifier) + "]()"
 		return derivedSrc{codec: src, enc: src, dec: src, canonical: typ}, nil
 	}
 	return none()

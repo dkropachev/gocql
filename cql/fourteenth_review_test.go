@@ -26,7 +26,7 @@ type fourteenthAddress struct {
 	Zip    int32
 }
 
-var fourteenthAddressCodec = MustCodecOf[fourteenthAddress](UDTName("ks", "address"))
+var fourteenthAddressCodec = CodecOf[fourteenthAddress](UDTName("ks", "address"))
 
 func (fourteenthAddress) CQLCodec() Codec[fourteenthAddress] { return fourteenthAddressCodec }
 
@@ -36,7 +36,7 @@ type fourteenthNode struct {
 	Next  *fourteenthNode
 }
 
-var fourteenthNodeCodec = MustCodecOf[fourteenthNode](UDTName("ks", "node"))
+var fourteenthNodeCodec = CodecOf[fourteenthNode](UDTName("ks", "node"))
 
 func (fourteenthNode) CQLCodec() Codec[fourteenthNode] { return fourteenthNodeCodec }
 
@@ -49,18 +49,18 @@ type fourteenthRecursive struct{ A int32 }
 var fourteenthRecursiveErr error
 
 func (fourteenthRecursive) CQLCodec() Codec[fourteenthRecursive] {
-	c, err := CodecOf[fourteenthRecursive]()
+	c := CodecOf[fourteenthRecursive]()
 	if fourteenthRecursiveErr == nil {
-		fourteenthRecursiveErr = err
+		fourteenthRecursiveErr = CheckMapping(c)
 	}
 	return c
 }
 
-// fourteenthMustRecursive panics in its method instead.
+// fourteenthMustRecursive returns CodecOf of itself from its method.
 type fourteenthMustRecursive struct{ A int32 }
 
 func (fourteenthMustRecursive) CQLCodec() Codec[fourteenthMustRecursive] {
-	return MustCodecOf[fourteenthMustRecursive]()
+	return CodecOf[fourteenthMustRecursive]()
 }
 
 // fourteenthNilCodec returns a variable that is not set yet.
@@ -84,13 +84,13 @@ func TestCodecOfOwnCodecMethod(t *testing.T) {
 		t.Fatal("UDTName accepted a tuple")
 	}
 	// A derived form, and a struct field, use the method.
-	list := valueMust(ValueOf(ListType(udt), MustCodecOf[[]fourteenthAddress](), []fourteenthAddress{{"High", 1}}))
-	if got := CodecTestMust(ValueAs(list, MustCodecOf[[]fourteenthAddress]())); len(got) != 1 || got[0] != (fourteenthAddress{"High", 1}) {
+	list := valueMust(ValueOf(ListType(udt), CodecOf[[]fourteenthAddress](), []fourteenthAddress{{"High", 1}}))
+	if got := CodecTestMust(ValueAs(list, CodecOf[[]fourteenthAddress]())); len(got) != 1 || got[0] != (fourteenthAddress{"High", 1}) {
 		t.Fatalf("list: %+v", got)
 	}
 	other := UDTType("ks", "place",
 		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType})
-	if err := MustCodecOf[[]fourteenthAddress]().CheckType(ListType(other)); err == nil {
+	if err := CodecOf[[]fourteenthAddress]().CheckType(ListType(other)); err == nil {
 		t.Fatal("a list element ignored the method's UDTName")
 	}
 
@@ -107,11 +107,7 @@ func TestCodecOfOwnCodecMethod(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c, err := CodecOf[[]fourteenthAddress]()
-			if err == nil {
-				err = c.CheckType(ListType(udt))
-			}
-			errs <- err
+			errs <- CodecOf[[]fourteenthAddress]().CheckType(ListType(udt))
 		}()
 	}
 	wg.Wait()
@@ -124,7 +120,7 @@ func TestCodecOfOwnCodecMethod(t *testing.T) {
 
 	// A method that recurses into CodecOf fails with a ValidationError.
 	var verr *ValidationError
-	_, err := CodecOf[fourteenthRecursive]()
+	err := CheckMapping(CodecOf[fourteenthRecursive]())
 	if !errors.As(err, &verr) || verr.Field != "CQLCodec" {
 		t.Fatalf("recursive method: %v", err)
 	}
@@ -134,23 +130,17 @@ func TestCodecOfOwnCodecMethod(t *testing.T) {
 	if strings.Contains(err.Error(), "ParamsOf and RowOf") {
 		t.Fatalf("recursive method got the separate-columns hint: %v", err)
 	}
-	func() {
-		defer func() {
-			r := recover()
-			e, ok := r.(error)
-			if !ok || !errors.As(e, &verr) {
-				t.Fatalf("MustCodecOf in the method: %v", r)
-			}
-		}()
-		MustCodecOf[fourteenthMustRecursive]()
-	}()
+	// A method returning CodecOf of its own type alone fails the same way.
+	if err := CheckMapping(CodecOf[fourteenthMustRecursive]()); !errors.As(err, &verr) || verr.Field != "CQLCodec" {
+		t.Fatalf("CodecOf in the method: %v", err)
+	}
 	// With an option, the same type maps by its fields.
-	if _, err := CodecOf[fourteenthMustRecursive](AllowMissingFields()); err != nil {
+	if err := CheckMapping(CodecOf[fourteenthMustRecursive](AllowMissingFields())); err != nil {
 		t.Fatal(err)
 	}
 
 	// A nil codec names the options, not ParamsOf and RowOf.
-	_, err = CodecOf[fourteenthNilCodec]()
+	err = CheckMapping(CodecOf[fourteenthNilCodec]())
 	if !errors.As(err, &verr) || !strings.Contains(err.Error(), "UDTName") || strings.Contains(err.Error(), "ParamsOf and RowOf") {
 		t.Fatalf("nil codec: %v", err)
 	}
@@ -172,11 +162,7 @@ func TestCodecOfConcurrentCodecMethod(t *testing.T) {
 			defer wg.Done()
 			<-start
 			for range 20 {
-				c, err := CodecOf[fourteenthAddress]()
-				if err == nil {
-					err = c.CheckType(udt)
-				}
-				if err != nil {
+				if err := CodecOf[fourteenthAddress]().CheckType(udt); err != nil {
 					errs <- err
 					return
 				}

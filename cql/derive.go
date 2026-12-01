@@ -258,7 +258,8 @@ func genericOf(t, example reflect.Type) bool {
 // assertion, so the method is found by name and its signature checked.
 //
 // The method may derive its codec with CodecOf, which calls this function
-// again for t unless an option maps t by its fields. Once more than
+// again for t unless an option maps t by its fields; the error a codec it
+// returns deferred is returned here. Once more than
 // maxCodecMethodDepth calls for t are in flight, a call fails with a
 // ValidationError instead of recursing until the stack overflows: a method
 // that recurses reaches the limit quickly, while concurrent calls from
@@ -283,7 +284,15 @@ func cqlCodecMethod(t reflect.Type) (any, bool, error) {
 	if out.IsNil() {
 		return nil, false, typeValidation("CQLCodec", "type %s: CQLCodec returned a nil codec; a package variable it returns is nil until it is initialized, so a variable set from CodecOf[%s] must pass UDTName, IgnoreUnknownFields, AllowMissingFields or NullAsError, which map %s by its fields without calling CQLCodec", t, t, t)
 	}
-	return out.Interface(), true, nil
+	codec := out.Interface()
+	if f, ok := codec.(interface{ deferredErr() error }); ok {
+		// A codec CodecOf could not derive, such as one that recursed
+		// into this method, carries its error.
+		if err := f.deferredErr(); err != nil {
+			return nil, false, err
+		}
+	}
+	return codec, true, nil
 }
 
 // codecMethodDepth maps a type to the *atomic.Int32 count of calls of its
@@ -727,7 +736,7 @@ func (c reflectR) decode(r ValueReader, p unsafe.Pointer) error {
 			return ErrReleased
 		}
 		if !c.null.IsValid() {
-			return nullCellError{kind: r.typ.Kind()}
+			return nullError(r.typ.Kind(), c.typ)
 		}
 		method, arg = c.null, reflect.ValueOf(r.typ)
 	}
@@ -1062,7 +1071,7 @@ type mapR struct {
 func (c mapR) compile(t DataType, dir rdir) (rcodec, error) {
 	kt, vt, ok := t.KeyValue()
 	if !ok {
-		return nil, typeValidation("type", "expected map, got %s", t)
+		return nil, mapTypeError(t)
 	}
 	key, err := c.key.compile(kt, dir)
 	if err != nil {

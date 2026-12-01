@@ -81,23 +81,29 @@ func DecodeRow[R any](dec RowDecoder[R], columns ...ValueField) (R, error) {
 //
 // It looks inside the package's wrappers, CASRows, PairRows, PairParams,
 // ConvertRows and ConvertParams, and reports the error OneColumnOf or
-// OneParamOf deferred for a type it cannot map. A column-level mismatch,
+// OneParamOf deferred for a type it cannot map, and, given a codec CodecOf
+// returned, the error CodecOf deferred. A column-level mismatch,
 // such as a field whose type does not decode its column's, needs the
 // columns: compile the mapping, or use DecodeRow. CheckMapping returns nil
-// for a mapping built from explicit fields, such as Row or Params, and for
+// for a mapping built from explicit fields, such as Row or Params, for
 // a custom ParamEncoder, RowDecoder or StreamRowDecoder, whose errors only
-// its Compile knows, and a ValidationError for nil or a value that has no
-// Compile method.
+// its Compile knows, and for any other Encoder or Decoder, whose errors
+// only its CheckType knows, and a ValidationError for nil or a value that
+// has neither a Compile nor a CheckType method.
 func CheckMapping(m any) error {
 	if c, ok := m.(interface{ deferredErr() error }); ok {
 		return c.deferredErr()
 	}
 	if m != nil {
-		if _, ok := reflect.TypeOf(m).MethodByName("Compile"); ok {
+		t := reflect.TypeOf(m)
+		if _, ok := t.MethodByName("Compile"); ok {
+			return nil
+		}
+		if _, ok := t.MethodByName("CheckType"); ok {
 			return nil
 		}
 	}
-	return typeValidation("mapping", "%s is not a ParamEncoder, RowDecoder or StreamRowDecoder", typeName(m))
+	return typeValidation("mapping", "%s is not a ParamEncoder, RowDecoder, StreamRowDecoder or codec", typeName(m))
 }
 
 // checkNested is CheckMapping of a wrapped mapping, nil for an opaque one.

@@ -251,8 +251,8 @@ func TestResultDiagnosticsAreCopies(t *testing.T) {
 }
 
 func TestTextFormat(t *testing.T) {
-	text := CodecTestMust(BorrowText("héllo"))
-	if got := fmt.Sprintf("%s|%q|%v|%7s", text, text, text, CodecTestMust(BorrowText("ab"))); got != `héllo|"héllo"|héllo|     ab` {
+	text := BorrowText("héllo")
+	if got := fmt.Sprintf("%s|%q|%v|%7s", text, text, text, BorrowText("ab")); got != `héllo|"héllo"|héllo|     ab` {
 		t.Fatalf("Format: %s", got)
 	}
 }

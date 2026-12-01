@@ -49,6 +49,7 @@ var documentedValidationFields = []string{
 	"decoder",
 	"dialect",
 	"options",
+	"type",
 }
 
 // TestDocumentedValidationFields lists the ValidationError Field values the
