@@ -21,6 +21,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/binding"
 	frm "github.com/scylladb/gocql/v2/internal/frame"
 	"github.com/scylladb/gocql/v2/observe"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 // hotPathPageRows is how many rows each page of the scan and stream fixtures
@@ -146,24 +147,30 @@ func hotPathPrepare[R any](t *testing.T, ctx context.Context, session *Session, 
 }
 
 // hotPathRequest is a request hook that allocates nothing of its own.
-func hotPathRequest(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-	return ctx, nil
+func hotPathRequest(ctx context.Context, _ observe.RequestStart) context.Context {
+	return ctx
 }
 
-// hotPathEnded counts the requests hotPathEnd saw end.
-var hotPathEnded atomic.Uint64
+// hotPathEnded counts the requests hotPathEnd saw end, and hotPathAttempts
+// the attempts hotPathAttemptEnd saw end.
+var hotPathEnded, hotPathAttempts atomic.Uint64
 
-// hotPathEnd is an end function built once: the event carries the
-// request's start, so it needs no closure per request.
-var hotPathEnd = func(e observe.RequestEvent) {
+// hotPathEnd is a RequestEnd hook: the event carries the request's start,
+// so it needs no closure per request.
+func hotPathEnd(_ context.Context, e observe.RequestEvent) {
 	if e.RequestID != 0 {
 		hotPathEnded.Add(1)
 	}
 }
 
-// hotPathEnding is a request hook that returns hotPathEnd.
-func hotPathEnding(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-	return ctx, hotPathEnd
+// hotPathAttempt and hotPathAttemptEnd are attempt hooks that allocate
+// nothing of their own.
+func hotPathAttempt(ctx context.Context, _ routing.AttemptStart) context.Context { return ctx }
+
+func hotPathAttemptEnd(_ context.Context, e routing.AttemptEvent) {
+	if e.RequestID != 0 {
+		hotPathAttempts.Add(1)
+	}
 }
 
 // TestHotPathAllocs gates what a warm execution allocates on each hot path of
@@ -189,10 +196,9 @@ func TestHotPathAllocs(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
-		// A view's defaults, and the hooks of an observer in compiled
-		// options, are resolved when the options are compiled, not per
-		// call. (Joining the observer to a session observer costs what
-		// observe.Join costs per request.)
+		// A view's defaults, and the hooks in compiled options, joined to
+		// the session's, are resolved when the options are compiled, not
+		// per call; the joined hooks allocate nothing per request.
 		compiled, err := NewCompiledOptions(session.Core(), Options{Consistency: cql.Some(cql.ConsistencyQuorum)})
 		if err != nil {
 			t.Fatal(err)
@@ -203,27 +209,50 @@ func TestHotPathAllocs(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
-		observed, err := NewCompiledOptions(session.Core(), Options{Observer: observe.Hooks{Request: hotPathRequest}})
+		observed, err := NewCompiledOptions(session.Core(), Options{Hooks: observe.Hooks{Request: hotPathRequest}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		gateAllocs(t, "Prepared.Exec with an Observer", 0, func() {
+		gateAllocs(t, "Prepared.Exec with Hooks", 0, func() {
 			if _, err := p.Exec(ctx, 1, observed); err != nil {
 				t.Fatal(err)
 			}
 		})
-		ending, err := NewCompiledOptions(session.Core(), Options{Observer: observe.Hooks{Request: hotPathEnding}})
+		all := observe.Hooks{Request: hotPathRequest, RequestEnd: hotPathEnd, Attempt: hotPathAttempt, AttemptEnd: hotPathAttemptEnd}
+		ending, err := NewCompiledOptions(session.Core(), Options{Hooks: all})
 		if err != nil {
 			t.Fatal(err)
 		}
-		before := hotPathEnded.Load()
-		gateAllocs(t, "Prepared.Exec with a prebuilt end function", 0, func() {
+		before, attempts := hotPathEnded.Load(), hotPathAttempts.Load()
+		gateAllocs(t, "Prepared.Exec with start and end hooks", 0, func() {
 			if _, err := p.Exec(ctx, 1, ending); err != nil {
 				t.Fatal(err)
 			}
 		})
-		if hotPathEnded.Load() == before {
-			t.Fatal("the end function saw no request")
+		if hotPathEnded.Load() == before || hotPathAttempts.Load() == attempts {
+			t.Fatal("the end hooks saw no request or no attempt")
+		}
+		// The session's hooks joined with the execution's: observe.Join
+		// builds the joined hooks once, so a request through them
+		// allocates nothing.
+		rt := InternalRuntimeFor(session.Core())
+		rt.config.Hooks = all
+		rt.observerHooks = &rt.config.Hooks
+		joined, err := NewCompiledOptions(session.Core(), Options{Hooks: all})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, attempts = hotPathEnded.Load(), hotPathAttempts.Load()
+		gateAllocs(t, "Prepared.Exec with joined session and execution hooks", 0, func() {
+			if _, err := p.Exec(ctx, 1, joined); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if got := hotPathEnded.Load() - before; got == 0 || got%2 != 0 {
+			t.Fatalf("the joined RequestEnd hooks saw %d request ends, want two per request", got)
+		}
+		if hotPathAttempts.Load() == attempts {
+			t.Fatal("the joined AttemptEnd hooks saw no attempt")
 		}
 	})
 

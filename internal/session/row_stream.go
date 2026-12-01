@@ -626,7 +626,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		started := time.Now()
 		location := conn.InternalLocation()
 		start := routing.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, HostID: hostID, ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started}
-		var end func(routing.AttemptEvent)
+		var end context.Context
 		if request.InternalLogical.observesAttempts() {
 			end = request.InternalLogical.startAttempt(start)
 		}
@@ -646,9 +646,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		rt := InternalRuntimeFor(s.privateStorage.session)
 		rt.countAttempt(request, conn)
 		rt.countAttemptEnd(request, conn, err)
-		if end != nil {
-			s.privateStorage.session.ObserveSafely(request.InternalLogical.logContext(), implCluster.HookAttemptEnd, event.RequestID, func() { end(event) })
-		}
+		request.InternalLogical.endAttempt(end, &event)
 		if policy := request.options.InternalProfile.Routing; policy != nil {
 			s.privateStorage.session.ObserveSafely(request.InternalLogical.logContext(), implCluster.HookLearn, event.RequestID, func() { policy.Learn(event) })
 		}

@@ -20,9 +20,9 @@
 // The options of a call to a view made by gocql.Prepared.With are laid over
 // the view's defaults by the same rule, field by field, before they are laid
 // over the session's defaults, so the order, lowest first, is: the session's
-// defaults, the view's fields, and the call's. Observers join, the view's
+// defaults, the view's fields, and the call's. Hooks join, the view's
 // first, and a Target replaces the view's as a unit, its shard and fallback
-// with it. The cql.Option flags, CQLTrace and SessionObserver among them,
+// with it. The cql.Option flags, CQLTrace and SessionHooks among them,
 // let a call clear what a view sets: cql.Some(false) replaces the view's
 // cql.Some(true).
 //
@@ -177,19 +177,20 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// that cannot speculate reports why in cql.Result.SpeculationSkipped;
 	// a Prepared.With view whose statement cannot fails its calls.
 	Speculation retry.SpeculationPolicy
-	// Observer observes the execution as well as the session's hooks
-	// (config.ConfigBuilder.WithObserver), joined after them as observe.Join
-	// joins them: each hook calls the session's first, then this one's, the
-	// end functions they return are called this one's first, and the
-	// context this Request hook receives is the one the session's returned. The zero Hooks adds nothing. To observe an execution with
-	// Observer alone, set SessionObserver to cql.Some(false) too.
-	Observer observe.Hooks
-	// SessionObserver, set false, leaves the session's hooks
-	// (config.ConfigBuilder.WithObserver) out of the execution, so Observer
-	// alone observes it, or nothing does when Observer is the zero Hooks.
+	// Hooks observe the execution as well as the session's hooks
+	// (config.ConfigBuilder.WithHooks), joined after them as observe.Join
+	// joins them: each start hook calls the session's first, then this
+	// one's, each end hook this one's first, and the context this Request
+	// hook receives is the one the session's returned. The zero Hooks adds
+	// nothing. To observe an execution with these Hooks alone, set
+	// SessionHooks to cql.Some(false) too.
+	Hooks observe.Hooks
+	// SessionHooks, set false, leaves the session's hooks
+	// (config.ConfigBuilder.WithHooks) out of the execution, so Hooks
+	// alone observe it, or nothing does when Hooks is the zero Hooks.
 	// Set true, it keeps them in, for a call on a view whose defaults leave
 	// them out. Unset keeps them, or what the view chose.
-	SessionObserver cql.Option[bool]
+	SessionHooks cql.Option[bool]
 }
 
 // CompiledOptions is an immutable snapshot of execution overrides, made by
@@ -285,11 +286,11 @@ type IncrementalLimits struct {
 func publicOptions(o implSession.Options) Options {
 	v := Options{
 		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.PublicPolicy(o.Routing),
-		CQLTraceSampler: o.CQLTraceSampler, Observer: o.Observer,
+		CQLTraceSampler: o.CQLTraceSampler, Hooks: o.Hooks,
 		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout,
 		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, Target: o.Target,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
-		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace, SessionObserver: o.SessionObserver,
+		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace, SessionHooks: o.SessionHooks,
 	}
 	if o.Now.Set {
 		v.Now = cql.Some(time.Unix(int64(o.Now.Value), 0).UTC())

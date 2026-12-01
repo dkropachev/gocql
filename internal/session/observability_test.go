@@ -55,7 +55,7 @@ func TestCQLTraceReadOptions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	read := Options{Idempotent: cql.Some(true), CQLTrace: cql.Some(false), Speculation: retry.NoSpeculation{}, SessionObserver: cql.Some(false)}
+	read := Options{Idempotent: cql.Some(true), CQLTrace: cql.Some(false), Speculation: retry.NoSpeculation{}, SessionHooks: cql.Some(false)}
 	OptionsData(&read).InternalUntracked = true
 	run(read)
 	if sampled.Load() != 0 || sent.Load() != 1 {

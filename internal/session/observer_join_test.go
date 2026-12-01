@@ -58,12 +58,12 @@ func (o *orderObserver) StartAttempt(context.Context, routing2.AttemptStart) fun
 	return func(routing2.AttemptEvent) { o.log.add(o.name + " attempt end") }
 }
 
-// TestObserverJoin checks that execopt.Options.Observer is joined after the
+// TestObserverJoin checks that execopt.Options.Hooks is joined after the
 // session's observer, each hook calling the session's first, the end
 // functions the per-call one's first, and the per-call observer getting
 // the session's request context, for options
 // compiled for the session, without a session, and for a reusable query;
-// and that SessionObserver set false leaves the session's observer out,
+// and that SessionHooks set false leaves the session's observer out,
 // with or without a per-call one.
 func TestObserverJoin(t *testing.T) {
 	s, _, peers := runtimeTestSession(t, 1)
@@ -72,7 +72,7 @@ func TestObserverJoin(t *testing.T) {
 	log := new(orderLog)
 	sessionObserver := &orderObserver{name: "session", log: log}
 	rt := InternalRuntimeFor(s)
-	rt.config.Observer = hooksOf(sessionObserver)
+	rt.config.Hooks = hooksOf(sessionObserver)
 	rt.observerHooks = hooksPtr(sessionObserver)
 	call := &orderObserver{name: "call", after: "session", log: log}
 	alone := &orderObserver{name: "call", log: log}
@@ -91,11 +91,11 @@ func TestObserverJoin(t *testing.T) {
 		want    []string
 	}{
 		{"none", CompiledOptions{}, []string{"session request", "session attempt", "session attempt end", "session request end"}},
-		{"compiled", compile(Options{Observer: hooksOf(call)}), joined},
-		{"unbound", testOptions(Options{Observer: hooksOf(call)}), joined},
-		{"NoSessionObserver", compile(Options{Observer: hooksOf(alone), SessionObserver: cql.Some(false)}), []string{"call request", "call attempt", "call attempt end", "call request end"}},
-		{"NoSessionObserver unbound", testOptions(Options{Observer: hooksOf(alone), SessionObserver: cql.Some(false)}), []string{"call request", "call attempt", "call attempt end", "call request end"}},
-		{"NoSessionObserver alone", compile(Options{SessionObserver: cql.Some(false)}), nil},
+		{"compiled", compile(Options{Hooks: hooksOf(call)}), joined},
+		{"unbound", testOptions(Options{Hooks: hooksOf(call)}), joined},
+		{"NoSessionObserver", compile(Options{Hooks: hooksOf(alone), SessionHooks: cql.Some(false)}), []string{"call request", "call attempt", "call attempt end", "call request end"}},
+		{"NoSessionObserver unbound", testOptions(Options{Hooks: hooksOf(alone), SessionHooks: cql.Some(false)}), []string{"call request", "call attempt", "call attempt end", "call request end"}},
+		{"NoSessionObserver alone", compile(Options{SessionHooks: cql.Some(false)}), nil},
 	} {
 		b := runtimeQuery(t)
 		if _, err := Exec(context.Background(), s, b, c.options); err != nil {
@@ -107,7 +107,7 @@ func TestObserverJoin(t *testing.T) {
 		}
 	}
 
-	for name, options := range map[string]CompiledOptions{"compiled": compile(Options{Observer: hooksOf(call)}), "unbound": testOptions(Options{Observer: hooksOf(call)})} {
+	for name, options := range map[string]CompiledOptions{"compiled": compile(Options{Hooks: hooksOf(call)}), "unbound": testOptions(Options{Hooks: hooksOf(call)})} {
 		statement := binding.Statement[cql.EmptyParams, cql.EmptyRow]{Kind: cql.OrdinaryStatement, CQL: "UPDATE ks.tbl SET v = 1 WHERE k = 1"}
 		q, err := newUnpreparedQuery(s, statement, options, nil)
 		if err != nil {
@@ -130,10 +130,11 @@ func TestInlineExecutionDropsContext(t *testing.T) {
 	s, _, peers := runtimeTestSession(t, 1)
 	void := binary.BigEndian.AppendUint32(nil, 1)
 	go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
-	hooks := observe.Hooks{Request: func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-		return ctx, func(observe.RequestEvent) {}
-	}}
-	options, err := NewCompiledOptions(s, Options{Observer: hooks})
+	hooks := observe.Hooks{
+		Request:    func(ctx context.Context, _ observe.RequestStart) context.Context { return ctx },
+		RequestEnd: func(context.Context, observe.RequestEvent) {},
+	}
+	options, err := NewCompiledOptions(s, Options{Hooks: hooks})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -627,13 +627,13 @@ func (b *ConfigBuilder) WithLogRateLimit(window cql.Option[time.Duration]) *Conf
 	return b
 }
 
-// WithObserver installs hooks that observe every request, attempt, retry
+// WithHooks installs hooks that observe every request, attempt, retry
 // and PREPARE of the session. Each call replaces the hooks an earlier one
 // installed; to install several, combine them with observe.Join. An
-// execution's execopt.Options.Observer runs with them, the PREPAREs its
+// execution's execopt.Options.Hooks runs with them, the PREPAREs its
 // request sends included. The zero Hooks observes nothing. Default none.
-func (b *ConfigBuilder) WithObserver(hooks observe.Hooks) *ConfigBuilder {
-	b.settings.Observer = hooks
+func (b *ConfigBuilder) WithHooks(hooks observe.Hooks) *ConfigBuilder {
+	b.settings.Hooks = hooks
 	return b
 }
 

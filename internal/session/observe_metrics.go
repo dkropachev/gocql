@@ -57,21 +57,29 @@ func (rt *InternalSessionRuntime) countAttemptEnd(request *InternalExecutionRequ
 
 // startPrepare counts a PREPARE of statement in keyspace that is about to
 // be sent on conn for the request requestID, zero for none, and tells the
-// Prepare hook of hooks, the request's execution's or, for
-// Session.Prepare, the session's, with ctx. It
-// returns the function to call with the PREPARE's error once it ends.
+// Prepare and PrepareEnd hooks of hooks, the request's execution's or, for
+// Session.Prepare, the session's, with ctx. It returns the function to call
+// with the PREPARE's error once it ends.
 func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, hooks *observe.Hooks, conn *transport.Conn, statement, keyspace string, reprepare bool, requestID uint64) func(error) {
 	rt.prepares.Add(1)
 	if reprepare {
 		rt.reprepares.Add(1)
 	}
-	var end func(observe.PrepareEvent)
+	var end func(context.Context, observe.PrepareEvent)
 	var start observe.PrepareStart
+	endCtx := ctx
 	started := time.Now()
-	if hooks != nil && hooks.Prepare != nil {
+	if hooks != nil && (hooks.Prepare != nil || hooks.PrepareEnd != nil) {
 		location := conn.InternalLocation()
 		start = observe.PrepareStart{Started: started, Statement: statement, Keyspace: keyspace, Address: conn.Address(), AddrPort: conn.AddrPort(), HostID: conn.InternalHostID(), Datacenter: location.Datacenter, Rack: location.Rack, ShardID: connShard(conn), SessionID: rt.ID(), RequestID: requestID, Reprepare: reprepare}
-		rt.ObserveSafely(ctx, implCluster.HookPrepare, requestID, func() { end = hooks.Prepare(ctx, start) })
+		if prepare := hooks.Prepare; prepare != nil {
+			rt.ObserveSafely(ctx, implCluster.HookPrepare, requestID, func() {
+				if next := prepare(ctx, start); next != nil {
+					endCtx = next
+				}
+			})
+		}
+		end = hooks.PrepareEnd
 	}
 	return func(err error) {
 		if err != nil {
@@ -80,7 +88,10 @@ func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, hooks *obser
 		if end != nil {
 			finished := time.Now()
 			event := observe.PrepareEvent{PrepareStart: start, Err: err, Finished: finished, Latency: finished.Sub(started)}
-			rt.ObserveSafely(ctx, implCluster.HookPrepareEnd, requestID, func() { end(event) })
+			if err != nil {
+				event.Kind = cqlerr.KindOf(err)
+			}
+			rt.ObserveSafely(ctx, implCluster.HookPrepareEnd, requestID, func() { end(endCtx, event) })
 		}
 	}
 }

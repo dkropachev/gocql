@@ -66,39 +66,33 @@ func (h *panicLog) take() []string {
 // for every attempt, a speculative one that loses after its request ended
 // included.
 func TestObserverPanicsLogged(t *testing.T) {
-	label := func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-		return context.WithValue(ctx, panicCtxKey{}, "request"), func(observe.RequestEvent) {}
+	label := func(ctx context.Context, _ observe.RequestStart) context.Context {
+		return context.WithValue(ctx, panicCtxKey{}, "request")
 	}
-	okRequest := func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-		return ctx, func(observe.RequestEvent) {}
-	}
-	panicRequest := func(context.Context, observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+	okRequest := func(ctx context.Context, _ observe.RequestStart) context.Context { return ctx }
+	okRequestEnd := func(context.Context, observe.RequestEvent) {}
+	panicRequest := func(context.Context, observe.RequestStart) context.Context {
 		panic("request start")
 	}
-	panicRequestEnd := func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-		return ctx, func(observe.RequestEvent) { panic("request end") }
-	}
-	okAttempt := func(context.Context, routing2.AttemptStart) func(routing2.AttemptEvent) {
-		return func(routing2.AttemptEvent) {}
-	}
-	panicAttempt := func(context.Context, routing2.AttemptStart) func(routing2.AttemptEvent) { panic("attempt start") }
-	panicAttemptEnd := func(context.Context, routing2.AttemptStart) func(routing2.AttemptEvent) {
-		return func(routing2.AttemptEvent) { panic("attempt end") }
-	}
+	panicRequestEnd := func(context.Context, observe.RequestEvent) { panic("request end") }
+	okAttempt := func(context.Context, routing2.AttemptStart) context.Context { return nil }
+	okAttemptEnd := func(context.Context, routing2.AttemptEvent) {}
+	panicAttempt := func(context.Context, routing2.AttemptStart) context.Context { panic("attempt start") }
+	panicAttemptEnd := func(context.Context, routing2.AttemptEvent) { panic("attempt end") }
 
 	for _, c := range []struct {
 		name          string
 		session, call observe.Hooks
 		want          string
 	}{
-		{"attempt start alone", observe.Hooks{Attempt: panicAttempt}, observe.Hooks{}, "attempt start in caller"},
+		{"attempt start alone", observe.Hooks{Attempt: panicAttempt, AttemptEnd: okAttemptEnd}, observe.Hooks{}, "attempt start in caller"},
 		{"joined attempt start without Request", observe.Hooks{Attempt: panicAttempt}, observe.Hooks{Attempt: okAttempt}, "attempt start in caller"},
-		{"joined attempt end without Request", observe.Hooks{Attempt: panicAttemptEnd}, observe.Hooks{Attempt: okAttempt}, "attempt end in caller"},
+		{"joined attempt end without Request", observe.Hooks{AttemptEnd: panicAttemptEnd}, observe.Hooks{Attempt: okAttempt, AttemptEnd: okAttemptEnd}, "attempt end in caller"},
 		{"joined attempt start", observe.Hooks{Request: label, Attempt: panicAttempt}, observe.Hooks{Attempt: okAttempt}, "attempt start in request"},
-		{"request start alone", observe.Hooks{Request: panicRequest}, observe.Hooks{}, "request start in caller"},
+		{"request start alone", observe.Hooks{Request: panicRequest, RequestEnd: okRequestEnd}, observe.Hooks{}, "request start in caller"},
 		{"joined request start", observe.Hooks{Request: label}, observe.Hooks{Request: panicRequest, Attempt: okAttempt}, "request start in request"},
 		{"joined first request start", observe.Hooks{Request: panicRequest}, observe.Hooks{Request: okRequest}, "request start in caller"},
-		{"joined request end", observe.Hooks{Request: label}, observe.Hooks{Request: panicRequestEnd}, "request end in request"},
+		{"joined request end", observe.Hooks{Request: label, RequestEnd: okRequestEnd}, observe.Hooks{RequestEnd: panicRequestEnd}, "request end in request"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, _, peers := runtimeTestSession(t, 1)
@@ -107,11 +101,11 @@ func TestObserverPanicsLogged(t *testing.T) {
 			void := binary.BigEndian.AppendUint32(nil, 1)
 			go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
 			rt := InternalRuntimeFor(s)
-			rt.config.Observer = c.session
+			rt.config.Hooks = c.session
 			if !c.session.IsZero() {
 				rt.observerHooks = &c.session
 			}
-			options, err := NewCompiledOptions(s, Options{Observer: c.call})
+			options, err := NewCompiledOptions(s, Options{Hooks: c.call})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,11 +131,11 @@ func TestObserverPanicsLogged(t *testing.T) {
 		profile.Speculation = runtimeSpeculation{}
 		// The first attempt's start panics; it loses to the speculative one
 		// and ends only after its request has.
-		panicFirst := func(_ context.Context, start routing2.AttemptStart) func(routing2.AttemptEvent) {
+		panicFirst := func(_ context.Context, start routing2.AttemptStart) context.Context {
 			if start.Attempt == 1 {
 				panic("attempt start")
 			}
-			return func(routing2.AttemptEvent) {}
+			return nil
 		}
 		hooks := observe.Join(observe.Hooks{Request: label, Attempt: panicFirst}, observe.Hooks{Attempt: okAttempt})
 		go func() {
@@ -151,7 +145,7 @@ func TestObserverPanicsLogged(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		bound := runtimeQuery(t)
-		page, err := RunPage(ctx, s, bound, cql.PageState{}, 0, testOptions(withProfile(Options{Idempotent: cql.Some(true), Observer: hooks}, new(profile))))
+		page, err := RunPage(ctx, s, bound, cql.PageState{}, 0, testOptions(withProfile(Options{Idempotent: cql.Some(true), Hooks: hooks}, new(profile))))
 		if err != nil {
 			t.Fatal(err)
 		}

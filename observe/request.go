@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/retry"
 	"github.com/scylladb/gocql/v2/routing"
 )
@@ -19,50 +20,64 @@ import (
 // combines several Hooks. A later release adds hooks as new fields, so
 // existing Hooks keep compiling and observe what they did.
 //
+// Request, Attempt and Prepare see a request, an attempt or a PREPARE start
+// and return the context their end hook, RequestEnd, AttemptEnd or
+// PrepareEnd, receives with the outcome, so a span a start hook puts in the
+// context is the one its end hook ends. The events carry their start, so
+// hooks are functions built once and need no closure per request. The
+// driver calls an end hook once for each request, attempt or PREPARE,
+// whether or not the start hook is set: with the context the start hook
+// returned, or the one the start hook was given when it is nil, returns nil
+// or panics.
+//
 // The functions are shared between executions and must be safe for
 // concurrent use. The driver calls Request on the caller's goroutine, and
-// the end function it returns on the goroutine that ends the request, which
-// may be another one, such as the one that closes its Rows. Attempt and its
-// end function, and Retry, run on the goroutine that sends the attempt or
-// handles its failure: a retry or a
-// later page may run on another goroutine than the attempt before it, and
-// the speculative attempts of a page run on goroutines of their own,
-// concurrently with the page's first attempt and with each other, so their
-// hooks run at the same time. A speculative attempt that loses can start or
-// end after its request has ended, and after the request's end function
-// returned. Prepare's end function may run on another goroutine than
-// Prepare, because concurrent callers share one PREPARE.
+// RequestEnd on the goroutine that ends the request, which may be another
+// one, such as the one that closes its Rows. Attempt, AttemptEnd and Retry
+// run on the goroutine that sends the attempt or handles its failure: a
+// retry or a later page may run on another goroutine than the attempt
+// before it, and the speculative attempts of a page run on goroutines of
+// their own, concurrently with the page's first attempt and with each
+// other, so their hooks run at the same time. A speculative attempt that
+// loses can start or end after its request has ended, and after RequestEnd
+// returned. PrepareEnd may run on another goroutine than Prepare, because
+// concurrent callers share one PREPARE.
 //
-// A panic in a hook, or in a function a hook returns, neither reaches the
-// caller nor stops the request: the driver recovers it and logs it at error
-// level with the request's context, the one Request returned or the caller's
-// without a Request hook. The record's attributes are hook, the hook that
-// panicked ("Request", "RequestEnd", "Attempt", "AttemptEnd", "Prepare",
-// "PrepareEnd" or "Retry", the end ones for the functions those hooks
-// return; a profile's CQL trace sampler and a routing policy's Learn are
-// logged the same way as "CQLTraceSampler" and "Learn"), request_id, the RequestStart.RequestID of the request, absent
-// for the PREPARE of Session.Prepare, panic, the value, and stack, the
-// panicking goroutine's stack. The driver calls each end function a hook returns
-// once, as its request or attempt ends, so a panic that Join recovers in a
-// start hook and raises from the end function it returns is logged then.
+// A panic in a hook neither reaches the caller nor stops the request: the
+// driver recovers it and logs it at error level with the request's context,
+// the one Request returned or the caller's without a Request hook. The
+// record's attributes are hook, the hook that panicked ("Request",
+// "RequestEnd", "Attempt", "AttemptEnd", "Prepare", "PrepareEnd" or
+// "Retry"; an execution's CQL trace sampler and a routing policy's Learn
+// are logged the same way as "CQLTraceSampler" and "Learn"), request_id,
+// the RequestStart.RequestID of the request, absent for the PREPARE of
+// Session.Prepare, panic, the value, and stack, the panicking goroutine's
+// stack. A panic that Join recovers in a start hook is raised again from
+// the joined end hook, so it is logged as its request, attempt or PREPARE
+// ends, under the end hook's name.
 //
 // The zero Hooks observes nothing.
 type Hooks struct {
 	// Request is called once per request as it is admitted, with the
-	// caller's context. The context it returns is passed to Attempt for each
-	// of the request's attempts, so a span started for the request can
-	// parent the attempts' spans; the driver uses it for nothing else and
-	// never derives cancellation from it. A nil context keeps the caller's.
-	// The function it returns, if not nil, is called once with the
-	// completed request.
-	Request func(ctx context.Context, start RequestStart) (context.Context, func(RequestEvent))
+	// caller's context. The context it returns is passed to RequestEnd, and
+	// to Attempt, Prepare and Retry for the request's attempts, PREPAREs and
+	// retries, so a span started for the request can parent theirs; the
+	// driver uses it for nothing else and never derives cancellation from
+	// it. A nil context keeps the caller's.
+	Request func(ctx context.Context, start RequestStart) context.Context
+	// RequestEnd is called once with the completed request, with the
+	// context Request returned, or the caller's.
+	RequestEnd func(ctx context.Context, event RequestEvent)
 	// Attempt is called as each attempt, retry or speculative attempt is
 	// sent, with the context Request returned, or the caller's context
-	// without a Request hook. The function it returns, if not nil, is called
-	// once with the completed attempt; routing.AttemptEvent.CQLTrace links
-	// it to the server-side CQL trace session when the request runs with
-	// CQL tracing.
-	Attempt func(ctx context.Context, start routing.AttemptStart) func(routing.AttemptEvent)
+	// without a Request hook. The context it returns is passed to
+	// AttemptEnd; a nil one keeps the context Attempt was given.
+	Attempt func(ctx context.Context, start routing.AttemptStart) context.Context
+	// AttemptEnd is called once with the completed attempt, with the
+	// context Attempt returned for it. routing.AttemptEvent.CQLTrace links
+	// the attempt to the server-side CQL trace session when the request runs
+	// with CQL tracing.
+	AttemptEnd func(ctx context.Context, event routing.AttemptEvent)
 	// Prepare is called as the session sends a PREPARE to a host: for
 	// Session.Prepare, and again when a request finds the statement not yet
 	// prepared on the host it picked, or the host answers that it no longer
@@ -71,25 +86,35 @@ type Hooks struct {
 	// without a Request hook, as for Attempt and Retry; for Session.Prepare
 	// it is the caller's context. A request's PREPARE reaches the hooks
 	// that observe its execution, as its Attempt and Retry hooks do, and
-	// Session.Prepare's the session's (config.ConfigBuilder.WithObserver).
-	// The function it returns, if not nil, is called once with the outcome,
-	// possibly on another goroutine.
-	Prepare func(ctx context.Context, start PrepareStart) func(PrepareEvent)
+	// Session.Prepare's the session's (config.ConfigBuilder.WithHooks). The
+	// context it returns is passed to PrepareEnd; a nil one keeps the
+	// context Prepare was given.
+	Prepare func(ctx context.Context, start PrepareStart) context.Context
+	// PrepareEnd is called once with the outcome of the PREPARE, with the
+	// context Prepare returned for it, possibly on another goroutine than
+	// Prepare.
+	PrepareEnd func(ctx context.Context, event PrepareEvent)
 	// Retry is called after each failed attempt once the driver decided
-	// what to do next, with the context Request returned, or the caller's
-	// context without a Request hook, the attempt as the retry policy saw
-	// it, and the decision the driver carries out: the policy's, or Stop
-	// where the driver refused to replay an attempt that may have executed
-	// (see retry.Decision.Replay), or where the execution has no policy. A
+	// what to do next, with the attempt as the retry policy saw it, and the
+	// decision the driver carries out: the policy's, or Stop where the
+	// driver refused to replay an attempt that may have executed (see
+	// retry.Decision.Replay), or where the execution has no policy. A
 	// decision the driver cannot carry out, which fails the request with a
 	// cql.ValidationError, is passed as the policy returned it. The driver
 	// calls it before it waits a decision's Delay.
+	//
+	// It gets two contexts. ctx is the context Request returned, or the
+	// caller's context without a Request hook: read the request's span from
+	// it, as Attempt does. attempt.Context is the execution's context, the
+	// caller's bounded by the execution's timeout, as the retry policy sees
+	// it: read the request's deadline and cancellation from it.
 	Retry func(ctx context.Context, attempt retry.Attempt, decision retry.Decision)
 }
 
 // IsZero reports whether h has no hook.
 func (h Hooks) IsZero() bool {
-	return h.Request == nil && h.Attempt == nil && h.Prepare == nil && h.Retry == nil
+	return h.Request == nil && h.RequestEnd == nil && h.Attempt == nil && h.AttemptEnd == nil &&
+		h.Prepare == nil && h.PrepareEnd == nil && h.Retry == nil
 }
 
 // RequestStart describes a request as it is admitted, before its first attempt.
@@ -131,7 +156,8 @@ type RequestStart struct {
 	// batch.
 	Prepared bool
 	// Idempotent reports that the request may be sent again safely, as the
-	// statement, execopt.Options.Idempotent or the profile decided it. The
+	// statement or execopt.Options.Idempotent, the call's or a default's,
+	// decided it. The
 	// retry policy sees it as retry.Attempt.Idempotent, and only such a
 	// request is sent speculatively.
 	Idempotent bool
@@ -153,8 +179,7 @@ type BatchStatement struct {
 
 // RequestEvent describes how a request ended: the RequestStart its Request
 // hook received, and its outcome. Since the event carries its start, a
-// Request hook can return one end function built once, instead of a
-// closure per request that captures the start.
+// RequestEnd hook needs no state of its own per request.
 //
 // The driver fills it; its zero value is empty.
 type RequestEvent struct {
@@ -169,7 +194,7 @@ type RequestEvent struct {
 	Result cql.Result
 	// RequestStart is what the request ran, as its Request hook received
 	// it. Its Values and BatchStatements stay borrowed: they are valid
-	// until the end function returns.
+	// until RequestEnd returns.
 	RequestStart
 	// Waited is how long the request waited for the cluster: the sum, over
 	// its pages, of the time from sending the page's first attempt to the
@@ -185,4 +210,7 @@ type RequestEvent struct {
 	// It is an int, as per-request counts are; the session-wide
 	// metrics.Snapshot.Pages is a cumulative uint64 counter.
 	Pages int
+	// Kind is cqlerr.KindOf(Err), the kind the session's metrics count the
+	// error under, and cqlerr.KindUnknown when Err is nil.
+	Kind cqlerr.Kind
 }

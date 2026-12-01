@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 )
 
 // PrepareStart describes a PREPARE the session sends to a host, as the
@@ -54,8 +55,8 @@ type PrepareStart struct {
 }
 
 // PrepareEvent describes how a PREPARE ended: the PrepareStart its Prepare
-// hook received, and its outcome, so that a Prepare hook can return one end
-// function built once.
+// hook received, and its outcome, so that a PrepareEnd hook needs no state
+// of its own per PREPARE.
 //
 // The driver fills it; its zero value is empty.
 type PrepareEvent struct {
@@ -68,4 +69,6 @@ type PrepareEvent struct {
 	// Latency is the time from sending the PREPARE to its outcome, exactly
 	// Finished.Sub(Started), given for a histogram to record as is.
 	Latency time.Duration
+	// Kind is cqlerr.KindOf(Err), and cqlerr.KindUnknown when Err is nil.
+	Kind cqlerr.Kind
 }

@@ -427,7 +427,7 @@ func TestQuery(t *testing.T) {
 			require.Zero(t, zero.AttemptLatency)
 			retryPolicy := sessionTestRetry{action: retry.Next, maxAttempts: 3}
 			observer := new(sessionTestObserver)
-			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyAll, Set: true}, SerialConsistency: cql.Some(cql.ConsistencyLocalSerial), PageSize: 10, Prefetch: cql.Some(true), Retry: retryPolicy, CQLTrace: cql.Some(true), Observer: hooksOf(observer)}
+			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyAll, Set: true}, SerialConsistency: cql.Some(cql.ConsistencyLocalSerial), PageSize: 10, Prefetch: cql.Some(true), Retry: retryPolicy, CQLTrace: cql.Some(true), Hooks: hooksOf(observer)}
 			resolved, err := resolveOptions(session, options)
 			require.NoError(t, err)
 			require.Equal(t, cql.ConsistencyAll, resolved.InternalProfile.Consistency)
@@ -592,7 +592,7 @@ func TestQuery(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					observer := &cassandraObserver{}
 					insert := cql.Write("INSERT INTO "+fixtureKeyspace("")+".not_existing_table(event_id,time,args) VALUES(4,now(),'test')", cql.NoParams)
-					_, err := session.UnpreparedExec(context.Background(), insert, cql.EmptyParams{}, bindOptions(session, execopt.Options{Idempotent: cql.Some(tc.idempotent), Retry: cassandraRetry{}, Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyAll, Set: true}, Observer: hooksOf(observer)}))
+					_, err := session.UnpreparedExec(context.Background(), insert, cql.EmptyParams{}, bindOptions(session, execopt.Options{Idempotent: cql.Some(tc.idempotent), Retry: cassandraRetry{}, Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyAll, Set: true}, Hooks: hooksOf(observer)}))
 					require.Error(t, err)
 					events, attempts := observer.snapshot()
 					require.Len(t, attempts, tc.attempts)
@@ -613,7 +613,7 @@ func TestQuery(t *testing.T) {
 					t.Run(fmt.Sprintf("%s/%d", mode, retries), func(t *testing.T) {
 						observer := new(sessionTestObserver)
 						retryPolicy := sessionTestRetry{action: retry.Stop, maxAttempts: retries + 1}
-						_, err := session.UnpreparedExec(ctx, insert, cql.EmptyParams{}, bindOptions(session, execopt.Options{Idempotent: cql.Some(true), Retry: retryPolicy, Observer: hooksOf(observer)}))
+						_, err := session.UnpreparedExec(ctx, insert, cql.EmptyParams{}, bindOptions(session, execopt.Options{Idempotent: cql.Some(true), Retry: retryPolicy, Hooks: hooksOf(observer)}))
 						require.Error(t, err)
 						var server cqlerr.ServerError
 						require.ErrorAs(t, err, &server)

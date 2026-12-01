@@ -129,12 +129,12 @@ func foreignOptions(t *testing.T, own, other Options) (CompiledOptions, Compiled
 
 // TestOverlayOptionFlags checks that a call can clear the flags a view sets.
 func TestOverlayOptionFlags(t *testing.T) {
-	base := Options{CQLTrace: cql.Some(true), SessionObserver: cql.Some(false)}
-	out := overlayOptions(base, Options{CQLTrace: cql.Some(false), SessionObserver: cql.Some(true)})
-	if out.CQLTrace.Value || !out.SessionObserver.Value {
+	base := Options{CQLTrace: cql.Some(true), SessionHooks: cql.Some(false)}
+	out := overlayOptions(base, Options{CQLTrace: cql.Some(false), SessionHooks: cql.Some(true)})
+	if out.CQLTrace.Value || !out.SessionHooks.Value {
 		t.Fatalf("a call did not clear the view's flags: %+v", out)
 	}
-	if kept := overlayOptions(base, Options{}); !kept.CQLTrace.Value || kept.SessionObserver != cql.Some(false) {
+	if kept := overlayOptions(base, Options{}); !kept.CQLTrace.Value || kept.SessionHooks != cql.Some(false) {
 		t.Fatalf("unset flags did not keep the view's: %+v", kept)
 	}
 }
@@ -161,13 +161,13 @@ func TestOverlayOptions(t *testing.T) {
 	}
 	var calls []string
 	hooks := func(name string) observe.Hooks {
-		return observe.Hooks{Attempt: func(context.Context, routing.AttemptStart) func(routing.AttemptEvent) {
+		return observe.Hooks{Attempt: func(context.Context, routing.AttemptStart) context.Context {
 			calls = append(calls, name)
 			return nil
 		}}
 	}
-	joined := overlayOptions(Options{Observer: hooks("view")}, Options{Observer: hooks("call")})
-	joined.Observer.Attempt(t.Context(), routing.AttemptStart{})
+	joined := overlayOptions(Options{Hooks: hooks("view")}, Options{Hooks: hooks("call")})
+	joined.Hooks.Attempt(t.Context(), routing.AttemptStart{})
 	if len(calls) != 2 || calls[0] != "view" || calls[1] != "call" {
 		t.Fatalf("joined observers ran %v, want view then call", calls)
 	}

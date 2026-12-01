@@ -47,11 +47,11 @@ func TestRequestStartPreparedIdempotent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got observe.RequestStart
-			hooks := observe.Hooks{Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+			hooks := observe.Hooks{Request: func(ctx context.Context, start observe.RequestStart) context.Context {
 				got = start
-				return ctx, nil
+				return ctx
 			}}
-			options, err := NewCompiledOptions(s, Options{Observer: hooks, Idempotent: tc.idempotent})
+			options, err := NewCompiledOptions(s, Options{Hooks: hooks, Idempotent: tc.idempotent})
 			if err != nil {
 				t.Fatal(err)
 			}

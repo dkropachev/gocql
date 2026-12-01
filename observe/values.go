@@ -17,8 +17,8 @@ import (
 //
 // It is borrowed: it reads the request's own storage, which the driver
 // releases or reuses for another request once the request ends. It is valid
-// until the request's end function, the one the Request hook returned,
-// returns, or until the Request hook returns when it returns none. Read or
+// until the request's RequestEnd hook returns, or until the Request hook
+// returns when there is no RequestEnd hook. Read or
 // Format what you need before then; a cql.ValueReader that At returned, and
 // a cql.Value decoded from it, are borrowed the same way, so detach a value
 // you keep with cql.Value.Clone.

@@ -44,7 +44,7 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 			HostID:  cql.MustParseUUID("00112233-4455-4677-8899-aabbccddeeff"),
 			ShardID: cql.Some[uint32](2), AnyShardFallback: true,
 		}),
-		Idempotent: cql.Some(true), CQLTrace: cql.Some(true), SessionObserver: cql.Some(false),
+		Idempotent: cql.Some(true), CQLTrace: cql.Some(true), SessionHooks: cql.Some(false),
 	}
 	if got := roundTripOptions(t, want); !reflect.DeepEqual(got, want) {
 		t.Fatalf("public options lost settings:\n got %+v\nwant %+v", got, want)

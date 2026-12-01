@@ -16,9 +16,9 @@ The context still bounds the execution either way. When the driver's limit runs
 out, the error matches `cqlerr.ErrRequestTimeout` and reports
 `cqlerr.KindTimeout`; when the caller's context deadline passes, it does not,
 and reports `cqlerr.KindCanceled`, as the caller's cancellation does. Both
-match `context.DeadlineExceeded`. `metrics.Snapshot.Timeouts` and
-`routing.AttemptEvent.TimedOut` count only the server's and the driver's
-timeouts. Custom providers and hooks honor the caller's cancellation.
+match `context.DeadlineExceeded`. `metrics.Snapshot.Timeouts` counts, and
+`routing.AttemptEvent.Kind` reports as `KindTimeout`, only the server's and
+the driver's timeouts. Custom providers and hooks honor the caller's cancellation.
 
 Cancellation keeps transmitted stream IDs reserved until their late response
 or connection close. Accepted writers finish or fail before borrowed input is

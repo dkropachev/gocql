@@ -968,7 +968,7 @@ func (p *InternalLazyRoutingPlan) Next() (Route, bool) {
 	}
 }
 func (p *InternalRoutingPolicy) Learn(e routing2.AttemptEvent) {
-	if !p.InternalOptions.Latency.Enabled || e.Canceled || !InternalRoutingLatencySample(e.Err) || e.Latency <= 0 {
+	if !p.InternalOptions.Latency.Enabled || e.Kind == cqlerr.KindCanceled || !InternalRoutingLatencySample(e.Err) || e.Latency <= 0 {
 		return
 	}
 	v, found := p.InternalLatencies.Load(e.HostID)

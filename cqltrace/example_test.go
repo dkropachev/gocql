@@ -92,26 +92,24 @@ func Example_slowQueries() {
 	ctx := context.Background()
 	var current atomic.Pointer[gocql.Session]
 	var requests atomic.Uint64
-	hooks := observe.Hooks{Attempt: func(_ context.Context, _ routing.AttemptStart) func(routing.AttemptEvent) {
-		return func(e routing.AttemptEvent) {
-			ref, traced := e.CQLTrace()
-			session := current.Load()
-			if !traced || session == nil || e.Latency < 100*time.Millisecond {
+	hooks := observe.Hooks{AttemptEnd: func(_ context.Context, e routing.AttemptEvent) {
+		ref, traced := e.CQLTrace()
+		session := current.Load()
+		if !traced || session == nil || e.Latency < 100*time.Millisecond {
+			return
+		}
+		go func() {
+			info, err := cqltrace.Fetch(context.Background(), session, ref)
+			if err != nil {
+				log.Printf("trace %s: %v", ref.ID, err)
 				return
 			}
-			go func() {
-				info, err := cqltrace.Fetch(context.Background(), session, ref)
-				if err != nil {
-					log.Printf("trace %s: %v", ref.ID, err)
-					return
-				}
-				// info prints its page and attempt, which info.Ref holds.
-				log.Printf("slow attempt took %v:\n%s", e.Latency, info)
-			}()
-		}
+			// info prints its page and attempt, which info.Ref holds.
+			log.Printf("slow attempt took %v:\n%s", e.Latency, info)
+		}()
 	}}
 	sample := func(routing.Info) bool { return requests.Add(1)%100 == 0 }
-	cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithObserver(hooks).WithDefaults(execopt.Options{CQLTraceSampler: sample}).Build()
+	cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithHooks(hooks).WithDefaults(execopt.Options{CQLTraceSampler: sample}).Build()
 	if err != nil {
 		log.Fatal(err)
 	}

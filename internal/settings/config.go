@@ -40,7 +40,7 @@ type Config struct {
 	ConnectRetry      ReconnectPolicy
 	Conviction        endpoint.ConvictionPolicy
 	AddressTranslator endpoint.Translator
-	Observer          observe.Hooks
+	Hooks             observe.Hooks
 	Logger            *slog.Logger
 	DialHost          func(context.Context, endpoint.DialTarget) (net.Conn, error)
 	TLS               *tls.Config

@@ -84,11 +84,11 @@ func TestSpeculationSafety(t *testing.T) {
 		for _, e := range events {
 			switch e.Attempt {
 			case 1:
-				if e.Speculative || !e.Canceled || e.Err == nil {
+				if e.Speculative || e.Kind != cqlerr.KindCanceled || e.Err == nil {
 					t.Fatalf("loser event %+v, want a cancelled primary", e)
 				}
 			case 2:
-				if !e.Speculative || e.Canceled || e.Err != nil {
+				if !e.Speculative || e.Kind == cqlerr.KindCanceled || e.Err != nil {
 					t.Fatalf("winner event %+v, want a successful speculative attempt", e)
 				}
 			default:
@@ -229,7 +229,7 @@ func TestSpeculationSafety(t *testing.T) {
 		}
 		first, spec, retried := byAttempt[1], byAttempt[2], byAttempt[3]
 		if len(byAttempt) != 3 || first.HostID != routes.targets[0].HostID || first.Err == nil ||
-			!spec.Speculative || spec.HostID != routes.targets[1].HostID || !spec.Canceled ||
+			!spec.Speculative || spec.HostID != routes.targets[1].HostID || spec.Kind != cqlerr.KindCanceled ||
 			retried.Speculative || retried.HostID != routes.targets[2].HostID || retried.Err != nil {
 			t.Fatalf("attempt events %+v", byAttempt)
 		}

@@ -126,7 +126,7 @@ func TestReadOptions(t *testing.T) {
 		t.Fatalf("Consistency LOCAL_ONE reads at %v", got)
 	}
 	o := readOptions(cql.ConsistencyLocalOne)
-	if o.Consistency != cql.Some(cql.ConsistencyLocalOne) || o.Idempotent != cql.Some(true) || o.CQLTrace != cql.Some(false) || o.SessionObserver != cql.Some(false) {
+	if o.Consistency != cql.Some(cql.ConsistencyLocalOne) || o.Idempotent != cql.Some(true) || o.CQLTrace != cql.Some(false) || o.SessionHooks != cql.Some(false) {
 		t.Fatalf("readOptions = %+v", o)
 	}
 	if _, ok := o.Speculation.(retry.NoSpeculation); !ok {

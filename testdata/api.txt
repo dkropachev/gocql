@@ -170,6 +170,7 @@ package config
 		config.ConfigBuilder method (*T) WithDiscovery(on bool) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithErrorStatementText(maxBytes int) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithHeartbeat(h config.Heartbeat) *config.ConfigBuilder
+		config.ConfigBuilder method (*T) WithHooks(hooks observe.Hooks) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithHostFilter(keep func(metadata.HostSnapshot) bool) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithKeyspace(name string) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithLimits(limits config.Limits) *config.ConfigBuilder
@@ -178,7 +179,6 @@ package config
 		config.ConfigBuilder method (*T) WithLogRateLimit(window cql.Option[time.Duration]) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithLogger(logger *log/slog.Logger) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithMetadata(metadata config.Metadata) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithObserver(hooks observe.Hooks) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithPartitioner(name string, partitioner routing.TokenPartitioner) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithPool(pool config.Pool) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithPort(port uint16) *config.ConfigBuilder
@@ -1476,8 +1476,8 @@ package execopt
 		execopt.Options field Retry retry.Policy
 		execopt.Options field Routing routing.Policy
 		execopt.Options field Speculation retry.SpeculationPolicy
-		execopt.Options field Observer observe.Hooks
-		execopt.Options field SessionObserver cql.Option[bool]
+		execopt.Options field Hooks observe.Hooks
+		execopt.Options field SessionHooks cql.Option[bool]
 	type execopt.StreamOptions struct
 		execopt.StreamOptions field Incremental cql.Option[execopt.IncrementalLimits]
 		execopt.StreamOptions field DiscardBytes int
@@ -1764,9 +1764,12 @@ package observe
 		observe.BoundValues method (T) Format(w io.Writer, redact func(cql.ColumnSpec) bool) error
 		observe.BoundValues method (T) Len() int
 	type observe.Hooks struct
-		observe.Hooks field Request func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent))
-		observe.Hooks field Attempt func(ctx context.Context, start routing.AttemptStart) func(routing.AttemptEvent)
-		observe.Hooks field Prepare func(ctx context.Context, start observe.PrepareStart) func(observe.PrepareEvent)
+		observe.Hooks field Request func(ctx context.Context, start observe.RequestStart) context.Context
+		observe.Hooks field RequestEnd func(ctx context.Context, event observe.RequestEvent)
+		observe.Hooks field Attempt func(ctx context.Context, start routing.AttemptStart) context.Context
+		observe.Hooks field AttemptEnd func(ctx context.Context, event routing.AttemptEvent)
+		observe.Hooks field Prepare func(ctx context.Context, start observe.PrepareStart) context.Context
+		observe.Hooks field PrepareEnd func(ctx context.Context, event observe.PrepareEvent)
 		observe.Hooks field Retry func(ctx context.Context, attempt retry.Attempt, decision retry.Decision)
 		observe.Hooks method (T) IsZero() bool
 	func observe.Join(hooks ...observe.Hooks) observe.Hooks
@@ -1787,6 +1790,7 @@ package observe
 		observe.PrepareEvent field RequestID uint64
 		observe.PrepareEvent field Reprepare bool
 		observe.PrepareEvent field Latency time.Duration
+		observe.PrepareEvent field Kind cqlerr.Kind
 	type observe.PrepareStart struct
 		observe.PrepareStart field Started time.Time
 		observe.PrepareStart field Statement string
@@ -1819,6 +1823,7 @@ package observe
 		observe.RequestEvent field Batch cql.Option[cql.BatchKind]
 		observe.RequestEvent field Waited time.Duration
 		observe.RequestEvent field Pages int
+		observe.RequestEvent field Kind cqlerr.Kind
 	type observe.RequestStart struct
 		observe.RequestStart field Started time.Time
 		observe.RequestStart field Statement string
@@ -1930,8 +1935,7 @@ package routing
 		routing.AttemptEvent field Latency time.Duration
 		routing.AttemptEvent field CQLTraceID cql.Option[cql.UUID]
 		routing.AttemptEvent field ExecutionStatus cqlerr.ExecutionStatus
-		routing.AttemptEvent field Canceled bool
-		routing.AttemptEvent field TimedOut bool
+		routing.AttemptEvent field Kind cqlerr.Kind
 		routing.AttemptEvent method (T) CQLTrace() (cql.CQLTraceRef, bool)
 	type routing.AttemptStart struct
 		routing.AttemptStart field Started time.Time

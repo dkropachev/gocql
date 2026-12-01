@@ -1165,12 +1165,12 @@ func TestPrepared(t *testing.T) {
 			var prepares []observe.PrepareStart
 			var prepareSpans []any
 			rt := InternalRuntimeFor(s)
-			rt.config.Observer = observe.Hooks{
-				Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
+			rt.config.Hooks = observe.Hooks{
+				Request: func(ctx context.Context, start observe.RequestStart) context.Context {
 					requestID.Store(start.RequestID)
-					return context.WithValue(ctx, spanKey{}, "request span"), nil
+					return context.WithValue(ctx, spanKey{}, "request span")
 				},
-				Prepare: func(ctx context.Context, start observe.PrepareStart) func(observe.PrepareEvent) {
+				Prepare: func(ctx context.Context, start observe.PrepareStart) context.Context {
 					mu.Lock()
 					prepares = append(prepares, start)
 					prepareSpans = append(prepareSpans, ctx.Value(spanKey{}))
@@ -1178,7 +1178,7 @@ func TestPrepared(t *testing.T) {
 					return nil
 				},
 			}
-			rt.observerHooks = &rt.config.Observer
+			rt.observerHooks = &rt.config.Hooks
 			options := testOptions(withProfile(Options{}, new(profile)))
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()

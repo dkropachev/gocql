@@ -78,8 +78,11 @@ func TestErrorKindMetrics(t *testing.T) {
 			}
 			event := routing2.AttemptEvent{Err: err}
 			attemptEnded(&event)
-			if event.Canceled != tc.canceled || event.TimedOut != tc.timedOut || event.ExecutionStatus != tc.status {
-				t.Errorf("%v: Canceled %t, TimedOut %t, ExecutionStatus %v", tc.err, event.Canceled, event.TimedOut, event.ExecutionStatus)
+			if canceled, timedOut := event.Kind == cqlerr.KindCanceled, event.Kind == cqlerr.KindTimeout; canceled != tc.canceled || timedOut != tc.timedOut || event.ExecutionStatus != tc.status {
+				t.Errorf("%v: Kind %v, ExecutionStatus %v", tc.err, event.Kind, event.ExecutionStatus)
+			}
+			if event.Kind != cqlerr.KindOf(tc.err) {
+				t.Errorf("%v: Kind %v, want %v", tc.err, event.Kind, cqlerr.KindOf(tc.err))
 			}
 		}
 	})

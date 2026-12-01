@@ -136,9 +136,9 @@ and no speculation), and the fields it leaves unset keep them. A second call
 replaces the first whole. `Build` validates the defaults, and a
 `cql.ValidationError` names the field after `WithDefaults` in its `Field`,
 such as `WithDefaults.PageSize`. The fields that describe one execution
-(`Now`, `Target`, `Idempotent`, `CQLTrace`, `CustomPayload`, `Observer` and
-`SessionObserver`) are rejected the same way: choose a `CQLTraceSampler`
-instead of `CQLTrace`, and `WithObserver` instead of `Observer`.
+(`Now`, `Target`, `Idempotent`, `CQLTrace`, `CustomPayload`, `Hooks` and
+`SessionHooks`) are rejected the same way: choose a `CQLTraceSampler`
+instead of `CQLTrace`, and `WithHooks` instead of `Hooks`.
 `WithDefaultIdempotence(true)` marks every ordinary statement idempotent,
 though not conditional statements, SERIAL reads or counter writes; the
 default, false, leaves each statement's own mark.
@@ -164,8 +164,8 @@ reads, err := session.CompileOptions(execopt.Options{
 })
 ```
 
-Every execution calls the hooks `WithObserver` chose unless its
-`execopt.Options.SessionObserver` is `cql.Some(false)`.
+Every execution calls the hooks `WithHooks` chose unless its
+`execopt.Options.SessionHooks` is `cql.Some(false)`.
 `Metadata.IgnoreEvents` lists the server
 events the session does not listen for; empty listens for all.
 

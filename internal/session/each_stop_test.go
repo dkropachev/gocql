@@ -30,7 +30,7 @@ func TestEachStopIteration(t *testing.T) {
 			q, serve := eachTestQuery(t)
 			observer := new(execVoidObserver)
 			rt := q.state.runtime
-			rt.config.Observer = hooksOf(observer)
+			rt.config.Hooks = hooksOf(observer)
 			rt.observerHooks = hooksPtr(observer)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()

@@ -28,25 +28,25 @@ func Connect(ctx context.Context, config settings.Config) (*Session, error) {
 func (rt *InternalSessionRuntime) setConfig(c settings.Config) {
 	rt.config = c
 	rt.observerHooks = nil
-	if !c.Observer.IsZero() {
-		rt.observerHooks = &rt.config.Observer
+	if !c.Hooks.IsZero() {
+		rt.observerHooks = &rt.config.Hooks
 	}
 }
 
 // overridesObserver reports whether values change which hooks see an
 // execution, so that it does not call the session's hooks alone.
 func overridesObserver(values *Options) bool {
-	return !values.Observer.IsZero() || values.SessionObserver.Set && !values.SessionObserver.Value
+	return !values.Hooks.IsZero() || values.SessionHooks.Set && !values.SessionHooks.Value
 }
 
 // executionHooks returns the hooks of an execution with values on rt's
 // session, when overridesObserver(values): the session's hooks, then
-// values.Observer, as observe.Join orders them, or values.Observer alone
-// with SessionObserver set false. It never returns nil.
+// values.Hooks, as observe.Join orders them, or values.Hooks alone
+// with SessionHooks set false. It never returns nil.
 func executionHooks(rt *InternalSessionRuntime, values *Options) *observe.Hooks {
-	hooks := values.Observer
-	if !values.SessionObserver.Set || values.SessionObserver.Value {
-		hooks = observe.Join(rt.config.Observer, values.Observer)
+	hooks := values.Hooks
+	if !values.SessionHooks.Set || values.SessionHooks.Value {
+		hooks = observe.Join(rt.config.Hooks, values.Hooks)
 	}
 	return &hooks
 }

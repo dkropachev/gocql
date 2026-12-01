@@ -64,7 +64,7 @@ type InternalSessionRuntime struct {
 	// batchPool keeps the queries that run the session's batches, created
 	// by the first batch.
 	batchPool *queryPool[cql.EmptyParams, cql.EmptyRow]
-	// observerHooks points at config.Observer, nil when it has no hook;
+	// observerHooks points at config.Hooks, nil when it has no hook;
 	// setConfig sets it.
 	observerHooks *observe.Hooks
 	batchErr      error
@@ -204,12 +204,7 @@ func attemptEnded(event *routing2.AttemptEvent) {
 		return
 	}
 	event.ExecutionStatus = cqlerr.ExecutionStatusOf(event.Err)
-	switch cqlerr.KindOf(event.Err) {
-	case cqlerr.KindCanceled:
-		event.Canceled = true
-	case cqlerr.KindTimeout:
-		event.TimedOut = true
-	}
+	event.Kind = cqlerr.KindOf(event.Err)
 }
 
 // prepareTyped prepares statement for Session.Prepare, bounded by ctx and, as
@@ -638,17 +633,17 @@ type logicalExecution struct {
 	started time.Time
 	// hooks are the execution's hooks, nil without any.
 	hooks *observe.Hooks
-	// observerCtx and requestEnd are what the Request hook returned;
-	// observerCtx is the caller's context without that hook. Log records of
-	// the request carry observerCtx.
+	// observerCtx is what the Request hook returned, or the caller's
+	// context without that hook. Log records of the request carry it, and
+	// requestEnd, the RequestEnd hook, receives it.
 	observerCtx    context.Context
-	requestEnd     func(observe.RequestEvent)
+	requestEnd     func(context.Context, observe.RequestEvent)
 	ddlCoordinator atomic.Pointer[cql.UUID]
 	rt             *InternalSessionRuntime
 	request        *InternalExecutionRequest
 	// requestStart holds what the Request hook received, which the
 	// request's observe.RequestEvent carries. It is storage beside the
-	// execution, set only with a Request hook: the query's inlineStart, or
+	// execution, set only with a RequestEnd hook: the query's inlineStart, or
 	// the start of an observedLogical. A RequestStart inline here would
 	// more than double the execution an admission allocates.
 	requestStart *observe.RequestStart
@@ -667,7 +662,7 @@ type logicalExecution struct {
 }
 
 // observedLogical is an execution without a query, allocated with the
-// storage for its Request hook's start.
+// storage for the start its RequestEnd hook receives.
 type observedLogical struct {
 	logical logicalExecution
 	start   observe.RequestStart
@@ -694,14 +689,18 @@ func (l *logicalExecution) InternalFinish(result cql.Result, err error) {
 	if end := l.requestEnd; end != nil {
 		perfAdd(0, 1)
 		event := observe.RequestEvent{RequestStart: *l.requestStart, Result: codec.CloneResult(result), Err: err, Finished: time.Now(), Waited: time.Duration(l.waited.Load()), Pages: int(l.pages.Load())}
-		rt.ObserveSafely(l.observerCtx, implCluster.HookRequestEnd, l.id, func() { end(event) })
+		if err != nil {
+			event.Kind = cqlerr.KindOf(err)
+		}
+		ctx := l.observerCtx
+		rt.ObserveSafely(ctx, implCluster.HookRequestEnd, l.id, func() { end(ctx, event) })
 		// The start's values are borrowed from the request: drop them.
 		*l.requestStart = observe.RequestStart{}
 	}
 }
 
 // nextPage numbers the page the execution starts, counting it in the
-// session's metrics, and returns its 1-based number and, with a Request
+// session's metrics, and returns its 1-based number and, with a RequestEnd
 // hook, when it started, for failPage.
 func (l *logicalExecution) nextPage() (int32, time.Time) {
 	if l == nil {
@@ -729,7 +728,8 @@ func (l *logicalExecution) failPage(started time.Time) {
 	l.waited.Add(int64(max(time.Since(started), 0)))
 }
 
-// startRequest calls the observer's StartRequest with the caller's context.
+// startRequest calls the Request hook, if any, with the caller's context,
+// and keeps the start for the RequestEnd hook, if any.
 func (l *logicalExecution) startRequest(ctx context.Context) {
 	l.observerCtx = ctx
 	request := l.request
@@ -742,14 +742,15 @@ func (l *logicalExecution) startRequest(ctx context.Context) {
 	} else {
 		start.BatchStatements = request.batch.boundStatements()
 	}
-	l.rt.ObserveSafely(ctx, implCluster.HookRequest, l.id, func() {
-		observerCtx, end := l.hooks.Request(ctx, start)
-		if observerCtx != nil {
-			l.observerCtx = observerCtx
-		}
+	if request := l.hooks.Request; request != nil {
+		l.rt.ObserveSafely(ctx, implCluster.HookRequest, l.id, func() {
+			if observerCtx := request(ctx, start); observerCtx != nil {
+				l.observerCtx = observerCtx
+			}
+		})
+	}
+	if end := l.hooks.RequestEnd; end != nil {
 		l.requestEnd = end
-	})
-	if l.requestEnd != nil {
 		*l.requestStart = start
 	}
 }
@@ -763,13 +764,12 @@ func (l *logicalExecution) logContext() context.Context {
 	return l.observerCtx
 }
 
-// observesAttempts reports whether the observer has an attempt hook.
+// observesAttempts reports whether the execution has an Attempt or an
+// AttemptEnd hook.
 func (l *logicalExecution) observesAttempts() bool {
-	return l != nil && l.hooks != nil && l.hooks.Attempt != nil
+	return l != nil && l.hooks != nil && (l.hooks.Attempt != nil || l.hooks.AttemptEnd != nil)
 }
 
-// startAttempt calls the observer's StartAttempt, returning the function to
-// call with the completed attempt, or nil.
 // requestID returns l's request ID, or zero without a logical execution.
 func (l *logicalExecution) requestID() uint64 {
 	if l == nil {
@@ -787,13 +787,36 @@ func (l *logicalExecution) sessionID() cql.UUID {
 	return l.rt.ID()
 }
 
-func (l *logicalExecution) startAttempt(start routing2.AttemptStart) func(routing2.AttemptEvent) {
-	if l == nil || l.hooks == nil || l.hooks.Attempt == nil {
+// startAttempt calls the Attempt hook, if any, and returns the context to
+// pass endAttempt with the completed attempt: nil without an AttemptEnd
+// hook.
+func (l *logicalExecution) startAttempt(start routing2.AttemptStart) context.Context {
+	if l == nil || l.hooks == nil {
 		return nil
 	}
-	var end func(routing2.AttemptEvent)
-	l.rt.ObserveSafely(l.observerCtx, implCluster.HookAttempt, l.id, func() { end = l.hooks.Attempt(l.observerCtx, start) })
-	return end
+	ctx := l.observerCtx
+	if attempt := l.hooks.Attempt; attempt != nil {
+		l.rt.ObserveSafely(ctx, implCluster.HookAttempt, l.id, func() {
+			if next := attempt(ctx, start); next != nil {
+				ctx = next
+			}
+		})
+	}
+	if l.hooks.AttemptEnd == nil {
+		return nil
+	}
+	return ctx
+}
+
+// endAttempt calls the AttemptEnd hook with ctx, what startAttempt returned
+// for the attempt, unless it is nil.
+func (l *logicalExecution) endAttempt(ctx context.Context, event *routing2.AttemptEvent) {
+	if ctx == nil {
+		return
+	}
+	perfAdd(1, 1)
+	end := l.hooks.AttemptEnd
+	l.rt.ObserveSafely(l.logContext(), implCluster.HookAttemptEnd, event.RequestID, func() { end(ctx, *event) })
 }
 
 // runtimeOf returns s's runtime, or nil for a nil session so that the
@@ -932,7 +955,7 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 		// A previous generation becomes idle only after all accepted writes
 		// and callbacks drain. The direct path has no speculative finishers.
 		logical, startStore = &query.inlineLogical, &query.inlineStart
-	case hooks != nil && hooks.Request != nil:
+	case hooks != nil && hooks.RequestEnd != nil:
 		observed := new(observedLogical)
 		logical, startStore = &observed.logical, &observed.start
 	default:
@@ -962,7 +985,7 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	if sample := resolved.InternalProfile.CQLTraceSampler; sample != nil && !values.CQLTrace.Set {
 		request.cqlTrace = sampleCQLTrace(rt, logical, sample, request.routing)
 	}
-	if hooks != nil && hooks.Request != nil {
+	if hooks != nil && (hooks.Request != nil || hooks.RequestEnd != nil) {
 		logical.startRequest(ctx)
 	} else {
 		logical.observerCtx = ctx
@@ -1282,9 +1305,10 @@ type typedAttemptOutcome struct {
 	consistency cql.Consistency
 }
 
-// beginAttempt tells the request's observer that an attempt on conn starts
-// and returns its start time and the observer's end callback.
-func (s *InternalSessionRuntime) beginAttempt(request *InternalExecutionRequest, conn *transport.Conn, index int, consistency cql.Consistency, speculative bool) (time.Time, func(routing2.AttemptEvent)) {
+// beginAttempt tells the request's hooks that an attempt on conn starts
+// and returns its start time and the context for its AttemptEnd hook, nil
+// without one.
+func (s *InternalSessionRuntime) beginAttempt(request *InternalExecutionRequest, conn *transport.Conn, index int, consistency cql.Consistency, speculative bool) (time.Time, context.Context) {
 	var requestID uint64
 	if request.InternalLogical != nil {
 		requestID = request.InternalLogical.id
@@ -1298,9 +1322,10 @@ func (s *InternalSessionRuntime) beginAttempt(request *InternalExecutionRequest,
 	return started, end
 }
 
-// attemptOutcome reports one finished attempt to the observer's end callback
-// and the routing policy and returns it for the execution loop.
-func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionRequest, conn *transport.Conn, index int, started time.Time, response *transport.InternalResponsePage, err error, consistency cql.Consistency, speculative bool, end func(routing2.AttemptEvent)) typedAttemptOutcome {
+// attemptOutcome reports one finished attempt to the AttemptEnd hook, with
+// end, the context beginAttempt returned, and to the routing policy, and
+// returns it for the execution loop.
+func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionRequest, conn *transport.Conn, index int, started time.Time, response *transport.InternalResponsePage, err error, consistency cql.Consistency, speculative bool, end context.Context) typedAttemptOutcome {
 	var requestID uint64
 	if request.InternalLogical != nil {
 		requestID = request.InternalLogical.id
@@ -1311,10 +1336,7 @@ func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionReques
 	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event)
 	s.countAttemptEnd(request, conn, err)
-	if end != nil {
-		perfAdd(1, 1)
-		s.Core.ObserveSafely(request.InternalLogical.logContext(), implCluster.HookAttemptEnd, event.RequestID, func() { end(event) })
-	}
+	request.InternalLogical.endAttempt(end, &event)
 	if policy := request.options.InternalProfile.Routing; policy != nil {
 		s.Core.ObserveSafely(request.InternalLogical.logContext(), implCluster.HookLearn, event.RequestID, func() { policy.Learn(event) })
 	}

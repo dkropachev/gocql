@@ -22,7 +22,7 @@ import (
 type Options struct {
 	Retry       retry.Policy
 	Speculation retry.SpeculationPolicy
-	Observer    observe.Hooks
+	Hooks       observe.Hooks
 	// Routing replaces the profile's routing policy; nil keeps it.
 	Routing routing.RoutingPolicy
 	// CQLTraceSampler replaces the profile's CQL trace sampler; nil keeps
@@ -47,9 +47,9 @@ type Options struct {
 	// CQLTrace, set true, traces the execution; set false, it turns off a
 	// trace that options it is laid over ask for.
 	CQLTrace cql.Option[bool]
-	// SessionObserver, set false, leaves the session's observer out of the
-	// execution, so Observer alone, or nothing, observes it.
-	SessionObserver cql.Option[bool]
+	// SessionHooks, set false, leaves the session's observer out of the
+	// execution, so Hooks alone, or nothing, observe it.
+	SessionHooks cql.Option[bool]
 }
 
 type InternalResolvedOptions struct {
