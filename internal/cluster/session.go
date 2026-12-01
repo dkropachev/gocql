@@ -163,7 +163,9 @@ func newSessionCommonWithRuntime(cfg InternalClusterSettings, typedConfig *implS
 	s.privateStorage.InternalNodeEvents.InternalResync = resync
 	s.privateStorage.InternalHostSource = &InternalRingDescriber{InternalCfg: &s.privateStorage.InternalCfg, InternalLogger: s.privateStorage.InternalLogger}
 	s.privateStorage.InternalRingRefresher = debounce.NewRefreshDebouncer(debounce.RingRefreshDebounceTime, func() error {
-		return s.refreshRing()
+		err := s.refreshRing()
+		s.afterRingRefresh(err)
+		return err
 	})
 
 	s.privateStorage.InternalPool = newPolicyConnPool(s)
@@ -517,13 +519,11 @@ func (s *Core) init() error {
 	return nil
 }
 
-// AwaitSchemaAgreement will wait until schema versions across all nodes in the
-// cluster are the same (as seen from the point of view of the control connection).
-// The maximum amount of time this takes is governed
-// by the MaxWaitSchemaAgreement setting in the configuration (default: 60s).
-// AwaitSchemaAgreement returns an error in case schema versions are not the same
-// after the timeout specified in MaxWaitSchemaAgreement elapses.
-func (s *Core) AwaitSchemaAgreement(ctx context.Context) error {
+// AwaitSchemaAgreement waits until the schema versions of the hosts are the
+// same and returns that version. The agreement timeout (default: 60s)
+// bounds the wait; AwaitSchemaAgreement returns an error in case schema
+// versions are not the same when it elapses.
+func (s *Core) AwaitSchemaAgreement(ctx context.Context) (cql.UUID, error) {
 	return s.awaitV2SchemaAgreement(ctx)
 }
 

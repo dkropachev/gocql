@@ -174,13 +174,13 @@ func errZeroSession() error {
 }
 
 // AwaitSchemaAgreement waits until the schema versions of all hosts the
-// host filter accepts are the same. The agreement timeout (default: 60s)
-// bounds the wait; when it elapses with versions still differing or hosts
-// unreachable, AwaitSchemaAgreement returns a *cqlerr.SchemaAgreementError
-// wrapping cqlerr.ErrRequestTimeout.
-func (s *Session) AwaitSchemaAgreement(ctx context.Context) error {
+// host filter accepts are the same, and returns that version. The agreement
+// timeout (default: 60s) bounds the wait; when it elapses with versions
+// still differing or hosts unreachable, AwaitSchemaAgreement returns a
+// *cqlerr.SchemaAgreementError wrapping cqlerr.ErrRequestTimeout.
+func (s *Session) AwaitSchemaAgreement(ctx context.Context) (cql.UUID, error) {
 	if s.Core() == nil {
-		return errZeroSession()
+		return cql.UUID{}, errZeroSession()
 	}
 	return s.core.AwaitSchemaAgreement(ctx)
 }

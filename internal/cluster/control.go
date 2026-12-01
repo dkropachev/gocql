@@ -535,7 +535,8 @@ func (c *InternalControlConn) writeFrame(w protocol.FrameBuilder) (protocol.Fram
 }
 
 func (c *InternalControlConn) InternalAwaitSchemaAgreement() error {
-	return c.InternalSession.awaitV2SchemaAgreement(metadata.InternalV2SchemaContext(c.InternalSession.NewSchemaSource()))
+	_, err := c.InternalSession.awaitV2SchemaAgreement(metadata.InternalV2SchemaContext(c.InternalSession.NewSchemaSource()))
+	return err
 }
 
 func (c *InternalControlConn) startWorker(fn func()) bool {

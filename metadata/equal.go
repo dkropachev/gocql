@@ -57,7 +57,7 @@ func (ks *Keyspace) sameOptions(other *Keyspace) bool {
 
 // Equal reports whether v and other are the same materialized view at the
 // same schema version: it compares identity, the ID, BaseTableID and
-// Options.Version, as well as the names, base table, WHERE clause, columns,
+// Version, as well as the names, base table, WHERE clause, columns,
 // options and extensions. SameSchema compares the structure alone. Two nil
 // views are equal, and nil never equals non-nil.
 func (v *View) Equal(other *View) bool {
@@ -66,13 +66,13 @@ func (v *View) Equal(other *View) bool {
 	}
 	return v.ID == other.ID &&
 		v.BaseTableID == other.BaseTableID &&
-		v.Options.Version == other.Options.Version &&
+		v.Version == other.Version &&
 		v.sameSchema(other)
 }
 
 // SameSchema reports whether v and other describe the same materialized
 // view structure: as Equal, ignoring the ID, BaseTableID and
-// Options.Version. Two nil views are the same, and nil never matches non-nil.
+// Version. Two nil views are the same, and nil never matches non-nil.
 func (v *View) SameSchema(other *View) bool {
 	if v == nil || other == nil {
 		return v == other
@@ -125,7 +125,8 @@ func (i *Index) sameIndex(other *Index) bool {
 }
 
 // Equal reports whether t and other describe the same user-defined type:
-// names and fields, in order. Two nil types are equal, and nil never equals
+// names and fields, in order. Field types compare as Column.Equal compares
+// a column's type, ignoring spaces outside quoted names. Two nil types are equal, and nil never equals
 // non-nil.
 func (t *Type) Equal(other *Type) bool {
 	if t == nil || other == nil {
@@ -134,11 +135,13 @@ func (t *Type) Equal(other *Type) bool {
 	return t.Keyspace == other.Keyspace &&
 		t.Name == other.Name &&
 		slices.Equal(t.FieldNames, other.FieldNames) &&
-		slices.Equal(t.FieldTypes, other.FieldTypes)
+		sameTypes(t.FieldTypes, other.FieldTypes)
 }
 
 // Equal reports whether f and other describe the same user-defined function:
-// names, arguments, return type, language, body and null handling. Two nil
+// names, arguments, return type, language, body and null handling. Types
+// compare as Column.Equal compares a column's type, ignoring spaces outside
+// quoted names. Two nil
 // functions are equal, and nil never equals non-nil.
 func (f *Function) Equal(other *Function) bool {
 	if f == nil || other == nil {
@@ -148,8 +151,8 @@ func (f *Function) Equal(other *Function) bool {
 		f.Name == other.Name &&
 		f.Body == other.Body &&
 		f.Language == other.Language &&
-		f.ReturnType == other.ReturnType &&
-		slices.Equal(f.ArgumentTypes, other.ArgumentTypes) &&
+		sameType(f.ReturnType, other.ReturnType) &&
+		sameTypes(f.ArgumentTypes, other.ArgumentTypes) &&
 		slices.Equal(f.ArgumentNames, other.ArgumentNames) &&
 		f.CalledOnNullInput == other.CalledOnNullInput
 }
@@ -157,7 +160,8 @@ func (f *Function) Equal(other *Function) bool {
 // Equal reports whether a and other describe the same user-defined
 // aggregate: names, arguments, state and return types, initial condition,
 // and the state and final functions, compared with Function.Equal, each set
-// or unset alike. Two nil aggregates are equal, and nil never equals
+// or unset alike. Types compare as Column.Equal compares a column's type,
+// ignoring spaces outside quoted names. Two nil aggregates are equal, and nil never equals
 // non-nil.
 func (a *Aggregate) Equal(other *Aggregate) bool {
 	if a == nil || other == nil {
@@ -166,9 +170,9 @@ func (a *Aggregate) Equal(other *Aggregate) bool {
 	return a.Keyspace == other.Keyspace &&
 		a.Name == other.Name &&
 		a.InitCond == other.InitCond &&
-		a.ReturnType == other.ReturnType &&
-		a.StateType == other.StateType &&
-		slices.Equal(a.ArgumentTypes, other.ArgumentTypes) &&
+		sameType(a.ReturnType, other.ReturnType) &&
+		sameType(a.StateType, other.StateType) &&
+		sameTypes(a.ArgumentTypes, other.ArgumentTypes) &&
 		a.FinalFunc.Set == other.FinalFunc.Set && a.FinalFunc.Value.Equal(&other.FinalFunc.Value) &&
 		a.StateFunc.Set == other.StateFunc.Set && a.StateFunc.Value.Equal(&other.StateFunc.Value)
 }

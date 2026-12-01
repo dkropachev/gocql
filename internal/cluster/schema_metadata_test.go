@@ -1658,7 +1658,7 @@ func TestSchemaMetadata(t *testing.T) {
 	t.Run("ValidateSchemaParts", func(t *testing.T) {
 		ks := &metadata2.Keyspace{Name: "ks"}
 		tables := []metadata2.Table{{Name: "t"}}
-		columns := []metadata2.Column{{Table: "t", Name: "p", Type: "int", Kind: metadata2.ColumnKindPartitionKey, ComponentIndex: 0}}
+		columns := []metadata2.Column{{Table: "t", Name: "p", Type: "int", Kind: metadata2.ColumnKindPartitionKey}}
 		check := func(cols []metadata2.Column, types []metadata2.Type) error {
 			return metadata.InternalValidateV2SchemaParts(ks, tables, cols, types, nil, nil, nil, nil)
 		}
@@ -1666,7 +1666,7 @@ func TestSchemaMetadata(t *testing.T) {
 			t.Fatal(err)
 		}
 		malformed := append([]metadata2.Column(nil), columns...)
-		malformed[0].ComponentIndex = 2
+		metadata.ColumnMetadataData(&malformed[0]).InternalPosition = 2
 		if err := check(malformed, nil); err == nil {
 			t.Fatal("key gap accepted")
 		}

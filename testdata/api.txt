@@ -80,7 +80,7 @@ package gocql
 		gocql.Rows method (T) Result() cql.Result
 		gocql.Rows method (T) Retain() (*gocql.PageLease, error)
 	type gocql.Session struct
-		gocql.Session method (*T) AwaitSchemaAgreement(ctx context.Context) error
+		gocql.Session method (*T) AwaitSchemaAgreement(ctx context.Context) (cql.UUID, error)
 		gocql.Session method (*T) Close() error
 		gocql.Session method (*T) Closed() bool
 		gocql.Session method (*T) CompileOptions(options execopt.Options) (execopt.CompiledOptions, error)
@@ -1408,6 +1408,8 @@ package event
 	const event.ChangeResync event.Change = "RESYNC"
 	const event.ChangeRoutesRefreshed event.Change = "ROUTES_REFRESHED"
 	const event.ChangeRoutesUpdated event.Change = "ROUTES_UPDATED"
+	const event.ChangeSchemaComplete event.Change = "SCHEMA_COMPLETE"
+	const event.ChangeTopologyComplete event.Change = "TOPOLOGY_COMPLETE"
 	const event.ChangeUp event.Change = "UP"
 	const event.ChangeUpdated event.Change = "UPDATED"
 	type event.Event struct
@@ -1500,7 +1502,6 @@ package metadata
 		metadata.Column field Table string
 		metadata.Column field Name string
 		metadata.Column field Type string
-		metadata.Column field ComponentIndex int
 		metadata.Column field Kind metadata.ColumnKind
 		metadata.Column field ClusteringOrder metadata.ColumnOrder
 		metadata.Column method (*T) Equal(other *metadata.Column) bool
@@ -1545,6 +1546,7 @@ package metadata
 		metadata.HostSnapshot field Enabled bool
 		metadata.HostSnapshot field Connected bool
 		metadata.HostSnapshot field Up bool
+	func metadata.Ident(name string) string
 	type metadata.Index struct
 		metadata.Index field Options map[string]string
 		metadata.Index field BackingView *metadata.View
@@ -1617,15 +1619,18 @@ package metadata
 		metadata.Route method (T) WithShardID(shard cql.Option[uint32]) metadata.Route
 	type metadata.Snapshot struct
 		metadata.Snapshot method (*T) Aggregate(keyspace string, name string, args ...string) (*metadata.Aggregate, bool)
+		metadata.Snapshot method (*T) AggregateSignatures(keyspace string) []string
 		metadata.Snapshot method (*T) ClusterName() string
 		metadata.Snapshot method (*T) ColumnType(keyspace string, table string, column string) (cql.DataType, error)
 		metadata.Snapshot method (*T) Function(keyspace string, name string, args ...string) (*metadata.Function, bool)
+		metadata.Snapshot method (*T) FunctionSignatures(keyspace string) []string
 		metadata.Snapshot method (*T) Generation() uint64
 		metadata.Snapshot method (*T) Host(id cql.UUID) (metadata.HostSnapshot, bool)
 		metadata.Snapshot method (*T) HostByAddr(addr net/netip.AddrPort) (metadata.HostSnapshot, bool)
 		metadata.Snapshot method (*T) HostTokens(id cql.UUID) ([]int64, bool)
 		metadata.Snapshot method (*T) Hosts() []metadata.HostSnapshot
 		metadata.Snapshot method (*T) Index(keyspace string, name string) (*metadata.Index, bool)
+		metadata.Snapshot method (*T) IndexNames(keyspace string) []string
 		metadata.Snapshot method (*T) Keyspace(name string) (*metadata.Keyspace, bool)
 		metadata.Snapshot method (*T) KeyspaceNames() []string
 		metadata.Snapshot method (*T) Locality() (datacenter string, rack string)
@@ -1641,6 +1646,7 @@ package metadata
 		metadata.Snapshot method (*T) Token(keyspace string, table string, key ...cql.Value) (int64, error)
 		metadata.Snapshot method (*T) TokenRanges(keyspace string, table string) (ranges []metadata.TokenRange, complete bool, err error)
 		metadata.Snapshot method (*T) Type(keyspace string, name string) (*metadata.Type, bool)
+		metadata.Snapshot method (*T) TypeNames(keyspace string) []string
 		metadata.Snapshot method (*T) View(keyspace string, name string) (*metadata.View, bool)
 		metadata.Snapshot method (*T) ViewNames(keyspace string) []string
 	type metadata.Table struct
@@ -1654,6 +1660,7 @@ package metadata
 		metadata.Table field Flags []string
 		metadata.Table field Options metadata.TableOptions
 		metadata.Table field ID cql.UUID
+		metadata.Table field Version cql.UUID
 		metadata.Table method (*T) Equal(other *metadata.Table) bool
 		metadata.Table method (*T) SameSchema(other *metadata.Table) bool
 		metadata.Table method (*T) ToCQL() (string, error)
@@ -1668,7 +1675,6 @@ package metadata
 		metadata.TableOptions field SpeculativeRetry string
 		metadata.TableOptions field Comment string
 		metadata.TableOptions field Partitioner string
-		metadata.TableOptions field Version cql.UUID
 		metadata.TableOptions field PaxosGrace cql.Option[time.Duration]
 		metadata.TableOptions field GCGrace time.Duration
 		metadata.TableOptions field MemtableFlushPeriod time.Duration
@@ -1710,6 +1716,7 @@ package metadata
 		metadata.View field Options metadata.TableOptions
 		metadata.View field ID cql.UUID
 		metadata.View field BaseTableID cql.UUID
+		metadata.View field Version cql.UUID
 		metadata.View field SynchronousUpdates cql.Option[bool]
 		metadata.View field IncludeAllColumns bool
 		metadata.View method (*T) Equal(other *metadata.View) bool

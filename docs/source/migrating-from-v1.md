@@ -386,17 +386,17 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `KeyspaceMetadata.Functions[name]`, `Aggregates[name]` | keyed by signature, such as `"add(int,int)"` or `"merge(map<text,int>)"`, without spaces outside quoted names: `metadata.Keyspace.Function(name, argTypes...)`, or `FunctionsNamed(name)` for every overload; `session.Metadata().Function(ks, name, argTypes...)` and `Aggregate` copy only that one |
 | `AggregateMetadata.FinalFunc`, `StateFunc` | `metadata.Aggregate.FinalFunc`, `StateFunc`: a `cql.Option[metadata.Function]`, unset when the aggregate has none or the function was not found |
 | `KeyspaceMetadata.ToCQL()` | `metadata.Keyspace.ToCQL()` builds the statements from the metadata; `ServerCQL()` returns ScyllaDB's own `DESCRIBE KEYSPACE` output; `Table`, `View`, `Index`, `Type`, `Function` and `Aggregate` each have a `ToCQL` of their own |
-| `KeyspaceMetadata.Tables` to list table names | `session.Metadata().TableNames(keyspace)`, sorted, without copying the schema; `ViewNames(keyspace)` lists the views |
+| `KeyspaceMetadata.Tables` to list table names | `session.Metadata().TableNames(keyspace)`, sorted, without copying the schema; `ViewNames`, `TypeNames`, `IndexNames`, `FunctionSignatures` and `AggregateSignatures` list the other objects |
 | `ColumnMetadata.Type`, a `TypeInfo` | `metadata.Column.Type` is the type as the schema spells it; `session.Metadata().ColumnType(ks, table, column)` returns its `cql.DataType`, user types resolved, and `metadata.Keyspace.ParseType(text)` parses any schema type of the keyspace |
 | `KeyspaceMetadata.Views` or `Indexes` filtered by base table | `session.Metadata().TableViews(ks, table)` and `TableIndexes(ks, table)`, which copy only those |
 | `KeyspaceMetadata.StrategyClass`, `StrategyOptions` | `metadata.Keyspace.Replication`, a `metadata.Replication`: `Class`, `Options`, `TabletBased` and `InitialTablets` |
 | `KeyspaceMetadata.StrategyOptions` to read a replication factor | `metadata.Keyspace.Replication.Factor(dc)`, or `session.Metadata().Replication(ks).Factor(dc)`, which does not copy the keyspace's schema |
 | a missing table, telling "dropped" from "not loaded" | `session.Metadata().SchemaLoaded(ks)`: true when a failed `Table` lookup means the table does not exist; `Mode()` is the metadata mode |
-| `session.KeyspaceMetadata` with a quoted name such as `"MyTable"` | lookups take the internal name, `MyTable`; `metadata.Name(cqlIdent)` converts a CQL identifier |
+| `session.KeyspaceMetadata` with a quoted name such as `"MyTable"` | lookups take the internal name, `MyTable`; `metadata.Name(cqlIdent)` converts a CQL identifier, and `metadata.Ident(name)` turns an internal name back into one, quoted only when it must be |
 | `gocql.ColumnPartitionKey`, `ColumnClusteringKey`, `ColumnRegular`, `ColumnCompact`, `ColumnStatic` | `metadata.ColumnKindPartitionKey`, `ColumnKindClusteringKey`, `ColumnKindRegular`, `ColumnKindCompact`, `ColumnKindStatic` |
 | `HostInfo.HostID()` | `metadata.HostSnapshot.HostID` |
 | `HostInfo.Tokens()` | `session.Metadata().HostTokens(hostID)`, sorted `int64` tokens |
-| `HostInfo.Version()`, `SchemaVersion()` | `metadata.HostSnapshot.ReleaseVersion`, the `release_version` text, and `SchemaVersion`, a `cql.UUID` |
+| `HostInfo.Version()`, `SchemaVersion()` | `metadata.HostSnapshot.ReleaseVersion`, the `release_version` text, and `SchemaVersion`, a `cql.UUID` read with the topology, stale after DDL; `Session.AwaitSchemaAgreement` returns the current agreed version |
 | `HostInfo.ClusterName()` | `session.Metadata().ClusterName()` |
 | `ViewMetadata.ReadRepairChance`, `DcLocalReadRepairChance` | `metadata.View.Options.ReadRepairChance`, `DCLocalReadRepairChance` |
 | `ViewMetadata.KeyspaceName`, `ViewName`, `BaseTableName` | `metadata.View.Keyspace`, `Name`, `BaseTable`, as `metadata.Table` names them |
@@ -408,11 +408,12 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `TableMetadataOptions.DcLocalReadRepairChance`, `BloomFilterFpChance`, `CrcCheckChance` | `metadata.TableOptions.DCLocalReadRepairChance`, `BloomFilterFPChance`, `CRCCheckChance` |
 | ScyllaDB table extensions (`tombstone_gc`, `paxos_grace_seconds`, `per_partition_rate_limit`, `scylla_encryption_options`) read from raw bytes | `metadata.TableOptions.TombstoneGC`, `PaxosGrace`, `PerPartitionRateLimit`, and `Other` (CQL literal text); a view's `synchronous_updates` is `metadata.View.SynchronousUpdates`; `ToCQL` writes them all |
 | `ColumnMetadata.ClusteringOrder` (string) and `Order` (`ASC`/`DESC`) | `metadata.Column.ClusteringOrder`, a `metadata.ColumnOrder`: `ColumnOrderAsc`, `ColumnOrderDesc`, or `ColumnOrderNone` for a column that is not a clustering column |
-| `TableMetadata.ID`, `ViewMetadata.ID`, `BaseTableID` | `metadata.Table.ID`, `View.ID`, `View.BaseTableID` and `TableOptions.Version`, all `cql.UUID` |
+| `TableMetadata.ID`, `ViewMetadata.ID`, `BaseTableID` | `metadata.Table.ID`, `View.ID`, `View.BaseTableID`, and ScyllaDB's schema versions `Table.Version` and `View.Version`, all `cql.UUID` |
 | `gocql.Type`, `gocql.TypeInt` and the other kind constants | `cql.Kind`, `cql.KindInt`, ...; `gocql.TypeAscii` is `cql.KindASCII`; an ascii column maps with `cql.StringCodec` or `cql.TextViewCodec`, which validate ASCII for it |
 | `gocql.TypeVarchar` and `gocql.TypeText` | `cql.KindText`: text and varchar are one CQL type, and a column of either has that kind, so their types compare `Equal` |
 | `ColumnMetadata.Index` (`ColumnIndexMetadata`) | removed: it described the pre-3.0 schema tables, which v2 does not read; use `metadata.Keyspace.Indexes` |
-| `session.AwaitSchemaAgreement(ctx)` | `session.AwaitSchemaAgreement(ctx)` |
+| `ColumnMetadata.ComponentIndex` | removed: a key column's position is its index in `metadata.Table.PartitionKey` or `ClusteringColumns` |
+| `session.AwaitSchemaAgreement(ctx)` | `version, err := session.AwaitSchemaAgreement(ctx)`: it also returns the schema version the hosts agreed on |
 | `gocql.ObservedQuery`, `QueryObserver` | the `Request`/`RequestEnd` and `Attempt`/`AttemptEnd` hooks of `observe.Hooks`, and `Prepare`/`PrepareEnd` for PREPAREs; `observe.Join` combines several |
 | `ObservedQuery.Values`, `ObservedBatch.Values` | `observe.RequestStart.Values`, and each `RequestStart.BatchStatements` entry's `Values`: an `observe.BoundValues` view, valid until the request's `RequestEnd` hook returns, whose `Format` can redact columns |
 | `ObservedQuery.Metrics`, per-host query metrics | `Session.HostMetrics`, which appends a `metrics.Host` per host, with its address, datacenter, rack and state: attempts, failures, timeouts, connection attempts and failures, connections and requests in flight |

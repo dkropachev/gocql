@@ -654,7 +654,7 @@ func TestQuery(t *testing.T) {
 			// outcomes. Verify the actual cleanup without replaying successful DDL.
 			verify, finish := context.WithTimeout(context.Background(), 30*time.Second)
 			defer finish()
-			if err := session.AwaitSchemaAgreement(verify); err != nil {
+			if _, err := session.AwaitSchemaAgreement(verify); err != nil {
 				t.Error(err)
 				return
 			}
@@ -676,7 +676,7 @@ func TestQuery(t *testing.T) {
 		if err := runDDL(ctx, "CREATE TABLE "+table+"(k int,c int,p blob,PRIMARY KEY(k,c))"); err != nil {
 			t.Fatal(err)
 		}
-		if err := session.AwaitSchemaAgreement(ctx); err != nil {
+		if _, err := session.AwaitSchemaAgreement(ctx); err != nil {
 			t.Fatal(err)
 		}
 		for attempt := 0; ; attempt++ {

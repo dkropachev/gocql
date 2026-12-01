@@ -149,7 +149,6 @@ func populatedTableMetadataOptions() *metadata.TableOptions {
 		CDC:                     map[string]string{"enabled": "true"},
 		SpeculativeRetry:        "99p",
 		Comment:                 "a table",
-		Version:                 cql.UUID{3},
 		Partitioner:             "org.apache.cassandra.dht.Murmur3Partitioner",
 		GCGrace:                 864000 * time.Second,
 		MaxIndexInterval:        2048,
@@ -175,7 +174,6 @@ func populatedColumnMetadata() *metadata.Column {
 		Name:            "col",
 		Type:            "text",
 		ClusteringOrder: metadata.ColumnOrderAsc,
-		ComponentIndex:  1,
 		Kind:            metadata.ColumnKindRegular,
 	}
 }
@@ -199,6 +197,7 @@ func populatedTableMetadata() *metadata.Table {
 		Flags:          []string{"compound"},
 		Extensions:     map[string][]byte{"scylla_encryption_options": []byte("blob")},
 		Options:        *populatedTableMetadataOptions(),
+		Version:        cql.UUID{3},
 	}
 }
 

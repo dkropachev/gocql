@@ -26,7 +26,7 @@ func populatedView() *metadata.View {
 	return &metadata.View{
 		Columns: t.Columns, Extensions: t.Extensions, WhereClause: "pk IS NOT NULL", BaseTable: "tbl",
 		Keyspace: "ks", Name: "v", OrderedColumns: t.OrderedColumns, PartitionKey: t.PartitionKey,
-		ClusteringColumns: t.ClusteringColumns, Options: t.Options, ID: cql.UUID{1}, BaseTableID: cql.UUID{2},
+		ClusteringColumns: t.ClusteringColumns, Options: t.Options, ID: cql.UUID{1}, BaseTableID: cql.UUID{2}, Version: cql.UUID{4},
 		IncludeAllColumns: true,
 	}
 }
@@ -100,12 +100,49 @@ func TestSchemaEqual(t *testing.T) {
 	}
 }
 
+// TestEqualCanonicalTypes checks that Equal compares CQL type text ignoring
+// spaces outside quoted names, in columns, types, functions and aggregates,
+// and still tells different types apart.
+func TestEqualCanonicalTypes(t *testing.T) {
+	t.Parallel()
+	same := [][2]string{
+		{"map<text, int>", "map<text,int>"},
+		{"frozen< list<int> >", "frozen<list<int>>"},
+		{"tuple<int, \"My Type\">", "tuple<int,\"My Type\">"},
+	}
+	different := [][2]string{
+		{"map<text, int>", "map<text, bigint>"},
+		{"\"My Type\"", "\"MyType\""},
+		{"'a b'", "'ab'"},
+		{"list<int>", "list<int"},
+	}
+	for _, c := range same {
+		if !(&metadata.Column{Type: c[0]}).Equal(&metadata.Column{Type: c[1]}) {
+			t.Errorf("Column types %q and %q differ", c[0], c[1])
+		}
+		if !(&metadata.Type{FieldTypes: []string{c[0]}}).Equal(&metadata.Type{FieldTypes: []string{c[1]}}) {
+			t.Errorf("Type field types %q and %q differ", c[0], c[1])
+		}
+		if !(&metadata.Function{ReturnType: c[0], ArgumentTypes: []string{c[1]}}).Equal(&metadata.Function{ReturnType: c[1], ArgumentTypes: []string{c[0]}}) {
+			t.Errorf("Function types %q and %q differ", c[0], c[1])
+		}
+		if !(&metadata.Aggregate{StateType: c[0], ReturnType: c[1], ArgumentTypes: []string{c[0]}}).Equal(&metadata.Aggregate{StateType: c[1], ReturnType: c[0], ArgumentTypes: []string{c[1]}}) {
+			t.Errorf("Aggregate types %q and %q differ", c[0], c[1])
+		}
+	}
+	for _, c := range different {
+		if (&metadata.Column{Type: c[0]}).Equal(&metadata.Column{Type: c[1]}) {
+			t.Errorf("Column types %q and %q are Equal", c[0], c[1])
+		}
+	}
+}
+
 // TestSameSchema checks that SameSchema ignores the identity Equal compares,
 // IDs and schema versions, and still compares the structure.
 func TestSameSchema(t *testing.T) {
 	t.Parallel()
 	table, other := populatedTableMetadata(), populatedTableMetadata()
-	other.ID, other.Options.Version = cql.UUID{9}, cql.UUID{8}
+	other.ID, other.Version = cql.UUID{9}, cql.UUID{8}
 	if table.Equal(other) || !table.SameSchema(other) {
 		t.Errorf("tables differing in ID and version: Equal %v, SameSchema %v", table.Equal(other), table.SameSchema(other))
 	}
@@ -119,7 +156,7 @@ func TestSameSchema(t *testing.T) {
 	}
 
 	view, otherView := populatedView(), populatedView()
-	otherView.ID, otherView.BaseTableID, otherView.Options.Version = cql.UUID{7}, cql.UUID{6}, cql.UUID{5}
+	otherView.ID, otherView.BaseTableID, otherView.Version = cql.UUID{7}, cql.UUID{6}, cql.UUID{5}
 	if view.Equal(otherView) || !view.SameSchema(otherView) {
 		t.Errorf("views differing in IDs and version: Equal %v, SameSchema %v", view.Equal(otherView), view.SameSchema(otherView))
 	}

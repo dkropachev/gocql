@@ -51,10 +51,11 @@ func TestSubscriptionKeyspaceNarrowsSchema(t *testing.T) {
 	}
 }
 
-// TestSchemaResyncDelivery checks that the resync that follows Incomplete
-// Schema events goes only to subscriptions that take Schema events, while
-// an overflow resync and a publication failure go to every one.
-func TestSchemaResyncDelivery(t *testing.T) {
+// TestSchemaCompleteDelivery checks that the ChangeSchemaComplete that
+// follows Incomplete Schema events goes, one per keyspace, to the
+// subscriptions that take that keyspace's Schema events, while an overflow
+// resync and a publication failure go to every one.
+func TestSchemaCompleteDelivery(t *testing.T) {
 	s := new(Core)
 	defer s.CloseV2Peripheral()
 	schema, err := s.Subscribe(event.Filter{Keyspace: "app", Kinds: []event.Kind{event.KindSchema}})
@@ -69,11 +70,12 @@ func TestSchemaResyncDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.publishV2SchemaResync()
-	for name, sub := range map[string]*Subscription{"schema": schema, "all": all} {
-		if got := drain(sub); len(got) != 1 || got[0].Change != event.ChangePublicationResync {
-			t.Errorf("%s: %v, want one ChangePublicationResync", name, got)
-		}
+	s.publishV2SchemaComplete([]string{"app", "other"})
+	if got := drain(schema); len(got) != 1 || got[0].Kind != event.KindSchema || got[0].Change != event.ChangeSchemaComplete || got[0].Keyspace != "app" {
+		t.Errorf("schema: %v, want app's ChangeSchemaComplete", got)
+	}
+	if got := drain(all); len(got) != 2 || got[0].Keyspace != "app" || got[1].Keyspace != "other" || got[1].Change != event.ChangeSchemaComplete {
+		t.Errorf("all: %v, want the ChangeSchemaComplete of app and other", got)
 	}
 	if got := drain(pool); len(got) != 0 {
 		t.Errorf("pool subscription received %v", got)
@@ -140,13 +142,33 @@ func TestSubscriptionErrAndAll(t *testing.T) {
 	if err := own.Public().Err(); err != nil {
 		t.Fatalf("shutdown changed a closed subscription's Err to %v", err)
 	}
-	// All delivers what was queued, then ends as the queue closes.
+	// All delivers what was queued, then ends as the queue closes. A nil
+	// context is context.Background.
 	var got []event.Event
-	for e := range shut.Public().All(context.Background()) {
+	var noContext context.Context
+	for e := range shut.Public().All(noContext) {
 		got = append(got, e)
 	}
 	if len(got) != 2 {
 		t.Fatalf("All yielded %v, want the two queued Pool events", got)
+	}
+}
+
+// TestSubscribeRejectsKinds checks that a filter naming KindOverflow, which
+// every subscription receives, KindUnknown or an undefined kind is a
+// validation error.
+func TestSubscribeRejectsKinds(t *testing.T) {
+	s := new(Core)
+	defer s.CloseV2Peripheral()
+	for _, kind := range []event.Kind{event.KindOverflow, event.KindUnknown, event.KindOverflow + 1} {
+		sub, err := s.Subscribe(event.Filter{Kinds: []event.Kind{event.KindSchema, kind}})
+		var invalid *cql.ValidationError
+		if !errors.As(err, &invalid) || sub != nil {
+			t.Errorf("Kinds with %v: %v, %v, want a ValidationError", kind, sub, err)
+		}
+	}
+	if _, err := s.Subscribe(event.Filter{Kinds: []event.Kind{event.KindSchema}}); err != nil {
+		t.Fatal(err)
 	}
 }
 

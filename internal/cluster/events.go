@@ -29,7 +29,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -277,7 +279,7 @@ func (s *Core) handleSchemaEventAndPublish(frames []protocol.Frame) {
 	}
 	// failed holds the scopes whose refresh failed: their events are
 	// delivered marked Incomplete, and the retry that publishes them
-	// delivers a ChangePublicationResync.
+	// delivers a ChangeSchemaComplete for each.
 	failed := make(map[string]bool)
 	for scope := range scopes {
 		if err := s.RefreshV2Keyspace(metadata.InternalV2SchemaContext(s.NewSchemaSource()), scope); err != nil && !errors.Is(err, metadata.InternalErrKeyspaceDoesNotExist) {
@@ -285,7 +287,7 @@ func (s *Core) handleSchemaEventAndPublish(frames []protocol.Frame) {
 		}
 	}
 	if len(failed) > 0 {
-		s.Peripheral().incompleteEvents.Store(true)
+		s.Peripheral().markIncompleteKeyspaces(slices.Collect(maps.Keys(failed)))
 		s.scheduleV2SchemaRetry()
 	}
 	if !s.PublishV2Metadata() {
@@ -362,9 +364,24 @@ func (s *Core) HandleNodeEvent(frames []protocol.Frame) {
 	// The ring refresh drops a removed node; its event takes the node's ID
 	// from the snapshot before it.
 	prev := s.Metadata()
+	// A failed ring refresh leaves the topology events' changes out of the
+	// snapshot: they are delivered Incomplete, and a retried refresh that
+	// succeeds delivers a ChangeTopologyComplete.
+	incompleteTopology := false
 	if topologyEventReceived && !s.privateStorage.InternalCfg.Events.DisableTopologyEvents {
-		_ = s.RefreshRingNow()
+		if err := s.RefreshRingNow(); err != nil {
+			incompleteTopology = true
+			s.logger().Warn("ring refresh after a topology event failed; retrying", "err", err)
+		}
 	}
+	// The retry starts after the Incomplete events are delivered, so its
+	// completion follows them.
+	defer func() {
+		if incompleteTopology && !s.Closed() {
+			s.Peripheral().incompleteTopology.Store(true)
+			s.debounceRingRefresh()
+		}
+	}()
 
 	for _, f := range sEvents {
 		s.logger().Debug("dispatching status change event", "change", f.change, logging.KeyHost, net.JoinHostPort(f.host.String(), strconv.Itoa(f.port)))
@@ -393,7 +410,8 @@ func (s *Core) HandleNodeEvent(frames []protocol.Frame) {
 		superseded := ok && applied[eventV2Address(status.Host, status.Port).String()] != i
 		if event := events.FrameToEvent(f); event != nil {
 			if !superseded {
-				s.emitV2NodeEvent(event, prev)
+				_, topology := f.(*frm.TopologyChangeEventFrame)
+				s.emitV2NodeEvent(event, prev, topology && incompleteTopology)
 			}
 			if s.privateStorage.eventBus != nil {
 				s.privateStorage.eventBus.PublishEvent(event)
@@ -451,8 +469,7 @@ func (s *Core) HandlePoolConnected(pool *pool.InternalHostConnPool) {
 	p.InternalPublicationRevision++
 	p.InternalMu.Unlock()
 	p.hostMu.Unlock()
-	s.PublishV2Metadata()
-	s.publishPoolEvent(event.ChangePoolUp, pool.InternalHost)
+	s.publishPoolChange(event.ChangePoolUp, pool.InternalHost)
 }
 func sessionHandleNodeConnected(s *Core, host *implEndpoint.HostInfo) {
 	if s.privateStorage.InternalPool != nil {
@@ -463,8 +480,19 @@ func sessionHandleNodeConnected(s *Core, host *implEndpoint.HostInfo) {
 	}
 	s.logger().Debug("node connected", logging.KeyHost, net.JoinHostPort(host.ConnectAddress().String(), strconv.Itoa(host.Port())))
 	implEndpoint.InternalHostInfoSetState(host, implEndpoint.NodeUp)
-	s.PublishV2Metadata()
-	s.publishPoolEvent(event.ChangePoolUp, host)
+	s.publishPoolChange(event.ChangePoolUp, host)
+}
+
+// publishPoolChange publishes the metadata that holds a pool change of
+// host, then delivers its Pool event. When the publication fails, the
+// snapshot does not hold the change, so it delivers a
+// ChangePublicationResync in place of the event, as for other changes.
+func (s *Core) publishPoolChange(change event.Change, host *implEndpoint.HostInfo) {
+	if !s.PublishV2Metadata() {
+		s.PublishV2LocalEvent(event.Event{Kind: event.KindOverflow, Generation: s.Metadata().Generation(), Change: event.ChangePublicationResync})
+		return
+	}
+	s.publishPoolEvent(change, host)
 }
 
 // publishPoolEvent delivers a Pool event for host to the subscriptions. It
@@ -488,11 +516,11 @@ func (s *Core) HandleNodeDown(ip net.IP, port int) {
 	s.logger().Info("node down", logging.KeyHost, net.JoinHostPort(ip.String(), strconv.Itoa(port)))
 
 	host, ok := s.privateStorage.InternalHostSource.getHostByIP(ip.String())
-	marked := ok && s.markHostDown(host, false)
-	s.PublishV2Metadata()
-	if marked {
-		s.publishPoolEvent(event.ChangePoolDown, host)
+	if ok && s.markHostDown(host, false) {
+		s.publishPoolChange(event.ChangePoolDown, host)
+		return
 	}
+	s.PublishV2Metadata()
 }
 
 // HandleHostDown marks host down and drops its pool, when a connection
@@ -506,12 +534,12 @@ func (s *Core) HandleHostDown(host *implEndpoint.HostInfo) {
 		s.HandleNodeDown(host.ConnectAddress(), host.Port())
 		return
 	}
-	marked := s.markHostDown(host, true)
-	s.PublishV2Metadata()
-	if marked {
+	if s.markHostDown(host, true) {
 		s.logger().Info("node down", logging.KeyHost, net.JoinHostPort(host.ConnectAddress().String(), strconv.Itoa(host.Port())))
-		s.publishPoolEvent(event.ChangePoolDown, host)
+		s.publishPoolChange(event.ChangePoolDown, host)
+		return
 	}
+	s.PublishV2Metadata()
 }
 
 // markHostDown marks host down and drops its pool. With current set, it

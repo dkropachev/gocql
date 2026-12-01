@@ -760,15 +760,8 @@ func (h toCQLHelpers) identAll(names []string) []string {
 	return out
 }
 
-// ident renders name as a CQL identifier, quoting it only when it has to be
-// quoted so an ordinary schema keeps producing the output it always has. A
-// quote inside the name doubles, as in CQL.
-func (h toCQLHelpers) ident(name string) string {
-	if !cqlIdentifierNeedsQuotes(name) {
-		return name
-	}
-	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
-}
+// ident renders name as a CQL identifier, as Ident does.
+func (h toCQLHelpers) ident(name string) string { return Ident(name) }
 
 // cqlMapLiteral renders a CQL map literal: {'k': 'v'}. Both sides go through
 // escapeString, so a quote in the data doubles rather than closing the

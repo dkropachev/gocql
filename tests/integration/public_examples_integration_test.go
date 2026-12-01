@@ -32,7 +32,7 @@ func testNamespace(t *testing.T, cfg config.Config, namespace string, wantPresen
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.AwaitSchemaAgreement(ctx); err != nil {
+	if _, err := s.AwaitSchemaAgreement(ctx); err != nil {
 		t.Fatal("namespace observation schema agreement", err)
 	}
 	rows, err := v2Query(ctx, s, "SELECT keyspace_name FROM system_schema.keyspaces WHERE keyspace_name = ?", cql.TextValue(namespace))

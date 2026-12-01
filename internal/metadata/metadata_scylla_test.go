@@ -27,8 +27,8 @@ func assertPartitionKey(t *testing.T, keyspaceName, tableName string, actual, ex
 			if expected[i].Type != actual[i].Type {
 				t.Errorf("Expected %s.Tables[%s].PartitionKey[%d].Type.Type to be %v but was %v", keyspaceName, tableName, i, expected[i].Type, actual[i].Type)
 			}
-			if i != actual[i].ComponentIndex {
-				t.Errorf("Expected %s.Tables[%s].PartitionKey[%d].ComponentIndex to be %v but was %v", keyspaceName, tableName, i, i, actual[i].ComponentIndex)
+			if i != ColumnMetadataData(actual[i]).InternalPosition {
+				t.Errorf("Expected %s.Tables[%s].PartitionKey[%d] position to be %v but was %v", keyspaceName, tableName, i, i, ColumnMetadataData(actual[i]).InternalPosition)
 			}
 			if metadata.ColumnKindPartitionKey != actual[i].Kind {
 				t.Errorf("Expected %s.Tables[%s].PartitionKey[%d].Kind to be '%v' but was '%v'", keyspaceName, tableName, i, metadata.ColumnKindPartitionKey, actual[i].Kind)
@@ -56,8 +56,8 @@ func assertClusteringColumns(t *testing.T, keyspaceName, tableName string, actua
 			if expected[i].Type != actual[i].Type {
 				t.Errorf("Expected %s.Tables[%s].ClusteringColumns[%d].Type.Type to be %v but was %v", keyspaceName, tableName, i, expected[i].Type, actual[i].Type)
 			}
-			if i != actual[i].ComponentIndex {
-				t.Errorf("Expected %s.Tables[%s].ClusteringColumns[%d].ComponentIndex to be %v but was %v", keyspaceName, tableName, i, i, actual[i].ComponentIndex)
+			if i != ColumnMetadataData(actual[i]).InternalPosition {
+				t.Errorf("Expected %s.Tables[%s].ClusteringColumns[%d] position to be %v but was %v", keyspaceName, tableName, i, i, ColumnMetadataData(actual[i]).InternalPosition)
 			}
 			if expected[i].ClusteringOrder != actual[i].ClusteringOrder {
 				t.Errorf("Expected %s.Tables[%s].ClusteringColumns[%d].ClusteringOrder to be %v but was %v", keyspaceName, tableName, i, expected[i].ClusteringOrder, actual[i].ClusteringOrder)

@@ -1992,7 +1992,7 @@ var ErrNotReady error // ctx ended before the session was ready
 ```go
 func (s *Session) Metadata() *metadata.Snapshot
 func (s *Session) RefreshMetadata(context.Context) (*metadata.Snapshot, error)
-func (s *Session) AwaitSchemaAgreement(context.Context) error
+func (s *Session) AwaitSchemaAgreement(context.Context) (cql.UUID, error) // the agreed version
 func (s *Session) Subscribe(event.Filter) (*event.Subscription, error)
 func (s *Session) Metrics() metrics.Snapshot // session-wide counters
 func (s *Session) HostMetrics(dst []metrics.Host) []metrics.Host // appends one per host pool
@@ -2002,20 +2002,20 @@ func (s *Session) Closed() bool
 // package event
 type Kind uint8
 const (KindUnknown Kind = iota; KindTopology; KindStatus; KindSchema; KindControl; KindClientRoute; KindPool; KindOverflow)
-type Filter struct { Keyspace string; Kinds []Kind; Capacity int }
+type Filter struct { Keyspace string; Kinds []Kind; Capacity int } // Kinds may not name KindOverflow, which every subscription receives
 type Event struct {
     Kind Kind
     Generation uint64
     Address netip.AddrPort
     HostID cql.UUID // Topology, Status, Pool and Control; REMOVED_NODE from the previous snapshot; the correlation key
     Datacenter, Rack string // Topology, Status and Pool: from the snapshot that knew the host, REMOVED_NODE included
-    Change Change // typed string: ChangeNewNode, ChangeUp, ChangeCreated, ChangePoolUp and ChangePoolDown (Pool), ChangeRoutesUpdated (ClientRoute), ...
+    Change Change // typed string: ChangeNewNode, ChangeUp, ChangeCreated, ChangePoolUp and ChangePoolDown (Pool), ChangeRoutesUpdated (ClientRoute), ChangeSchemaComplete, ChangeTopologyComplete, ...
     ObjectKind ObjectKind // typed string: ObjectKeyspace, ObjectTable, ObjectView, ...
     Keyspace, Object string // Object: a table, view, type, function or aggregate, by internal name
     ArgumentTypes []string  // function/aggregate argument types
     RouteConnectionIDs []string // ClientRoute
     RouteHostIDs []cql.UUID     // ClientRoute
-    Incomplete bool         // Schema: the refresh failed; a ChangePublicationResync follows once a retry publishes
+    Incomplete bool         // Schema or Topology: the refresh failed; a ChangeSchemaComplete (per keyspace) or ChangeTopologyComplete follows once a retry publishes
 }
 func (e Event) String() string // "schema UPDATED TABLE app.events gen=42"
 // A server DOWN status event makes the session mark the host down: a Pool
@@ -2024,11 +2024,13 @@ func (e Event) String() string // "schema UPDATED TABLE app.events gen=42"
 // Filter.Keyspace, an internal (case-sensitive) name as metadata.Name gives,
 // narrows Schema events only; other kinds follow Kinds. Subscribe rejects one
 // that is not a valid keyspace name.
-// A queue overflow's ChangeResync goes to every subscription; the
-// ChangePublicationResync after Incomplete Schema events only to those that
-// take KindSchema.
+// A queue overflow's ChangeResync and a failed publication's
+// ChangePublicationResync go to every subscription. ChangeSchemaComplete is a
+// Schema event of the keyspace, filtered as its other Schema events are, and
+// ChangeTopologyComplete a Topology event. A Schema event of a keyspace the
+// session does not load is delivered, but no snapshot holds that keyspace.
 func (s *Subscription) Events() <-chan Event // closes on Close and on session shutdown
-func (s *Subscription) All(ctx context.Context) iter.Seq[Event] // ends with ctx or the subscription
+func (s *Subscription) All(ctx context.Context) iter.Seq[Event] // ends with ctx or the subscription; nil ctx is Background
 func (s *Subscription) Err() error // cqlerr.ErrClosed after session shutdown, nil after Close
 func (s *Subscription) Close()
 
@@ -2041,6 +2043,10 @@ func (m *Snapshot) HostTokens(cql.UUID) ([]int64, bool) // sorted vnode tokens
 func (m *Snapshot) KeyspaceNames() []string // sorted names
 func (m *Snapshot) TableNames(keyspace string) []string // sorted names, no views
 func (m *Snapshot) ViewNames(keyspace string) []string // sorted names, no tables or index views
+func (m *Snapshot) TypeNames(keyspace string) []string // sorted names
+func (m *Snapshot) FunctionSignatures(keyspace string) []string // sorted Keyspace.Functions keys, "f(int,text)"
+func (m *Snapshot) AggregateSignatures(keyspace string) []string // sorted Keyspace.Aggregates keys
+func (m *Snapshot) IndexNames(keyspace string) []string // sorted names
 func (m *Snapshot) TableIndexes(keyspace, table string) []*Index // sorted by name, copies only them
 func (m *Snapshot) TableViews(keyspace, table string) []*View // sorted by name, copies only them
 func (m *Snapshot) Mode() Mode
@@ -2063,6 +2069,7 @@ func (m *Snapshot) Token(keyspace, table string, key ...cql.Value) (int64, error
 func (m *Snapshot) ColumnType(keyspace, table, column string) (cql.DataType, error) // the column's schema type, UDTs resolved
 func (ks *Keyspace) ParseType(schemaType string) (cql.DataType, error) // a schema type string, UDTs resolved from ks
 func Name(cqlIdent string) string // a CQL identifier's internal name, as lookups take it
+func Ident(name string) string // the inverse: an internal name as a CQL identifier, quoted only when it must be
 func (m *Snapshot) Locality() (datacenter, rack string) // the session's WithLocalDatacenter/WithLocalRack
 func (m *Snapshot) Generation() uint64
 type Replica struct { Host HostSnapshot; ShardID cql.Option[uint32] } // placement
@@ -2093,8 +2100,12 @@ func (r Route) WithShardID(shard cql.Option[uint32]) Route
 // when the aggregate has none, StateFunc always set on a loaded aggregate
 // (Aggregate.ToCQL rejects a hand-built one without it). Keyspace, Table,
 // View, Index, Type, Function, Aggregate, Column and TableOptions have Equal, which
-// compares IDs and schema versions; Keyspace, Table, View and Index have SameSchema,
-// which ignores them. TableOptions.GCGrace, MemtableFlushPeriod, DefaultTTL
+// compares IDs and schema versions (Table.Version, View.Version: ScyllaDB's,
+// zero on Cassandra) and compares CQL type text ignoring spaces outside quoted
+// names; TableOptions hold no identity. Keyspace, Table, View and Index have
+// SameSchema, which ignores IDs and versions. HostSnapshot.SchemaVersion is
+// read with the topology and goes stale after DDL; AwaitSchemaAgreement returns
+// the agreed version. TableOptions.GCGrace, MemtableFlushPeriod, DefaultTTL
 // and PaxosGrace are time.Duration; TombstoneGC, PerPartitionRateLimit and
 // Other (CQL literal text) hold ScyllaDB's extension options, and
 // View.SynchronousUpdates its synchronous_updates.

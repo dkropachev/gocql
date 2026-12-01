@@ -49,7 +49,9 @@ func TestTablets(t *testing.T) {
 		MetadataData(SessionData(s).InternalMetadataDescriber.InternalMetadata).InternalKeyspaceMetadata.InternalSet("ks", &metadata2.Keyspace{Name: "ks", Tables: map[string]*metadata2.Table{"t": {Name: "t"}}})
 		p := s.Peripheral()
 		p.InternalFeedbackOnce.Do(func() {}) // Hold the consumer while filling the bounded queue.
-		sub, err := s.Subscribe(event.Filter{Kinds: []event.Kind{event.KindOverflow}, Capacity: 1})
+		// Every subscription receives Overflow events; this session raises no
+		// ClientRoute one.
+		sub, err := s.Subscribe(event.Filter{Kinds: []event.Kind{event.KindClientRoute}, Capacity: 1})
 		if err != nil {
 			t.Fatal(err)
 		}

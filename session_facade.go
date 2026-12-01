@@ -238,7 +238,10 @@ func (s *Session) UnpreparedAddToBatch[P, R any](batch *Batch, statement cql.Sta
 func (s *Session) ID() cql.UUID { return s.internal().ID() }
 
 // AwaitSchemaAgreement waits until every host the host filter accepts and
-// the driver considers up reports the same schema version, bounded by ctx
+// the driver considers up reports the same schema version, and returns that
+// version, the one the hosts agreed on. It is the version to compare with
+// metadata.HostSnapshot.SchemaVersion, which a snapshot reads when it is
+// built and does not follow later schema changes. The wait is bounded by ctx
 // and the configured schema agreement timeout (config.SchemaChange.Timeout,
 // default one minute). A host that is down is skipped, unless
 // config.SchemaChange.Hosts is config.SchemaAgreementAllHosts: then it
@@ -254,8 +257,8 @@ func (s *Session) ID() cql.UUID { return s.internal().ID() }
 // or a check's error.
 // A schema change statement waits the same way, unless
 // config.SchemaChangeWaitNone is set, and fails with the same error, its
-// Applied set.
-func (s *Session) AwaitSchemaAgreement(ctx context.Context) error {
+// Applied set. On a failure the returned version is the zero UUID.
+func (s *Session) AwaitSchemaAgreement(ctx context.Context) (cql.UUID, error) {
 	return s.internal().AwaitSchemaAgreement(ctx)
 }
 
@@ -444,10 +447,15 @@ func (s *Session) WaitMetadata(ctx context.Context, pred func(*metadata.Snapshot
 // the snapshot and the first event; WaitMetadata does both for a wait on a
 // condition. Each event is delivered after the metadata publication that
 // reflects it, so a snapshot whose Generation is at least the event's
-// already holds the change, unless the event is Incomplete: its schema
-// refresh failed, the session retries it and, once it publishes the schema,
-// delivers a KindOverflow event with event.ChangePublicationResync to the
-// subscriptions that take Schema events. When the queue is full, the queued
+// already holds the change, unless the event is Incomplete: its schema or
+// ring refresh failed, the session retries it and, once it publishes the
+// change, delivers a Schema event of the keyspace with
+// event.ChangeSchemaComplete, or a Topology event with
+// event.ChangeTopologyComplete. A Schema event of a keyspace the session does
+// not load, under metadata.ModeNone or outside config.Metadata.Keyspaces,
+// is delivered, but no snapshot holds that keyspace. When a metadata
+// publication fails, a KindOverflow event with
+// event.ChangePublicationResync takes the place of its events. When the queue is full, the queued
 // events are discarded and one KindOverflow event takes their place, with
 // event.ChangeResync unless it is the session's own Overflow event that
 // found the queue full; the subscription stays open, and reading
@@ -455,7 +463,8 @@ func (s *Session) WaitMetadata(ctx context.Context, pred func(*metadata.Snapshot
 //
 // A filter whose Kinds name a kind config.Metadata.IgnoreEvents turned off
 // fails with a cql.ValidationError, since the session never receives such
-// an event.
+// an event, and so does one whose Kinds name KindOverflow, which every
+// subscription receives.
 //
 // The subscription's Events channel closes when the subscription is closed
 // and when the session shuts down; event.Subscription.Err then reports
