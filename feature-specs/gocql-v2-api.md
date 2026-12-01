@@ -1695,6 +1695,8 @@ type Speculation struct {
 type Hooks struct { // a nil hook is skipped; later hooks are new fields
     Request func(context.Context, RequestStart) (context.Context, func(RequestEvent))
     Attempt func(context.Context, routing.AttemptStart) func(routing.AttemptEvent)
+    Prepare func(context.Context, PrepareStart) func(PrepareEvent)
+    Retry func(context.Context, retry.Attempt, retry.Decision)
 }
 func (Hooks) IsZero() bool
 type RequestStart struct {
