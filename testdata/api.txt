@@ -1044,6 +1044,7 @@ package cqlerr
 	var cqlerr.ErrNoTable error
 	var cqlerr.ErrPagingNoProgress error
 	var cqlerr.ErrPagingStateLimit error
+	var cqlerr.ErrPlacementUnknown error
 	var cqlerr.ErrReadHeaderTimeout error
 	var cqlerr.ErrRequestTimeout error
 	var cqlerr.ErrScyllaSourcePortAlreadyInUse error
@@ -1414,8 +1415,8 @@ package event
 		event.Event field Datacenter string
 		event.Event field Rack string
 		event.Event field ArgumentTypes []string
-		event.Event field ConnectionIDs []string
-		event.Event field HostIDs []cql.UUID
+		event.Event field RouteConnectionIDs []string
+		event.Event field RouteHostIDs []cql.UUID
 		event.Event field Generation uint64
 		event.Event field HostID cql.UUID
 		event.Event field Kind event.Kind
@@ -1490,6 +1491,7 @@ package metadata
 		metadata.Aggregate field ArgumentTypes []string
 		metadata.Aggregate field FinalFunc cql.Option[metadata.Function]
 		metadata.Aggregate field StateFunc cql.Option[metadata.Function]
+		metadata.Aggregate method (*T) Equal(other *metadata.Aggregate) bool
 		metadata.Aggregate method (*T) ToCQL() (string, error)
 	type metadata.Column struct
 		metadata.Column field Keyspace string
@@ -1516,7 +1518,6 @@ package metadata
 	const metadata.ConsistencyEventual metadata.ConsistencyMode = "eventual"
 	const metadata.ConsistencyGlobal metadata.ConsistencyMode = "global"
 	type metadata.ConsistencyMode string
-	var metadata.ErrPlacementUnknown error
 	type metadata.Function struct
 		metadata.Function field Keyspace string
 		metadata.Function field Name string
@@ -1552,6 +1553,7 @@ package metadata
 		metadata.Index field Target string
 		metadata.Index field TargetKind metadata.IndexTargetKind
 		metadata.Index method (*T) Equal(other *metadata.Index) bool
+		metadata.Index method (*T) SameSchema(other *metadata.Index) bool
 		metadata.Index method (*T) ToCQL() (string, error)
 	type metadata.IndexKind string
 	const metadata.IndexKindComposites metadata.IndexKind = "COMPOSITES"
@@ -1950,7 +1952,6 @@ package routing
 		routing.Builtin method (*T) Validate(m *metadata.Snapshot) error
 	func routing.CDCPartitioner() routing.TokenPartitioner
 	func routing.Concat(policies ...routing.Policy) routing.Policy
-	func routing.Filter(p routing.Policy, keep func(metadata.Route) bool) routing.Policy
 	func routing.FilterHosts(p routing.Policy, keep func(m *metadata.Snapshot, h metadata.HostSnapshot) bool) routing.Policy
 	func routing.FilterPlan(plan routing.Plan, keep func(metadata.Route) bool) routing.Plan
 	func routing.HostPlan(snapshot *metadata.Snapshot) routing.Plan
