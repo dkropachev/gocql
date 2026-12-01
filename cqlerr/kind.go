@@ -26,7 +26,7 @@ const (
 	KindUnknown Kind = iota
 	// KindTimeout: the server or the driver gave up waiting. The driver's
 	// errors of this kind that reach a caller are ErrRequestTimeout (the
-	// profile's or execopt.Options' ExecutionTimeout or PageTimeout ran out),
+	// session's or execopt.Options' ExecutionTimeout or PageTimeout ran out),
 	// ErrTimeoutNoResponse (an attempt got no response from its connection
 	// in time) and ErrReadHeaderTimeout (a frame header did not arrive in
 	// time); the server's are ReadTimeoutError, WriteTimeoutError and

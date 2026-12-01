@@ -244,7 +244,7 @@ type ExecutionError struct {
 	BatchSize int
 	// Idempotent reports that the request was idempotent as the driver
 	// resolved it: execopt.Options.Idempotent when set, else the statement's
-	// or the profile's. Retryable reads it.
+	// or the session default. Retryable reads it.
 	Idempotent bool
 	// StatementKind classifies the request's statement, or a batch's
 	// statements together, as retry.Attempt.StatementKind does:

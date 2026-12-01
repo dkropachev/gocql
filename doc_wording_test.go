@@ -20,9 +20,9 @@ var staleProfileWord = regexp.MustCompile(`(?i)\bprofiles?\b`)
 // TestDocsSayNoProfile checks that the comments of the listed public
 // packages do not speak of execution profiles, which the driver no longer
 // has: an execution runs with execopt.Options laid over the session's
-// defaults. Packages join the list as their wording is fixed.
+// defaults.
 func TestDocsSayNoProfile(t *testing.T) {
-	for _, dir := range []string{"observe", "metrics", "cqltrace", "execopt", "config"} {
+	for _, dir := range []string{".", "auth", "config", "cql", "cqlerr", "cqltrace", "endpoint", "event", "execopt", "metadata", "metrics", "observe", "retry", "routing", "routing/routingtest"} {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil {
 			t.Fatal(err)

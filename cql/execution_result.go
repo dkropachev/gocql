@@ -72,7 +72,7 @@ const (
 	SpeculationSkippedConditional
 	// SpeculationSkippedNotIdempotent: the request is not idempotent, as
 	// the driver resolved it (execopt.Options.Idempotent, else the statement's
-	// or the profile's).
+	// or the session default).
 	SpeculationSkippedNotIdempotent
 )
 

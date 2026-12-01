@@ -16,7 +16,7 @@ import (
 // or execopt.Options.Idempotent when set) and its statement is
 // cql.OrdinaryStatement: for a batch, every member's. Conditional and
 // unknown statements, SERIAL and LOCAL_SERIAL consistency, and streams never
-// speculate, whatever the profile says.
+// speculate, whatever the options say.
 type SpeculationPolicy interface {
 	// Delay returns how long to wait before starting another attempt of the
 	// execution s describes, and false to start no more. A negative delay
@@ -34,7 +34,7 @@ func (f SpeculationPolicyFunc) Delay(s Speculation) (time.Duration, bool) { retu
 
 // NoSpeculation starts no additional attempts. Set execopt.Options.Speculation
 // to NoSpeculation{} to disable speculation for an execution while nil
-// inherits the profile's policy.
+// inherits the session's policy.
 //
 // It has no fields; its zero value is ready to use.
 type NoSpeculation struct{}
