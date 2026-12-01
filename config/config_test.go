@@ -928,6 +928,22 @@ func TestConfigBuilder(t *testing.T) {
 		}
 	})
 
+	// A combinator given a nil policy or function would panic on the first
+	// request; Build rejects it.
+	t.Run("NilCombinatorArguments", func(t *testing.T) {
+		builtin := routing.NewPolicy(routing.Options{})
+		for field, policy := range map[string]routing.Policy{
+			"FilterHosts": routing.FilterHosts(builtin, nil),
+			"Prefer":      routing.Concat(builtin, routing.Prefer(nil, metadata.Route.Usable)),
+			"Concat":      routing.Concat(builtin, nil),
+		} {
+			var invalid *cql.ValidationError
+			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{Routing: policy}).Build(); !errors.As(err, &invalid) || invalid.Field != field {
+				t.Errorf("ConfigBuilder.Build with a nil argument = %v, want a cql.ValidationError of %s", err, field)
+			}
+		}
+	})
+
 	// A FixedSpeculation without a positive After would start every
 	// attempt at once; the profile refuses it.
 	t.Run("FixedSpeculationAfter", func(t *testing.T) {

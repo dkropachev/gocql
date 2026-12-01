@@ -5,9 +5,11 @@ package routingtest_test
 
 import (
 	"errors"
+	"maps"
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -38,6 +40,15 @@ func cluster() routingtest.Cluster {
 }
 
 var info = routingtest.Request("ks", "t", 42)
+
+// tabletKeyspace replaces c's keyspace ks with a copy whose replication is
+// tablet-based, so that c can hold tablets of its tables.
+func tabletKeyspace(c *routingtest.Cluster) {
+	ks := *c.Keyspaces["ks"]
+	ks.Replication.TabletBased = true
+	c.Keyspaces = maps.Clone(c.Keyspaces)
+	c.Keyspaces["ks"] = &ks
+}
 
 // planHosts follows the plan of policy and returns the last byte of each
 // host it routes to, once each.
@@ -104,9 +115,25 @@ func TestNewSnapshotSortsHosts(t *testing.T) {
 	if !slices.IsSortedFunc(got, func(a, b cql.UUID) int { return strings.Compare(a.String(), b.String()) }) || len(got) != 6 {
 		t.Fatalf("Hosts = %v, want 6 sorted by text", got)
 	}
-	if plan := hostIDs(hostRoutes(m)); !slices.Equal(plan, got) {
-		t.Fatalf("HostPlan = %v, want %v", plan, got)
+	if plan := hostIDs(hostRoutes(m)); !isRotation(plan, got) {
+		t.Fatalf("HostPlan = %v, want a rotation of %v", plan, got)
 	}
+}
+
+// isRotation reports whether got is want, each element once, starting at
+// any element and wrapping around.
+func isRotation(got, want []cql.UUID) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	if len(got) == 0 {
+		return true
+	}
+	start := slices.Index(want, got[0])
+	if start < 0 {
+		return false
+	}
+	return slices.Equal(got, append(slices.Clone(want[start:]), want[:start]...))
 }
 
 // TestTokenRangesMatchReplicas checks that TokenRanges finds the placement
@@ -374,12 +401,13 @@ func TestNewSnapshot(t *testing.T) {
 	}
 
 	c := cluster()
+	tabletKeyspace(&c)
 	c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "t"}: {{Start: 100, End: 200, Replicas: []metadata.Replica{{Host: c.Hosts[1]}}}}}
 	m = mustSnapshot(t, c)
 	if replicas, err := m.Replicas("ks", "t", 150); err != nil || len(replicas) != 1 || replicas[0].Host.HostID[15] != 2 {
 		t.Fatalf("tablet Replicas = %v, %v", replicas, err)
 	}
-	if replicas, err := m.Replicas("ks", "t", 42); !errors.Is(err, metadata.ErrPlacementUnknown) || len(replicas) != 0 {
+	if replicas, err := m.Replicas("ks", "t", 42); !errors.Is(err, cqlerr.ErrPlacementUnknown) || len(replicas) != 0 {
 		t.Fatalf("Replicas outside the tablets = %v, %v", replicas, err)
 	}
 }
@@ -577,11 +605,12 @@ func TestRouteHelpers(t *testing.T) {
 		t.Fatalf("filtered plan routes to %v", ids)
 	}
 	// Routes stops consuming the plan when the loop breaks.
-	all := routing.PlanOf(hostRoutes(m)...)
+	listed := hostRoutes(m)
+	all := routing.PlanOf(listed...)
 	for range routing.Routes(all) {
 		break
 	}
-	if r, ok := all.Next(); !ok || r.HostID() != hosts[1].HostID {
+	if r, ok := all.Next(); !ok || r.HostID() != listed[1].HostID() {
 		t.Fatalf("after a break the plan continues with %v, %v", r.HostID(), ok)
 	}
 }
@@ -598,13 +627,23 @@ func TestNewSnapshotValidates(t *testing.T) {
 			c.TokenRanges["ks"] = append(c.TokenRanges["ks"], c.TokenRanges["ks"][0])
 		},
 		"empty tablet": func(c *routingtest.Cluster) {
+			tabletKeyspace(c)
 			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "t"}: {{Start: 5, End: 5}}}
 		},
 		"overlapping tablets": func(c *routingtest.Cluster) {
+			tabletKeyspace(c)
 			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "t"}: {{Start: 0, End: 10}, {Start: 5, End: 20}}}
 		},
 		"tablets of no table": func(c *routingtest.Cluster) {
+			tabletKeyspace(c)
 			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "missing"}: {{Start: 0, End: 10}}}
+		},
+		"tablets of a vnode keyspace": func(c *routingtest.Cluster) {
+			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "t"}: {{Start: 0, End: 10}}}
+		},
+		"tablets of a keyspace only Tables holds": func(c *routingtest.Cluster) {
+			c.Tables = []routingtest.Table{{Keyspace: "other", Name: "t"}}
+			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "other", Name: "t"}: {{Start: 0, End: 10}}}
 		},
 	} {
 		c := cluster()
@@ -615,7 +654,7 @@ func TestNewSnapshotValidates(t *testing.T) {
 	}
 }
 
-// TestCombinedPolicies checks Filter, Prefer and Concat, and that they
+// TestCombinedPolicies checks FilterHosts, Prefer and Concat, and that they
 // forward Validate and Learn.
 func TestCombinedPolicies(t *testing.T) {
 	c := cluster()
@@ -623,9 +662,10 @@ func TestCombinedPolicies(t *testing.T) {
 	m := mustSnapshot(t, c)
 	builtin := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}})
 	notOne := func(r metadata.Route) bool { return r.HostID()[15] != 1 }
+	notHostOne := func(_ *metadata.Snapshot, h metadata.HostSnapshot) bool { return h.HostID[15] != 1 }
 	for range 20 {
-		if got := planHosts(t, routing.Filter(builtin, notOne), m); len(got) != 3 || slices.Contains(got, 1) {
-			t.Fatalf("Filter: %v", got)
+		if got := planHosts(t, routing.FilterHosts(builtin, notHostOne), m); len(got) != 3 || slices.Contains(got, 1) {
+			t.Fatalf("FilterHosts: %v", got)
 		}
 		inB := func(r metadata.Route) bool { return r.Datacenter() == "b" }
 		if got := planHosts(t, routing.Prefer(builtin, inB), m); len(got) != 4 || got[0] < 3 || got[1] < 3 {
@@ -643,7 +683,7 @@ func TestCombinedPolicies(t *testing.T) {
 
 	learned := 0
 	learner := &learnerPolicy{Builtin: builtin, learn: func() { learned++ }}
-	for _, p := range []routing.Policy{routing.Filter(learner, notOne), routing.Prefer(learner, notOne), routing.Concat(first, learner)} {
+	for _, p := range []routing.Policy{routing.FilterHosts(learner, notHostOne), routing.Prefer(learner, notOne), routing.Concat(first, learner)} {
 		p.(routing.Learner).Learn(routing.AttemptEvent{})
 		if err := p.(routing.Validator).Validate(m); err != nil {
 			t.Fatal(err)
@@ -653,8 +693,8 @@ func TestCombinedPolicies(t *testing.T) {
 		t.Fatalf("Learn reached the wrapped policy %d times, want 3", learned)
 	}
 	bad := routing.SingleTarget(metadata.Target{HostID: cql.UUID{15: 9}})
-	if err := routing.Filter(bad, notOne).(routing.Validator).Validate(m); err == nil {
-		t.Fatal("Filter did not forward Validate")
+	if err := routing.FilterHosts(bad, notHostOne).(routing.Validator).Validate(m); err == nil {
+		t.Fatal("FilterHosts did not forward Validate")
 	}
 	// Concat validates when any member does: its requests can take that
 	// member's routes. It fails, with every member's error, when none does.
@@ -687,8 +727,13 @@ func TestRouteEnabledAndRouteTo(t *testing.T) {
 	c.Hosts[2].Shards = 4
 	m := mustSnapshot(t, c)
 	routes := hostRoutes(m)
-	if len(routes) != 4 || !routes[0].Enabled() || routes[1].Enabled() {
+	if len(routes) != 4 {
 		t.Fatalf("host routes = %v", routes)
+	}
+	for _, r := range routes {
+		if want := r.HostID() != c.Hosts[1].HostID; r.Enabled() != want {
+			t.Fatalf("route to %v Enabled = %v, want %v", r.HostID(), r.Enabled(), want)
+		}
 	}
 	if (metadata.Route{}).Enabled() {
 		t.Fatal("the zero Route is enabled")
@@ -752,6 +797,7 @@ func TestSnapshotTopologyLookups(t *testing.T) {
 	if ranges, complete, err := m.TokenRanges("ks", "t"); err != nil || !complete || len(ranges) != 1 || ranges[0].Replicas[1].Host != c.Hosts[0] || ranges[0].Replicas[0].ShardID.Set {
 		t.Fatalf("token ring %v complete %v, %v", ranges, complete, err)
 	}
+	tabletKeyspace(&c)
 	c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "t"}: {{Start: math.MinInt64, End: 0}}}
 	m = mustSnapshot(t, c)
 	if _, complete, err := m.TokenRanges("ks", "t"); err != nil || complete {
@@ -764,17 +810,17 @@ func TestSnapshotTopologyLookups(t *testing.T) {
 	}
 }
 
-// TestLazyPlans checks that HostPlan returns a route to every host in the
-// order of Snapshot.Hosts, and ReplicaPlan the routes AppendReplicaRoutes
-// does, in order.
+// TestLazyPlans checks that HostPlan returns a route to every host, each
+// once, in the order of Snapshot.Hosts from some host on, and ReplicaPlan
+// the routes AppendReplicaRoutes does, in order.
 func TestLazyPlans(t *testing.T) {
 	c := cluster()
 	for i := range c.Hosts {
 		c.Hosts[i].Shards = 8
 	}
 	m := mustSnapshot(t, c)
-	if got, want := hostIDs(slices.Collect(routing.Routes(routing.HostPlan(m)))), snapshotHostIDs(m); !slices.Equal(got, want) {
-		t.Fatalf("HostPlan = %v, want %v", got, want)
+	if got, want := hostIDs(slices.Collect(routing.Routes(routing.HostPlan(m)))), snapshotHostIDs(m); !isRotation(got, want) {
+		t.Fatalf("HostPlan = %v, want a rotation of %v", got, want)
 	}
 	for _, request := range []routing.Info{info, routingtest.Request("ks", "t", -4611686018427387904), {}, routingtest.Request("ks", "missing", 1)} {
 		got, want := slices.Collect(routing.Routes(routing.ReplicaPlan(request, m))), routing.AppendReplicaRoutes(nil, request, m)
@@ -787,5 +833,78 @@ func TestLazyPlans(t *testing.T) {
 	}
 	if _, ok := routing.ReplicaPlan(info, nil).Next(); ok {
 		t.Fatal("ReplicaPlan of no snapshot has a route")
+	}
+}
+
+// TestHostPlanRotates checks that successive HostPlans, also concurrent
+// ones, start at every host in turn, so that a policy whose plan is HostPlan
+// spreads its requests, while ReplicaPlan keeps placement order.
+func TestHostPlanRotates(t *testing.T) {
+	m := mustSnapshot(t, cluster())
+	hosts := snapshotHostIDs(m)
+	first := map[cql.UUID]int{}
+	for range 4 * len(hosts) {
+		got := hostIDs(hostRoutes(m))
+		if !isRotation(got, hosts) {
+			t.Fatalf("HostPlan = %v, want a rotation of %v", got, hosts)
+		}
+		first[got[0]]++
+	}
+	for _, id := range hosts {
+		if first[id] != 4 {
+			t.Fatalf("first hosts of successive plans = %v, want each host 4 times", first)
+		}
+	}
+	policy := routing.PlanFunc(func(_ routing.Info, m *metadata.Snapshot) routing.Plan { return routing.HostPlan(m) })
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 50 {
+				if routes, err := routing.PlanFor(policy, info, m); err != nil || !isRotation(hostIDs(routes), hosts) {
+					t.Errorf("concurrent PlanFor = %v, %v", hostIDs(routes), err)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	replicas := slices.Collect(routing.Routes(routing.ReplicaPlan(info, m)))
+	for range 3 {
+		if again := slices.Collect(routing.Routes(routing.ReplicaPlan(info, m))); !slices.Equal(again, replicas) {
+			t.Fatalf("ReplicaPlan = %v, then %v; want placement order each time", replicas, again)
+		}
+	}
+}
+
+// TestCombinedNilArguments checks that FilterHosts, Prefer and Concat given
+// a nil policy or function, directly or in a combinator they wrap, fail
+// Validate, and so PlanFor, with a cql.ValidationError naming the
+// combinator instead of panicking in Pick.
+func TestCombinedNilArguments(t *testing.T) {
+	m := mustSnapshot(t, cluster())
+	builtin := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}})
+	keep := func(*metadata.Snapshot, metadata.HostSnapshot) bool { return true }
+	for _, test := range []struct {
+		name   string
+		policy routing.Policy
+		field  string
+	}{
+		{"FilterHosts nil policy", routing.FilterHosts(nil, keep), "FilterHosts"},
+		{"FilterHosts nil keep", routing.FilterHosts(builtin, nil), "FilterHosts"},
+		{"Prefer nil policy", routing.Prefer(nil, metadata.Route.Usable), "Prefer"},
+		{"Prefer nil prefer", routing.Prefer(builtin, nil), "Prefer"},
+		{"Concat nil policy", routing.Concat(builtin, nil), "Concat"},
+		{"nested", routing.Concat(builtin, routing.FilterHosts(builtin, nil)), "FilterHosts"},
+	} {
+		var invalid *cql.ValidationError
+		if err := test.policy.(routing.Validator).Validate(m); !errors.As(err, &invalid) || invalid.Field != test.field {
+			t.Errorf("%s: Validate = %v, want a cql.ValidationError of %s", test.name, err, test.field)
+		}
+		if _, err := routing.PlanFor(test.policy, info, m); !errors.As(err, &invalid) {
+			t.Errorf("%s: PlanFor = %v, want a cql.ValidationError", test.name, err)
+		}
+	}
+	if err := routing.Concat(builtin, routing.Prefer(builtin, metadata.Route.Usable)).(routing.Validator).Validate(m); err != nil {
+		t.Fatalf("Validate without nil arguments: %v", err)
 	}
 }

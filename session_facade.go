@@ -370,7 +370,7 @@ func (s *Session) RefreshMetadata(ctx context.Context) (*metadata.Snapshot, erro
 // to its requests, and returns the snapshot that holds them. The session
 // otherwise learns a tablet only once a request reaches a replica that does
 // not own it, so a snapshot's Replicas, PartitionReplicas and TokenRanges
-// fail with metadata.ErrPlacementUnknown, or report incomplete ranges, for a
+// fail with cqlerr.ErrPlacementUnknown, or report incomplete ranges, for a
 // tablet no request has reached; call LoadPlacement before such a lookup.
 // Tablets move afterwards, and the session follows them from responses as
 // usual.

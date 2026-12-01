@@ -15,6 +15,8 @@ func ExamplePlanFunc() {
 	// every host otherwise. It has no cheap first route, so PlanFunc's Pick
 	// returns false and each request follows the plan the function builds.
 	// Both plans read the snapshot lazily, without copying its hosts.
+	// HostPlan starts at another host on each call, so the requests without
+	// a token spread across the hosts.
 	var policy routing.Policy = routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
 		if info.Token.Set {
 			return routing.ReplicaPlan(info, m)

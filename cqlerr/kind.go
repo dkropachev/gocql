@@ -33,7 +33,9 @@ const (
 	// CASWriteUnknownError; a network error that reports Timeout, such as a
 	// dial timeout, is one too. The caller's own deadline is KindCanceled.
 	KindTimeout
-	// KindUnavailable: too few replicas were alive to try the request.
+	// KindUnavailable: too few replicas were alive to try the request, or,
+	// for ErrPlacementUnknown, the driver does not know a token's replicas
+	// yet.
 	KindUnavailable
 	// KindOverloaded: the coordinator was overloaded or still bootstrapping.
 	KindOverloaded

@@ -30,6 +30,7 @@ var sentinels = map[string]struct {
 	"ErrNoTable":                      {ErrNoTable, "gocql: table not found or not set"},
 	"ErrPagingNoProgress":             {ErrPagingNoProgress, "gocql: paging made no progress"},
 	"ErrPagingStateLimit":             {ErrPagingStateLimit, "gocql: paging state history limit exceeded"},
+	"ErrPlacementUnknown":             {ErrPlacementUnknown, "gocql: tablet placement of the token is not known yet"},
 	"ErrRequestTimeout":               {ErrRequestTimeout, "gocql: request timeout exceeded"},
 	"ErrReadHeaderTimeout":            {ErrReadHeaderTimeout, "gocql: timeout reading frame header"},
 	"ErrScyllaSourcePortAlreadyInUse": {ErrScyllaSourcePortAlreadyInUse, "gocql: shard-aware source port is already in use"},

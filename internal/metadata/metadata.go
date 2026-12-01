@@ -19,6 +19,7 @@ import (
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
+	"github.com/scylladb/gocql/v2/internal/link"
 	"github.com/scylladb/gocql/v2/internal/model"
 	"github.com/scylladb/gocql/v2/metadata"
 )
@@ -858,10 +859,13 @@ func InternalValidateV2SchemaParts(ks *metadata.Keyspace, tables []metadata.Tabl
 }
 
 // v2FunctionIdentity is the key of a function or aggregate in its
-// Keyspace map, the signature metadata.Keyspace.Function looks up.
+// Keyspace map, the signature metadata.Keyspace.Function looks up, with the
+// spaces of the server's argument types removed outside quoted names.
 func v2FunctionIdentity(name string, args []string) string {
-	return name + "(" + strings.Join(args, ",") + ")"
+	return functionSignature(name, args)
 }
+
+var functionSignature = link.Get[func(string, []string) string](link.FunctionSignature)
 
 // uniqueV2Function returns the only function named name, or nil when there
 // is none or more than one.

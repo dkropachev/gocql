@@ -52,7 +52,9 @@ type Cluster struct {
 	TokenRanges map[string][]metadata.TokenRange
 	// Tablets holds the tablets of each tablet table with their replicas. A
 	// table listed here is placed by its tablets alone: a token outside them
-	// has no replicas.
+	// has no replicas. Its keyspace must be in Keyspaces with
+	// Replication.TabletBased set, as a session learns tablets only of a
+	// tablet keyspace.
 	Tablets map[Table][]metadata.TokenRange
 	// LocalDatacenter and LocalRack are the session's locality, as
 	// config.ConfigBuilder.WithLocalDatacenter and WithLocalRack set them,
@@ -103,7 +105,8 @@ type Table struct {
 // could see: two hosts with one HostID, a replica whose HostID no host has,
 // two token ranges of a keyspace with one End, a tablet that is empty or
 // overlaps another tablet of its table, a tablet of a table that neither
-// Keyspaces nor Tables holds, or an empty name or nil partitioner in
+// Keyspaces nor Tables holds or whose keyspace in Keyspaces is not
+// Replication.TabletBased, or an empty name or nil partitioner in
 // Partitioners.
 func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 	if err := c.validate(); err != nil {
@@ -213,6 +216,9 @@ func (c *Cluster) validate() error {
 	for t, ranges := range c.Tablets {
 		if !c.holds(t) {
 			return invalid("tablets of %s.%s: no such table in Keyspaces or Tables", t.Keyspace, t.Name)
+		}
+		if ks := c.Keyspaces[t.Keyspace]; ks == nil || !ks.Replication.TabletBased {
+			return invalid("tablets of %s.%s: keyspace %s is not TabletBased in Keyspaces", t.Keyspace, t.Name, t.Keyspace)
 		}
 		for i, r := range sorted(ranges) {
 			if r.Start >= r.End {

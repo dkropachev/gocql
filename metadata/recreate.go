@@ -15,6 +15,8 @@ import (
 	"text/template"
 	"time"
 	"unicode"
+
+	"github.com/scylladb/gocql/v2/cql"
 )
 
 // sortedByName returns a metadata map's values ordered by key. ToCQL walks
@@ -148,7 +150,9 @@ func (f *Function) ToCQL() (string, error) {
 
 // ToCQL returns the CREATE AGGREGATE statement that recreates the
 // user-defined aggregate, built from the metadata as Keyspace.ToCQL builds
-// it. Its state and final functions must exist first.
+// it. Its state and final functions must exist first. An aggregate without
+// a StateFunc, which only a value built by hand lacks, is a
+// cql.ValidationError, as is Keyspace.ToCQL of a keyspace that holds one.
 func (a *Aggregate) ToCQL() (string, error) {
 	return objectCQL("aggregate", a == nil, func(w io.Writer) error { return keyspaceMetadataAggregateToCQL(nil, w, a) })
 }
@@ -486,6 +490,9 @@ CREATE AGGREGATE {{ ident .Keyspace }}.{{ ident .Name }}(
 `))
 
 func keyspaceMetadataAggregateToCQL(ks *Keyspace, w io.Writer, am *Aggregate) error {
+	if !am.StateFunc.Set || am.StateFunc.Value.Name == "" {
+		return &cql.ValidationError{Field: "Aggregate.StateFunc", Err: fmt.Errorf("aggregate %s.%s has no state function", am.Keyspace, am.Name)}
+	}
 	if err := aggregatesTemplate.Execute(w, am); err != nil {
 		return err
 	}

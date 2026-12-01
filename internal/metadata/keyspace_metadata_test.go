@@ -17,6 +17,7 @@
 package metadata
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/scylladb/gocql/v2/metadata"
@@ -347,5 +348,43 @@ func TestCompileFunctionKeys(t *testing.T) {
 	}
 	if _, ok := none.Aggregate("total"); ok {
 		t.Error("a nil Keyspace found an aggregate")
+	}
+}
+
+// TestCompileFunctionKeysCanonical checks that a function or aggregate whose
+// argument types the server writes with spaces, such as a collection or a
+// tuple, is keyed without them outside quoted names, and that a lookup finds
+// it whichever spacing the caller writes.
+func TestCompileFunctionKeysCanonical(t *testing.T) {
+	t.Parallel()
+	keyspace := &metadata.Keyspace{Name: "ks"}
+	args := []string{"frozen<map<text, int>>", "frozen<tuple<int, \"My Type\">>"}
+	functions := []metadata.Function{
+		{Name: "merge", ArgumentTypes: args},
+		{Name: "acc", ArgumentTypes: []string{"list<int>", "map<text, int>"}, ReturnType: "list<int>"},
+	}
+	aggregates := []metadata.Aggregate{{Name: "collect", StateType: "list<int>", ArgumentTypes: []string{"map<text, int>"}}}
+	AggregateMetadataData(&aggregates[0]).InternalStateFunc = "acc"
+	compileMetadata(keyspace, nil, nil, functions, aggregates, nil, nil, nil, nil)
+
+	key := `merge(frozen<map<text,int>>,frozen<tuple<int,"My Type">>)`
+	if keyspace.Functions[key] == nil {
+		t.Fatalf("Functions[%q] missing; keys %v", key, keyspace.Functions)
+	}
+	for _, lookup := range [][]string{args, {"frozen<map<text,int>>", `frozen<tuple<int,"My Type">>`}, {" frozen< map<text ,int> >", "frozen<tuple< int,  \"My Type\">>"}} {
+		if f, ok := keyspace.Function("merge", lookup...); !ok || !slices.Equal(f.ArgumentTypes, args) {
+			t.Errorf("Function(merge, %q) = %v, %v", lookup, f, ok)
+		}
+	}
+	if _, ok := keyspace.Function("merge", "frozen<map<text,int>>", `frozen<tuple<int,"MyType">>`); ok {
+		t.Error("a lookup removed a space within a quoted name")
+	}
+	for _, lookup := range []string{"map<text, int>", "map<text,int>"} {
+		if a, ok := keyspace.Aggregate("collect", lookup); !ok || !a.StateFunc.Set || a.StateFunc.Value.Name != "acc" {
+			t.Errorf("Aggregate(collect, %q) = %v, %v", lookup, a, ok)
+		}
+	}
+	if keyspace.Aggregates["collect(map<text,int>)"] == nil {
+		t.Errorf("Aggregates keys %v, want collect(map<text,int>)", keyspace.Aggregates)
 	}
 }

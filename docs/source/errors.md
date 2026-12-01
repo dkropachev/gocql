@@ -148,6 +148,12 @@ ScyllaDB or Cassandra are known to send: `Keyspace ks does not exist`,
 table ...` and Cassandra 4's `Table 'ks.t' doesn't exist`. A server that
 words it otherwise matches only its code.
 
+`cqlerr.ErrPlacementUnknown` is the third lookup error: `metadata.Snapshot`'s
+`Replicas` and `PartitionReplicas` wrap it for a token of a tablet table whose
+tablet the snapshot does not hold yet. The table exists and a later snapshot,
+or `Session.LoadPlacement`, can answer, so `KindOf` reports the transient
+`KindUnavailable`, where `ErrNoKeyspace` and `ErrNoTable` are `KindInvalid`.
+
 ## Attempts
 
 A failed request returns `*cqlerr.ExecutionError`. `Err` is why it stopped: the

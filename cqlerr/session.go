@@ -60,6 +60,18 @@ var (
 	ErrNoTable = errors.New("gocql: table not found or not set")
 )
 
+// ErrPlacementUnknown is the error metadata.Snapshot.Replicas and
+// PartitionReplicas wrap for a token of a tablet table whose tablet the
+// snapshot does not hold. The session learns a table's tablets from the
+// responses to its requests, so a token no request has reached yet, or
+// whose tablet the session forgot, has no known replicas; a later snapshot
+// may have them. gocql.Session.LoadPlacement reads every tablet of a table
+// from the cluster and returns a snapshot that holds them. Unlike
+// ErrNoKeyspace and ErrNoTable, the table exists and asking again can
+// succeed, so KindOf reports KindUnavailable, which is transient: the
+// replicas of the token are not available to the driver yet.
+var ErrPlacementUnknown = errors.New("gocql: tablet placement of the token is not known yet")
+
 // ErrRequestTimeout reports that a request used up the time its profile or
 // execopt.Options gave it (ExecutionTimeout, or PageTimeout for one page). It matches
 // context.DeadlineExceeded, so errors.Is(err, context.DeadlineExceeded)

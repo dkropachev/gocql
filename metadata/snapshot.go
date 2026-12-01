@@ -322,7 +322,7 @@ func (s *Snapshot) Index(keyspace, name string) (*Index, bool) {
 // tablet keyspace, whose tables have their own placement: there a table the
 // snapshot does not hold, or an empty table, is a cql.ValidationError that
 // wraps cqlerr.ErrNoTable. A token of a tablet table that no tablet the
-// snapshot holds covers is an error that wraps ErrPlacementUnknown.
+// snapshot holds covers is an error that wraps cqlerr.ErrPlacementUnknown.
 // TokenRanges finds the same placement.
 func (s *Snapshot) Replicas(keyspace, table string, token int64) ([]Replica, error) {
 	if s.empty() {
@@ -405,15 +405,6 @@ func (s *Snapshot) Locality() (datacenter, rack string) {
 	}
 	return s.src.Locality()
 }
-
-// ErrPlacementUnknown is the error Snapshot.Replicas and PartitionReplicas
-// wrap for a token of a tablet table whose tablet the snapshot does not hold.
-// The session learns a table's tablets from the responses to its requests,
-// so a token no request has reached yet, or whose tablet the session forgot,
-// has no known replicas; a later snapshot may have them.
-// gocql.Session.LoadPlacement reads every tablet of a table from the
-// cluster and returns a snapshot that holds them.
-var ErrPlacementUnknown = errors.New("metadata: tablet placement of the token is not known yet")
 
 // errNoSnapshot is the error of a nil or zero Snapshot, which knows no
 // cluster.

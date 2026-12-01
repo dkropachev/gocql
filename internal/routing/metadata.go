@@ -321,7 +321,7 @@ func (m *MetadataSnapshot) hostPosition(id cql.UUID) int {
 // keyspace's ring places a table the snapshot does not hold, and a vnode
 // replica's shard is the one owning token on its host when the host's
 // sharding is known. A token of a tablet table that no tablet the snapshot
-// holds covers is metadata.ErrPlacementUnknown.
+// holds covers is cqlerr.ErrPlacementUnknown.
 func (m *MetadataSnapshot) Replicas(keyspace, table string, token int64) ([]metadata.Replica, error) {
 	if m == nil {
 		return nil, cqlerr.ErrNoKeyspace
@@ -331,7 +331,7 @@ func (m *MetadataSnapshot) Replicas(keyspace, table string, token int64) ([]meta
 	}
 	r, tablet := m.placementReplicas(keyspace, table, token)
 	if len(r) == 0 && tablet {
-		return nil, fmt.Errorf("%s.%s token %d: %w", keyspace, table, token, metadata.ErrPlacementUnknown)
+		return nil, fmt.Errorf("%s.%s token %d: %w", keyspace, table, token, cqlerr.ErrPlacementUnknown)
 	}
 	out := m.replicas(r)
 	for i := range out {

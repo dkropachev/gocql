@@ -64,6 +64,9 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 	if _, err := compileOptions(execopt.Options{Routing: routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: -1}})}); err == nil {
 		t.Fatal("a routing policy with invalid options was accepted")
 	}
+	if _, err := compileOptions(execopt.Options{Routing: routing.FilterHosts(routing.NewPolicy(routing.Options{}), nil)}); err == nil {
+		t.Fatal("FilterHosts with a nil keep was accepted")
+	}
 	sampled := 0
 	withSampler := want
 	withSampler.CQLTraceSampler = func(routing.Info) bool { sampled++; return true }

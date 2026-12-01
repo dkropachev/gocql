@@ -4,6 +4,7 @@
 package metadata
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -93,5 +94,36 @@ func TestObjectToCQL(t *testing.T) {
 		if got, err := toCQL(); err == nil {
 			t.Errorf("%s: ToCQL = %q, want an error", name, got)
 		}
+	}
+
+	// An aggregate built by hand without a state function would print
+	// SFUNC "": ToCQL, and Keyspace.ToCQL, reject it.
+	noState := *aggregate
+	noState.StateFunc = cql.Option[Function]{}
+	var invalid *cql.ValidationError
+	if got, err := noState.ToCQL(); !errors.As(err, &invalid) {
+		t.Errorf("ToCQL of an aggregate without StateFunc = %q, %v; want a cql.ValidationError", got, err)
+	}
+	ks.Aggregates = map[string]*Aggregate{"total(int)": &noState}
+	if _, err := ks.ToCQL(); !errors.As(err, &invalid) {
+		t.Errorf("Keyspace.ToCQL with an aggregate without StateFunc = %v, want a cql.ValidationError", err)
+	}
+}
+
+// TestAggregateEqualIgnoresLoaderState checks that Aggregate.Equal, and so
+// Keyspace.Equal, compare the public fields only, not the function names the
+// loader keeps until it resolves them.
+func TestAggregateEqualIgnoresLoaderState(t *testing.T) {
+	t.Parallel()
+	a := &Aggregate{Keyspace: "ks", Name: "agg", StateType: "int", StateFunc: cql.Some(Function{Name: "f"})}
+	b := *a
+	b.privateStorage = aggregateStorage{InternalStateFunc: "f"}
+	if !a.Equal(&b) {
+		t.Fatal("Aggregate.Equal compared the loader's private state")
+	}
+	ka := &Keyspace{Name: "ks", Aggregates: map[string]*Aggregate{"agg(int)": a}}
+	kb := &Keyspace{Name: "ks", Aggregates: map[string]*Aggregate{"agg(int)": &b}}
+	if !ka.Equal(kb) || !ka.SameSchema(kb) {
+		t.Fatal("Keyspace.Equal compared an aggregate's private state")
 	}
 }

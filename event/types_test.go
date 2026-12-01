@@ -21,7 +21,7 @@ func TestEventString(t *testing.T) {
 		"schema DROPPED FUNCTION app.f(int,text) gen=3":                                                {Kind: event.KindSchema, Change: event.ChangeDropped, ObjectKind: event.ObjectFunction, Keyspace: "app", Object: "f", ArgumentTypes: []string{"int", "text"}, Generation: 3},
 		"schema CREATED FUNCTION app.now() gen=3":                                                      {Kind: event.KindSchema, Change: event.ChangeCreated, ObjectKind: event.ObjectFunction, Keyspace: "app", Object: "now", Generation: 3},
 		"pool POOL_DOWN 10.0.0.1:9042 host=9f3b8cab-d382-4c16-9c4c-07283f206bbc gen=7":                 {Kind: event.KindPool, Change: event.ChangePoolDown, Address: netip.MustParseAddrPort("10.0.0.1:9042"), HostID: host, Generation: 7},
-		"client route ROUTES_UPDATED hosts=9f3b8cab-d382-4c16-9c4c-07283f206bbc connections=a,b gen=2": {Kind: event.KindClientRoute, Change: event.ChangeRoutesUpdated, HostIDs: []cql.UUID{host}, ConnectionIDs: []string{"a", "b"}, Generation: 2},
+		"client route ROUTES_UPDATED hosts=9f3b8cab-d382-4c16-9c4c-07283f206bbc connections=a,b gen=2": {Kind: event.KindClientRoute, Change: event.ChangeRoutesUpdated, RouteHostIDs: []cql.UUID{host}, RouteConnectionIDs: []string{"a", "b"}, Generation: 2},
 		"overflow RESYNC gen=9":                                                                        {Kind: event.KindOverflow, Change: event.ChangeResync, Generation: 9},
 	} {
 		if got := e.String(); got != want {

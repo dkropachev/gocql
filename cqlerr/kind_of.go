@@ -36,6 +36,10 @@ const (
 	rankInvalid
 	rankProtocol
 	rankTimeout
+	// rankPlacement is ErrPlacementUnknown's: a metadata lookup, not an
+	// answer, so a server's or a driver's own error explains more, except
+	// a connection error, of which a ConnectError reports its causes'.
+	rankPlacement
 	rankConnection
 	rankNone
 )
@@ -91,6 +95,8 @@ func sentinelKind(err error) Kind {
 		return KindInvalid
 	case ErrFrameTooBig, ErrPagingNoProgress:
 		return KindProtocol
+	case ErrPlacementUnknown:
+		return KindUnavailable
 	case ErrTimeoutNoResponse, ErrReadHeaderTimeout:
 		return KindTimeout
 	case ErrNoConnections, ErrConnectionClosed, ErrNoStreams,
@@ -139,7 +145,9 @@ func (w *kindWalk) result() Kind {
 		if w.network.Timeout() {
 			return KindTimeout
 		}
-		return KindConnection
+		if w.rank > rankPlacement {
+			return KindConnection
+		}
 	}
 	if w.kind == KindUnknown && w.wrapper {
 		return KindConnection
@@ -201,7 +209,11 @@ func (w *kindWalk) visit(err error) bool {
 			k = typed.Kind()
 		}
 	}
-	if r := rankOf(k); r < w.rank {
+	r := rankOf(k)
+	if err == ErrPlacementUnknown { //nolint:errorlint // one node of a tree walkErrors walks
+		r = rankPlacement
+	}
+	if r < w.rank {
 		w.kind, w.rank = k, r
 	}
 	if w.network == nil {
@@ -221,7 +233,9 @@ func (w *kindWalk) visit(err error) bool {
 // When err wraps several errors, a cancellation wins over the driver's
 // timeout, that over the caller's deadline, a deadline over a server error,
 // and a server error over the driver's own errors, so a ConnectError whose
-// host rejected the credentials reports KindUnauthorized. An error of
+// host rejected the credentials reports KindUnauthorized. Among the
+// driver's own errors ErrPlacementUnknown, a metadata lookup rather than an
+// answer, ranks last but for connection errors. An error of
 // another package that has a Kind method ranks as the driver's errors of
 // that kind; see Kind. A cql.CodecError reports KindProtocol when it wraps a
 // cql.ProtocolError, as for a malformed cell, and KindInvalid otherwise; an

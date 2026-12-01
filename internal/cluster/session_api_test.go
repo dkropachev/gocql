@@ -69,11 +69,11 @@ func TestSessionAPI(t *testing.T) {
 			if got.Kind != event.KindClientRoute || got.Change != event.ChangeRoutesUpdated {
 				t.Fatalf("event %+v", got)
 			}
-			if !slices.Equal(got.ConnectionIDs, []string{"c1", conn}) {
-				t.Errorf("ConnectionIDs %v", got.ConnectionIDs)
+			if !slices.Equal(got.RouteConnectionIDs, []string{"c1", conn}) {
+				t.Errorf("RouteConnectionIDs %v", got.RouteConnectionIDs)
 			}
-			if !slices.Equal(got.HostIDs, []cql.UUID{host}) {
-				t.Errorf("HostIDs %v, want [%v]", got.HostIDs, host)
+			if !slices.Equal(got.RouteHostIDs, []cql.UUID{host}) {
+				t.Errorf("RouteHostIDs %v, want [%v]", got.RouteHostIDs, host)
 			}
 			if got.ArgumentTypes != nil {
 				t.Errorf("ArgumentTypes %v, want nil", got.ArgumentTypes)

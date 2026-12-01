@@ -1645,15 +1645,16 @@ type Validator interface { Validate(*metadata.Snapshot) error } // optional; onc
 type Learner interface { Learn(AttemptEvent) }                  // optional
 type HostSelector interface { Uses(*metadata.Snapshot, metadata.HostSnapshot) bool } // optional; the session pools only the hosts the session's default policy uses
 func PlanOf(routes ...metadata.Route) Plan                         // a plan of routes, in order
-func HostPlan(*metadata.Snapshot) Plan                             // every host, to any shard, lazily; filtered-out and down hosts included
-func ReplicaPlan(Info, *metadata.Snapshot) Plan                    // Info's replicas, lazily, from the snapshot's own placement
+func HostPlan(*metadata.Snapshot) Plan                             // every host once, to any shard, lazily, from a host that rotates per call; filtered-out and down hosts included
+func ReplicaPlan(Info, *metadata.Snapshot) Plan                    // Info's replicas, lazily, from the snapshot's own placement, in placement order
 func AppendReplicaRoutes(dst []metadata.Route, Info, *metadata.Snapshot) []metadata.Route // ReplicaPlan's routes into a buffer
 func PlanFor(Policy, Info, *metadata.Snapshot) ([]metadata.Route, error) // the routes a session tries: Validate, Pick, Fallback, de-duplicated; pins honoured
 func RouteTo(*metadata.Snapshot, metadata.Target) (metadata.Route, bool) // false: no such host; AnyShardFallback: a missing shard routes to any
 func FilterPlan(Plan, keep func(metadata.Route) bool) Plan         // lazy
 func Routes(Plan) iter.Seq[metadata.Route]                         // consumes the plan
-// Policy combinators; each forwards Validate and Learn to the policies it wraps.
-func Filter(p Policy, keep func(metadata.Route) bool) Policy       // p without the routes keep rejects; pools as p's
+// Policy combinators; each forwards Validate and Learn to the policies it wraps,
+// and its Validate fails with a cql.ValidationError for a nil policy or function,
+// so Build and CompileOptions reject it.
 func FilterHosts(p Policy, keep func(*metadata.Snapshot, metadata.HostSnapshot) bool) Policy // p to the hosts keep accepts; Uses = p's && keep
 func Prefer(p Policy, prefer func(metadata.Route) bool) Policy     // p's preferred routes first
 func Concat(policies ...Policy) Policy                             // each policy's routes in turn; validates when any policy does
@@ -1990,8 +1991,8 @@ type Event struct {
     ObjectKind ObjectKind // typed string: ObjectKeyspace, ObjectTable, ObjectView, ...
     Keyspace, Object string // Object: a table, view, type, function or aggregate, by internal name
     ArgumentTypes []string  // function/aggregate argument types
-    ConnectionIDs []string  // ClientRoute
-    HostIDs []cql.UUID      // ClientRoute
+    RouteConnectionIDs []string // ClientRoute
+    RouteHostIDs []cql.UUID     // ClientRoute
     Incomplete bool         // Schema: the refresh failed; a ChangePublicationResync follows once a retry publishes
 }
 func (e Event) String() string // "schema UPDATED TABLE app.events gen=42"
@@ -2032,14 +2033,13 @@ func (m *Snapshot) Type(keyspace, name string) (*Type, bool)
 // does: table "" is a vnode keyspace's ring (a tablet keyspace rejects it with
 // ErrNoTable), a vnode keyspace's ring places a table not loaded, a vnode replica's shard
 // is filled in when the host's sharding is known, and a tablet token no known
-// tablet covers is ErrPlacementUnknown.
+// tablet covers is cqlerr.ErrPlacementUnknown (KindUnavailable).
 func (m *Snapshot) Replicas(keyspace, table string, token int64) ([]Replica, error)
 func (m *Snapshot) PartitionReplicas(keyspace, table string, key ...cql.Value) ([]Replica, error) // Token, then Replicas
 func (m *Snapshot) TokenRanges(keyspace, table string) (ranges []TokenRange, complete bool, err error) // complete: the ranges cover the ring
 func (m *Snapshot) Token(keyspace, table string, key ...cql.Value) (int64, error)
 func (m *Snapshot) ColumnType(keyspace, table, column string) (cql.DataType, error) // the column's schema type, UDTs resolved
 func (ks *Keyspace) ParseType(schemaType string) (cql.DataType, error) // a schema type string, UDTs resolved from ks
-var ErrPlacementUnknown error
 func Name(cqlIdent string) string // a CQL identifier's internal name, as lookups take it
 func (m *Snapshot) Locality() (datacenter, rack string) // the session's WithLocalDatacenter/WithLocalRack
 func (m *Snapshot) Generation() uint64
@@ -2063,12 +2063,15 @@ func (r Route) WithShardID(shard cql.Option[uint32]) Route
 // (ConsistencyEventual, ConsistencyGlobal; Replication.Consistency, unset when unknown). Index.Target is the indexed column and TargetKind
 // what of it (column, keys, values, entries, full); Index.BackingView is
 // ScyllaDB's view that stores the index, which Keyspace.Views does not list.
-// Keyspace.Functions and Aggregates are keyed by signature, "name(int,text)";
+// Keyspace.Functions and Aggregates are keyed by signature, "name(int,text)",
+// "f(map<text,int>)": the argument types without spaces outside quoted names;
 // Keyspace.Function(name, args...), FunctionsNamed(name), Aggregate and
-// AggregatesNamed look them up. Aggregate.FinalFunc and StateFunc are
-// cql.Option[Function], unset when absent or not found. Keyspace, Table,
-// View, Index, Type, Function, Column and TableOptions have Equal, which
-// compares IDs and schema versions; Keyspace, Table and View have SameSchema,
+// AggregatesNamed look them up, whatever the spacing of args.
+// Aggregate.FinalFunc and StateFunc are cql.Option[Function]: FinalFunc unset
+// when the aggregate has none, StateFunc always set on a loaded aggregate
+// (Aggregate.ToCQL rejects a hand-built one without it). Keyspace, Table,
+// View, Index, Type, Function, Aggregate, Column and TableOptions have Equal, which
+// compares IDs and schema versions; Keyspace, Table, View and Index have SameSchema,
 // which ignores them. TableOptions.GCGrace, MemtableFlushPeriod, DefaultTTL
 // and PaxosGrace are time.Duration; TombstoneGC, PerPartitionRateLimit and
 // Other (CQL literal text) hold ScyllaDB's extension options, and
@@ -2396,7 +2399,8 @@ conditions are sentinels tested with `errors.Is`: among them `ErrBusy`,
 `ErrClosed`, `ErrStaleRows`, `ErrNoKeyspace`,
 `ErrNoTable`, `ErrNoCurrentRow`, `ErrRequestTimeout`, `ErrNoConnections`,
 `ErrConditionalExec`, `ErrPagingNoProgress` and
-`ErrPagingStateLimit`; `ErrNoKeyspace` and `ErrNoTable` are metadata lookup
+`ErrPagingStateLimit`; `ErrPlacementUnknown`, `KindUnavailable`, is a tablet
+token whose placement the snapshot does not hold yet; `ErrNoKeyspace` and `ErrNoTable` are metadata lookup
 errors that a server's CodeInvalid error for a missing keyspace or table also
 matches, on a best-effort reading of its message; a released borrowed view reports `cql.ErrReleased`,
 which package `cql` defines. Typed driver errors include `ValidationError`,
