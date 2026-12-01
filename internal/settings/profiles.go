@@ -60,29 +60,30 @@ func (p Profile) OnePageTimeout() time.Duration {
 	return timeout
 }
 
-// ValidateProfile checks the profile. A cql.ValidationError names, in its
-// Field, the config.ProfileBuilder setter that chose the invalid value.
+// ValidateProfile checks the profile. A cql.ValidationError names the
+// execopt.Options field that chose the invalid value after WithDefaults,
+// as config.ConfigBuilder.WithDefaults documents.
 func (p Profile) ValidateProfile() error {
 	if !InternalValidConsistency(p.Consistency) {
-		return cqltype.TypeValidation("WithConsistency", "unknown consistency %v", p.Consistency)
+		return cqltype.TypeValidation("WithDefaults.Consistency", "unknown consistency %v", p.Consistency)
 	}
 	if p.SerialConsistency.Set && p.SerialConsistency.Value != cql.ConsistencySerial && p.SerialConsistency.Value != cql.ConsistencyLocalSerial {
-		return cqltype.TypeValidation("WithSerialConsistency", "must be SERIAL or LOCAL_SERIAL, got %v", p.SerialConsistency.Value)
+		return cqltype.TypeValidation("WithDefaults.SerialConsistency", "must be SERIAL or LOCAL_SERIAL, got %v", p.SerialConsistency.Value)
 	}
 	if p.ExecutionTimeout < 0 {
-		return cqltype.TypeValidation("WithExecutionTimeout", "must not be negative, got %v", p.ExecutionTimeout)
+		return cqltype.TypeValidation("WithDefaults.ExecutionTimeout", "must not be negative, got %v", p.ExecutionTimeout)
 	}
 	if p.PageTimeout < 0 {
-		return cqltype.TypeValidation("WithPageTimeout", "must not be negative, got %v", p.PageTimeout)
+		return cqltype.TypeValidation("WithDefaults.PageTimeout", "must not be negative, got %v", p.PageTimeout)
 	}
 	if p.badPageSize != 0 {
-		return cqltype.TypeValidation("WithPageSize", "must be 1 to %d (cql.Unpaged), got %d", cql.Unpaged, p.badPageSize)
+		return cqltype.TypeValidation("WithDefaults.PageSize", "must be 1 to %d (cql.Unpaged), got %d", cql.Unpaged, p.badPageSize)
 	}
 	if p.PageSize <= 0 {
-		return cqltype.TypeValidation("WithPageSize", "must be positive, got %d", p.PageSize)
+		return cqltype.TypeValidation("WithDefaults.PageSize", "must be 1 to %d (cql.Unpaged), got %d", cql.Unpaged, p.PageSize)
 	}
 	if p.Prefetch < 0 || p.Prefetch > 1 {
-		return cqltype.TypeValidation("WithPrefetch", "must be zero or one, got %d", p.Prefetch)
+		return cqltype.TypeValidation("WithDefaults.Prefetch", "must be zero or one, got %d", p.Prefetch)
 	}
 	if err := routing.OptionsError(p.Routing); err != nil {
 		return err

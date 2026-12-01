@@ -1,18 +1,16 @@
 # Routing
 
-Set `Profile.Routing` to a typed `routing.Policy` with
-`ProfileBuilder.WithRouting`, in the session's default profile
-(`config.ConfigBuilder.WithDefaultProfile`), or set `execopt.Options.Routing`
-to route some executions by another policy while their other settings stay
-the session's. The default is token-aware and
-leader-aware with shuffled replicas, and `WithRouting(nil)` restores it.
+Set `execopt.Options.Routing` to a typed `routing.Policy`, in the session's
+execution defaults (`config.ConfigBuilder.WithDefaults`), or in the options
+of some executions to route them by another policy while their other
+settings stay the session's. The default is token-aware and
+leader-aware with shuffled replicas, and a nil `Routing` keeps it.
 `routing.NewPolicy(routing.Options{...})` configures
 datacenter/rack preference, remote fallback, latency ordering, and turns off
 token awareness (`NoTokenAware`), replica shuffling (`FixedReplicaOrder`) or
 leader-aware routing (`NoLeaderAware`). The zero `routing.Options` is the
 default policy. Invalid options, such as a negative `Remote.MaxHostsPerDC`,
-fail `ProfileBuilder.Validate`, `ConfigBuilder.Build` and
-`Session.CompileOptions` with a
+fail `ConfigBuilder.Build` and `Session.CompileOptions` with a
 `cql.ValidationError` whose `Field` names the option
 (`Options.Remote.MaxHostsPerDC`, `Options.Latency.ExclusionThreshold`), and
 so does the policy's `Validate`. `routing.SingleTarget` pins a typed
@@ -22,8 +20,8 @@ host/shard target.
 
 `config.ConfigBuilder.WithLocalDatacenter(dc)` sets the session's local
 datacenter, and `WithLocalRack(rack)` optionally its rack. Every built-in policy whose `routing.Options`
-name no `Datacenter` of their own takes it: the default profile's, and those
-of every profile built with `config.NewProfile`. Such a policy prefers
+name no `Datacenter` of their own takes it: the session's default, and any
+an execution sets. Such a policy prefers
 replicas in that datacenter and, unless `Remote.Allow` is set, routes only
 there. A `routing.Options` with a `Rack` but no `Datacenter` prefers that
 rack of the session's local datacenter. The default consistency, `LOCAL_QUORUM`, is local to the datacenter of
@@ -40,8 +38,8 @@ cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
 
 ## Connection pools follow the default policy
 
-The session opens connection pools only for the hosts its default profile's
-routing policy uses. A policy reports them through the optional
+The session opens connection pools only for the hosts its default routing
+policy uses. A policy reports them through the optional
 `routing.HostSelector` interface, `Uses(m *metadata.Snapshot, h
 metadata.HostSnapshot) bool`, which the session calls with its current
 snapshot and the host with every field a snapshot holds, so a policy reads
@@ -108,7 +106,7 @@ A policy may also implement two optional interfaces:
 - `routing.Validator`: `Validate` checks the policy against a snapshot. The
   session calls it once per snapshot before routing with the policy; while it
   fails, so do the requests the policy would route, and Connect fails when it
-  fails for the default profile's policy.
+  fails for the session's default policy.
 - `routing.Learner`: `Learn` receives every attempt's outcome, a
   `routing.AttemptEvent`: the `routing.AttemptStart` the attempt began with,
   embedded, and its error, latency and status.

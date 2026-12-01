@@ -8,8 +8,8 @@ package link
 var (
 	// ConfigResolve holds func(config.Config) (settings.Config, error).
 	ConfigResolve = NewSlot("config.Config.resolve")
-	// ProfileFromEngine holds func(settings.Profile) config.Profile.
-	ProfileFromEngine = NewSlot("config.Profile.fromEngine")
+	// DefaultsFromEngine holds func(*settings.Profile) execopt.Options.
+	DefaultsFromEngine = NewSlot("config.defaultsOf")
 )
 
 // Package cql's codec runtime, which the engine drives. Each comment names the

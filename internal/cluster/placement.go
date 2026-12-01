@@ -238,11 +238,11 @@ func (s *Core) CapturedRoutingPartitioner(name string) routing2.TokenPartitioner
 		return nil
 	}
 	if partitioners := p.partitioners.Load(); partitioners != nil {
-		return (*partitioners)[name]
+		return routing.LookupPartitioner(*partitioners, name)
 	}
 	p.InternalMu.Lock()
 	defer p.InternalMu.Unlock()
-	return p.InternalConfig.Partitioners[name]
+	return routing.LookupPartitioner(p.InternalConfig.Partitioners, name)
 }
 
 // Source identity is checked as well as the public

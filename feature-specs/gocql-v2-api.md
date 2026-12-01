@@ -10,7 +10,7 @@ Module: `github.com/scylladb/gocql/v2`. The public packages are:
 | Package | Contents |
 |---|---|
 | `gocql` (module root) | dialects, `Connect`, `Session`, `Prepared`, `Worker`, `Batch`, cursors, results |
-| `config` | cluster configuration and profile builders, observers |
+| `config` | cluster configuration, execution defaults, observers |
 | `execopt` | per-execution options: `Options`, `CompiledOptions`, `PrepareOptions`, `StreamOptions`, `IncrementalLimits` |
 | `event` | cluster events delivered by `Session.Subscribe` |
 | `cqltrace` | server-side CQL trace sessions read by `cqltrace.Fetch` |
@@ -793,7 +793,6 @@ owns its type:
 | Function | Purpose |
 |---|---|
 | `config.New(dialect config.Dialect, contactPoints ...string) *config.ConfigBuilder` | starts a configuration for a dialect |
-| `config.NewProfile() *config.ProfileBuilder` | starts an execution profile |
 | `config.NewTLSFileSource(*tls.Config, config.TLSFiles, time.Duration) (*config.TLSFileSource, error)` | a TLS configuration reloaded from files, checked at most once an interval |
 | `config.LoadTLSFiles(*tls.Config, config.TLSFiles) (*tls.Config, error)` | a TLS configuration loaded from files once, for `WithTLS` |
 | `cql.ParsePageState(string) (cql.PageState, error)` | a state from a `MarshalText` cursor, start and completion included; `PageState` fields are private |
@@ -824,7 +823,6 @@ func (Dialect) String() string
 func New(dialect Dialect, contactPoints ...string) *ConfigBuilder
 type Compression uint8 // NoCompression (zero), LZ4Compression, SnappyCompression; String, MarshalText, UnmarshalText
 func ParseCompression(string) (Compression, error)
-func MustParseCompression(string) Compression
 func (*ConfigBuilder) WithCompression(Compression) *ConfigBuilder
 
 // package gocql
@@ -896,21 +894,21 @@ func (b *Batch) RunConditional[X any](context.Context, cql.RowDecoder[cql.CASRes
 
 A view made by Prepared.With keeps its execopt.CompiledOptions as defaults, and
 the options a call passes are laid over them field by field, as options are
-laid over a profile: the order, lowest first, is the session's default
-profile, the view's fields, then the call's. Observers join, view first; a set
+laid over the session's defaults: the order, lowest first, is the session's
+defaults, the view's fields, then the call's. Observers join, view first; a set
 Target replaces the view's as a unit. The combination is compiled once and cached in a
 few atomic slots on the view, keyed by the call's compiled options, so a warm
 call allocates nothing, also when one set of options is shared by many views.
 With on a view lays its options over the view's defaults the same way; With
 on the Prepared that Session.Prepare returned replaces them. A view whose execopt.Options.Speculation names
 a policy for a statement that cannot speculate (conditional, or not
-idempotent by the view's options, the statement and the profile) fails every
+idempotent by the view's options, the statement and the session's defaults) fails every
 call, its Worker included, with a cql.ValidationError before sending;
-speculation from a profile is reported per call in
+speculation from the session's defaults is reported per call in
 Result.SpeculationSkipped. Prepared.Apply and Worker.Apply run a
 conditional statement and report its [applied] column through cql.CASApplied,
 whatever R is; One with a nil dst on a conditional statement is rejected
-before sending, since the row always exists. A Profile's Idempotent does not
+before sending, since the row always exists. A default Idempotent (config.ConfigBuilder.WithDefaults) does not
 mark a conditional request (a SERIAL read included) or a counter write.
 
 Prepared.Exec, One, Each and All run on queries the prepared statement keeps in
@@ -956,8 +954,8 @@ field and typed by the same Go-type defaults, which the server binds to the
 marker of that name, a ? marker's column or a :x marker's x. A BATCH cannot
 name its values, so UnpreparedAddToBatch still needs BindMarkers for it, as
 does a Go type without a default. Worker options are captured at construction, including owned
-custom payload bytes; the selected profile is loaded per execution. Profile
-replacement never changes an active execution's retry or continuation options.
+custom payload bytes; the session's defaults are loaded per execution, and
+never change an active execution's retry or continuation options.
 
 A worker call while a Rows, Page or RowStream of the worker is open, or while another
 goroutine's call runs, returns cqlerr.ErrBusy. Cancellation may return while accepted
@@ -1418,7 +1416,7 @@ Close waits for active custom calls rather than returning with a writable
 destination. Skip and SkipColumn validate discarded values with bounded
 scratch, including nested structure, rather than trusting lengths alone.
 
-The mode disables inherited prefetch and speculation regardless of profile
+The mode disables inherited prefetch and speculation regardless of options
 defaults. An explicit execopt.Options.Prefetch of true fails validation before submission;
 false or inherited Prefetch is accepted. Retry and reprepare are permitted only
 before OutputStarted and any delivered row, under the ordinary safe-request
@@ -1474,21 +1472,21 @@ close, capacity failure, malformed framing, timeout or cancellation discards the
 reserved connection and schedules ordinary bounded pool repair. Session.Close
 also interrupts active streams; already written caller output remains valid.
 
-## Options, profiles, batches and results
+## Options, defaults, batches and results
 
 ```go
 // execopt.Options are plain values, compiled once into execopt.CompiledOptions, the
 // one overrides type every execution entry point takes: prepared and
 // unprepared calls, batches, Prepared.With, and PreparedStream.With.
 // Session.CompileOptions is the only constructor: it runs the dialect checks
-// up front, resolves the session's default profile and keyspace once, and
+// up front, resolves the session's defaults and keyspace once, and
 // chooses the compiled form the session's protocol uses, so a later protocol
 // can compile differently. On another session, execopt.CompiledOptions are resolved again
 // for that session on each execution. The zero execopt.CompiledOptions uses the
-// executing session's default profile.
+// executing session's defaults.
 func (s *Session) CompileOptions(execopt.Options) (execopt.CompiledOptions, error)
 func (s *Session) MustCompileOptions(execopt.Options) execopt.CompiledOptions // panics on error
-func (s *Session) DefaultProfile() config.Profile // the session's defaults, which Options override field by field
+func (s *Session) Defaults() execopt.Options // the session's defaults, every field that can be one set; Options override them field by field
 
 // package execopt
 type CompiledOptions struct { /* frozen, resolved options */ }
@@ -1497,11 +1495,11 @@ func (CompiledOptions) Values() Options          // a copy, to derive other opti
 type Options struct {
     Consistency cql.Option[cql.Consistency]
     SerialConsistency cql.Option[cql.Consistency] // cql.ConsistencySerial or cql.ConsistencyLocalSerial; unset inherits
-    ExecutionTimeout cql.Option[time.Duration]    // replaces the profile execution timeout; Some(0): no limit
-    PageTimeout cql.Option[time.Duration]         // replaces the profile page timeout; Some(0): no limit
+    ExecutionTimeout cql.Option[time.Duration]    // replaces the default execution timeout; Some(0): no limit
+    PageTimeout cql.Option[time.Duration]         // replaces the default page timeout; Some(0): no limit
     PageSize int                                  // 0 inherits; cql.Unpaged: whole result; above it rejected
-    Prefetch cql.Option[bool]                     // replaces the profile's prefetch
-    Idempotent cql.Option[bool]                   // overrides cql.Statement.Idempotent and Profile.Idempotent
+    Prefetch cql.Option[bool]                     // replaces the default prefetch
+    Idempotent cql.Option[bool]                   // overrides cql.Statement.Idempotent and the default
     Now cql.Option[time.Time]                     // server's now, sent in Unix seconds; outside int32 rejected
     CQLTrace cql.Option[bool]                     // server-side CQL tracing; Some(false) clears a view's
     CustomPayload []cql.PayloadEntry
@@ -1517,21 +1515,15 @@ type Options struct {
 type PayloadEntry struct { Key string; Value []byte } // nil Value is null
 
 // package config
-type Profile struct{ /* unexported snapshot; the zero Profile holds no settings */ }
-// Read methods: Consistency, SerialConsistency, ExecutionTimeout, PageTimeout,
-// PageSize (1 to cql.Unpaged), Prefetch, Retry, Routing, Speculation,
-// Idempotent (every ordinary statement the profile runs, not conditional or
-// counter writes; v1 DefaultIdempotence), CQLTraceSampler.
-func (Profile) Builder() *ProfileBuilder // the zero Profile's is a zero builder
-func NewProfile() *ProfileBuilder // starts from the driver's defaults, not a session's
-func (*ProfileBuilder) Clone() *ProfileBuilder // independent copy, to derive several profiles from one base
-func (*ProfileBuilder) Validate() error // as WithDefaultProfile validates it
-// With* setters: WithConsistency, WithSerialConsistency, WithExecutionTimeout,
-// WithPageTimeout, WithPageSize, WithPrefetch, WithRetry, WithRouting,
-// WithSpeculation, WithIdempotent; zero turns WithExecutionTimeout off and
-// WithPrefetch(false) turns prefetch off. Every request carries a serial
-// consistency, LOCAL_SERIAL by default. A nil WithRetry or WithRouting is the
-// default policy; retry.NeverRetry{} disables retries.
+func (*ConfigBuilder) WithDefaults(execopt.Options) *ConfigBuilder // laid over the driver's defaults; per-execution fields rejected
+func (Config) Defaults() execopt.Options                          // every field that can be a default set
+// Fields that can be defaults: Consistency, SerialConsistency,
+// ExecutionTimeout, PageTimeout, PageSize (1 to cql.Unpaged), Prefetch,
+// Idempotent (Some(true): every ordinary statement, not conditional or
+// counter writes; v1 DefaultIdempotence), Retry, Routing, Speculation,
+// CQLTraceSampler. Now, Target, CQLTrace, CustomPayload, Observer and
+// SessionObserver fail Build with Field "WithDefaults.<field>". Every
+// request carries a serial consistency, LOCAL_SERIAL by default.
 
 // package cql
 type BatchKind byte
@@ -1575,17 +1567,15 @@ type CQLTraceRef struct {
 Invalid values fail in Session.CompileOptions, the Worker constructor, or a
 call whose options laid over a view's defaults do not combine, before any
 execution. A worker uses its options as resolved when it is created; options
-passed per call use the resolution CompileOptions made. A zero execopt.Options inherits the selected session profile, is non-idempotent, and has
+passed per call use the resolution CompileOptions made. A zero execopt.Options inherits the session's defaults, is non-idempotent, and has
 no tracing/timestamp override. Options have no keyspace: an unprepared
 statement qualifies its table names, and a prepared one runs in the keyspace
 it was prepared in. Override validation returns typed
-errors, not panics. A profile is assembled by a `ProfileBuilder`, which
-`ProfileBuilder.Validate` and `WithDefaultProfile` check; a `Profile` is a
-read-only snapshot whose settings are read with methods, so no literal can
-carry settings, and the zero `Profile`'s builder fails validation. execopt.Options has no profile:
-each of its fields overrides one setting of the session's profile, and a field
-left unset keeps the session's value. Build copies the default profile, so
-changing a builder or Profile after it was handed over has no effect. Admission validates nothing and
+errors, not panics. The session's defaults are an execopt.Options that
+`WithDefaults` lays over the driver's defaults and `Build` validates; each
+field of a call's execopt.Options overrides one default, and a field left
+unset keeps the session's value. `WithDefaults` copies the options, so
+changing them after they were handed over has no effect. Admission validates nothing and
 shares the resolved options across attempts/pages; CustomPayload is copied once,
 when the options are compiled.
 Defaults:
@@ -1655,7 +1645,7 @@ type Policy interface {
 type PlanFunc func(Info, *metadata.Snapshot) Plan // Policy: Pick returns false, Fallback calls it
 type Validator interface { Validate(*metadata.Snapshot) error } // optional; once per snapshot
 type Learner interface { Learn(AttemptEvent) }                  // optional
-type HostSelector interface { Uses(*metadata.Snapshot, metadata.HostSnapshot) bool } // optional; the session pools only the hosts the default profile's policy uses
+type HostSelector interface { Uses(*metadata.Snapshot, metadata.HostSnapshot) bool } // optional; the session pools only the hosts the session's default policy uses
 func PlanOf(routes ...metadata.Route) Plan                         // a plan of routes, in order
 func HostPlan(*metadata.Snapshot) Plan                             // every host, to any shard, lazily; filtered-out and down hosts included
 func ReplicaPlan(Info, *metadata.Snapshot) Plan                    // Info's replicas, lazily, from the snapshot's own placement
@@ -1717,7 +1707,7 @@ type RequestStart struct {
     Values BoundValues // At(i) returns the i-th bind marker with its value // borrowed until the request's end function returns
     Routing routing.Info
     PageSize int
-    CQLTrace bool // CQLTrace option or the profile's CQLTraceSampler
+    CQLTrace bool // CQLTrace option or a CQLTraceSampler
 }
 type BatchStatement struct { Statement string; Values BoundValues }
 type BoundValues struct { /* borrowed view of the encoded values */ }
@@ -1785,7 +1775,7 @@ type NeverRetry struct{}                     // stops after the first failed att
 type Backoff struct { Policy Policy; Min, Max time.Duration; NoJitter bool }
 ```
 
-Built-in routing has a concrete configuration surface. The default profile selects a
+Built-in routing has a concrete configuration surface. The driver's default selects a
 token-aware policy with local preference when configured, replica shuffling for
 ordinary requests, deterministic conditional ordering and no remote fallback
 unless allowed. Validate runs at session startup and on eligible-topology
@@ -1826,7 +1816,7 @@ type LatencyOptions struct { // other tuning stays at the driver's defaults
     RetryPeriod time.Duration
 }
 func NewPolicy(Options) *Builtin // Builtin implements Policy, Validator and Learner
-// Invalid Options fail ProfileBuilder.Validate, ConfigBuilder.Build and Validate
+// Invalid Options fail ConfigBuilder.Build, Session.CompileOptions and Validate
 // with a cql.ValidationError of Field "Options.Remote.MaxHostsPerDC" or
 // "Options.Latency.<field>".
 func SingleTarget(metadata.Target) *Builtin
@@ -2090,7 +2080,7 @@ func (r Route) WithShardID(shard cql.Option[uint32]) Route
 // View.SynchronousUpdates its synchronous_updates.
 // Keyspace.ToCQL builds statements from the metadata; Keyspace.ServerCQL is
 // the server's DESCRIBE output, when it gave one.
-type Mode /* ModeNone, ModeKeyspaces, ModeFull (default) */
+type Mode /* ModeFull (zero, default), ModeKeyspaces, ModeNone */
 
 // package metrics
 // Fields may be added later; read them by name and do not compare snapshots whole.
@@ -2213,11 +2203,10 @@ on close. Cross rules are checked
 within the one value, and the error's `Field` names the setter and its
 message the field. An on/off setting takes a bool (`WithDiscovery(false)`),
 and a size or interval whose zero has no other meaning turns its feature off
-at zero (`WithPreparedCacheSize(0)`, and on a
-`ProfileBuilder` `WithExecutionTimeout(0)`), so no setting has a separate `No*` twin. A
+at zero (`WithPreparedCacheSize(0)`), so no setting has a separate `No*` twin. A
 nil provider or policy restores the driver's default in every setter
-(`WithReconnect(nil)`, `WithRetry(nil)`, `WithRouting(nil)`,
-`WithDialer(nil)`), as the zero `TLS` restores plaintext; "off" is an explicit
+(`WithReconnect(nil)`, `WithDialer(nil)`), and a nil `Retry` or `Routing` of
+`WithDefaults` keeps the default, as the zero `TLS` restores plaintext; "off" is an explicit
 value (`retry.NeverRetry{}`, a reconnect policy that declines). The exception is
 `WithTimestampGenerator(nil)`, which sends no client timestamp. Settings not
 chosen keep the driver's behavior, and when a setting is chosen again the last
@@ -2235,9 +2224,9 @@ or the socket counts in whole units rounds up: `Socket.Linger` to seconds,
 `Metadata.ServerTimeout` to milliseconds. `WithPort` is also the port of discovered nodes whose metadata reports
 none. Without it, contact points that all name one port make that port the
 default; with it, `Build` rejects contact points that all name one other port,
-unless discovery is off or client routes are set. `WithDefaultProfile(*ProfileBuilder)` copies a builder and replaces the complete execution profile, which `Build` validates, naming the profile setter in the error's `Field`;
-`Config.DefaultProfile()` reads a built configuration's profile back, and
-`Profile.Builder()` starts a builder from a profile's values to derive another.
+unless discovery is off or client routes are set. `WithDefaults(execopt.Options)` replaces the complete execution defaults, laid over the driver's, which `Build` validates, naming the field in the error's `Field` ("WithDefaults.PageSize");
+`Config.Defaults()` reads a built configuration's defaults back with every
+field set, to derive another.
 `Config.Observer()` returns the hooks. Slice inputs are copied; Build snapshots
 configuration values while callback/provider objects remain shared and concurrency-safe.
 These functions are the entry points:
@@ -2247,10 +2236,9 @@ These functions are the entry points:
 func New(dialect Dialect, contactPoints ...string) *ConfigBuilder
 func (*ConfigBuilder) Build() (Config, error)
 func (*ConfigBuilder) Clone() *ConfigBuilder // an independent copy to specialize
-func (*ConfigBuilder) WithDefaultProfile(*ProfileBuilder) *ConfigBuilder // nil: the default
-func (Config) DefaultProfile() Profile
+func (*ConfigBuilder) WithDefaults(execopt.Options) *ConfigBuilder // zero: the driver's defaults
+func (Config) Defaults() execopt.Options
 func (Config) Observer() observe.Hooks
-func (Profile) Builder() *ProfileBuilder
 func (*ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder
 func (*ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder
 func (*ConfigBuilder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *ConfigBuilder // one node: keep host.HostID == id
@@ -2291,7 +2279,7 @@ type Socket struct { // a set option is required, an unset one best-effort
     ReceiveBuffer, SendBuffer int                       // 0: the OS's
 }
 type Metadata struct {
-    Mode                   cql.Option[metadata.Mode] // unset: ModeFull
+    Mode                   metadata.Mode             // zero: ModeFull
     Keyspaces              []string                  // empty: all
     Refresh, ServerTimeout cql.Option[time.Duration] // unset: 60s, derived from Timeout on ScyllaDB
     Timeout                time.Duration             // 0: 31s
@@ -2311,7 +2299,6 @@ type PerShard struct {
 }
 type PerHost struct{ Connections int } // 0: 1; never the shard-aware port
 type PortRange struct{ First, Last uint16 }
-func NewProfile() *ProfileBuilder
 func Off() cql.Option[time.Duration] // cql.Some(time.Duration(0))
 func NewTLSFileSource(base *tls.Config, files TLSFiles, interval time.Duration) (*TLSFileSource, error) // 0: one minute
 type ClientRoute struct { ConnectionID, Hostname string }
@@ -2326,7 +2313,7 @@ Configuration covers autodiscovery, timeouts, pools/shards/source ports,
 DNS/dial hooks, TLS, auth-provider exchanges, LZ4/Snappy, coalescing/socket
 options, address translation/filtering/client routes, startup identity and
 configuration reporting, metadata scope/events/agreement,
-profiles/retry/speculation, observers/logger and timestamp generation. The
+execution defaults (retry, speculation), observers/logger and timestamp generation. The
 native protocol version is not a setting: it comes from the session's dialect. TLS uses Go crypto/tls,
 validates host/CA by default, and never downgrades after a TLS failure unless
 `TLS.Fallback` allows a one-way fallback for nodes that do not speak
@@ -2548,8 +2535,8 @@ and reconnect policy; it never extends the spent attempt or caller deadline.
 
 ## Struct mapping, documentation and stopping iteration
 
-Public Statement, cql.StreamStatement, execopt.Options, execopt.PrepareOptions, execopt.StreamOptions and
-Profile records expose their fields directly in package documentation.
+Public Statement, cql.StreamStatement, execopt.Options, execopt.PrepareOptions and execopt.StreamOptions
+records expose their fields directly in package documentation.
 execopt.CompiledOptions.Values returns public execopt.Options. The high-level codec and observer
 interfaces expose their methods; lower-level plan contracts are documented in
 docs/source/custom-codecs.md. Facade adapters copy settings only, never payloads

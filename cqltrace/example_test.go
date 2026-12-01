@@ -110,8 +110,8 @@ func Example_slowQueries() {
 			}()
 		}
 	}}
-	profile := config.NewProfile().WithCQLTraceSampler(func(routing.Info) bool { return requests.Add(1)%100 == 0 })
-	cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithObserver(hooks).WithDefaultProfile(profile).Build()
+	sample := func(routing.Info) bool { return requests.Add(1)%100 == 0 }
+	cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithObserver(hooks).WithDefaults(execopt.Options{CQLTraceSampler: sample}).Build()
 	if err != nil {
 		log.Fatal(err)
 	}

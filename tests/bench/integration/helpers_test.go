@@ -410,9 +410,9 @@ func newFixtureConfig(hosts []string, skip fixtureParts, opts ...func(*config.Co
 	if skip&fixtureAgreement == 0 {
 		b.WithSchemaChange(config.SchemaChange{Poll: 200 * time.Millisecond, Timeout: 2 * time.Minute})
 	}
-	profile := config.NewProfile()
-	fixtureProfileExcept(profile, skip)
-	b.WithDefaultProfile(profile)
+	var defaults execopt.Options
+	fixtureDefaultsExcept(&defaults, skip)
+	b.WithDefaults(defaults)
 	if *flagRunAuthTest && skip&fixtureAuth == 0 {
 		b.WithAuth(auth.Password("cassandra", "cassandra"))
 	}
@@ -444,35 +444,31 @@ func newFixtureConfig(hosts []string, skip fixtureParts, opts ...func(*config.Co
 	return b
 }
 
-// editDefaultProfile replaces b's default profile with that profile changed
-// by edit, deriving it from the profile b builds with
-// config.Config.DefaultProfile and config.Profile.Builder.
-func editDefaultProfile(b *config.ConfigBuilder, edit func(*config.ProfileBuilder)) *config.ConfigBuilder {
+// editDefaults replaces b's execution defaults with those defaults changed
+// by edit, deriving them from the ones b builds with config.Config.Defaults.
+func editDefaults(b *config.ConfigBuilder, edit func(*execopt.Options)) *config.ConfigBuilder {
 	cfg, err := b.Build()
 	if err != nil {
-		panic(fmt.Errorf("derive the default profile: %w", err))
+		panic(fmt.Errorf("derive the execution defaults: %w", err))
 	}
-	p := cfg.DefaultProfile().Builder()
-	edit(p)
-	return b.WithDefaultProfile(p)
+	defaults := cfg.Defaults()
+	edit(&defaults)
+	return b.WithDefaults(defaults)
 }
 
-// fixtureProfileExcept applies the fixture's profile choices, except skip.
-func fixtureProfileExcept(p *config.ProfileBuilder, skip fixtureParts) {
+// fixtureDefaultsExcept applies the fixture's execution defaults, except
+// skip.
+func fixtureDefaultsExcept(o *execopt.Options, skip fixtureParts) {
 	if skip&fixtureConsistency == 0 {
-		p.WithConsistency(cql.ConsistencyQuorum)
+		o.Consistency = cql.Some(cql.ConsistencyQuorum)
 	}
 	if skip&fixtureTimeout == 0 {
-		p.WithExecutionTimeout(*flagTimeout)
+		o.ExecutionTimeout = cql.Some(*flagTimeout)
 	}
 	if skip&fixtureRetry == 0 {
-		p.WithRetry(retry.Safe{MaxAttempts: max(1, *flagRetry+1)})
+		o.Retry = retry.Safe{MaxAttempts: max(1, *flagRetry+1)}
 	}
 }
-
-// fixtureProfile applies the integration flags to a profile. createV2Cluster
-// uses it for the default profile; tests use it for per-query profiles.
-func fixtureProfile(p *config.ProfileBuilder) { fixtureProfileExcept(p, 0) }
 
 // fixtureClientTLS returns the integration client's certificate and CA.
 func fixtureClientTLS() *tls.Config {
@@ -570,8 +566,8 @@ func createV2SessionFromConfig(b *config.ConfigBuilder, t testing.TB, tabletsDis
 	initKeyspaceOnce.GetOnce("v2:" + keyspace).Do(func() {
 		// Keyspace creation uses a fresh fixture config: the test's own
 		// choices may not reach a working cluster.
-		bootstrap := mustBuild(t, editDefaultProfile(createV2ClusterWithout(fixtureTimeout).WithKeyspace("system"),
-			func(p *config.ProfileBuilder) { p.WithExecutionTimeout(30 * time.Second) }))
+		bootstrap := mustBuild(t, editDefaults(createV2ClusterWithout(fixtureTimeout).WithKeyspace("system"),
+			func(o *execopt.Options) { o.ExecutionTimeout = cql.Some(30 * time.Second) }))
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		session, err := gocql.Connect(ctx, bootstrap)

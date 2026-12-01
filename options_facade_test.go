@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/execopt"
@@ -131,19 +130,13 @@ func roundTripOptions(t *testing.T, o execopt.Options) execopt.Options {
 // Keep public records and their implementation counterparts synchronized as
 // settings are added. Private execution hooks deliberately stay internal.
 func TestPublicOptionFields(t *testing.T) {
-	// config.Profile reads each setting with a method of the field's name.
-	profile, internalProfile := reflect.TypeFor[config.Profile](), reflect.TypeFor[implSettings.Profile]()
+	// Every execution default is a field of execopt.Options, which
+	// config.ConfigBuilder.WithDefaults takes and Session.Defaults returns.
+	options, internalProfile := reflect.TypeFor[execopt.Options](), reflect.TypeFor[implSettings.Profile]()
 	for i := range internalProfile.NumField() {
 		if f := internalProfile.Field(i); f.IsExported() {
-			if _, ok := profile.MethodByName(f.Name); !ok {
-				t.Errorf("%s has no method %s", profile, f.Name)
-			}
-		}
-	}
-	for i := range profile.NumMethod() {
-		if m := profile.Method(i); m.Name != "Builder" {
-			if _, ok := internalProfile.FieldByName(m.Name); !ok {
-				t.Errorf("%s is missing %s", internalProfile, m.Name)
+			if _, ok := options.FieldByName(f.Name); !ok {
+				t.Errorf("%s has no field %s", options, f.Name)
 			}
 		}
 	}

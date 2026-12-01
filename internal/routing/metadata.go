@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync/atomic"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -394,7 +395,7 @@ func (m *MetadataSnapshot) Token(keyspace, table string, key ...cql.Value) (int6
 	if len(key) != len(columns) {
 		return 0, cqltype.TypeValidation("partition key", "%s.%s takes %d components, got %d", keyspace, table, len(columns), len(key))
 	}
-	p := data.InternalPartitioners[partitioner]
+	p := LookupPartitioner(data.InternalPartitioners, partitioner)
 	if p == nil {
 		return 0, cqltype.TypeValidation("partitioner", "no configured partitioner for %q", partitioner)
 	}
@@ -588,7 +589,8 @@ type SnapshotState struct {
 	InternalDiagnostics    []error
 	InternalPlacementEpoch uint64
 	InternalGeneration     uint64
-	// InternalMode is the metadata mode the snapshot was built under.
+	// InternalMode is the metadata mode the snapshot was built under. Its
+	// zero value is metadata.ModeFull: an empty snapshot sets ModeNone.
 	InternalMode metadata.Mode
 }
 
@@ -601,4 +603,19 @@ type HostSnapshot = metadata.HostSnapshot
 type Span struct {
 	Replicas   []Target
 	Start, End int64
+}
+
+// LookupPartitioner returns the partitioner of registry for the class name a
+// table or system.local.partitioner names: the one registered under the full
+// name, else the one registered under its last dot-separated segment, so
+// "Custom" also serves "com.example.Custom". It returns nil when neither is
+// registered.
+func LookupPartitioner(registry map[string]routing.TokenPartitioner, name string) routing.TokenPartitioner {
+	if p := registry[name]; p != nil {
+		return p
+	}
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		return registry[name[i+1:]]
+	}
+	return nil
 }

@@ -122,8 +122,8 @@ type RequestStart struct {
 	// resolved it; cql.Unpaged asks for the whole result in one page.
 	PageSize int
 	// CQLTrace reports that the request's attempts ask the cluster to record
-	// CQL trace sessions, by execopt.Options.CQLTrace or by the profile's
-	// config.Profile.CQLTraceSampler.
+	// CQL trace sessions, by execopt.Options.CQLTrace or by a
+	// CQLTraceSampler, the call's or the session's default.
 	CQLTrace bool
 	// Prepared reports that the request runs a prepared statement, by its
 	// prepared ID; it is false for CQL text sent unprepared and for a

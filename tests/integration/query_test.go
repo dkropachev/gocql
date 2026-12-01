@@ -541,7 +541,7 @@ func TestQuery(t *testing.T) {
 			defer cassandraDDL(t, session, "DROP KEYSPACE "+ks)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s.%s(id int PRIMARY KEY,value text)", ks, table))
 			write := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id,value) VALUES(?,?)", table), execopt.PrepareOptions{Keyspace: ks})
-			_, err := write.Exec(context.Background(), []cql.Value{cql.IntValue(1), cql.TextValue("text")}, )
+			_, err := write.Exec(context.Background(), []cql.Value{cql.IntValue(1), cql.TextValue("text")})
 			require.NoError(t, err)
 			prepared := cassandraPrepared(t, session, cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: "SELECT * FROM " + table, Params: cql.NoParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{Keyspace: ks})
 			for _, row := range []cql.DynamicRow{cassandraReadOne(t, session, prepared, cql.EmptyParams{}, execopt.Options{}), cassandraUnpreparedOne(t, session, "SELECT * FROM "+ks+"."+table, cql.DynamicRows, execopt.Options{})} {

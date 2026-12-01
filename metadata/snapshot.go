@@ -141,7 +141,8 @@ func (s *Snapshot) ClusterName() string {
 // under ModeKeyspaces keyspaces without what is in them, and under ModeFull
 // keyspaces with their tables, views, types, functions, aggregates and
 // indexes. config.Metadata.Keyspaces limits ModeKeyspaces
-// and ModeFull to the keyspaces it names.
+// and ModeFull to the keyspaces it names. The nil or zero Snapshot reports
+// ModeNone, since it holds no schema.
 func (s *Snapshot) Mode() Mode {
 	if s.empty() {
 		return ModeNone

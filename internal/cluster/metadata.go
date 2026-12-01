@@ -202,7 +202,7 @@ func (s *Core) ConfigureV2Peripheral(config settings.Config) {
 func (s *Core) Metadata() *routing.MetadataSnapshot {
 	p := s.Peripheral()
 	if p == nil {
-		return routing.NewMetadataSnapshot(routing.SnapshotState{})
+		return routing.NewMetadataSnapshot(routing.SnapshotState{InternalMode: metadata.ModeNone})
 	}
 	if snapshot := p.InternalSnapshot.Load(); snapshot != nil {
 		return snapshot
@@ -427,7 +427,7 @@ func (s *Core) tryPublishV2Metadata() bool {
 	// descriptors. Invalid tokens were rejected before ring construction.
 	if routing.SnapshotData(m).InternalPartitioner != "" && validTokens {
 		partitioner := routing.SnapshotData(m).InternalPartitioner
-		if config.Partitioners[routing.SnapshotData(m).InternalPartitioner] != nil {
+		if routing.LookupPartitioner(config.Partitioners, routing.SnapshotData(m).InternalPartitioner) != nil {
 			partitioner = "Murmur3Partitioner"
 		}
 		ring, err := InternalNewTokenRing(partitioner, replicaHosts)
@@ -451,7 +451,7 @@ func (s *Core) tryPublishV2Metadata() bool {
 	}
 	for keyspace, ks := range routing.SnapshotData(m).InternalKeyspaces {
 		for table, t := range ks.Tables {
-			if t != nil && t.Options.Partitioner != "" && config.Partitioners[t.Options.Partitioner] == nil {
+			if t != nil && t.Options.Partitioner != "" && routing.LookupPartitioner(config.Partitioners, t.Options.Partitioner) == nil {
 				routing.SnapshotData(m).InternalDiagnostics = append(routing.SnapshotData(m).InternalDiagnostics, cqltype.TypeValidation("partitioner", "unknown partitioner %q for %s.%s; token routing disabled", t.Options.Partitioner, keyspace, table))
 			}
 		}

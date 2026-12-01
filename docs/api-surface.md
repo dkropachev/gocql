@@ -92,7 +92,7 @@ a stream's receive mode.
   and each call passes a pointer to the frozen result. `Prepared.With`
   returns a view whose calls use given defaults instead of the session's;
   options passed to a call are laid over them field by field, so the order,
-  lowest first, is the session's profile, the view's fields, then the
+  lowest first, is the session's defaults, the view's fields, then the
   call's. The combination is compiled once and cached
   in a few slots on the view, keyed by the call's compiled options, so a warm
   call allocates nothing, also when one set of options is shared by many
@@ -148,8 +148,8 @@ page state. Explicit paging is the pages column only.
   exception: it is a `RunPage` argument, because a paginated endpoint takes it
   from each request, and an option would mean compiling options per request.
   Zero uses the resolved page size. Unpaged execution is the page size
-  `cql.Unpaged`, as an option, as that argument or as a profile's `PageSize`;
-  all three are `int`. Prefetch, in `execopt.Options`, is a `cql.Option[bool]`:
+  `cql.Unpaged`, as an option, as that argument or as a session default
+  (`config.ConfigBuilder.WithDefaults`); all three are `int`. Prefetch, in `execopt.Options`, is a `cql.Option[bool]`:
   unset keeps the default, and a set value turns prefetch on or off.
 - The none column (`Exec`, `UnpreparedExec`, `Batch.Exec`) rejects a statement
   or batch the driver knows to be conditional with `cqlerr.ErrConditionalExec`

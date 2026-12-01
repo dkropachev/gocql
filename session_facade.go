@@ -46,7 +46,7 @@ func (s *Session) Dialect() config.Dialect {
 // immutable and safe to share between goroutines. At most one execopt.PrepareOptions
 // may be passed; omitting it uses the session keyspace and any eligible host.
 // Prepare is bounded, as a one-page execution is, by ctx and the session's
-// default profile PageTimeout (30s by default) and ExecutionTimeout, whichever expires
+// default PageTimeout (30s by default) and ExecutionTimeout, whichever expires
 // first. Concurrent calls for the same statement and
 // keyspace share one PREPARE; a call never fails because another caller's
 // context ended.
@@ -295,20 +295,26 @@ func (s *Session) Closed() bool { return s.internal().Closed() }
 // Metadata returns the current immutable cluster metadata snapshot.
 func (s *Session) Metadata() *metadata.Snapshot { return s.internal().Metadata().Public() }
 
-// DefaultProfile returns a copy of the session's default profile
-// (config.ConfigBuilder.WithDefaultProfile), the one every execution starts
-// from. To change some settings for some executions, set the matching
-// execopt.Options fields; the settings they leave unset stay the session's:
+// Defaults returns the session's execution defaults
+// (config.ConfigBuilder.WithDefaults), which every execution starts from,
+// with every field that can be a default set: Consistency,
+// SerialConsistency, ExecutionTimeout, PageTimeout, PageSize, Prefetch,
+// Idempotent, Retry, Routing and Speculation, and CQLTraceSampler when the
+// session has one. To change some settings for some executions, set the
+// matching execopt.Options fields; the settings they leave unset stay the
+// session's:
 //
 //	options, err := session.CompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
 //
-// A zero Session returns the driver's default profile.
-func (s *Session) DefaultProfile() config.Profile {
+// To start another configuration from this session's defaults, change the
+// returned options and pass them to config.ConfigBuilder.WithDefaults. A
+// zero Session returns the driver's defaults.
+func (s *Session) Defaults() execopt.Options {
 	p := s.internal().DefaultProfile()
 	if p == nil {
-		return implSettings.InternalProfileToPublic[config.Profile](implSettings.InternalDefaultProfile())
+		p = implSettings.DefaultConfig().DefaultProfile
 	}
-	return implSettings.InternalProfileToPublic[config.Profile](*p)
+	return implSettings.InternalDefaultsToPublic[execopt.Options](p)
 }
 
 // Metrics returns a copy of the session's counters; see package metrics.

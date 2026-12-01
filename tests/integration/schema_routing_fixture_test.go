@@ -23,7 +23,7 @@ func v2SchemaRoutingName(t testing.TB) string {
 func v2ConfigureRouting(t testing.TB, cfg *config.ConfigBuilder, options routing.Options) routing.Policy {
 	t.Helper()
 	policy := routing.NewPolicy(options)
-	editDefaultProfile(cfg, func(p *config.ProfileBuilder) { p.WithRouting(policy) })
+	editDefaults(cfg, func(o *execopt.Options) { o.Routing = policy })
 	return policy
 }
 

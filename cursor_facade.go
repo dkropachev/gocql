@@ -213,7 +213,7 @@ func (r Page[R]) Remaining() int { return (implSession.PageHandle[R])(r).Remaini
 // execopt.StreamOptions.MaxGrowBytes. Output survives Close and is
 // overwritten when its destination is reused. Concurrent NextInto is rejected.
 //
-// The profile's ExecutionTimeout, none by default, bounds the whole stream, the time
+// The ExecutionTimeout, none by default, bounds the whole stream, the time
 // the caller spends between rows included; PageTimeout, 30s by default,
 // bounds each page. See execopt.StreamOptions for what a page covers.
 //

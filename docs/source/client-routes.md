@@ -7,7 +7,8 @@ the cluster publishes for it. Each call replaces the whole setting, and
 (`WithTLS`) routed connections dial each route's `tls_port`, otherwise its
 `port`. `Build` rejects an empty or repeated connection ID and client
 routes together with `WithAddressTranslator`, and `Build` with a Cassandra
-dialect fails with `*cqlerr.UnsupportedSettingError`.
+dialect fails with a `*cql.ValidationError` wrapping a
+`*cqlerr.UnsupportedSettingError`.
 
 <!-- snippet
 var tlsConfig *tls.Config

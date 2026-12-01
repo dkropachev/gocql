@@ -46,7 +46,7 @@ Workers reject overlap (an open handle, or another goroutine's call) with
 captured parameters through drain. `worker.Close()` stops a worker at once, and
 `worker.Wait(ctx)` waits for its drain.
 
-`execopt.Options` overlays the selected profile using explicit `Option[T]` values for
+`execopt.Options` overlays the session's defaults using explicit `Option[T]` values for
 settings where zero is meaningful. It carries consistency, paging, tracing,
 custom payload, idempotence and host/shard targeting. The driver classifies
 each statement as ordinary or conditional; conditional requests send no
@@ -138,17 +138,17 @@ For execution options:
   returns a view of the statement whose calls use them; the view shares the
   preparation, and options passed to a call are laid over its defaults field
   by field: a view that speculates and a call that sets `CQLTrace` do both.
-  The order, lowest first, is the session's profile, the view's fields, then
+  The order, lowest first, is the session's defaults, the view's fields, then
   the call's. A field none of them sets keeps the session's value.
 - Use a request context deadline for a per-request time limit.
 
 Compiled options snapshot explicit overrides and the originating session's defaults.
 On another session, the original overrides are resolved against that session's
-defaults on every call. Set an explicit profile when you need identical profile
-settings across sessions. Policies and observers remain shared objects and must
+defaults on every call. Set every field you need identical across sessions
+explicitly. Policies and observers remain shared objects and must
 support concurrent use.
 
-Compiling options snapshots custom payloads and profiles and precomputes request
+Compiling options snapshots custom payloads and the session's defaults and precomputes request
 parameters. Keep recurring compiled options alongside prepared statements rather
 than rebuilding them per call. A worker's options remain fixed for its lifetime.
 Normal default timestamps already vary per execution. A statement whose

@@ -12,7 +12,7 @@ statements. The data vocabulary (statements, types, codecs, values and
 consistency levels) lives in `github.com/scylladb/gocql/v2/cql`,
 including the streaming decoders that write into caller storage (`cql.Stream*`)
 and the values typed by metadata at run time (`cql.Value`, `cql.DynamicRows`).
-Session configuration and execution profiles are in `config`.
+Session configuration, its execution defaults included, is in `config`.
 Cluster metadata (topology and schema) is in `metadata`, host selection in `routing`, authentication
 in `auth`, addressing and dialing in `endpoint`, observation in `observe`, and
 errors in `cqlerr`. The repository has one Go
@@ -168,8 +168,8 @@ compressor import.
 
 ## Configuration and extensions
 
-Package `config` holds the session configuration. `config.New` and
-`config.NewProfile` setters store the latest value, including invalid
+Package `config` holds the session configuration. `config.New`
+setters store the latest value, including invalid
 values. `Build` validates the final settings and reports the first error;
 correcting a setting and building again clears that error. Nil optional
 providers remove overrides. A zero timeout is the default for a bound the
@@ -180,8 +180,9 @@ off, such as a stall timeout.
 TLS with a `config.TLS` holding a `crypto/tls` config, authentication with
 `auth.Password`, `auth.PasswordFunc` for rotating credentials, or an
 `auth.Provider`, and
-routing/retry/speculation through `WithDefaultProfile`, and per execution
-through the `Routing`, `Retry` and `Speculation` fields of `execopt.Options`.
+routing/retry/speculation through the `Routing`, `Retry` and `Speculation`
+fields of `execopt.Options`: for the whole session with `WithDefaults`, which
+`Session.Defaults` reads back, and per execution.
 Per-execution settings are written as plain `execopt.Options` values (package
 `github.com/scylladb/gocql/v2/execopt`), for example
 `execopt.Options{PageSize: 100}`, and compiled once into `execopt.CompiledOptions`,

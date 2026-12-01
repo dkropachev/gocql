@@ -262,7 +262,7 @@ func TestRouting(t *testing.T) {
 			}
 			cluster := newFixtureConfig(clusterHosts[:1], 0)
 			rr := routing.NewPolicy(routing.Options{NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true})
-			editDefaultProfile(cluster, func(p *config.ProfileBuilder) { p.WithRouting(rr) })
+			editDefaults(cluster, func(o *execopt.Options) { o.Routing = rr })
 			// we'll filter out the second host
 			filtered := clusterHosts[1]
 			cluster.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.Address.Addr().String() != filtered })
@@ -295,7 +295,7 @@ func TestRouting(t *testing.T) {
 			}
 			cluster := createV2Cluster()
 			rr := routing.NewPolicy(routing.Options{NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true})
-			editDefaultProfile(cluster, func(p *config.ProfileBuilder) { p.WithRouting(rr) })
+			editDefaults(cluster, func(o *execopt.Options) { o.Routing = rr })
 			// we'll filter out the second host
 			filtered := clusterHosts[1]
 			cluster.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.Address.Addr().String() != filtered })
@@ -428,7 +428,7 @@ func TestRouting(t *testing.T) {
 			v2ConfigureRouting(t, cluster, routing.Options{FixedReplicaOrder: true, NoLeaderAware: true})
 			// The rows are read back at ONE from whichever replica the tablet
 			// routes to: write them at ALL so a lagging replica cannot miss one.
-			editDefaultProfile(cluster, func(p *config.ProfileBuilder) { p.WithConsistency(cql.ConsistencyAll) })
+			editDefaults(cluster, func(o *execopt.Options) { o.Consistency = cql.Some(cql.ConsistencyAll) })
 			session := createV2SessionFromConfig(cluster, t, false)
 			defer session.Close()
 			supported, err := v2TabletsSupported(ctx, session)
@@ -782,7 +782,7 @@ func TestRouting(t *testing.T) {
 			session := createV2SessionFromConfig(createV2ClusterWithout(fixtureConsistency, func(c *config.ConfigBuilder) {
 				c.WithPool(config.PerHost{Connections: 1})
 				// The row is read back at ONE: write it at ALL so any replica has it.
-				editDefaultProfile(c, func(p *config.ProfileBuilder) { p.WithPageSize(1).WithConsistency(cql.ConsistencyAll) })
+				editDefaults(c, func(o *execopt.Options) { o.PageSize = 1; o.Consistency = cql.Some(cql.ConsistencyAll) })
 			}), t, false)
 			defer session.Close()
 			conns := waitForHostConns(t, session)

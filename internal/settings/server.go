@@ -90,7 +90,7 @@ func ScyllaOnly(c *Config, setting string) error {
 	if c.Server != ServerCassandra {
 		return nil
 	}
-	return &UnsupportedSettingError{Setting: setting, Reason: "only the ScyllaV4 dialect supports it, and the session's dialect is " + DialectName(c.Server, c.Protocol)}
+	return UnsupportedSetting(setting, "only the ScyllaV4 dialect supports it, and the session's dialect is "+DialectName(c.Server, c.Protocol))
 }
 
 // ProtocolV5Only reports a setting that only native protocol 5 (the
@@ -101,5 +101,5 @@ func ProtocolV5Only(c *Config, setting string) error {
 	if c.Protocol != 4 {
 		return nil
 	}
-	return &UnsupportedSettingError{Setting: setting, Reason: "only the CassandraV5 dialect supports it, and the session's dialect is " + DialectName(c.Server, c.Protocol)}
+	return UnsupportedSetting(setting, "only the CassandraV5 dialect supports it, and the session's dialect is "+DialectName(c.Server, c.Protocol))
 }

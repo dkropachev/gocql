@@ -31,7 +31,7 @@ not say whether a retry is safe; combine it with the execution status.
 `KindTimeout` means the server or the driver gave up waiting. The errors of
 that kind a caller sees are:
 
-- `cqlerr.ErrRequestTimeout`: the profile's `PageTimeout` or `ExecutionTimeout`, or the
+- `cqlerr.ErrRequestTimeout`: the default or `execopt.Options` `PageTimeout` or `ExecutionTimeout`, or the
   one `execopt.Options` set, ran out. It also matches `context.DeadlineExceeded`.
 - `cqlerr.ErrTimeoutNoResponse`: an attempt got no response from its
   connection in time.
@@ -56,11 +56,11 @@ agreement then failed is not retryable (see Schema agreement below).
 This is the rule `retry.Attempt.Retryable()` applies.
 The idempotence is the one the driver
 resolved for the request (`execopt.Options.Idempotent`, else the
-statement's or the profile's), kept in `ExecutionError.Idempotent`, so the
+statement's or the session's default), kept in `ExecutionError.Idempotent`, so the
 caller does not restate it. It reads the error a call returns; a retry
 policy's `retry.Attempt.Err` holds no `ExecutionError`, so a policy calls
 `Attempt.Retryable()` instead. A retry loop needs nothing else, but note
-that the profile's retry policy has already retried each request:
+that the retry policy has already retried each request:
 
 <!-- snippet
 var insert *gocql.Prepared[int32, cql.EmptyRow]
@@ -275,7 +275,21 @@ if connect, ok := errors.AsType[*cqlerr.ConnectError](err); ok {
 }
 ```
 
-An invalid cluster config returns a `*cql.ValidationError` naming the field.
+An invalid configuration fails `config.ConfigBuilder.Build`,
+`Session.CompileOptions` or `Prepare` with a `*cql.ValidationError` whose
+`Field` names the setter or option, so one `errors.As` for
+`*cql.ValidationError` covers every configuration error. A setting the
+session's dialect cannot honor, such as `WithClientRoutes` on Cassandra,
+wraps a `*cqlerr.UnsupportedSettingError` that says why, which also
+matches `errors.ErrUnsupported`:
+
+```go
+if _, err := config.New(config.CassandraV4, "10.0.0.1").WithClientRoutes(config.ClientRoute{ConnectionID: "c1"}).Build(); err != nil {
+	if invalid, ok := errors.AsType[*cql.ValidationError](err); ok {
+		log.Printf("fix %s: %v (dialect: %t)", invalid.Field, err, errors.Is(err, errors.ErrUnsupported))
+	}
+}
+```
 
 ## Decoding
 

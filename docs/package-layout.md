@@ -181,7 +181,9 @@ documented methods.
 ### `config` (layer 3)
 
 - **Contains:** `ConfigBuilder`, `Config`, `Dialect` and its values,
-  `ProfileBuilder`, `Profile`, `ClientRoutes` and `TLSFileSource`. The dialect
+  `ClientRoutes` and `TLSFileSource`. The session's execution defaults are an
+  `execopt.Options` (`ConfigBuilder.WithDefaults`), so `config` imports
+  `execopt`, both of layer 3; `execopt` never imports `config`. The dialect
   is a setting: `New` takes it, and `Build` validates the other settings
   against it. It is layer 3
   because the engine never imports it: `Connect` turns a `Config` into engine
@@ -257,7 +259,8 @@ documented methods.
   and the functions a custom policy picks with (`PlanOf`, `HostPlan`,
   `ReplicaPlan`, `FilterHosts`, `PlanFor`, and the `PlanFunc` adapter). The built-in policies are the session's: `NewPolicy`
   returns a `*Builtin` that builds the session's policy on first use, and
-  invalid options fail the profile's `Build` and the policy's `Validate`.
+  invalid options fail `config.ConfigBuilder.Build`, `Session.CompileOptions`
+  and the policy's `Validate`.
 - **Must not contain:** pool handles or connection state.
 - **Future:** vector-search or other workload-specific placement as further
   `Options` or policies.

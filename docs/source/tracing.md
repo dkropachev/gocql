@@ -8,7 +8,8 @@ OpenTelemetry, records what the driver did, in your own tracing system.
 
 Set `execopt.Options.CQLTrace` and the cluster records a trace session of every
 attempt in `system_traces`. To trace a sample of the traffic instead, give
-the profile a sampler with `config.ProfileBuilder.WithCQLTraceSampler`: the
+the session's defaults a sampler, the `CQLTraceSampler` of `execopt.Options`
+passed to `config.ConfigBuilder.WithDefaults`, or set it on some executions: the
 driver asks it once per request, with the request's `routing.Info`, and
 traces the request when it returns true. `Result.CQLTraces` lists the
 sessions in the order the attempts finished, page after page. Each
@@ -50,7 +51,7 @@ did, and is false when `ctx` or the 10s ended first. A `cqltrace.Fetcher`
 changes that wait with `Settle` (negative skips it), `MaxWait` (negative
 leaves only `ctx` to bound it), `Poll`, the poll interval (zero or negative
 means 100ms), and the read consistency. Its reads are never CQL traced
-themselves, so a profile's sampler is not asked about them, and they never
+themselves, so no sampler is asked about them, and they never
 speculate.
 When `ctx` ends or `MaxWait` passes before the session is ready, the error
 matches `cqltrace.ErrNotReady`, since a session the cluster never wrote, as

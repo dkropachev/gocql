@@ -47,7 +47,8 @@ import (
 // counter batch, and the two cannot share an unlogged one. A counter update
 // that adds only literals is not recognized; the server rejects a wrong
 // batch of those. A batch with a counter update is never
-// sent with a client timestamp and is not idempotent through the profile,
+// sent with a client timestamp and is not idempotent through the session's
+// defaults,
 // as a counter statement is not.
 //
 // The zero Batch is a logged batch, ready to use.

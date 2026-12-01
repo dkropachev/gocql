@@ -82,7 +82,7 @@ package gocql
 		gocql.Session method (*T) Close() error
 		gocql.Session method (*T) Closed() bool
 		gocql.Session method (*T) CompileOptions(options execopt.Options) (execopt.CompiledOptions, error)
-		gocql.Session method (*T) DefaultProfile() config.Profile
+		gocql.Session method (*T) Defaults() execopt.Options
 		gocql.Session method (*T) Dialect() config.Dialect
 		gocql.Session method (*T) HostMetrics(dst []metrics.Host) []metrics.Host
 		gocql.Session method (*T) ID() cql.UUID
@@ -146,7 +146,7 @@ package config
 		config.Compression method (T) String() string
 		config.Compression method (*T) UnmarshalText(text []byte) error
 	type config.Config struct
-		config.Config method (T) DefaultProfile() config.Profile
+		config.Config method (T) Defaults() execopt.Options
 		config.Config method (T) Observer() observe.Hooks
 		config.Config method (T) String() string
 	type config.ConfigBuilder struct
@@ -162,7 +162,7 @@ package config
 		config.ConfigBuilder method (*T) WithContactPoints(contactPoints ...string) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithConviction(policy endpoint.ConvictionPolicy) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithDNSTimeout(d time.Duration) *config.ConfigBuilder
-		config.ConfigBuilder method (*T) WithDefaultProfile(profile *config.ProfileBuilder) *config.ConfigBuilder
+		config.ConfigBuilder method (*T) WithDefaults(o execopt.Options) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithDialer(dialer endpoint.Dialer) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithDiscovery(on bool) *config.ConfigBuilder
 		config.ConfigBuilder method (*T) WithErrorStatementText(maxBytes int) *config.ConfigBuilder
@@ -212,10 +212,8 @@ package config
 		config.Metadata field Refresh cql.Option[time.Duration]
 		config.Metadata field ServerTimeout cql.Option[time.Duration]
 		config.Metadata field Timeout time.Duration
-		config.Metadata field Mode cql.Option[metadata.Mode]
-	func config.MustParseCompression(s string) config.Compression
+		config.Metadata field Mode metadata.Mode
 	func config.New(dialect config.Dialect, contactPoints ...string) *config.ConfigBuilder
-	func config.NewProfile() *config.ProfileBuilder
 	func config.NewTLSFileSource(base *crypto/tls.Config, files config.TLSFiles, interval time.Duration) (*config.TLSFileSource, error)
 	const config.NoCompression config.Compression = 0
 	func config.Off() cql.Option[time.Duration]
@@ -232,33 +230,6 @@ package config
 	type config.PortRange struct
 		config.PortRange field First uint16
 		config.PortRange field Last uint16
-	type config.Profile struct
-		config.Profile method (T) Builder() *config.ProfileBuilder
-		config.Profile method (T) CQLTraceSampler() func(routing.Info) bool
-		config.Profile method (T) Consistency() cql.Consistency
-		config.Profile method (T) ExecutionTimeout() time.Duration
-		config.Profile method (T) Idempotent() bool
-		config.Profile method (T) PageSize() int
-		config.Profile method (T) PageTimeout() time.Duration
-		config.Profile method (T) Prefetch() bool
-		config.Profile method (T) Retry() retry.Policy
-		config.Profile method (T) Routing() routing.Policy
-		config.Profile method (T) SerialConsistency() cql.Consistency
-		config.Profile method (T) Speculation() retry.SpeculationPolicy
-	type config.ProfileBuilder struct
-		config.ProfileBuilder method (*T) Clone() *config.ProfileBuilder
-		config.ProfileBuilder method (*T) Validate() error
-		config.ProfileBuilder method (*T) WithCQLTraceSampler(sample func(routing.Info) bool) *config.ProfileBuilder
-		config.ProfileBuilder method (*T) WithConsistency(c cql.Consistency) *config.ProfileBuilder
-		config.ProfileBuilder method (*T) WithExecutionTimeout(d time.Duration) *config.ProfileBuilder
-		config.ProfileBuilder method (*T) WithIdempotent(on bool) *config.ProfileBuilder
-		config.ProfileBuilder method (*T) WithPageSize(rows int) *config.ProfileBuilder
-		config.ProfileBuilder method (*T) WithPageTimeout(d time.Duration) *config.ProfileBuilder
-		config.ProfileBuilder method (*T) WithPrefetch(on bool) *config.ProfileBuilder
-		config.ProfileBuilder method (*T) WithRetry(policy retry.Policy) *config.ProfileBuilder
-		config.ProfileBuilder method (*T) WithRouting(policy routing.Policy) *config.ProfileBuilder
-		config.ProfileBuilder method (*T) WithSerialConsistency(c cql.Consistency) *config.ProfileBuilder
-		config.ProfileBuilder method (*T) WithSpeculation(policy retry.SpeculationPolicy) *config.ProfileBuilder
 	const config.SchemaAgreementAllHosts config.SchemaAgreementHosts = 1
 	type config.SchemaAgreementHosts uint8
 		config.SchemaAgreementHosts method (T) String() string
@@ -1254,6 +1225,7 @@ package cqlerr
 		cqlerr.UnsupportedSettingError field Setting string
 		cqlerr.UnsupportedSettingError field Reason string
 		cqlerr.UnsupportedSettingError method (*T) Error() string
+		cqlerr.UnsupportedSettingError method (*T) Is(target error) bool
 		cqlerr.UnsupportedSettingError method (*T) Kind() cqlerr.Kind
 	func cqlerr.WithServerMessage[T cqlerr.ServerError](e T, message string, warnings ...string) T
 	type cqlerr.WriteFailureError struct
@@ -1603,9 +1575,9 @@ package metadata
 		metadata.Keyspace method (*T) ToCQL() (string, error)
 	type metadata.Mode uint8
 		metadata.Mode method (T) String() string
-	const metadata.ModeFull metadata.Mode = 2
+	const metadata.ModeFull metadata.Mode = 0
 	const metadata.ModeKeyspaces metadata.Mode = 1
-	const metadata.ModeNone metadata.Mode = 0
+	const metadata.ModeNone metadata.Mode = 2
 	func metadata.Name(cqlIdent string) string
 	type metadata.Replica struct
 		metadata.Replica field Host metadata.HostSnapshot

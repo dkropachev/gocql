@@ -35,7 +35,7 @@
 // for concurrent use and run on queries the statement keeps for them, so they
 // allocate no per-call execution state. Every call takes at most one
 // execopt.CompiledOptions, made once by Session.CompileOptions; passing none
-// uses the session's default profile, or the defaults of a view made by Prepared.With,
+// uses the session's defaults (config.ConfigBuilder.WithDefaults), or the defaults of a view made by Prepared.With,
 // over which a call's options are laid field by field. Prepared.Apply runs a
 // conditional statement and reports whether it applied.
 // Exec and Each return (cql.Result, error) and One returns (bool, cql.Result, error),

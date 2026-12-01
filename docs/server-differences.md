@@ -55,9 +55,10 @@ dialect-only feature is a setting or a server behaviour, so none can be gated
 at compile time. A setting that cannot work on another dialect fails there
 before anything is sent; one that has nothing to act on there is a
 documented no-op. Settings that the session's dialect alone decides
-fail with `cqlerr.UnsupportedSettingError` (kind `KindInvalid`), whose
-`Setting` names the feature and whose message names the dialect that supports
-it and the session's dialect. `settings.ScyllaOnly` and
+fail with a `cql.ValidationError` whose `Field` names the setter or option,
+wrapping a `cqlerr.UnsupportedSettingError` (kind `KindInvalid`, matching
+`errors.ErrUnsupported`), whose `Setting` names the feature and whose message
+names the dialect that supports it and the session's dialect. `settings.ScyllaOnly` and
 `settings.ProtocolV5Only` (`internal/settings/server.go`) build it.
 `ScyllaOnly` passes a session of `ServerAny`, which only the driver's tests
 open; `ProtocolV5Only` checks the protocol alone. A keyspace override also

@@ -222,9 +222,9 @@ type Metadata struct {
 	// error, which names the cause, before the driver gives up on it.
 	Timeout time.Duration
 	// Mode selects how much schema metadata is loaded. Loading less costs
-	// routing: the metadata.Mode values say what each mode keeps. Unset is
-	// metadata.ModeFull.
-	Mode cql.Option[metadata.Mode]
+	// routing: the metadata.Mode values say what each mode keeps. The zero
+	// Mode is metadata.ModeFull, the default.
+	Mode metadata.Mode
 }
 
 // applyMetadata sets the metadata settings from m, keeping
@@ -236,11 +236,8 @@ func applyMetadata(settings *implSettings.Config, m Metadata) error {
 	}
 	defaults := implSettings.DefaultConfig().Metadata
 	options := &settings.Metadata
-	options.Mode = defaults.Mode
-	if m.Mode.Set {
-		options.Mode = m.Mode.Value
-	}
-	if options.Mode > metadata.ModeFull {
+	options.Mode = m.Mode
+	if options.Mode > metadata.ModeNone {
 		return invalid("Metadata.Mode is unknown, %d", options.Mode)
 	}
 	keys := make(map[string]bool, len(m.Keyspaces))
@@ -277,7 +274,7 @@ func applyMetadata(settings *implSettings.Config, m Metadata) error {
 		case timeout.Value > 0 && timeout.Value >= options.RequestTimeout:
 			return invalid("Metadata.ServerTimeout must be below Metadata.Timeout (%v), so the server gives up first, got %v", options.RequestTimeout, timeout.Value)
 		case timeout.Value > 0 && settings.Server == implSettings.ServerCassandra:
-			return &implSettings.UnsupportedSettingError{Setting: "WithMetadata", Reason: "Metadata.ServerTimeout needs USING TIMEOUT, which only the ScyllaV4 dialect supports, and the session's dialect is " + implSettings.DialectName(settings.Server, settings.Protocol)}
+			return implSettings.UnsupportedSetting("WithMetadata", "Metadata.ServerTimeout needs USING TIMEOUT, which only the ScyllaV4 dialect supports, and the session's dialect is "+implSettings.DialectName(settings.Server, settings.Protocol))
 		}
 		options.ServerTimeout = timeout
 	}

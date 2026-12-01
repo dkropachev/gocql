@@ -18,7 +18,7 @@ import (
 // Target describes a request pinned with execopt.Options.Target. The session
 // routes such a request to that host itself, without consulting the Policy,
 // so a Policy's Pick and Fallback never see it set;
-// observe.RequestStart.Routing and a config.Profile.CQLTraceSampler do.
+// observe.RequestStart.Routing and an execopt.Options.CQLTraceSampler do.
 //
 // The driver fills it; its zero value describes a request with no keyspace,
 // token or target.

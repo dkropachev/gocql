@@ -45,8 +45,8 @@ type Result struct {
 	// anything, or the empty page RunPage returns for a complete PageState.
 	AchievedConsistency Option[Consistency]
 	// SpeculationSkipped reports why an execution whose options name a
-	// speculation policy (config.Profile.Speculation or
-	// execopt.Options.Speculation) started no speculative attempt because the
+	// speculation policy (execopt.Options.Speculation, of the call or of the
+	// session's defaults) started no speculative attempt because the
 	// request is not eligible, and is SpeculationNotSkipped otherwise.
 	// Streams never speculate and do not report it.
 	SpeculationSkipped SpeculationSkip

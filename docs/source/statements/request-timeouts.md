@@ -1,15 +1,16 @@
 # Deadlines and cancellation
 
-Pass a bounded context to Connect, Prepare and every execution. The profile's
-`ExecutionTimeout` and `PageTimeout`, and the per-call options, bound request execution
+Pass a bounded context to Connect, Prepare and every execution. The
+`ExecutionTimeout` and `PageTimeout` of the session's execution defaults, and
+of the per-call options, bound request execution
 separately from connect, read, write, keepalive and schema-agreement budgets.
 `PageTimeout` bounds each page fetch, retries included; `ExecutionTimeout` bounds the
 whole execution, every page and the time the caller spends between pages
-included. The default profile sets `PageTimeout` to 30s and no `ExecutionTimeout`, so a
+included. The driver's defaults set `PageTimeout` to 30s and no `ExecutionTimeout`, so a
 statement with one page, such as an `Exec`, `One` or batch, has 30s, and a
 long scan is never cut off while its loop body works: each page has 30s. Use
 the context, or `ExecutionTimeout`, for a wall-clock bound on a whole scan. A set
-`execopt.Options.ExecutionTimeout` or `PageTimeout` replaces the profile's for that
+`execopt.Options.ExecutionTimeout` or `PageTimeout` replaces the default for that
 execution, longer or shorter, and `config.Off()`, a set zero, removes it.
 The context still bounds the execution either way. When the driver's limit runs
 out, the error matches `cqlerr.ErrRequestTimeout` and reports

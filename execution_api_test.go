@@ -554,14 +554,14 @@ func TestUnpreparedCommand(t *testing.T) {
 	}
 }
 
-// TestSessionDefaultProfile reads back the default profile a session was
-// configured with, and the driver's default for a zero Session.
-func TestSessionDefaultProfile(t *testing.T) {
-	if got, want := new(Session).DefaultProfile(), defaultProfile(); got.PageSize() != want.PageSize() || got.Consistency() != want.Consistency() || got.ExecutionTimeout() != want.ExecutionTimeout() {
-		t.Fatalf("zero Session.DefaultProfile() = %+v, want the driver's default %+v", got, want)
+// TestSessionDefaults reads back the execution defaults a session was
+// configured with, and the driver's defaults for a zero Session.
+func TestSessionDefaults(t *testing.T) {
+	if got, want := new(Session).Defaults(), driverDefaults(); got.PageSize != want.PageSize || got.Consistency != want.Consistency || got.ExecutionTimeout != want.ExecutionTimeout || got.PageSize != 5000 {
+		t.Fatalf("zero Session.Defaults() = %+v, want the driver's defaults %+v", got, want)
 	}
 	cfg, err := config.New(config.ScyllaV4, "127.0.0.1").
-		WithDefaultProfile(config.NewProfile().WithPageSize(10).WithConsistency(cql.ConsistencyLocalOne).WithExecutionTimeout(3 * time.Second)).
+		WithDefaults(execopt.Options{PageSize: 10, Consistency: cql.Some(cql.ConsistencyLocalOne), ExecutionTimeout: cql.Some(3 * time.Second)}).
 		Build()
 	if err != nil {
 		t.Fatal(err)
@@ -573,16 +573,21 @@ func TestSessionDefaultProfile(t *testing.T) {
 	s, _, _ := runtimeTestSession(t, 1)
 	defer func() { _ = s.Close() }()
 	runtimeFor(s).InternalSetProfile(resolved.DefaultProfile)
-	profile := s.DefaultProfile()
-	if profile.PageSize() != 10 || profile.Consistency() != cql.ConsistencyLocalOne || profile.ExecutionTimeout() != 3*time.Second {
-		t.Fatalf("Session.DefaultProfile() = %+v, want page size 10, LOCAL_ONE, 3s", profile)
+	d := s.Defaults()
+	if d.PageSize != 10 || d.Consistency != cql.Some(cql.ConsistencyLocalOne) || d.ExecutionTimeout != cql.Some(3*time.Second) ||
+		d.PageTimeout != cql.Some(30*time.Second) || d.Prefetch != cql.Some(true) || d.Retry == nil || d.Routing == nil || d.Speculation == nil {
+		t.Fatalf("Session.Defaults() = %+v, want page size 10, LOCAL_ONE, 3s and every other default set", d)
 	}
-	// The profile is one the driver returned, so a builder derived from it
-	// validates; what the builder changes leaves the session's alone.
-	if err := profile.Builder().WithPageSize(20).Validate(); err != nil {
-		t.Fatalf("Builder of Session.DefaultProfile(): %v", err)
+	// The defaults validate as defaults and as a call's options, and
+	// changing the returned value leaves the session's alone.
+	d.PageSize = 20
+	if _, err := config.New(config.ScyllaV4, "127.0.0.1").WithDefaults(d).Build(); err != nil {
+		t.Fatalf("WithDefaults(Session.Defaults()): %v", err)
 	}
-	if again := s.DefaultProfile(); again.PageSize() != 10 {
-		t.Fatalf("Session.DefaultProfile().PageSize() = %d after changing a derived builder, want 10", again.PageSize())
+	if _, err := s.CompileOptions(d); err != nil {
+		t.Fatalf("CompileOptions(Session.Defaults()): %v", err)
+	}
+	if again := s.Defaults(); again.PageSize != 10 {
+		t.Fatalf("Session.Defaults().PageSize = %d after changing a returned copy, want 10", again.PageSize)
 	}
 }

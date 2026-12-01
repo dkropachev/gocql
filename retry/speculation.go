@@ -47,8 +47,8 @@ func (NoSpeculation) Delay(Speculation) (time.Duration, bool) { return 0, false 
 // SimpleSpeculativeExecution did with NumAttempts = MaxAttempts-1 and
 // TimeoutDelay = After. A MaxAttempts of zero or less means two.
 //
-// After must be positive. A profile (config.ProfileBuilder.WithSpeculation)
-// or an execopt.Options.Speculation that holds a FixedSpeculation, or a
+// After must be positive. An execopt.Options.Speculation, of a call or of
+// the session's defaults (config.ConfigBuilder.WithDefaults), that holds a FixedSpeculation, or a
 // pointer to one, whose After is zero or negative fails validation with a
 // cql.ValidationError of Field "FixedSpeculation.After". A zero After would start every
 // attempt at once; to hedge at once, say so with time.Nanosecond. The zero
