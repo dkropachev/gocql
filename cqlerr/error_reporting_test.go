@@ -75,11 +75,11 @@ func TestWrapperKind(t *testing.T) {
 	}
 	for _, a := range causes {
 		for _, b := range causes {
-			var hosts []HostError
+			var hosts []HostFailure
 			var errs []error
 			for _, c := range []error{a, b} {
 				if c != nil {
-					hosts = append(hosts, HostError{Address: "h", Err: c})
+					hosts = append(hosts, HostFailure{Address: "h", Err: c})
 					errs = append(errs, c)
 				}
 			}
@@ -108,7 +108,7 @@ func TestWrapperKind(t *testing.T) {
 			}
 		}
 	}
-	if got := (&ConnectError{Hosts: []HostError{{Err: NewOtherServerError(CodeBadCredentials, "")}}}).Kind(); got != KindUnauthorized {
+	if got := (&ConnectError{Hosts: []HostFailure{{Err: NewOtherServerError(CodeBadCredentials, "")}}}).Kind(); got != KindUnauthorized {
 		t.Errorf("ConnectError with rejected credentials: Kind() = %v", got)
 	}
 }
@@ -216,7 +216,7 @@ func TestServerErrorFieldText(t *testing.T) {
 
 func TestNestedPrefix(t *testing.T) {
 	t.Parallel()
-	connect := &ConnectError{Stage: StageConnectionPools, Hosts: []HostError{{Address: "h:9042", Err: ErrTimeoutNoResponse}}}
+	connect := &ConnectError{Stage: StageConnectionPools, Hosts: []HostFailure{{Address: "h:9042", Err: ErrTimeoutNoResponse}}}
 	if got := connect.Error(); strings.Count(got, "gocql: ") != 1 || !strings.HasSuffix(got, "during connection pools: h:9042: no response from server within timeout") {
 		t.Fatalf("ConnectError: %q", got)
 	}

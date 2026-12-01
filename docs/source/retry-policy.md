@@ -12,8 +12,9 @@ batch member is conditional), the kind of batch it sends (`Batch`, unset for a
 single statement), `ExecutionStatus`, which reports whether the attempt
 may have changed data (see [Errors](errors.md)), the `Target` host and shard
 it went to, the connection's `Address` and `AddrPort`, the host's
-`Datacenter` and `Rack`, the `RequestID`, `SessionID` and `Page` the observer's
-`routing.AttemptStart` reports for it, the statement's `Keyspace` and `Table`, `Elapsed`, the time
+`Datacenter` and `Rack`, its `Started` time, and the `RequestID`, `SessionID`
+and `Page`: these are the fields of the observer's `routing.AttemptStart`,
+which `retry.Attempt` embeds. It also carries the statement's `Keyspace` and `Table`, `Elapsed`, the time
 since the page's first attempt started, `Speculative`, which reports that the
 failed attempt was a speculative one, `InFlight`, the page's other
 attempts still pending, and `AttemptsStarted`, the page's attempts started so far plus
@@ -81,10 +82,15 @@ session stops even for an idempotent request, and a conditional request
 marked idempotent stops after a failure it may have executed through. The
 caller's cancellation or deadline never retries.
 
-`retry.Safe` is more conservative than `cqlerr.Retryable`, which an
-application's own retry loop uses: `Retryable` accepts any transient error
-that was not executed, or was but is idempotent, so it allows a rate-limited
-request and an idempotent write timeout, which `Safe` stops on. To retry a
+`retry.Safe` and `cqlerr.Retryable`, which an application's own retry loop
+uses, each accept errors the other rejects. `Retryable` accepts any
+transient error that was not executed, or was but is idempotent and an
+ordinary statement, so it allows a rate-limited request and an idempotent
+write timeout, which `Safe` stops on. `Safe` retries in place a read timeout
+that had enough replicas but no data, replaying even a statement not marked
+idempotent, since a read changed nothing, and moves an idempotent ordinary
+statement to the next host after a coordinator server error
+(`cqlerr.CodeServer`, `KindServer`); `Retryable` rejects both. To retry a
 rate-limited attempt in the driver, use a policy that retries it, such as a
 `retry.PolicyFunc` that returns `Next` for `cqlerr.KindRateLimited` and
 defers to `Safe` otherwise, and wrap it in `retry.Backoff` (below), so that

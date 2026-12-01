@@ -8,12 +8,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
-	"github.com/scylladb/gocql/v2/metadata"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 // Action is what the driver does after a failed attempt. The zero Action is
@@ -48,6 +47,17 @@ func (a Action) String() string {
 // Attempt describes a failed attempt. The driver fills it; policies only
 // read it.
 //
+// It embeds the routing.AttemptStart the failed attempt began with, as an
+// observer's routing.AttemptEvent does: its Started, Address and AddrPort,
+// Datacenter and Rack, RequestID and SessionID, Page, Attempt, Target,
+// Consistency and Speculative, which a policy reads as a.Attempt, a.Target
+// and so on. Target, Address, AddrPort, Datacenter and Rack are zero when
+// the attempt failed before a connection was chosen, and Datacenter and Rack
+// also when the host has not reported a location; RequestID, SessionID and
+// Page are zero when unknown. A policy can, say, retry in the local
+// datacenter only, or match its log line with the request's events by
+// SessionID and RequestID.
+//
 // Its zero value describes no failure.
 type Attempt struct {
 	// Context is the execution's context: the caller's, bounded by the
@@ -59,35 +69,7 @@ type Attempt struct {
 	Err error
 	// Keyspace and Table name the statement's table, when known.
 	Keyspace, Table string
-	// Datacenter and Rack are the location of the host the failed attempt
-	// was sent to, as in routing.AttemptStart, so that a policy can, say,
-	// retry in the local datacenter only. They are empty when Target is
-	// zero or the host has not reported a location.
-	Datacenter, Rack string
-	// Address is the host:port of the connection the failed attempt was
-	// sent on, or the socket path of a Unix socket connection, as in
-	// routing.AttemptStart.Address and cqlerr.AttemptFailure.Address. It
-	// is empty when the attempt failed before a connection was chosen.
-	Address string
-	// AddrPort is Address as an IP address and port, and the zero AddrPort
-	// for a Unix socket connection or when Address is empty.
-	AddrPort netip.AddrPort
-	// RequestID is the ID of the attempt's request, as
-	// routing.AttemptStart.RequestID reports it to the observer, so that a
-	// policy's log line can be matched with the request's events. Zero
-	// means unknown.
-	RequestID uint64
-	// SessionID identifies the session that runs the request, as
-	// routing.AttemptStart.SessionID does; RequestIDs are unique only within
-	// a session. The zero UUID means unknown.
-	SessionID cql.UUID
-	// Page is the 1-based number of the page the failed attempt fetches
-	// within its request, as in routing.AttemptStart.Page. Zero means
-	// unknown.
-	Page int
-	// Attempt is the 1-based number of the failed attempt among the page's
-	// attempts, speculative attempts included.
-	Attempt int
+	routing.AttemptStart
 	// InFlight counts the page's other attempts whose outcome the driver
 	// has not handled yet: still running, or finished but not yet reported.
 	// A policy may stop while InFlight is above zero and let one of them
@@ -100,8 +82,6 @@ type Attempt struct {
 	AttemptsStarted int
 	// Idempotent reports that the request was marked idempotent.
 	Idempotent bool
-	// Consistency is the consistency level the attempt used.
-	Consistency cql.Consistency
 	// StatementKind classifies the request's statement, or a batch's statements
 	// together: ConditionalStatement when one of them is conditional, else
 	// OrdinaryStatement. A SERIAL or LOCAL_SERIAL read is OrdinaryStatement,
@@ -115,14 +95,6 @@ type Attempt struct {
 	Batch cql.Option[cql.BatchKind]
 	// ExecutionStatus reports what this attempt may have done on the cluster.
 	ExecutionStatus cqlerr.ExecutionStatus
-	// Speculative reports that the failed attempt was a speculative one,
-	// started by the SpeculationPolicy while an earlier attempt of the same
-	// page was still running.
-	Speculative bool
-	// Target is the host, and shard, the failed attempt was sent to, as in
-	// routing.AttemptEvent.Target. It is zero when the attempt failed
-	// before a connection was chosen.
-	Target metadata.Target
 	// Elapsed is the time since the page's first attempt started, the
 	// failed attempt included, as in Speculation.Elapsed. A policy that
 	// bounds a page's retries by time reads it.

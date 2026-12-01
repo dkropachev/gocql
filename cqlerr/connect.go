@@ -8,10 +8,12 @@ import (
 	"strings"
 )
 
-// HostError is the failure to connect to one host.
+// HostFailure is the failure to connect to one host, as ConnectError.Hosts
+// lists it. It is not an error: find the ConnectError with errors.As and read
+// its Hosts, or match each Err, which ConnectError unwraps to.
 //
 // The driver returns it filled in; its zero value has no detail.
-type HostError struct {
+type HostFailure struct {
 	// Err is the reason the connection failed.
 	Err error
 	// Address is the host:port that was dialed, as configured or resolved.
@@ -52,7 +54,7 @@ type ConnectError struct {
 	// Stage names the step that failed.
 	Stage ConnectStage
 	// Hosts lists every host tried, in the order they were tried.
-	Hosts []HostError
+	Hosts []HostFailure
 }
 
 // Error names the failed stage and each host's error, listing at most the

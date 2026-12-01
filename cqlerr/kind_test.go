@@ -59,8 +59,8 @@ func TestKindOf(t *testing.T) {
 		{"function failure code", server(CodeFunctionFailure), KindServer},
 		{"closed", ErrClosed, KindClosed},
 		{"no connections", ErrNoConnections, KindConnection},
-		{"connect", &ConnectError{Stage: "s", Hosts: []HostError{{Address: "h", Err: dial}}}, KindConnection},
-		{"connect rejected credentials", &ConnectError{Stage: "s", Hosts: []HostError{{Address: "h", Err: server(CodeBadCredentials)}}}, KindUnauthorized},
+		{"connect", &ConnectError{Stage: "s", Hosts: []HostFailure{{Address: "h", Err: dial}}}, KindConnection},
+		{"connect rejected credentials", &ConnectError{Stage: "s", Hosts: []HostFailure{{Address: "h", Err: server(CodeBadCredentials)}}}, KindUnauthorized},
 		{"canceled after server error", errors.Join(server(CodeOverloaded), context.Canceled), KindCanceled},
 		{"closed over timeout", errors.Join(ErrTimeoutNoResponse, ErrClosed), KindClosed},
 		{"eof", io.ErrUnexpectedEOF, KindConnection},
@@ -117,14 +117,14 @@ func TestErrorCodeKind(t *testing.T) {
 		CodeReadTimeout: &ReadTimeoutError{}, CodeAlreadyExists: &AlreadyExistsError{},
 		CodeUnprepared: &UnpreparedError{}, CodeReadFailure: &ReadFailureError{},
 		CodeWriteFailure: &WriteFailureError{}, CodeFunctionFailure: &FunctionFailureError{},
-		CodeCASWriteUnknown: &CASWriteUnknownError{},
+		CodeCASWriteUnknown: &CASWriteUnknownError{}, CodeRateLimitReached: &RateLimitReachedError{},
 	}
 	for _, code := range []ErrorCode{
 		CodeServer, CodeProtocol, CodeBadCredentials, CodeUnavailable,
 		CodeOverloaded, CodeBootstrapping, CodeTruncate, CodeWriteTimeout,
 		CodeReadTimeout, CodeReadFailure, CodeFunctionFailure, CodeWriteFailure,
 		CodeCDCWriteFailure, CodeCASWriteUnknown, CodeSyntax, CodeUnauthorized,
-		CodeInvalid, CodeConfig, CodeAlreadyExists, CodeUnprepared, 0x7777,
+		CodeInvalid, CodeConfig, CodeAlreadyExists, CodeUnprepared, CodeRateLimitReached, 0x7777,
 	} {
 		if err, ok := typed[code]; ok {
 			if got := KindOf(err); code.Kind() != got {
@@ -148,8 +148,8 @@ func TestErrorCodeKind(t *testing.T) {
 		}
 	}
 	// A 0xF000 the server did not negotiate as its rate limit code is an
-	// OtherServerError the driver decodes, so a test can build one.
-	if got := KindOf(NewOtherServerError(CodeRateLimitReached, "")); CodeRateLimitReached.Kind() != got {
-		t.Errorf("CodeRateLimitReached: Kind() = %v, KindOf = %v", CodeRateLimitReached.Kind(), got)
+	// OtherServerError of unknown meaning.
+	if got := KindOf(&OtherServerError{code: CodeRateLimitReached}); got != KindServer {
+		t.Errorf("un-negotiated CodeRateLimitReached: KindOf = %v, want KindServer", got)
 	}
 }

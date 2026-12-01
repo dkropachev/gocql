@@ -174,7 +174,11 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 			// cancellation is the cause.
 			return failure(ctxErr)
 		}
-		decision := decideRetry(ctx, request, conn, err, attempt, consistency, attemptStatus, first, false, 0, attempt)
+		sent := started
+		if observe {
+			sent = observed
+		}
+		decision := decideRetry(ctx, request, conn, err, attempt, consistency, attemptStatus, sent, first, false, 0, attempt)
 		if decision.Action == retry.Stop {
 			return failure(err)
 		}

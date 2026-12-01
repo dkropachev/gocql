@@ -1725,7 +1725,7 @@ func Join(hooks ...Hooks) Hooks
 ```
 
 Retry types live in the public package `github.com/scylladb/gocql/v2/retry`.
-A retry policy depends on packages `cql`, `cqlerr` and `metadata` only, not on the root
+A retry policy depends on packages `cql`, `cqlerr`, `metadata` and `routing` only, not on the root
 package:
 
 ```go
@@ -1737,20 +1737,13 @@ type Attempt struct {
     Context context.Context // the execution's; carries the caller's values
     Err error
     Keyspace, Table string
-    Datacenter, Rack string // the failed attempt's host location
-    Address string // host:port or socket path, as routing.AttemptStart
-    AddrPort netip.AddrPort
-    RequestID uint64 // as routing.AttemptStart
-    Page int // 1-based, as routing.AttemptStart
-    Attempt int // 1-based, speculative attempts included
+    routing.AttemptStart // the failed attempt's Started, Address, AddrPort, Datacenter, Rack, RequestID, SessionID, Page, Attempt, Target, Consistency, Speculative
+    InFlight int // the page's other attempts whose outcome is still pending
+    AttemptsStarted int
     Idempotent bool
-    Consistency cql.Consistency
     StatementKind cql.StatementKind
     Batch cql.Option[cql.BatchKind]
     ExecutionStatus cqlerr.ExecutionStatus
-    Speculative bool // the failed attempt was speculative
-    InFlight int // the page's other attempts whose outcome is still pending
-    Target metadata.Target // the failed attempt's host and shard
     Elapsed time.Duration // since the page's first attempt started
 }
 // Transient Err, and NotExecuted or Idempotent and OrdinaryStatement; never
@@ -2385,6 +2378,9 @@ groups any error by `Kind` (`KindTimeout`, `KindUnavailable`, `KindOverloaded`,
 idempotence (`ExecutionError.Idempotent`) and statement kind
 (`OrdinaryStatement` only, as `retry.Attempt.Retryable` requires), for the
 error a call returns; a retry policy reads `retry.Attempt.Retryable()`.
+An error without an `ExecutionError`, such as `ConnectError`,
+`PartialRefreshError` or an explicit agreement's `SchemaAgreementError`, is
+retryable when its kind is transient.
 Neither retries a schema change the server applied whose agreement failed
 (a `SchemaAgreementError` with `Applied`); the caller awaits agreement
 instead. `SchemaAgreementError.Kind()` is its cause's kind.
@@ -2407,7 +2403,7 @@ which package `cql` defines. Typed driver errors include `ValidationError`,
 `SchemaChangedError` (whose `Reason` is a `SchemaChangedReason`:
 parameters, routing, statement kind or a dependency; its `Statement` follows
 `WithErrorStatementText` and its message never names it), `ServerMismatchError`, `ConnectError` (whose `Stage` is
-a `ConnectStage`: `StageControlConnection` or `StageConnectionPools`), `HostError`,
+a `ConnectStage`: `StageControlConnection` or `StageConnectionPools`), `HostFailure`,
 `PartialRefreshError`, `SchemaAgreementError`, `StreamCapabilityError` and
 `StreamCapacityError`. `cqlerr` exports only sentinels the driver returns.
 
@@ -2418,9 +2414,11 @@ codes without details are `OtherServerError`. `ErrorCode` is a typed `uint16`
 with one `CodeXxx` constant per native protocol code; it implements `error`,
 and each server error matches its own code, so
 `errors.Is(err, cqlerr.CodeOverloaded)` works through any wrapper;
-`ErrorCode.Kind()` is the kind `KindOf` reports for the code, and
+`ErrorCode.Kind()` is the kind `KindOf` reports for the code
+(`KindRateLimited` for `CodeRateLimitReached`), and
 `retry.Safe` classifies server errors by code. `NewOtherServerError`, for
-tests, panics for a code the driver always decodes into its own type. Unrecognized future server errors are `OtherServerError` and retain their code
+tests, panics for a code the driver always decodes into its own type,
+`CodeRateLimitReached` included: build a `RateLimitReachedError`. Unrecognized future server errors are `OtherServerError` and retain their code
 and message. A read or write failure's `ErrorMap` maps each failed replica's
 `netip.Addr` to a `FailureReason`, a typed `uint16` whose `String` prints the
 server's name, or the number for a code the driver does not name. Invalid lengths and metadata never panic or allocate based on

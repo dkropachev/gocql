@@ -22,7 +22,7 @@ func layers(err error) map[string]error {
 		"QueryError":           attempt,
 		"fmt.Errorf":           wrapped,
 		"ExecutionError.Err":   NewExecutionError(wrapped, MaybeExecuted, AttemptFailure{Err: other}, AttemptFailure{Err: wrapped}),
-		"ConnectError":         &ConnectError{Stage: "s", Hosts: []HostError{{Address: "a", Err: other}, {Address: "b", Err: wrapped}}},
+		"ConnectError":         &ConnectError{Stage: "s", Hosts: []HostFailure{{Address: "a", Err: other}, {Address: "b", Err: wrapped}}},
 		"PartialRefreshError":  &PartialRefreshError{Topology: other, Keyspaces: map[string]error{"ks": wrapped}},
 		"errors.Join":          errors.Join(other, wrapped),
 		"SchemaAgreementError": NewExecutionError(&SchemaAgreementError{Applied: true, Err: wrapped}, PartiallyExecuted),

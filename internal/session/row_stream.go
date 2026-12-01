@@ -754,7 +754,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			rt.countRetry(request)
 			continue
 		}
-		decision := decideRetry(pagectx, request, conn, err, attempt, consistency, attemptStatus, pageStarted, false, 0, attempt)
+		decision := decideRetry(pagectx, request, conn, err, attempt, consistency, attemptStatus, started, pageStarted, false, 0, attempt)
 		if decision.Action == retry.Stop {
 			return err
 		}

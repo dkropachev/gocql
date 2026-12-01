@@ -41,7 +41,8 @@ func TestRetryable(t *testing.T) {
 		{"unavailable", &UnavailableError{}, true},
 		{"overloaded", NewOtherServerError(CodeOverloaded, ""), true},
 		{"syntax", failed(NewOtherServerError(CodeSyntax, ""), NotExecuted, true), false},
-		{"write timeout outside a request", writeTimeout, false},
+		// Without an ExecutionError, the Kind decides.
+		{"write timeout outside a request", writeTimeout, true},
 		{"write timeout", failed(writeTimeout, MaybeExecuted, false), false},
 		{"write timeout idempotent", failed(writeTimeout, MaybeExecuted, true), true},
 		{"wrapped idempotent", fmt.Errorf("op: %w", failed(writeTimeout, MaybeExecuted, true)), true},
@@ -64,6 +65,13 @@ func TestRetryable(t *testing.T) {
 		{"schema change applied", failed(&SchemaAgreementError{Applied: true, Err: ErrRequestTimeout}, PartiallyExecuted, true), false},
 		{"schema change applied, wrapped", fmt.Errorf("op: %w", failed(&SchemaAgreementError{Applied: true, Err: ErrRequestTimeout}, PartiallyExecuted, true)), false},
 		{"schema agreement timed out", &SchemaAgreementError{Err: ErrRequestTimeout}, true},
+		{"schema agreement unauthorized", &SchemaAgreementError{Err: NewOtherServerError(CodeUnauthorized, "")}, false},
+		{"schema change applied outside a request", &SchemaAgreementError{Applied: true, Err: ErrRequestTimeout}, false},
+		{"connect unreachable", &ConnectError{Stage: StageControlConnection, Hosts: []HostFailure{{Address: "a:9042", Err: ErrConnectionClosed}}}, true},
+		{"connect no hosts", &ConnectError{Stage: StageConnectionPools}, true},
+		{"connect unauthorized", &ConnectError{Stage: StageControlConnection, Hosts: []HostFailure{{Address: "a:9042", Err: NewOtherServerError(CodeBadCredentials, "")}}}, false},
+		{"partial refresh timed out", &PartialRefreshError{Topology: ErrRequestTimeout}, true},
+		{"partial refresh closed", &PartialRefreshError{Topology: ErrClosed}, false},
 	}
 	for _, c := range cases {
 		if got := Retryable(c.err); got != c.want {

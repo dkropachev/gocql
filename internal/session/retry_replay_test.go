@@ -51,7 +51,7 @@ func TestRetryReplayEnforced(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := decideRetry(context.Background(), request(tc.idempotent, tc.kind, tc.decision), nil, timeout, 1, cql.ConsistencyOne, tc.status, time.Time{}, false, 0, 1)
+			got := decideRetry(context.Background(), request(tc.idempotent, tc.kind, tc.decision), nil, timeout, 1, cql.ConsistencyOne, tc.status, time.Time{}, time.Time{}, false, 0, 1)
 			if got.Action != tc.want {
 				t.Fatalf("decideRetry = %v, want %v", got.Action, tc.want)
 			}
@@ -80,7 +80,7 @@ func TestSafeReplaysReadTimeout(t *testing.T) {
 		if status == cqlerr.NotExecuted {
 			t.Fatal("a read timeout reports NotExecuted; the test needs an attempt that may have executed")
 		}
-		if got := decideRetry(context.Background(), r, nil, readTimeout, 1, cql.ConsistencyOne, status, time.Time{}, false, 0, 1); got.Action != tc.want {
+		if got := decideRetry(context.Background(), r, nil, readTimeout, 1, cql.ConsistencyOne, status, time.Time{}, time.Time{}, false, 0, 1); got.Action != tc.want {
 			t.Errorf("%v: decideRetry = %v, want %v", tc.kind, got.Action, tc.want)
 		}
 	}
@@ -111,13 +111,13 @@ func TestRetryHookSeesEffectiveDecision(t *testing.T) {
 	}
 	timeout := &cqlerr.WriteTimeoutError{WriteType: cqlerr.WriteTypeSimple}
 	same := retry.PolicyFunc(func(retry.Attempt) retry.Decision { return retry.Decision{Action: retry.Same} })
-	if got := decideRetry(context.Background(), request(same), nil, timeout, 1, cql.ConsistencyOne, cqlerr.NotExecuted, time.Time{}, false, 0, 1); got.Action != retry.Same {
+	if got := decideRetry(context.Background(), request(same), nil, timeout, 1, cql.ConsistencyOne, cqlerr.NotExecuted, time.Time{}, time.Time{}, false, 0, 1); got.Action != retry.Same {
 		t.Fatalf("decideRetry = %v, want Same", got.Action)
 	}
-	if got := decideRetry(context.Background(), request(same), nil, timeout, 2, cql.ConsistencyOne, cqlerr.MaybeExecuted, time.Time{}, false, 0, 2); got.Action != retry.Stop {
+	if got := decideRetry(context.Background(), request(same), nil, timeout, 2, cql.ConsistencyOne, cqlerr.MaybeExecuted, time.Time{}, time.Time{}, false, 0, 2); got.Action != retry.Stop {
 		t.Fatalf("decideRetry of a refused replay = %v, want Stop", got.Action)
 	}
-	if got := decideRetry(context.Background(), request(nil), nil, timeout, 3, cql.ConsistencyOne, cqlerr.NotExecuted, time.Time{}, false, 0, 3); got.Action != retry.Stop {
+	if got := decideRetry(context.Background(), request(nil), nil, timeout, 3, cql.ConsistencyOne, cqlerr.NotExecuted, time.Time{}, time.Time{}, false, 0, 3); got.Action != retry.Stop {
 		t.Fatalf("decideRetry without a policy = %v, want Stop", got.Action)
 	}
 	want := []call{{1, retry.Same, "request span"}, {2, retry.Stop, "request span"}, {3, retry.Stop, "request span"}}

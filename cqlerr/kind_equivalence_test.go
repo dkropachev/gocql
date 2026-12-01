@@ -163,7 +163,8 @@ func classifiedLeaves() []error {
 		&AlreadyExistsError{}, &UnpreparedError{}, &FunctionFailureError{},
 		&RateLimitReachedError{}, &RateLimitReachedError{RejectedByCoordinator: true},
 		NewOtherServerError(0x7777, ""),
-		NewOtherServerError(CodeRateLimitReached, ""),
+		// A 0xF000 the server did not negotiate as its rate limit code.
+		&OtherServerError{code: CodeRateLimitReached},
 	}
 	for _, code := range []ErrorCode{
 		CodeServer, CodeProtocol, CodeBadCredentials, CodeUnavailable,
@@ -190,13 +191,13 @@ func TestKindOfMatchesReference(t *testing.T) {
 			newQueryError(queryErrorState{InternalErr: a}),
 			newQueryError(queryErrorState{InternalErr: a, InternalPotentiallyExecuted: true}),
 			NewExecutionError(a, PartiallyExecuted),
-			&ConnectError{Stage: "s", Hosts: []HostError{{Address: "h", Err: a}}},
+			&ConnectError{Stage: "s", Hosts: []HostFailure{{Address: "h", Err: a}}},
 		)
 		for _, b := range leaves {
 			trees = append(trees,
 				errors.Join(a, b),
 				fmt.Errorf("%w: %w", a, fmt.Errorf("inner: %w", b)),
-				&ConnectError{Stage: "s", Hosts: []HostError{{Address: "h1", Err: a}, {Address: "h2", Err: b}}},
+				&ConnectError{Stage: "s", Hosts: []HostFailure{{Address: "h1", Err: a}, {Address: "h2", Err: b}}},
 				NewExecutionError(a, MaybeExecuted, AttemptFailure{Err: b}),
 			)
 		}

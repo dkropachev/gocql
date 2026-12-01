@@ -28,7 +28,7 @@ Packages fall into four layers. A package imports only from its own layer
 | 3. Surface (public) | `gocql` (root), `config`, `execopt`, `cqltrace`, `routing/routingtest`, future dialect packages | `Connect`, `Session` and its execution handles, configuration and per-execution options that the engine consumes, and dialect-only functions. Connects layer 1 to layer 2. |
 
 Layer-1 packages depend on each other in this order, lowest first: `cql`;
-`cqlerr`; `retry`; `metadata`; `routing`;
+`cqlerr`; `metadata`; `routing`; `retry`;
 `endpoint`, `auth` and `event`; `observe`. `metrics` depends on nothing.
 A new public package is layer 1 unless it is added to the layer-3 list in
 `layout_test.go`.
@@ -269,7 +269,8 @@ documented methods.
 
 - **Contains:** the retry `Policy` and its built-ins, and
   `SpeculationPolicy`. Both decide whether another
-  attempt is made.
+  attempt is made. `Attempt` embeds `routing.AttemptStart`, so `retry`
+  imports `routing`.
 - **Must not contain:** timers or attempt execution.
 
 ### `endpoint` (layer 1)

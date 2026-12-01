@@ -432,7 +432,7 @@ func (s *Core) init() error {
 	atomic.AddInt64(&left, 1)
 	// poolErrs holds why each pool that opened no connection failed.
 	var poolErrsMu sync.Mutex
-	var poolErrs []cqlerr.HostError
+	var poolErrs []cqlerr.HostFailure
 	// Pools open for the hosts the host filter accepts and the default
 	// profile's routing policy uses; a request that routes to another host
 	// opens its pool then. When the policy uses none of them, as for a
@@ -457,7 +457,7 @@ func (s *Core) init() error {
 		go func() {
 			if err := s.privateStorage.InternalPool.InternalAddHost(host); err != nil {
 				poolErrsMu.Lock()
-				poolErrs = append(poolErrs, cqlerr.HostError{Address: host.ConnectAddressAndPort(), Err: err})
+				poolErrs = append(poolErrs, cqlerr.HostFailure{Address: host.ConnectAddressAndPort(), Err: err})
 				poolErrsMu.Unlock()
 			}
 			connectedCh <- struct{}{}
@@ -496,7 +496,7 @@ func (s *Core) init() error {
 	// discovered nodes are verified by IP.
 	if s.privateStorage.InternalPool.Size() == 0 {
 		if len(poolErrs) > 0 {
-			slices.SortFunc(poolErrs, func(a, b cqlerr.HostError) int { return strings.Compare(a.Address, b.Address) })
+			slices.SortFunc(poolErrs, func(a, b cqlerr.HostFailure) int { return strings.Compare(a.Address, b.Address) })
 		}
 		// No host was eligible for a pool, or every pool failed without an
 		// error: the ConnectError lists no host.
