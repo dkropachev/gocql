@@ -165,7 +165,7 @@ func runConditionalBatch[X any](ctx context.Context, core *implCluster.Core, bat
 	// [applied] to report: reject it before sending, as ExecBatch rejects a
 	// conditional one.
 	if batch.routing.StatementKind == cql.OrdinaryStatement {
-		err := notSent(cqltype.TypeValidation("RunConditionalBatch", "batch has no conditional statement; send it with Exec"))
+		err := notSent(cqltype.TypeValidation("RunConditional", "batch has no conditional statement; send it with Exec"))
 		runtimeOf(core).describeBatch(err, batch)
 		return CASBatchRows[X]{}, err
 	}
