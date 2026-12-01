@@ -5,6 +5,7 @@ package metadata
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/internal/link"
 )
 
 // Keyspace is the schema of a keyspace: its replication and the tables,
@@ -36,12 +38,6 @@ type Keyspace struct {
 	// Views holds the materialized views by name. A view that backs a
 	// secondary index is listed in Indexes instead.
 	Views map[string]*View
-	// ConsistencyMode is ConsistencyGlobal for a ScyllaDB tablet keyspace
-	// created with consistency = 'global' (a strongly consistent keyspace),
-	// and empty otherwise. It is read only when the session's connections
-	// negotiate TABLETS_ROUTING_V2_EXPERIMENTAL, the extension that reports
-	// tablet leaders.
-	ConsistencyMode ConsistencyMode
 	// Name is the keyspace's name.
 	Name  string
 	state keyspaceState
@@ -54,17 +50,42 @@ type Keyspace struct {
 }
 
 // ConsistencyMode is the consistency option of a ScyllaDB keyspace, as
-// system_schema.scylla_keyspaces stores it. The zero ConsistencyMode is empty:
-// the keyspace is eventually consistent, as every Cassandra keyspace is.
-// Later releases may add values, so a switch over them needs a default case.
+// system_schema.scylla_keyspaces stores it, in lower case;
+// Replication.Consistency holds it. The zero ConsistencyMode is empty and
+// names no mode. Later releases may add values, so a switch over them needs
+// a default case.
 type ConsistencyMode string
 
 // The consistency modes.
 const (
+	// ConsistencyEventual is an eventually consistent keyspace, as every
+	// vnode keyspace and every Cassandra keyspace is: a keyspace
+	// created without a consistency option, or with consistency =
+	// 'eventual'.
+	ConsistencyEventual ConsistencyMode = "eventual"
 	// ConsistencyGlobal is a strongly consistent tablet keyspace, created
 	// with consistency = 'global', whose requests go to each tablet's leader.
 	ConsistencyGlobal ConsistencyMode = "global"
 )
+
+// ParseType returns the cql.DataType of schemaType, a CQL type as the schema
+// spells it, such as Column.Type, Function.ReturnType or a field type of a
+// Type: "frozen<map<text, int>>", "vector<float, 3>" or the name of a
+// user-defined type of ks, whose fields it resolves from ks.Types. It is the
+// type result metadata decodes for a column of that type. A user-defined
+// type ks does not hold, a type of another keyspace, a custom type (a quoted
+// Java class name) and malformed text are a cql.ValidationError, and so is
+// any type in a program that links no session.
+func (ks *Keyspace) ParseType(schemaType string) (cql.DataType, error) {
+	if ks == nil {
+		return cql.DataType{}, &cql.ValidationError{Field: "schema type", Err: errors.New("nil keyspace")}
+	}
+	parse, ok := link.Lookup[func(*Keyspace, string) (cql.DataType, error)](link.SchemaDataType)
+	if !ok {
+		return cql.DataType{}, &cql.ValidationError{Field: "schema type", Err: errors.New("parsing a schema type needs a session")}
+	}
+	return parse(ks, schemaType)
+}
 
 // Function returns the user-defined function name(args), where args are
 // the argument types as the server writes them, such as "int" or
@@ -306,6 +327,8 @@ type Column struct {
 	// Name is the column's name.
 	Name string
 	// Type is the column's CQL type, as the schema spells it.
+	// Snapshot.ColumnType and Keyspace.ParseType turn it into a
+	// cql.DataType.
 	Type string
 	// ComponentIndex is the column's position in the partition key or among
 	// the clustering columns; it is -1 for other columns.

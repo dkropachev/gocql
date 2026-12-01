@@ -24,7 +24,7 @@ func TestRouteUsable(t *testing.T) {
 	c.Hosts[3].Connected = false
 	m := mustSnapshot(t, c)
 	usable := map[byte]bool{}
-	for _, r := range routing.HostRoutes(m) {
+	for _, r := range slices.Collect(routing.Routes(routing.HostPlan(m))) {
 		usable[r.HostID()[15]] = r.Usable()
 	}
 	if want := map[byte]bool{1: true, 2: false, 3: true, 4: false}; !equalUsable(usable, want) {

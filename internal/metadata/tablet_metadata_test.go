@@ -81,14 +81,26 @@ func TestReadV2ScyllaKeyspacesConsistency(t *testing.T) {
 		if err := InternalReadV2ScyllaKeyspaces(context.Background(), source, keyspaces, ""); err != nil {
 			t.Fatal(err)
 		}
+		// Without V2 the consistency is unknown; with it a row states it,
+		// in lower case, and a row without one is eventual.
+		want := map[string]metadata.ConsistencyMode{"global": metadata.ConsistencyGlobal, "upper": metadata.ConsistencyGlobal, "eventual": metadata.ConsistencyEventual, "null": metadata.ConsistencyEventual, "local": "local"}
 		for name, ks := range keyspaces {
-			var want metadata.ConsistencyMode
-			if v2 && (name == "global" || name == "upper") {
-				want = metadata.ConsistencyGlobal
+			var w cql.Option[metadata.ConsistencyMode]
+			if v2 {
+				w = cql.Some(want[name])
 			}
-			if ks.ConsistencyMode != want {
-				t.Errorf("TabletsV2 %v, %s: ConsistencyMode %q, want %q", v2, name, ks.ConsistencyMode, want)
+			if ks.Replication.Consistency != w {
+				t.Errorf("TabletsV2 %v, %s: Consistency %v, want %v", v2, name, ks.Replication.Consistency, w)
 			}
+		}
+		// A keyspace without a scylla_keyspaces row, such as a vnode
+		// keyspace, is eventual over V2 too.
+		other := map[string]*metadata.Keyspace{"vnode": {Name: "vnode"}}
+		if err := InternalReadV2ScyllaKeyspaces(context.Background(), source, other, ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := other["vnode"].Replication.Consistency; got.Set != v2 || (v2 && got.Value != metadata.ConsistencyEventual) {
+			t.Errorf("TabletsV2 %v, keyspace without a row: Consistency %v", v2, got)
 		}
 	}
 }

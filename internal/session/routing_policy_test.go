@@ -214,7 +214,7 @@ func TestRoutingPolicy(t *testing.T) {
 				t.Fatal("enabled disconnected fallback", ids)
 			}
 			m = v2TestMetadata()
-			routing.SnapshotData(m).InternalKeyspaces["ks"].ConsistencyMode = "global"
+			routing.SnapshotData(m).InternalKeyspaces["ks"].Replication.Consistency = cql.Some(metadata2.ConsistencyGlobal)
 			h := testHint(t, 0, 100, cql.Option[uint64]{Set: true}, hTarget(2, 1), hTarget(99, 2), hTarget(1, 1))
 			r, _ := implRouting.InternalUpdateTabletRange(nil, h)
 			routing.SnapshotData(m).InternalPlacements = routing.SnapshotData(m).InternalPlacements.Put(implRouting.InternalMetadataTable{InternalKeyspace: "ks", InternalTable: "table"}, implRouting.InternalTabletPlacement{InternalRanges: r})

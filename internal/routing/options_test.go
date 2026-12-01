@@ -436,7 +436,7 @@ func TestReplicaRoutes(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var routes [][2]int
-			for _, r := range routing.ReplicaRoutes(m.Public(), test.info) {
+			for _, r := range routing.AppendReplicaRoutes(nil, m.Public(), test.info) {
 				routes = append(routes, routePair(r))
 			}
 			if !slices.Equal(routes, test.routes) {

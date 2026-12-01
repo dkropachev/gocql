@@ -7,6 +7,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/scylladb/gocql/v2/cql"
 )
 
 // Replication is how a keyspace places its replicas: its replication
@@ -14,7 +16,8 @@ import (
 // holds it, and Snapshot.Replication returns it without copying the
 // keyspace's schema.
 //
-// The zero Replication names no strategy and has no replication factor.
+// The zero Replication names no strategy, has no replication factor, and
+// does not know its consistency.
 type Replication struct {
 	// Options holds the replication options other than the class, such as
 	// replication factors by datacenter.
@@ -22,6 +25,15 @@ type Replication struct {
 	// Class is the replication strategy class, such as
 	// "org.apache.cassandra.locator.NetworkTopologyStrategy".
 	Class string
+	// Consistency is the keyspace's consistency option: ConsistencyGlobal
+	// for a ScyllaDB tablet keyspace created with consistency = 'global'
+	// (a strongly consistent keyspace), and ConsistencyEventual for an
+	// eventually consistent one. It is set only when the session read the
+	// option, which it does when its connections negotiate
+	// TABLETS_ROUTING_V2_EXPERIMENTAL, the extension that reports tablet
+	// leaders; unset means the session does not know, as for a keyspace of
+	// a server that offers no such extension, Cassandra included.
+	Consistency cql.Option[ConsistencyMode]
 	// InitialTablets is the tablet count a tablet keyspace was created with.
 	// Zero lets the server choose.
 	InitialTablets int

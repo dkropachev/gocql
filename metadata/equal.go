@@ -48,7 +48,7 @@ func (ks *Keyspace) sameOptions(other *Keyspace) bool {
 		compareStringMaps(ks.Replication.Options, other.Replication.Options) &&
 		ks.Replication.InitialTablets == other.Replication.InitialTablets &&
 		ks.Replication.TabletBased == other.Replication.TabletBased &&
-		ks.ConsistencyMode == other.ConsistencyMode &&
+		ks.Replication.Consistency == other.Replication.Consistency &&
 		ks.DurableWrites == other.DurableWrites &&
 		maps.EqualFunc(ks.Types, other.Types, (*Type).Equal) &&
 		maps.EqualFunc(ks.Functions, other.Functions, (*Function).Equal) &&

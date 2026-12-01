@@ -152,7 +152,7 @@ func TestCompactPermutation(t *testing.T) {
 								for len(replicas) < n {
 									replicas = append(replicas, Target{HostID: cql.UUID{0: 255, 15: byte(len(replicas))}})
 								}
-								SnapshotData(m).InternalKeyspaces["ks"].ConsistencyMode = "global"
+								SnapshotData(m).InternalKeyspaces["ks"].Replication.Consistency = cql.Some(metadata2.ConsistencyGlobal)
 								var root *InternalTabletRangeTree
 								root = root.Put(1, &InternalTabletRange{InternalSpan: Span{Start: -1, End: 1, Replicas: replicas}, InternalVersion: cql.Option[uint64]{Set: true}})
 								var placements *tabletPlacementTree

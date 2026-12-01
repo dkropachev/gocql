@@ -274,7 +274,7 @@ func TestWorkCountsPerf(t *testing.T) {
 							info.StatementKind = cql.ConditionalStatement
 						}
 						if kind == "leader" {
-							storage.InternalKeyspaces["ks"].ConsistencyMode = "global"
+							storage.InternalKeyspaces["ks"].Replication.Consistency = cql.Some(metadata.ConsistencyGlobal)
 						}
 						if kind == "fallback" {
 							for i := 0; i < 3; i++ {

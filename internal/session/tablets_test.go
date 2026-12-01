@@ -384,7 +384,7 @@ func TestTablets(t *testing.T) {
 	t.Run("Plan", func(t *testing.T) {
 		t.Run("LeaderLocalityLWTAndFallback", func(t *testing.T) {
 			m := v2TestMetadata()
-			routing.SnapshotData(m).InternalKeyspaces["ks"].ConsistencyMode = "global"
+			routing.SnapshotData(m).InternalKeyspaces["ks"].Replication.Consistency = cql.Some(metadata.ConsistencyGlobal)
 			k := implRouting.InternalMetadataTable{InternalKeyspace: "ks", InternalTable: "table"}
 			set := func(targets ...metadata.Target) {
 				h := testHint(t, 0, 100, cql.Option[uint64]{Value: 9, Set: true}, targets...)

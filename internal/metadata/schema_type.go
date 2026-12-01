@@ -8,6 +8,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
+	"github.com/scylladb/gocql/v2/internal/link"
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
@@ -20,6 +21,9 @@ var schemaScalarTypes = map[string]cql.Kind{
 	"timestamp": cql.KindTimestamp, "timeuuid": cql.KindTimeUUID, "tinyint": cql.KindTinyInt,
 	"uuid": cql.KindUUID, "varchar": cql.KindText, "varint": cql.KindVarint,
 }
+
+// metadata.Keyspace.ParseType parses through internal/link.
+func init() { link.Set(link.SchemaDataType, InternalSchemaDataType) }
 
 // InternalSchemaDataType builds the DataType of a schema type string, such as
 // the type of a system_schema.columns row, resolving user types from ks.

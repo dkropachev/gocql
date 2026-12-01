@@ -254,8 +254,8 @@ documented methods.
   `AttemptEvent` (which `Learner.Learn` consumes) and the `AttemptStart` the
   `observe.Hooks.Attempt` hook takes with it and `AttemptEvent` embeds, the built-in policy
   constructors (`NewPolicy`, `SingleTarget`) and the `*Builtin` they return,
-  and the functions a custom policy picks with (`PlanOf`, `HostRoutes`,
-  `ReplicaRoutes`, and the `PlanFunc` adapter). The built-in policies are the session's: `NewPolicy`
+  and the functions a custom policy picks with (`PlanOf`, `HostPlan`,
+  `ReplicaPlan`, `FilterHosts`, `PlanFor`, and the `PlanFunc` adapter). The built-in policies are the session's: `NewPolicy`
   returns a `*Builtin` that builds the session's policy on first use, and
   invalid options fail the profile's `Build` and the policy's `Validate`.
 - **Must not contain:** pool handles or connection state.

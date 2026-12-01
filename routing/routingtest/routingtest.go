@@ -13,9 +13,10 @@
 //
 // A program that imports it links the engine behind the built-in policies,
 // so a routing.NewPolicy or routing.SingleTarget policy routes over its
-// snapshots as it would in a session, and so do routing.HostRoutes and
-// routing.ReplicaRoutes. Plan returns the routes a session would try for a
-// request under a policy.
+// snapshots as it would in a session, and so do routing.HostPlan,
+// routing.ReplicaPlan and routing.AppendReplicaRoutes. Plan, like
+// routing.PlanFor, returns the routes a session would try for a request
+// under a policy.
 //
 // A snapshot's routes have no connection pool. Their metadata.Route.Usable
 // reports the HostSnapshot.Up && Connected their host had when the snapshot
@@ -24,7 +25,6 @@ package routingtest
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -66,10 +66,20 @@ type Cluster struct {
 	// is replaced. A table whose Options.Partitioner names one computes its
 	// tokens with it.
 	Partitioners map[string]routing.TokenPartitioner
-	// Hosts lists the cluster's hosts, in the order of metadata.Snapshot.Hosts.
+	// Hosts lists the cluster's hosts, in any order: the snapshot sorts
+	// them by the text of their HostID, as metadata.Snapshot.Hosts promises.
 	Hosts []metadata.HostSnapshot
 	// Generation is the snapshot's generation.
 	Generation uint64
+	// Mode is the metadata.Mode the snapshot reports and loads, as
+	// config.Metadata.Mode sets it for a session; unset is
+	// metadata.ModeFull. Under metadata.ModeKeyspaces the snapshot holds
+	// the keyspaces of Keyspaces and Tables without their tables, views,
+	// types, functions, aggregates and indexes, and without Tablets, as a
+	// session does, so a vnode keyspace's tables are placed by its
+	// TokenRanges and a tablet keyspace's are not placed. Under
+	// metadata.ModeNone it holds no keyspace and no placement.
+	Mode cql.Option[metadata.Mode]
 }
 
 // Table names a table.
@@ -97,11 +107,16 @@ func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 		return nil, err
 	}
 	hosts := slices.Clone(c.Hosts)
+	slices.SortFunc(hosts, func(a, b metadata.HostSnapshot) int { return cmp.Compare(a.HostID.String(), b.HostID.String()) })
 	index := implRouting.InternalBuildDetachedHostIndex(hosts)
 	index.InternalSetLocal(c.LocalDatacenter, c.LocalRack)
+	mode := metadata.ModeFull
+	if c.Mode.Set {
+		mode = c.Mode.Value
+	}
 	state := implRouting.SnapshotState{
 		InternalGeneration:   c.Generation,
-		InternalMode:         metadata.ModeFull,
+		InternalMode:         mode,
 		InternalHosts:        hosts,
 		InternalHostIndex:    index,
 		InternalKeyspaces:    maps.Clone(c.Keyspaces),
@@ -135,11 +150,25 @@ func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 		ks.Tables[t.Name] = &metadata.Table{Keyspace: t.Keyspace, Name: t.Name}
 		state.InternalKeyspaces[t.Keyspace] = ks
 	}
+	switch mode {
+	case metadata.ModeFull:
+		for t, r := range c.Tablets {
+			state.InternalTablets[implRouting.InternalMetadataTable{InternalKeyspace: t.Keyspace, InternalTable: t.Name}] = spans(r)
+		}
+	case metadata.ModeKeyspaces:
+		// A session under ModeKeyspaces loads keyspaces without what is
+		// in them.
+		for name, ks := range state.InternalKeyspaces {
+			state.InternalKeyspaces[name] = &metadata.Keyspace{Name: ks.Name, Replication: ks.Replication, DurableWrites: ks.DurableWrites}
+		}
+	default:
+		// Without keyspaces a session knows no replication, so no
+		// placement.
+		clear(state.InternalKeyspaces)
+		return implRouting.NewMetadataSnapshot(state).Public(), nil
+	}
 	for ks, r := range c.TokenRanges {
 		state.InternalRanges[ks] = spans(r)
-	}
-	for t, r := range c.Tablets {
-		state.InternalTablets[implRouting.InternalMetadataTable{InternalKeyspace: t.Keyspace, InternalTable: t.Name}] = spans(r)
 	}
 	return implRouting.NewMetadataSnapshot(state).Public(), nil
 }
@@ -239,16 +268,13 @@ func SetUsable(m *metadata.Snapshot, id cql.UUID, usable bool) bool {
 }
 
 // Plan returns the routes a session would try, in order, for the request
-// info describes under p over m: p's Validate first, when p implements
-// routing.Validator and info pins no host, then the route p.Pick gives,
-// then the routes of p.Fallback without that one. A request that pins a
-// host (info.Target) follows that host alone, whatever the policy. It
-// returns Validate's error, as the request would fail with.
+// info describes under p over m, as routing.PlanFor does: p's Validate
+// first, when p implements routing.Validator and info pins no host, then
+// the route p.Pick gives, then the routes of p.Fallback without that one. A
+// request that pins a host (info.Target) follows that host alone, whatever
+// the policy. It returns Validate's error, as the request would fail with.
 func Plan(p routing.Policy, info routing.Info, m *metadata.Snapshot) ([]metadata.Route, error) {
-	if p == nil {
-		return nil, &cql.ValidationError{Field: "policy", Err: errors.New("nil routing.Policy")}
-	}
-	return implRouting.PlanRoutes(p, info, m)
+	return routing.PlanFor(p, info, m)
 }
 
 // PartitionKey returns the partition key of components, the encoded values

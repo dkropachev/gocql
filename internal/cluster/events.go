@@ -476,6 +476,8 @@ func (s *Core) publishPoolEvent(change event.Change, host *implEndpoint.HostInfo
 		Change:     change,
 		Address:    eventV2Address(host.ConnectAddress(), host.Port()),
 		HostID:     implEndpoint.InternalHostInfoHostUUID(host),
+		Datacenter: host.DataCenter(),
+		Rack:       host.Rack(),
 		Generation: s.Metadata().Generation(),
 	})
 }

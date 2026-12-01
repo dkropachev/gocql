@@ -38,11 +38,14 @@ func TestWithoutSession(t *testing.T) {
 		t.Error("Fallback found a route without a session")
 	}
 	p.Learn(routing.AttemptEvent{})
-	if r := routing.HostRoutes(nil); r != nil {
-		t.Errorf("HostRoutes = %v", r)
+	if r := routing.AppendReplicaRoutes(nil, nil, routing.Info{}); r != nil {
+		t.Errorf("AppendReplicaRoutes = %v", r)
 	}
-	if r := routing.ReplicaRoutes(nil, routing.Info{}); r != nil {
-		t.Errorf("ReplicaRoutes = %v", r)
+	if _, ok := routing.HostPlan(nil).Next(); ok {
+		t.Error("HostPlan found a route without a session")
+	}
+	if _, err := routing.PlanFor(p, routing.Info{}, nil); err == nil {
+		t.Error("PlanFor succeeded without a session")
 	}
 	if _, ok := routing.RouteTo(nil, metadata.Target{HostID: cql.UUID{1}}); ok {
 		t.Error("RouteTo found a route without a session")

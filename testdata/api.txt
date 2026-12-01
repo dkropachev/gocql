@@ -1412,6 +1412,8 @@ package event
 		event.Event field ObjectKind event.ObjectKind
 		event.Event field Keyspace string
 		event.Event field Object string
+		event.Event field Datacenter string
+		event.Event field Rack string
 		event.Event field ArgumentTypes []string
 		event.Event field ConnectionIDs []string
 		event.Event field HostIDs []cql.UUID
@@ -1514,6 +1516,7 @@ package metadata
 	const metadata.ColumnOrderAsc metadata.ColumnOrder = 1
 	const metadata.ColumnOrderDesc metadata.ColumnOrder = 2
 	const metadata.ColumnOrderNone metadata.ColumnOrder = 0
+	const metadata.ConsistencyEventual metadata.ConsistencyMode = "eventual"
 	const metadata.ConsistencyGlobal metadata.ConsistencyMode = "global"
 	type metadata.ConsistencyMode string
 	var metadata.ErrPlacementUnknown error
@@ -1572,7 +1575,6 @@ package metadata
 		metadata.Keyspace field Types map[string]*metadata.Type
 		metadata.Keyspace field Indexes map[string]*metadata.Index
 		metadata.Keyspace field Views map[string]*metadata.View
-		metadata.Keyspace field ConsistencyMode metadata.ConsistencyMode
 		metadata.Keyspace field Name string
 		metadata.Keyspace field Replication metadata.Replication
 		metadata.Keyspace field DurableWrites bool
@@ -1581,6 +1583,7 @@ package metadata
 		metadata.Keyspace method (*T) Equal(other *metadata.Keyspace) bool
 		metadata.Keyspace method (*T) Function(name string, args ...string) (*metadata.Function, bool)
 		metadata.Keyspace method (*T) FunctionsNamed(name string) []*metadata.Function
+		metadata.Keyspace method (*T) ParseType(schemaType string) (cql.DataType, error)
 		metadata.Keyspace method (*T) SameSchema(other *metadata.Keyspace) bool
 		metadata.Keyspace method (*T) ServerCQL() string
 		metadata.Keyspace method (*T) ToCQL() (string, error)
@@ -1597,6 +1600,7 @@ package metadata
 	type metadata.Replication struct
 		metadata.Replication field Options map[string]string
 		metadata.Replication field Class string
+		metadata.Replication field Consistency cql.Option[metadata.ConsistencyMode]
 		metadata.Replication field InitialTablets int
 		metadata.Replication field TabletBased bool
 		metadata.Replication method (T) Factor(dc string) (int, bool)
@@ -1613,6 +1617,7 @@ package metadata
 	type metadata.Snapshot struct
 		metadata.Snapshot method (*T) Aggregate(keyspace string, name string, args ...string) (*metadata.Aggregate, bool)
 		metadata.Snapshot method (*T) ClusterName() string
+		metadata.Snapshot method (*T) ColumnType(keyspace string, table string, column string) (cql.DataType, error)
 		metadata.Snapshot method (*T) Diagnostics() []error
 		metadata.Snapshot method (*T) Function(keyspace string, name string, args ...string) (*metadata.Function, bool)
 		metadata.Snapshot method (*T) Generation() uint64
@@ -1934,9 +1939,9 @@ package routing
 	func routing.CDCPartitioner() routing.TokenPartitioner
 	func routing.Concat(policies ...routing.Policy) routing.Policy
 	func routing.Filter(p routing.Policy, keep func(metadata.Route) bool) routing.Policy
+	func routing.FilterHosts(p routing.Policy, keep func(metadata.HostSnapshot) bool) routing.Policy
 	func routing.FilterPlan(plan routing.Plan, keep func(metadata.Route) bool) routing.Plan
 	func routing.HostPlan(snapshot *metadata.Snapshot) routing.Plan
-	func routing.HostRoutes(snapshot *metadata.Snapshot) []metadata.Route
 	type routing.HostSelector interface
 		routing.HostSelector method Uses(h metadata.HostSnapshot) bool
 	type routing.Info struct
@@ -1968,6 +1973,7 @@ package routing
 		routing.PartitionKey method (T) WriteTo(w io.Writer) (int64, error)
 	type routing.Plan interface
 		routing.Plan method Next() (metadata.Route, bool)
+	func routing.PlanFor(p routing.Policy, info routing.Info, snapshot *metadata.Snapshot) ([]metadata.Route, error)
 	type routing.PlanFunc func(routing.Info, *metadata.Snapshot) routing.Plan
 		routing.PlanFunc method (T) Fallback(info routing.Info, snapshot *metadata.Snapshot) routing.Plan
 		routing.PlanFunc method (T) Pick(routing.Info, *metadata.Snapshot) (metadata.Route, bool)
@@ -1981,7 +1987,6 @@ package routing
 		routing.RemoteOptions field Allow bool
 		routing.RemoteOptions field ForLocalConsistency bool
 	func routing.ReplicaPlan(snapshot *metadata.Snapshot, info routing.Info) routing.Plan
-	func routing.ReplicaRoutes(snapshot *metadata.Snapshot, info routing.Info) []metadata.Route
 	func routing.RouteTo(snapshot *metadata.Snapshot, target metadata.Target) (metadata.Route, bool)
 	func routing.Routes(plan routing.Plan) iter.Seq[metadata.Route]
 	func routing.SingleTarget(target metadata.Target) *routing.Builtin
@@ -2003,6 +2008,7 @@ package routing/routingtest
 		routing/routingtest.Cluster field Partitioners map[string]routing.TokenPartitioner
 		routing/routingtest.Cluster field Hosts []metadata.HostSnapshot
 		routing/routingtest.Cluster field Generation uint64
+		routing/routingtest.Cluster field Mode cql.Option[metadata.Mode]
 	func routing/routingtest.Host(id cql.UUID, datacenter string, rack string) metadata.HostSnapshot
 	func routing/routingtest.NewSnapshot(c routing/routingtest.Cluster) (*metadata.Snapshot, error)
 	func routing/routingtest.PartitionKey(components ...[]byte) routing.PartitionKey

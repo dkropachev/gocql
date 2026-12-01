@@ -138,9 +138,7 @@ func init() {
 		}
 		return publicPolicy{p}
 	})
-	link.Set(link.HostRoutes, func(m *metadata.Snapshot) []metadata.Route {
-		return PublicRoutes(SnapshotOf(m).HostRoutes())
-	})
+	link.Set(link.PlanRoutes, PlanRoutes)
 	link.Set(link.ReplicaRoutes, func(dst []metadata.Route, m *metadata.Snapshot, info routing.Info) []metadata.Route {
 		return PublicRoutes(SnapshotOf(m).AppendReplicaRoutes(EngineRoutes(dst), info))
 	})

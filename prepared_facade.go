@@ -220,8 +220,9 @@ func (p *Prepared[P, R]) Worker() (*Worker[P, R], error) {
 // options would be routed, without executing it: the keyspace, table, token
 // and statement kind, and the consistency, host and shard the options
 // resolve to. Pass the token to metadata.Snapshot.Replicas for the candidate
-// replicas; the routing policy picks among them when the statement runs, so
-// Routing does not say which replica serves it. Routing takes no pooled
+// replicas, or the routing.Info to routing.PlanFor with the policy for the
+// routes, in order, that the session would try; the policy may shuffle or
+// learn, so neither says which replica serves the execution. Routing takes no pooled
 // query and is safe for concurrent use. At most one execopt.CompiledOptions may
 // be passed. Options an execution would reject before sending, such as a
 // Keyspace other than the statement's, return the same cql.ValidationError;

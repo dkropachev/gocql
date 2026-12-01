@@ -64,8 +64,9 @@ func ExampleSession_WaitMetadata() {
 // A watcher of host reachability subscribes to Pool events: the session
 // raises ChangePoolDown when it marks a host down, whether a server's DOWN
 // status event or the host's own connections made it do so, and ChangePoolUp
-// when the host's pool connects again. The event's HostID looks the host up
-// in the metadata.
+// when the host's pool connects again. The event carries the host's ID,
+// address, datacenter and rack, so no metadata lookup is needed, even for a
+// host the cluster has since removed, which no later snapshot holds.
 func ExampleSession_Subscribe_nodeDown() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -94,12 +95,7 @@ func ExampleSession_Subscribe_nodeDown() {
 			}
 			continue
 		}
-		host, ok := session.Metadata().Host(e.HostID)
-		if !ok {
-			fmt.Println(e)
-			continue
-		}
-		fmt.Println(e.Change, host.Address, host.Datacenter, host.Rack)
+		fmt.Println(e.Change, e.HostID, e.Address, e.Datacenter, e.Rack)
 	}
 	if err := sub.Err(); err != nil {
 		fmt.Println("session closed:", err)

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
@@ -28,6 +29,12 @@ func InternalReadV2ScyllaKeyspaces(ctx context.Context, s Source, keyspaces map[
 	}
 	for _, ks := range keyspaces {
 		KeyspaceData(ks).TabletsOption = settings.Tablets
+		// Only a V2 connection reports the consistency option; a keyspace
+		// without a scylla_keyspaces row, or a server without the table,
+		// is eventually consistent.
+		if settings.TabletsV2 {
+			ks.Replication.Consistency = cql.Some(metadata.ConsistencyEventual)
+		}
 	}
 	decoder := InternalV2SchemaRows[v2ScyllaKeyspaceRow]{initialize: func() *v2ScyllaKeyspaceRow { return &v2ScyllaKeyspaceRow{initial: -1} }, InternalFields: []InternalV2SchemaField[v2ScyllaKeyspaceRow]{
 		InternalV2RequiredSchemaColumn("keyspace_name", InternalV2MetadataText{}, func(r *v2ScyllaKeyspaceRow) *string { return &r.name }),
@@ -57,8 +64,8 @@ func InternalReadV2ScyllaKeyspaces(ctx context.Context, s Source, keyspaces map[
 			ks.Replication.TabletBased = r.initial >= 0
 			ks.Replication.InitialTablets = max(int(r.initial), 0)
 			// The server stores the option as written in CREATE KEYSPACE.
-			if settings.TabletsV2 && strings.EqualFold(r.consistency, "global") {
-				ks.ConsistencyMode = metadata.ConsistencyGlobal
+			if settings.TabletsV2 && r.consistency != "" {
+				ks.Replication.Consistency = cql.Some(metadata.ConsistencyMode(strings.ToLower(r.consistency)))
 			}
 		}
 	}

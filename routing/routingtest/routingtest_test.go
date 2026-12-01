@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/routing"
 	"github.com/scylladb/gocql/v2/routing/routingtest"
@@ -68,6 +69,216 @@ func mustSnapshot(t *testing.T, c routingtest.Cluster) *metadata.Snapshot {
 	return m
 }
 
+// hostRoutes returns the routes of routing.HostPlan(m).
+func hostRoutes(m *metadata.Snapshot) []metadata.Route {
+	return slices.Collect(routing.Routes(routing.HostPlan(m)))
+}
+
+// hostIDs returns the host IDs of routes.
+func hostIDs(routes []metadata.Route) []cql.UUID {
+	out := make([]cql.UUID, len(routes))
+	for i, r := range routes {
+		out[i] = r.HostID()
+	}
+	return out
+}
+
+// snapshotHostIDs returns the IDs of m.Hosts(), in order.
+func snapshotHostIDs(m *metadata.Snapshot) []cql.UUID {
+	var out []cql.UUID
+	for _, h := range m.Hosts() {
+		out = append(out, h.HostID)
+	}
+	return out
+}
+
+// TestNewSnapshotSortsHosts checks that a snapshot lists its hosts sorted
+// by the text of their HostID, as metadata.Snapshot.Hosts promises,
+// whatever order Cluster.Hosts has, and that HostPlan follows that order.
+func TestNewSnapshotSortsHosts(t *testing.T) {
+	c := cluster()
+	slices.Reverse(c.Hosts)
+	c.Hosts = append(c.Hosts, host(0xab, "a", "r1"), metadata.HostSnapshot{HostID: cql.UUID{0: 0x10, 15: 9}})
+	m := mustSnapshot(t, c)
+	got := snapshotHostIDs(m)
+	if !slices.IsSortedFunc(got, func(a, b cql.UUID) int { return strings.Compare(a.String(), b.String()) }) || len(got) != 6 {
+		t.Fatalf("Hosts = %v, want 6 sorted by text", got)
+	}
+	if plan := hostIDs(hostRoutes(m)); !slices.Equal(plan, got) {
+		t.Fatalf("HostPlan = %v, want %v", plan, got)
+	}
+}
+
+// TestTokenRangesMatchReplicas checks that TokenRanges finds the placement
+// Replicas finds: a vnode keyspace's ring for a table the snapshot does not
+// hold, under ModeFull and ModeKeyspaces, and for an empty table; and that
+// a tablet keyspace rejects both an empty table and a table it does not
+// hold with a ValidationError that wraps ErrNoTable.
+func TestTokenRangesMatchReplicas(t *testing.T) {
+	tablets := func(c routingtest.Cluster) routingtest.Cluster {
+		c.Keyspaces["tks"] = &metadata.Keyspace{Name: "tks", Replication: metadata.Replication{TabletBased: true}, Tables: map[string]*metadata.Table{"t": {Keyspace: "tks", Name: "t"}}}
+		c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "tks", Name: "t"}: {{Start: math.MinInt64, End: math.MaxInt64, Replicas: []metadata.Replica{{Host: c.Hosts[0]}}}}}
+		c.TokenRanges["tks"] = c.TokenRanges["ks"]
+		return c
+	}
+	for _, mode := range []metadata.Mode{metadata.ModeFull, metadata.ModeKeyspaces} {
+		c := tablets(cluster())
+		c.Mode = cql.Some(mode)
+		m := mustSnapshot(t, c)
+		if m.Mode() != mode {
+			t.Fatalf("Mode = %v, want %v", m.Mode(), mode)
+		}
+		for _, table := range []string{"", "unloaded", "t"} {
+			replicas, err := m.Replicas("ks", table, 42)
+			if err != nil || len(replicas) != 4 {
+				t.Fatalf("%v: Replicas(ks, %q) = %v, %v", mode, table, replicas, err)
+			}
+			ranges, complete, err := m.TokenRanges("ks", table)
+			if err != nil || !complete || len(ranges) != 1 || len(ranges[0].Replicas) != 4 {
+				t.Fatalf("%v: TokenRanges(ks, %q) = %v, %v, %v", mode, table, ranges, complete, err)
+			}
+		}
+		for _, table := range []string{"", "unloaded"} {
+			_, err := m.Replicas("tks", table, 42)
+			if _, ok := errors.AsType[*cql.ValidationError](err); !ok || !errors.Is(err, cqlerr.ErrNoTable) {
+				t.Fatalf("%v: Replicas(tks, %q) = %v, want a ValidationError wrapping ErrNoTable", mode, table, err)
+			}
+			_, _, err = m.TokenRanges("tks", table)
+			if _, ok := errors.AsType[*cql.ValidationError](err); !ok || !errors.Is(err, cqlerr.ErrNoTable) {
+				t.Fatalf("%v: TokenRanges(tks, %q) = %v, want a ValidationError wrapping ErrNoTable", mode, table, err)
+			}
+		}
+		// Under ModeKeyspaces a tablet table is not loaded, so neither is
+		// its placement.
+		_, _, err := m.TokenRanges("tks", "t")
+		if loaded := err == nil; loaded != (mode == metadata.ModeFull) {
+			t.Fatalf("%v: TokenRanges(tks, t) = %v", mode, err)
+		}
+		for _, lookup := range []func() error{
+			func() error { _, err := m.Replicas("missing", "", 1); return err },
+			func() error { _, _, err := m.TokenRanges("missing", ""); return err },
+		} {
+			if err := lookup(); !errors.Is(err, cqlerr.ErrNoKeyspace) {
+				t.Fatalf("%v: lookup of a missing keyspace = %v", mode, err)
+			}
+		}
+	}
+}
+
+// TestClusterMode checks that Cluster.Mode sets what the snapshot reports
+// and loads: unset is ModeFull, ModeKeyspaces drops what is in a keyspace,
+// and ModeNone every keyspace and placement.
+func TestClusterMode(t *testing.T) {
+	if m := mustSnapshot(t, cluster()); m.Mode() != metadata.ModeFull || !m.SchemaLoaded("ks") {
+		t.Fatalf("unset Mode: %v, loaded %v", m.Mode(), m.SchemaLoaded("ks"))
+	}
+	c := cluster()
+	c.Mode = cql.Some(metadata.ModeKeyspaces)
+	c.Tables = []routingtest.Table{{Keyspace: "other", Name: "x"}}
+	m := mustSnapshot(t, c)
+	if _, ok := m.Table("ks", "t"); ok || m.SchemaLoaded("ks") {
+		t.Fatal("ModeKeyspaces holds a table")
+	}
+	if _, ok := m.Replication("ks"); !ok {
+		t.Fatal("ModeKeyspaces lost the keyspace")
+	}
+	if _, ok := m.Keyspace("other"); !ok {
+		t.Fatal("ModeKeyspaces lost the keyspace of Tables")
+	}
+	if routes := routing.AppendReplicaRoutes(nil, m, info); len(routes) != 4 {
+		t.Fatalf("ModeKeyspaces replica routes = %v", routes)
+	}
+	c = cluster()
+	c.Mode = cql.Some(metadata.ModeNone)
+	m = mustSnapshot(t, c)
+	if m.Mode() != metadata.ModeNone || len(m.KeyspaceNames()) != 0 {
+		t.Fatalf("ModeNone: %v, keyspaces %v", m.Mode(), m.KeyspaceNames())
+	}
+	if _, err := m.Replicas("ks", "t", 42); !errors.Is(err, cqlerr.ErrNoKeyspace) {
+		t.Fatalf("ModeNone Replicas = %v", err)
+	}
+	if routes := routing.AppendReplicaRoutes(nil, m, info); len(routes) != 0 {
+		t.Fatalf("ModeNone replica routes = %v", routes)
+	}
+}
+
+// TestFilterHosts checks that FilterHosts routes only to the hosts keep
+// accepts, in Pick and Fallback, uses only the hosts both the policy it
+// wraps and keep accept, and keeps the wrapped policy's validation.
+func TestFilterHosts(t *testing.T) {
+	m := mustSnapshot(t, cluster())
+	notHost3 := func(h metadata.HostSnapshot) bool { return h.HostID[15] != 3 }
+	p := routing.FilterHosts(routing.PlanFunc(func(routing.Info, *metadata.Snapshot) routing.Plan { return routing.HostPlan(m) }), notHost3)
+	routes, err := routing.PlanFor(p, info, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hostIDs(routes); len(got) != 3 || slices.Contains(got, cql.UUID{15: 3}) {
+		t.Fatalf("plan = %v, want every host but 3", got)
+	}
+	selector := p.(routing.HostSelector)
+	for _, h := range m.Hosts() {
+		if selector.Uses(h) != notHost3(h) {
+			t.Fatalf("Uses(%v) = %v", h.HostID, selector.Uses(h))
+		}
+	}
+	// Uses is the wrapped policy's and keep's: a SingleTarget uses its host
+	// only, and keep narrows that further.
+	single := routing.FilterHosts(routing.SingleTarget(metadata.Target{HostID: cql.UUID{15: 1}}), notHost3)
+	if s := single.(routing.HostSelector); !s.Uses(host(1, "a", "r1")) || s.Uses(host(2, "a", "r2")) {
+		t.Fatal("FilterHosts of SingleTarget uses the wrong hosts")
+	}
+	none := routing.FilterHosts(routing.SingleTarget(metadata.Target{HostID: cql.UUID{15: 3}}), notHost3)
+	if none.(routing.HostSelector).Uses(host(3, "b", "r1")) {
+		t.Fatal("FilterHosts uses a host keep rejects")
+	}
+	if routes, err := routing.PlanFor(none, info, m); err != nil || len(routes) != 0 {
+		t.Fatalf("FilterHosts of a rejected SingleTarget = %v, %v", routes, err)
+	}
+	// The built-in policy's Pick goes to a replica; one keep rejects sends
+	// the request to Fallback, which skips it too.
+	builtin := routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), notHost3)
+	for range 20 {
+		if r, ok := builtin.Pick(info, m); ok && r.HostID()[15] == 3 {
+			t.Fatal("Pick routed to a host keep rejects")
+		}
+		routes, err := routing.PlanFor(builtin, info, m)
+		if err != nil || len(routes) == 0 || slices.Contains(hostIDs(routes), cql.UUID{15: 3}) {
+			t.Fatalf("built-in plan = %v, %v", hostIDs(routes), err)
+		}
+	}
+	bad := routing.FilterHosts(routing.NewPolicy(routing.Options{Datacenter: "missing"}), notHost3)
+	if _, err := routing.PlanFor(bad, info, m); err == nil {
+		t.Fatal("FilterHosts dropped the wrapped policy's validation")
+	}
+}
+
+// TestPlanFor checks that routing.PlanFor builds the plan routingtest.Plan
+// does, and rejects a nil policy.
+func TestPlanFor(t *testing.T) {
+	m := mustSnapshot(t, cluster())
+	p := routing.Concat(routing.SingleTarget(metadata.Target{HostID: cql.UUID{15: 2}}), routing.PlanFunc(func(routing.Info, *metadata.Snapshot) routing.Plan { return routing.HostPlan(m) }))
+	got, err := routing.PlanFor(p, info, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := routingtest.Plan(p, info, m)
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("PlanFor = %v, Plan = %v, %v", got, want, err)
+	}
+	if ids := hostIDs(got); len(ids) != 4 || ids[0] != (cql.UUID{15: 2}) {
+		t.Fatalf("PlanFor = %v, want host 2 first, each host once", ids)
+	}
+	pinned := info
+	pinned.Target = cql.Some(metadata.Target{HostID: cql.UUID{15: 4}})
+	if routes, err := routing.PlanFor(p, pinned, m); err != nil || len(routes) == 0 || routes[0].HostID() != (cql.UUID{15: 4}) {
+		t.Fatalf("pinned PlanFor = %v, %v", routes, err)
+	}
+	if _, err := routing.PlanFor(nil, info, m); err == nil {
+		t.Fatal("PlanFor of a nil policy succeeded")
+	}
+}
+
 func TestNewSnapshot(t *testing.T) {
 	m := mustSnapshot(t, cluster())
 	if m.Generation() != 7 || len(m.Hosts()) != 4 {
@@ -77,11 +288,11 @@ func TestNewSnapshot(t *testing.T) {
 	if err != nil || len(replicas) != 4 || replicas[0].Host.HostID[15] != 3 || replicas[0].Host.Datacenter != "b" {
 		t.Fatalf("Replicas = %v, %v", replicas, err)
 	}
-	if routes := routing.ReplicaRoutes(m, info); len(routes) != 4 {
-		t.Fatalf("ReplicaRoutes = %v", routes)
+	if routes := routing.AppendReplicaRoutes(nil, m, info); len(routes) != 4 {
+		t.Fatalf("replica routes = %v", routes)
 	}
-	if routes := routing.HostRoutes(m); len(routes) != 4 {
-		t.Fatalf("HostRoutes = %v", routes)
+	if routes := hostRoutes(m); len(routes) != 4 {
+		t.Fatalf("host routes = %v", routes)
 	}
 	if _, ok := mustSnapshot(t, routingtest.Cluster{}).Keyspace("ks"); ok {
 		t.Fatal("the zero Cluster has a keyspace")
@@ -194,13 +405,13 @@ func TestVnodeReplicaShards(t *testing.T) {
 	}
 	m := mustSnapshot(t, c)
 	const token = int64(-4611686018427387904)
-	want := routing.HostRoutes(m)[0].ShardOf(token)
+	want := hostRoutes(m)[0].ShardOf(token)
 	if !want.Set || want.Value >= 8 {
 		t.Fatalf("ShardOf without connections = %v", want)
 	}
-	routes := routing.ReplicaRoutes(m, routingtest.Request("ks", "t", token))
+	routes := routing.AppendReplicaRoutes(nil, m, routingtest.Request("ks", "t", token))
 	if len(routes) != 4 {
-		t.Fatalf("ReplicaRoutes = %v", routes)
+		t.Fatalf("replica routes = %v", routes)
 	}
 	for _, r := range routes {
 		if r.ShardID() != want {
@@ -208,7 +419,7 @@ func TestVnodeReplicaShards(t *testing.T) {
 		}
 	}
 	// Without sharding, as on Cassandra, routes go to any shard.
-	for _, r := range routing.ReplicaRoutes(mustSnapshot(t, cluster()), info) {
+	for _, r := range routing.AppendReplicaRoutes(nil, mustSnapshot(t, cluster()), info) {
 		if r.ShardID().Set {
 			t.Fatalf("a host without sharding got shard %v", r.ShardID())
 		}
@@ -226,8 +437,8 @@ func TestReplicaRoutesWithoutTableSchema(t *testing.T) {
 	c.Keyspaces = map[string]*metadata.Keyspace{"ks": {Name: "ks"}}
 	c.TokenRanges = map[string][]metadata.TokenRange{"ks": {{Replicas: []metadata.Replica{{Host: c.Hosts[2]}}}}}
 	m := mustSnapshot(t, c)
-	if routes := routing.ReplicaRoutes(m, info); len(routes) != 1 || routes[0].HostID()[15] != 3 {
-		t.Fatalf("ReplicaRoutes without table schema = %v", routes)
+	if routes := routing.AppendReplicaRoutes(nil, m, info); len(routes) != 1 || routes[0].HostID()[15] != 3 {
+		t.Fatalf("replica routes without table schema = %v", routes)
 	}
 	policy := routing.NewPolicy(routing.Options{})
 	for range 10 {
@@ -236,7 +447,7 @@ func TestReplicaRoutesWithoutTableSchema(t *testing.T) {
 		}
 	}
 	c.Keyspaces["ks"].Replication.TabletBased = true
-	if routes := routing.ReplicaRoutes(mustSnapshot(t, c), info); len(routes) != 0 {
+	if routes := routing.AppendReplicaRoutes(nil, mustSnapshot(t, c), info); len(routes) != 0 {
 		t.Fatalf("a tablet keyspace routed a table it has no placement for: %v", routes)
 	}
 }
@@ -282,7 +493,7 @@ func TestRouteHelpers(t *testing.T) {
 		t.Fatalf("AppendReplicaRoutes without a token = %v", got)
 	}
 
-	plan := routing.FilterPlan(routing.PlanOf(routing.HostRoutes(m)...), func(r metadata.Route) bool { return r.Datacenter() == "a" })
+	plan := routing.FilterPlan(routing.PlanOf(hostRoutes(m)...), func(r metadata.Route) bool { return r.Datacenter() == "a" })
 	var ids []byte
 	for r := range routing.Routes(plan) {
 		ids = append(ids, r.HostID()[15])
@@ -291,7 +502,7 @@ func TestRouteHelpers(t *testing.T) {
 		t.Fatalf("filtered plan routes to %v", ids)
 	}
 	// Routes stops consuming the plan when the loop breaks.
-	all := routing.PlanOf(routing.HostRoutes(m)...)
+	all := routing.PlanOf(hostRoutes(m)...)
 	for range routing.Routes(all) {
 		break
 	}
@@ -392,7 +603,7 @@ type learnerPolicy struct {
 
 func (p *learnerPolicy) Learn(routing.AttemptEvent) { p.learn() }
 
-// TestRouteEnabledAndRouteTo checks Route.Enabled, that HostRoutes includes
+// TestRouteEnabledAndRouteTo checks Route.Enabled, that HostPlan includes
 // hosts the filter rejects, and that RouteTo honors AnyShardFallback for a
 // shard the host does not have.
 func TestRouteEnabledAndRouteTo(t *testing.T) {
@@ -400,9 +611,9 @@ func TestRouteEnabledAndRouteTo(t *testing.T) {
 	c.Hosts[1].Enabled = false
 	c.Hosts[2].Shards = 4
 	m := mustSnapshot(t, c)
-	routes := routing.HostRoutes(m)
+	routes := hostRoutes(m)
 	if len(routes) != 4 || !routes[0].Enabled() || routes[1].Enabled() {
-		t.Fatalf("HostRoutes = %v", routes)
+		t.Fatalf("host routes = %v", routes)
 	}
 	if (metadata.Route{}).Enabled() {
 		t.Fatal("the zero Route is enabled")
@@ -455,8 +666,8 @@ func TestSnapshotTopologyLookups(t *testing.T) {
 	if err != nil || !replicas[0].ShardID.Set || replicas[1].ShardID.Set {
 		t.Fatalf("Replicas = %v, %v; want the shard of the sharded host 3 only", replicas, err)
 	}
-	if replicas[0].ShardID != routing.ReplicaRoutes(m, routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some(token)})[0].ShardID() {
-		t.Fatal("Replicas and ReplicaRoutes disagree on the shard")
+	if replicas[0].ShardID != routing.AppendReplicaRoutes(nil, m, routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some(token)})[0].ShardID() {
+		t.Fatal("Replicas and AppendReplicaRoutes disagree on the shard")
 	}
 	// A table the snapshot does not hold is placed by its vnode keyspace's
 	// ring, as routing places it.
@@ -478,19 +689,20 @@ func TestSnapshotTopologyLookups(t *testing.T) {
 	}
 }
 
-// TestLazyPlans checks that HostPlan and ReplicaPlan return the routes
-// HostRoutes and ReplicaRoutes do, in order.
+// TestLazyPlans checks that HostPlan returns a route to every host in the
+// order of Snapshot.Hosts, and ReplicaPlan the routes AppendReplicaRoutes
+// does, in order.
 func TestLazyPlans(t *testing.T) {
 	c := cluster()
 	for i := range c.Hosts {
 		c.Hosts[i].Shards = 8
 	}
 	m := mustSnapshot(t, c)
-	if got, want := slices.Collect(routing.Routes(routing.HostPlan(m))), routing.HostRoutes(m); !slices.Equal(got, want) {
+	if got, want := hostIDs(slices.Collect(routing.Routes(routing.HostPlan(m)))), snapshotHostIDs(m); !slices.Equal(got, want) {
 		t.Fatalf("HostPlan = %v, want %v", got, want)
 	}
 	for _, request := range []routing.Info{info, routingtest.Request("ks", "t", -4611686018427387904), {}, routingtest.Request("ks", "missing", 1)} {
-		got, want := slices.Collect(routing.Routes(routing.ReplicaPlan(m, request))), routing.ReplicaRoutes(m, request)
+		got, want := slices.Collect(routing.Routes(routing.ReplicaPlan(m, request))), routing.AppendReplicaRoutes(nil, m, request)
 		if !slices.Equal(got, want) {
 			t.Fatalf("ReplicaPlan(%+v) = %v, want %v", request, got, want)
 		}

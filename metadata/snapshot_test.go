@@ -4,11 +4,13 @@
 package metadata_test
 
 import (
+	"errors"
 	"net/netip"
 	"slices"
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/routing/routingtest"
 )
@@ -259,5 +261,85 @@ func TestSnapshotTableObjects(t *testing.T) {
 	var empty *metadata.Snapshot
 	if empty.Mode() != metadata.ModeNone || empty.SchemaLoaded("ks") || empty.ViewNames("ks") != nil || empty.TableViews("ks", "t") != nil || empty.TableIndexes("ks", "t") != nil {
 		t.Error("an empty snapshot reports schema")
+	}
+}
+
+// TestColumnType checks that Snapshot.ColumnType and Keyspace.ParseType
+// build a column's DataType from its schema type, resolving user-defined
+// types, and reject what they cannot resolve.
+func TestColumnType(t *testing.T) {
+	ks := &metadata.Keyspace{
+		Name:  "ks",
+		Types: map[string]*metadata.Type{"addr": {Keyspace: "ks", Name: "addr", FieldNames: []string{"street", "zip"}, FieldTypes: []string{"text", "int"}}},
+		Tables: map[string]*metadata.Table{"t": {Keyspace: "ks", Name: "t", Columns: map[string]*metadata.Column{
+			"m":    {Keyspace: "ks", Table: "t", Name: "m", Type: "frozen<map<text, int>>"},
+			"a":    {Keyspace: "ks", Table: "t", Name: "a", Type: "list<frozen<addr>>"},
+			"v":    {Keyspace: "ks", Table: "t", Name: "v", Type: "vector<float, 3>"},
+			"bad":  {Keyspace: "ks", Table: "t", Name: "bad", Type: "frozen<missing>"},
+			"java": {Keyspace: "ks", Table: "t", Name: "java", Type: "'org.example.Custom'"},
+		}}},
+		Views: map[string]*metadata.View{"mv": {Keyspace: "ks", Name: "mv", Columns: map[string]*metadata.Column{
+			"k": {Keyspace: "ks", Table: "mv", Name: "k", Type: "bigint"},
+		}}},
+	}
+	m, err := routingtest.NewSnapshot(routingtest.Cluster{Keyspaces: map[string]*metadata.Keyspace{"ks": ks}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scalar := func(k cql.Kind) cql.DataType {
+		typ, err := cql.ScalarType(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return typ
+	}
+	addr, err := cql.UDTType("ks", "addr", cql.ColumnSpec{Name: "street", Type: scalar(cql.KindText)}, cql.ColumnSpec{Name: "zip", Type: scalar(cql.KindInt)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for column, want := range map[string]cql.DataType{
+		"m": cql.MapType(scalar(cql.KindText), scalar(cql.KindInt)),
+		"a": cql.ListType(addr),
+		"v": cql.VectorType(scalar(cql.KindFloat), 3),
+	} {
+		got, err := m.ColumnType("ks", "t", column)
+		if err != nil || !got.Equal(want) {
+			t.Errorf("ColumnType(%s) = %v, %v; want %v", column, got, err, want)
+		}
+		parsed, err := ks.ParseType(ks.Tables["t"].Columns[column].Type)
+		if err != nil || !parsed.Equal(want) {
+			t.Errorf("ParseType(%s) = %v, %v; want %v", column, parsed, err, want)
+		}
+	}
+	if got, err := m.ColumnType("ks", "mv", "k"); err != nil || got.Kind() != cql.KindBigInt {
+		t.Errorf("view column = %v, %v", got, err)
+	}
+	for name, lookup := range map[string]struct {
+		table, column string
+		is            error
+	}{
+		"missing table":  {table: "missing", column: "m", is: cqlerr.ErrNoTable},
+		"missing column": {table: "t", column: "missing"},
+		"missing UDT":    {table: "t", column: "bad"},
+		"custom type":    {table: "t", column: "java"},
+	} {
+		_, err := m.ColumnType("ks", lookup.table, lookup.column)
+		if _, ok := errors.AsType[*cql.ValidationError](err); !ok || (lookup.is != nil && !errors.Is(err, lookup.is)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := m.ColumnType("other", "t", "m"); !errors.Is(err, cqlerr.ErrNoKeyspace) {
+		t.Errorf("missing keyspace: %v", err)
+	}
+	var empty *metadata.Snapshot
+	if _, err := empty.ColumnType("ks", "t", "m"); err == nil {
+		t.Error("ColumnType of an empty snapshot succeeded")
+	}
+	var nilKeyspace *metadata.Keyspace
+	if _, err := nilKeyspace.ParseType("int"); err == nil {
+		t.Error("ParseType of a nil keyspace succeeded")
+	}
+	if _, err := ks.ParseType("map<int"); err == nil {
+		t.Error("ParseType of malformed text succeeded")
 	}
 }
