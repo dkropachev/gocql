@@ -17,7 +17,10 @@ func eachTestQuery(t *testing.T) (*Query[cql.EmptyParams, []byte], func(bodies .
 	t.Helper()
 	s, conns, peers := runtimeTestSession(t, 1)
 	statement := binding.Statement[cql.EmptyParams, []byte]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.RowWithReset(func(*[]byte) {}, cql.Column("value", cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst }))}
-	q := codecTestMust(unpreparedQuery(s, statement, Options{}))
+	// Prefetch is off: the fake peer answers requests in order, and a
+	// cancelled prefetch request would take the response meant for the next
+	// one. TestEachPrefetch covers prefetch.
+	q := codecTestMust(unpreparedQuery(s, statement, Options{Prefetch: cql.Some(0)}))
 	t.Cleanup(q.Close)
 	serve := func(bodies ...[]byte) chan struct{} {
 		served := make(chan struct{})
