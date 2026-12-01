@@ -19,6 +19,8 @@ names both dialects and matches `errors.ErrUnsupported`:
 |---|---|---|
 | `config.ConfigBuilder.WithClientRoutes` | `ScyllaV4` | `config.ConfigBuilder.Build` fails |
 | `config.Metadata.ServerTimeout` with a positive duration | `ScyllaV4` | `config.ConfigBuilder.Build` fails |
+| `config.PerShard` with `ShardAwarePort` set true, or with `SourcePorts` | `ScyllaV4` | `config.ConfigBuilder.Build` fails |
+| `config.SnappyCompression` | `ScyllaV4`, `CassandraV4` | `config.ConfigBuilder.Build` fails: protocol v5 compresses with LZ4 only |
 | `execopt.Options.Target` with a `ShardID` | `ScyllaV4` | `Session.CompileOptions` and the execution fail |
 | `execopt.Options.Now` | `CassandraV5` | `Session.CompileOptions` and the execution fail |
 
@@ -27,7 +29,7 @@ to use one other than the session's. A custom routing policy that routes
 to a shard other than 0 finds no connection on Cassandra, which has no shards.
 
 Other ScyllaDB features do nothing on Cassandra, where they have nothing to
-act on, and fail nothing: the shard-aware port settings, tablet routing
+act on, and fail nothing: an unset or false `PerShard.ShardAwarePort`, tablet routing
 (including `routing.Options.NoLeaderAware`), CDC log table partitioning,
 rate-limit errors and client route events. `config.PerShard`'s `Connections`
 and `MaxExcess` count a Cassandra node as one shard, so there they apply per

@@ -139,14 +139,27 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("LogRateLimit", func(t *testing.T) {
-		if _, err := New(ScyllaV4, "h").WithLogRateLimit(-time.Second).Build(); err == nil {
+		if _, err := New(ScyllaV4, "h").WithLogRateLimit(cql.Some(-time.Second)).Build(); err == nil {
 			t.Fatal("Build accepted a negative log rate limit")
 		} else if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithLogRateLimit" {
 			t.Fatalf("Build = %v, want a WithLogRateLimit ValidationError", err)
 		}
-		for _, d := range []time.Duration{0, time.Minute} {
-			if c := mustBuildConfig(t, New(ScyllaV4, "h").WithLogRateLimit(d)).settings; c.LogRateLimit != d {
-				t.Fatalf("LogRateLimit = %v, want %v", c.LogRateLimit, d)
+		// Unset keeps the default, and Off(), a set zero, turns the limit off.
+		for opt, want := range map[cql.Option[time.Duration]]time.Duration{{}: 10 * time.Second, Off(): 0, cql.Some(time.Minute): time.Minute} {
+			if c := mustBuildConfig(t, New(ScyllaV4, "h").WithLogRateLimit(opt)).settings; c.LogRateLimit != want {
+				t.Fatalf("WithLogRateLimit(%+v): LogRateLimit = %v, want %v", opt, c.LogRateLimit, want)
+			}
+		}
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithLogRateLimit(Off()).WithLogRateLimit(cql.Option[time.Duration]{})).settings; c.LogRateLimit != 10*time.Second {
+			t.Fatalf("an unset window after Off: LogRateLimit = %v, want the default", c.LogRateLimit)
+		}
+	})
+
+	t.Run("PreparedCacheSize", func(t *testing.T) {
+		// Unset keeps the default, and a set zero turns the cache off.
+		for opt, want := range map[cql.Option[int]]int{{}: 1000, cql.Some(0): 0, cql.Some(5): 5} {
+			if c := mustBuildConfig(t, New(ScyllaV4, "h").WithPreparedCacheSize(opt)).settings; c.PreparedCacheSize != want {
+				t.Fatalf("WithPreparedCacheSize(%+v): PreparedCacheSize = %d, want %d", opt, c.PreparedCacheSize, want)
 			}
 		}
 	})
@@ -212,35 +225,36 @@ func TestConfigBuilder(t *testing.T) {
 			WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: time.Second}).WithHeartbeat(Heartbeat{Interval: Off()}).
 			WithPool(PerHost{Connections: 4}).WithPool(PerShard{Connections: 2, ShardAwarePort: cql.Some(false)}).
 			WithMetadata(Metadata{Refresh: cql.Some(time.Second)}).WithMetadata(Metadata{Refresh: Off()}).
-			WithPreparedCacheSize(10).WithPreparedCacheSize(0).
-			WithTimestampGenerator(func() time.Time { return time.UnixMicro(1) }).WithTimestampGenerator(ServerTimestamps())).settings
+			WithPreparedCacheSize(cql.Some(10)).WithPreparedCacheSize(cql.Some(0)).
+			WithTimestampGenerator(func() time.Time { return time.UnixMicro(1) }).WithTimestampGenerator(ServerTimestamps)).settings
 		if c.KeepaliveInterval != 0 || c.Pool.ConnectionsPerHost != 0 || c.Pool.ConnectionsPerShard != 2 || c.Pool.AdvancedShardAwareness.Enabled ||
-			c.Metadata.PeriodicRefresh != 0 || c.PreparedCacheSize != 0 || c.Timestamps.Mode() != implSettings.ServerTimestampMode {
+			c.Metadata.PeriodicRefresh != 0 || c.PreparedCacheSize != 0 || c.Timestamps.Mode() != implSettings.GeneratedTimestampMode {
 			t.Fatalf("a later call did not replace an earlier one: %+v", c)
 		}
 		if c := mustBuildConfig(t, New(ScyllaV4, "h")).settings; c.Timestamps.Mode() != implSettings.DriverTimestampMode {
 			t.Fatalf("default timestamps: mode %d", c.Timestamps.Mode())
 		}
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithTimestampGenerator(func() time.Time { return time.UnixMicro(7).Add(999 * time.Nanosecond) })).settings; c.Timestamps.Mode() != implSettings.GeneratedTimestampMode || c.Timestamps.Generator()() != 7 {
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithTimestampGenerator(func() time.Time { return time.UnixMicro(7).Add(999 * time.Nanosecond) })).settings; c.Timestamps.Mode() != implSettings.GeneratedTimestampMode {
 			t.Fatalf("a user timestamp generator: mode %d", c.Timestamps.Mode())
+		} else if ts, ok := c.Timestamps.Generator()(); !ok || ts != 7 {
+			t.Fatalf("a user timestamp generator sent (%d, %t), want (7, true)", ts, ok)
 		}
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithTimestampGenerator(ServerTimestamps())).settings; c.Timestamps.Mode() != implSettings.ServerTimestampMode {
-			t.Fatalf("ServerTimestamps: mode %d", c.Timestamps.Mode())
+		// A zero time.Time sends no client timestamp, so ServerTimestamps,
+		// and any generator that wraps it, leaves timestamps to the server.
+		if got := ServerTimestamps(); !got.IsZero() {
+			t.Fatalf("ServerTimestamps() = %v, want the zero time", got)
+		}
+		wrapped := func() time.Time { return ServerTimestamps() }
+		for name, next := range map[string]func() time.Time{"ServerTimestamps": ServerTimestamps, "wrapped": wrapped} {
+			if ts, ok := mustBuildConfig(t, New(ScyllaV4, "h").WithTimestampGenerator(next)).settings.Timestamps.Generator()(); ok {
+				t.Fatalf("%s sent the client timestamp %d", name, ts)
+			}
 		}
 		// nil restores the default, as for every other setter, also after
 		// ServerTimestamps on a clone.
-		base := New(ScyllaV4, "h").WithTimestampGenerator(ServerTimestamps())
+		base := New(ScyllaV4, "h").WithTimestampGenerator(ServerTimestamps)
 		if c := mustBuildConfig(t, base.Clone().WithTimestampGenerator(nil)).settings; c.Timestamps.Mode() != implSettings.DriverTimestampMode {
 			t.Fatalf("a nil timestamp generator: mode %d, want the default", c.Timestamps.Mode())
-		}
-		// Only the generator itself means no timestamp: called, it is the
-		// zero time, and a wrapper is an ordinary generator.
-		if got := ServerTimestamps()(); !got.IsZero() {
-			t.Fatalf("ServerTimestamps()() = %v, want the zero time", got)
-		}
-		wrapped := func() time.Time { return ServerTimestamps()() }
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithTimestampGenerator(wrapped)).settings; c.Timestamps.Mode() != implSettings.GeneratedTimestampMode {
-			t.Fatalf("a wrapped ServerTimestamps: mode %d, want a generator", c.Timestamps.Mode())
 		}
 		c = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: 2 * time.Second}).WithPool(PerShard{Connections: 2}).WithPool(PerHost{Connections: 4})).settings
 		if c.KeepaliveInterval != time.Second || c.KeepaliveTimeout != 2*time.Second || c.Pool.ConnectionsPerHost != 4 {
@@ -713,9 +727,9 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("DisableMethods", func(t *testing.T) {
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithMetadata(Metadata{Refresh: Off()}).WithPreparedCacheSize(0).WithTimestampGenerator(ServerTimestamps()).
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithMetadata(Metadata{Refresh: Off()}).WithPreparedCacheSize(cql.Some(0)).WithTimestampGenerator(ServerTimestamps).
 			WithConfigReport(false).WithDiscovery(false).WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitNone}).WithPool(PerShard{ShardAwarePort: cql.Some(false)}).WithSocket(Socket{Nagle: cql.Some(true)})).settings
-		if c.KeepaliveInterval != 0 || c.Metadata.PeriodicRefresh != 0 || c.PreparedCacheSize != 0 || c.Timestamps.Mode() != implSettings.ServerTimestampMode ||
+		if c.KeepaliveInterval != 0 || c.Metadata.PeriodicRefresh != 0 || c.PreparedCacheSize != 0 || c.Timestamps.Mode() != implSettings.GeneratedTimestampMode ||
 			c.ReportConfiguration || c.Metadata.InitialDiscovery || c.Metadata.AutomaticAgreement || c.Metadata.RefreshAfterAgreement || c.Pool.AdvancedShardAwareness.Enabled || c.NoDelay {
 			t.Fatalf("a disabling setting left its feature on: %+v", c)
 		}
@@ -870,7 +884,7 @@ func TestConfigBuilder(t *testing.T) {
 			"MaxRequestsPerConnectionNegative": {New(ScyllaV4, "h").WithLimits(Limits{MaxRequestsPerConnection: -1}), "WithLimits", "MaxRequestsPerConnection must be 0 (the default) or 1 to 32768"},
 			"MaxRequestsPerConnectionOver32Ki": {New(ScyllaV4, "h").WithLimits(Limits{MaxRequestsPerConnection: 32769}), "WithLimits", "MaxRequestsPerConnection must be 0 (the default) or 1 to 32768"},
 			"MaxOrphanedStreamsNegative":       {New(ScyllaV4, "h").WithLimits(Limits{MaxOrphanedStreams: -1}), "WithLimits", "MaxOrphanedStreams must not be negative"},
-			"PreparedCacheSizeNegative":        {New(ScyllaV4, "h").WithPreparedCacheSize(-1), "WithPreparedCacheSize", "negative"},
+			"PreparedCacheSizeNegative":        {New(ScyllaV4, "h").WithPreparedCacheSize(cql.Some(-1)), "WithPreparedCacheSize", "negative"},
 			"MetadataKeyspacesRepeated":        {New(ScyllaV4, "h").WithMetadata(Metadata{Keyspaces: []string{"ks", "ks"}}), "WithMetadata", "Metadata.Keyspaces holds an empty or repeated"},
 			"SchemaChangePollNegative":         {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Poll: -time.Second}), "WithSchemaChange", "SchemaChange.Poll"},
 			"SchemaChangeTimeoutNegative":      {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Timeout: -time.Second}), "WithSchemaChange", "SchemaChange.Timeout"},

@@ -26,11 +26,17 @@ func TestDialect(t *testing.T) {
 		CassandraV5: {5, implSettings.ServerCassandra},
 	} {
 		t.Run(d.String(), func(t *testing.T) {
-			s := mustBuildConfig(t, New(d, "127.0.0.1")).settings
-			if s.Protocol != want.protocol || s.Server != want.server {
+			c := mustBuildConfig(t, New(d, "127.0.0.1"))
+			if s := c.settings; s.Protocol != want.protocol || s.Server != want.server {
 				t.Fatalf("protocol %d server %v, want %d %v", s.Protocol, s.Server, want.protocol, want.server)
 			}
+			if got := c.Dialect(); got != d {
+				t.Fatalf("Config.Dialect() = %v, want %v", got, d)
+			}
 		})
+	}
+	if got := (Config{}).Dialect(); got != 0 {
+		t.Errorf("the zero Config's Dialect() = %v, want the zero Dialect", got)
 	}
 	for _, d := range []Dialect{0, 9} {
 		if _, err := New(d, "127.0.0.1").Build(); err == nil {

@@ -107,7 +107,8 @@ func applyTLS(settings *implSettings.Config, t TLS) error {
 // cql.Option[time.Duration] whose set zero turns something off while unset
 // keeps a default: Heartbeat.Interval (no heartbeats), Metadata.Refresh (no
 // periodic reloads), Metadata.ServerTimeout (no USING TIMEOUT),
-// Socket.Keepalive (no TCP keepalive probes), and execopt.Options
+// Socket.Keepalive (no TCP keepalive probes), ConfigBuilder.WithLogRateLimit
+// (no collapsing of repeated log records), and execopt.Options
 // ExecutionTimeout and PageTimeout (no limit):
 //
 //	config.New(config.ScyllaV4, hosts).

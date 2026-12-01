@@ -145,11 +145,33 @@ func TestStartTimestamps(t *testing.T) {
 		}
 	})
 
-	// A user generator's value is sent as is.
+	// A user generator's value is sent as is, and a call that returns none
+	// (config.ServerTimestamps, or a zero time.Time) sends no timestamp, so
+	// the server assigns one.
+	t.Run("UserGeneratorWithoutTimestamp", func(t *testing.T) {
+		s, _, peers := runtimeTestSession(t, 1)
+		defer s.Close()
+		InternalRuntimeFor(s).config.Timestamps = settings.GeneratedTimestamps(func() (int64, bool) { return 0, false })
+		got := make(chan bool, 1)
+		void := binary.BigEndian.AppendUint32(nil, 1)
+		go serveLoopback(peers[0], func(body []byte) []byte {
+			at := 4 + int(binary.BigEndian.Uint32(body[:4])) + 2
+			got <- body[at]&0x20 != 0
+			return void
+		}, nil)
+		b := runtimeQuery(t)
+		defer b.Close()
+		if _, err := Exec(context.Background(), s, b, CompiledOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if <-got {
+			t.Fatal("a generator that returned no timestamp sent one")
+		}
+	})
 	t.Run("UserGenerator", func(t *testing.T) {
 		s, _, peers := runtimeTestSession(t, 1)
 		defer s.Close()
-		InternalRuntimeFor(s).config.Timestamps = settings.GeneratedTimestamps(func() int64 { return 4242 })
+		InternalRuntimeFor(s).config.Timestamps = settings.GeneratedTimestamps(func() (int64, bool) { return 4242, true })
 		got := make(chan int64, 1)
 		void := binary.BigEndian.AppendUint32(nil, 1)
 		go serveLoopback(peers[0], func(body []byte) []byte {

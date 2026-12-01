@@ -160,6 +160,12 @@ func InternalConnectCluster(ctx context.Context, config implSettings.Config, ini
 		_ = s.Close()
 		return nil, err
 	}
+	// init may have inferred the local datacenter the configuration left
+	// unset; keep it.
+	p := s.Peripheral()
+	p.InternalMu.RLock()
+	config.LocalDatacenter = p.InternalConfig.LocalDatacenter
+	p.InternalMu.RUnlock()
 	if err = s.initV2Peripheral(config); err != nil {
 		_ = s.Close()
 		return nil, err

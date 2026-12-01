@@ -159,7 +159,7 @@ const (
 // ClientTimestamps selects the client timestamp source. Its fields are set
 // only by its constructors, so a generator and its mode always agree.
 type ClientTimestamps struct {
-	next func() int64
+	next func() (int64, bool)
 	mode TimestampMode
 }
 
@@ -167,8 +167,9 @@ type ClientTimestamps struct {
 // admission, strictly increasing per session.
 func DriverTimestamps() ClientTimestamps { return ClientTimestamps{mode: DriverTimestampMode} }
 
-// GeneratedTimestamps calls next for each timestamp; a nil next sends none.
-func GeneratedTimestamps(next func() int64) ClientTimestamps {
+// GeneratedTimestamps calls next for each timestamp; a nil next sends none,
+// and so does a call that returns false.
+func GeneratedTimestamps(next func() (int64, bool)) ClientTimestamps {
 	if next == nil {
 		return ClientTimestamps{}
 	}
@@ -179,7 +180,7 @@ func GeneratedTimestamps(next func() int64) ClientTimestamps {
 func (c ClientTimestamps) Mode() TimestampMode { return c.mode }
 
 // Generator returns the user generator of GeneratedTimestampMode, else nil.
-func (c ClientTimestamps) Generator() func() int64 { return c.next }
+func (c ClientTimestamps) Generator() func() (int64, bool) { return c.next }
 
 // Validate checks the final settings. A cql.ValidationError names, in its
 // Field, the config.ConfigBuilder setter that chose the invalid value, and

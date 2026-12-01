@@ -214,11 +214,11 @@ type ConvictionPolicy interface {
 	// to other shards; there is no per-shard down state. A request for a
 	// shard without a connection already uses another shard of the host,
 	// unless it names a shard or is conditional.
-	AddFailure(ConvictionEvent) bool
+	AddFailure(event ConvictionEvent) bool
 	// Reset reports that connections opened again: with ShardID set, the
 	// connection to a shard whose failure was reported; without it, the
 	// first connection of a pool that had none, such as a new pool at
 	// startup or after the host was marked down, or a pool that lost every
 	// connection. Implementations should clear the matching state.
-	Reset(ConvictionEvent)
+	Reset(event ConvictionEvent)
 }

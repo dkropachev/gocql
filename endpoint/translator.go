@@ -74,6 +74,36 @@ func (m mapTranslator) Translate(_ context.Context, _ Peer, addr netip.AddrPort,
 	return AddressOf(addr), nil
 }
 
+// MapAddrPortTranslator returns a Translator that dials the Address addrs
+// maps a node's address and port to, as in front of a cluster where every
+// node's port is published on its own port of one host, such as Docker
+// Compose's. Each endpoint is looked up by its own address and port, so a
+// node's CQL, TLS and shard-aware endpoints each need an entry; an endpoint
+// addrs does not map is dialed unchanged. A shard-aware endpoint left
+// unmapped that cannot be reached costs each connection a failed dial
+// before it falls back to the CQL port; map it too, or turn the
+// shard-aware port off with config.PerShard's ShardAwarePort. IPv4-mapped
+// IPv6 keys are taken as IPv4. The map is copied, so later changes to addrs
+// do not reach the translator.
+func MapAddrPortTranslator(addrs map[netip.AddrPort]Address) Translator {
+	m := make(map[netip.AddrPort]Address, len(addrs))
+	for from, to := range addrs {
+		m[netip.AddrPortFrom(from.Addr().Unmap(), from.Port())] = to
+	}
+	return addrPortTranslator(m)
+}
+
+// addrPortTranslator is the Translator MapAddrPortTranslator returns.
+type addrPortTranslator map[netip.AddrPort]Address
+
+// Translate dials the Address mapped for addr, or addr when it is not mapped.
+func (m addrPortTranslator) Translate(_ context.Context, _ Peer, addr netip.AddrPort, _ PortKind) (Address, error) {
+	if to, ok := m[netip.AddrPortFrom(addr.Addr().Unmap(), addr.Port())]; ok {
+		return to, nil
+	}
+	return AddressOf(addr), nil
+}
+
 // PortKind is which of a node's endpoints a Translator is asked for.
 type PortKind uint8
 

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -38,14 +37,13 @@ type Config struct {
 // A zero duration or size follows one rule. A bound the driver always
 // applies treats zero as its default: the connect and DNS timeouts, the
 // heartbeat timeout, Metadata.Timeout and SchemaChange's Timeout and Poll.
-// An optional feature treats zero as off: the read and write stall
-// timeouts, the log rate limit, the prepared statement cache, error
-// statement text and the execution defaults' timeouts. A cql.Option field, such as
-// Metadata.Refresh or Heartbeat.Interval, keeps its default while unset, and
-// a set zero turns it off. So a value left unset in a flag, an environment
-// variable or a file can be passed as is. Build rejects a negative
-// duration. A nil
-// provider, policy or generator restores the driver's default.
+// An optional feature that is off by default treats zero as off: the read
+// and write stall timeouts and error statement text. A feature that is on by
+// default takes a cql.Option, which keeps its default while unset, and a set
+// zero turns it off: Metadata.Refresh, Heartbeat.Interval, the execution
+// defaults' timeouts, WithLogRateLimit and WithPreparedCacheSize. So a value left unset in a flag, an environment
+// variable or a file can be passed as is. Build rejects a negative duration.
+// A nil provider, policy or generator restores the driver's default.
 // The timeouts set here bound connections, lookups and metadata requests; a
 // request's own time limits are execution defaults, the ExecutionTimeout and
 // PageTimeout of the execopt.Options WithDefaults sets.
@@ -223,7 +221,11 @@ func (b *ConfigBuilder) WithTLS(tls TLS) *ConfigBuilder {
 	return b
 }
 
-// WithCompression sets frame compression. Default none.
+// WithCompression sets the frame compression every connection asks for in
+// STARTUP: LZ4Compression or SnappyCompression, which ScyllaV4 and
+// CassandraV4 both support. CassandraV5's protocol v5 compresses with LZ4
+// only, so Build rejects SnappyCompression there with a cql.ValidationError
+// wrapping a cqlerr.UnsupportedSettingError. Default NoCompression.
 func (b *ConfigBuilder) WithCompression(compression Compression) *ConfigBuilder {
 	b.settings.Compression = uint8(compression)
 	return b
@@ -389,12 +391,18 @@ func (b *ConfigBuilder) WithDiscovery(on bool) *ConfigBuilder {
 
 // WithLocalDatacenter sets the session's local datacenter. Every built-in
 // routing policy whose routing.Options name no datacenter of their own, the
-// the session's default and any an execution sets alike, prefers replicas there
+// session's default and any an execution sets alike, prefers replicas there
 // and, unless routing.RemoteOptions.Allow is set, routes only there. Connect
-// fails when the cluster has no eligible host in dc. Set it on a cluster with more than one
-// datacenter: the default LOCAL_QUORUM consistency is local to the
-// coordinator's datacenter. Default none: every datacenter is local, and
-// Connect logs a warning when the cluster has more than one.
+// fails when the cluster has no eligible host in dc.
+//
+// Without it, while the default routing policy names no datacenter either,
+// Connect infers the local datacenter: the one all the contact points it
+// discovered are in, or the cluster's only one, and logs it at Info. On a
+// cluster whose nodes the host filter accepts span several datacenters, with
+// contact points in more than one, Connect fails with a cql.ValidationError
+// whose Field is "WithLocalDatacenter" and whose message lists the
+// datacenters, since the default LOCAL_QUORUM consistency would be local to
+// whichever coordinator served a request. Default none: inferred.
 func (b *ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder {
 	b.settings.LocalDatacenter = dc
 	return b
@@ -539,51 +547,45 @@ func (b *ConfigBuilder) WithPartitioner(name string, partitioner routing.TokenPa
 }
 
 // WithPreparedCacheSize keeps up to n prepared statements, so preparing the
-// same CQL again reuses the cached statement. Zero turns the cache off: every
-// Session.Prepare prepares anew. Default 1000.
-func (b *ConfigBuilder) WithPreparedCacheSize(n int) *ConfigBuilder {
-	b.settings.PreparedCacheSize = n
+// same CQL again reuses the cached statement. Unset n keeps the default, and
+// a set zero, cql.Some(0), turns the cache off: every Session.Prepare
+// prepares anew. Build rejects a negative n. Default 1000.
+func (b *ConfigBuilder) WithPreparedCacheSize(n cql.Option[int]) *ConfigBuilder {
+	b.settings.PreparedCacheSize = n.Or(implSettings.DefaultConfig().PreparedCacheSize)
 	return b
 }
 
 // WithTimestampGenerator supplies client timestamps: the driver calls next
 // once per stamped request and sends the time it returns, truncated to the
-// microsecond, as CQL's write timestamps are. Return strictly increasing
-// times when two writes of one session to a cell must keep their order.
-// ServerTimestamps sends no client timestamp, so the server assigns one. A
-// nil next restores the default: the driver stamps each request with the
-// time it was admitted, strictly increasing per session. Only ordinary
-// statements, and batches of them, are stamped: a conditional one, declared
-// or inferred (cql.UnknownStatement), and a counter write take no generated
-// timestamp. A statement that names its own timestamp with USING TIMESTAMP
-// keeps it.
+// microsecond, as CQL's write timestamps are. A call that returns the zero
+// time.Time sends no client timestamp for that request, so the server
+// assigns one; ServerTimestamps is the generator that always does. Return
+// strictly increasing times when two writes of one session to a cell must
+// keep their order. A nil next restores the default: the driver stamps each
+// request with the time it was admitted, strictly increasing per session.
+// Only ordinary statements, and batches of them, are stamped: a conditional
+// one, declared or inferred (cql.UnknownStatement), and a counter write take
+// no generated timestamp. A statement that names its own timestamp with
+// USING TIMESTAMP keeps it.
 func (b *ConfigBuilder) WithTimestampGenerator(next func() time.Time) *ConfigBuilder {
-	switch {
-	case next == nil:
+	if next == nil {
 		b.settings.Timestamps = implSettings.DriverTimestamps()
-	case isServerTimestamps(next):
-		b.settings.Timestamps = implSettings.GeneratedTimestamps(nil)
-	default:
-		b.settings.Timestamps = implSettings.GeneratedTimestamps(func() int64 { return next().UnixMicro() })
+		return b
 	}
+	b.settings.Timestamps = implSettings.GeneratedTimestamps(func() (int64, bool) {
+		t := next()
+		if t.IsZero() {
+			return 0, false
+		}
+		return t.UnixMicro(), true
+	})
 	return b
 }
 
-// ServerTimestamps returns the generator that, passed to
-// ConfigBuilder.WithTimestampGenerator, sends no client timestamp, so the
-// server assigns each write's timestamp when it applies it. Called
-// directly, it returns the zero time.Time; only WithTimestampGenerator gives
-// it its meaning, and a function that wraps it is an ordinary generator.
-func ServerTimestamps() func() time.Time { return serverTimestamps }
-
-func serverTimestamps() time.Time { return time.Time{} }
-
-// isServerTimestamps reports whether next is the generator ServerTimestamps
-// returns. A func value can be compared only through its code pointer, which
-// is unique to the top-level function serverTimestamps.
-func isServerTimestamps(next func() time.Time) bool {
-	return reflect.ValueOf(next).Pointer() == reflect.ValueOf(serverTimestamps).Pointer()
-}
+// ServerTimestamps returns the zero time.Time on every call, so, passed to
+// ConfigBuilder.WithTimestampGenerator, it sends no client timestamp and the
+// server assigns each write's timestamp when it applies it.
+func ServerTimestamps() time.Time { return time.Time{} }
 
 // WithStartup sets what each connection reports in STARTUP: the
 // application's name and version, a client ID and the CQL version; see
@@ -603,6 +605,10 @@ func (b *ConfigBuilder) WithStartup(startup Startup) *ConfigBuilder {
 //
 //	slog.New(slog.NewTextHandler(l.Writer(), &slog.HandlerOptions{Level: lvl}))
 //
+// The handler writes to l's writer itself, so l's prefix and flags do not
+// apply: each line carries the handler's own time, level and key=value
+// attributes.
+//
 // Records at Info and above are rate-limited per message and host (see
 // WithLogRateLimit); handler panics are contained.
 func (b *ConfigBuilder) WithLogger(logger *slog.Logger) *ConfigBuilder {
@@ -613,10 +619,11 @@ func (b *ConfigBuilder) WithLogger(logger *slog.Logger) *ConfigBuilder {
 // WithLogRateLimit collapses log records of Info and above that repeat the
 // same level, message and host within window into the first one; the next
 // one after the window carries a suppressed count of those dropped. Debug
-// records are never limited. Zero turns the limit off, so every record
-// reaches the logger; Build rejects a negative window. Default 10s.
-func (b *ConfigBuilder) WithLogRateLimit(window time.Duration) *ConfigBuilder {
-	b.settings.LogRateLimit = window
+// records are never limited. Unset window keeps the default, and Off(), a
+// set zero, turns the limit off, so every record reaches the logger; Build
+// rejects a negative window. Default 10s.
+func (b *ConfigBuilder) WithLogRateLimit(window cql.Option[time.Duration]) *ConfigBuilder {
+	b.settings.LogRateLimit = window.Or(implSettings.DefaultConfig().LogRateLimit)
 	return b
 }
 
@@ -662,7 +669,7 @@ func (c Config) String() string {
 	}
 	s := c.settings
 	var w strings.Builder
-	fmt.Fprintf(&w, "dialect=%v contact points=%v port=%d keyspace=%q compression=%v", Dialect(implSettings.DialectOf(s.Server, s.Protocol)), s.ContactPoints, s.Port, s.Keyspace, Compression(s.Compression))
+	fmt.Fprintf(&w, "dialect=%v contact points=%v port=%d keyspace=%q compression=%v", c.Dialect(), s.ContactPoints, s.Port, s.Keyspace, Compression(s.Compression))
 	fmt.Fprintf(&w, " local datacenter=%q local rack=%q", s.LocalDatacenter, s.LocalRack)
 	fmt.Fprintf(&w, " tls=%t tls port=%d tls fallback=%t auth=%t", s.TLS != nil, s.TLSPort, s.TLSFallback, s.Auth != nil)
 	fmt.Fprintf(&w, " address translator=%t client routes=%d", s.AddressTranslator != nil, clientRouteCount(s.ClientRoutes))
@@ -679,6 +686,16 @@ func (c Config) String() string {
 		fmt.Fprintf(&w, " consistency=%v page timeout=%v execution timeout=%v page size=%d default idempotence=%t", p.Consistency, p.PageTimeout, p.ExecutionTimeout, p.PageSize, p.Idempotent)
 	}
 	return w.String()
+}
+
+// Dialect returns the dialect the Config was built for, the one passed to
+// New, or the zero Dialect for the zero Config. Session.Dialect reports the
+// same for the session the Config opened.
+func (c Config) Dialect() Dialect {
+	if c.settings == nil {
+		return 0
+	}
+	return Dialect(implSettings.DialectOf(c.settings.Server, c.settings.Protocol))
 }
 
 // resolved returns the settings to connect with, or an error for the zero

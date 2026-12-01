@@ -359,7 +359,8 @@ func (s *Core) init() error {
 		return nil
 	}
 
-	var hosts []*implEndpoint.HostInfo
+	var hosts, contacts []*implEndpoint.HostInfo
+	var control *implEndpoint.HostInfo
 	var err error
 	if !s.privateStorage.InternalCfg.privateStorage.InternalDisableControlConn {
 		s.privateStorage.InternalControl = createControlConn(s)
@@ -371,8 +372,11 @@ func (s *Core) init() error {
 		if err != nil {
 			return err
 		}
+		contacts = hosts
 
-		conn := s.privateStorage.InternalControl.InternalGetConn().InternalConn.(*transport.Conn)
+		connHost := s.privateStorage.InternalControl.InternalGetConn()
+		control = connHost.InternalHost
+		conn := connHost.InternalConn.(*transport.Conn)
 		if err := checkServer(s.privateStorage.InternalCfg.Server, conn); err != nil {
 			return err
 		}
@@ -417,6 +421,9 @@ func (s *Core) init() error {
 	hostMap := make(map[string]*implEndpoint.HostInfo, len(hosts))
 	for _, host := range hosts {
 		hostMap[host.HostID()] = host
+	}
+	if err := s.inferLocalDatacenter(contacts, control, hostMap); err != nil {
+		return err
 	}
 
 	hosts = hosts[:0]

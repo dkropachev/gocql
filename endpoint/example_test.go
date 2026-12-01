@@ -78,6 +78,33 @@ func ExampleMapTranslator() {
 	// 203.0.113.12:9042
 }
 
+// ExampleMapAddrPortTranslator reaches a Docker Compose cluster from the
+// host, where each node's CQL and shard-aware ports are published on ports
+// of localhost: the table is keyed by the address and port each node
+// advertises inside the Compose network.
+func ExampleMapAddrPortTranslator() {
+	translator := endpoint.MapAddrPortTranslator(map[netip.AddrPort]endpoint.Address{
+		netip.MustParseAddrPort("172.18.0.2:9042"):  {Host: "localhost", Port: 19042},
+		netip.MustParseAddrPort("172.18.0.2:19042"): {Host: "localhost", Port: 19142},
+		netip.MustParseAddrPort("172.18.0.3:9042"):  {Host: "localhost", Port: 29042},
+		netip.MustParseAddrPort("172.18.0.3:19042"): {Host: "localhost", Port: 29142},
+	})
+	addr, err := translator.Translate(context.Background(), endpoint.Peer{}, netip.MustParseAddrPort("172.18.0.3:19042"), endpoint.PortShardAware)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(addr)
+	cfg, err := config.New(config.ScyllaV4, "localhost:19042").
+		WithAddressTranslator(translator).
+		Build()
+	if err != nil {
+		log.Fatal(err)
+	}
+	_ = cfg
+	// Output:
+	// localhost:29142
+}
+
 // ExampleAddress dials every node through a per-node DNS name, such as one
 // a Kubernetes service or a load balancer publishes. The driver resolves the
 // name on every dial and, over TLS, verifies the node's certificate against

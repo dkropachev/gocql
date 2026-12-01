@@ -68,10 +68,12 @@ code that serves several dialects takes a plain `*gocql.Session`.
 `Session.Dialect` reports the dialect when code needs to branch on it. The zero
 `Dialect` names none, and `Build` rejects it.
 
-Zero turns a feature off where zero has no other meaning:
-`WithPreparedCacheSize(0)` caches no prepared statements and
+Zero turns a feature off when off is its default:
 `WithErrorStatementText(0)`, the default, leaves the statement out of request
-errors ([errors](../errors.md)). On/off settings take a bool: `WithDiscovery`
+errors ([errors](../errors.md)). A feature that is on by default takes a
+`cql.Option`, whose unset value keeps the default and whose set zero turns it
+off: `WithPreparedCacheSize(cql.Some(0))` caches no prepared statements, and
+`WithLogRateLimit(config.Off())` collapses no repeated log records. On/off settings take a bool: `WithDiscovery`
 and `WithConfigReport`.
 
 Related settings are grouped into one value per setter, as `WithPool` and
@@ -119,9 +121,10 @@ keeps the default, `retry.Safe{MaxAttempts: 3}` or the default routing policy. T
 an explicit value: `retry.NeverRetry{}`, or a reconnect policy (`endpoint.ReconnectFunc` adapts a function) whose `Delay` returns
 false. `endpoint.Backoff` is a ready-made exponential policy, with an attempt
 limit (`MaxAttempts`) and jitter, for `WithReconnect` and `WithConnectRetry`.
-`WithTimestampGenerator(nil)` restores the driver's timestamps too; to send no
-client timestamp, so the server assigns one, pass
-`WithTimestampGenerator(config.ServerTimestamps())`.
+`WithTimestampGenerator(nil)` restores the driver's timestamps too. A
+generator call that returns the zero `time.Time` sends no client timestamp, so
+the server assigns one; `WithTimestampGenerator(config.ServerTimestamps)` does
+that for every request.
 
 ## Execution defaults
 
