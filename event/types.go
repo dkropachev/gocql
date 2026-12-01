@@ -20,7 +20,9 @@ const (
 	// KindUnknown is the zero Kind. No delivered event has it, and a
 	// subscription filter or config.Metadata.IgnoreEvents rejects it.
 	KindUnknown Kind = iota
-	// KindTopology reports a node joining or leaving the cluster.
+	// KindTopology reports a node joining or leaving the cluster, and, with
+	// ChangeTopologyComplete, that the topology Incomplete Topology events
+	// lacked is published.
 	KindTopology
 	// KindStatus reports a node going up or down, as the server reports it.
 	// The session acts on it, unless config.Metadata.IgnoreEvents takes status
@@ -34,7 +36,8 @@ const (
 	// delivers, only the latest.
 	KindStatus
 	// KindSchema reports a keyspace, table, view, type, function or aggregate
-	// change.
+	// change, and, with ChangeSchemaComplete, that the schema Incomplete
+	// Schema events of a keyspace lacked is published.
 	KindSchema
 	// KindControl reports that the control connection reconnected to
 	// another host.
@@ -51,9 +54,9 @@ const (
 	// KindOverflow reports that events were lost: the subscription's queue
 	// overflowed (ChangeResync), the session dropped server events it could
 	// not process in time (ChangeControlResync), or it failed to publish a
-	// metadata change or published one an Incomplete event lacked
-	// (ChangePublicationResync). The subscription stays open; read
-	// Session.Metadata again to catch up.
+	// metadata change (ChangePublicationResync). The subscription stays
+	// open; read Session.Metadata again to catch up. A Filter's Kinds do not
+	// name it: every subscription receives Overflow events.
 	KindOverflow
 )
 
@@ -95,6 +98,12 @@ const (
 	ChangeRemovedNode Change = "REMOVED_NODE"
 	// ChangeMovedNode is a Topology event for a node that moved its tokens.
 	ChangeMovedNode Change = "MOVED_NODE"
+	// ChangeTopologyComplete is a Topology event the driver sends after
+	// Topology events marked Incomplete, once a retried ring refresh
+	// published the topology they lacked: a snapshot of its Generation or
+	// later holds their changes. It names no node: its Address and HostID
+	// are zero.
+	ChangeTopologyComplete Change = "TOPOLOGY_COMPLETE"
 	// ChangeUp is a Status event for a node that came up.
 	ChangeUp Change = "UP"
 	// ChangeDown is a Status event for a node the server reports down.
@@ -111,6 +120,13 @@ const (
 	ChangeUpdated Change = "UPDATED"
 	// ChangeDropped is a Schema event for a dropped object.
 	ChangeDropped Change = "DROPPED"
+	// ChangeSchemaComplete is a Schema event the driver sends after Schema
+	// events of Keyspace marked Incomplete, once a retried schema refresh
+	// published the schema they lacked: a snapshot of its Generation or
+	// later holds their changes. It names no object: its ObjectKind and
+	// Object are empty. A Filter.Keyspace selects it as it selects the
+	// keyspace's other Schema events.
+	ChangeSchemaComplete Change = "SCHEMA_COMPLETE"
 	// ChangeRoutesUpdated is a ClientRoute event: the server reported that
 	// client routes changed.
 	ChangeRoutesUpdated Change = "ROUTES_UPDATED"
@@ -129,11 +145,9 @@ const (
 	// The session then reloads the topology and the schema on its own, so a
 	// later snapshot catches up.
 	ChangeControlResync Change = "CONTROL_RESYNC"
-	// ChangePublicationResync is an Overflow event sent when the session
-	// fails to publish a metadata change, to every subscription, and when a
-	// schema refresh retried after an Event.Incomplete event published the
-	// schema that event lacked, only to the subscriptions whose Filter takes
-	// KindSchema, whatever their Filter.Keyspace.
+	// ChangePublicationResync is an Overflow event sent, to every
+	// subscription, when the session fails to publish a metadata change, in
+	// place of the events of that change: no snapshot may hold it.
 	ChangePublicationResync Change = "PUBLICATION_RESYNC"
 )
 
@@ -174,7 +188,8 @@ type Event struct {
 	// Change is what happened, as the server names it, or as the driver
 	// does for a Control or Overflow event.
 	Change Change
-	// ObjectKind is what a Schema event changed, and empty otherwise.
+	// ObjectKind is what a Schema event changed, and empty otherwise and
+	// for ChangeSchemaComplete.
 	ObjectKind ObjectKind
 	// Keyspace is the keyspace a Schema event concerns.
 	Keyspace string
@@ -203,7 +218,10 @@ type Event struct {
 	// Generation is the metadata generation when the event was published.
 	// The session publishes the metadata that reflects a change before it
 	// delivers the change's event, so a snapshot of this generation or later
-	// already holds it, unless the event is Incomplete. An Overflow event's is at least the highest
+	// already holds it, unless the event is Incomplete. A Schema event of a
+	// keyspace the session does not load, under metadata.ModeNone or
+	// outside config.Metadata.Keyspaces, is delivered too, but no snapshot
+	// holds that keyspace. An Overflow event's is at least the highest
 	// generation among the events it replaced.
 	Generation uint64
 	// HostID is the node of a Topology, Status or Pool event, or the new
@@ -219,10 +237,11 @@ type Event struct {
 	HostID cql.UUID
 	// Kind classifies the event.
 	Kind Kind
-	// Incomplete reports a Schema event whose metadata refresh failed: the
-	// snapshot of Generation does not hold the change yet. The session
-	// retries the refresh in the background and, once it publishes the
-	// schema, delivers an Overflow event with ChangePublicationResync.
+	// Incomplete reports a Schema or Topology event whose metadata refresh
+	// failed: the snapshot of Generation does not hold the change yet. The
+	// session retries the refresh in the background and, once it publishes
+	// the change, delivers a Schema event of the keyspace with
+	// ChangeSchemaComplete, or a Topology event with ChangeTopologyComplete.
 	Incomplete bool
 }
 
@@ -298,7 +317,9 @@ type Filter struct {
 	// delivered.
 	Keyspace string
 	// Kinds, when not empty, lists the kinds to deliver. Overflow events are
-	// always delivered.
+	// always delivered, so gocql.Session.Subscribe rejects KindOverflow in
+	// Kinds, as it rejects KindUnknown and a kind it does not define, with a
+	// cql.ValidationError.
 	Kinds []Kind
 	// Capacity is the queue length; zero means 64, and a negative value is
 	// rejected.

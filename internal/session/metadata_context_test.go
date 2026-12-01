@@ -20,8 +20,11 @@ import (
 // and checks that each returns when the caller's context ends.
 func TestMetadataCallsHonorContext(t *testing.T) {
 	for name, call := range map[string]func(*Session, context.Context) error{
-		"RefreshMetadata":      (*Session).RefreshMetadata,
-		"AwaitSchemaAgreement": (*Session).AwaitSchemaAgreement,
+		"RefreshMetadata": (*Session).RefreshMetadata,
+		"AwaitSchemaAgreement": func(s *Session, ctx context.Context) error {
+			_, err := s.AwaitSchemaAgreement(ctx)
+			return err
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := newControlTestServer(t, nil)

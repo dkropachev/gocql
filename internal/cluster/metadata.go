@@ -50,9 +50,14 @@ type InternalV2PeripheralState struct {
 	// schemaEpochs and tableRevisions are copies of InternalSchemaEpoch and
 	// InternalTableRevision, replaced whole on every change, that a request
 	// reads without the lock when it captures its tablet feedback stamp.
-	schemaEpochs                  atomic.Pointer[map[string]uint64]
-	tableRevisions                atomic.Pointer[map[routing.InternalMetadataTable]uint64]
-	schemaDropped                 map[string]bool
+	schemaEpochs   atomic.Pointer[map[string]uint64]
+	tableRevisions atomic.Pointer[map[routing.InternalMetadataTable]uint64]
+	schemaDropped  map[string]bool
+	// incompleteKeyspaces holds the keyspaces of the Schema events the
+	// session delivered marked Incomplete, whose refresh failed; the schema
+	// retry that next publishes the whole schema delivers a
+	// ChangeSchemaComplete for each. incompleteMu guards it.
+	incompleteKeyspaces           map[string]bool
 	InternalPreparedRefreshScopes map[string]uint64
 	InternalFeedback              map[InternalV2TabletFeedbackKey]InternalV2PendingTabletFeedback
 	feedbackWake                  chan struct{}
@@ -89,10 +94,12 @@ type InternalV2PeripheralState struct {
 	InternalFeedbackMu     sync.Mutex
 	InternalRetryScheduled atomic.Bool
 	schemaRetryNeeded      atomic.Bool
-	// incompleteEvents reports that the session delivered a Schema event
-	// marked Incomplete, whose refresh failed; the schema retry that next
-	// publishes the whole schema delivers a ChangePublicationResync.
-	incompleteEvents       atomic.Bool
+	// incompleteTopology reports that the session delivered a Topology
+	// event marked Incomplete, whose ring refresh failed; the ring refresh
+	// that next succeeds delivers a ChangeTopologyComplete.
+	incompleteTopology atomic.Bool
+	// incompleteMu guards incompleteKeyspaces.
+	incompleteMu           sync.Mutex
 	closed                 bool
 	InternalFeedbackResync bool
 }
@@ -562,12 +569,12 @@ type agreementPeer struct {
 	version cql.Nullable[cql.UUID]
 }
 
-func (s *Core) awaitV2SchemaAgreement(ctx context.Context) error {
+func (s *Core) awaitV2SchemaAgreement(ctx context.Context) (cql.UUID, error) {
 	if ctx == nil {
-		return cqltype.TypeValidation("schema agreement context", "nil context")
+		return cql.UUID{}, cqltype.TypeValidation("schema agreement context", "nil context")
 	}
 	if s == nil || s.Closed() {
-		return cqlerr.ErrClosed
+		return cql.UUID{}, cqlerr.ErrClosed
 	}
 	return s.awaitV2SchemaAgreementUsing(ctx, nil, cql.UUID{})
 }
@@ -578,12 +585,16 @@ func (s *Core) AwaitV2SchemaAgreementOn(ctx context.Context, conn *transport.Con
 	if s == nil || s.Closed() {
 		return cqlerr.ErrClosed
 	}
-	return s.awaitV2SchemaAgreementUsing(ctx, conn, implEndpoint.InternalHostInfoHostUUID(conn.InternalHost))
+	_, err := s.awaitV2SchemaAgreementUsing(ctx, conn, implEndpoint.InternalHostInfoHostUUID(conn.InternalHost))
+	return err
 }
-func (s *Core) awaitV2SchemaAgreementUsing(ctx context.Context, coordinator *transport.Conn, required cql.UUID) error {
+
+// awaitV2SchemaAgreementUsing waits for agreement and returns the schema
+// version the hosts agreed on.
+func (s *Core) awaitV2SchemaAgreementUsing(ctx context.Context, coordinator *transport.Conn, required cql.UUID) (cql.UUID, error) {
 	p := s.Peripheral()
 	if !p.admitMetadataWork() {
-		return cqlerr.ErrClosed
+		return cql.UUID{}, cqlerr.ErrClosed
 	}
 	defer p.workers.Done()
 	p.InternalMu.Lock()
@@ -607,19 +618,19 @@ func (s *Core) awaitV2SchemaAgreementUsing(ctx context.Context, coordinator *tra
 	// failure reports the last check's versions and unreachable hosts
 	// with the cause.
 	var last *cqlerr.SchemaAgreementError
-	failure := func(cause error) error {
+	failure := func(cause error) (cql.UUID, error) {
 		if last == nil {
-			return &cqlerr.SchemaAgreementError{Err: cause}
+			return cql.UUID{}, &cqlerr.SchemaAgreementError{Err: cause}
 		}
 		last.Err = cause
-		return last
+		return cql.UUID{}, last
 	}
 	for {
 		if ctx.Err() != nil {
 			return failure(context.Cause(ctx))
 		}
 		if s.Closed() {
-			return cqlerr.ErrClosed
+			return cql.UUID{}, cqlerr.ErrClosed
 		}
 		// Retain one immutable scope for this check. A missing enabled host
 		// prevents agreement, and so does a down one under AgreementAllHosts;
@@ -702,7 +713,9 @@ func (s *Core) awaitV2SchemaAgreementUsing(ctx context.Context, coordinator *tra
 			return failure(terminal)
 		}
 		if len(check.Unreachable) == 0 && len(versions) == 1 {
-			return nil
+			for version := range versions {
+				return version, nil
+			}
 		}
 		timer := time.NewTimer(interval)
 		select {
@@ -1083,6 +1096,32 @@ func waitV2SchemaRetry(ctx context.Context, attempt int) bool {
 	}
 }
 
+// markIncompleteKeyspaces records keyspaces whose Schema events were
+// delivered Incomplete.
+func (p *InternalV2PeripheralState) markIncompleteKeyspaces(keyspaces []string) {
+	if len(keyspaces) == 0 {
+		return
+	}
+	p.incompleteMu.Lock()
+	defer p.incompleteMu.Unlock()
+	if p.incompleteKeyspaces == nil {
+		p.incompleteKeyspaces = make(map[string]bool, len(keyspaces))
+	}
+	for _, ks := range keyspaces {
+		p.incompleteKeyspaces[ks] = true
+	}
+}
+
+// takeIncompleteKeyspaces returns the keyspaces markIncompleteKeyspaces
+// recorded, sorted, and forgets them.
+func (p *InternalV2PeripheralState) takeIncompleteKeyspaces() []string {
+	p.incompleteMu.Lock()
+	defer p.incompleteMu.Unlock()
+	keyspaces := slices.Sorted(maps.Keys(p.incompleteKeyspaces))
+	p.incompleteKeyspaces = nil
+	return keyspaces
+}
+
 func (s *Core) scheduleV2SchemaRetry() {
 	s.Peripheral().schemaRetryNeeded.Store(true)
 	s.StartV2SchemaRetry()
@@ -1116,15 +1155,13 @@ func (s *Core) StartV2SchemaRetry() {
 		}
 		ctx, cancel := InternalExecutionContext(ctx, timeout)
 		if p.schemaRetryNeeded.Swap(false) {
-			incomplete := p.incompleteEvents.Swap(false)
+			incomplete := p.takeIncompleteKeyspaces()
 			if err := s.RefreshV2AllSchema(ctx); err != nil {
 				p.schemaRetryNeeded.Store(true)
-				if incomplete {
-					p.incompleteEvents.Store(true)
-				}
-			} else if incomplete {
+				p.markIncompleteKeyspaces(incomplete)
+			} else {
 				// The schema the Incomplete events lacked is published now.
-				s.publishV2SchemaResync()
+				s.publishV2SchemaComplete(incomplete)
 			}
 		}
 		for keyspace, version := range scopes {

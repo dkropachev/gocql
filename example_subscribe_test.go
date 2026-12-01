@@ -25,7 +25,10 @@ import (
 // the change, so there would be nothing to wait for; this session sets
 // SchemaChangeWaitNone, as one that lets schema changes return at once
 // does, and waits for the change instead. Code that waits for a change made
-// by another client waits the same way.
+// by another client waits the same way. Without the automatic wait, a DDL
+// that depends on an earlier one, as CREATE TABLE depends on its keyspace,
+// waits for schema agreement first: the next statement may reach a node that
+// has not seen the keyspace yet.
 func ExampleSession_WaitMetadata() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -46,6 +49,9 @@ func ExampleSession_WaitMetadata() {
 		"CREATE TABLE IF NOT EXISTS app.events (id int PRIMARY KEY, body text)",
 	} {
 		if _, err := session.UnpreparedCommand(ctx, stmt); err != nil {
+			log.Fatal(err)
+		}
+		if _, err := session.AwaitSchemaAgreement(ctx); err != nil {
 			log.Fatal(err)
 		}
 	}

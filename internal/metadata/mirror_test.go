@@ -17,4 +17,7 @@ func TestMirrorLayouts(t *testing.T) {
 	if err := link.CheckLayout[metadata.Aggregate, aggregateRep](); err != nil {
 		t.Error(err)
 	}
+	if err := link.CheckLayout[metadata.Column, columnRep](); err != nil {
+		t.Error(err)
+	}
 }

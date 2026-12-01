@@ -43,7 +43,7 @@ func TestNodeEventHostID(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.emitV2NodeEvent(tc.source, prev)
+		s.emitV2NodeEvent(tc.source, prev, false)
 		got := <-sub.Events()
 		if got.Kind != tc.kind || got.HostID != id || got.Datacenter != "dc1" || got.Rack != "r1" {
 			t.Errorf("%T: got %v %v in %s/%s, want %v %v in dc1/r1", tc.source, got.Kind, got.HostID, got.Datacenter, got.Rack, tc.kind, id)
@@ -79,7 +79,7 @@ func TestNodeEventHostIDTranslated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.emitV2NodeEvent(&oldevents.StatusChangeEvent{Change: "UP", Host: net.ParseIP("127.0.10.1"), Port: 9042}, m)
+	s.emitV2NodeEvent(&oldevents.StatusChangeEvent{Change: "UP", Host: net.ParseIP("127.0.10.1"), Port: 9042}, m, false)
 	if got := <-sub.Events(); got.HostID != id || got.Address != rpc {
 		t.Errorf("translated host: got %v at %v, want %v at %v", got.HostID, got.Address, id, rpc)
 	}

@@ -17,3 +17,18 @@ func Name(cqlIdent string) string {
 	}
 	return strings.ToLower(cqlIdent)
 }
+
+// Ident returns the CQL identifier of the internal name name, the inverse of
+// Name: name itself when it can be written bare, else name in double quotes
+// with each quote inside it doubled. A name can be written bare when it is a
+// lower-case letter followed by lower-case letters, digits and underscores,
+// and is not a reserved word, so Ident("users") is "users", Ident("UserEvents")
+// is `"UserEvents"` and Ident("table") is `"table"`. Name(Ident(name)) is
+// name for every name, so Ident quotes a name to use in a statement built
+// from a Snapshot lookup's names.
+func Ident(name string) string {
+	if !cqlIdentifierNeedsQuotes(name) {
+		return name
+	}
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+}

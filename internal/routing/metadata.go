@@ -112,6 +112,46 @@ func (m *MetadataSnapshot) ViewNames(keyspace string) []string {
 	return slices.Sorted(maps.Keys(ks.Views))
 }
 
+// TypeNames returns the names of the user-defined types of keyspace, sorted.
+func (m *MetadataSnapshot) TypeNames(keyspace string) []string {
+	return sortedSchemaKeys(m, keyspace, func(ks *metadata.Keyspace) []string { return slices.Collect(maps.Keys(ks.Types)) })
+}
+
+// FunctionSignatures returns the keys of the user-defined functions of
+// keyspace, sorted.
+func (m *MetadataSnapshot) FunctionSignatures(keyspace string) []string {
+	return sortedSchemaKeys(m, keyspace, func(ks *metadata.Keyspace) []string { return slices.Collect(maps.Keys(ks.Functions)) })
+}
+
+// AggregateSignatures returns the keys of the user-defined aggregates of
+// keyspace, sorted.
+func (m *MetadataSnapshot) AggregateSignatures(keyspace string) []string {
+	return sortedSchemaKeys(m, keyspace, func(ks *metadata.Keyspace) []string { return slices.Collect(maps.Keys(ks.Aggregates)) })
+}
+
+// IndexNames returns the names of the secondary indexes of keyspace, sorted.
+func (m *MetadataSnapshot) IndexNames(keyspace string) []string {
+	return sortedSchemaKeys(m, keyspace, func(ks *metadata.Keyspace) []string { return slices.Collect(maps.Keys(ks.Indexes)) })
+}
+
+// sortedSchemaKeys returns the keys keys reads from keyspace, sorted, and
+// nil for a keyspace the snapshot does not hold or with no such keys.
+func sortedSchemaKeys(m *MetadataSnapshot, keyspace string, keys func(*metadata.Keyspace) []string) []string {
+	if m == nil {
+		return nil
+	}
+	ks := SnapshotData(m).InternalKeyspaces[keyspace]
+	if ks == nil {
+		return nil
+	}
+	out := keys(ks)
+	if len(out) == 0 {
+		return nil
+	}
+	slices.Sort(out)
+	return out
+}
+
 // TableIndexes returns copies of the secondary indexes of keyspace.table,
 // sorted by name.
 func (m *MetadataSnapshot) TableIndexes(keyspace, table string) []*metadata.Index {

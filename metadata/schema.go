@@ -163,6 +163,48 @@ func init() {
 	link.Set(link.FunctionSignature, signature)
 }
 
+// sameType reports whether the CQL type texts a and b are the same type:
+// equal but for spaces outside double-quoted names and single-quoted custom
+// type classes, as the server's "map<text, int>" and a hand-written
+// "map<text,int>" are.
+func sameType(a, b string) bool {
+	if a == b {
+		return true
+	}
+	i, j := 0, 0
+	var quote byte
+	for {
+		if quote == 0 {
+			for i < len(a) && isTypeSpace(a[i]) {
+				i++
+			}
+			for j < len(b) && isTypeSpace(b[j]) {
+				j++
+			}
+		}
+		if i == len(a) || j == len(b) {
+			return i == len(a) && j == len(b)
+		}
+		if a[i] != b[j] {
+			return false
+		}
+		switch {
+		case quote == 0 && (a[i] == '"' || a[i] == '\''):
+			quote = a[i]
+		case quote != 0 && a[i] == quote:
+			quote = 0
+		}
+		i++
+		j++
+	}
+}
+
+// isTypeSpace reports the spaces sameType ignores.
+func isTypeSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+// sameTypes compares two lists of CQL type texts with sameType.
+func sameTypes(a, b []string) bool { return slices.EqualFunc(a, b, sameType) }
+
 // named returns the values of m called name, sorted by key.
 func named[T any](m map[string]*T, name string, nameOf func(*T) string) []*T {
 	var out []*T
@@ -199,6 +241,10 @@ type Table struct {
 	Options TableOptions
 	// ID is the table's UUID.
 	ID cql.UUID
+	// Version is ScyllaDB's schema version UUID of the table, which changes
+	// with every ALTER; it is the zero UUID on Cassandra. Equal compares it,
+	// SameSchema does not.
+	Version cql.UUID
 }
 
 // TableOptions are the options a table was created with.
@@ -238,9 +284,6 @@ type TableOptions struct {
 	// Partitioner is the table's partitioner class on ScyllaDB, and empty
 	// when the table uses the cluster's partitioner or on Cassandra.
 	Partitioner string
-	// Version is ScyllaDB's schema version UUID of the table; it is the zero
-	// UUID on Cassandra.
-	Version cql.UUID
 	// PaxosGrace is how long ScyllaDB keeps the Paxos state of lightweight
 	// transactions, the paxos_grace_seconds option, and is unset when the
 	// schema does not state it, as on Cassandra. ToCQL writes it in whole
@@ -277,16 +320,16 @@ type TableOptions struct {
 	InMemory bool
 }
 
-// Equal reports whether t and other hold equal options, Version included.
-// Two nil options are equal, and nil never equals non-nil.
+// Equal reports whether t and other hold equal options. Options hold no
+// identity, so the options of the same table on two clusters are Equal. Two
+// nil options are equal, and nil never equals non-nil.
 func (t *TableOptions) Equal(other *TableOptions) bool {
 	if t == nil || other == nil {
 		return t == other // Both must be nil to be equal
 	}
-	return t.Version == other.Version && t.sameOptions(other)
+	return t.sameOptions(other)
 }
 
-// sameOptions compares the options other than Version.
 func (t *TableOptions) sameOptions(other *TableOptions) bool {
 	return t.BloomFilterFPChance == other.BloomFilterFPChance &&
 		t.Comment == other.Comment &&
@@ -339,6 +382,10 @@ type View struct {
 	ID cql.UUID
 	// BaseTableID is the UUID of the table the view selects from.
 	BaseTableID cql.UUID
+	// Version is ScyllaDB's schema version UUID of the view, which changes
+	// with every ALTER; it is the zero UUID on Cassandra. Equal compares it,
+	// SameSchema does not.
+	Version cql.UUID
 	// SynchronousUpdates is ScyllaDB's synchronous_updates option, unset
 	// when the schema does not state it, as on Cassandra. ScyllaDB stores it
 	// as a tag of the scylla_tags schema extension.
@@ -360,11 +407,11 @@ type Column struct {
 	Name string
 	// Type is the column's CQL type, as the schema spells it.
 	// Snapshot.ColumnType and Keyspace.ParseType turn it into a
-	// cql.DataType.
-	Type string
-	// ComponentIndex is the column's position in the partition key or among
-	// the clustering columns; it is -1 for other columns.
-	ComponentIndex int
+	// cql.DataType. Equal compares it as the function keys of
+	// Keyspace.Functions do, ignoring spaces outside quoted names, so
+	// "map<text, int>" and "map<text,int>" are the same type.
+	Type           string
+	privateStorage columnStorage
 	// Kind is the column's role in the table.
 	Kind ColumnKind
 	// ClusteringOrder is the order of a clustering column, and
@@ -382,9 +429,8 @@ func (c *Column) Equal(other *Column) bool {
 	return c.Keyspace == other.Keyspace &&
 		c.Table == other.Table &&
 		c.Name == other.Name &&
-		c.ComponentIndex == other.ComponentIndex &&
 		c.Kind == other.Kind &&
-		c.Type == other.Type &&
+		sameType(c.Type, other.Type) &&
 		c.ClusteringOrder == other.ClusteringOrder
 }
 
@@ -530,7 +576,7 @@ func (k IndexTargetKind) String() string {
 }
 
 // Equal reports whether t and other are the same table at the same schema
-// version: it compares identity, the ID and Options.Version, as well as the
+// version: it compares identity, the ID and Version, as well as the
 // keyspace, name, columns, options, flags and extensions. A table dropped and
 // created again with the same columns has another ID, so it is not Equal;
 // SameSchema compares the structure alone. Two nil tables are equal, and nil
@@ -539,12 +585,12 @@ func (t *Table) Equal(other *Table) bool {
 	if t == nil || other == nil {
 		return t == other
 	}
-	return t.ID == other.ID && t.Options.Version == other.Options.Version && t.sameSchema(other)
+	return t.ID == other.ID && t.Version == other.Version && t.sameSchema(other)
 }
 
 // SameSchema reports whether t and other describe the same table structure:
 // keyspace, name, columns, options, flags and extensions. Unlike Equal, it
-// ignores the ID and Options.Version, which differ between clusters and when
+// ignores the ID and Version, which differ between clusters and when
 // a table is created again, so it tells whether a table matches an expected
 // schema. Two nil tables are the same, and nil never matches non-nil.
 func (t *Table) SameSchema(other *Table) bool {

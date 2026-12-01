@@ -70,7 +70,7 @@ func TestMetadata(t *testing.T) {
 		if len(identities) != len(contactPoints) {
 			t.Fatal("configured contacts collapsed", s.Metadata().Hosts())
 		}
-		if err := s.AwaitSchemaAgreement(ctx); err != nil {
+		if _, err := s.AwaitSchemaAgreement(ctx); err != nil {
 			t.Fatal(err)
 		}
 		keyspace := fmt.Sprintf("metadata_control_%x", time.Now().UnixNano())
@@ -513,7 +513,7 @@ func TestMetadata(t *testing.T) {
 					t.Fatal("invalid input query", err)
 				}
 
-				if err := session.AwaitSchemaAgreement(context.Background()); err != nil {
+				if _, err := session.AwaitSchemaAgreement(context.Background()); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := session.RefreshMetadata(context.Background()); err != nil {
@@ -590,7 +590,7 @@ func TestMetadata(t *testing.T) {
 				}
 
 				// Check if new dump is the same as previous
-				err = session.AwaitSchemaAgreement(context.Background())
+				_, err = session.AwaitSchemaAgreement(context.Background())
 				if err != nil {
 					t.Fatal("failed to await for schema agreement", err)
 				}
@@ -635,7 +635,7 @@ func TestMetadata(t *testing.T) {
 		}
 
 		waitForSchemaRefresh := func() {
-			if err := session.AwaitSchemaAgreement(context.Background()); err != nil {
+			if _, err := session.AwaitSchemaAgreement(context.Background()); err != nil {
 				t.Logf("schema agreement warning: %v", err)
 			}
 			_, err := session.RefreshMetadata(context.Background())

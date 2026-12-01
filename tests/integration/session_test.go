@@ -205,7 +205,7 @@ func TestSession(t *testing.T) {
 			session := createV2Session(t)
 			defer session.Close()
 
-			if err := session.AwaitSchemaAgreement(context.Background()); err != nil {
+			if _, err := session.AwaitSchemaAgreement(context.Background()); err != nil {
 				t.Fatalf("expected session.AwaitSchemaAgreement to not return an error but got '%v'", err)
 			}
 		})
@@ -217,7 +217,7 @@ func TestSession(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 
-			if err := session.AwaitSchemaAgreement(ctx); !errors.Is(err, context.Canceled) {
+			if _, err := session.AwaitSchemaAgreement(ctx); !errors.Is(err, context.Canceled) {
 				t.Fatalf("expected session.AwaitSchemaAgreement to return 'context canceled' but got '%v'", err)
 			}
 
@@ -228,7 +228,7 @@ func TestSession(t *testing.T) {
 			session := createV2Session(t)
 			session.Close()
 
-			if err := session.AwaitSchemaAgreement(context.Background()); !errors.Is(err, cqlerr.ErrClosed) {
+			if _, err := session.AwaitSchemaAgreement(context.Background()); !errors.Is(err, cqlerr.ErrClosed) {
 				t.Fatalf("expected session.AwaitSchemaAgreement to return ErrClosed but got '%v'", err)
 			}
 

@@ -317,9 +317,9 @@ func compileColumns(columns map[string]*metadata2.Column, orderedColumns []*meta
 	var otherColumns []*metadata2.Column
 	for _, column := range orderedColumns {
 		if column.Kind == metadata2.ColumnKindPartitionKey {
-			partitionKey[column.ComponentIndex] = column
+			partitionKey[ColumnMetadataData(column).InternalPosition] = column
 		} else if column.Kind == metadata2.ColumnKindClusteringKey {
-			clusteringColumns[column.ComponentIndex] = column
+			clusteringColumns[ColumnMetadataData(column).InternalPosition] = column
 		} else {
 			otherColumns = append(otherColumns, column)
 		}
@@ -336,8 +336,8 @@ func compileColumns(columns map[string]*metadata2.Column, orderedColumns []*meta
 func componentColumnCountOfType(columns map[string]*metadata2.Column, kind metadata2.ColumnKind) int {
 	maxComponentIndex := -1
 	for _, column := range columns {
-		if column.Kind == kind && column.ComponentIndex > maxComponentIndex {
-			maxComponentIndex = column.ComponentIndex
+		if position := ColumnMetadataData(column).InternalPosition; column.Kind == kind && position > maxComponentIndex {
+			maxComponentIndex = position
 		}
 	}
 	return maxComponentIndex + 1

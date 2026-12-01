@@ -72,7 +72,7 @@ func cleanupNamespaces(t *testing.T, allowed []string) {
 		}
 		t.Log("DROPPED", name)
 	}
-	if err := s.AwaitSchemaAgreement(ctx); err != nil {
+	if _, err := s.AwaitSchemaAgreement(ctx); err != nil {
 		t.Fatal(err)
 	}
 	remaining, err := v2Query(ctx, s, "SELECT keyspace_name FROM system_schema.keyspaces")

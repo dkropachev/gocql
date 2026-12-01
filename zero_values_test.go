@@ -144,7 +144,11 @@ func TestZeroValuesRejected(t *testing.T) {
 		t.Errorf("zero Session: Closed %v, Dialect %v, Metadata %v, ID %v", session.Closed(), session.Dialect(), session.Metadata(), session.ID())
 	}
 	requireValidation(t, "zero Session.Close", session.Close())
-	requireValidation(t, "zero Session.AwaitSchemaAgreement", session.AwaitSchemaAgreement(ctx))
+	version, err := session.AwaitSchemaAgreement(ctx)
+	requireValidation(t, "zero Session.AwaitSchemaAgreement", err)
+	if !version.IsZero() {
+		t.Errorf("zero Session.AwaitSchemaAgreement version %v", version)
+	}
 	snapshot, err := session.RefreshMetadata(ctx)
 	requireValidation(t, "zero Session.RefreshMetadata", err)
 	if snapshot != nil {

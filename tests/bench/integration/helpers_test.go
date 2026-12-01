@@ -594,7 +594,7 @@ func createV2SessionFromConfig(b *config.ConfigBuilder, t testing.TB, tabletsDis
 	if err != nil {
 		t.Fatalf("create typed integration session: %v", err)
 	}
-	if err := session.AwaitSchemaAgreement(ctx); err != nil {
+	if _, err := session.AwaitSchemaAgreement(ctx); err != nil {
 		session.Close()
 		t.Fatalf("wait for typed integration schema agreement: %v", err)
 	}
@@ -681,7 +681,7 @@ func v2CreateTable(ctx context.Context, session *gocql.Session, stmt string) err
 	if _, err := session.UnpreparedExec(ctx, cql.Write(stmt, cql.NoParams), cql.EmptyParams{}, options); err != nil {
 		return err
 	}
-	if err := session.AwaitSchemaAgreement(ctx); err != nil {
+	if _, err := session.AwaitSchemaAgreement(ctx); err != nil {
 		return err
 	}
 	_, err = session.RefreshMetadata(ctx)

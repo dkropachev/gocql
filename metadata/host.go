@@ -47,8 +47,12 @@ type HostSnapshot struct {
 	HostID cql.UUID
 	// SchemaVersion is the schema version the host reported when the
 	// session last read the cluster's topology, and the zero UUID when not
-	// known. It can lag behind a schema change: Session.AwaitSchemaAgreement
-	// asks each host for its current version.
+	// known. It is stale: a schema change does not update it, nor does a
+	// schema refresh, only the next topology read, so after DDL it still
+	// holds the version before it and two hosts can show different versions
+	// though they agree. Do not wait for agreement on it:
+	// Session.AwaitSchemaAgreement asks each host for its current version and
+	// returns the one they agreed on.
 	SchemaVersion cql.UUID
 	// Enabled reports that the session's host filter accepts the host,
 	// Connected that its pool has at least one connection, and Up that the

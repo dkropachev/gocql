@@ -270,6 +270,53 @@ func TestSnapshotTableObjects(t *testing.T) {
 	}
 }
 
+// TestSnapshotNameListings checks TypeNames, FunctionSignatures,
+// AggregateSignatures and IndexNames: sorted, nil for an absent keyspace or
+// an empty snapshot.
+func TestSnapshotNameListings(t *testing.T) {
+	s, err := routingtest.NewSnapshot(routingtest.Cluster{
+		Keyspaces: map[string]*metadata.Keyspace{
+			"ks": {
+				Name:  "ks",
+				Types: map[string]*metadata.Type{"b": {Name: "b"}, "a": {Name: "a"}},
+				Functions: map[string]*metadata.Function{
+					"f(text)":    {Name: "f", ArgumentTypes: []string{"text"}},
+					"f(int,int)": {Name: "f", ArgumentTypes: []string{"int", "int"}},
+				},
+				Aggregates: map[string]*metadata.Aggregate{"sum2(int)": {Name: "sum2", ArgumentTypes: []string{"int"}}},
+				Indexes:    map[string]*metadata.Index{"iy": {Name: "iy", Table: "u"}, "ix": {Name: "ix", Table: "t"}},
+			},
+			"empty": {Name: "empty"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		list func(string) []string
+		want []string
+	}{
+		"TypeNames":           {s.TypeNames, []string{"a", "b"}},
+		"FunctionSignatures":  {s.FunctionSignatures, []string{"f(int,int)", "f(text)"}},
+		"AggregateSignatures": {s.AggregateSignatures, []string{"sum2(int)"}},
+		"IndexNames":          {s.IndexNames, []string{"ix", "iy"}},
+	} {
+		if got := c.list("ks"); !slices.Equal(got, c.want) {
+			t.Errorf("%s(ks) = %v, want %v", name, got, c.want)
+		}
+		if got := c.list("empty"); got != nil {
+			t.Errorf("%s(empty) = %v, want nil", name, got)
+		}
+		if got := c.list("none"); got != nil {
+			t.Errorf("%s(none) = %v, want nil", name, got)
+		}
+	}
+	var empty *metadata.Snapshot
+	if empty.TypeNames("ks") != nil || empty.FunctionSignatures("ks") != nil || empty.AggregateSignatures("ks") != nil || empty.IndexNames("ks") != nil {
+		t.Error("an empty snapshot lists schema")
+	}
+}
+
 // TestColumnType checks that Snapshot.ColumnType and Keyspace.ParseType
 // build a column's DataType from its schema type, resolving user-defined
 // types, and reject what they cannot resolve.

@@ -101,8 +101,8 @@ func TestSchemaAgreement(t *testing.T) {
 						hosts = append(hosts, metadata.HostSnapshot{HostID: id, Enabled: true, Up: true})
 					}
 					s.Peripheral().InternalSnapshot.Store(routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: hosts}))
-					err := s.AwaitSchemaAgreement(context.Background())
-					if !errors.Is(err, context.DeadlineExceeded) {
+					version, err := s.AwaitSchemaAgreement(context.Background())
+					if !errors.Is(err, context.DeadlineExceeded) || !version.IsZero() {
 						t.Fatal("missing enabled host/zero successes counted as agreement", err)
 					}
 					// The agreement's own timeout is the driver's, not the
@@ -125,16 +125,18 @@ func TestSchemaAgreement(t *testing.T) {
 		// up host without a connection still blocks agreement.
 		t.Run("SkipsDownHosts", func(t *testing.T) {
 			s, id, down := agreementSession(t)
-			c, _ := agreementConn(t, s, id, cql.RandomUUID(), 0)
+			want := cql.RandomUUID()
+			c, _ := agreementConn(t, s, id, want, 0)
 			agreementPool(s, c)
 			s.Peripheral().InternalSnapshot.Store(routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []metadata.HostSnapshot{{HostID: down, Enabled: true, Up: false}, {HostID: id, Enabled: true, Up: true}}}))
-			if err := s.AwaitSchemaAgreement(context.Background()); err != nil {
-				t.Fatalf("down host blocked agreement: %v", err)
+			// AwaitSchemaAgreement returns the version the hosts agreed on.
+			if version, err := s.AwaitSchemaAgreement(context.Background()); err != nil || version != want {
+				t.Fatalf("AwaitSchemaAgreement = %v, %v; want %v (a down host must not block agreement)", version, err, want)
 			}
 
 			unconnected := cql.RandomUUID()
 			s.Peripheral().InternalSnapshot.Store(routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []metadata.HostSnapshot{{HostID: down, Enabled: true, Up: false}, {HostID: id, Enabled: true, Up: true}, {HostID: unconnected, Enabled: true, Up: true}}}))
-			err := s.AwaitSchemaAgreement(context.Background())
+			_, err := s.AwaitSchemaAgreement(context.Background())
 			agreement, ok := errors.AsType[*cqlerr.SchemaAgreementError](err)
 			if !ok || !errors.Is(err, cqlerr.ErrRequestTimeout) {
 				t.Fatalf("err = %v; want the agreement timeout", err)
@@ -151,7 +153,7 @@ func TestSchemaAgreement(t *testing.T) {
 
 			// With every host down there is nothing to wait for.
 			s.Peripheral().InternalSnapshot.Store(routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []metadata.HostSnapshot{{HostID: down, Enabled: true, Up: false}}}))
-			err = s.AwaitSchemaAgreement(context.Background())
+			_, err = s.AwaitSchemaAgreement(context.Background())
 			if !errors.Is(err, cqlerr.ErrNoConnections) || cqlerr.KindOf(err) != cqlerr.KindConnection || !strings.Contains(err.Error(), "schema agreement failed (0 schema versions, 0 unreachable hosts, 1 down hosts skipped): no eligible hosts") {
 				t.Fatalf("err = %v; want ErrNoConnections", err)
 			}
@@ -198,7 +200,7 @@ func TestSchemaAgreement(t *testing.T) {
 			c, count := agreementConn(t, s, id, cql.RandomUUID(), cqlerr.CodeUnauthorized)
 			agreementPool(s, c)
 			s.Peripheral().InternalSnapshot.Store(routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []metadata.HostSnapshot{{HostID: id, Enabled: true, Up: true}}}))
-			err := s.AwaitSchemaAgreement(context.Background())
+			_, err := s.AwaitSchemaAgreement(context.Background())
 			if request, ok := errors.AsType[cqlerr.ServerError](err); !ok || request.Code() != cqlerr.CodeUnauthorized {
 				t.Fatal(err)
 			}

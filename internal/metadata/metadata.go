@@ -440,7 +440,7 @@ func v2DecodeColumnMetadata(keyspace string) cql.RowDecoder[metadata.Column] {
 		InternalV2SchemaColumn("clustering_order", v2MetadataClusteringOrder{}, func(r *metadata.Column) *metadata.ColumnOrder { return &r.ClusteringOrder }),
 		InternalV2RequiredSchemaColumn("type", InternalV2MetadataText{}, func(r *metadata.Column) *string { return &r.Type }),
 		InternalV2RequiredSchemaColumn("kind", v2MetadataKind{}, func(r *metadata.Column) *metadata.ColumnKind { return &r.Kind }),
-		InternalV2RequiredSchemaColumn("position", InternalV2MetadataInt{}, func(r *metadata.Column) *int { return &r.ComponentIndex }),
+		InternalV2RequiredSchemaColumn("position", InternalV2MetadataInt{}, func(r *metadata.Column) *int { return &ColumnMetadataData(r).InternalPosition }),
 	}}
 }
 
@@ -515,6 +515,7 @@ func v2DecodeViewMetadata(keyspace string) cql.RowDecoder[metadata.View] {
 type v2ScyllaTableRow struct {
 	Name    string
 	Options metadata.TableOptions
+	Version cql.UUID
 }
 
 func v2DecodeScyllaTable() cql.RowDecoder[v2ScyllaTableRow] {
@@ -522,7 +523,7 @@ func v2DecodeScyllaTable() cql.RowDecoder[v2ScyllaTableRow] {
 		InternalV2SchemaColumn("cdc", v2MetadataStringMap{}, func(r *v2ScyllaTableRow) *map[string]string { return &r.Options.CDC }),
 		InternalV2SchemaColumn("in_memory", codec.Bool, func(r *v2ScyllaTableRow) *bool { return &r.Options.InMemory }),
 		InternalV2SchemaColumn("partitioner", InternalV2MetadataText{}, func(r *v2ScyllaTableRow) *string { return &r.Options.Partitioner }),
-		InternalV2SchemaColumn("version", codec.UUID, func(r *v2ScyllaTableRow) *cql.UUID { return &r.Options.Version }),
+		InternalV2SchemaColumn("version", codec.UUID, func(r *v2ScyllaTableRow) *cql.UUID { return &r.Version }),
 	}}
 }
 
@@ -578,23 +579,16 @@ func InternalGetV2TableMetadata(ctx context.Context, s Source, keyspace, table s
 	if !s.InternalSchemaSettings().Scylla {
 		return rows, nil
 	}
-	extra, err := InternalQueryV2SchemaRows(ctx, s, `SELECT * FROM system_schema.scylla_tables`+where, args, v2DecodeScyllaTable())
+	options, err := readV2ScyllaTables(ctx, s, where, args)
 	if err != nil {
 		return nil, err
 	}
-	options := make(map[string]metadata.TableOptions, len(extra))
-	for _, row := range extra {
-		if _, ok := options[row.Name]; ok {
-			return nil, cqltype.TypeValidation("scylla table schema", "duplicate identity %q", row.Name)
-		}
-		options[row.Name] = row.Options
-	}
 	for i := range rows {
 		if extra, ok := options[rows[i].Name]; ok {
-			rows[i].Options.CDC = extra.CDC
-			rows[i].Options.InMemory = extra.InMemory
-			rows[i].Options.Partitioner = extra.Partitioner
-			rows[i].Options.Version = extra.Version
+			rows[i].Options.CDC = extra.Options.CDC
+			rows[i].Options.InMemory = extra.Options.InMemory
+			rows[i].Options.Partitioner = extra.Options.Partitioner
+			rows[i].Version = extra.Version
 		}
 	}
 	return rows, nil
@@ -629,7 +623,36 @@ func InternalGetV2ViewMetadata(ctx context.Context, s Source, keyspace, table st
 		applyV2ScyllaExtensions(&rows[i].Options, rows[i].Extensions)
 		rows[i].SynchronousUpdates = v2SynchronousUpdates(rows[i].Extensions)
 	}
-	return rows, err
+	if err != nil || len(rows) == 0 || !s.InternalSchemaSettings().Scylla {
+		return rows, err
+	}
+	// ScyllaDB keeps a view's schema version in scylla_tables, beside the
+	// tables'. where filters views by base table, so read the keyspace's.
+	versions, err := readV2ScyllaTables(ctx, s, ` WHERE keyspace_name = ?`, []string{keyspace})
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		rows[i].Version = versions[rows[i].Name].Version
+	}
+	return rows, nil
+}
+
+// readV2ScyllaTables reads the system_schema.scylla_tables rows that where
+// selects, by table or view name.
+func readV2ScyllaTables(ctx context.Context, s Source, where string, args []string) (map[string]v2ScyllaTableRow, error) {
+	extra, err := InternalQueryV2SchemaRows(ctx, s, `SELECT * FROM system_schema.scylla_tables`+where, args, v2DecodeScyllaTable())
+	if err != nil {
+		return nil, err
+	}
+	rows := make(map[string]v2ScyllaTableRow, len(extra))
+	for _, row := range extra {
+		if _, ok := rows[row.Name]; ok {
+			return nil, cqltype.TypeValidation("scylla table schema", "duplicate identity %q", row.Name)
+		}
+		rows[row.Name] = row
+	}
+	return rows, nil
 }
 func InternalGetV2CreateStatements(ctx context.Context, s Source, keyspace string) ([]byte, error) {
 	decoder := InternalV2SchemaRows[string]{InternalFields: []InternalV2SchemaField[string]{InternalV2RequiredSchemaColumn("create_statement", InternalV2MetadataText{}, func(s *string) *string { return s })}}
@@ -795,9 +818,10 @@ func InternalValidateV2SchemaParts(ks *metadata.Keyspace, tables []metadata.Tabl
 		if _, err := validateV2CQLTypeLimit(ks.Name, v.Type, udts, maxDepth); err != nil {
 			return err
 		}
+		position := ColumnMetadataData(&v).InternalPosition
 		if v.Kind == metadata.ColumnKindPartitionKey || v.Kind == metadata.ColumnKindClusteringKey {
-			if v.ComponentIndex < 0 || v.ComponentIndex >= len(columns) {
-				return cqltype.TypeValidation("schema key order", "invalid position %d", v.ComponentIndex)
+			if position < 0 || position >= len(columns) {
+				return cqltype.TypeValidation("schema key order", "invalid position %d", position)
 			}
 			if positions[v.Table] == nil {
 				positions[v.Table] = make(map[metadata.ColumnKind]map[int]bool)
@@ -805,10 +829,10 @@ func InternalValidateV2SchemaParts(ks *metadata.Keyspace, tables []metadata.Tabl
 			if positions[v.Table][v.Kind] == nil {
 				positions[v.Table][v.Kind] = make(map[int]bool)
 			}
-			if positions[v.Table][v.Kind][v.ComponentIndex] {
-				return cqltype.TypeValidation("schema key order", "duplicate position %d", v.ComponentIndex)
+			if positions[v.Table][v.Kind][position] {
+				return cqltype.TypeValidation("schema key order", "duplicate position %d", position)
 			}
-			positions[v.Table][v.Kind][v.ComponentIndex] = true
+			positions[v.Table][v.Kind][position] = true
 		}
 	}
 	for _, table := range tables {
@@ -866,6 +890,12 @@ func v2FunctionIdentity(name string, args []string) string {
 }
 
 var functionSignature = link.Get[func(string, []string) string](link.FunctionSignature)
+
+// InternalFunctionKey is the key of the function or aggregate name(args) in
+// its Keyspace map, for args as a schema event reports them.
+func InternalFunctionKey(name string, args []string) string {
+	return v2FunctionIdentity(name, args)
+}
 
 // uniqueV2Function returns the only function named name, or nil when there
 // is none or more than one.

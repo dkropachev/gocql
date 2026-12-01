@@ -73,9 +73,13 @@ func (s *Subscription) Err() error {
 
 // All returns the subscription's events, in order, for a range loop. The
 // sequence ends when ctx ends or the subscription closes; Err tells whether
-// the session shut down. Breaking out of the loop does not close the
-// subscription.
+// the session shut down. A nil ctx is context.Background: the sequence ends
+// only when the subscription closes. Breaking out of the loop does not close
+// the subscription.
 func (s *Subscription) All(ctx context.Context) iter.Seq[Event] {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	return func(yield func(Event) bool) {
 		events := s.Events()
 		done := ctx.Done()

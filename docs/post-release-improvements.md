@@ -159,3 +159,14 @@ applications request logging without writing hooks. Deferred because it is
 a compatible addition that `observe.Hooks` and `BoundValues.Format` already
 make a few lines of application code, and its record shape needs users'
 input before it becomes API.
+
+## A typed replication strategy
+
+`metadata.Replication.Class` is the server's class text, such as
+`org.apache.cassandra.locator.NetworkTopologyStrategy`, which a caller compares
+by suffix to tell the strategies apart; `Replication.Factor` already knows
+them. A `Replication.Strategy()` returning a `ReplicationStrategy`
+(`StrategyNetworkTopology`, `StrategySimple`, `StrategyLocal`,
+`StrategyEverywhere`, `StrategyUnknown`) would name them once. Deferred because
+it is a compatible addition and the seventeenth review rated it low to medium
+confidence. Reconsider when users compare `Class` strings in their own code.

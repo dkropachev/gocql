@@ -42,43 +42,38 @@ func TestKeyspaceMetadata(t *testing.T) {
 		}
 		columns := []metadata.Column{
 			{
-				Keyspace:       "V2Keyspace",
-				Table:          "Table1",
-				Name:           "KEY1",
-				Kind:           metadata.ColumnKindPartitionKey,
-				ComponentIndex: 0,
-				Type:           "text",
+				Keyspace: "V2Keyspace",
+				Table:    "Table1",
+				Name:     "KEY1",
+				Kind:     metadata.ColumnKindPartitionKey,
+				Type:     "text",
 			},
 			{
-				Keyspace:       "V2Keyspace",
-				Table:          "Table1",
-				Name:           "Key1",
-				Kind:           metadata.ColumnKindPartitionKey,
-				ComponentIndex: 0,
-				Type:           "text",
+				Keyspace: "V2Keyspace",
+				Table:    "Table1",
+				Name:     "Key1",
+				Kind:     metadata.ColumnKindPartitionKey,
+				Type:     "text",
 			},
 			{
-				Keyspace:       "V2Keyspace",
-				Table:          "Table2",
-				Name:           "Column1",
-				Kind:           metadata.ColumnKindPartitionKey,
-				ComponentIndex: 0,
-				Type:           "text",
+				Keyspace: "V2Keyspace",
+				Table:    "Table2",
+				Name:     "Column1",
+				Kind:     metadata.ColumnKindPartitionKey,
+				Type:     "text",
 			},
 			{
-				Keyspace:       "V2Keyspace",
-				Table:          "Table2",
-				Name:           "Column2",
-				Kind:           metadata.ColumnKindClusteringKey,
-				ComponentIndex: 0,
-				Type:           "text",
+				Keyspace: "V2Keyspace",
+				Table:    "Table2",
+				Name:     "Column2",
+				Kind:     metadata.ColumnKindClusteringKey,
+				Type:     "text",
 			},
 			{
 				Keyspace:        "V2Keyspace",
 				Table:           "Table2",
 				Name:            "Column3",
 				Kind:            metadata.ColumnKindClusteringKey,
-				ComponentIndex:  1,
 				Type:            "text",
 				ClusteringOrder: metadata.ColumnOrderDesc,
 			},
@@ -115,7 +110,6 @@ func TestKeyspaceMetadata(t *testing.T) {
 				Table:           "buckets_by_owner_index",
 				Name:            "idx_token",
 				Kind:            metadata.ColumnKindClusteringKey,
-				ComponentIndex:  0,
 				Type:            "bigint",
 				ClusteringOrder: metadata.ColumnOrderAsc,
 			},
@@ -124,7 +118,6 @@ func TestKeyspaceMetadata(t *testing.T) {
 				Table:           "buckets_by_owner_index",
 				Name:            "name",
 				Kind:            metadata.ColumnKindClusteringKey,
-				ComponentIndex:  1,
 				Type:            "text",
 				ClusteringOrder: metadata.ColumnOrderAsc,
 			},
@@ -136,6 +129,8 @@ func TestKeyspaceMetadata(t *testing.T) {
 				Type:     "text",
 			},
 		}
+		ColumnMetadataData(&columns[4]).InternalPosition = 1
+		ColumnMetadataData(&columns[10]).InternalPosition = 1
 		// Consider an index by column `owner` on the base table `buckets` with
 		// partition key `name`.
 		//

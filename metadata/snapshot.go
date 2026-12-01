@@ -41,6 +41,10 @@ type snapshotSource interface {
 	KeyspaceNames() []string
 	TableNames(keyspace string) []string
 	ViewNames(keyspace string) []string
+	TypeNames(keyspace string) []string
+	FunctionSignatures(keyspace string) []string
+	AggregateSignatures(keyspace string) []string
+	IndexNames(keyspace string) []string
 	TableIndexes(keyspace, table string) []*Index
 	TableViews(keyspace, table string) []*View
 	Keyspace(name string) (*Keyspace, bool)
@@ -193,6 +197,51 @@ func (s *Snapshot) ViewNames(keyspace string) []string {
 		return nil
 	}
 	return s.src.ViewNames(keyspace)
+}
+
+// TypeNames returns the names of the user-defined types of keyspace that the
+// snapshot holds, sorted, without copying their fields, and nil for a
+// keyspace the snapshot does not hold.
+func (s *Snapshot) TypeNames(keyspace string) []string {
+	if s.empty() {
+		return nil
+	}
+	return s.src.TypeNames(keyspace)
+}
+
+// FunctionSignatures returns the signatures of the user-defined functions of
+// keyspace that the snapshot holds, sorted, as Keyspace.Functions keys them,
+// such as "add(int,int)", without copying the functions, and nil for a
+// keyspace the snapshot does not hold. A function has overloads, so its name
+// alone does not identify it; Keyspace.FunctionsNamed lists the overloads of
+// one name.
+func (s *Snapshot) FunctionSignatures(keyspace string) []string {
+	if s.empty() {
+		return nil
+	}
+	return s.src.FunctionSignatures(keyspace)
+}
+
+// AggregateSignatures returns the signatures of the user-defined aggregates
+// of keyspace that the snapshot holds, sorted and keyed as
+// FunctionSignatures returns those of functions, and nil for a keyspace the
+// snapshot does not hold.
+func (s *Snapshot) AggregateSignatures(keyspace string) []string {
+	if s.empty() {
+		return nil
+	}
+	return s.src.AggregateSignatures(keyspace)
+}
+
+// IndexNames returns the names of the secondary indexes of keyspace that the
+// snapshot holds, sorted, without copying them or their backing views, and
+// nil for a keyspace the snapshot does not hold. TableIndexes returns the
+// indexes of one table.
+func (s *Snapshot) IndexNames(keyspace string) []string {
+	if s.empty() {
+		return nil
+	}
+	return s.src.IndexNames(keyspace)
 }
 
 // TableIndexes returns the secondary indexes of keyspace.table, sorted by

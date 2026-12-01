@@ -152,6 +152,9 @@ func (s *Core) Subscribe(filter event.Filter) (*Subscription, error) {
 		}
 	}
 	for _, kind := range filter.Kinds {
+		if kind == event.KindOverflow {
+			return nil, cqltype.TypeValidation("event filter", "Kinds holds KindOverflow, which every subscription receives; leave it out")
+		}
 		if kind == event.KindUnknown || kind > event.KindOverflow {
 			return nil, cqltype.TypeValidation("event filter", "unknown event kind")
 		}
@@ -242,9 +245,11 @@ func (s *Core) emitV2EventAfter(source oldevents.Event, prev *routing.MetadataSn
 }
 
 // emitV2NodeEvent delivers a topology or status event, taking a host ID the
-// current snapshot no longer has, such as a removed node's, from prev.
-func (s *Core) emitV2NodeEvent(source oldevents.Event, prev *routing.MetadataSnapshot) {
-	s.publishV2EventMode(source, false, true, prev, false)
+// current snapshot no longer has, such as a removed node's, from prev. An
+// incomplete event is a topology event whose ring refresh failed: it is
+// marked Incomplete.
+func (s *Core) emitV2NodeEvent(source oldevents.Event, prev *routing.MetadataSnapshot, incomplete bool) {
+	s.publishV2EventMode(source, false, true, prev, incomplete)
 }
 
 func (s *Core) publishV2EventMode(source oldevents.Event, invalidate, deliver bool, prev *routing.MetadataSnapshot, incomplete bool) {
@@ -335,17 +340,13 @@ func (s *Core) publishV2EventMode(source oldevents.Event, invalidate, deliver bo
 					case "TYPE":
 						delete(ks.Types, e.Object)
 					case "FUNCTION":
-						for key, f := range ks.Functions {
-							if f.Name == e.Object && slices.Equal(f.ArgumentTypes, e.ArgumentTypes) {
-								delete(ks.Functions, key)
-							}
-						}
+						// The maps are keyed by the canonical signature, so
+						// the event's argument types, spaced as the server
+						// spells them, find the function whatever their
+						// spacing.
+						delete(ks.Functions, implMetadata.InternalFunctionKey(e.Object, e.ArgumentTypes))
 					case "AGGREGATE":
-						for key, a := range ks.Aggregates {
-							if a.Name == e.Object && slices.Equal(a.ArgumentTypes, e.ArgumentTypes) {
-								delete(ks.Aggregates, key)
-							}
-						}
+						delete(ks.Aggregates, implMetadata.InternalFunctionKey(e.Object, e.ArgumentTypes))
 					}
 				})
 			}
@@ -424,18 +425,34 @@ func eventHost(addr netip.AddrPort, snapshots ...*routing.MetadataSnapshot) (met
 	return metadata.HostSnapshot{}, false
 }
 
-func (s *Core) PublishV2LocalEvent(event event.Event) {
-	s.publishV2LocalEvent(event, false)
+// publishV2SchemaComplete delivers the ChangeSchemaComplete that follows
+// the Incomplete Schema events of each of keyspaces, once the schema they
+// lacked is published: a Schema event of the keyspace, so that it reaches
+// the subscriptions that received them.
+func (s *Core) publishV2SchemaComplete(keyspaces []string) {
+	for _, ks := range keyspaces {
+		s.PublishV2LocalEvent(event.Event{Kind: event.KindSchema, Change: event.ChangeSchemaComplete, Keyspace: ks, Generation: s.Metadata().Generation()})
+	}
 }
 
-// publishV2SchemaResync delivers the ChangePublicationResync that follows
-// Incomplete Schema events, only to the subscriptions that take Schema
-// events, which are the ones that received them.
-func (s *Core) publishV2SchemaResync() {
-	s.publishV2LocalEvent(event.Event{Kind: event.KindOverflow, Generation: s.Metadata().Generation(), Change: event.ChangePublicationResync}, true)
+// afterRingRefresh delivers the ChangeTopologyComplete that follows
+// Incomplete Topology events once a ring refresh succeeds, and retries a
+// failed refresh while such events wait for it.
+func (s *Core) afterRingRefresh(err error) {
+	p := s.Peripheral()
+	if p == nil || !p.incompleteTopology.Load() || s.Closed() {
+		return
+	}
+	if err != nil {
+		s.debounceRingRefresh()
+		return
+	}
+	if p.incompleteTopology.CompareAndSwap(true, false) {
+		s.PublishV2LocalEvent(event.Event{Kind: event.KindTopology, Change: event.ChangeTopologyComplete, Generation: s.Metadata().Generation()})
+	}
 }
 
-func (s *Core) publishV2LocalEvent(e event.Event, schemaOnly bool) {
+func (s *Core) PublishV2LocalEvent(e event.Event) {
 	p := s.Peripheral()
 	if p == nil {
 		return
@@ -447,9 +464,6 @@ func (s *Core) publishV2LocalEvent(e event.Event, schemaOnly bool) {
 	}
 	p.InternalMu.Unlock()
 	for _, sub := range subs {
-		if schemaOnly && !sub.acceptsKind(event.KindSchema) {
-			continue
-		}
 		InternalSubscriptionPublish(sub, e)
 		sub.privateStorage.mu.Lock()
 		closed := sub.privateStorage.closed
