@@ -42,7 +42,7 @@ anyway, such as a read that timed out, sets `Decision.Replay`:
 
 ```go
 policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
-	if a.Attempt < 3 && a.Routing.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeReadTimeout) {
+	if a.StartedCount() < 3 && a.Routing.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeReadTimeout) {
 		// These options run only reads, which change nothing. A possible
 		// lightweight transaction is left to Safe: its read may be the
 		// Paxos round of a write.
@@ -94,17 +94,26 @@ that had enough replicas but no data, replaying even a statement not marked
 idempotent, since a read changed nothing, and moves an idempotent ordinary
 statement to the next host after a coordinator server error
 (`cqlerr.CodeServer`, `KindServer`); `Retryable` rejects both. To retry a
-rate-limited attempt in the driver, use a policy that retries it, such as a
-`retry.PolicyFunc` that returns `Next` for `cqlerr.KindRateLimited` and
-defers to `Safe` otherwise, and wrap it in `retry.Backoff` (below), so that
-the rate-limited partition is not sent more work at once.
+rate-limited attempt in the driver, set `retry.Safe.RetryRateLimited`: `Safe`
+then moves a `cqlerr.KindRateLimited` attempt to the next host when
+`Attempt.Retryable()` holds, within `MaxAttempts`. Wrap it in `retry.Backoff`
+(below), which delays a rate-limited retry, so that the rate-limited
+partition is not sent more work at once:
+
+```go
+policy := retry.Backoff{Policy: retry.Safe{MaxAttempts: 5, RetryRateLimited: true}}
+```
 
 A custom policy is easiest to build by wrapping `retry.Safe` and adjusting
 its decision, so the replay rules above still apply. `retry.Backoff` wraps a
-policy and delays the retries it decides without a delay of its own
-exponentially: `Min` before the first retry (zero is 100ms), doubling up to
-`Max` (zero is 2s), drawn at random from half the delay up to it unless
-`NoJitter` is set. The exponent is the failed attempt's `Attempt`, which
+policy and delays exponentially the retries that would add load, those it
+decides without a delay of its own after a `cqlerr.KindOverloaded`,
+`KindUnavailable` or `KindRateLimited` error (a bootstrapping node's
+`cqlerr.CodeBootstrapping` aside, which reports the node's state rather
+than load). Every other retry, such as one after a lost connection or a read
+timeout, goes at once. The delay is `Min` before the first retry (zero is
+100ms), doubling up to `Max` (zero is 2s), drawn at random from half the
+delay up to it unless `NoJitter` is set. The exponent is the failed attempt's `Attempt`, which
 counts speculative attempts, so each speculative attempt lengthens the next
 delay as a retry would. A nil `Policy` is `retry.Safe{}`:
 

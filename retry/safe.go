@@ -49,9 +49,9 @@ import (
 // retries a read timeout that had enough replicas but no data, even for a
 // statement not marked idempotent, and an idempotent ordinary statement's
 // coordinator server error (cqlerr.CodeServer), which Retryable rejects as
-// MaybeExecuted or not transient. Safe stops after a rate-limited attempt and
-// an idempotent write timeout other than a batch log's, which Retryable
-// accepts; to retry those in the driver, wrap a policy that does in Backoff.
+// MaybeExecuted or not transient. Safe stops after an idempotent write
+// timeout other than a batch log's, which Retryable accepts, and after a
+// rate-limited attempt unless RetryRateLimited is set.
 //
 // The zero Safe is ready to use.
 type Safe struct {
@@ -62,6 +62,12 @@ type Safe struct {
 	// Attempt.StartedCount, which counts Attempt+InFlight when
 	// AttemptsStarted is zero.
 	MaxAttempts int
+	// RetryRateLimited moves a rate-limited attempt (cqlerr.KindRateLimited)
+	// to the next host when Attempt.Retryable holds, within MaxAttempts.
+	// The rate limit is per partition, so another replica may still refuse
+	// it; wrap Safe in Backoff, which delays a rate-limited retry, so that
+	// the partition is not sent more work at once. By default Safe stops.
+	RetryRateLimited bool
 }
 
 // Decide implements Policy.
@@ -83,6 +89,9 @@ func (p Safe) Decide(a Attempt) Decision {
 		if rejected && partialBatch(a) {
 			return Decision{}
 		}
+		return Decision{Action: Next}
+	}
+	if p.RetryRateLimited && cqlerr.KindOf(a.Err) == cqlerr.KindRateLimited && a.Retryable() {
 		return Decision{Action: Next}
 	}
 	if read, ok := errors.AsType[*cqlerr.ReadTimeoutError](a.Err); ok && read.Received >= read.BlockFor && !read.DataPresent {

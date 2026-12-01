@@ -234,6 +234,33 @@ func TestSafe(t *testing.T) {
 		}
 	})
 
+	// RetryRateLimited moves a rate-limited attempt on when Retryable
+	// holds, within MaxAttempts; without it Safe stops.
+	t.Run("RetryRateLimited", func(t *testing.T) {
+		p := retry.Safe{RetryRateLimited: true}
+		for _, tc := range []struct {
+			name       string
+			err        error
+			idempotent bool
+			want       retry.Action
+		}{
+			{"ByCoordinator", &cqlerr.RateLimitReachedError{RejectedByCoordinator: true}, false, retry.Next},
+			{"ByReplicaIdempotent", &cqlerr.RateLimitReachedError{}, true, retry.Next},
+			{"ByReplicaNotIdempotent", &cqlerr.RateLimitReachedError{}, false, retry.Stop},
+		} {
+			a := attempt(tc.err, true, tc.idempotent)
+			if got := p.Decide(a); got.Action != tc.want || got.Replay || got.Delay != 0 {
+				t.Errorf("%s (%v): %+v, want %v", tc.name, a.ExecutionStatus, got, tc.want)
+			}
+			if got := (retry.Safe{}).Decide(a); got.Action != retry.Stop {
+				t.Errorf("%s without RetryRateLimited: %v", tc.name, got.Action)
+			}
+			a.Attempt = 3
+			if got := p.Decide(a); got.Action != retry.Stop {
+				t.Errorf("%s at MaxAttempts: %v", tc.name, got.Action)
+			}
+		}
+	})
 	t.Run("MaxAttempts", func(t *testing.T) {
 		for _, tc := range []struct{ max, number int }{{0, 3}, {-1, 3}, {1, 1}, {5, 5}} {
 			a := retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: tc.number - 1, ExecutionStatus: cqlerr.NotExecuted}

@@ -12,14 +12,18 @@ import (
 )
 
 // describeStatement records request's resolved idempotence, statement kind, batch
-// kind, keyspace and table in the ExecutionError in err, and adds its statement when the session reports
-// statements in errors
+// kind, batch size, keyspace and table in the ExecutionError in err, and adds its
+// statement when the session reports statements in errors
 // (ConfigBuilder.WithErrorStatementText): its CQL text cut to the configured
-// limit, and for a batch the statement count with the first statement. Bound
-// values are never added. An error that already names a statement keeps it.
+// limit, and for a batch its first statement. Bound values are never added.
+// An error that already names a statement keeps it.
 func (rt *InternalSessionRuntime) describeStatement(err error, request *InternalExecutionRequest) {
 	if request == nil {
 		return
+	}
+	var entries []batchEntry
+	if request.batch != nil {
+		entries = request.batch.entries
 	}
 	if failure, ok := errors.AsType[*ExecutionError](err); ok {
 		failure.StatementKind = request.statementKind()
@@ -30,10 +34,7 @@ func (rt *InternalSessionRuntime) describeStatement(err error, request *Internal
 			// what the resolved request recorded, if anything.
 			failure.Idempotent = request.isIdempotent()
 		}
-	}
-	var entries []batchEntry
-	if request.batch != nil {
-		entries = request.batch.entries
+		describeBatchSize(failure, entries, request.batch != nil)
 	}
 	rt.describe(err, request.statement, entries, request.batch != nil)
 }
@@ -46,8 +47,18 @@ func (rt *InternalSessionRuntime) describeBatch(err error, batch *Batch) {
 	}
 	if failure, ok := errors.AsType[*ExecutionError](err); ok {
 		failure.Batch = cql.Some(batch.Kind)
+		describeBatchSize(failure, batch.entries, true)
 	}
 	rt.describe(err, "", batch.entries, true)
+}
+
+// describeBatchSize records a batch's statement count in failure, whatever
+// the statement setting, unless failure already holds one: the count holds
+// no CQL text.
+func describeBatchSize(failure *ExecutionError, entries []batchEntry, batch bool) {
+	if batch && failure.BatchSize == 0 {
+		failure.BatchSize = len(entries)
+	}
 }
 
 // describe adds statement, or the first of a batch's entries, to the
@@ -64,18 +75,16 @@ func (rt *InternalSessionRuntime) describe(err error, statement string, entries 
 	if !ok || failure.Statement != "" {
 		return
 	}
-	count := 0
 	if batch {
 		if len(entries) == 0 {
 			return
 		}
-		statement, count = entries[0].statement, len(entries)
+		statement = entries[0].statement
 	}
 	if statement == "" {
 		return
 	}
 	failure.Statement = truncateStatement(statement, limit)
-	failure.BatchSize = count
 }
 
 // schemaChanged returns the SchemaChangedError for statement, carrying the

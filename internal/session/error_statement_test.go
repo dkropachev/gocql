@@ -55,6 +55,54 @@ func TestErrorStatementBatch(t *testing.T) {
 	}
 }
 
+// TestErrorStatementBatchSize checks that a failed batch reports its
+// statement count whatever the statement setting, while its statement and
+// the message's statement text stay behind it.
+func TestErrorStatementBatchSize(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	check := func(t *testing.T, name string, err error) {
+		t.Helper()
+		failure, ok := errors.AsType[*cqlerr.ExecutionError](err)
+		if !ok || failure.BatchSize != 2 || failure.Statement != "" || strings.Contains(err.Error(), "batch of") || strings.Contains(err.Error(), "INSERT") {
+			t.Errorf("%s = %v, want an ExecutionError of BatchSize 2 without its statement", name, err)
+		}
+	}
+	t.Run("Sent", func(t *testing.T) {
+		s, _, peers := runtimeTestSession(t, 1)
+		defer s.Close()
+		q := batchTestQuery(t, s)
+		var batch Batch
+		for range 2 {
+			if err := q.AddToBatch(&batch, []byte(redactionSecret)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		go func() {
+			_, stream, _, err := readRequest(peers[0])
+			if err != nil {
+				return
+			}
+			_, _ = peers[0].Write(serverError(t, stream, cqlerr.CodeInvalid, nil))
+		}()
+		_, err := InternalWrapSession(s).ExecBatch(ctx, &batch, CompiledOptions{})
+		check(t, "ExecBatch", err)
+	})
+	t.Run("Refused", func(t *testing.T) {
+		s, _, _ := runtimeTestSession(t, 1)
+		q := batchTestQuery(t, s)
+		var batch Batch
+		for range 2 {
+			if err := q.AddToBatch(&batch, []byte(redactionSecret)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.Close()
+		_, err := InternalWrapSession(s).ExecBatch(ctx, &batch, CompiledOptions{})
+		check(t, "ExecBatch on a closed session", err)
+	})
+}
+
 // TestErrorStatementPrepared checks that a prepared statement's error names
 // the CQL text it was prepared from.
 func TestErrorStatementPrepared(t *testing.T) {
