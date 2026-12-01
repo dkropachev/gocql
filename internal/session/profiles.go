@@ -129,15 +129,15 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 	if options.PageTimeout.Set && options.PageTimeout.Value < 0 {
 		return InternalResolvedOptions{}, cqltype.TypeValidation("PageTimeout", "must not be negative, got %v", options.PageTimeout.Value)
 	}
-	if p.PageSize == cql.Unpaged {
-		if options.Prefetch.Set && options.Prefetch.Value != 0 {
-			return InternalResolvedOptions{}, settings.UnsupportedSetting("Prefetch", "an unpaged result has no next page")
-		}
-		// The resolved profile carries no page size, so requests omit it.
-		p.PageSize = 0
-	}
 	if options.Prefetch.Set && (p.Prefetch < 0 || p.Prefetch > 1) {
 		return InternalResolvedOptions{}, cqltype.TypeValidation("Prefetch", "must be zero or one")
+	}
+	if p.PageSize == cql.Unpaged {
+		// The resolved profile carries no page size, so requests omit it,
+		// and an unpaged result has no next page to prefetch: a set
+		// Prefetch, the session's or a view's included, is ignored.
+		p.PageSize = 0
+		p.Prefetch = 0
 	}
 	if options.Target.Set && options.Target.Value.HostID.IsZero() {
 		return InternalResolvedOptions{}, cqltype.TypeValidation("Target", "empty host ID")

@@ -90,17 +90,41 @@ func TestLayeredOptionsCache(t *testing.T) {
 	if got, _ := layerOptions(view, CompiledOptions{}); got.p != view.p {
 		t.Fatal("zero options over defaults are not the defaults themselves")
 	}
-	// A combination that fails is cached too, and fails before sending.
+	// Prefetch over an unpaged view is ignored, since an unpaged result has
+	// no next page.
 	unpaged := testOptions(Options{PageSize: cql.Unpaged})
 	prefetch := testOptions(Options{Prefetch: cql.Some(1)})
 	var unpagedCache layerCache
-	_, err = unpagedCache.layered(unpaged, prefetch)
-	if !hasErrorType[*ExecutionError](err) {
-		t.Fatalf("prefetch over an unpaged view = %v, want an ExecutionError", err)
+	if _, err := unpagedCache.layered(unpaged, prefetch); err != nil {
+		t.Fatalf("prefetch over an unpaged view: %v", err)
 	}
-	if _, again := unpagedCache.layered(unpaged, prefetch); !errors.Is(again, err) {
+	// A combination that fails, options of two sessions, is cached too, and
+	// fails before sending.
+	own, foreign := foreignOptions(t, Options{PageSize: 5}, Options{Prefetch: cql.Some(1)})
+	var foreignCache layerCache
+	_, err = foreignCache.layered(own, foreign)
+	if !hasErrorType[*ExecutionError](err) || !isOptionsValidation(err) {
+		t.Fatalf("another session's options over a view = %v, want an ExecutionError around a ValidationError of options", err)
+	}
+	if _, again := foreignCache.layered(own, foreign); !errors.Is(again, err) {
 		t.Fatalf("the failed combination was not cached: %v", again)
 	}
+}
+
+// foreignOptions compiles own and other for two different sessions.
+func foreignOptions(t *testing.T, own, other Options) (CompiledOptions, CompiledOptions) {
+	t.Helper()
+	s1, _, _ := runtimeTestSession(t, 0)
+	s2, _, _ := runtimeTestSession(t, 0)
+	a, err := NewCompiledOptions(s1, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewCompiledOptions(s2, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, b
 }
 
 // TestOverlayOptionFlags checks that a call can clear the flags a view sets.

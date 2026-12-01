@@ -53,8 +53,9 @@ func comparable(c implSettings.Config) implSettings.Config {
 // observer back, and derives other defaults from them.
 func TestConfigReadBack(t *testing.T) {
 	var zero Config
-	if d := zero.Defaults(); !reflect.DeepEqual(d, execopt.Options{}) || !zero.Observer().IsZero() {
-		t.Fatalf("zero Config: defaults %+v, observer %+v", d, zero.Observer())
+	built := mustBuildConfig(t, New(ScyllaV4, "h")).Defaults()
+	if d := zero.Defaults(); d.Routing == nil || !reflect.DeepEqual(withoutRouting(d), withoutRouting(built)) || !zero.Observer().IsZero() {
+		t.Fatalf("zero Config: defaults %+v, want the driver's %+v; observer %+v", d, built, zero.Observer())
 	}
 	observer := observe.Hooks{Request: func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
 		return ctx, func(observe.RequestEvent) {}
@@ -68,7 +69,7 @@ func TestConfigReadBack(t *testing.T) {
 	want := execopt.Options{
 		Consistency: cql.Some(cql.ConsistencyQuorum), SerialConsistency: cql.Some(cql.ConsistencyLocalSerial),
 		ExecutionTimeout: cql.Some(time.Duration(0)), PageTimeout: cql.Some(30 * time.Second), PageSize: 7,
-		Prefetch: cql.Some(true), Idempotent: cql.Some(false), Retry: retry.NeverRetry{}, Speculation: retry.NoSpeculation{},
+		Prefetch: cql.Some(true), Retry: retry.NeverRetry{}, Speculation: retry.NoSpeculation{},
 	}
 	if d.Routing == nil {
 		t.Fatal("Defaults() has no routing policy")
@@ -86,6 +87,13 @@ func TestConfigReadBack(t *testing.T) {
 	if cfg.Defaults().Consistency != cql.Some(cql.ConsistencyQuorum) {
 		t.Fatal("deriving changed the base configuration")
 	}
+}
+
+// withoutRouting returns o without its routing policy, which DefaultConfig
+// makes anew on every call.
+func withoutRouting(o execopt.Options) execopt.Options {
+	o.Routing = nil
+	return o
 }
 
 func TestConfigBuilder(t *testing.T) {
@@ -617,6 +625,7 @@ func TestConfigBuilder(t *testing.T) {
 		for field, o := range map[string]execopt.Options{
 			"Now":           {Now: cql.Some(time.Unix(1, 0))},
 			"Target":        {Target: cql.Some(metadata.Target{HostID: cql.UUID{1}})},
+			"Idempotent":    {Idempotent: cql.Some(false)},
 			"CQLTrace":      {CQLTrace: cql.Some(false)},
 			"CustomPayload": {CustomPayload: []cql.PayloadEntry{{Key: "k"}}},
 			"Observer": {Observer: observe.Hooks{Request: func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
@@ -1028,12 +1037,16 @@ func TestConfigBuilder(t *testing.T) {
 		if off.settings.DefaultProfile.Speculation != nil || off.Defaults().Speculation != (retry.NoSpeculation{}) {
 			t.Fatalf("retry.NoSpeculation{} kept %v", off.settings.DefaultProfile.Speculation)
 		}
-		if mustBuildConfig(t, New(ScyllaV4, "h")).Defaults().Idempotent != cql.Some(false) {
-			t.Fatal("the defaults are idempotent")
+		plain := mustBuildConfig(t, New(ScyllaV4, "h"))
+		if plain.settings.DefaultProfile.Idempotent || plain.Defaults().Idempotent.Set || !strings.Contains(plain.String(), "default idempotence=false") {
+			t.Fatal("the defaults are idempotent, or Defaults sets Idempotent")
 		}
-		idempotent := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(execopt.Options{Idempotent: cql.Some(true)}))
-		if !idempotent.settings.DefaultProfile.Idempotent || idempotent.Defaults().Idempotent != cql.Some(true) {
-			t.Fatal("Idempotent cql.Some(true) was not kept")
+		idempotent := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultIdempotence(true))
+		if !idempotent.settings.DefaultProfile.Idempotent || idempotent.Defaults().Idempotent.Set || !strings.Contains(idempotent.String(), "default idempotence=true") {
+			t.Fatal("WithDefaultIdempotence(true) was not kept, or Defaults sets Idempotent")
+		}
+		if mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultIdempotence(true).WithDefaultIdempotence(false)).settings.DefaultProfile.Idempotent {
+			t.Fatal("WithDefaultIdempotence(false) did not replace true")
 		}
 		c := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne), SerialConsistency: cql.Some(cql.ConsistencySerial), Prefetch: cql.Some(false)})).Defaults()
 		if c.Consistency != cql.Some(cql.ConsistencyOne) || c.SerialConsistency != cql.Some(cql.ConsistencySerial) || c.Prefetch != cql.Some(false) || c.Routing == nil {

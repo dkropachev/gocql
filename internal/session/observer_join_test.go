@@ -61,7 +61,7 @@ func (o *orderObserver) StartAttempt(context.Context, routing2.AttemptStart) fun
 // TestObserverJoin checks that execopt.Options.Observer is joined after the
 // session's observer, each hook calling the session's first and the
 // per-call observer getting the session's request context, for options
-// compiled for the session, for another session, and for a reusable query;
+// compiled for the session, without a session, and for a reusable query;
 // and that SessionObserver set false leaves the session's observer out,
 // with or without a per-call one.
 func TestObserverJoin(t *testing.T) {

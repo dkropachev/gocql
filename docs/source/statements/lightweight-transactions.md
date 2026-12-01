@@ -39,7 +39,7 @@ columns, such as a SELECT, fail `Exec` before they are sent; a SERIAL read
 is sent anyway, since it completes the Paxos rounds in progress on its
 partition, and fails on its result columns.
 
-A default `Idempotent` (`config.ConfigBuilder.WithDefaults`) does not mark a conditional statement, a SERIAL
+The session's default idempotence (`config.ConfigBuilder.WithDefaultIdempotence`) does not mark a conditional statement, a SERIAL
 read or a counter write: replaying one could apply it twice. The statement's
 own `Idempotent` or `execopt.Options.Idempotent` still does.
 

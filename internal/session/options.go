@@ -8,6 +8,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
+	"github.com/scylladb/gocql/v2/internal/cqltype"
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/observe"
 )
@@ -18,8 +19,9 @@ import (
 // never change, so they are safe to share between goroutines and queries.
 //
 // CompiledOptions resolved for a session carry that session's default profile
-// and keyspace. An execution on another session resolves them again for that
-// session, on each execution, so they stay correct there but lose the saving.
+// and keyspace, and another session rejects them with a cql.ValidationError
+// whose Field is "options". Options built without a session are resolved
+// again for the session of each execution.
 type CompiledOptions struct{ p *frozenOptions }
 
 type frozenOptions struct {
@@ -51,6 +53,8 @@ func layerOptions(base, over CompiledOptions) (CompiledOptions, error) {
 	rt := base.p.rt
 	if rt == nil {
 		rt = over.p.rt
+	} else if err := over.sessionError(rt); err != nil {
+		return CompiledOptions{}, notSent(err)
 	}
 	var core *implCluster.Core
 	if rt != nil {
@@ -214,6 +218,16 @@ func (o CompiledOptions) values() *Options {
 	return &o.p.resolved.InternalOptions
 }
 
+// sessionError returns the cql.ValidationError of o compiled by a session
+// other than rt's, or nil: the zero CompiledOptions, and options compiled
+// without a session, belong to any session.
+func (o CompiledOptions) sessionError(rt *InternalSessionRuntime) error {
+	if o.p == nil || o.p.rt == nil || o.p.rt == rt {
+		return nil
+	}
+	return cqltype.TypeValidation("options", "compiled by another session")
+}
+
 // final reports whether o's resolution holds for rt as it is: o was built
 // for rt's session.
 func (o CompiledOptions) final(rt *InternalSessionRuntime) bool {
@@ -294,13 +308,4 @@ func checkDialectOptions(config *settings.Config, values *Options) error {
 		}
 	}
 	return nil
-}
-
-// checkKeyspaceOption rejects a preparation keyspace other than the
-// session's on a protocol 4 dialect, which has no field to send it in.
-func checkKeyspaceOption(config *settings.Config, keyspace string) error {
-	if keyspace == "" || keyspace == config.Keyspace {
-		return nil
-	}
-	return settings.ProtocolV5Only(config, "Keyspace")
 }

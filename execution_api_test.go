@@ -247,6 +247,37 @@ func TestEmptyBatch(t *testing.T) {
 	}
 }
 
+// TestPreparedStreamSessionDefaults runs a stream worker whose view takes
+// the session's defaults compiled as options: their Prefetch, set true, is
+// ignored, as streams never prefetch.
+func TestPreparedStreamSessionDefaults(t *testing.T) {
+	f := newLifetimeFixture(t)
+	defaults := f.s.Defaults()
+	if defaults.Prefetch != cql.Some(true) {
+		t.Fatalf("Session.Defaults().Prefetch = %+v, want cql.Some(true)", defaults.Prefetch)
+	}
+	w, err := f.ps.With(f.s.MustCompileOptions(defaults)).Worker()
+	if err != nil {
+		t.Fatalf("Worker of a view with the session's defaults: %v", err)
+	}
+	defer w.Close()
+	stream, err := w.Run(f.ctx, gridKey)
+	if err != nil {
+		t.Fatalf("Run with a set Prefetch: %v", err)
+	}
+	dst := make([]byte, 0, 16)
+	var got string
+	for row, err := range stream.All(&dst) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		got += string(*row)
+	}
+	if got != "abc" {
+		t.Fatalf("stream rows = %q, want every page's rows", got)
+	}
+}
+
 // TestRowStreamAll ranges over a RowStream: the loop decodes every page into
 // the seeded destination, and breaking out of it, or panicking in its body,
 // closes the stream, so the worker runs again at once instead of reporting
@@ -441,12 +472,12 @@ func TestPreparedWith(t *testing.T) {
 	if view.Info().Generation != f.p.Info().Generation || view.Columns().Len() != 1 {
 		t.Fatal("the view does not share p's preparation")
 	}
-	// A combination the options do not allow fails before sending.
+	// A Prefetch over an unpaged view is ignored: an unpaged result has no
+	// next page.
 	unpaged := f.p.With(f.s.MustCompileOptions(execopt.Options{PageSize: cql.Unpaged}))
 	prefetch := f.s.MustCompileOptions(execopt.Options{Prefetch: cql.Some(true)})
-	before := len(f.srv.sent())
-	if _, _, err := unpaged.One(f.ctx, gridKey, &dst, prefetch); !errors.As(err, new(*cqlerr.UnsupportedSettingError)) || len(f.srv.sent()) != before {
-		t.Fatalf("unpaged view with a prefetch = %v, sent %d; want an UnsupportedSettingError before sending", err, len(f.srv.sent())-before)
+	if _, _, err := unpaged.One(f.ctx, gridKey, &dst, prefetch); err != nil {
+		t.Fatalf("unpaged view with a prefetch: %v", err)
 	}
 	w, err := view.Worker()
 	if err != nil {
@@ -455,15 +486,24 @@ func TestPreparedWith(t *testing.T) {
 	defer w.Close()
 	sent("view.Worker().One", cql.ConsistencyQuorum, 7, func() error { _, _, err := w.One(f.ctx, gridKey, &dst); return err })
 
-	// With on a view whose combination the options do not allow makes a
-	// view whose calls and Worker fail before sending.
-	invalid := unpaged.With(prefetch)
-	if _, err := invalid.Worker(); !errors.As(err, new(*cqlerr.UnsupportedSettingError)) {
-		t.Fatalf("Worker of an unpaged view given a prefetch = %v, want an UnsupportedSettingError", err)
+	// With given options another session compiled makes a view whose calls,
+	// Routing and Worker fail before sending.
+	other, _, _ := runtimeTestSession(t, 0)
+	defer func() { _ = other.Close() }()
+	foreign := other.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
+	invalid := unpaged.With(foreign)
+	if _, err := invalid.Worker(); !isValidationField(err, "options") {
+		t.Fatalf("Worker of a view given another session's options = %v, want a ValidationError of options", err)
 	}
-	before = len(f.srv.sent())
-	if _, _, err := invalid.One(f.ctx, gridKey, &dst); !errors.As(err, new(*cqlerr.UnsupportedSettingError)) || len(f.srv.sent()) != before {
-		t.Fatalf("One on an unpaged view given a prefetch = %v, sent %d; want an UnsupportedSettingError before sending", err, len(f.srv.sent())-before)
+	if _, err := invalid.Routing(gridKey); !isValidationField(err, "options") {
+		t.Fatalf("Routing of a view given another session's options = %v, want a ValidationError of options", err)
+	}
+	before := len(f.srv.sent())
+	if _, _, err := invalid.One(f.ctx, gridKey, &dst); !isValidationField(err, "options") || len(f.srv.sent()) != before {
+		t.Fatalf("One on a view given another session's options = %v, sent %d; want a ValidationError of options before sending", err, len(f.srv.sent())-before)
+	}
+	if _, _, err := view.One(f.ctx, gridKey, &dst, foreign); !isValidationField(err, "options") || len(f.srv.sent()) != before {
+		t.Fatalf("One on a view given another session's call options = %v, sent %d; want a ValidationError of options before sending", err, len(f.srv.sent())-before)
 	}
 	if _, _, err := new(Prepared[int32, []byte]).With(quorum).One(f.ctx, gridKey, &dst); !errors.As(err, new(*cql.ValidationError)) {
 		t.Fatalf("One on a view of a zero Prepared = %v, want a cql.ValidationError", err)
@@ -591,5 +631,24 @@ func TestSessionDefaults(t *testing.T) {
 	}
 	if again := s.Defaults(); again.PageSize != 10 {
 		t.Fatalf("Session.Defaults().PageSize = %d after changing a returned copy, want 10", again.PageSize)
+	}
+	// Idempotent is no default: WithDefaultIdempotence chooses the
+	// session's, so the defaults compiled as a call's options do not mark
+	// a statement unsafe.
+	if d.Idempotent.Set {
+		t.Fatalf("Session.Defaults().Idempotent = %+v, want unset", d.Idempotent)
+	}
+	// Unpaged defaults keep their prefetch, which an unpaged result ignores,
+	// and still compile as a call's options.
+	unpagedCfg, err := config.New(config.ScyllaV4, "127.0.0.1").WithDefaults(execopt.Options{PageSize: cql.Unpaged}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpaged := unpagedCfg.Defaults()
+	if unpaged.PageSize != cql.Unpaged || unpaged.Prefetch != cql.Some(true) {
+		t.Fatalf("unpaged Config.Defaults() = %+v", unpaged)
+	}
+	if _, err := s.CompileOptions(unpaged); err != nil {
+		t.Fatalf("CompileOptions of unpaged defaults: %v", err)
 	}
 }

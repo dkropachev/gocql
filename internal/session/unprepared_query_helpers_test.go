@@ -39,9 +39,6 @@ func unpreparedStreamQuery[P, R any](session *implCluster.Core, statement Stream
 	if _, err := transport.InternalCheckedStreamLimits(options.Limits); err != nil {
 		return nil, err
 	}
-	if v := options.Options; v.Prefetch.Set && v.Prefetch.Value != 0 {
-		return nil, cqltype.TypeValidation("stream prefetch", "must be zero")
-	}
 	q, err := unpreparedQuery(session, base, options.Options)
 	if err != nil {
 		return nil, err

@@ -286,40 +286,6 @@ func TestBatch(t *testing.T) {
 	})
 
 	t.Run("Options", func(t *testing.T) {
-		t.Run("Keyspace", func(t *testing.T) {
-			ctx := context.Background()
-			session := createV2Session(t)
-			defer session.Close()
-			if (*implSession.Session)(session).Data().InternalCfg.ProtoVersion < protoVersion5 {
-				t.Skip("keyspace for BATCH message is not supported in protocol < 5")
-			}
-			const keyspace = "gocql_keyspace_override_test"
-			require.NoError(t, v2CreateTable(ctx, session, `CREATE KEYSPACE IF NOT EXISTS `+keyspace+` WITH replication = {'class': 'SimpleStrategy', 'replication_factor': '1'}`))
-			require.NoError(t, v2CreateTable(ctx, session, "CREATE TABLE IF NOT EXISTS "+keyspace+".batch_keyspace(id int, value text, PRIMARY KEY (id))"))
-			// Unqualified member CQL prepared in another keyspace runs there.
-			prepared, err := session.Prepare(ctx, cql.Statement[[]cql.Value, cql.EmptyRow]{CQL: "INSERT INTO batch_keyspace(id, value) VALUES (?, ?)", Params: cql.DynamicParams}, execopt.PrepareOptions{Keyspace: keyspace})
-			require.NoError(t, err)
-			batch := &gocql.Batch{Kind: cql.LoggedBatch}
-			cassandraAdd(t, batch, prepared, []cql.Value{cql.IntValue(1), cql.TextValue("val1")})
-			cassandraAdd(t, batch, prepared, []cql.Value{cql.IntValue(2), cql.TextValue("val2")})
-			_, err = batch.Exec(ctx)
-			require.NoError(t, err)
-			rows, err := v2Query(ctx, session, "SELECT id, value FROM "+keyspace+".batch_keyspace")
-			require.NoError(t, err)
-			defer rows.Close()
-			got := map[int64]string{}
-			var row cql.DynamicRow
-			for rows.NextInto(&row) {
-				value, err := row.Get("value")
-				require.NoError(t, err)
-				text, err := value.TextView()
-				require.NoError(t, err)
-				got[sessionTestInt(t, row, "id")] = fmt.Sprint(text)
-			}
-			require.NoError(t, rows.Err())
-			require.NoError(t, rows.Close())
-			require.Equal(t, map[int64]string{1: "val1", 2: "val2"}, got)
-		})
 		t.Run("NowInSeconds", func(t *testing.T) {
 			ctx := context.Background()
 			session := createV2Session(t)

@@ -14,7 +14,8 @@
 // non-empty CustomPayload, and a non-zero PageSize. A field left
 // unset keeps the session's value, so options never reset a setting they do
 // not name. Idempotent, when set, overrides the statement's
-// cql.Statement.Idempotent and the default Idempotent.
+// cql.Statement.Idempotent and the session's default idempotence
+// (config.ConfigBuilder.WithDefaultIdempotence).
 //
 // The options of a call to a view made by gocql.Prepared.With are laid over
 // the view's defaults by the same rule, field by field, before they are laid
@@ -83,22 +84,27 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// value, or one above cql.Unpaged, the largest the protocol carries, is
 	// rejected with a cql.ValidationError. Where a result has one page it
 	// is ignored: Exec, Apply, One and the batch calls. RunPage takes its
-	// page size as an argument, and uses this one when that is zero.
+	// page size as an argument, and uses this one when that is zero. An
+	// unpaged result has no next page, so a Prefetch laid under or over
+	// cql.Unpaged, the session's, a view's or the call's, is ignored.
 	PageSize int
 	// Prefetch, when set, chooses whether Rows request the next page as soon
 	// as a page arrives (true), so they hold at most two response pages, or
 	// only when the current one is consumed (false). Unset keeps the
 	// default, true. Only Rows prefetch: elsewhere, in Exec, Apply, One,
-	// Each, All, RunPage, the batch calls and streams, it is ignored. A set
-	// true with an unpaged PageSize, which leaves no next page, is
-	// rejected with a cql.ValidationError wrapping a
-	// cqlerr.UnsupportedSettingError.
+	// Each, All, RunPage, the batch calls and streams, it is ignored, and so
+	// it is when the resolved PageSize is cql.Unpaged, which leaves no next
+	// page.
 	Prefetch cql.Option[bool]
 	// Idempotent, when set, replaces the statement's cql.Statement.Idempotent
-	// and the default Idempotent for the execution: cql.Some(true) marks it
-	// safe to run more than once, cql.Some(false) marks it unsafe. Unset, an
-	// execution is idempotent when its statement or the default is, and a
-	// batch when every member is or the default is.
+	// and the session's default idempotence
+	// (config.ConfigBuilder.WithDefaultIdempotence) for the execution:
+	// cql.Some(true) marks it safe to run more than once, a conditional
+	// statement included, and cql.Some(false) marks it unsafe. Unset, an
+	// execution is idempotent when its statement is, or when the session's
+	// default is and it is an ordinary statement, and a batch when every
+	// member is or the default is. It is not a session default: Build
+	// rejects it in config.ConfigBuilder.WithDefaults.
 	Idempotent cql.Option[bool]
 	// Now, when set, is the server's current time for the execution, which
 	// decides TTL and expiry; it is sent in whole seconds since the Unix
@@ -185,9 +191,11 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 // and Prepared.With and PreparedStream.With take it as the defaults of a view
 // and of its workers. Reuse it for recurring execution settings; the zero value uses session
 // defaults. Compiling validates overrides, copies payloads and precomputes
-// request settings. Options compiled for another session resolve their
-// overrides against the executing session's defaults, and that session's
-// dialect checks them, at each execution. CompiledOptions controls
+// request settings. A non-zero CompiledOptions belongs to the session that
+// compiled it: a call, Prepared.With view or worker of another session given
+// it fails with a cql.ValidationError whose Field is "options", before
+// anything is sent; compile the Options again for each session, from Values
+// if need be. The zero value belongs to every session. CompiledOptions controls
 // execution; PrepareOptions controls statement preparation.
 type CompiledOptions implSession.CompiledOptions
 
@@ -198,16 +206,11 @@ func (o CompiledOptions) Values() Options {
 	return publicOptions(implSession.CompiledOptions(o).Values())
 }
 
-// PrepareOptions selects the keyspace and host of preparation.
-// The zero value uses the session's keyspace and any eligible host.
-// Use CompiledOptions for execution settings.
+// PrepareOptions selects the host of preparation. The zero value uses any
+// eligible host. A statement is prepared in the session's keyspace
+// (config.ConfigBuilder.WithKeyspace); qualify its table names to use
+// another. Use CompiledOptions for execution settings.
 type PrepareOptions struct {
-	// Keyspace is the keyspace to prepare in; empty uses the session's.
-	// Only native protocol 5 (CassandraV5) carries it: on a ScyllaV4 or
-	// CassandraV4 session, a keyspace other than the session's fails
-	// Prepare with a cqlerr.UnsupportedSettingError. Qualify the table names
-	// instead.
-	Keyspace string
 	// HostID prepares on the host with this host ID when set, and on any
 	// eligible host otherwise.
 	HostID cql.Option[cql.UUID]

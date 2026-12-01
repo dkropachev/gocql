@@ -15,9 +15,9 @@ import (
 
 // TestUnpreparedCompiledOptions checks that the Unprepared calls take
 // execopt.CompiledOptions and apply them, and that invalid values never reach a
-// call: Session.CompileOptions rejects them. The dialect checks options
-// compiled for another session get on each execution are
-// TestDialectOnlyOptions's, in internal/session.
+// call: Session.CompileOptions rejects them. Options another session
+// compiled fail with a ValidationError of "options" before anything is
+// sent, while the zero CompiledOptions works on every session.
 func TestUnpreparedCompiledOptions(t *testing.T) {
 	s, _, peers := runtimeTestSession(t, 1)
 	srv := newGridServer(t, peers[0], gridPages(t))
@@ -38,6 +38,18 @@ func TestUnpreparedCompiledOptions(t *testing.T) {
 	}
 	if sent := srv.sent(); len(sent) != 1 || sent[0].consistency != cql.ConsistencyThree {
 		t.Fatalf("sent %+v, want one request at THREE", sent)
+	}
+	other, _, _ := runtimeTestSession(t, 0)
+	defer func() { _ = other.Close() }()
+	foreign := other.MustCompileOptions(gridOptions)
+	if _, _, err := s.UnpreparedOne(ctx, gridSelect(), gridKey, &dst, foreign); !isValidationField(err, "options") {
+		t.Fatalf("UnpreparedOne with another session's options = %v, want a ValidationError of options", err)
+	}
+	if _, _, err := s.UnpreparedOne(ctx, gridSelect(), gridKey, &dst, execopt.CompiledOptions{}); err != nil {
+		t.Fatalf("UnpreparedOne with the zero options: %v", err)
+	}
+	if sent := srv.sent(); len(sent) != 2 {
+		t.Fatalf("sent %d requests, want the zero options' only", len(sent))
 	}
 }
 

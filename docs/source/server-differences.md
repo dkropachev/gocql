@@ -22,10 +22,8 @@ names both dialects and matches `errors.ErrUnsupported`:
 | `execopt.Options.Target` with a `ShardID` | `ScyllaV4` | `Session.CompileOptions` and the execution fail |
 | `execopt.Options.Now` | `CassandraV5` | `Session.CompileOptions` and the execution fail |
 
-`execopt.PrepareOptions.Keyspace` naming a keyspace other than the session's
-also needs `CassandraV5`; on protocol 4 the preparation fails with that
-error before it is sent. Executions take no
-keyspace: qualify the table names. A custom routing policy that routes
+Neither preparations nor executions take a keyspace: qualify the table names
+to use one other than the session's. A custom routing policy that routes
 to a shard other than 0 finds no connection on Cassandra, which has no shards.
 
 Other ScyllaDB features do nothing on Cassandra, where they have nothing to

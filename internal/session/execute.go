@@ -837,6 +837,9 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	if s.Closed() {
 		return nil, nil, nil, cqlerr.ErrClosed
 	}
+	if err := options.sessionError(rt); err != nil {
+		return nil, nil, nil, err
+	}
 	var request *InternalExecutionRequest
 	query := b.privateStorage.InternalRequest.query
 	if query != nil {

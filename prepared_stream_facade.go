@@ -26,8 +26,8 @@ type PreparedStream[P, R any] implSession.PreparedStream[P, R]
 // With, or else the session defaults. A view whose defaults With could not
 // lay over those of the view it was called on fails Worker with that
 // error: a cqlerr.ExecutionError around the error compiling the combination
-// would return, a cqlerr.UnsupportedSettingError for unpaged defaults with
-// Prefetch.
+// would return, a cql.ValidationError whose Field is "options" for defaults
+// another session compiled.
 func (p *PreparedStream[P, R]) Worker(options ...execopt.StreamOptions) (*StreamWorker[P, R], error) {
 	var o execopt.StreamOptions
 	switch len(options) {

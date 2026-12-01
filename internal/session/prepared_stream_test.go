@@ -285,9 +285,12 @@ func TestPreparedStream(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.With(prefetch).DefaultsQuery(StreamOptions{}); !hasErrorType[*cql.ValidationError](err) {
-			t.Fatalf("a stream view with prefetch = %v, want a ValidationError", err)
+		// A stream ignores a prefetch: it never prefetches.
+		pq, err := p.With(prefetch).DefaultsQuery(StreamOptions{})
+		if err != nil {
+			t.Fatalf("a stream view with prefetch: %v", err)
 		}
+		pq.Close()
 	})
 
 	t.Run("RevalidatesChangedMetadata", func(t *testing.T) {

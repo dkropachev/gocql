@@ -23,7 +23,6 @@ import (
 
 type PrepareOptions struct {
 	privateStorage PrepareOptionsStorage
-	Keyspace       string
 	HostID         cql.Option[cql.UUID]
 }
 type PreparedInfo struct {
@@ -116,13 +115,7 @@ func prepareStatement[P, R any](ctx context.Context, s *implCluster.Core, statem
 		return empty, err
 	}
 	rt := InternalRuntimeFor(s)
-	if err := checkKeyspaceOption(&rt.config, options.Keyspace); err != nil {
-		return empty, err
-	}
-	keyspace := options.Keyspace
-	if keyspace == "" {
-		keyspace = implCluster.SessionData(s).InternalCfg.Keyspace
-	}
+	keyspace := implCluster.SessionData(s).InternalCfg.Keyspace
 	state, err := rt.prepareTyped(ctx, statement.CQL, keyspace, options)
 	if err != nil {
 		return empty, err
@@ -365,6 +358,10 @@ func (p *Prepared[P, R]) With(defaults CompiledOptions) *Prepared[P, R] {
 	case err != nil:
 		v.privateStorage.defaultsErr = err
 	case s.InternalState != nil:
+		if err := defaults.sessionError(InternalRuntimeFor(s.InternalState.InternalSession)); err != nil {
+			v.privateStorage.defaultsErr = notSent(err)
+			return v
+		}
 		v.privateStorage.defaultsErr = viewSpeculationError(s.InternalState.InternalSession, layered, s.kind, s.idempotent)
 	}
 	return v

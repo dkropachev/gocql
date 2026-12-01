@@ -52,7 +52,7 @@ func BenchmarkExecution(b *testing.B) {
 	})
 
 	// BenchmarkExecution/NewOptionTemplates encodes the templates of resolved options, as
-	// NewCompiledOptions and a query created with options for another session do.
+	// NewCompiledOptions and a query created with options built without a session do.
 	b.Run("NewOptionTemplates", func(b *testing.B) {
 		profile := settings.InternalDefaultProfile()
 		profile.PageSize = 5000
