@@ -43,6 +43,15 @@ import (
 // server error by their code, as errors.Is matches a cqlerr.ErrorCode,
 // whatever type carries it.
 //
+// Safe and cqlerr.Retryable, which an application's own retry loop calls on
+// the error a call returns, each accept failures the other rejects. Safe
+// retries a read timeout that had enough replicas but no data, even for a
+// statement not marked idempotent, and an idempotent ordinary statement's
+// coordinator server error (cqlerr.CodeServer), which Retryable rejects as
+// MaybeExecuted or not transient. Safe stops after a rate-limited attempt and
+// an idempotent write timeout other than a batch log's, which Retryable
+// accepts; to retry those in the driver, wrap a policy that does in Backoff.
+//
 // The zero Safe is ready to use.
 type Safe struct {
 	// MaxAttempts bounds the page's attempts, the first included; zero or

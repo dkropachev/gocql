@@ -14,18 +14,20 @@ import (
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/internal/transport"
 	"github.com/scylladb/gocql/v2/retry"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 // decideRetry asks request's retry policy what to do after the attempt
-// number that failed with err on conn; first is when the page's first
-// attempt started, speculative reports that the failed attempt was a
-// speculative one, inFlight counts the page's other attempts whose
-// outcome is still pending, and started counts the page's attempts started or
-// scheduled with a delay. Without a policy it stops. It stays out of line so the
-// request loops keep their happy-path frame small.
+// number that failed with err on conn; started is when that attempt was
+// sent, first is when the page's first attempt started, speculative reports
+// that the failed attempt was a speculative one, inFlight counts the page's
+// other attempts whose outcome is still pending, and attemptsStarted counts
+// the page's attempts started or scheduled with a delay. Without a policy it
+// stops. It stays out of line so the request loops keep their happy-path
+// frame small.
 //
 //go:noinline
-func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *transport.Conn, err error, number int, consistency cql.Consistency, status cqlerr.ExecutionStatus, first time.Time, speculative bool, inFlight, started int) retry.Decision {
+func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *transport.Conn, err error, number int, consistency cql.Consistency, status cqlerr.ExecutionStatus, started, first time.Time, speculative bool, inFlight, attemptsStarted int) retry.Decision {
 	policy := request.options.InternalProfile.Retry
 	l := request.InternalLogical
 	observed := l != nil && l.hooks != nil && l.hooks.Retry != nil
@@ -33,20 +35,23 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 		return retry.Decision{}
 	}
 	attempt := retry.Attempt{
-		Context:         ctx,
-		Err:             err,
-		Attempt:         number,
+		Context: ctx,
+		Err:     err,
+		AttemptStart: routing.AttemptStart{
+			Started:     started,
+			Page:        int(request.page),
+			Attempt:     number,
+			Consistency: consistency,
+			Speculative: speculative,
+		},
 		Idempotent:      request.isIdempotent(),
-		Consistency:     consistency,
 		StatementKind:   request.statementKind(),
 		Batch:           request.batchKind(),
 		ExecutionStatus: status,
-		Speculative:     speculative,
 		InFlight:        inFlight,
-		AttemptsStarted: started,
+		AttemptsStarted: attemptsStarted,
 		Keyspace:        request.routing.Keyspace,
 		Table:           request.routing.Table,
-		Page:            int(request.page),
 	}
 	if l != nil {
 		attempt.RequestID, attempt.SessionID = l.id, l.sessionID()

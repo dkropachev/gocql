@@ -5,9 +5,11 @@ package routing_test
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/routing"
 )
@@ -91,5 +93,31 @@ func TestPlanFunc(t *testing.T) {
 	}
 	if p := policy.Fallback(info, nil); p != plan || got != info {
 		t.Errorf("Fallback = %v with %+v, want the function's plan for %+v", p, got, info)
+	}
+}
+
+// TestAttemptFailureMirrorsAttemptStart checks that cqlerr.AttemptFailure,
+// which cannot embed AttemptStart because routing imports cqlerr, has each
+// of its fields under the same name and type, so the two cannot drift apart.
+// Started is the one exception: AttemptFailure reports the attempt's Latency
+// instead.
+func TestAttemptFailureMirrorsAttemptStart(t *testing.T) {
+	start := reflect.TypeFor[routing.AttemptStart]()
+	failure := reflect.TypeFor[cqlerr.AttemptFailure]()
+	for field := range start.Fields() {
+		if field.Name == "Started" {
+			continue
+		}
+		mirror, ok := failure.FieldByName(field.Name)
+		if !ok {
+			t.Errorf("cqlerr.AttemptFailure has no field %s", field.Name)
+			continue
+		}
+		if mirror.Type != field.Type {
+			t.Errorf("cqlerr.AttemptFailure.%s is a %v, routing.AttemptStart.%s a %v", field.Name, mirror.Type, field.Name, field.Type)
+		}
+	}
+	if _, ok := failure.FieldByName("Latency"); !ok {
+		t.Error("cqlerr.AttemptFailure has no Latency")
 	}
 }

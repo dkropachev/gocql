@@ -31,8 +31,9 @@ not say whether a retry is safe; combine it with the execution status.
 `KindTimeout` means the server or the driver gave up waiting. The errors of
 that kind a caller sees are:
 
-- `cqlerr.ErrRequestTimeout`: the default or `execopt.Options` `PageTimeout` or `ExecutionTimeout`, or the
-  one `execopt.Options` set, ran out. It also matches `context.DeadlineExceeded`.
+- `cqlerr.ErrRequestTimeout`: the session default's or the call's
+  `ExecutionTimeout` or `PageTimeout` ran out. It also matches
+  `context.DeadlineExceeded`.
 - `cqlerr.ErrTimeoutNoResponse`: an attempt got no response from its
   connection in time.
 - `cqlerr.ErrReadHeaderTimeout`: a frame header did not arrive in time.
@@ -73,10 +74,20 @@ for attempt := 0; cqlerr.Retryable(err) && attempt < 3; attempt++ {
 }
 ```
 
-`Retryable` also accepts errors the default `retry.Safe` stops on, such as a
-rate-limited request or an idempotent write timeout: the driver retries at
-once, an application loop can back off first, as above (see
-[retry policy](retry-policy.md)).
+`Retryable` and the default `retry.Safe` each accept errors the other
+rejects. `Safe` retries a read timeout that had enough replicas but no data,
+even for a statement not marked idempotent, and moves an idempotent ordinary
+statement to the next host after a coordinator server error
+(`cqlerr.CodeServer`); `Retryable` rejects both. `Retryable` accepts a
+rate-limited request and an idempotent write timeout; `Safe` stops on these,
+and an application loop, as above, or a `retry.Backoff`-wrapped policy can
+retry them (see [retry policy](retry-policy.md)).
+
+An error that holds no `cqlerr.ExecutionError`, which a call that runs no
+statement of yours returns, such as `Connect`'s `*cqlerr.ConnectError`, a
+metadata refresh's `*cqlerr.PartialRefreshError` or
+`AwaitSchemaAgreement`'s `*cqlerr.SchemaAgreementError`, is retryable when
+its kind is transient, unless it reports a schema change the server applied.
 
 When an error wraps several others, a cancellation decides first, then the
 driver's timeout, then the caller's deadline, then a server error, then the
@@ -251,8 +262,9 @@ To test code that handles a call's error, such as a retry loop over
 literal, which sets no status, reports the most severe status of its
 `Attempts`, or `MaybeExecuted`, the zero status, without any. A `retry.Policy` never
 sees an `ExecutionError`; test it with a `retry.Attempt` whose `Err` is the
-attempt's own error. Build a server error with its type or
-`cqlerr.NewOtherServerError(code, message)`, and give it the message and
+attempt's own error. Build a server error with its type, such as
+`&cqlerr.RateLimitReachedError{RejectedByCoordinator: true}`, or, for a code
+without a type, `cqlerr.NewOtherServerError(code, message)`, and give it the message and
 warnings a server would send with `cqlerr.WithServerMessage(err, message,
 warnings...)`, which keeps its type. A successful call names its coordinator host
 in `Result.HostID`; an `observe.Hooks` attempt hook sees the shard of every attempt in

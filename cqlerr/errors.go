@@ -95,11 +95,16 @@ const (
 
 // Kind returns the Kind that KindOf reports for a server error with code c,
 // such as KindUnavailable for CodeUnavailable, and KindServer for a code it
-// does not know. CodeRateLimitReached is KindServer: KindRateLimited comes
-// only with a RateLimitReachedError, which the driver decodes for the code
-// the server negotiated, while a 0xF000 it did not negotiate is an
-// OtherServerError of unknown meaning.
-func (c ErrorCode) Kind() Kind { return codeKind(c) }
+// does not know. CodeRateLimitReached is KindRateLimited, the Kind of the
+// RateLimitReachedError that errors.Is matches it with; the driver reports
+// a 0xF000 the server did not negotiate as its rate limit code as an
+// OtherServerError of unknown meaning, KindServer.
+func (c ErrorCode) Kind() Kind {
+	if c == CodeRateLimitReached {
+		return KindRateLimited
+	}
+	return codeKind(c)
+}
 
 // Error returns the code's name, or "server error 0x" and the code in
 // hexadecimal for a code it does not define.
@@ -744,9 +749,9 @@ type OtherServerError struct {
 // CodeUnavailable (UnavailableError): the driver never reports such a code
 // as an OtherServerError, so a test built with one would not see what the
 // driver reports. Build that type instead, with WithServerMessage for its
-// message. CodeRateLimitReached is accepted: the driver reports it as an
-// OtherServerError when the server did not negotiate it as ScyllaDB's rate
-// limit error.
+// message. CodeRateLimitReached panics too: the rate limit error the driver
+// reports is a RateLimitReachedError, so a test builds
+// &RateLimitReachedError{OpType: OpTypeWrite, RejectedByCoordinator: true}.
 func NewOtherServerError(code ErrorCode, message string) *OtherServerError {
 	if typedCode(code) {
 		panic("cqlerr: NewOtherServerError: " + code.Error() + " has an error type of its own")
@@ -755,12 +760,14 @@ func NewOtherServerError(code ErrorCode, message string) *OtherServerError {
 }
 
 // typedCode reports whether the driver always decodes code into an error
-// type of its own: the codes of decodeServerError's switch.
+// type of its own: the codes of decodeServerError's switch, and
+// CodeRateLimitReached, which it decodes as a RateLimitReachedError when the
+// server negotiated it.
 func typedCode(code ErrorCode) bool {
 	switch code {
 	case CodeUnavailable, CodeWriteTimeout, CodeReadTimeout, CodeAlreadyExists,
 		CodeUnprepared, CodeReadFailure, CodeWriteFailure, CodeFunctionFailure,
-		CodeCASWriteUnknown:
+		CodeCASWriteUnknown, CodeRateLimitReached:
 		return true
 	}
 	return false

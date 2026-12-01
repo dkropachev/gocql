@@ -114,7 +114,6 @@ func TestSentinels(t *testing.T) {
 func TestErrorTypesClassified(t *testing.T) {
 	t.Parallel()
 	listed := apiNames(t, regexp.MustCompile(`(?m)^\ttype cqlerr\.(\w+Error) struct$`))
-	delete(listed, "HostError") // one host's failure inside a ConnectError, not an error
 	types := errorTypes()
 	for name := range listed {
 		if _, ok := types[name]; !ok {

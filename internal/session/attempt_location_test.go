@@ -84,8 +84,9 @@ func TestAttemptRecordsWhere(t *testing.T) {
 			if a.Address != "10.0.0.7:9042" || a.AddrPort != conns[0].InternalAddrPort || a.Datacenter != "dc1" || a.Rack != "r1" {
 				t.Errorf("retry.Attempt at %q %v in %q/%q, want 10.0.0.7:9042 in dc1/r1", a.Address, a.AddrPort, a.Datacenter, a.Rack)
 			}
-			if a.RequestID == 0 || a.RequestID != start.RequestID || a.Page != 1 || a.Page != start.Page || a.SessionID != start.SessionID || a.Address != start.Address || a.AddrPort != start.AddrPort || a.Target != start.Target {
-				t.Errorf("retry.Attempt %+v, AttemptStart %+v", a, start)
+			// retry.Attempt embeds the AttemptStart the observer saw.
+			if a.RequestID == 0 || a.Page != 1 || a.Started.IsZero() || a.AttemptStart != start {
+				t.Errorf("retry.Attempt %+v, AttemptStart %+v", a.AttemptStart, start)
 			}
 			if recorded.Address != start.Address || recorded.AddrPort != start.AddrPort || recorded.Datacenter != start.Datacenter || recorded.Rack != start.Rack || recorded.Target != start.Target ||
 				recorded.RequestID != start.RequestID || recorded.SessionID != start.SessionID || recorded.Page != start.Page {

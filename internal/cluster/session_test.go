@@ -392,16 +392,16 @@ func TestSession(t *testing.T) {
 		}
 
 		for err, want := range map[error]bool{
-			&cqlerr.ConnectError{Hosts: []cqlerr.HostError{{Err: errors.New("refused")}}}:                                                 true,
-			&cqlerr.ConnectError{Hosts: []cqlerr.HostError{{Err: cqlerr.NewOtherServerError(cqlerr.CodeBadCredentials, "bad password")}}}: false,
-			fmt.Errorf("connect: %w", &cqlerr.ServerMismatchError{}):                                                                      false,
-			&cqlerr.ConnectError{Hosts: []cqlerr.HostError{{Err: &cql.ValidationError{Field: "WithAuth"}}}}:                               false,
+			&cqlerr.ConnectError{Hosts: []cqlerr.HostFailure{{Err: errors.New("refused")}}}:                                                 true,
+			&cqlerr.ConnectError{Hosts: []cqlerr.HostFailure{{Err: cqlerr.NewOtherServerError(cqlerr.CodeBadCredentials, "bad password")}}}: false,
+			fmt.Errorf("connect: %w", &cqlerr.ServerMismatchError{}):                                                                        false,
+			&cqlerr.ConnectError{Hosts: []cqlerr.HostFailure{{Err: &cql.ValidationError{Field: "WithAuth"}}}}:                               false,
 			// A route that changed while the connection opened is a race
 			// with the topology, which another attempt can win.
-			&cqlerr.ConnectError{Hosts: []cqlerr.HostError{{Err: connectivity.Superseded("route generation", "route changed while opening")}}}: true,
+			&cqlerr.ConnectError{Hosts: []cqlerr.HostFailure{{Err: connectivity.Superseded("route generation", "route changed while opening")}}}: true,
 			// An authenticator class auth.Password does not allow cannot
 			// change by retrying.
-			&cqlerr.ConnectError{Hosts: []cqlerr.HostError{{Err: fmt.Errorf("auth: %w", auth.ErrNotAllowed)}}}: false,
+			&cqlerr.ConnectError{Hosts: []cqlerr.HostFailure{{Err: fmt.Errorf("auth: %w", auth.ErrNotAllowed)}}}: false,
 		} {
 			if got := connectRetryable(err); got != want {
 				t.Errorf("connectRetryable(%v) = %v, want %v", err, got, want)

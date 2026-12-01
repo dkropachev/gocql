@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"fmt"
 	"net"
 	"net/netip"
 	"strings"
@@ -251,7 +252,7 @@ func errorFrameCases() []errorFrameCase {
 				f.WriteByteValue(byte(cqlerr.OpTypeWrite))
 				f.WriteByteValue(1)
 			}),
-			want: response(ProtoVersion4, cqlerr.NewOtherServerError(scyllaRateLimitCode, "slow down")),
+			want: response(ProtoVersion4, unnegotiatedRateLimit("slow down")),
 		},
 		errorFrameCase{
 			name: "Unknown", proto: ProtoVersion4,
@@ -260,6 +261,22 @@ func errorFrameCases() []errorFrameCase {
 		},
 	)
 	return cases
+}
+
+// unnegotiatedRateLimit returns the OtherServerError the driver decodes for
+// a 0xF000 the connection did not negotiate as Scylla's rate limit code.
+// NewOtherServerError refuses the code, which a test of a policy builds as a
+// RateLimitReachedError, so this decodes one.
+func unnegotiatedRateLimit(message string) cqlerr.ServerError {
+	f, err := parseErrorBody(ProtoVersion4, errBody(ProtoVersion4, scyllaRateLimitCode, message, nil), 0)
+	if err != nil {
+		panic(err)
+	}
+	decoded := f.(*ErrorResponseFrame).Err
+	if other, ok := decoded.(*cqlerr.OtherServerError); !ok || other.Code() != cqlerr.CodeRateLimitReached || cqlerr.KindOf(other) != cqlerr.KindServer {
+		panic(fmt.Sprintf("un-negotiated rate limit code decoded as %#v", decoded))
+	}
+	return decoded
 }
 
 func errCodeName(code cqlerr.ErrorCode) string {

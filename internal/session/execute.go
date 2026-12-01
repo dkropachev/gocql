@@ -1895,7 +1895,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 				// the cancellation is the cause.
 				return contextEnded()
 			}
-			decision := decideRetry(ctx, request, outcome.conn, attemptErr, outcome.event.Attempt, outcome.consistency, attemptStatus, pageStarted, outcome.event.Speculative, active, startedCount+len(delayed))
+			decision := decideRetry(ctx, request, outcome.conn, attemptErr, outcome.event.Attempt, outcome.consistency, attemptStatus, outcome.event.Started, pageStarted, outcome.event.Speculative, active, startedCount+len(delayed))
 			if decision.Action == retry.Stop {
 				if active == 0 && len(delayed) == 0 {
 					return nil, log.error(lastErr, aggregate)

@@ -241,7 +241,7 @@ func (c *InternalControlConn) InternalConnect(hosts []*implEndpoint.HostInfo) er
 		// conn.finalizeConnection() to be called outside of this function, since initialization process is not completed yet
 		if err != nil {
 			c.InternalSession.logger().Warn("control connection: dial failed", logging.KeyHost, hostAddress(host), logging.Err(err))
-			failure.Hosts = append(failure.Hosts, cqlerr.HostError{Address: hostAddress(host), Err: err})
+			failure.Hosts = append(failure.Hosts, cqlerr.HostFailure{Address: hostAddress(host), Err: err})
 			continue
 		}
 		err = c.setupConn(conn)
@@ -249,7 +249,7 @@ func (c *InternalControlConn) InternalConnect(hosts []*implEndpoint.HostInfo) er
 			break
 		}
 		c.InternalSession.logger().Warn("control connection: setup failed", logging.KeyHost, hostAddress(host), logging.Err(err))
-		failure.Hosts = append(failure.Hosts, cqlerr.HostError{Address: hostAddress(host), Err: err})
+		failure.Hosts = append(failure.Hosts, cqlerr.HostFailure{Address: hostAddress(host), Err: err})
 		conn.Close()
 		conn = nil
 	}

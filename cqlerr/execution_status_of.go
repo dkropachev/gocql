@@ -87,6 +87,10 @@ func ExecutionStatusOf(err error) ExecutionStatus {
 // AttemptFailure records one failed attempt of a request; see
 // ExecutionError.Attempts.
 //
+// It has the fields of the routing.AttemptStart the attempt began with,
+// under the same names, but Started, for which it reports Latency; it does
+// not embed it, because package routing imports this one.
+//
 // The driver fills it; its zero value is empty.
 type AttemptFailure struct {
 	// Err is the attempt's error.

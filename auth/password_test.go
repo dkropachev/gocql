@@ -119,7 +119,7 @@ func TestNotAllowedEndsConnectRetry(t *testing.T) {
 		if k := cqlerr.KindOf(err); k != cqlerr.KindUnauthorized {
 			t.Fatalf("%s: KindOf = %v, want KindUnauthorized", name, k)
 		}
-		connect := &cqlerr.ConnectError{Stage: "control", Hosts: []cqlerr.HostError{{Address: "h:9042", Err: err}}}
+		connect := &cqlerr.ConnectError{Stage: "control", Hosts: []cqlerr.HostFailure{{Address: "h:9042", Err: err}}}
 		if k := cqlerr.KindOf(connect); k != cqlerr.KindUnauthorized {
 			t.Fatalf("%s: KindOf(ConnectError) = %v, want KindUnauthorized", name, k)
 		}
