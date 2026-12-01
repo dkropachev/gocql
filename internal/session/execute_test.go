@@ -125,7 +125,7 @@ func (p *runtimePolicy) observed() []routing2.AttemptEvent {
 type runtimeSpeculation struct{}
 
 func (runtimeSpeculation) Delay(s retry.Speculation) (time.Duration, bool) {
-	return time.Millisecond, s.Started == 1
+	return time.Millisecond, s.AttemptsStarted == 1
 }
 func runtimeSpeculativeLoserWriterKeepsInput(t *testing.T, pageTimeout time.Duration) {
 	s, conns, peers := runtimeTestSession(t, 2)

@@ -267,7 +267,7 @@ func TestZeroValuesUsable(t *testing.T) {
 		new(cqlerr.ReadTimeoutError), new(cqlerr.WriteFailureError), new(cqlerr.ReadFailureError),
 		new(cqlerr.AlreadyExistsError), new(cqlerr.UnpreparedError),
 		new(cqlerr.FunctionFailureError), new(cqlerr.CASWriteUnknownError), new(cqlerr.RateLimitReachedError),
-		new(cqlerr.PartialRefreshError), new(cqlerr.NoHostsError), new(cqlerr.SchemaChangedError),
+		new(cqlerr.PartialRefreshError), new(cqlerr.SchemaChangedError),
 		new(cqlerr.UnsupportedSettingError), new(cqlerr.ServerMismatchError), new(cql.ValidationError),
 		new(cql.CodecError), new(cql.ProtocolError), new(cql.StreamCapacityError), new(cqlerr.StreamCapabilityError),
 	} {

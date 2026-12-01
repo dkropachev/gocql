@@ -249,7 +249,8 @@ func (s *Session) ID() cql.UUID { return s.internal().ID() }
 // A failure is a *cqlerr.SchemaAgreementError: its Versions, Unreachable
 // and Skipped describe the last check, and its Err is
 // cqlerr.ErrRequestTimeout when the agreement timeout ran out, ctx's error
-// when ctx ended, a *cqlerr.NoHostsError when no host is left to wait for,
+// when ctx ended, an error wrapping cqlerr.ErrNoConnections when no host
+// is left to wait for,
 // or a check's error.
 // A schema change statement waits the same way, unless
 // config.SchemaChangeWaitNone is set, and fails with the same error, its

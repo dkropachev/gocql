@@ -84,8 +84,7 @@ driver's own errors. A `Connect` that
 failed because a host rejected the credentials therefore reports
 `KindUnauthorized`, not `KindConnection`. Server errors and the driver's error
 types also report their own kind with a `Kind` method; a wrapper of other
-errors, `*cqlerr.ConnectError`, `*cqlerr.NoHostsError` or
-`*cqlerr.PartialRefreshError`, reports the kind of its most important cause,
+errors, `*cqlerr.ConnectError` or `*cqlerr.PartialRefreshError`, reports the kind of its most important cause,
 and `KindConnection` when none is classified, so its `Kind()` and `KindOf`
 always agree.
 
@@ -146,7 +145,9 @@ attempt. `FinalAttempt()` returns the attempt whose error is `Err`, and
 reports false when the caller's context or the driver's timeout ended the
 request, or nothing was sent. `Attempts` lists every failed attempt with its
 host address (`Address`, and `AddrPort` as an IP address and port), host and
-shard (`Target`), the host's `Datacenter` and `Rack`, consistency, execution status, whether it was
+shard (`Target`), the host's `Datacenter` and `Rack`, the `RequestID`,
+`SessionID` and `Page` the observer's `routing.AttemptStart` reported for it,
+consistency, execution status, whether it was
 speculative, how long it ran (`Latency`), error and, when the request ran with
 `execopt.Options.CQLTrace`, the `CQLTraceID` of the server's trace session,
 which `AttemptFailure.CQLTrace()` returns as the reference `cqltrace.Fetch`
@@ -231,8 +232,8 @@ fail with a `*cqlerr.SchemaAgreementError`. `Versions` holds the schema
 version each host reported in the last check, `Unreachable` the hosts it
 could not read, and `Skipped` the down hosts it left out; `Err` is why:
 `cqlerr.ErrRequestTimeout` (`KindTimeout`) when the agreement timeout,
-`config.SchemaChange.Timeout`, ran out, the caller's context error, a
-`*cqlerr.NoHostsError`, or a check's or the metadata refresh's error. By
+`config.SchemaChange.Timeout`, ran out, the caller's context error, an
+error wrapping `cqlerr.ErrNoConnections` when no host is left to wait for, or a check's or the metadata refresh's error. By
 default agreement skips hosts that are down, so a node outage does not stall
 schema changes. With `config.SchemaChange{Hosts: config.SchemaAgreementAllHosts}`
 a down host the host filter accepts counts, and one that does not come back

@@ -265,7 +265,7 @@ func TestSafe(t *testing.T) {
 			// A retry scheduled with a delay counts.
 			{"ScheduledRetry", 1, 0, 2, retry.Stop},
 		} {
-			a := retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: tc.number, InFlight: tc.inFlight, Started: tc.started, ExecutionStatus: cqlerr.NotExecuted}
+			a := retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: tc.number, InFlight: tc.inFlight, AttemptsStarted: tc.started, ExecutionStatus: cqlerr.NotExecuted}
 			if got := (retry.Safe{MaxAttempts: 2}).Decide(a); got.Action != tc.want {
 				t.Errorf("%s: %v, want %v", tc.name, got.Action, tc.want)
 			}
@@ -275,12 +275,12 @@ func TestSafe(t *testing.T) {
 
 func TestSpeculationPolicyFunc(t *testing.T) {
 	var policy retry.SpeculationPolicy = retry.SpeculationPolicyFunc(func(s retry.Speculation) (time.Duration, bool) {
-		return time.Duration(s.Started) * time.Millisecond, s.Started < 2
+		return time.Duration(s.AttemptsStarted) * time.Millisecond, s.AttemptsStarted < 2
 	})
-	if d, ok := policy.Delay(retry.Speculation{Started: 1}); d != time.Millisecond || !ok {
+	if d, ok := policy.Delay(retry.Speculation{AttemptsStarted: 1}); d != time.Millisecond || !ok {
 		t.Fatalf("Delay(1) = %v, %v", d, ok)
 	}
-	if _, ok := policy.Delay(retry.Speculation{Started: 2}); ok {
+	if _, ok := policy.Delay(retry.Speculation{AttemptsStarted: 2}); ok {
 		t.Fatal("Delay(2) started another attempt")
 	}
 }

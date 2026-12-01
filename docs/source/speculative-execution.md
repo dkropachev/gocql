@@ -30,7 +30,7 @@ start every attempt at once. Use `time.Nanosecond` to hedge at once.
 speculation := retry.SpeculationPolicyFunc(func(s retry.Speculation) (time.Duration, bool) {
 	delay := max(s.LatencyP95, 10*time.Millisecond)
 	deadline, bounded := s.Context.Deadline()
-	if s.Started >= 2 || bounded && time.Until(deadline) < delay {
+	if s.AttemptsStarted >= 2 || bounded && time.Until(deadline) < delay {
 		return 0, false
 	}
 	return delay, true
@@ -98,7 +98,7 @@ be reused. Request results and observers account for every started attempt:
 `metrics.Snapshot.Speculations` counts them. When an attempt fails, the
 retry policy's `retry.Attempt` reports whether it was speculative
 (`Speculative`) and how many of the page's other attempts are still pending
-(`InFlight`); `Attempt.Attempt`, `Attempt.Started` and
+(`InFlight`); `Attempt.Attempt`, `Attempt.AttemptsStarted` and
 `retry.Safe.MaxAttempts` count speculative attempts with the others, so
 `retry.Safe` starts no retry once the attempts started reach `MaxAttempts`,
 even while one of them is still running. Disabled speculation allocates no scheduler or

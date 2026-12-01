@@ -1049,7 +1049,7 @@ func TestConfigBuilder(t *testing.T) {
 		if p.PageTimeout() != 2*time.Second || p.Speculation() != retry.SpeculationPolicy(speculation) {
 			t.Fatalf("profile = %+v", p)
 		}
-		if d, ok := p.Speculation().Delay(retry.Speculation{Started: 1}); !ok || d != 50*time.Millisecond {
+		if d, ok := p.Speculation().Delay(retry.Speculation{AttemptsStarted: 1}); !ok || d != 50*time.Millisecond {
 			t.Fatalf("Speculation.Delay = %v, %v", d, ok)
 		}
 		if p := codecTestMust(NewProfile().WithSpeculation(speculation).WithSpeculation(nil).snapshot()); p.Speculation() != nil {

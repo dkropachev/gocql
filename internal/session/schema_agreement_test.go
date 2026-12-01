@@ -152,8 +152,8 @@ func TestSchemaAgreement(t *testing.T) {
 			// With every host down there is nothing to wait for.
 			s.Peripheral().InternalSnapshot.Store(routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []metadata.HostSnapshot{{HostID: down, Enabled: true, Up: false}}}))
 			err = s.AwaitSchemaAgreement(context.Background())
-			if _, ok := errors.AsType[*cqlerr.NoHostsError](err); !ok {
-				t.Fatalf("err = %v; want a NoHostsError", err)
+			if !errors.Is(err, cqlerr.ErrNoConnections) || cqlerr.KindOf(err) != cqlerr.KindConnection || !strings.Contains(err.Error(), "schema agreement failed (0 schema versions, 0 unreachable hosts, 1 down hosts skipped): no eligible hosts") {
+				t.Fatalf("err = %v; want ErrNoConnections", err)
 			}
 			if agreement, ok := errors.AsType[*cqlerr.SchemaAgreementError](err); !ok || len(agreement.Skipped) != 1 {
 				t.Fatalf("err = %#v; want the down host skipped", err)

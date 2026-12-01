@@ -69,7 +69,7 @@ func (f FixedSpeculation) Delay(s Speculation) (time.Duration, bool) {
 	if limit <= 0 {
 		limit = 2
 	}
-	if s.Started >= limit {
+	if s.AttemptsStarted >= limit {
 		return 0, false
 	}
 	return f.After, true
@@ -89,9 +89,9 @@ type Speculation struct {
 	Context context.Context
 	// Keyspace and Table name the statement's table, when known.
 	Keyspace, Table string
-	// Started is the number of attempts started so far, speculative ones
-	// included.
-	Started int
+	// AttemptsStarted is the number of attempts started so far, speculative
+	// ones included.
+	AttemptsStarted int
 	// Elapsed is the time since the page's first attempt started.
 	Elapsed time.Duration
 	// LatencyP50, LatencyP95 and LatencyP99 are the session's latency

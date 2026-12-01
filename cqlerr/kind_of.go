@@ -111,7 +111,7 @@ type kindWalk struct {
 }
 
 // causeWrapper is an error that reports the kind of its causes:
-// ConnectError, NoHostsError and PartialRefreshError. KindOf does not rank
+// ConnectError and PartialRefreshError. KindOf does not rank
 // the wrapper itself, only what it wraps, and reports KindConnection when
 // nothing it wraps is classified, so that the wrapper's Kind and KindOf
 // agree.

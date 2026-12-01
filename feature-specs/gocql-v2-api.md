@@ -2388,7 +2388,7 @@ with `ErrRequestTimeout`, which matches `context.DeadlineExceeded` and is
 `KindCanceled`. `KindOf(err)`
 groups any error by `Kind` (`KindTimeout`, `KindUnavailable`, `KindOverloaded`,
 ...), including an error of another package that implements
-`interface{ Kind() Kind }`, and a wrapper (`ConnectError`, `NoHostsError`,
+`interface{ Kind() Kind }`, and a wrapper (`ConnectError`,
 `PartialRefreshError`) reports its most important cause's kind, and `Kind.Transient` reports whether trying again can help;
 `Retryable(err)` adds the execution status, the request's resolved
 idempotence (`ExecutionError.Idempotent`) and statement kind
@@ -2417,7 +2417,7 @@ which package `cql` defines. Typed driver errors include `ValidationError`,
 parameters, routing, statement kind or a dependency; its `Statement` follows
 `WithErrorStatementText` and its message never names it), `ServerMismatchError`, `ConnectError` (whose `Stage` is
 a `ConnectStage`: `StageControlConnection` or `StageConnectionPools`), `HostError`,
-`PartialRefreshError`, `NoHostsError`, `SchemaAgreementError`, `StreamCapabilityError` and
+`PartialRefreshError`, `SchemaAgreementError`, `StreamCapabilityError` and
 `StreamCapacityError`. `cqlerr` exports only sentinels the driver returns.
 
 Every server error implements the sealed `ServerError` (`Code() ErrorCode`,

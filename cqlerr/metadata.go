@@ -76,32 +76,6 @@ func (e *PartialRefreshError) Kind() Kind { return causesKind(e.Unwrap()...) }
 
 func (*PartialRefreshError) wrapsCauses() {}
 
-// NoHostsError reports that an operation found no host to run on. Schema
-// agreement returns it, inside a SchemaAgreementError, when no host the
-// host filter accepts is known, so that an empty set of hosts is not
-// mistaken for hosts that agree.
-//
-// The driver returns it filled in; its zero value is an error without detail.
-type NoHostsError struct {
-	// Operation names what needed a host, such as "schema agreement".
-	Operation string
-	// Causes holds the errors that left no host eligible.
-	Causes []error
-}
-
-// Error names the operation that had no eligible host.
-func (e *NoHostsError) Error() string { return "gocql: no eligible hosts for " + e.Operation }
-
-// Unwrap returns a copy of Causes.
-func (e *NoHostsError) Unwrap() []error { return append([]error(nil), e.Causes...) }
-
-// Kind returns the kind of the most important of Causes, as KindOf ranks
-// them, such as KindUnauthorized, and KindConnection when none is
-// classified: no host could serve the operation. KindOf reports the same.
-func (e *NoHostsError) Kind() Kind { return causesKind(e.Causes...) }
-
-func (*NoHostsError) wrapsCauses() {}
-
 // SchemaAgreementError reports that waiting for the nodes' schema versions
 // to agree, or the metadata refresh that follows a schema change, failed.
 // Session.AwaitSchemaAgreement returns it, and so does a schema change
@@ -112,8 +86,10 @@ func (*NoHostsError) wrapsCauses() {}
 type SchemaAgreementError struct {
 	// Err is why it failed: ErrRequestTimeout when the agreement timeout
 	// ran out with the versions apart or hosts unreachable, the caller's
-	// context error, a NoHostsError, or the error of a check or of the
-	// refresh.
+	// context error, an error wrapping ErrNoConnections when no host the
+	// host filter accepts is left to wait for, so that an empty set of hosts
+	// is not mistaken for hosts that agree, or the error of a check or of
+	// the refresh.
 	Err error
 	// Versions holds the schema version each host reported in the last
 	// check, by host ID. It is empty when the failure came before a check

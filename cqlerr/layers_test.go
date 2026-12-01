@@ -23,7 +23,6 @@ func layers(err error) map[string]error {
 		"fmt.Errorf":           wrapped,
 		"ExecutionError.Err":   NewExecutionError(wrapped, MaybeExecuted, AttemptFailure{Err: other}, AttemptFailure{Err: wrapped}),
 		"ConnectError":         &ConnectError{Stage: "s", Hosts: []HostError{{Address: "a", Err: other}, {Address: "b", Err: wrapped}}},
-		"NoHostsError":         &NoHostsError{Operation: "o", Causes: []error{other, wrapped}},
 		"PartialRefreshError":  &PartialRefreshError{Topology: other, Keyspaces: map[string]error{"ks": wrapped}},
 		"errors.Join":          errors.Join(other, wrapped),
 		"SchemaAgreementError": NewExecutionError(&SchemaAgreementError{Applied: true, Err: wrapped}, PartiallyExecuted),
@@ -49,7 +48,7 @@ func TestErrorsAsIsThroughLayers(t *testing.T) {
 	// The layers are of these types themselves, so errors.As may find a
 	// layer before a leaf of the same type.
 	layerTypes := map[reflect.Type]bool{}
-	for _, err := range []error{&queryError{}, &ExecutionError{}, &ConnectError{}, &NoHostsError{}, &PartialRefreshError{}, &SchemaAgreementError{}, &OtherServerError{}} {
+	for _, err := range []error{&queryError{}, &ExecutionError{}, &ConnectError{}, &PartialRefreshError{}, &SchemaAgreementError{}, &OtherServerError{}} {
 		layerTypes[reflect.TypeOf(err)] = true
 	}
 	for name, leaf := range leaves {

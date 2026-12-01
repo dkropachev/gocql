@@ -97,6 +97,17 @@ type InternalV2PeripheralState struct {
 	InternalFeedbackResync bool
 }
 
+// errNoAgreementHosts is the SchemaAgreementError.Err of an agreement that
+// found no host the host filter accepts to wait for, so that an empty set of
+// hosts is not mistaken for hosts that agree. It wraps
+// cqlerr.ErrNoConnections.
+var errNoAgreementHosts error = noAgreementHostsError{}
+
+type noAgreementHostsError struct{}
+
+func (noAgreementHostsError) Error() string { return "gocql: no eligible hosts" }
+func (noAgreementHostsError) Unwrap() error { return cqlerr.ErrNoConnections }
+
 func (s *Core) Peripheral() *InternalV2PeripheralState {
 	if s == nil {
 		return nil
@@ -656,7 +667,7 @@ func (s *Core) awaitV2SchemaAgreementUsing(ctx context.Context, coordinator *tra
 			if last == nil && len(skipped) > 0 {
 				last = &cqlerr.SchemaAgreementError{Skipped: skipped}
 			}
-			return failure(&cqlerr.NoHostsError{Operation: "schema agreement", Causes: []error{cqlerr.ErrNoConnections}})
+			return failure(errNoAgreementHosts)
 		}
 		type observation struct {
 			err     error

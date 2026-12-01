@@ -46,7 +46,6 @@ func errorTypes() map[string]error {
 		"ConnectError":            &ConnectError{Stage: "dial"},
 		"ExecutionError":          NewExecutionError(ErrTimeoutNoResponse, MaybeExecuted),
 		"FunctionFailureError":    &FunctionFailureError{Keyspace: "ks", Function: "f"},
-		"NoHostsError":            &NoHostsError{Operation: "schema agreement"},
 		"OtherServerError":        NewOtherServerError(CodeOverloaded, "overloaded"),
 		"PartialRefreshError":     &PartialRefreshError{Topology: ErrNoControl},
 		"RateLimitReachedError":   &RateLimitReachedError{OpType: OpTypeWrite},

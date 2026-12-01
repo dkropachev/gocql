@@ -48,15 +48,17 @@ func statusSeverity(s cqlerr.ExecutionStatus) int {
 	}
 }
 
-// fail records a failed attempt and returns its execution status; partial
-// reports a batch a server may apply in part (see partialBatch), speculative
-// a speculative attempt, and latency how long it ran. It stays out of line
+// fail records a failed attempt of request and returns its execution status;
+// a request whose batch a server may apply in part (see partialBatch) makes an
+// Unavailable or Overloaded attempt MaybeExecuted, speculative reports a
+// speculative attempt, and latency how long it ran. request may be nil in
+// tests. It stays out of line
 // so the request loops keep their happy-path frame small.
 //
 //go:noinline
-func (l *attemptLog) fail(err error, conn *transport.Conn, number int, consistency cql.Consistency, trace cql.Option[cql.UUID], partial, speculative bool, latency time.Duration) cqlerr.ExecutionStatus {
-	status := attemptStatus(err, partial)
-	l.record(AttemptFailure{Err: err, Attempt: number, Consistency: consistency, ExecutionStatus: status, CQLTraceID: trace, Speculative: speculative, Latency: latency}, conn)
+func (l *attemptLog) fail(err error, request *InternalExecutionRequest, conn *transport.Conn, number int, consistency cql.Consistency, trace cql.Option[cql.UUID], speculative bool, latency time.Duration) cqlerr.ExecutionStatus {
+	status := attemptStatus(err, request != nil && request.partialBatch())
+	l.record(AttemptFailure{Err: err, Attempt: number, Consistency: consistency, ExecutionStatus: status, CQLTraceID: trace, Speculative: speculative, Latency: latency}, request, conn)
 	return status
 }
 
@@ -81,8 +83,15 @@ func attemptStatus(err error, partial bool) cqlerr.ExecutionStatus {
 	return status
 }
 
-// record adds failure, filling in where conn sent it.
-func (l *attemptLog) record(failure AttemptFailure, conn *transport.Conn) {
+// record adds failure, filling in its request and page from request and
+// where conn sent it.
+func (l *attemptLog) record(failure AttemptFailure, request *InternalExecutionRequest, conn *transport.Conn) {
+	if request != nil {
+		failure.Page = int(request.page)
+		if logical := request.InternalLogical; logical != nil {
+			failure.RequestID, failure.SessionID = logical.id, logical.sessionID()
+		}
+	}
 	if conn != nil {
 		failure.Address, failure.AddrPort = conn.Address(), conn.AddrPort()
 		location := conn.InternalLocation()
@@ -166,9 +175,9 @@ func removeInflight(attempts []inflightAttempt, number int) []inflightAttempt {
 	return attempts
 }
 
-// abandon records attempt a, which its execution stopped waiting for because
-// err, the execution's context error, ended it. The attempt may have been
-// sent, so it may have been applied.
-func (l *attemptLog) abandon(err error, a inflightAttempt) {
-	l.record(AttemptFailure{Err: err, Attempt: a.number, Consistency: a.consistency, ExecutionStatus: cqlerr.MaybeExecuted, Speculative: a.speculative, Latency: time.Since(a.started)}, a.conn)
+// abandon records attempt a of request, which its execution stopped waiting
+// for because err, the execution's context error, ended it. The attempt may
+// have been sent, so it may have been applied.
+func (l *attemptLog) abandon(err error, request *InternalExecutionRequest, a inflightAttempt) {
+	l.record(AttemptFailure{Err: err, Attempt: a.number, Consistency: a.consistency, ExecutionStatus: cqlerr.MaybeExecuted, Speculative: a.speculative, Latency: time.Since(a.started)}, request, a.conn)
 }
