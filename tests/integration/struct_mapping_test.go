@@ -335,7 +335,7 @@ func TestStructMapping(t *testing.T) {
 			if out.V.BigInt().Cmp(huge) != 0 || out.D.Unscaled.BigInt().Int64() != 314 || out.D.Scale != 2 {
 				t.Fatalf("numeric round trip: %v %v/%d", out.V.BigInt(), out.D.Unscaled.BigInt(), out.D.Scale)
 			}
-			if kept, err = rows.Clone(); err != nil {
+			if kept, err = rows.CloneRow(); err != nil {
 				t.Fatal(err)
 			}
 			n++
@@ -429,7 +429,7 @@ func TestStructMapping(t *testing.T) {
 			n := 0
 			for rows.NextInto(&got) {
 				requireRecord(t, got, want[n])
-				clone, err := rows.Clone()
+				clone, err := rows.CloneRow()
 				if err != nil {
 					t.Fatal(err)
 				}

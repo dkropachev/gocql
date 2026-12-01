@@ -69,12 +69,50 @@ func (rt *InternalSessionRuntime) each[R any](ctx context.Context, b *Bound[R], 
 	if err != nil {
 		return false, InternalExecutionErrorResult(err), err
 	}
+	if fn == nil {
+		onePageSize(request)
+	}
 	found, result, err := rt.eachPage(runctx, b, request, dst, fn, scratch)
 	*scratch = eachScratch{} // drop response references
 	cancel()
 	request.InternalLogical.InternalFinish(result, err)
 	request.InternalLogical.releaseInput()
 	return found, result, err
+}
+
+// onePageRows is the page size One sends when its options set none: it reads
+// one row, so a larger page only makes the server read rows One discards.
+const onePageRows = 2
+
+// onePageSize gives the request of One the page size it sends: the one its
+// call's or view's options set, or else the resolved page size capped at
+// onePageRows, an unpaged one included.
+func onePageSize(request *InternalExecutionRequest) {
+	size, ok := oneRequestPageSize(request.options)
+	if !ok {
+		return
+	}
+	shared := request.options
+	own := request.ownOptions()
+	own.InternalProfile.PageSize = size
+	if own != shared {
+		// The copy keeps the parameters blocks encoded for One.
+		own.templates, own.oneTemplates = shared.oneTemplates, nil
+	} else {
+		own.templates, own.oneTemplates = nil, nil
+	}
+}
+
+// oneRequestPageSize returns the page size One sends with options resolved,
+// and false when it is the resolved one.
+func oneRequestPageSize(resolved *InternalResolvedOptions) (int32, bool) {
+	if resolved.InternalOptions.PageSize != 0 {
+		return 0, false
+	}
+	if size := resolved.InternalProfile.PageSize; size > 0 && size <= onePageRows {
+		return 0, false
+	}
+	return onePageRows, true
 }
 
 // conditionalExists rejects One with a nil destination on a conditional
@@ -94,18 +132,34 @@ func (rt *InternalSessionRuntime) eachPage[R any](ctx context.Context, b *Bound[
 	if plans == nil {
 		plans = &InternalResultPlanCache[R]{}
 	}
+	// Each and All prefetch as Rows do: while fn reads one page, the next
+	// is requested, so at most one page is in flight. One reads one row.
+	prefetch := fn != nil && request.options.InternalProfile.Prefetch != 0
+	var next *eachFetch
+	defer func() {
+		if next != nil {
+			next.stop()
+		}
+	}()
 	var result cql.Result
 	var history paging.InternalPagingHistory
 	var inline [paging.InternalInlineHistory]cql.PageState // the history's first tokens
 	state := cql.PageState{}
 	for first := true; ; first = false {
-		if !first && request.query != nil {
-			// The previous page was released before this request, so the
-			// query's response storage is free for every continuation page.
-			request.responseDest = &request.query.response
-			request.pinned = request.served
+		var response *transport.InternalResponsePage
+		var err error
+		if next != nil {
+			response, err = next.take()
+			next = nil
+		} else {
+			if !first && request.query != nil {
+				// The previous page was released before this request, so the
+				// query's response storage is free for every continuation page.
+				request.responseDest = &request.query.response
+				request.pinned = request.served
+			}
+			response, err = rt.executePage(ctx, request, state)
 		}
-		response, err := rt.executePage(ctx, request, state)
 		if err != nil {
 			if first {
 				return false, InternalExecutionErrorResult(err), err
@@ -119,6 +173,20 @@ func (rt *InternalSessionRuntime) eachPage[R any](ctx context.Context, b *Bound[
 			codec.MergeResult(&result, response.Result)
 		}
 		state = response.State
+		var historyErr error
+		if state.More() {
+			if first {
+				history = paging.InternalPagingHistory{InternalMaxCount: rt.config.Limits.MaxPagingStates, InternalMaxBytes: rt.config.Limits.MaxPagingStateBytes, InternalInline: &inline}
+			}
+			historyErr = history.InternalAdd(state)
+			if historyErr == nil && prefetch {
+				// This page may hold the query's response storage, so the
+				// next one gets storage of its own.
+				request.responseDest = nil
+				request.pinned = request.served
+				next = rt.fetchEachPage(ctx, request, state)
+			}
+		}
 		err = rt.decodeEach(ctx, response, b.privateStorage.InternalRows, plans, dst, fn, scratch)
 		response.Owner.Release()
 		if errors.Is(err, errStopEach) {
@@ -130,12 +198,49 @@ func (rt *InternalSessionRuntime) eachPage[R any](ctx context.Context, b *Bound[
 		if !state.More() {
 			return fn != nil, result, nil
 		}
-		if first {
-			history = paging.InternalPagingHistory{InternalMaxCount: rt.config.Limits.MaxPagingStates, InternalMaxBytes: rt.config.Limits.MaxPagingStateBytes, InternalInline: &inline}
+		if historyErr != nil {
+			return false, result, historyErr
 		}
-		if err := history.InternalAdd(state); err != nil {
-			return false, result, err
-		}
+	}
+}
+
+// eachFetch is a page Each requests while its callback reads the previous
+// one.
+type eachFetch struct {
+	cancel   context.CancelFunc
+	done     chan struct{}
+	response *transport.InternalResponsePage
+	err      error
+}
+
+// fetchEachPage requests the page of request at state in the background.
+// The caller takes or stops the fetch before it uses the request again, so
+// the fetch never outlives the execution.
+func (rt *InternalSessionRuntime) fetchEachPage(ctx context.Context, request *InternalExecutionRequest, state cql.PageState) *eachFetch {
+	perfAdd(4, 1)
+	ctx, cancel := context.WithCancel(ctx)
+	f := &eachFetch{cancel: cancel, done: make(chan struct{})}
+	go func() {
+		defer close(f.done)
+		f.response, f.err = rt.executePage(ctx, request, state)
+	}()
+	return f
+}
+
+// take waits for the page and returns it.
+func (f *eachFetch) take() (*transport.InternalResponsePage, error) {
+	<-f.done
+	f.cancel()
+	return f.response, f.err
+}
+
+// stop cancels a page no longer wanted, waits for its request to end, so
+// that the request is the caller's again, and releases its response.
+func (f *eachFetch) stop() {
+	f.cancel()
+	<-f.done
+	if f.response != nil {
+		f.response.Owner.Release()
 	}
 }
 

@@ -88,7 +88,7 @@ func TestPaging(t *testing.T) {
 			cassandraWrite(t, session, fmt.Sprintf("DELETE FROM %s WHERE p1=? AND p2=? AND c1>=? AND c1<?", table), cql.IntValue(targetP1), cql.IntValue(targetP2), cql.IntValue(deletedRangeStart), cql.IntValue(deletedRangeEnd))
 		})
 		// Manual paging needs a page cursor, which only prepared statements return.
-		prepared := cassandraPrepared(t, session, cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: selectCQL, Params: cql.NoParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{})
+		prepared := cassandraPrepared(t, session, cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: selectCQL, Params: cql.NoParams, Rows: cql.DynamicRows})
 		t.Run("AutoPagination", func(t *testing.T) {
 			for _, c := range []cql.Consistency{cql.ConsistencyOne, cql.ConsistencyQuorum} {
 				t.Run(c.String(), func(t *testing.T) {
@@ -112,7 +112,7 @@ func TestPaging(t *testing.T) {
 						var cur cql.DynamicRow
 						for page.NextInto(&cur) {
 							pageRows++
-							row, err := page.Clone()
+							row, err := page.CloneRow()
 							require.NoError(t, err)
 							result = append(result, row)
 						}
@@ -158,7 +158,7 @@ func TestPaging(t *testing.T) {
 			for i := int32(0); i < 100; i++ {
 				cassandraWrite(t, session, fmt.Sprintf("INSERT INTO %s(id,val) VALUES (?,?)", table), cql.IntValue(1), cql.IntValue(i))
 			}
-			prepared := cassandraPrepared(t, session, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT val FROM %s WHERE id=? AND val<?", table), Params: cql.DynamicParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{})
+			prepared := cassandraPrepared(t, session, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT val FROM %s WHERE id=? AND val<?", table), Params: cql.DynamicParams, Rows: cql.DynamicRows})
 			first := []cql.Value{cql.IntValue(1), cql.IntValue(50)}
 			second := []cql.Value{cql.IntValue(1), cql.IntValue(20)}
 			options := execopt.Options{PageSize: 10}
@@ -179,7 +179,7 @@ func TestPaging(t *testing.T) {
 			cassandraWrite(t, session, fmt.Sprintf("INSERT INTO %s(id,count) VALUES(?,?)", table), cql.IntValue(i), cql.IntValue(i*i))
 		}
 		// Manual paging needs a page cursor, which only prepared statements return.
-		prepared := cassandraPrepared(t, session, cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: "SELECT id,count FROM " + table, Params: cql.NoParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{})
+		prepared := cassandraPrepared(t, session, cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: "SELECT id,count FROM " + table, Params: cql.NoParams, Rows: cql.DynamicRows})
 		state := cql.PageState{}
 		fetched := 0
 		for {
@@ -226,7 +226,7 @@ func TestPaging(t *testing.T) {
 		}
 		var calls atomic.Int32
 		decoder := liveDecoder{calls: &calls, base: cql.Row(cql.Column("val", cql.Int32Codec, func(r *liveDestination) *int32 { return &r.Value }), cql.Column("payload", cql.BytesViewCodec, func(r *liveDestination) *cql.Bytes { return &r.Payload }))}
-		prepared := codecTestMust(session.Prepare(ctx, cql.Statement[int32, liveDestination]{CQL: "SELECT val,payload FROM " + table + " WHERE id=?", Params: cql.OneParam(cql.Int32Codec), Rows: decoder}, execopt.PrepareOptions{}))
+		prepared := codecTestMust(session.Prepare(ctx, cql.Statement[int32, liveDestination]{CQL: "SELECT val,payload FROM " + table + " WHERE id=?", Params: cql.OneParam(cql.Int32Codec), Rows: decoder}))
 		churn := make(chan error, 1)
 		go func() {
 			for i := 0; i < 8; i++ {
@@ -313,7 +313,7 @@ func TestPaging(t *testing.T) {
 			Text   string
 		}
 		params := cql.Params(cql.Param("id", cql.Int32Codec, func(v input) int32 { return v.ID }), cql.Param("value", cql.ByteSliceCodec, func(v input) []byte { return v.Value }), cql.Param("pieces", cql.ListEncoder(cql.ByteSliceCodec), func(v input) [][]byte { return v.Pieces }), cql.Param("txt", cql.StringCodec, func(v input) string { return v.Text }))
-		prepared := codecTestMust(s.Prepare(ctx, cql.Statement[input, cql.EmptyRow]{CQL: "INSERT INTO " + keyspace + ".records(id,value,pieces,txt)VALUES(?,?,?,?)", Params: params}, execopt.PrepareOptions{}))
+		prepared := codecTestMust(s.Prepare(ctx, cql.Statement[input, cql.EmptyRow]{CQL: "INSERT INTO " + keyspace + ".records(id,value,pieces,txt)VALUES(?,?,?,?)", Params: params}))
 		payload := bytes.Repeat([]byte("segment-crossing"), 30000)
 		textPayload := strings.Repeat("stream-🙂-", 24000)
 		for i := 0; i < 5; i++ {
@@ -322,7 +322,7 @@ func TestPaging(t *testing.T) {
 			}
 		}
 		statement := cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: "SELECT id,value,pieces,txt FROM " + keyspace + ".records", Params: cql.NoParams, Rows: cql.DynamicRows}
-		selectPrepared := codecTestMust(s.Prepare(ctx, statement, execopt.PrepareOptions{}))
+		selectPrepared := codecTestMust(s.Prepare(ctx, statement))
 		type output struct {
 			ID     int32
 			Value  []byte

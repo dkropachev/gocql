@@ -320,7 +320,7 @@ func TestSelectWithoutFrom(t *testing.T) {
 					}
 					columns = result[0].Columns()
 				} else {
-					prepared, e := session.Prepare(context.Background(), statement, execopt.PrepareOptions{})
+					prepared, e := session.Prepare(context.Background(), statement)
 					if e != nil {
 						t.Fatal(e)
 					}
@@ -331,7 +331,7 @@ func TestSelectWithoutFrom(t *testing.T) {
 					columns = rows.Columns()
 					var cur cql.DynamicRow
 					for rows.NextInto(&cur) {
-						row, err := rows.Clone()
+						row, err := rows.CloneRow()
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -439,7 +439,7 @@ func TestSelectWithoutFrom(t *testing.T) {
 					session = createSessionWithoutKeyspace(t)
 				}
 				defer session.Close()
-				p, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: tc.stmt, Params: cql.DynamicParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{})
+				p, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: tc.stmt, Params: cql.DynamicParams, Rows: cql.DynamicRows})
 				if err != nil {
 					t.Fatal(err)
 				}

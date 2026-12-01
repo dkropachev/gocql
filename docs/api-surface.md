@@ -74,9 +74,9 @@ consistency, page size, value and page state of the requests they send.
 
 Every entry point takes the one overrides type, `execopt.CompiledOptions`, made
 once by `Session.CompileOptions`, which runs the dialect checks up front and
-chooses the compiled form the session's protocol uses. Two small types configure other
-things: `execopt.PrepareOptions` the PREPARE request, and `execopt.StreamOptions`
-a stream's receive mode.
+chooses the compiled form the session's protocol uses. One small type configures
+something else: `execopt.StreamOptions`, a stream's receive mode. Preparation
+takes no options.
 
 - Worker-owned: options are fixed when the worker is created, as the
   defaults of the `With` view `Prepared.Worker` is called on

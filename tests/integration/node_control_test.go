@@ -69,7 +69,7 @@ func TestRunStreamCoordinatorStop(t *testing.T) {
 	pinned := execopt.Options{Target: cql.Some(metadata.Target{HostID: target})}
 
 	statement := cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: "SELECT id,value FROM " + keyspace + ".records", Params: cql.NoParams, Rows: cql.DynamicRows}
-	prepared := codecTestMust(s.Prepare(ctx, statement, execopt.PrepareOptions{}))
+	prepared := codecTestMust(s.Prepare(ctx, statement))
 	type output struct {
 		ID    int32
 		Value []byte

@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license.
 
 // Package execopt holds the per-execution settings of gocql statements: Options
-// and its compiled form, the options of preparation and of streaming queries.
+// and its compiled form, and the options of streaming queries.
 //
 // # Which setting wins
 //
@@ -82,18 +82,23 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// PageSize is the rows per page; zero keeps the default, and
 	// cql.Unpaged requests the whole result in one response. A negative
 	// value, or one above cql.Unpaged, the largest the protocol carries, is
-	// rejected with a cql.ValidationError. Where a result has one page it
-	// is ignored: Exec, Apply, One and the batch calls. RunPage takes its
+	// rejected with a cql.ValidationError. One, which reads one row, sends
+	// this page size when the call's or the view's options set it, and
+	// otherwise the default capped at 2, an unpaged default included, so
+	// the server reads no rows One discards. Exec, Apply and the batch
+	// calls read no further page. RunPage takes its
 	// page size as an argument, and uses this one when that is zero. An
 	// unpaged result has no next page, so a Prefetch laid under or over
 	// cql.Unpaged, the session's, a view's or the call's, is ignored.
 	PageSize int
-	// Prefetch, when set, chooses whether Rows request the next page as soon
-	// as a page arrives (true), so they hold at most two response pages, or
-	// only when the current one is consumed (false). Unset keeps the
-	// default, true. Only Rows prefetch: elsewhere, in Exec, Apply, One,
-	// Each, All, RunPage, the batch calls and streams, it is ignored, and so
-	// it is when the resolved PageSize is cql.Unpaged, which leaves no next
+	// Prefetch, when set, chooses whether Rows, Each and All request the
+	// next page as soon as a page arrives (true), so they hold at most two
+	// response pages, one of them in flight, or only when the current one
+	// is consumed (false). Unset keeps the default, true. Each and All
+	// that stop early, by the callback's error or by leaving the loop,
+	// cancel the page in flight and discard it. Elsewhere, in Exec, Apply,
+	// One, RunPage, the batch calls and streams, it is ignored, and so it
+	// is when the resolved PageSize is cql.Unpaged, which leaves no next
 	// page.
 	Prefetch cql.Option[bool]
 	// Idempotent, when set, replaces the statement's cql.Statement.Idempotent
@@ -197,8 +202,7 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 // compiled it: a call, Prepared.With view or worker of another session given
 // it fails with a cql.ValidationError whose Field is "options", before
 // anything is sent; compile the Options again for each session, from Values
-// if need be. The zero value belongs to every session. CompiledOptions controls
-// execution; PrepareOptions controls statement preparation.
+// if need be. The zero value belongs to every session.
 type CompiledOptions implSession.CompiledOptions
 
 // Values returns an independent copy of the original overrides for deriving
@@ -206,16 +210,6 @@ type CompiledOptions implSession.CompiledOptions
 // observer objects remain shared and must support concurrent use.
 func (o CompiledOptions) Values() Options {
 	return publicOptions(implSession.CompiledOptions(o).Values())
-}
-
-// PrepareOptions selects the host of preparation. The zero value uses any
-// eligible host. A statement is prepared in the session's keyspace
-// (config.ConfigBuilder.WithKeyspace); qualify its table names to use
-// another. Use CompiledOptions for execution settings.
-type PrepareOptions struct {
-	// HostID prepares on the host with this host ID when set, and on any
-	// eligible host otherwise.
-	HostID cql.Option[cql.UUID]
 }
 
 // StreamOptions chooses caller-storage decoding and its receive mode. The zero

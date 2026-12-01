@@ -91,10 +91,10 @@ func TestQuery(t *testing.T) {
 			defer session.Close()
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY,value text)", table))
-			prepared := cassandraPrepared(t, session, cql.Statement[[]cql.ValueField, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,value) VALUES(:id,:value)", table), Params: cql.NamedDynamicParams}, execopt.PrepareOptions{})
+			prepared := cassandraPrepared(t, session, cql.Statement[[]cql.ValueField, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,value) VALUES(:id,:value)", table), Params: cql.NamedDynamicParams})
 			_, err := prepared.Exec(context.Background(), []cql.ValueField{{Name: "value", Value: cql.TextValue("i am a value")}, {Name: "id", Value: cql.IntValue(1)}})
 			require.NoError(t, err)
-			read := cassandraPrepared(t, session, cql.Statement[[]cql.ValueField, cql.Text]{CQL: fmt.Sprintf("SELECT value FROM %s WHERE id=:id", table), Params: cql.NamedDynamicParams, Rows: cql.OneColumn(cql.TextViewCodec)}, execopt.PrepareOptions{})
+			read := cassandraPrepared(t, session, cql.Statement[[]cql.ValueField, cql.Text]{CQL: fmt.Sprintf("SELECT value FROM %s WHERE id=:id", table), Params: cql.NamedDynamicParams, Rows: cql.OneColumn(cql.TextViewCodec)})
 			require.Equal(t, "i am a value", fmt.Sprint(cassandraReadOne(t, session, read, []cql.ValueField{{Name: "id", Value: cql.IntValue(1)}}, execopt.Options{})))
 		})
 		// Tests to see that a nil value passed to a query is handled by Cassandra
@@ -118,10 +118,10 @@ func TestQuery(t *testing.T) {
 			defer session.Close()
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int,cluster int,value int,PRIMARY KEY(id,cluster))", table))
-			read := cassandraPrepared(t, session, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT * FROM %s WHERE id=? AND cluster=?", table), Params: cql.DynamicParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{})
+			read := cassandraPrepared(t, session, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT * FROM %s WHERE id=? AND cluster=?", table), Params: cql.DynamicParams, Rows: cql.DynamicRows})
 			_, err := read.Run(context.Background(), []cql.Value{cql.IntValue(1)})
 			require.Error(t, err)
-			write := cassandraPrepared(t, session, cql.Statement[[]cql.Value, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,cluster,value) VALUES(?,?,?)", table), Params: cql.DynamicParams}, execopt.PrepareOptions{})
+			write := cassandraPrepared(t, session, cql.Statement[[]cql.Value, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,cluster,value) VALUES(?,?,?)", table), Params: cql.DynamicParams})
 			err = write.AddToBatch(&gocql.Batch{}, []cql.Value{cql.IntValue(1), cql.IntValue(2)})
 			require.Error(t, err, "invalid batch entry must fail while it is added")
 		})
@@ -133,12 +133,12 @@ func TestQuery(t *testing.T) {
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int,cluster int,value text,PRIMARY KEY(id,cluster))", table))
 			params := cql.Params(cql.Param("value", cql.StringCodec, func(v ClusteredKeyValue) string { return v.Value }), cql.Param("cluster", cql.Int32Codec, func(v ClusteredKeyValue) int32 { return v.Cluster }), cql.Param("id", cql.Int32Codec, func(v ClusteredKeyValue) int32 { return v.Id }))
-			prepared := cassandraPrepared(t, session, cql.Statement[ClusteredKeyValue, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,cluster,value) VALUES(?,?,?)", table), Params: params}, execopt.PrepareOptions{})
+			prepared := cassandraPrepared(t, session, cql.Statement[ClusteredKeyValue, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,cluster,value) VALUES(?,?,?)", table), Params: params})
 			require.Equal(t, 3, prepared.BindMarkers().Len())
 			_, err := prepared.Exec(context.Background(), ClusteredKeyValue{200, 300, "baz"})
 			require.NoError(t, err)
 			readParams := cql.Params(cql.Param("cluster", cql.Int32Codec, func(v ClusteredKeyValue) int32 { return v.Cluster }), cql.Param("id", cql.Int32Codec, func(v ClusteredKeyValue) int32 { return v.Id }))
-			read := cassandraPrepared(t, session, cql.Statement[ClusteredKeyValue, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT id,cluster,value FROM %s WHERE id=? AND cluster=?", table), Params: readParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{})
+			read := cassandraPrepared(t, session, cql.Statement[ClusteredKeyValue, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT id,cluster,value FROM %s WHERE id=? AND cluster=?", table), Params: readParams, Rows: cql.DynamicRows})
 			row := cassandraReadOne(t, session, read, ClusteredKeyValue{Id: 200, Cluster: 300}, execopt.Options{})
 			require.Equal(t, "baz", cassandraText(t, row, "value"))
 			require.Equal(t, int64(200), cassandraInt(t, row, "id"))
@@ -152,7 +152,7 @@ func TestQuery(t *testing.T) {
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY,value text)", table))
 			cassandraWrite(t, session, fmt.Sprintf("INSERT INTO %s(id,value) VALUES(?,?)", table), cql.IntValue(23), cql.TextValue("quux"))
 			cassandraWrite(t, session, fmt.Sprintf("INSERT INTO %s(id,value) VALUES(?,?)", table), cql.IntValue(24), cql.TextValue("w00t"))
-			prepared := cassandraPrepared(t, session, cql.Statement[int32, cql.Text]{CQL: fmt.Sprintf("SELECT value FROM %s WHERE id=?", table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.TextViewCodec)}, execopt.PrepareOptions{})
+			prepared := cassandraPrepared(t, session, cql.Statement[int32, cql.Text]{CQL: fmt.Sprintf("SELECT value FROM %s WHERE id=?", table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.TextViewCodec)})
 			require.Equal(t, "quux", fmt.Sprint(cassandraReadOne(t, session, prepared, int32(23), execopt.Options{})))
 			require.Equal(t, "w00t", fmt.Sprint(cassandraReadOne(t, session, prepared, int32(24), execopt.Options{})))
 			require.Equal(t, "quux", fmt.Sprint(cassandraReadOne(t, session, prepared, int32(23), execopt.Options{})))
@@ -174,7 +174,7 @@ func TestQuery(t *testing.T) {
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY,value text)", table))
 			cassandraWrite(t, session, fmt.Sprintf("INSERT INTO %s(id,value) VALUES(?,?)", table), cql.IntValue(113), cql.TextValue("foo"))
-			prepared := cassandraPrepared(t, session, cql.Statement[int32, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT id,value FROM %s WHERE id=?", table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.DynamicRows}, execopt.PrepareOptions{})
+			prepared := cassandraPrepared(t, session, cql.Statement[int32, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT id,value FROM %s WHERE id=?", table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.DynamicRows})
 			require.Equal(t, 1, prepared.BindMarkers().Len())
 			for i := 0; i < 2; i++ {
 				row := cassandraReadOne(t, session, prepared, int32(113), execopt.Options{})
@@ -190,10 +190,10 @@ func TestQuery(t *testing.T) {
 			defer session.Close()
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY,value int)", table))
-			read := cassandraPrepared(t, session, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT * FROM %s WHERE id=?", table), Params: cql.DynamicParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{})
+			read := cassandraPrepared(t, session, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT * FROM %s WHERE id=?", table), Params: cql.DynamicParams, Rows: cql.DynamicRows})
 			_, err := read.Run(context.Background(), []cql.Value{cql.IntValue(1), cql.IntValue(2)})
 			require.Error(t, err)
-			write := cassandraPrepared(t, session, cql.Statement[[]cql.Value, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,value) VALUES(?,?)", table), Params: cql.DynamicParams}, execopt.PrepareOptions{})
+			write := cassandraPrepared(t, session, cql.Statement[[]cql.Value, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,value) VALUES(?,?)", table), Params: cql.DynamicParams})
 			err = write.AddToBatch(&gocql.Batch{}, []cql.Value{cql.IntValue(1), cql.IntValue(2), cql.IntValue(3)})
 			require.Error(t, err, "invalid batch entry must fail while it is added")
 		})
@@ -263,7 +263,7 @@ func TestQuery(t *testing.T) {
 
 			// Prepared SELECT retains the EXECUTE custom-payload path.
 			selectStatement := cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT id FROM %s where id = ?", table), Params: cql.DynamicParams, Rows: cql.DynamicRows}
-			prepared, err := session.Prepare(context.Background(), selectStatement, execopt.PrepareOptions{})
+			prepared, err := session.Prepare(context.Background(), selectStatement)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -316,7 +316,7 @@ func TestQuery(t *testing.T) {
 				{{Key: "a", Value: []byte{10, 20}}, {Key: "b"}},
 			}
 			statement := cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT id FROM %s where id = ?", table), Params: cql.DynamicParams, Rows: cql.DynamicRows}
-			prepared, err := session.Prepare(context.Background(), statement, execopt.PrepareOptions{})
+			prepared, err := session.Prepare(context.Background(), statement)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -415,7 +415,7 @@ func TestQuery(t *testing.T) {
 			defer session.Close()
 			table := testTableName(t)
 			require.NoError(t, v2CreateTable(ctx, session, fmt.Sprintf("CREATE TABLE %s (id int PRIMARY KEY)", table)))
-			prepared, err := session.Prepare(ctx, cql.Statement[int32, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id) VALUES (?)", table), Params: cql.OneParam(cql.Int32Codec)}, execopt.PrepareOptions{})
+			prepared, err := session.Prepare(ctx, cql.Statement[int32, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id) VALUES (?)", table), Params: cql.OneParam(cql.Int32Codec)})
 			require.NoError(t, err)
 			require.Equal(t, 1, prepared.BindMarkers().Len())
 			require.Equal(t, table, prepared.Info().Table)
@@ -537,10 +537,10 @@ func TestQuery(t *testing.T) {
 			}
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY,val text)", table))
-			write := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id,val) VALUES(?,?) USING TTL 20", table), execopt.PrepareOptions{})
+			write := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id,val) VALUES(?,?) USING TTL 20", table))
 			_, err := write.Exec(context.Background(), []cql.Value{cql.IntValue(1), cql.TextValue("val")}, bindOptions(session, execopt.Options{Now: cql.Some(time.Unix(0, 0))}))
 			require.NoError(t, err)
-			read := cassandraPrepared(t, session, cql.Statement[int32, int32]{CQL: fmt.Sprintf("SELECT TTL(val) FROM %s WHERE id=?", table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.Int32Codec)}, execopt.PrepareOptions{})
+			read := cassandraPrepared(t, session, cql.Statement[int32, int32]{CQL: fmt.Sprintf("SELECT TTL(val) FROM %s WHERE id=?", table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.Int32Codec)})
 			require.Equal(t, int32(10), cassandraReadOne(t, session, read, int32(1), execopt.Options{Now: cql.Some(time.Unix(10, 0))}))
 		})
 	})
@@ -699,7 +699,7 @@ func TestQuery(t *testing.T) {
 			K, C int32
 			P    []byte
 		}
-		write := codecTestMust(session.Prepare(ctx, cql.Statement[record, cql.EmptyRow]{CQL: "INSERT INTO " + table + "(k,c,p)VALUES(?,?,?)", Params: cql.Params(cql.Param("k", cql.Int32Codec, func(r record) int32 { return r.K }), cql.Param("c", cql.Int32Codec, func(r record) int32 { return r.C }), cql.Param("p", cql.ByteSliceCodec, func(r record) []byte { return r.P }))}, execopt.PrepareOptions{}))
+		write := codecTestMust(session.Prepare(ctx, cql.Statement[record, cql.EmptyRow]{CQL: "INSERT INTO " + table + "(k,c,p)VALUES(?,?,?)", Params: cql.Params(cql.Param("k", cql.Int32Codec, func(r record) int32 { return r.K }), cql.Param("c", cql.Int32Codec, func(r record) int32 { return r.C }), cql.Param("p", cql.ByteSliceCodec, func(r record) []byte { return r.P }))}))
 		w := codecTestMust(write.Worker())
 		defer w.Close()
 		payload := bytes.Repeat([]byte{42}, 4096)
@@ -709,7 +709,7 @@ func TestQuery(t *testing.T) {
 			}
 		}
 		decoder := cql.RowWithReset(func(*record) {}, cql.Column("c", cql.Int32Codec, func(r *record) *int32 { return &r.C }), cql.Column("p", cql.ByteSliceCodec, func(r *record) *[]byte { return &r.P }))
-		read := codecTestMust(session.Prepare(ctx, cql.Statement[int32, record]{CQL: "SELECT c,p FROM " + table + " WHERE k=?", Params: cql.OneParam(cql.Int32Codec), Rows: decoder}, execopt.PrepareOptions{}))
+		read := codecTestMust(session.Prepare(ctx, cql.Statement[int32, record]{CQL: "SELECT c,p FROM " + table + " WHERE k=?", Params: cql.OneParam(cql.Int32Codec), Rows: decoder}))
 		q := codecTestMust(read.With(bindOptions(session, execopt.Options{PageSize: 2, Prefetch: cql.Some(false)})).Worker())
 		defer q.Close()
 		var previous gocql.Rows[record]
@@ -864,12 +864,12 @@ func TestQuery(t *testing.T) {
 					err := session.UnpreparedAddToBatch(&gocql.Batch{}, statement, cql.EmptyParams{})
 					if firstCQLWord(stmt) == "USE" {
 						require.ErrorIs(t, err, cqlerr.ErrUseStmt)
-						_, err = session.Prepare(context.Background(), statement, execopt.PrepareOptions{})
+						_, err = session.Prepare(context.Background(), statement)
 						require.ErrorIs(t, err, cqlerr.ErrUseStmt)
 						return
 					}
 					require.NoError(t, err)
-					_, err = session.Prepare(context.Background(), statement, execopt.PrepareOptions{})
+					_, err = session.Prepare(context.Background(), statement)
 					require.ErrorIs(t, err, cqlerr.ErrNoConnections)
 				})
 			}
@@ -917,7 +917,7 @@ func TestQuery(t *testing.T) {
 					if err := session.UnpreparedAddToBatch(&gocql.Batch{}, statement, cql.EmptyParams{}); err != nil {
 						t.Fatal(err)
 					}
-					if _, err := session.Prepare(context.Background(), statement, execopt.PrepareOptions{}); !errors.Is(err, cqlerr.ErrNoConnections) {
+					if _, err := session.Prepare(context.Background(), statement); !errors.Is(err, cqlerr.ErrNoConnections) {
 						t.Fatalf("explicit Prepare must attempt a connection for %q: %v", test.Stmt, err)
 					}
 				})

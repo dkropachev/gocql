@@ -212,7 +212,8 @@ func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageSta
 // defaults of a view made by With, or else the session defaults: write
 // p.With(options).Worker() for a worker with options of its own. A view
 // whose defaults cannot run, such as defaults that speculate a statement
-// that cannot, fails Worker with its cql.ValidationError, as With describes.
+// that cannot, fails Worker with its cql.ValidationError, the error Err
+// returns, as With describes.
 func (p *Prepared[P, R]) Worker() (*Worker[P, R], error) {
 	q, err := p.internal().DefaultsQuery()
 	return (*Worker[P, R])(q), err
@@ -263,23 +264,27 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 // session compiled, a cql.ValidationError whose Field is "options". A
 // Prefetch laid over an unpaged view, or under an unpaged call, is ignored.
 //
-// Defaults whose execopt.Options.Speculation names a policy for a statement
+// Defaults that cannot run the statement make a view whose every call fails
+// before anything is sent, whatever options the call passes: defaults that
+// are not valid laid over the view's, defaults another session compiled, and
+// defaults whose execopt.Options.Speculation names a policy for a statement
 // that cannot speculate, a conditional one or one that is not idempotent by
-// the defaults' Idempotent, the statement's or the session's, make a view
-// whose every call, Routing and Worker included, fails with a
-// cql.ValidationError before anything is sent, whatever options the call
-// passes. Speculation that comes from the session's defaults is not checked: each
-// execution reports why it did not speculate in cql.Result.SpeculationSkipped.
+// the defaults' Idempotent, the statement's or the session's. The error is a
+// cql.ValidationError. Err, Routing and Worker, which send nothing, return
+// it as it is; the calls that execute, Exec, Apply, One, Each, All, Run and
+// RunPage, return a cqlerr.ExecutionError around it whose status says
+// nothing was sent. Check Err where the view is made, at startup, rather
+// than at its first call. Speculation that comes from the session's defaults
+// is not checked: each execution reports why it did not speculate in
+// cql.Result.SpeculationSkipped.
 //
 // With on a view lays defaults over the view's own field by field, as a
 // call's options are laid over them, so p.With(a).With(b) is a view of a
 // with b laid over it; the order, lowest first, is a, then b, then a call's
-// options. Defaults that are not valid, or that another session compiled,
-// fail the new view's every call, Routing and Worker included, with such a
-// cqlerr.ExecutionError around a cql.ValidationError, and so does every view
-// made from it by With, whatever defaults it passes. For defaults
-// that replace a view's whole, call With on the Prepared that
-// Session.Prepare returned, whose defaults are the session's.
+// options. A view whose Err is set keeps it in every view made from it by
+// With, whatever defaults it passes. For defaults that replace a view's
+// whole, call With on the Prepared that Session.Prepare returned, whose
+// defaults are the session's.
 //
 // The view shares p's preparation and its pool of queries: making one costs
 // one small allocation, and neither the view nor p needs closing. Keep a
@@ -292,6 +297,12 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 func (p *Prepared[P, R]) With(defaults execopt.CompiledOptions) *Prepared[P, R] {
 	return (*Prepared[P, R])(p.internal().With(implSession.CompiledOptions(defaults)))
 }
+
+// Err returns why the defaults of a view made by With cannot run the
+// statement, a cql.ValidationError, or nil. Every call of such a view fails
+// with it, as With describes; Err lets a program find out where the view is
+// made. A Prepared that Session.Prepare returned has no error.
+func (p *Prepared[P, R]) Err() error { return p.internal().DefaultsError() }
 
 // AddToBatch encodes value straight into storage batch owns. Calls on p are
 // concurrency-safe and take no pooled query, but appending to one batch

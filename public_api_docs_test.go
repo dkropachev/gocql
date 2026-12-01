@@ -46,7 +46,6 @@ func TestPublicMethodDocumentation(t *testing.T) {
 	for _, check := range []struct{ symbol, want string }{
 		{"github.com/scylladb/gocql/v2/execopt.Options.PageSize", "PageSize"},
 		{"github.com/scylladb/gocql/v2/config.ConfigBuilder.WithDefaults", "WithDefaults"},
-		{"github.com/scylladb/gocql/v2/execopt.PrepareOptions.HostID", "HostID"},
 		{"github.com/scylladb/gocql/v2/execopt.StreamOptions.Incremental", "Incremental"},
 		{"github.com/scylladb/gocql/v2/observe.Hooks", "Request"},
 		{"github.com/scylladb/gocql/v2/observe.Hooks.Attempt", "Attempt"},

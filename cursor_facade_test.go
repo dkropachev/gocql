@@ -156,7 +156,7 @@ func TestCASBatchRows(t *testing.T) {
 	if dst.Applied || !dst.Previous.Set || string(ownedBytesForTest(dst.Previous.Value)) != "first" {
 		t.Fatalf("first row = %+v", dst)
 	}
-	cloned, err := rows.Clone()
+	cloned, err := rows.CloneRow()
 	if err != nil {
 		t.Fatal(err)
 	}

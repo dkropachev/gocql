@@ -56,6 +56,9 @@ type InternalResolvedOptions struct {
 	// templates holds the options' parameters blocks, encoded when they were
 	// resolved; nil for options resolved for one execution.
 	templates *optionTemplates
+	// oneTemplates are templates with One's page size (see onePageSize),
+	// nil where One sends the page size of templates.
+	oneTemplates *optionTemplates
 	// observerHooks are the hooks an execution with these options calls on
 	// the session they were resolved for, as executionHooks finds them; nil
 	// when the options leave the session's hooks, or were resolved for

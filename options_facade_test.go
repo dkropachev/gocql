@@ -145,7 +145,6 @@ func TestPublicOptionFields(t *testing.T) {
 	}
 	for _, pair := range [][2]reflect.Type{
 		{reflect.TypeFor[execopt.Options](), reflect.TypeFor[implSession.Options]()},
-		{reflect.TypeFor[execopt.PrepareOptions](), reflect.TypeFor[implSession.PrepareOptions]()},
 		// execopt.StreamOptions has no Options: a stream's overrides come
 		// from PreparedStream.With.
 	} {
@@ -175,7 +174,6 @@ func TestPublicOptionFields(t *testing.T) {
 func TestTooManyOptions(t *testing.T) {
 	ctx := context.Background()
 	var p *Prepared[int32, []byte]
-	var s *testSession
 	var dst []byte
 	two := []execopt.CompiledOptions{{}, {}}
 	check := func(name string, err error) {
@@ -212,16 +210,6 @@ func TestTooManyOptions(t *testing.T) {
 	check("Batch.Apply", err)
 	_, err = batch.RunConditional[[]byte](ctx, nil, two...)
 	check("Batch.RunConditional", err)
-	checkPrepare := func(name string, err error) {
-		t.Helper()
-		if ve, ok := errors.AsType[*cql.ValidationError](err); !ok || ve.Field != "options" || ve.Err.Error() != "at most one PrepareOptions" {
-			t.Errorf("%s: error %v", name, err)
-		}
-	}
-	_, err = s.Prepare(ctx, cql.Statement[int32, []byte]{}, execopt.PrepareOptions{}, execopt.PrepareOptions{})
-	checkPrepare("Prepare", err)
-	_, err = s.PrepareStream(ctx, cql.StreamStatement[int32, []byte]{}, execopt.PrepareOptions{}, execopt.PrepareOptions{})
-	checkPrepare("PrepareStream", err)
 }
 
 // TestPreparedStreamWith checks that With on a PreparedStream view lays its
@@ -246,8 +234,13 @@ func TestPreparedStreamWith(t *testing.T) {
 	foreign := s2.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
 	bad := ps.With(own).With(foreign)
 	_, err := bad.Worker()
-	if _, ok := errors.AsType[*cqlerr.ExecutionError](err); !ok {
-		t.Fatalf("Worker of another session's options over a stream view = %v, want an ExecutionError", err)
+	// Worker sends nothing: the view's error is the bare ValidationError
+	// Err returns, not an ExecutionError around it.
+	if _, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
+		t.Fatalf("Worker of another session's options over a stream view = %v, want no ExecutionError", err)
+	}
+	if !errors.Is(bad.Err(), err) || ps.Err() != nil || view.Err() != nil {
+		t.Fatalf("Err of the stream views = %v, %v, %v, want nil, nil, %v", ps.Err(), view.Err(), bad.Err(), err)
 	}
 	if !isValidationField(err, "options") {
 		t.Fatalf("Worker of another session's options over a stream view = %v, want a ValidationError of options", err)

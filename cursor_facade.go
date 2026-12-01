@@ -49,7 +49,7 @@ func (r Rows[R]) NextInto(dst *R) bool { return (implSession.Rows[R])(r).NextInt
 // NextInto does. Each row is decoded into dst, and the yielded pointer is dst
 // itself, reused for the next row: copy the row to keep it. Its borrowed
 // fields stay valid until the next iteration. With a nil dst, each yielded
-// row is a new R holding an owned copy of the row, as Clone returns it, with
+// row is a new R holding an owned copy of the row, as CloneRow returns it, with
 // borrowed fields such as cql.Text, cql.Bytes and cql.DynamicRow values
 // detached, so the caller may keep it after the rows close; the copy costs
 // allocations that a reused dst avoids. An error is yielded once, as
@@ -70,9 +70,9 @@ func (r Rows[R]) Close() error { return (implSession.Rows[R])(r).Close() }
 // Columns returns the current page's actual immutable result metadata.
 func (r Rows[R]) Columns() cql.Columns { return (implSession.Rows[R])(r).Columns() }
 
-// Clone returns an owned copy of the current row, recursively detaching views.
+// CloneRow returns an owned copy of the current row, recursively detaching views.
 // With no current row it returns cqlerr.ErrNoCurrentRow.
-func (r Rows[R]) Clone() (R, error) { return (implSession.Rows[R])(r).Clone() }
+func (r Rows[R]) CloneRow() (R, error) { return (implSession.Rows[R])(r).Clone() }
 
 // Result returns the execution's result so far: its attempts, the rows
 // fetched and the host that answered, as the one-shot calls return it.
@@ -133,9 +133,9 @@ func (r CASBatchRows[X]) Retain() (*PageLease, error) {
 	return (*PageLease)(lease), err
 }
 
-// Clone returns an owned copy of the current row, recursively detaching views.
+// CloneRow returns an owned copy of the current row, recursively detaching views.
 // With no current row it returns cqlerr.ErrNoCurrentRow.
-func (r CASBatchRows[X]) Clone() (cql.CASResult[X], error) {
+func (r CASBatchRows[X]) CloneRow() (cql.CASResult[X], error) {
 	return (implSession.CASBatchRows[X])(r).Clone()
 }
 
@@ -170,7 +170,7 @@ func (r Page[R]) NextInto(dst *R) bool { return (implSession.PageHandle[R])(r).N
 
 // All returns an iterator over the page's remaining rows, as Rows.All does:
 // dst is reused for every row, and with a nil dst each yielded row is an
-// owned copy, as Clone returns it, which the caller may keep after the page
+// owned copy, as CloneRow returns it, which the caller may keep after the page
 // closes. The page is closed when the loop ends; State remains available to
 // resume from. State resumes after the whole page, so a loop that breaks
 // early skips the rows it left, which Remaining counts.
@@ -188,9 +188,9 @@ func (r Page[R]) Close() error { return (implSession.PageHandle[R])(r).Close() }
 // Columns returns the current page's actual immutable result metadata.
 func (r Page[R]) Columns() cql.Columns { return (implSession.PageHandle[R])(r).Columns() }
 
-// Clone returns an owned copy of the current row, recursively detaching views.
+// CloneRow returns an owned copy of the current row, recursively detaching views.
 // With no current row it returns cqlerr.ErrNoCurrentRow.
-func (r Page[R]) Clone() (R, error) { return (implSession.PageHandle[R])(r).Clone() }
+func (r Page[R]) CloneRow() (R, error) { return (implSession.PageHandle[R])(r).Clone() }
 
 // Result returns the page's execution result, as Rows.Result does.
 func (r Page[R]) Result() cql.Result { return (implSession.PageHandle[R])(r).Info() }

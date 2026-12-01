@@ -75,14 +75,6 @@ func pageSizeRange() error {
 	return &cql.ValidationError{Field: "pageSize", Err: errors.New("must not be negative or above cql.Unpaged")}
 }
 
-// tooManyPrepareOptions is the error of a call given more than one
-// PrepareOptions.
-//
-//go:noinline
-func tooManyPrepareOptions() error {
-	return &cql.ValidationError{Field: "options", Err: errors.New("at most one PrepareOptions")}
-}
-
 // tooManyStreamWorkerOptions is the error of a PreparedStream.Worker call
 // given more than one StreamOptions.
 //

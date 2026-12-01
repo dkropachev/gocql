@@ -10,7 +10,7 @@ package gocql
 	type gocql.CASBatchRows[X any] struct
 		gocql.CASBatchRows method (T) All(dst *cql.CASResult[X]) iter.Seq2[*cql.CASResult[X], error]
 		gocql.CASBatchRows method (T) Applied() (bool, error)
-		gocql.CASBatchRows method (T) Clone() (cql.CASResult[X], error)
+		gocql.CASBatchRows method (T) CloneRow() (cql.CASResult[X], error)
 		gocql.CASBatchRows method (T) Close() error
 		gocql.CASBatchRows method (T) Columns() cql.Columns
 		gocql.CASBatchRows method (T) Err() error
@@ -22,7 +22,7 @@ package gocql
 	const gocql.MaxBatchStatements untyped int = 65535
 	type gocql.Page[R any] struct
 		gocql.Page method (T) All(dst *R) iter.Seq2[*R, error]
-		gocql.Page method (T) Clone() (R, error)
+		gocql.Page method (T) CloneRow() (R, error)
 		gocql.Page method (T) Close() error
 		gocql.Page method (T) Columns() cql.Columns
 		gocql.Page method (T) Err() error
@@ -40,6 +40,7 @@ package gocql
 		gocql.Prepared method (*T) BindMarkers() cql.Columns
 		gocql.Prepared method (*T) Columns() cql.Columns
 		gocql.Prepared method (*T) Each(ctx context.Context, value P, dst *R, fn func(*R) error, options ...execopt.CompiledOptions) (cql.Result, error)
+		gocql.Prepared method (*T) Err() error
 		gocql.Prepared method (*T) Exec(ctx context.Context, value P, options ...execopt.CompiledOptions) (cql.Result, error)
 		gocql.Prepared method (*T) Info() gocql.PreparedInfo
 		gocql.Prepared method (*T) One(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error)
@@ -57,6 +58,7 @@ package gocql
 	type gocql.PreparedStream[P any, R any] struct
 		gocql.PreparedStream method (*T) BindMarkers() cql.Columns
 		gocql.PreparedStream method (*T) Columns() cql.Columns
+		gocql.PreparedStream method (*T) Err() error
 		gocql.PreparedStream method (*T) Info() gocql.PreparedInfo
 		gocql.PreparedStream method (*T) With(defaults execopt.CompiledOptions) *gocql.PreparedStream[P, R]
 		gocql.PreparedStream method (*T) Worker(options ...execopt.StreamOptions) (*gocql.StreamWorker[P, R], error)
@@ -70,7 +72,7 @@ package gocql
 		gocql.RowStream method (*T) Result() cql.Result
 	type gocql.Rows[R any] struct
 		gocql.Rows method (T) All(dst *R) iter.Seq2[*R, error]
-		gocql.Rows method (T) Clone() (R, error)
+		gocql.Rows method (T) CloneRow() (R, error)
 		gocql.Rows method (T) Close() error
 		gocql.Rows method (T) Columns() cql.Columns
 		gocql.Rows method (T) Err() error
@@ -90,8 +92,8 @@ package gocql
 		gocql.Session method (*T) Metadata() *metadata.Snapshot
 		gocql.Session method (*T) Metrics() metrics.Snapshot
 		gocql.Session method (*T) MustCompileOptions(options execopt.Options) execopt.CompiledOptions
-		gocql.Session method (*T) Prepare[P, R any](ctx context.Context, statement cql.Statement[P, R], options ...execopt.PrepareOptions) (*gocql.Prepared[P, R], error)
-		gocql.Session method (*T) PrepareStream[P, R any](ctx context.Context, statement cql.StreamStatement[P, R], options ...execopt.PrepareOptions) (*gocql.PreparedStream[P, R], error)
+		gocql.Session method (*T) Prepare[P, R any](ctx context.Context, statement cql.Statement[P, R]) (*gocql.Prepared[P, R], error)
+		gocql.Session method (*T) PrepareStream[P, R any](ctx context.Context, statement cql.StreamStatement[P, R]) (*gocql.PreparedStream[P, R], error)
 		gocql.Session method (*T) RefreshMetadata(ctx context.Context) (*metadata.Snapshot, error)
 		gocql.Session method (*T) Subscribe(filter event.Filter) (*event.Subscription, error)
 		gocql.Session method (*T) UnpreparedAddToBatch[P, R any](batch *gocql.Batch, statement cql.Statement[P, R], value P) error
@@ -1472,8 +1474,6 @@ package execopt
 		execopt.Options field Speculation retry.SpeculationPolicy
 		execopt.Options field Observer observe.Hooks
 		execopt.Options field SessionObserver cql.Option[bool]
-	type execopt.PrepareOptions struct
-		execopt.PrepareOptions field HostID cql.Option[cql.UUID]
 	type execopt.StreamOptions struct
 		execopt.StreamOptions field Incremental cql.Option[execopt.IncrementalLimits]
 		execopt.StreamOptions field DiscardBytes int

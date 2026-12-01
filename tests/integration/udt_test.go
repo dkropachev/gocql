@@ -105,7 +105,7 @@ func TestUDT(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer lease.Close()
-		clone, err := rows.Clone()
+		clone, err := rows.CloneRow()
 		if err != nil {
 			t.Fatal(err)
 		}

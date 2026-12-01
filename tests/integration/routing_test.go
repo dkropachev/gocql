@@ -154,7 +154,7 @@ func TestRouting(t *testing.T) {
                     connection_id, host_id, Address, port, tls_port, alternator_port, alternator_https_port, Datacenter, Rack)
                     VALUES (?, ?, ?, 9042, 9142, 0, 0, 'dc1', ?)`, qualifiedTable),
 					Params: cql.DynamicParams,
-				}, execopt.PrepareOptions{})
+				})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -333,7 +333,7 @@ func TestRouting(t *testing.T) {
 				Value int32
 			}
 			params := cql.Params(cql.Param("key", cql.StringCodec, func(v input) string { return v.Key }), cql.Param("value", cql.Int32Codec, func(v input) int32 { return v.Value }))
-			prepared := cassandraPrepared(t, session, cql.Statement[input, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(key,value) VALUES(?,?)", table), Params: params}, execopt.PrepareOptions{})
+			prepared := cassandraPrepared(t, session, cql.Statement[input, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(key,value) VALUES(?,?)", table), Params: params})
 			require.Equal(t, []int{0}, prepared.Info().PartitionKeyIndexes)
 			info := routingTestInfo(t, prepared, input{"routing-key", 5})
 			require.True(t, info.Token.Set)
@@ -361,14 +361,14 @@ func TestRouting(t *testing.T) {
 				key     []byte
 			}{{single, []int{1}, []byte{0, 0, 0, 2}}, {composite, []int{1, 0}, []byte{0, 4, 0, 0, 0, 2, 0, 0, 4, 0, 0, 0, 1, 0}}} {
 				statement := cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT * FROM %s WHERE second_id=? AND first_id=?", tc.table), Params: cql.DynamicParams, Rows: cql.DynamicRows}
-				prepared := cassandraPrepared(t, session, statement, execopt.PrepareOptions{})
+				prepared := cassandraPrepared(t, session, statement)
 				require.Equal(t, tc.indexes, prepared.Info().PartitionKeyIndexes)
 				for _, index := range tc.indexes {
 					column, ok := prepared.BindMarkers().At(index)
 					require.True(t, ok)
 					require.Equal(t, cql.KindInt, column.Type.Kind())
 				}
-				again := cassandraPrepared(t, session, statement, execopt.PrepareOptions{})
+				again := cassandraPrepared(t, session, statement)
 				require.Same(t, preparedData(prepared).InternalState, preparedData(again).InternalState, "preparing again must hit typed cache")
 				// The token is murmur3 of the canonical single/composite
 				// partition-key bytes, so it pins those bytes.
@@ -412,7 +412,7 @@ func TestRouting(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			prepared, err := session.Prepare(ctx, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf(`SELECT pk, ck, v FROM %s WHERE pk = ?`, table), Params: cql.DynamicParams, Rows: cql.DynamicRows}, execopt.PrepareOptions{})
+			prepared, err := session.Prepare(ctx, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf(`SELECT pk, ck, v FROM %s WHERE pk = ?`, table), Params: cql.DynamicParams, Rows: cql.DynamicRows})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -588,8 +588,8 @@ func TestRouting(t *testing.T) {
 			if !ks.Replication.TabletBased || ks.Tables["records"].ID == (cql.UUID{}) {
 				t.Fatal("server tablet/table UUID metadata absent", ks)
 			}
-			insert := codecTestMust(s.Prepare(ctx, cql.Statement[int32, cql.EmptyRow]{CQL: "INSERT INTO " + keyspace + ".records(pk,v) VALUES(?,7)", Params: cql.OneParam(cql.Int32Codec)}, execopt.PrepareOptions{}))
-			read := codecTestMust(s.Prepare(ctx, cql.Statement[int32, cql.DynamicRow]{CQL: "SELECT pk,v FROM " + keyspace + ".records WHERE pk=?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.DynamicRows}, execopt.PrepareOptions{}))
+			insert := codecTestMust(s.Prepare(ctx, cql.Statement[int32, cql.EmptyRow]{CQL: "INSERT INTO " + keyspace + ".records(pk,v) VALUES(?,7)", Params: cql.OneParam(cql.Int32Codec)}))
+			read := codecTestMust(s.Prepare(ctx, cql.Statement[int32, cql.DynamicRow]{CQL: "SELECT pk,v FROM " + keyspace + ".records WHERE pk=?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.DynamicRows}))
 			feedback := 0
 			for key := int32(0); key < 8; key++ {
 				result, err := insert.Exec(ctx, key)
@@ -757,7 +757,7 @@ func TestRouting(t *testing.T) {
 				cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY,data text)", name))
 			}
 			cassandraWrite(t, session, fmt.Sprintf("INSERT INTO %s(id,data) VALUES(?,?)", table), cql.IntValue(42), cql.TextValue("8 * 6 ="))
-			prepared := cassandraDynamicPrepared(t, session, fmt.Sprintf("SELECT data FROM %s WHERE id=?", table), execopt.PrepareOptions{})
+			prepared := cassandraDynamicPrepared(t, session, fmt.Sprintf("SELECT data FROM %s WHERE id=?", table))
 			require.True(t, routingTestInfo(t, prepared, []cql.Value{cql.IntValue(42)}).Token.Set)
 			require.Equal(t, "8 * 6 =", cassandraText(t, cassandraReadOne(t, session, prepared, []cql.Value{cql.IntValue(42)}, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}}), "data"))
 		})

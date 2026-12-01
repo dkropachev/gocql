@@ -158,8 +158,8 @@ session's `Request` returned. Set `execopt.Options.SessionObserver` to
 Attempt hooks usually run on the goroutine that called the execution, the
 start hook before each attempt and its end function after it, so a hook
 that blocks delays that call. Keep them short and hand slow work to a
-goroutine of your own. A page that rows prefetch runs on a goroutine of its
-own, and the speculative attempts of a page each run on one, concurrently
+goroutine of your own. A page that `Rows`, `Each` or `All` prefetch runs on a
+goroutine of its own, and the speculative attempts of a page each run on one, concurrently
 with the page's first attempt, so their hooks can run at the same time; a
 speculative attempt that lost can end after its request did.
 

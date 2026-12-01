@@ -11,7 +11,7 @@ Module: `github.com/scylladb/gocql/v2`. The public packages are:
 |---|---|
 | `gocql` (module root) | dialects, `Connect`, `Session`, `Prepared`, `Worker`, `Batch`, cursors, results |
 | `config` | cluster configuration, execution defaults, observers |
-| `execopt` | per-execution options: `Options`, `CompiledOptions`, `PrepareOptions`, `StreamOptions`, `IncrementalLimits` |
+| `execopt` | per-execution options: `Options`, `CompiledOptions`, `StreamOptions`, `IncrementalLimits` |
 | `event` | cluster events delivered by `Session.Subscribe` |
 | `cqltrace` | server-side CQL trace sessions read by `cqltrace.Fetch` |
 | `cql` | statements, data types, values, buffered codecs, parameter and row mappings, consistency |
@@ -847,13 +847,8 @@ goroutine creates a Worker; it permits one active execution and owns all
 captured parameters through retries, pages, accepted writes and callbacks.
 
 ```go
-// package execopt
-type PrepareOptions struct {
-    HostID cql.Option[cql.UUID] // statements are prepared in the session's keyspace; qualify table names for another
-}
-
 // package gocql
-func (s *Session) Prepare[P, R any](context.Context, cql.Statement[P, R], ...execopt.PrepareOptions) (*Prepared[P, R], error) // at most one
+func (s *Session) Prepare[P, R any](context.Context, cql.Statement[P, R]) (*Prepared[P, R], error) // any eligible host, in the session's keyspace; qualify table names for another
 func (p *Prepared[P, R]) BindMarkers() cql.Columns
 func (p *Prepared[P, R]) Columns() cql.Columns
 func (p *Prepared[P, R]) Info() PreparedInfo
@@ -875,6 +870,7 @@ func (p *Prepared[P, R]) RunPage(context.Context, P, cql.PageState, int, ...exec
 func (p *Prepared[P, R]) AddToBatch(*Batch, P) error
 func (p *Prepared[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error)
 func (p *Prepared[P, R]) With(execopt.CompiledOptions) *Prepared[P, R] // a view with its own defaults, sharing the preparation and pool; call options are laid over them field by field
+func (p *Prepared[P, R]) Err() error // the cql.ValidationError every call of a view whose defaults cannot run fails with, or nil
 
 // Worker-owned reusable executions.
 func (p *Prepared[P, R]) Worker() (*Worker[P, R], error) // the view's defaults: p.With(o).Worker()
@@ -1041,7 +1037,7 @@ func (r Rows[R]) All(dst *R) iter.Seq2[*R, error] // closes the rows when the lo
 func (r Rows[R]) Err() error
 func (r Rows[R]) Close() error
 func (r Rows[R]) Retain() (*PageLease, error)
-func (r Rows[R]) Clone() (R, error)
+func (r Rows[R]) CloneRow() (R, error)
 func (r Rows[R]) Result() Result
 func (r Rows[R]) Columns() cql.Columns
 
@@ -1051,7 +1047,7 @@ func (p Page[R]) All(dst *R) iter.Seq2[*R, error] // closes the page; State stay
 func (p Page[R]) Err() error
 func (p Page[R]) Close() error
 func (p Page[R]) Retain() (*PageLease, error)
-func (p Page[R]) Clone() (R, error)
+func (p Page[R]) CloneRow() (R, error)
 func (p Page[R]) State() cql.PageState // after the whole page, read or not
 func (p Page[R]) Remaining() int       // rows not yet read; kept after Close
 func (p Page[R]) Result() Result
@@ -1084,7 +1080,7 @@ start and completion included, so a cursor round-trips through text. Views it de
 remain valid until the **next** NextInto call or Close, whichever comes first. Retain pins the
 current physical page before advancing; its owner has stable identity independent
 of pooled parsers.
-All views from that page remain valid until that lease closes. Clone detaches
+All views from that page remain valid until that lease closes. CloneRow detaches
 the row the last NextInto decoded, using RowDecoder.Clone. Copying a Go row struct does not detach it.
 Access through a released view reports cql.ErrReleased where a method returns error;
 methods without error results panic with cql.ErrReleased rather than reading
@@ -1135,11 +1131,11 @@ On an active iterator, nil dst produces terminal ValidationError before consumin
 a row or performing paging I/O. A terminal iterator stays terminal and preserves
 its existing error. A failed call does not promise rollback of cursor progress.
 
-Every NextInto call advances. After successful NextInto, Clone detaches the
+Every NextInto call advances. After successful NextInto, CloneRow detaches the
 current contents of *dst with the selected CompiledRow.
 The iterator may retain that destination pointer only until the next advance or
 Close; no shared plan, prefetch worker or other background task may retain or
-write it. Caller changes to the current destination are reflected by Clone.
+write it. Caller changes to the current destination are reflected by CloneRow.
 Advancing with a different destination or closing the iterator must not modify
 the earlier destination, although its borrowed views still expire under the
 advance/Close rule. Iteration and access/mutation of its current destination
@@ -1148,13 +1144,14 @@ but require separate destination storage.
 
 Retain after successful NextInto pins the current page; it does not pin the Go destination or preserve fields overwritten on reuse. To keep
 a borrowed row while reusing dst, copy its view descriptors into another value
-and retain the page before advancing, then close that lease after use. Use Clone
+and retain the page before advancing, then close that lease after use. Use CloneRow
 instead for fully detached data. Simply storing dst or copying its Go struct
 without a page lease does not extend buffer lifetime.
 
 ### Paging and conditional results
 
-Rows owns one current page and at most the configured bounded prefetch. NextInto
+Rows owns one current page and at most the configured bounded prefetch; Each and
+All prefetch the same way, one page in flight. NextInto
 consumes empty pages with continuations, propagates the first error terminally,
 and never loses an error behind partial results. Context governs the entire
 pager lifetime; a separate configured per-page timeout may shorten it. Repeated
@@ -1206,12 +1203,13 @@ The user-facing description is docs/source/statements/streaming.md.
 
 ```go
 // Streaming is always prepared: Session.PrepareStream, then PreparedStream.Worker.
-func (s *Session) PrepareStream[P, R any](context.Context, cql.StreamStatement[P, R], ...execopt.PrepareOptions) (*PreparedStream[P, R], error)
+func (s *Session) PrepareStream[P, R any](context.Context, cql.StreamStatement[P, R]) (*PreparedStream[P, R], error)
 func (p *PreparedStream[P, R]) BindMarkers() cql.Columns
 func (p *PreparedStream[P, R]) Columns() cql.Columns
 func (p *PreparedStream[P, R]) Info() PreparedInfo
 func (p *PreparedStream[P, R]) Worker(...execopt.StreamOptions) (*StreamWorker[P, R], error) // at most one StreamOptions
 func (p *PreparedStream[P, R]) With(execopt.CompiledOptions) *PreparedStream[P, R] // a view whose workers use these overrides
+func (p *PreparedStream[P, R]) Err() error // the cql.ValidationError Worker of a view fails with, or nil
 func (w *StreamWorker[P, R]) Run(context.Context, P) (*RowStream[R], error)
 func (w *StreamWorker[P, R]) Close() error // returns nil
 func (w *StreamWorker[P, R]) Wait(context.Context) error
@@ -1370,7 +1368,7 @@ response headers/metadata and bounded integrity staging, without waiting for the
 complete page. It does not consume row payload waiting for an application
 destination. NextInto reads one row into that destination and performs automatic
 paging on demand, including empty-page progress checks. RowStream has no
-Clone or Retain: output already belongs to the caller and no PageLease is needed.
+CloneRow or Retain: output already belongs to the caller and no PageLease is needed.
 Columns returns current-page checked metadata. Result and Progress counters are cumulative;
 Result's warnings and custom payload describe only the latest
 page/attempt, bounded by MaxMetadataBytes, rather than accumulating per-page
@@ -1507,8 +1505,8 @@ type Options struct {
     SerialConsistency cql.Option[cql.Consistency] // cql.ConsistencySerial or cql.ConsistencyLocalSerial; unset inherits
     ExecutionTimeout cql.Option[time.Duration]    // replaces the default execution timeout; Some(0): no limit
     PageTimeout cql.Option[time.Duration]         // replaces the default page timeout; Some(0): no limit
-    PageSize int                                  // 0 inherits; cql.Unpaged: whole result; above it rejected
-    Prefetch cql.Option[bool]                     // replaces the default prefetch; ignored when unpaged
+    PageSize int                                  // 0 inherits; cql.Unpaged: whole result; above it rejected; One unset: min(default, 2)
+    Prefetch cql.Option[bool]                     // replaces the default prefetch of Rows, Each and All; ignored when unpaged
     Idempotent cql.Option[bool]                   // overrides cql.Statement.Idempotent and WithDefaultIdempotence; not a WithDefaults field
     Now cql.Option[time.Time]                     // server's now, sent in Unix seconds; outside int32 rejected
     CQLTrace cql.Option[bool]                     // server-side CQL tracing; Some(false) clears a view's
@@ -2552,7 +2550,7 @@ and reconnect policy; it never extends the spent attempt or caller deadline.
 
 ## Struct mapping, documentation and stopping iteration
 
-Public Statement, cql.StreamStatement, execopt.Options, execopt.PrepareOptions and execopt.StreamOptions
+Public Statement, cql.StreamStatement, execopt.Options and execopt.StreamOptions
 records expose their fields directly in package documentation.
 execopt.CompiledOptions.Values returns public execopt.Options. The high-level codec and observer
 interfaces expose their methods; lower-level plan contracts are documented in

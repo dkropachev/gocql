@@ -43,41 +43,25 @@ func (s *Session) Dialect() config.Dialect {
 }
 
 // Prepare prepares statement for repeated execution. The returned handle is
-// immutable and safe to share between goroutines. At most one execopt.PrepareOptions
-// may be passed; omitting it uses any eligible host.
-// Prepare is bounded, as a one-page execution is, by ctx and the session's
+// immutable and safe to share between goroutines. It prepares on any eligible
+// host, in the session's keyspace (config.ConfigBuilder.WithKeyspace): qualify
+// table names to use another. Prepare is bounded, as a one-page execution is, by ctx and the session's
 // default PageTimeout (30s by default) and ExecutionTimeout, whichever expires
 // first. Concurrent calls for the same statement and
 // keyspace share one PREPARE; a call never fails because another caller's
 // context ended.
-func (s *Session) Prepare[P, R any](ctx context.Context, statement cql.Statement[P, R], options ...execopt.PrepareOptions) (*Prepared[P, R], error) {
-	var o implSession.PrepareOptions
-	switch len(options) {
-	case 0:
-	case 1:
-		o = implSession.PrepareOptions{HostID: options[0].HostID}
-	default:
-		return nil, tooManyPrepareOptions()
-	}
-	p, err := s.internal().Prepare(ctx, internalStatement(statement), o)
+func (s *Session) Prepare[P, R any](ctx context.Context, statement cql.Statement[P, R]) (*Prepared[P, R], error) {
+	p, err := s.internal().Prepare(ctx, internalStatement(statement), implSession.PrepareOptions{})
 	return (*Prepared[P, R])(p), err
 }
 
 // PrepareStream prepares a statement for decoding into caller-owned storage.
 // The immutable handle can be shared between workers. It validates the streaming
 // decoder against server metadata when available; conditional result metadata
-// unavailable during preparation is checked on execution. At most one
-// execopt.PrepareOptions may be supplied. Its time limits are those of Prepare.
-func (s *Session) PrepareStream[P, R any](ctx context.Context, statement cql.StreamStatement[P, R], options ...execopt.PrepareOptions) (*PreparedStream[P, R], error) {
-	var o implSession.PrepareOptions
-	switch len(options) {
-	case 0:
-	case 1:
-		o = implSession.PrepareOptions{HostID: options[0].HostID}
-	default:
-		return nil, tooManyPrepareOptions()
-	}
-	p, err := s.internal().PrepareStream(ctx, internalStreamStatement(statement), o)
+// unavailable during preparation is checked on execution. Where and how long
+// it prepares are as for Prepare.
+func (s *Session) PrepareStream[P, R any](ctx context.Context, statement cql.StreamStatement[P, R]) (*PreparedStream[P, R], error) {
+	p, err := s.internal().PrepareStream(ctx, internalStreamStatement(statement), implSession.PrepareOptions{})
 	return (*PreparedStream[P, R])(p), err
 }
 
@@ -108,6 +92,17 @@ func (s *Session) CompileOptions(options execopt.Options) (execopt.CompiledOptio
 // of a Prepared.With view:
 //
 //	quorum := session.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum)})
+//
+// Do not call it in a request path, or on options built from request input:
+// a value CompileOptions rejects would panic there. Call CompileOptions and
+// return its error instead, as for a Session.UnpreparedExec whose page size
+// a client chose:
+//
+//	options, err := session.CompileOptions(execopt.Options{PageSize: requested})
+//	if err != nil {
+//		return err
+//	}
+//	result, err := session.UnpreparedExec(ctx, insert, value, options)
 func (s *Session) MustCompileOptions(options execopt.Options) execopt.CompiledOptions {
 	o, err := s.CompileOptions(options)
 	if err != nil {

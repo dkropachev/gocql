@@ -122,7 +122,7 @@ func dynamicSerializationResult(t *testing.T, s *gocql.Session, stmt, method str
 		t.Fatalf("expected one row: %v", rows.Err())
 	}
 	if method == "SliceMap" {
-		row, err = rows.Clone()
+		row, err = rows.CloneRow()
 		if err != nil {
 			t.Fatal(err)
 		}

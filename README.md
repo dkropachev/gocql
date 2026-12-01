@@ -127,8 +127,8 @@ garbage collector finds it unreachable, but close workers explicitly: collection
 timing is unspecified.
 
 Buffered rows borrow receive pages. Views expire at the next advancement or
-Close unless a retained `PageLease` pins the page. `Clone` explicitly detaches
-values. `NextInto` writes typed fields into caller structs while payloads still
+Close unless a retained `PageLease` pins the page. `CloneRow` explicitly detaches
+the current row. `NextInto` writes typed fields into caller structs while payloads still
 borrow their pages.
 
 `session.PrepareStream(ctx, cql.StreamSelect(text, params, decoder))`

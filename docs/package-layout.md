@@ -197,7 +197,7 @@ documented methods.
 
 ### `execopt` (layer 3)
 
-- **Contains:** per-execution settings: `Options`, `PrepareOptions`,
+- **Contains:** per-execution settings: `Options`,
   `StreamOptions`, `IncrementalLimits`, and `CompiledOptions`,
   the frozen form `Session.CompileOptions` returns. It is layer 3 because
   `CompiledOptions` wraps an engine object.

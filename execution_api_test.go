@@ -454,8 +454,9 @@ func TestPreparedWith(t *testing.T) {
 	// Options that set neither field keep both of the view's.
 	timeout := f.s.MustCompileOptions(execopt.Options{ExecutionTimeout: cql.Some(time.Minute)})
 	sent("view.One with a timeout", cql.ConsistencyQuorum, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, timeout); return err })
-	sent("p.One", cql.ConsistencyLocalQuorum, 5000, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst); return err })
-	sent("p.One with options", cql.ConsistencyOne, 5000, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst, one); return err })
+	// One without a page size of its call or view asks for at most two rows.
+	sent("p.One", cql.ConsistencyLocalQuorum, 2, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst); return err })
+	sent("p.One with options", cql.ConsistencyOne, 2, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst, one); return err })
 	sent("view.Each", cql.ConsistencyQuorum, 7, func() error {
 		_, err := view.Each(f.ctx, gridKey, &dst, func(*[]byte) error { return nil })
 		return err
@@ -536,6 +537,34 @@ func TestPreparedWith(t *testing.T) {
 	if _, err := futile.Worker(); !errors.As(err, new(*cql.ValidationError)) {
 		t.Fatalf("Worker of the view = %v, want a cql.ValidationError", err)
 	}
+	// Err, Worker and Routing, which send nothing, return the view's error
+	// as it is; the calls that execute wrap it in a not-executed
+	// ExecutionError.
+	for _, v := range []*Prepared[int32, []byte]{invalid, futile} {
+		err := v.Err()
+		if _, ok := errors.AsType[*cql.ValidationError](err); !ok {
+			t.Fatalf("Err of a broken view = %v, want a cql.ValidationError", err)
+		}
+		if _, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
+			t.Fatalf("Err of a broken view = %v, want no ExecutionError", err)
+		}
+		if _, werr := v.Worker(); werr != err {
+			t.Fatalf("Worker of a broken view = %v, want Err's %v", werr, err)
+		}
+		if _, rerr := v.Routing(gridKey); rerr != err {
+			t.Fatalf("Routing of a broken view = %v, want Err's %v", rerr, err)
+		}
+		_, _, oerr := v.One(f.ctx, gridKey, &dst)
+		if e, ok := errors.AsType[*cqlerr.ExecutionError](oerr); !ok || e.ExecutionStatus() != cqlerr.NotExecuted || !errors.Is(oerr, err) {
+			t.Fatalf("One of a broken view = %v, want a not-executed ExecutionError around %v", oerr, err)
+		}
+	}
+	if err := f.p.Err(); err != nil {
+		t.Fatalf("Err of a prepared statement = %v", err)
+	}
+	if err := view.Err(); err != nil {
+		t.Fatalf("Err of a valid view = %v", err)
+	}
 	// A FixedSpeculation without a positive After is refused when compiled.
 	hedge := execopt.Options{Speculation: retry.FixedSpeculation{MaxAttempts: 3}, Idempotent: cql.Some(true)}
 	if _, err := f.s.CompileOptions(hedge); err == nil {
@@ -546,11 +575,11 @@ func TestPreparedWith(t *testing.T) {
 	// The view's own Idempotent makes it eligible, and a view that turns
 	// speculation off is not checked.
 	speculate.Idempotent = cql.Some(true)
-	sent("speculating idempotent view.One", cql.ConsistencyLocalQuorum, 5000, func() error {
+	sent("speculating idempotent view.One", cql.ConsistencyLocalQuorum, 2, func() error {
 		_, _, err := f.p.With(f.s.MustCompileOptions(speculate)).One(f.ctx, gridKey, &dst)
 		return err
 	})
-	sent("NoSpeculation view.One", cql.ConsistencyLocalQuorum, 5000, func() error {
+	sent("NoSpeculation view.One", cql.ConsistencyLocalQuorum, 2, func() error {
 		_, _, err := f.p.With(f.s.MustCompileOptions(execopt.Options{Speculation: retry.NoSpeculation{}})).One(f.ctx, gridKey, &dst)
 		return err
 	})

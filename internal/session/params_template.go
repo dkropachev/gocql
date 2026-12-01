@@ -51,6 +51,18 @@ func newOptionTemplates(profile *settings.Profile, values *Options, keyspace str
 	return t
 }
 
+// setTemplates encodes r's parameters blocks for requests in keyspace, and
+// those One sends when its page size differs.
+func (r *InternalResolvedOptions) setTemplates(keyspace string) {
+	r.templates = newOptionTemplates(&r.InternalProfile, &r.InternalOptions, keyspace)
+	r.oneTemplates = nil
+	if size, ok := oneRequestPageSize(r); ok {
+		one := r.InternalProfile
+		one.PageSize = size
+		r.oneTemplates = newOptionTemplates(&one, &r.InternalOptions, keyspace)
+	}
+}
+
 // find returns the template for w on a connection of version, or nil.
 func (t *optionTemplates) find(w *model.AttemptRequest, version byte) *model.ParamsTemplate {
 	if t == nil || version < 4 || version > 5 {
