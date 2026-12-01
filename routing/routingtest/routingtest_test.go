@@ -123,7 +123,7 @@ func TestTokenRangesMatchReplicas(t *testing.T) {
 	}
 	for _, mode := range []metadata.Mode{metadata.ModeFull, metadata.ModeKeyspaces} {
 		c := tablets(cluster())
-		c.Mode = cql.Some(mode)
+		c.Mode = mode
 		m := mustSnapshot(t, c)
 		if m.Mode() != mode {
 			t.Fatalf("Mode = %v, want %v", m.Mode(), mode)
@@ -173,7 +173,7 @@ func TestClusterMode(t *testing.T) {
 		t.Fatalf("unset Mode: %v, loaded %v", m.Mode(), m.SchemaLoaded("ks"))
 	}
 	c := cluster()
-	c.Mode = cql.Some(metadata.ModeKeyspaces)
+	c.Mode = metadata.ModeKeyspaces
 	c.Tables = []routingtest.Table{{Keyspace: "other", Name: "x"}}
 	m := mustSnapshot(t, c)
 	if _, ok := m.Table("ks", "t"); ok || m.SchemaLoaded("ks") {
@@ -189,7 +189,7 @@ func TestClusterMode(t *testing.T) {
 		t.Fatalf("ModeKeyspaces replica routes = %v", routes)
 	}
 	c = cluster()
-	c.Mode = cql.Some(metadata.ModeNone)
+	c.Mode = metadata.ModeNone
 	m = mustSnapshot(t, c)
 	if m.Mode() != metadata.ModeNone || len(m.KeyspaceNames()) != 0 {
 		t.Fatalf("ModeNone: %v, keyspaces %v", m.Mode(), m.KeyspaceNames())

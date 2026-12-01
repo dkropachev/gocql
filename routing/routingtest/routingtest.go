@@ -71,14 +71,14 @@ type Cluster struct {
 	// Generation is the snapshot's generation.
 	Generation uint64
 	// Mode is the metadata.Mode the snapshot reports and loads, as
-	// config.Metadata.Mode sets it for a session; unset is
+	// config.Metadata.Mode sets it for a session; the zero Mode is
 	// metadata.ModeFull. Under metadata.ModeKeyspaces the snapshot holds
 	// the keyspaces of Keyspaces and Tables without their tables, views,
 	// types, functions, aggregates and indexes, and without Tablets, as a
 	// session does, so a vnode keyspace's tables are placed by its
 	// TokenRanges and a tablet keyspace's are not placed. Under
 	// metadata.ModeNone it holds no keyspace and no placement.
-	Mode cql.Option[metadata.Mode]
+	Mode metadata.Mode
 }
 
 // Table names a table.
@@ -113,13 +113,9 @@ func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 	slices.SortFunc(hosts, func(a, b metadata.HostSnapshot) int { return cmp.Compare(a.HostID.String(), b.HostID.String()) })
 	index := implRouting.InternalBuildDetachedHostIndex(hosts)
 	index.InternalSetLocal(c.LocalDatacenter, c.LocalRack)
-	mode := metadata.ModeFull
-	if c.Mode.Set {
-		mode = c.Mode.Value
-	}
 	state := implRouting.SnapshotState{
 		InternalGeneration:   c.Generation,
-		InternalMode:         mode,
+		InternalMode:         c.Mode,
 		InternalHosts:        hosts,
 		InternalHostTokens:   c.hostTokens(),
 		InternalHostIndex:    index,
@@ -154,7 +150,7 @@ func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 		ks.Tables[t.Name] = &metadata.Table{Keyspace: t.Keyspace, Name: t.Name}
 		state.InternalKeyspaces[t.Keyspace] = ks
 	}
-	switch mode {
+	switch c.Mode {
 	case metadata.ModeFull:
 		for t, r := range c.Tablets {
 			state.InternalTablets[implRouting.InternalMetadataTable{InternalKeyspace: t.Keyspace, InternalTable: t.Name}] = spans(r)
