@@ -155,11 +155,6 @@ var (
 	// HostPlan holds func(*metadata.Snapshot) routing.Plan: a lazy plan of
 	// a route to every host.
 	HostPlan = NewSlot("routing.hostPlan")
-	// PolicyUsesHost holds func(routing.Policy, metadata.HostSnapshot,
-	// localDatacenter string) bool: whether the policy may route to the
-	// host, given the session's local datacenter. Package routing fills
-	// it.
-	PolicyUsesHost = NewSlot("routing.policyUsesHost")
 	// ReplicaPlan holds func(*metadata.Snapshot, routing.Info)
 	// routing.Plan: a lazy plan of the routes ReplicaRoutes appends.
 	ReplicaPlan = NewSlot("routing.replicaPlan")

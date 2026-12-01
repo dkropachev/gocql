@@ -120,6 +120,7 @@ func (s *Core) QueueTabletFeedback(h tablets.TabletInfo, stamp routing.InternalT
 func (s *Core) PublishTabletFeedback(p *InternalV2PeripheralState, updates map[InternalV2TabletFeedbackKey]InternalV2PendingTabletFeedback, resync bool) {
 	var known []routing.InternalMetadataTable
 	if resync {
+		s.logger().Warn("tablet placement feedback queue saturated; learned tablet mappings are invalidated and relearned from later responses")
 		p.InternalFeedbackMu.Lock()
 		for k := range p.knownTabletTables {
 			known = append(known, k)

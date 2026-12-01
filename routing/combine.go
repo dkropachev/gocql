@@ -45,23 +45,25 @@ func (f *filterPolicy) Fallback(info Info, m *metadata.Snapshot) Plan {
 // judged by its host as the request's snapshot holds it. A route whose host
 // the snapshot does not hold is dropped. The policy implements HostSelector:
 // it uses a host when p does and keep accepts it, so the session opens
-// pools only for those hosts. keep must be cheap, must not block, and must
-// answer the same for the same host while its configuration is unchanged,
-// as HostSelector.Uses must. It implements Validator and Learner as Filter's
-// does.
-func FilterHosts(p Policy, keep func(metadata.HostSnapshot) bool) Policy {
+// pools only for those hosts. keep gets the snapshot the host is judged in,
+// whose Locality a keep that depends on the session's locality reads, and
+// the host with every field that snapshot holds. keep must be cheap, must
+// not block, and must answer the same for the same host and locality while
+// its configuration is unchanged, as HostSelector.Uses must. It implements
+// Validator and Learner as Filter's does.
+func FilterHosts(p Policy, keep func(m *metadata.Snapshot, h metadata.HostSnapshot) bool) Policy {
 	return &filterHostsPolicy{combined: combine(p), keep: keep}
 }
 
 type filterHostsPolicy struct {
-	keep func(metadata.HostSnapshot) bool
+	keep func(*metadata.Snapshot, metadata.HostSnapshot) bool
 	combined
 }
 
 // keeps reports whether keep accepts the host of r, as m holds it.
 func (f *filterHostsPolicy) keeps(r metadata.Route, m *metadata.Snapshot) bool {
 	h, ok := m.Host(r.HostID())
-	return ok && f.keep(h)
+	return ok && f.keep(m, h)
 }
 
 func (f *filterHostsPolicy) Pick(info Info, m *metadata.Snapshot) (metadata.Route, bool) {
@@ -76,12 +78,10 @@ func (f *filterHostsPolicy) Fallback(info Info, m *metadata.Snapshot) Plan {
 	return FilterPlan(f.policies[0].Fallback(info, m), func(r metadata.Route) bool { return f.keeps(r, m) })
 }
 
-func (f *filterHostsPolicy) usesLocal(h metadata.HostSnapshot, localDatacenter string) bool {
-	return usesHost(f.policies[0], h, localDatacenter) && f.keep(h)
-}
-
 // Uses reports whether p uses h and keep accepts it.
-func (f *filterHostsPolicy) Uses(h metadata.HostSnapshot) bool { return f.usesLocal(h, "") }
+func (f *filterHostsPolicy) Uses(m *metadata.Snapshot, h metadata.HostSnapshot) bool {
+	return usesHost(f.policies[0], m, h) && f.keep(m, h)
+}
 
 // Prefer returns a policy that routes as p does, but tries the routes prefer
 // reports true for first, in p's order, and then p's other routes, in p's
@@ -246,19 +246,16 @@ func (c combined) Validate(m *metadata.Snapshot) error {
 	return nil
 }
 
-// usesLocal reports whether any policy uses h; see HostSelector.
-func (c combined) usesLocal(h metadata.HostSnapshot, localDatacenter string) bool {
+// Uses reports whether any of the combined policies may route to h, as
+// HostSelector describes.
+func (c combined) Uses(m *metadata.Snapshot, h metadata.HostSnapshot) bool {
 	for _, p := range c.policies {
-		if usesHost(p, h, localDatacenter) {
+		if usesHost(p, m, h) {
 			return true
 		}
 	}
 	return false
 }
-
-// Uses reports whether any of the combined policies may route to h, as
-// HostSelector describes.
-func (c combined) Uses(h metadata.HostSnapshot) bool { return c.usesLocal(h, "") }
 
 // Learn feeds e to every policy that implements Learner.
 func (c combined) Learn(e AttemptEvent) {

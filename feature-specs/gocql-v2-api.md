@@ -1652,18 +1652,18 @@ type Policy interface {
 type PlanFunc func(Info, *metadata.Snapshot) Plan // Policy: Pick returns false, Fallback calls it
 type Validator interface { Validate(*metadata.Snapshot) error } // optional; once per snapshot
 type Learner interface { Learn(AttemptEvent) }                  // optional
-type HostSelector interface { Uses(metadata.HostSnapshot) bool } // optional; the session pools only the hosts the default profile's policy uses
+type HostSelector interface { Uses(*metadata.Snapshot, metadata.HostSnapshot) bool } // optional; the session pools only the hosts the default profile's policy uses
 func PlanOf(routes ...metadata.Route) Plan                         // a plan of routes, in order
 func HostPlan(*metadata.Snapshot) Plan                             // every host, to any shard, lazily; filtered-out and down hosts included
-func ReplicaPlan(*metadata.Snapshot, Info) Plan                    // Info's replicas, lazily, from the snapshot's own placement
-func AppendReplicaRoutes(dst []metadata.Route, *metadata.Snapshot, Info) []metadata.Route // ReplicaPlan's routes into a buffer
+func ReplicaPlan(Info, *metadata.Snapshot) Plan                    // Info's replicas, lazily, from the snapshot's own placement
+func AppendReplicaRoutes(dst []metadata.Route, Info, *metadata.Snapshot) []metadata.Route // ReplicaPlan's routes into a buffer
 func PlanFor(Policy, Info, *metadata.Snapshot) ([]metadata.Route, error) // the routes a session tries: Validate, Pick, Fallback, de-duplicated; pins honoured
 func RouteTo(*metadata.Snapshot, metadata.Target) (metadata.Route, bool) // false: no such host; AnyShardFallback: a missing shard routes to any
 func FilterPlan(Plan, keep func(metadata.Route) bool) Plan         // lazy
 func Routes(Plan) iter.Seq[metadata.Route]                         // consumes the plan
 // Policy combinators; each forwards Validate and Learn to the policies it wraps.
 func Filter(p Policy, keep func(metadata.Route) bool) Policy       // p without the routes keep rejects; pools as p's
-func FilterHosts(p Policy, keep func(metadata.HostSnapshot) bool) Policy // p to the hosts keep accepts; Uses = p's && keep
+func FilterHosts(p Policy, keep func(*metadata.Snapshot, metadata.HostSnapshot) bool) Policy // p to the hosts keep accepts; Uses = p's && keep
 func Prefer(p Policy, prefer func(metadata.Route) bool) Policy     // p's preferred routes first
 func Concat(policies ...Policy) Policy                             // each policy's routes in turn; validates when any policy does
 type AttemptEvent struct {
@@ -1848,10 +1848,9 @@ type Cluster struct {
     Generation uint64
 }
 type Table struct { Keyspace, Name string }
-func NewSnapshot(Cluster) (*metadata.Snapshot, error) // links the built-in policies' engine; rejects duplicate hosts, unknown replicas, overlapping tablets
+func NewSnapshot(Cluster) (*metadata.Snapshot, error) // links the built-in policies' engine; rejects duplicate hosts, unknown replicas, overlapping tablets; a host owns the End of each range it is first replica of
 func Host(id cql.UUID, datacenter, rack string) metadata.HostSnapshot // enabled, up, connected
 func Request(keyspace, table string, token int64) routing.Info        // StatementKind OrdinaryStatement
-func Plan(p routing.Policy, info routing.Info, m *metadata.Snapshot) ([]metadata.Route, error) // Validate, Pick, then Fallback without the pick
 func SetUsable(m *metadata.Snapshot, id cql.UUID, usable bool) bool // Route.Usable starts as Up && Connected
 func PartitionKey(components ...[]byte) routing.PartitionKey // composite encoding for several components
 ```
@@ -2026,6 +2025,7 @@ func (s *Subscription) Close()
 type Snapshot struct { /* immutable */ }
 func (m *Snapshot) Hosts() []HostSnapshot // sorted by HostID text
 func (m *Snapshot) Host(cql.UUID) (HostSnapshot, bool)
+func (m *Snapshot) HostByAddr(netip.AddrPort) (HostSnapshot, bool) // Address, RPCAddress, then BroadcastAddress; port zero matches the IP alone
 func (m *Snapshot) HostTokens(cql.UUID) ([]int64, bool) // sorted vnode tokens
 func (m *Snapshot) KeyspaceNames() []string // sorted names
 func (m *Snapshot) TableNames(keyspace string) []string // sorted names, no views
@@ -2053,7 +2053,6 @@ func (m *Snapshot) ColumnType(keyspace, table, column string) (cql.DataType, err
 func (ks *Keyspace) ParseType(schemaType string) (cql.DataType, error) // a schema type string, UDTs resolved from ks
 var ErrPlacementUnknown error
 func Name(cqlIdent string) string // a CQL identifier's internal name, as lookups take it
-func (m *Snapshot) Diagnostics() []error
 func (m *Snapshot) Locality() (datacenter, rack string) // the session's WithLocalDatacenter/WithLocalRack
 func (m *Snapshot) Generation() uint64
 type Replica struct { Host HostSnapshot; ShardID cql.Option[uint32] } // placement

@@ -60,10 +60,10 @@ func TestStalePlacementPublicLookups(t *testing.T) {
 		if err != nil || len(replicas) != 2 || replicas[0].Host.HostID != (cql.UUID{15: 1}) || replicas[0].ShardID != cql.Some[uint32](2) {
 			t.Fatalf("%s: Replicas = %v, %v", when, replicas, err)
 		}
-		if routes := routing.AppendReplicaRoutes(nil, m.Public(), info); len(routes) != 2 || routes[1].ShardID() != cql.Some[uint32](3) {
+		if routes := routing.AppendReplicaRoutes(nil, info, m.Public()); len(routes) != 2 || routes[1].ShardID() != cql.Some[uint32](3) {
 			t.Fatalf("%s: replica routes = %v", when, routes)
 		}
-		if routes := routing.AppendReplicaRoutes(make([]metadata.Route, 0, 4), m.Public(), info); len(routes) != 2 {
+		if routes := routing.AppendReplicaRoutes(make([]metadata.Route, 0, 4), info, m.Public()); len(routes) != 2 {
 			t.Fatalf("%s: AppendReplicaRoutes = %v", when, routes)
 		}
 		ranges, complete, err := m.Public().TokenRanges("ks", "t")

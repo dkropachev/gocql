@@ -14,9 +14,8 @@
 // A program that imports it links the engine behind the built-in policies,
 // so a routing.NewPolicy or routing.SingleTarget policy routes over its
 // snapshots as it would in a session, and so do routing.HostPlan,
-// routing.ReplicaPlan and routing.AppendReplicaRoutes. Plan, like
-// routing.PlanFor, returns the routes a session would try for a request
-// under a policy.
+// routing.ReplicaPlan and routing.AppendReplicaRoutes, and routing.PlanFor
+// returns the routes a session would try for a request under a policy.
 //
 // A snapshot's routes have no connection pool. Their metadata.Route.Usable
 // reports the HostSnapshot.Up && Connected their host had when the snapshot
@@ -92,9 +91,13 @@ type Table struct {
 
 // NewSnapshot returns a snapshot of c. Its keyspaces' tables use the
 // Murmur3 partitioner unless their options name the CDC one or one of
-// c.Partitioners, and its hosts have no tokens. Each route's Usable reports
-// its host's Up && Connected until SetUsable changes it. The snapshot shares c's keyspaces, which the caller must
-// not modify afterwards.
+// c.Partitioners. A host's tokens, which metadata.Snapshot.HostTokens
+// returns, are the End of each range of c.TokenRanges, of any keyspace,
+// whose first replica it is, as a token ring places a token's range on its
+// owner first; a host that is the first replica of no range has none. Each
+// route's Usable reports its host's Up && Connected until SetUsable changes
+// it. The snapshot shares c's keyspaces, which the caller must not modify
+// afterwards.
 //
 // It fails with a cql.ValidationError when c is not a cluster a session
 // could see: two hosts with one HostID, a replica whose HostID no host has,
@@ -118,6 +121,7 @@ func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 		InternalGeneration:   c.Generation,
 		InternalMode:         mode,
 		InternalHosts:        hosts,
+		InternalHostTokens:   c.hostTokens(),
 		InternalHostIndex:    index,
 		InternalKeyspaces:    maps.Clone(c.Keyspaces),
 		InternalRanges:       make(map[string][]implRouting.Span, len(c.TokenRanges)),
@@ -229,6 +233,29 @@ func (c *Cluster) validate() error {
 	return nil
 }
 
+// hostTokens returns the tokens of each host: the End of every range of
+// TokenRanges whose first replica it is, sorted and each once.
+func (c *Cluster) hostTokens() map[cql.UUID][]int64 {
+	var out map[cql.UUID][]int64
+	for _, ranges := range c.TokenRanges {
+		for _, r := range ranges {
+			if len(r.Replicas) == 0 {
+				continue
+			}
+			if out == nil {
+				out = make(map[cql.UUID][]int64)
+			}
+			id := r.Replicas[0].Host.HostID
+			out[id] = append(out[id], r.End)
+		}
+	}
+	for id, tokens := range out {
+		slices.Sort(tokens)
+		out[id] = slices.Compact(tokens)
+	}
+	return out
+}
+
 // holds reports whether c's Keyspaces or Tables hold table t, or a view of
 // that name.
 func (c *Cluster) holds(t Table) bool {
@@ -265,16 +292,6 @@ func Host(id cql.UUID, datacenter, rack string) metadata.HostSnapshot {
 // not a snapshot NewSnapshot built.
 func SetUsable(m *metadata.Snapshot, id cql.UUID, usable bool) bool {
 	return implRouting.SetDetachedUsable(m, id, usable)
-}
-
-// Plan returns the routes a session would try, in order, for the request
-// info describes under p over m, as routing.PlanFor does: p's Validate
-// first, when p implements routing.Validator and info pins no host, then
-// the route p.Pick gives, then the routes of p.Fallback without that one. A
-// request that pins a host (info.Target) follows that host alone, whatever
-// the policy. It returns Validate's error, as the request would fail with.
-func Plan(p routing.Policy, info routing.Info, m *metadata.Snapshot) ([]metadata.Route, error) {
-	return routing.PlanFor(p, info, m)
 }
 
 // PartitionKey returns the partition key of components, the encoded values

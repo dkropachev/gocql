@@ -255,9 +255,8 @@ func (m *MetadataSnapshot) Host(id cql.UUID) (HostSnapshot, bool) {
 	return SnapshotData(m).InternalHosts[i], true
 }
 
-// HostByAddr returns a copy of the host whose Address, RPCAddress or
-// BroadcastAddress is addr, preferring them in that order.
-func (m *MetadataSnapshot) HostByAddr(addr netip.Addr) (HostSnapshot, bool) {
+// HostByAddr returns a copy of the host at addr, as HostByAddr finds it.
+func (m *MetadataSnapshot) HostByAddr(addr netip.AddrPort) (HostSnapshot, bool) {
 	if m == nil {
 		return HostSnapshot{}, false
 	}
@@ -265,18 +264,26 @@ func (m *MetadataSnapshot) HostByAddr(addr netip.Addr) (HostSnapshot, bool) {
 }
 
 // HostByAddr returns the host of hosts whose Address, RPCAddress or
-// BroadcastAddress is addr, preferring them in that order.
-func HostByAddr(hosts []HostSnapshot, addr netip.Addr) (HostSnapshot, bool) {
-	if !addr.IsValid() {
+// BroadcastAddress matches addr, preferring them in that order. With a
+// non-zero port, an Address or RPCAddress matches when its IP and port do,
+// and BroadcastAddress, which has no port, never does; with port zero, any
+// of them matches by IP alone. IPs compare with IPv4-mapped IPv6 addresses
+// unmapped.
+func HostByAddr(hosts []HostSnapshot, addr netip.AddrPort) (HostSnapshot, bool) {
+	ip, port := addr.Addr().Unmap(), addr.Port()
+	if !ip.IsValid() {
 		return HostSnapshot{}, false
 	}
-	for _, get := range [...]func(*HostSnapshot) netip.Addr{
-		func(h *HostSnapshot) netip.Addr { return h.Address.Addr() },
-		func(h *HostSnapshot) netip.Addr { return h.RPCAddress.Addr() },
-		func(h *HostSnapshot) netip.Addr { return h.BroadcastAddress },
+	matches := func(a netip.AddrPort) bool {
+		return a.Addr().Unmap() == ip && (port == 0 || a.Port() == port)
+	}
+	for _, match := range [...]func(*HostSnapshot) bool{
+		func(h *HostSnapshot) bool { return matches(h.Address) },
+		func(h *HostSnapshot) bool { return matches(h.RPCAddress) },
+		func(h *HostSnapshot) bool { return port == 0 && h.BroadcastAddress.Unmap() == ip },
 	} {
 		for i := range hosts {
-			if get(&hosts[i]) == addr {
+			if match(&hosts[i]) {
 				return hosts[i], true
 			}
 		}

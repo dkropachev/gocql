@@ -301,16 +301,14 @@ func (v *publicReplicaPlan) Next() (metadata.Route, bool) {
 	return PublicRoute(r), ok
 }
 
-var policyUsesHost = link.Get[func(routing.Policy, metadata.HostSnapshot, string) bool](link.PolicyUsesHost)
-
-// UsesHost reports whether the engine policy p may route to h, given the
-// session's local datacenter, as routing.HostSelector describes: the
-// built-in policy uses the hosts of its local datacenter unless it allows
-// remote ones, a single target its host, and an application's policy what
-// its Uses reports, or every host when it does not implement HostSelector.
+// UsesHost reports whether the engine policy p may route to h, a host of m,
+// as routing.HostSelector describes: the built-in policy uses the hosts of
+// its local datacenter, its own or m's, unless it allows remote ones, a
+// single target its host, and an application's policy what its Uses
+// reports, or every host when it does not implement routing.HostSelector.
 // The session opens pools only for the hosts its default profile's policy
 // uses.
-func UsesHost(p RoutingPolicy, h metadata.HostSnapshot, localDatacenter string) bool {
+func UsesHost(p RoutingPolicy, m *metadata.Snapshot, h metadata.HostSnapshot) bool {
 	switch v := p.(type) {
 	case *InternalRoutingPolicy:
 		o := &v.InternalOptions
@@ -319,13 +317,15 @@ func UsesHost(p RoutingPolicy, h metadata.HostSnapshot, localDatacenter string) 
 		}
 		dc := o.Datacenter
 		if dc == "" {
-			dc = localDatacenter
+			dc, _ = m.Locality()
 		}
 		return dc == "" || h.Datacenter == dc
 	case *singleTargetRouting:
 		return h.HostID == v.target.HostID
 	case *applicationPolicy:
-		return policyUsesHost(v.p, h, localDatacenter)
+		if s, ok := v.p.(routing.HostSelector); ok {
+			return s.Uses(m, h)
+		}
 	}
 	return true
 }

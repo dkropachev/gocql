@@ -6,6 +6,8 @@ package session_test
 import (
 	"context"
 	"net"
+	"net/netip"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/routing"
+	"github.com/scylladb/gocql/v2/routing/routingtest"
 )
 
 var remoteHostID = cql.MustParseUUID("1b2c3d4e-5f60-4718-8a9b-0c1d2e3f4a5b")
@@ -110,44 +113,88 @@ func TestRoutableOnlyPools(t *testing.T) {
 	}
 }
 
-// TestRoutableHostSelector checks which hosts the policies use.
+// TestFilterHostsPoolsByAddress checks that the session judges a host for a
+// pool with every field its snapshot holds: a FilterHosts that keeps hosts by
+// Address gets pools for the hosts it keeps, and only for them.
+func TestFilterHostsPoolsByAddress(t *testing.T) {
+	local := newFakeNodeOn(t, net.IPv4(127, 0, 0, 1), nodeHostID, "dc1", 1, nil)
+	remote := newFakeNodeOn(t, net.IPv4(127, 0, 0, 2), remoteHostID, "dc2", 1, nil)
+	want := netip.MustParseAddr("127.0.0.2")
+	var mu sync.Mutex
+	var judged []metadata.HostSnapshot
+	keep := func(m *metadata.Snapshot, h metadata.HostSnapshot) bool {
+		mu.Lock()
+		judged = append(judged, h)
+		mu.Unlock()
+		return h.Address.Addr() == want
+	}
+	connect(t, local, func(c *settings.Config) {
+		c.ContactPoints = []string{local.contact(), remote.contact()}
+		c.LocalDatacenter = "dc1"
+		profile := *c.DefaultProfile
+		profile.Routing = implRouting.EngineOf(routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), keep))
+		c.DefaultProfile = &profile
+	})
+	waitFor(t, 10*time.Second, func() string {
+		if len(remote.poolConns()) == 0 {
+			return "the host keep accepts by Address has no pool connection"
+		}
+		return ""
+	})
+	// Give a pool that should not open the time to.
+	time.Sleep(200 * time.Millisecond)
+	if conns := local.poolConns(); len(conns) != 0 {
+		t.Fatalf("the host keep rejects has %d pool connections", len(conns))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, h := range judged {
+		if !h.Address.IsValid() || !h.RPCAddress.IsValid() {
+			t.Fatalf("keep judged a host without its addresses: %+v", h)
+		}
+	}
+}
+
+// TestRoutableHostSelector checks which hosts the policies use, in a
+// snapshot whose local datacenter is the session's.
 func TestRoutableHostSelector(t *testing.T) {
 	dc1 := metadata.HostSnapshot{HostID: cql.UUID{15: 1}, Datacenter: "dc1"}
 	dc2 := metadata.HostSnapshot{HostID: cql.UUID{15: 2}, Datacenter: "dc2"}
 	for _, tc := range []struct {
-		name    string
-		policy  routing.Policy
-		local   string
-		uses1   bool
-		uses2   bool
-		public1 bool
-		public2 bool
+		name   string
+		policy routing.Policy
+		local  string
+		uses1  bool
+		uses2  bool
 	}{
-		{"SessionLocal", routing.NewPolicy(routing.Options{}), "dc1", true, false, true, true},
-		{"NoLocal", routing.NewPolicy(routing.Options{}), "", true, true, true, true},
-		{"OwnDatacenter", routing.NewPolicy(routing.Options{Datacenter: "dc2"}), "dc1", false, true, false, true},
-		{"RemoteAllowed", routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), "dc1", true, true, true, true},
-		{"SingleTarget", routing.SingleTarget(metadata.Target{HostID: dc2.HostID}), "dc1", false, true, false, true},
-		{"Filter", routing.Filter(routing.NewPolicy(routing.Options{}), func(metadata.Route) bool { return true }), "dc1", true, false, true, true},
-		{"Concat", routing.Concat(routing.NewPolicy(routing.Options{}), routing.SingleTarget(metadata.Target{HostID: dc2.HostID})), "dc1", true, true, true, true},
-		{"Custom", routing.PlanFunc(func(routing.Info, *metadata.Snapshot) routing.Plan { return routing.PlanOf() }), "dc1", true, true, true, true},
+		{"SessionLocal", routing.NewPolicy(routing.Options{}), "dc1", true, false},
+		{"NoLocal", routing.NewPolicy(routing.Options{}), "", true, true},
+		{"OwnDatacenter", routing.NewPolicy(routing.Options{Datacenter: "dc2"}), "dc1", false, true},
+		{"RemoteAllowed", routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), "dc1", true, true},
+		{"SingleTarget", routing.SingleTarget(metadata.Target{HostID: dc2.HostID}), "dc1", false, true},
+		{"Filter", routing.Filter(routing.NewPolicy(routing.Options{}), func(metadata.Route) bool { return true }), "dc1", true, false},
+		{"Concat", routing.Concat(routing.NewPolicy(routing.Options{}), routing.SingleTarget(metadata.Target{HostID: dc2.HostID})), "dc1", true, true},
+		{"Custom", routing.PlanFunc(func(routing.Info, *metadata.Snapshot) routing.Plan { return routing.PlanOf() }), "dc1", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			m, err := routingtest.NewSnapshot(routingtest.Cluster{Hosts: []metadata.HostSnapshot{dc1, dc2}, LocalDatacenter: tc.local})
+			if err != nil {
+				t.Fatal(err)
+			}
 			engine := implRouting.EngineOf(tc.policy)
-			if got := implRouting.UsesHost(engine, dc1, tc.local); got != tc.uses1 {
+			if got := implRouting.UsesHost(engine, m, dc1); got != tc.uses1 {
 				t.Errorf("uses dc1 host = %v, want %v", got, tc.uses1)
 			}
-			if got := implRouting.UsesHost(engine, dc2, tc.local); got != tc.uses2 {
+			if got := implRouting.UsesHost(engine, m, dc2); got != tc.uses2 {
 				t.Errorf("uses dc2 host = %v, want %v", got, tc.uses2)
 			}
-			// Before Validate a policy without a datacenter of its own does
-			// not know the session's and uses every host.
+			// The policy itself answers as the session does.
 			if s, ok := tc.policy.(routing.HostSelector); ok {
-				if got := s.Uses(dc1); got != tc.public1 {
-					t.Errorf("Uses(dc1) = %v, want %v", got, tc.public1)
+				if got := s.Uses(m, dc1); got != tc.uses1 {
+					t.Errorf("Uses(dc1) = %v, want %v", got, tc.uses1)
 				}
-				if got := s.Uses(dc2); got != tc.public2 {
-					t.Errorf("Uses(dc2) = %v, want %v", got, tc.public2)
+				if got := s.Uses(m, dc2); got != tc.uses2 {
+					t.Errorf("Uses(dc2) = %v, want %v", got, tc.uses2)
 				}
 			} else if tc.name != "Custom" {
 				t.Errorf("%T does not implement routing.HostSelector", tc.policy)
