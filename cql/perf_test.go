@@ -41,7 +41,7 @@ func oneScalarWrite[T any](t *testing.T, typ DataType, codec Encoder[T], value T
 	wire.ResetPerfCounters()
 	encoded := CodecTestMust(encodeValueOwned(typ, codec, value))
 	c := wire.ReadPerfCounters()
-	if c.ScalarWrites != 2 || c.ScalarBytes != encoded.Bytes().Len()+4 || c.CopyBytes != 0 {
+	if c.ScalarWrites != 2 || c.ScalarBytes != int64(encoded.Bytes().Len())+4 || c.CopyBytes != 0 {
 		t.Fatal("framing plus one body write", c)
 	}
 	t.Logf("%s %+v", typ, c)
