@@ -570,6 +570,7 @@ package cql
 	type cql.NullDecoder[T any] interface
 		cql.NullDecoder method DecodeNull(cql.DataType) (T, error)
 	func cql.NullValue() cql.Value
+	func cql.NullValueOf(t cql.DataType) cql.Value
 	type cql.Nullable[T any] struct
 		cql.Nullable field Value T
 		cql.Nullable field Valid bool
@@ -585,6 +586,7 @@ package cql
 	type cql.Option[T any] struct
 		cql.Option field Value T
 		cql.Option field Set bool
+		cql.Option method (T) Format(f fmt.State, verb rune)
 		cql.Option method (T) Get() (T, bool)
 		cql.Option method (T) Or(def T) T
 	const cql.OrdinaryStatement cql.StatementKind = 1
@@ -594,6 +596,7 @@ package cql
 		cql.PageState method (T) Cursor() string
 		cql.PageState method (T) Format(f fmt.State, verb rune)
 		cql.PageState method (T) IsZero() bool
+		cql.PageState method (T) LogValue() log/slog.Value
 		cql.PageState method (T) MarshalBinary() ([]byte, error)
 		cql.PageState method (T) MarshalText() ([]byte, error)
 		cql.PageState method (T) More() bool
@@ -693,9 +696,9 @@ package cql
 	var cql.StreamBool cql.StreamDecoder[bool]
 	var cql.StreamByteSlice cql.StreamDecoder[[]byte]
 	type cql.StreamCapacityError struct
-		cql.StreamCapacityError field Path string
 		cql.StreamCapacityError field Required int64
 		cql.StreamCapacityError field Available int64
+		cql.StreamCapacityError field BudgetBytes int64
 		cql.StreamCapacityError method (*T) Error() string
 	type cql.StreamCell struct
 		cql.StreamCell field Type cql.DataType
