@@ -40,7 +40,7 @@ type address struct {
 
 // addressCodec maps address by its fields: UDTName makes CodecOf map the
 // struct itself rather than call the CQLCodec method that returns it.
-var addressCodec = cql.MustCodecOf[address](cql.UDTName("example", "address"))
+var addressCodec = cql.CodecOf[address](cql.UDTName("example", "address"))
 
 func (address) CQLCodec() cql.Codec[address] { return addressCodec }
 
@@ -56,7 +56,7 @@ func Example_userDefinedTypes() {
 	// CodecOf derives the codec of a type built from address, as a struct
 	// field of that type is mapped.
 	list := cql.ListType(typ)
-	listCodec := cql.MustCodecOf[[]address]()
+	listCodec := cql.CodecOf[[]address]()
 	encodedList := cql.ValueOf(list, listCodec, []address{{"High Street", 7}})
 	if err := encodedList.Err(); err != nil {
 		log.Fatal(err)

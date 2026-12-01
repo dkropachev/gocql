@@ -256,7 +256,7 @@ func (c streamDerivedMap) Compile(t DataType) (CompiledStreamValue[erasedBase], 
 	} else {
 		var ok bool
 		if p.keyType, p.valueType, ok = t.KeyValue(); !ok {
-			return nil, typeValidation("type", "expected map, got %s", t)
+			return nil, mapTypeError(t)
 		}
 		if p.value, err = compileStreamValue(c.value, p.valueType); err != nil {
 			return nil, err

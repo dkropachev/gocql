@@ -117,7 +117,7 @@ func TestFixedWidthSplitBodies(t *testing.T) {
 // path, with requirePresent's error.
 func TestFixedWidthNullCell(t *testing.T) {
 	_, err := Int32Codec.Decode(ScalarReader(t, KindInt, CellNull))
-	if err == nil || err.Error() != "gocql: nonnullable int cannot decode cell state null" {
+	if err == nil || err.Error() != "gocql: cannot decode NULL int into int32" {
 		t.Fatalf("Decode null: %v", err)
 	}
 }

@@ -20,6 +20,16 @@ import (
 // not map, and for one that only binds parameters, such as BindValue; use
 // OneParamOf for that.
 //
+// Like RowOf and UDTType, CodecOf defers its error: a type or an option it
+// cannot map returns a codec whose CheckType, Encode and Decode fail with
+// the reason, so ValueOf(...).Err(), ValueAs and the Prepare of a mapping
+// that uses it report it, and CheckMapping reports it without a column
+// type. It can therefore set a package-level variable directly.
+//
+// The codec is strict on NULL, as every Codec is: decoding a NULL a type
+// such as int64 or string cannot hold fails with an error matching ErrNull,
+// where a struct field or OneColumnOf of the same type reads its zero value.
+//
 // CodecOf is the one constructor of a struct's UDT or tuple codec. A struct
 // maps a UDT by field name (`cql` tag or snake_case) or a tuple by position
 // (declaration order, with a struct embedded by value flattened in place),
@@ -54,7 +64,7 @@ import (
 // its fields even when T has a CQLCodec method, which CodecOf then does not
 // call, so the method can return a package variable that CodecOf sets:
 //
-//	var addressCodec = cql.MustCodecOf[address](cql.UDTName("ks", "address"))
+//	var addressCodec = cql.CodecOf[address](cql.UDTName("ks", "address"))
 //
 //	func (address) CQLCodec() cql.Codec[address] { return addressCodec }
 //
@@ -66,27 +76,18 @@ import (
 // WithCodec and WithDecoder, and the parts of a Types group it uses, and
 // rejects other options. A type WithDecoder maps, or one derived from it,
 // has no encoder, so CodecOf fails for it; OneColumnOf decodes it.
-func CodecOf[T any](opts ...StructOption) (Codec[T], error) {
+func CodecOf[T any](opts ...StructOption) Codec[T] {
 	d, _, err := deriveValue[T](opts, false)
+	if err == nil && !d.decodes {
+		err = typeValidation("codec", "%s only binds parameters; use OneParamOf", reflect.TypeFor[T]())
+	}
+	if err == nil && d.noEncode {
+		err = typeValidation("codec", "%s only decodes columns, as WithDecoder maps it; use OneColumnOf", reflect.TypeFor[T]())
+	}
 	if err != nil {
-		return nil, err
+		return failedCodec[T]{err: err}
 	}
-	if !d.decodes {
-		return nil, typeValidation("codec", "%s only binds parameters; use OneParamOf", reflect.TypeFor[T]())
-	}
-	if d.noEncode {
-		return nil, typeValidation("codec", "%s only decodes columns, as WithDecoder maps it; use OneColumnOf", reflect.TypeFor[T]())
-	}
-	return derivedCodecOf[T](d), nil
-}
-
-// MustCodecOf is CodecOf that panics on error, for package-level variables.
-func MustCodecOf[T any](opts ...StructOption) Codec[T] {
-	c, err := CodecOf[T](opts...)
-	if err != nil {
-		panic(err)
-	}
-	return c
+	return derivedCodecOf[T](d)
 }
 
 // OneParamOf binds one parameter of type T with the codec CodecOf derives for

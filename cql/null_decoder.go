@@ -5,6 +5,7 @@ package cql
 
 import (
 	"math/big"
+	"reflect"
 
 	"github.com/scylladb/gocql/v2/internal/wire"
 )
@@ -64,7 +65,7 @@ func (c nullCheckedDecoder[T]) Decode(r ValueReader) (T, error) {
 func (c nullCheckedDecoder[T]) DecodeNull(t DataType) (T, error) {
 	if c.null == nil {
 		var zero T
-		return zero, nullCellError{kind: t.Kind()}
+		return zero, nullError(t.Kind(), reflect.TypeFor[T]())
 	}
 	return c.null.DecodeNull(t)
 }
@@ -82,7 +83,7 @@ func decodeNullCell[T any](null NullDecoder[T], r ValueReader) (T, error) {
 		return zero, ErrReleased
 	}
 	if null == nil {
-		return zero, nullCellError{kind: r.typ.Kind()}
+		return zero, nullError(r.typ.Kind(), reflect.TypeFor[T]())
 	}
 	return null.DecodeNull(r.typ)
 }

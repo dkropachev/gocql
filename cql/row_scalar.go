@@ -29,8 +29,9 @@ func (c scalarCodec[T]) decodeColumnInto(r *RowReader, dst *T) error {
 	value, err := c.decodeRow(r, c.kind, c.alternative, c.compiled)
 	if err == nil {
 		*dst = value
+		return nil
 	}
-	return err
+	return c.rowError(err)
 }
 
 // scalarColumn validates a full cell transactionally, leaving its present body
@@ -116,7 +117,7 @@ func (r *RowReader) scalarColumnSlow(kind, alternative Kind, compiled bool, widt
 		return fail(err)
 	}
 	if length == -1 {
-		return 0, nullCellError{kind: column.Type.Kind()}
+		return 0, nullError(column.Type.Kind(), nil)
 	}
 	if width > 0 && int64(length) != width {
 		return fail(fixedWidthError(column.Type, width, int64(length)))

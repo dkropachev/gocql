@@ -44,7 +44,7 @@ func ExampleCodecOf_udtName() {
 	if err := typ.Err(); err != nil {
 		log.Fatal(err)
 	}
-	address := cql.MustCodecOf[Address](cql.UDTName("", "address"))
+	address := cql.CodecOf[Address](cql.UDTName("", "address"))
 	encoded := cql.ValueOf(typ, address, Address{Street: "Main St", ZipCode: 12345})
 	if err := encoded.Err(); err != nil {
 		log.Fatal(err)
@@ -74,7 +74,7 @@ func ExampleCodecOf_struct() {
 		log.Fatal(err)
 	}
 	tuple := cql.TupleType(cql.TextType, cql.IntType)
-	codec := cql.MustCodecOf[Address]()
+	codec := cql.CodecOf[Address]()
 	for _, typ := range []cql.DataType{udt, tuple} {
 		encoded := cql.ValueOf(typ, codec, Address{Street: "Main St", ZipCode: 12345})
 		if err := encoded.Err(); err != nil {

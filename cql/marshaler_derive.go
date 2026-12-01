@@ -97,7 +97,7 @@ func (c marshalerR) encode(w *ValueWriter, p unsafe.Pointer) error {
 
 func (c marshalerR) decode(r ValueReader, p unsafe.Pointer) error {
 	if err := requirePresent(r); err != nil {
-		return err
+		return nullAs(err, c.typ)
 	}
 	// The methods borrow the response's bytes, as the encoding
 	// interfaces' contracts allow; only a body in more than one piece is

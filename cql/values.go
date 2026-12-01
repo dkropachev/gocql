@@ -27,6 +27,8 @@ type Codec[T any] interface {
 type Decoder[T any] interface {
 	// CheckType returns an error unless the decoder can decode values of the
 	// type. The driver calls it when it compiles a plan, before any Decode.
+	// A built-in codec fails with a *ValidationError of Field "type" that
+	// names the codec, the kinds it maps and the column's type.
 	CheckType(DataType) error
 	// Decode decodes one value. Borrowed results share the value's lifetime.
 	Decode(ValueReader) (T, error)

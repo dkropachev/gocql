@@ -18,13 +18,21 @@ var IPCodec Codec[net.IP] = inetIPCodec{}
 
 type inetIPCodec struct{}
 
+// checkInetIP accepts inet, failing with IPCodec's type error.
+func checkInetIP(t DataType) error {
+	if t.Kind() != KindInet {
+		return codecTypeError("IPCodec", []Kind{KindInet}, t)
+	}
+	return nil
+}
+
 func (inetIPCodec) CheckType(t DataType) error {
 	perfCheckType()
-	return checkScalarType(t, KindInet, 0)
+	return checkInetIP(t)
 }
 
 func (inetIPCodec) Encode(w *ValueWriter, v net.IP) error {
-	if err := checkScalarType(w.Type(), KindInet, 0); err != nil {
+	if err := checkInetIP(w.Type()); err != nil {
 		return err
 	}
 	if v == nil {
@@ -49,7 +57,7 @@ func inetIPAddr(v net.IP) (netip.Addr, error) {
 }
 
 func (c inetIPCodec) Decode(r ValueReader) (net.IP, error) {
-	if err := checkScalarType(r.Type(), KindInet, 0); err != nil {
+	if err := checkInetIP(r.Type()); err != nil {
 		return nil, err
 	}
 	if r.err == nil && r.state == CellNull {

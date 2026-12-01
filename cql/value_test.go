@@ -320,9 +320,9 @@ func TestValue(t *testing.T) {
 		})
 	})
 	t.Run("TextView", func(t *testing.T) {
-		t.Run("BorrowValidates", func(t *testing.T) {
-			_, err := BorrowText(string([]byte{0xff}))
-			if _, ok := errors.AsType[*ValidationError](err); !ok {
+		t.Run("EncodeValidates", func(t *testing.T) {
+			// BorrowText does not check; encoding the Text does.
+			if err := ValueOf(TextType, TextViewCodec, BorrowText(string([]byte{0xff}))).Err(); err == nil {
 				t.Fatalf("invalid UTF-8: %v", err)
 			}
 			if _, err := TextValue(string([]byte{0xff})).TextView(); !hasErrorType[*ValidationError](err) {
@@ -349,7 +349,7 @@ func TestValue(t *testing.T) {
 			if clone.string() != string(data) {
 				t.Fatal("text clone did not detach")
 			}
-			borrowed := CodecTestMust(BorrowText("source"))
+			borrowed := BorrowText("source")
 			if borrowed.string() != "source" {
 				t.Fatal("external string view failed")
 			}

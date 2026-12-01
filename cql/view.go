@@ -9,7 +9,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/scylladb/gocql/v2/internal/wire"
 )
@@ -46,13 +45,12 @@ func BorrowBytes(b []byte) Bytes {
 	return Bytes{chain: c}
 }
 
-// BorrowText borrows a valid UTF-8 string, rejecting malformed input without a panic.
-func BorrowText(s string) (Text, error) {
-	if !utf8.ValidString(s) {
-		return Text{}, typeValidation("text", "invalid UTF-8")
-	}
+// BorrowText borrows s without copying, as BorrowBytes does. It does not
+// check s: encoding the Text into a text column fails for invalid UTF-8,
+// and into an ascii column for a non-ASCII byte, as encoding a string does.
+func BorrowText(s string) Text {
 	c, _ := wire.NewChain(wire.BorrowString(s))
-	return Text{bytes: Bytes{chain: c}}, nil
+	return Text{bytes: Bytes{chain: c}}
 }
 
 // Len returns the number of bytes in the view.

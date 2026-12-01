@@ -646,7 +646,7 @@ func TestScalar(t *testing.T) {
 		if _, err := TextViewCodec.Decode(ScalarReader(t, KindASCII, CellPresent, []byte{0x7f}, []byte{0x80})); err == nil {
 			t.Fatal("decoded non-ASCII")
 		}
-		if _, err := scalarEncode(t, TextViewCodec, KindASCII, CodecTestMust(BorrowText("é"))); err == nil {
+		if _, err := scalarEncode(t, TextViewCodec, KindASCII, BorrowText("é")); err == nil {
 			t.Fatal("borrowed Text bypassed ASCII validation")
 		}
 		// The text codecs take ascii too, validating ASCII both ways.

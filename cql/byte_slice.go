@@ -3,10 +3,6 @@
 
 package cql
 
-import (
-	"fmt"
-)
-
 // ByteSliceCodec encodes a []byte and decodes a blob into caller-owned
 // storage, the []byte counterpart of StringCodec. A nil slice encodes NULL
 // and a non-nil empty one, such as []byte{}, an empty blob; NULL decodes to
@@ -31,10 +27,13 @@ func (byteSliceCodec) CheckType(t DataType) error {
 // read as opaque bytes.
 func checkBlobType(t DataType) error {
 	if k := t.Kind(); k != KindBlob && k != KindCustom {
-		return fmt.Errorf("gocql: blob codec cannot use %s", k)
+		return codecTypeError("ByteSliceCodec", blobKinds, t)
 	}
 	return nil
 }
+
+// blobKinds are the kinds ByteSliceCodec and BytesViewCodec map.
+var blobKinds = []Kind{KindBlob, KindCustom}
 
 func (c byteSliceCodec) Encode(w *ValueWriter, v []byte) error {
 	if e := c.typeGuard(w.Type()); e != nil {

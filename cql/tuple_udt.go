@@ -51,7 +51,11 @@ func recordColumns(typ DataType, kind Kind) (Columns, error) {
 		return Columns{}, err
 	}
 	if typ.Kind() != kind {
-		return Columns{}, typeValidation("type", "expected %s, got %s", kind, typ)
+		name := "TupleCodec"
+		if kind == KindUDT {
+			name = "UDTCodec"
+		}
+		return Columns{}, codecTypeError(name, []Kind{kind}, typ)
 	}
 	// The descriptor is immutable, so a compiled plan can retain its columns
 	// without rebuilding the public defensive copy on every value.
@@ -216,7 +220,7 @@ func (c recordDecoder[T]) DecodeInto(r ValueReader, dst *T) error {
 		return typeValidation("type", "tuple/UDT identity or fields changed after compilation")
 	}
 	if err := requirePresent(r); err != nil {
-		return err
+		return nullInto[T](err)
 	}
 	if err := validateRecordBody(r, c.columns); err != nil {
 		return recordMemberError(c.kind, err)

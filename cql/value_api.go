@@ -141,7 +141,7 @@ func decodeValue[T any](value encodedValue, decoder Decoder[T]) (T, error) {
 
 // ValueAs decodes the dynamic value v with dec, as a column of v's type
 // would decode: ValueAs(v, StringCodec) reads a text Value as a string, and
-// ValueAs(v, MustCodecOf[[]int32]()) a list. A NULL v goes to dec under the
+// ValueAs(v, CodecOf[[]int32]()) a list. A NULL v goes to dec under the
 // NullDecoder rule, so a non-nullable decoder fails with ErrNull. It fails
 // for an untyped Value, such as NullValue(), and with ErrReleased for a
 // decoded value whose response was released. The result does not borrow v.
@@ -156,7 +156,7 @@ func ValueAs[T any](v Value, dec Decoder[T]) (T, error) {
 
 // ValueOf encodes v with enc as a value of type t and returns it as a
 // dynamic Value, such as ValueOf(TextType, StringCodec, "a") or a list from
-// a []int32 with MustCodecOf. The Value owns its bytes: it does not borrow
+// a []int32 with CodecOf. The Value owns its bytes: it does not borrow
 // v. A value enc encodes as NULL is a NULL Value of t.
 //
 // As the other Value constructors do, it defers its error: a value enc

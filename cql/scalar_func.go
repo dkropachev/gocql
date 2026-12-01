@@ -6,7 +6,6 @@ package cql
 import (
 	"encoding"
 	"errors"
-	"fmt"
 	"slices"
 	"unicode/utf8"
 )
@@ -28,7 +27,7 @@ import (
 // than one piece. It fails at CheckType for an empty kinds or a nil
 // function.
 func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode func(t DataType, b []byte) (T, error)) Codec[T] {
-	return funcScalarCodec[T]{kinds: slices.Clone(kinds), encode: encode, decode: decode}
+	return funcScalarCodec[T]{name: "ScalarCodec", kinds: slices.Clone(kinds), encode: encode, decode: decode}
 }
 
 // TextMarshalerCodec returns a codec of T for a text or ascii column that
@@ -44,6 +43,7 @@ func TextMarshalerCodec[T any, PT interface {
 	encoding.TextUnmarshaler
 }]() Codec[T] {
 	return funcScalarCodec[T]{
+		name:  "TextMarshalerCodec",
 		kinds: []Kind{KindText, KindASCII},
 		encode: func(w *ValueWriter, v T) error {
 			text, err := PT(&v).MarshalText()
@@ -77,6 +77,7 @@ func BinaryMarshalerCodec[T any, PT interface {
 	encoding.BinaryUnmarshaler
 }]() Codec[T] {
 	return funcScalarCodec[T]{
+		name:  "BinaryMarshalerCodec",
 		kinds: []Kind{KindBlob},
 		encode: func(w *ValueWriter, v T) error {
 			b, err := PT(&v).MarshalBinary()
@@ -114,7 +115,9 @@ func validTextBytes(b []byte, ascii bool) error {
 type funcScalarCodec[T any] struct {
 	encode func(*ValueWriter, T) error
 	decode func(DataType, []byte) (T, error)
-	kinds  []Kind
+	// name is the constructor's name, which type errors print.
+	name  string
+	kinds []Kind
 	// text validates the decoded bytes as text or ascii.
 	text bool
 }
@@ -128,7 +131,7 @@ func (c funcScalarCodec[T]) CheckType(t DataType) error {
 		return err
 	}
 	if !slices.Contains(c.kinds, t.Kind()) {
-		return fmt.Errorf("gocql: codec for %v cannot use %s", c.kinds, t.Kind())
+		return codecTypeError(c.name, c.kinds, t)
 	}
 	return nil
 }
@@ -146,7 +149,7 @@ func (c funcScalarCodec[T]) Decode(r ValueReader) (T, error) {
 		return zero, err
 	}
 	if err := requirePresent(r); err != nil {
-		return zero, err
+		return zero, nullInto[T](err)
 	}
 	// decode borrows the response's bytes; only a body in more than one
 	// piece is copied.

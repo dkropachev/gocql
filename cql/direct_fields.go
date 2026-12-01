@@ -114,7 +114,10 @@ func paramOps[P any](ordered []InputField[P]) []paramOp[P] {
 
 // rowOp is one compiled result field.
 type rowOp[R any] struct {
-	field           OutputField[R] // directNone: the field itself
+	field OutputField[R] // directNone: the field itself
+	// rowError rewrites an error of the direct path in the codec's words
+	// (scalarCodec.rowError); nil keeps it.
+	rowError        func(error) error
 	access          unsafe.Pointer // the field accessor, a func(*R) *V
 	width           int64          // directInt: the field's width
 	colWidth        int64          // directInt: the column's width, at most width
@@ -141,6 +144,7 @@ func (f outputField[R, V]) directRowOp() (rowOp[R], bool) {
 			return rowOp[R]{}, false
 		}
 		op.columnKind, op.alt, op.compiled = c.kind, c.alternative, c.compiled
+		op.rowError = c.rowError
 	case byteSliceCodec:
 		op.kind = directOwnedBlob
 	case textCodec:
@@ -148,6 +152,7 @@ func (f outputField[R, V]) directRowOp() (rowOp[R], bool) {
 		// codec reports in its own words.
 		op.kind, op.field, op.compiled = directText, f, c.compiled
 		op.columnKind, op.alt = KindText, KindASCII
+		op.rowError = nullInto[Text]
 	default:
 		return rowOp[R]{}, false
 	}
@@ -166,7 +171,7 @@ func (op *rowOp[R]) decodeDirect(reader *RowReader, dst *R) error {
 	case directInt:
 		v, err := integerColumn(reader, op.columnKind, op.alt, op.compiled, op.colWidth)
 		if err != nil {
-			return err
+			return op.rowError(err)
 		}
 		switch op.width {
 		case 1:
@@ -181,10 +186,11 @@ func (op *rowOp[R]) decodeDirect(reader *RowReader, dst *R) error {
 		return nil
 	case directBlob:
 		v, err := blobColumn(reader, op.columnKind, op.alt, op.compiled)
-		if err == nil {
-			*(*Bytes)(ptr) = v
+		if err != nil {
+			return op.rowError(err)
 		}
-		return err
+		*(*Bytes)(ptr) = v
+		return nil
 	case directText:
 		return op.decodeText(reader, dst, ptr)
 	default: // directOwnedBlob
@@ -201,10 +207,11 @@ func (op *rowOp[R]) decodeText(reader *RowReader, dst *R, ptr unsafe.Pointer) er
 		return op.field.decode(reader, dst)
 	}
 	v, err := textColumn(reader, op.compiled)
-	if err == nil {
-		*(*Text)(ptr) = v
+	if err != nil {
+		return op.rowError(err)
 	}
-	return err
+	*(*Text)(ptr) = v
+	return nil
 }
 
 // paramOp is one compiled parameter field.
@@ -307,7 +314,7 @@ func (op *paramOp[P]) encodeDirect(w *ParamWriter, value P) error {
 			return err
 		}
 	default: // directString
-		if checkTextType(column.Type) != nil {
+		if checkTextType("", column.Type) != nil {
 			return op.field.encode(w, value)
 		}
 		s := directGet[string](op, &value)

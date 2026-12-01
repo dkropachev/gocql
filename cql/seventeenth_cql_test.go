@@ -88,8 +88,8 @@ func TestIgnoreUnknownFieldsNestedUDT(t *testing.T) {
 
 	// CodecOf skips them in the UDT it maps and in the UDTs inside it.
 	home, _ := columns.At(1)
-	encoded := CodecTestMust(encodeValueOwned(home.Type, MustCodecOf[seventeenthAddressV2](), addr))
-	if got, err := decodeValue(encoded, Decoder[seventeenthAddress](MustCodecOf[seventeenthAddress](IgnoreUnknownFields()))); err != nil || got != want {
+	encoded := CodecTestMust(encodeValueOwned(home.Type, CodecOf[seventeenthAddressV2](), addr))
+	if got, err := decodeValue(encoded, Decoder[seventeenthAddress](CodecOf[seventeenthAddress](IgnoreUnknownFields()))); err != nil || got != want {
 		t.Errorf("CodecOf decoded %+v, %v; want %+v", got, err, want)
 	}
 
@@ -98,7 +98,7 @@ func TestIgnoreUnknownFieldsNestedUDT(t *testing.T) {
 	for name, compile := range map[string]func() error{
 		"RowOf":       func() error { _, err := RowOf[seventeenthUser]().Compile(columns); return err },
 		"StreamRowOf": func() error { _, err := StreamRowOf[seventeenthUser]().Compile(columns); return err },
-		"CodecOf":     func() error { return MustCodecOf[seventeenthAddress]().CheckType(home.Type) },
+		"CodecOf":     func() error { return CodecOf[seventeenthAddress]().CheckType(home.Type) },
 	} {
 		err := compile()
 		if err == nil || !strings.Contains(err.Error(), "cql.IgnoreUnknownFields()") {

@@ -290,7 +290,7 @@ func TestCodecMatrix(t *testing.T) {
 	// contents, and TestByteSliceNull checks the two apart.
 	byteSlice.emptyDecodes, byteSlice.noEmptyCodec, byteSlice.nullDecodes = true, true, true
 	byteSlice.equal = func(a, b []byte) bool { return string(a) == string(b) }
-	varint := matrixOf("varint/Varint", cql.KindVarint, cql.VarintCodec, cql.KindBigInt, cql.VarintFromBigInt(big.NewInt(0)), cql.VarintFromBigInt(big.NewInt(-1)), bigVarint)
+	varint := matrixOf("varint/Varint", cql.KindVarint, cql.VarintCodec, cql.KindText, cql.VarintFromBigInt(big.NewInt(0)), cql.VarintFromBigInt(big.NewInt(-1)), bigVarint)
 	varint.equal = varintEq
 	decimal := matrixOf("decimal/Decimal", cql.KindDecimal, cql.DecimalCodec, cql.KindDouble,
 		cql.Decimal{Unscaled: cql.VarintFromBigInt(big.NewInt(12345)), Scale: 2}, cql.Decimal{Unscaled: bigVarint, Scale: math.MinInt32})
@@ -383,13 +383,7 @@ func nilAsEmptyEqual[T any](a, b []T) bool {
 	return len(a) == 0 && len(b) == 0 || reflect.DeepEqual(a, b)
 }
 
-func mustText(s string) cql.Text {
-	v, err := cql.BorrowText(s)
-	if err != nil {
-		panic(err)
-	}
-	return v
-}
+func mustText(s string) cql.Text { return cql.BorrowText(s) }
 
 func matrixBytes(t *testing.T, chain wire.Chain) []byte {
 	t.Helper()

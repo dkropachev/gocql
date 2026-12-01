@@ -21,7 +21,10 @@ option takes.
 `RowDecoder[R]` compose statement plans. `Params(Param(...))` and
 `Row(Column(...))` map struct fields explicitly. `CodecOf[T]()` returns the
 codec a struct field of type T derives, such as `[]int32` or
-`map[string]Address`, and `OneParamOf[T](opts...)` and `OneColumnOf[T](opts...)`
+`map[string]Address`; like `RowOf`, it defers an error to the codec's
+`CheckType`, so `ValueOf(...).Err()`, `ValueAs`, `cql.CheckMapping` and
+Prepare report it. The codec is strict on NULL: a NULL that T cannot hold
+fails with `ErrNull`, where a struct field reads zero. `OneParamOf[T](opts...)` and `OneColumnOf[T](opts...)`
 bind or decode one value with it, taking the options `CodecOf` takes, as
 `OneParam` and `OneColumn` do with an explicit codec. `ValueOf(t, enc, v)`
 and `ValueAs(v, dec)` convert between a typed value and a dynamic `Value`;
@@ -37,6 +40,12 @@ and tinyint, and `Int16Codec` tinyint, losslessly; encoding into the narrower
 column fails with a `CodecError` for a value outside its range. Every
 integer codec also maps varint: it encodes into one losslessly, and decoding
 fails with a `ValidationError` for a value outside its Go type's range.
+`VarintCodec` and `VarintBigIntCodec` map the integer kinds the other way:
+decoding is lossless, and encoding fails with a `ValidationError` for a
+value outside the column's range. A codec given a column type it does not
+map fails with a `ValidationError` naming the codec, the kinds it maps and
+the column's type, such as `Int64Codec maps bigint, counter, tinyint,
+smallint, int, varint; column is text`.
 `Float64Codec` likewise decodes float, and encodes into it rounding to the
 nearest float32, failing beyond float32's range. A non-nullable destination,
 such as `OneColumn(cql.Int64Codec)`, fails on NULL with an error matching `cql.ErrNull`;
@@ -45,7 +54,9 @@ a struct mapping reads NULL into such a field as its zero value, and
 or a `notnull` tag asks for the error. Use `Nullable[T]` or
 `*T` (or `cql.NonNull(v)` to build a present one) to tell NULL apart;
 `Nullable.Get` returns the value and whether it is present, and `Or(def)`
-the value or a default for NULL, as `Option`'s do.
+the value or a default for NULL, as `Option`'s do. `Nullable`, `BindValue`
+and `MaybeEmpty` print as `Option` does: the value, or `null`, `unset` or
+`empty`, and under `%#v` the Go expression that builds them.
 `StringCodec` and `ByteSliceCodec` encode a Go string and []byte and decode
 an owned copy; TextViewCodec and BytesViewCodec decode a borrowed Text and Bytes
 without copying. `Text.Equal` and `Bytes.Equal` compare a view with a string
@@ -84,7 +95,8 @@ type: they bind NULL or UNSET of whatever type the marker has, and
 or value cannot be NULL. `NullValueOf(t)` is a NULL of type `t`, which
 `DecodeRow` needs for a NULL column. Accessors such
 as `Int64`, `Float64`, `Text` and `Time` read a present value; `Int64` reads
-the integer kinds and a varint that fits, and `Time` and `TimeOfDay` a date,
+the integer kinds and a varint that fits, `Varint` a varint or any integer
+kind, and `Time` and `TimeOfDay` a date,
 time or timestamp; `Addr` reads an inet as a `netip.Addr`; `Text` copies
 text into a string and `TextView` borrows it; `Len`, `At(i)` and
 `Field(name)` read a collection's size, a tuple member or a list, set or
@@ -280,13 +292,13 @@ _ = users
 ```
 
 For the UDT options, pass `CodecOf` with them to `cql.WithCodec`, as in
-`cql.WithCodec(cql.MustCodecOf[Address](cql.UDTName("", "address")))`, or
+`cql.WithCodec(cql.CodecOf[Address](cql.UDTName("", "address")))`, or
 give the type a `CQLCodec` method returning a package variable set from
 `CodecOf` with them, as `Example_userDefinedTypes` does:
 
 <!-- snippet: skip -->
 ```go
-var addressCodec = cql.MustCodecOf[Address](cql.UDTName("ks", "address"))
+var addressCodec = cql.CodecOf[Address](cql.UDTName("ks", "address"))
 
 func (Address) CQLCodec() cql.Codec[Address] { return addressCodec }
 ```

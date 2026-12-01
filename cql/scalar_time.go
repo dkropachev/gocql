@@ -14,7 +14,7 @@ import (
 const nanosecondsPerDay int64 = 24 * 60 * 60 * 1_000_000_000
 
 // DateCodec maps date to Date.
-var DateCodec Codec[Date] = scalarCodec[Date]{kind: KindDate,
+var DateCodec Codec[Date] = scalarCodec[Date]{name: "DateCodec", kind: KindDate,
 	encode: func(w *ValueWriter, v Date) error { return w.Uint32(uint32(v) ^ 0x80000000) },
 	decode: func(r ValueReader) (Date, error) {
 		if v, ok := fixedValue(r, 4); ok {
@@ -30,7 +30,7 @@ var DateCodec Codec[Date] = scalarCodec[Date]{kind: KindDate,
 }
 
 // TimeOfDayCodec maps time to TimeOfDay, rejecting a value outside one day.
-var TimeOfDayCodec Codec[TimeOfDay] = scalarCodec[TimeOfDay]{kind: KindTime,
+var TimeOfDayCodec Codec[TimeOfDay] = scalarCodec[TimeOfDay]{name: "TimeOfDayCodec", kind: KindTime,
 	encode: func(w *ValueWriter, v TimeOfDay) error {
 		if int64(v) < 0 || int64(v) >= nanosecondsPerDay {
 			return errors.New("gocql: time outside one day")
@@ -56,7 +56,7 @@ var TimeOfDayCodec Codec[TimeOfDay] = scalarCodec[TimeOfDay]{kind: KindTime,
 }
 
 // TimestampCodec maps timestamp to Timestamp.
-var TimestampCodec Codec[Timestamp] = integerCodec[Timestamp](KindTimestamp, 8)
+var TimestampCodec Codec[Timestamp] = named("TimestampCodec", integerCodec[Timestamp](KindTimestamp, 8))
 
 // TimestampTimeCodec maps timestamp and date to time.Time, the default
 // codec of time.Time struct fields. For a timestamp it decodes a UTC time
@@ -73,7 +73,7 @@ var TimestampCodec Codec[Timestamp] = integerCodec[Timestamp](KindTimestamp, 8)
 // empty timestamp or date, which v1 wrote for the zero time.Time, as the
 // zero time.Time, so such cells still read; decode into a
 // MaybeEmpty[time.Time] to tell the two apart.
-var TimestampTimeCodec Codec[time.Time] = scalarCodec[time.Time]{kind: KindTimestamp, narrow: narrowDateTime,
+var TimestampTimeCodec Codec[time.Time] = scalarCodec[time.Time]{name: "TimestampTimeCodec", kind: KindTimestamp, narrow: narrowDateTime,
 	encode: func(w *ValueWriter, v time.Time) error {
 		if v.IsZero() {
 			return errZeroTime
@@ -161,7 +161,7 @@ var errZeroTime error = &ValidationError{Field: "timestamp", Err: errors.New("ze
 // whose length in time depends on the calendar; decode those into
 // Duration. For a time it maps the time since midnight, rejecting a
 // time.Duration outside [0, 24h).
-var TimeDurationCodec Codec[time.Duration] = scalarCodec[time.Duration]{kind: KindDuration, narrow: narrowTimeOfDayDuration,
+var TimeDurationCodec Codec[time.Duration] = scalarCodec[time.Duration]{name: "TimeDurationCodec", kind: KindDuration, narrow: narrowTimeOfDayDuration,
 	encode: func(w *ValueWriter, v time.Duration) error {
 		return encodeDuration(w, Duration{Nanoseconds: int64(v)})
 	},
@@ -201,7 +201,7 @@ func newTimeOfDayDurationCodec() scalarCodec[time.Duration] {
 }
 
 // DurationCodec maps duration to Duration.
-var DurationCodec Codec[Duration] = scalarCodec[Duration]{kind: KindDuration, encode: encodeDuration, decode: decodeDuration}
+var DurationCodec Codec[Duration] = scalarCodec[Duration]{name: "DurationCodec", kind: KindDuration, encode: encodeDuration, decode: decodeDuration}
 
 func durationSignsValid(v Duration) bool {
 	hasNegative := v.Months < 0 || v.Days < 0 || v.Nanoseconds < 0

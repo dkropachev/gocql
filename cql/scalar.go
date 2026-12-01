@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"math"
 	"net/netip"
+	"reflect"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/scylladb/gocql/v2/internal/wire"
@@ -23,7 +25,10 @@ type scalarCodec[T any] struct {
 	// narrow returns the codec for a narrower column kind the codec widens
 	// from, such as Int64Codec for an int column, or false. It is nil for
 	// a codec that accepts only its own kinds.
-	narrow      func(Kind) (scalarCodec[T], bool)
+	narrow func(Kind) (scalarCodec[T], bool)
+	// name is the exported name of a built-in codec, which its type errors
+	// print.
+	name        string
 	kind        Kind
 	alternative Kind
 	compiled    bool
@@ -58,14 +63,108 @@ func (c scalarCodec[T]) narrowed(t DataType) (scalarCodec[T], bool) {
 
 func checkScalarType(t DataType, kind, alternative Kind) error {
 	if k := t.Kind(); k != kind && (alternative == 0 || k != alternative) {
-		return scalarTypeError(kind, k)
+		return scalarTypeError(kind, alternative, t)
 	}
 	return nil
 }
 
+// scalarTypeError is the type error of a codec known only by its kinds.
+//
 //go:noinline
-func scalarTypeError(kind, got Kind) error {
-	return fmt.Errorf("gocql: codec for %s cannot use %s", kind, got)
+func scalarTypeError(kind, alternative Kind, got DataType) error {
+	kinds := []Kind{kind}
+	if alternative != 0 {
+		kinds = append(kinds, alternative)
+	}
+	return &ValidationError{Field: "type", Err: kindMismatch{error: codecTypeReason("", kinds, got), got: got}}
+}
+
+// kindMismatch is the type error of a codec known only by its kinds, which
+// rowError rewrites in the words of the codec that read the row.
+type kindMismatch struct {
+	error
+	got DataType
+}
+
+// rowError is the error of a row path that reads c's column directly,
+// in the words c's Decode would use: the Go type of a NULL failure, and,
+// before c is compiled, its own type error.
+//
+//go:noinline
+func (c scalarCodec[T]) rowError(err error) error {
+	if verr, ok := err.(*ValidationError); ok && !c.compiled { //nolint:errorlint // bare value from scalarColumn
+		if mismatch, ok := verr.Err.(kindMismatch); ok { //nolint:errorlint // set by scalarTypeError
+			return c.typeError(mismatch.got)
+		}
+	}
+	return nullInto[T](err)
+}
+
+// codecTypeError is the CheckType failure of a built-in codec: the codec
+// named codec maps the kinds accepts, not got. Every built-in codec reports
+// a type it does not map with it, as a ValidationError of Field "type". An
+// empty codec names the codec by its first kind.
+//
+//go:noinline
+func codecTypeError(codec string, accepts []Kind, got DataType) error {
+	return &ValidationError{Field: "type", Err: codecTypeReason(codec, accepts, got)}
+}
+
+// codecTypeReason is the Err of codecTypeError.
+func codecTypeReason(codec string, accepts []Kind, got DataType) error {
+	if codec == "" && len(accepts) > 0 {
+		codec = "the " + accepts[0].String() + " codec"
+	}
+	names := make([]string, len(accepts))
+	for i, k := range accepts {
+		names[i] = k.String()
+	}
+	return fmt.Errorf("%s maps %s; column is %s", codec, strings.Join(names, ", "), got)
+}
+
+// scalarKinds are the kinds a scalar codec may map, in the order a type
+// error lists the narrower ones.
+var scalarKinds = [...]Kind{KindASCII, KindText, KindBlob, KindCustom, KindBoolean,
+	KindTinyInt, KindSmallInt, KindInt, KindBigInt, KindCounter, KindVarint,
+	KindDecimal, KindFloat, KindDouble, KindTimestamp, KindDate, KindTime,
+	KindDuration, KindUUID, KindTimeUUID, KindInet}
+
+// accepts lists the kinds c maps: its own, then the ones it widens from.
+func (c scalarCodec[T]) accepts() []Kind {
+	kinds := []Kind{c.kind}
+	if c.alternative != 0 {
+		kinds = append(kinds, c.alternative)
+	}
+	if c.narrow != nil {
+		for _, k := range scalarKinds {
+			if k == c.kind || k == c.alternative {
+				continue
+			}
+			if _, ok := c.narrow(k); ok {
+				kinds = append(kinds, k)
+			}
+		}
+	}
+	return kinds
+}
+
+// typeError is the error of c's CheckType for t.
+//
+//go:noinline
+func (c scalarCodec[T]) typeError(t DataType) error {
+	name := c.name
+	if name == "" {
+		name = "the " + reflect.TypeFor[T]().String() + " codec"
+	}
+	return codecTypeError(name, c.accepts(), t)
+}
+
+// named returns the built-in scalar codec c with the exported name its type
+// errors print.
+func named[T any](name string, c Codec[T]) Codec[T] {
+	s := c.(scalarCodec[T])
+	s.name = name
+	return s
 }
 
 func (c scalarCodec[T]) CheckType(t DataType) error {
@@ -80,7 +179,7 @@ func (c scalarCodec[T]) CheckType(t DataType) error {
 	if _, ok := c.narrowed(t); ok {
 		return nil
 	}
-	return scalarTypeError(c.kind, k)
+	return c.typeError(t)
 }
 
 func (c scalarCodec[T]) Encode(w *ValueWriter, v T) error {
@@ -101,7 +200,7 @@ func (c scalarCodec[T]) Decode(r ValueReader) (T, error) {
 		return n.Decode(r)
 	}
 	if err := requirePresent(r); err != nil {
-		return zero, err
+		return zero, nullInto[T](err)
 	}
 	return c.decode(r)
 }
@@ -128,7 +227,7 @@ func requirePresent(r ValueReader) error {
 //go:noinline
 func cellStateError(r ValueReader) error {
 	if r.state == CellNull {
-		return nullCellError{kind: r.typ.Kind()}
+		return nullError(r.typ.Kind(), nil)
 	}
 	return fmt.Errorf("gocql: nonnullable %s cannot decode cell state %v", r.typ.Kind(), r.state)
 }
@@ -412,31 +511,31 @@ func exactIntegerCodec[T signedScalar](kind Kind, width int64) scalarCodec[T] {
 // a view (Text, Bytes).
 var (
 	// BoolCodec maps boolean to bool.
-	BoolCodec Codec[bool] = scalarCodec[bool]{kind: KindBoolean, encode: encodeBool, decode: decodeBool}
+	BoolCodec Codec[bool] = scalarCodec[bool]{name: "BoolCodec", kind: KindBoolean, encode: encodeBool, decode: decodeBool}
 
 	// Int8Codec maps tinyint to int8. Like every integer codec, it also
 	// maps varint: it encodes into one losslessly, and decoding fails with
 	// a ValidationError for a value outside its range.
-	Int8Codec Codec[int8] = integerCodec[int8](KindTinyInt, 1)
+	Int8Codec Codec[int8] = named("Int8Codec", integerCodec[int8](KindTinyInt, 1))
 
 	// Int16Codec maps smallint to int16, and widens tinyint.
-	Int16Codec Codec[int16] = integerCodec[int16](KindSmallInt, 2)
+	Int16Codec Codec[int16] = named("Int16Codec", integerCodec[int16](KindSmallInt, 2))
 
 	// Int32Codec maps int to int32, and widens smallint and tinyint: it
 	// decodes them losslessly and encodes into them checking the range.
-	Int32Codec Codec[int32] = integerCodec[int32](KindInt, 4)
+	Int32Codec Codec[int32] = named("Int32Codec", integerCodec[int32](KindInt, 4))
 
 	// Int64Codec maps bigint and counter to int64, and widens the narrower
 	// integer kinds.
-	Int64Codec Codec[int64] = counterCodec()
+	Int64Codec Codec[int64] = named("Int64Codec", counterCodec())
 
 	// IntCodec maps bigint and counter to int, as Int64Codec does to int64.
 	// Decoding fails for a value that does not fit an int, which only a
 	// 32-bit platform has.
-	IntCodec Codec[int] = intCodec()
+	IntCodec Codec[int] = named("IntCodec", intCodec())
 
 	// Float32Codec maps float to float32.
-	Float32Codec Codec[float32] = scalarCodec[float32]{kind: KindFloat,
+	Float32Codec Codec[float32] = scalarCodec[float32]{name: "Float32Codec", kind: KindFloat,
 		encode: func(w *ValueWriter, v float32) error { return w.Uint32(math.Float32bits(v)) },
 		decode: func(r ValueReader) (float32, error) {
 			if v, ok := fixedValue(r, 4); ok {
@@ -454,7 +553,7 @@ var (
 	// Float64Codec maps double to float64, and widens float: decoding a
 	// float is lossless, and encoding into one rounds to the nearest float32
 	// and fails for a finite value beyond float32's range.
-	Float64Codec Codec[float64] = scalarCodec[float64]{kind: KindDouble, narrow: narrowFloat,
+	Float64Codec Codec[float64] = scalarCodec[float64]{name: "Float64Codec", kind: KindDouble, narrow: narrowFloat,
 		encode: func(w *ValueWriter, v float64) error { return w.Uint64(math.Float64bits(v)) },
 		decode: func(r ValueReader) (float64, error) {
 			if v, ok := fixedValue(r, 8); ok {
@@ -472,14 +571,14 @@ var (
 	// UUIDCodec maps uuid and timeuuid to UUID. It rejects encoding a UUID
 	// that is not version 1 into a timeuuid; decoding a timeuuid returns its
 	// UUID as is.
-	UUIDCodec Codec[UUID] = scalarCodec[UUID]{kind: KindUUID, alternative: KindTimeUUID, encode: encodeAnyUUID, decode: decodeUUID}
+	UUIDCodec Codec[UUID] = scalarCodec[UUID]{name: "UUIDCodec", kind: KindUUID, alternative: KindTimeUUID, encode: encodeAnyUUID, decode: decodeUUID}
 
 	// TimeUUIDCodec maps timeuuid to TimeUUID, rejecting a UUID that is not
 	// version 1.
-	TimeUUIDCodec Codec[TimeUUID] = scalarCodec[TimeUUID]{kind: KindTimeUUID, encode: encodeTimeUUID, decode: decodeTimeUUID}
+	TimeUUIDCodec Codec[TimeUUID] = scalarCodec[TimeUUID]{name: "TimeUUIDCodec", kind: KindTimeUUID, encode: encodeTimeUUID, decode: decodeTimeUUID}
 
 	// AddrCodec maps inet to netip.Addr, as a 4- or 16-byte address.
-	AddrCodec Codec[netip.Addr] = scalarCodec[netip.Addr]{kind: KindInet, encode: encodeInet, decode: decodeInet}
+	AddrCodec Codec[netip.Addr] = scalarCodec[netip.Addr]{name: "AddrCodec", kind: KindInet, encode: encodeInet, decode: decodeInet}
 
 	// StringCodec maps text and ascii to string. It decodes into a newly
 	// allocated string that stays valid after the row is released; use
@@ -496,7 +595,7 @@ var (
 	// encoding borrows the Bytes as ValueWriter.BorrowBytes does; Clone
 	// detaches it. It also reads and writes a custom type (see CustomType)
 	// as its opaque bytes.
-	BytesViewCodec Codec[Bytes] = bytesViewCodec(KindBlob)
+	BytesViewCodec Codec[Bytes] = named[Bytes]("BytesViewCodec", bytesViewCodec(KindBlob))
 )
 
 func encodeBool(w *ValueWriter, v bool) error {
@@ -625,15 +724,21 @@ func decodeInet(r ValueReader) (netip.Addr, error) {
 
 type stringCodec struct{ compiled bool }
 
-func checkTextType(t DataType) error {
+// checkTextType accepts text and ascii, failing with the type error of the
+// codec named codec.
+func checkTextType(codec string, t DataType) error {
 	if k := t.Kind(); k == KindText || k == KindASCII {
 		return nil
 	}
-	return fmt.Errorf("gocql: incompatible text type %s", t.Kind())
+	return codecTypeError(codec, textKinds, t)
 }
+
+// textKinds are the kinds the text codecs map.
+var textKinds = []Kind{KindText, KindASCII}
+
 func (c stringCodec) CheckType(t DataType) error {
 	perfCheckType()
-	return checkTextType(t)
+	return checkTextType("StringCodec", t)
 }
 func (c stringCodec) Encode(w *ValueWriter, v string) error {
 	if e := c.typeGuard(w.Type()); e != nil {
@@ -672,7 +777,7 @@ type textCodec struct{ compiled bool }
 
 func (c textCodec) CheckType(t DataType) error {
 	perfCheckType()
-	return checkTextType(t)
+	return checkTextType("TextViewCodec", t)
 }
 func (c textCodec) Encode(w *ValueWriter, v Text) error {
 	if e := c.typeGuard(w.Type()); e != nil {
@@ -688,7 +793,7 @@ func (c textCodec) Decode(r ValueReader) (Text, error) {
 		return Text{}, e
 	}
 	if e := requirePresent(r); e != nil {
-		return Text{}, e
+		return Text{}, nullInto[Text](e)
 	}
 	if e := validateText(r.Bytes(), r.Type().Kind() == KindASCII); e != nil {
 		return Text{}, e
@@ -1166,7 +1271,7 @@ func narrowFloat(k Kind) (scalarCodec[float64], bool) {
 }
 func (c textCodec) typeGuard(t DataType) error {
 	if c.compiled {
-		return checkTextType(t)
+		return checkTextType("TextViewCodec", t)
 	}
 	return c.CheckType(t)
 }
@@ -1186,7 +1291,7 @@ func (c textCodec) compileValueEncoder(t DataType) (Encoder[Text], error) {
 }
 func (c stringCodec) typeGuard(t DataType) error {
 	if c.compiled {
-		return checkTextType(t)
+		return checkTextType("StringCodec", t)
 	}
 	return c.CheckType(t)
 }

@@ -59,7 +59,7 @@ func (c goMapCodec[K, V]) compile(typ DataType) (goMapCodec[K, V], error) {
 	}
 	kt, vt, ok := typ.KeyValue()
 	if !ok {
-		return c, typeValidation("type", "expected map, got %s", typ)
+		return c, mapTypeError(typ)
 	}
 	var err error
 	if c.encodes {

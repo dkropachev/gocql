@@ -44,7 +44,7 @@ func TestCodecOfRecordOptions(t *testing.T) {
 	var verr *ValidationError
 
 	// UDTName names the UDT and rejects a tuple.
-	named := MustCodecOf[thirteenthAddress](UDTName("", "address"))
+	named := CodecOf[thirteenthAddress](UDTName("", "address"))
 	if err := named.CheckType(udt); err != nil {
 		t.Fatal(err)
 	}
@@ -54,19 +54,19 @@ func TestCodecOfRecordOptions(t *testing.T) {
 	if err := named.CheckType(tuple); !errors.As(err, &verr) || verr.Field != "UDTName" {
 		t.Fatalf("UDTName accepted a tuple: %v", err)
 	}
-	if err := MustCodecOf[thirteenthAddress]().CheckType(tuple); err != nil {
+	if err := CodecOf[thirteenthAddress]().CheckType(tuple); err != nil {
 		t.Fatalf("no option: %v", err)
 	}
 	ks, name, _ := udt.UDTName()
-	if err := MustCodecOf[thirteenthAddress](UDTName(ks, name)).CheckType(other); err == nil {
+	if err := CodecOf[thirteenthAddress](UDTName(ks, name)).CheckType(other); err == nil {
 		t.Fatal("UDTName from DataType.UDTName accepted another UDT")
 	}
 
 	// IgnoreUnknownFields and AllowMissingFields relax a UDT, not a tuple.
-	if err := MustCodecOf[thirteenthAddress]().CheckType(wide); err == nil {
+	if err := CodecOf[thirteenthAddress]().CheckType(wide); err == nil {
 		t.Fatal("an unknown UDT field was accepted")
 	}
-	ignore := MustCodecOf[thirteenthAddress](IgnoreUnknownFields())
+	ignore := CodecOf[thirteenthAddress](IgnoreUnknownFields())
 	v := UDTValue(wide, ValueField{Name: "street", Value: TextValue("Main")},
 		ValueField{Name: "zip", Value: IntValue(7)}, ValueField{Name: "city", Value: TextValue("X")})
 	if got := CodecTestMust(ValueAs(v, ignore)); got != (thirteenthAddress{"Main", 7}) {
@@ -76,54 +76,54 @@ func TestCodecOfRecordOptions(t *testing.T) {
 	if city := CodecTestMust(encoded.Field("city")); !city.IsNull() {
 		t.Fatalf("an unmapped UDT field encoded %v", city)
 	}
-	if err := MustCodecOf[thirteenthAddress]().CheckType(narrow); err == nil {
+	if err := CodecOf[thirteenthAddress]().CheckType(narrow); err == nil {
 		t.Fatal("a missing UDT field was accepted")
 	}
-	if err := MustCodecOf[thirteenthAddress](AllowMissingFields()).CheckType(narrow); err != nil {
+	if err := CodecOf[thirteenthAddress](AllowMissingFields()).CheckType(narrow); err != nil {
 		t.Fatal(err)
 	}
-	if err := MustCodecOf[thirteenthAddress](IgnoreUnknownFields()).CheckType(TupleType(TextType, IntType, TextType)); err == nil {
+	if err := CodecOf[thirteenthAddress](IgnoreUnknownFields()).CheckType(TupleType(TextType, IntType, TextType)); err == nil {
 		t.Fatal("IgnoreUnknownFields relaxed a tuple")
 	}
 
 	// A NULL tuple member decodes as zero, unless NullAsError.
 	nullZip := TupleValue(tuple, TextValue("a"), NullValue())
-	if got := CodecTestMust(ValueAs(nullZip, MustCodecOf[thirteenthAddress]())); got != (thirteenthAddress{Street: "a"}) {
+	if got := CodecTestMust(ValueAs(nullZip, CodecOf[thirteenthAddress]())); got != (thirteenthAddress{Street: "a"}) {
 		t.Fatalf("a NULL tuple member: %+v", got)
 	}
-	if _, err := ValueAs(nullZip, MustCodecOf[thirteenthAddress](NullAsError())); !errors.Is(err, ErrNull) {
+	if _, err := ValueAs(nullZip, CodecOf[thirteenthAddress](NullAsError())); !errors.Is(err, ErrNull) {
 		t.Fatalf("NullAsError: %v", err)
 	}
 
 	// The options reach the struct of a derived form, not nested structs.
 	list := ListType(other)
-	if err := MustCodecOf[[]thirteenthAddress](UDTName("", "address")).CheckType(list); err == nil {
+	if err := CodecOf[[]thirteenthAddress](UDTName("", "address")).CheckType(list); err == nil {
 		t.Fatal("UDTName skipped a list element")
 	}
 	type outer struct{ Home thirteenthAddress }
 	outerType := UDTType("ks", "outer", ColumnSpec{Name: "home", Type: other})
-	if err := MustCodecOf[outer](UDTName("", "outer")).CheckType(outerType); err != nil {
+	if err := CodecOf[outer](UDTName("", "outer")).CheckType(outerType); err != nil {
 		t.Fatalf("UDTName reached a nested struct: %v", err)
 	}
 
 	// An option with no struct to apply to fails; in a group NullAsError is
 	// ignored.
 	for _, build := range []func() error{
-		func() error { _, err := CodecOf[int32](UDTName("", "u")); return err },
-		func() error { _, err := CodecOf[[]thirteenthUDTOnly](IgnoreUnknownFields()); return err },
-		func() error { _, err := CodecOf[[]string](NullAsError()); return err },
+		func() error { return CheckMapping(CodecOf[int32](UDTName("", "u"))) },
+		func() error { return CheckMapping(CodecOf[[]thirteenthUDTOnly](IgnoreUnknownFields())) },
+		func() error { return CheckMapping(CodecOf[[]string](NullAsError())) },
 	} {
 		if err := build(); !errors.As(err, &verr) {
 			t.Fatalf("an unused option: %v", err)
 		}
 	}
-	if _, err := CodecOf[int32](Types(NullAsError())); err != nil {
+	if err := CheckMapping(CodecOf[int32](Types(NullAsError()))); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(CodecTestMust(ValueAs(valueMust(ValueOf(udt, MustCodecOf[thirteenthUDTOnly](), thirteenthUDTOnly{"x", 1})), MustCodecOf[thirteenthAddress]())), thirteenthAddress{"x", 1}) {
+	if !reflect.DeepEqual(CodecTestMust(ValueAs(valueMust(ValueOf(udt, CodecOf[thirteenthUDTOnly](), thirteenthUDTOnly{"x", 1})), CodecOf[thirteenthAddress]())), thirteenthAddress{"x", 1}) {
 		t.Fatal("a UDTCodec CQLCodec method did not round-trip")
 	}
-	if err := MustCodecOf[thirteenthUDTOnly]().CheckType(tuple); err == nil {
+	if err := CodecOf[thirteenthUDTOnly]().CheckType(tuple); err == nil {
 		t.Fatal("UDTCodec accepted a tuple")
 	}
 }
@@ -521,13 +521,10 @@ func TestWithNamedCodec(t *testing.T) {
 	if err := typ.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CodecOf[udt](); err == nil || !strings.Contains(err.Error(), "WithNamedCodec") {
+	if err := CheckMapping(CodecOf[udt]()); err == nil || !strings.Contains(err.Error(), "WithNamedCodec") {
 		t.Fatalf("CodecOf with an unnamed expression tag: %v", err)
 	}
-	codec, err := CodecOf[udt](named)
-	if err != nil {
-		t.Fatal(err)
-	}
+	codec := CodecOf[udt](named)
 	if err := codec.CheckType(typ); err != nil {
 		t.Fatal(err)
 	}
@@ -574,10 +571,10 @@ func TestStructMappingStrictness(t *testing.T) {
 	if err := narrow.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if err := MustCodecOf[row]().CheckType(narrow); err == nil {
+	if err := CodecOf[row]().CheckType(narrow); err == nil {
 		t.Error("CodecOf accepted a struct field the UDT lacks")
 	}
-	if err := MustCodecOf[row](AllowMissingFields()).CheckType(narrow); err != nil {
+	if err := CodecOf[row](AllowMissingFields()).CheckType(narrow); err != nil {
 		t.Error(err)
 	}
 	if err := UDTCodec(ParamsOf[row](), RowOf[row]()).CheckType(narrow); err == nil {

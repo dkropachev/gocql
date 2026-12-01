@@ -98,7 +98,7 @@ func TestNullDecoderRule(t *testing.T) {
 			"ByteSlice":  ByteSliceCodec,
 			"InetIP":     IPCodec,
 			"VarintBig":  VarintBigIntCodec,
-			"CodecOfPtr": MustCodecOf[*int32](),
+			"CodecOfPtr": CodecOf[*int32](),
 		} {
 			if _, ok := d.(interface{ DecodeNull(DataType) error }); ok {
 				t.Fatalf("%s: unexpected signature", name)
@@ -488,7 +488,7 @@ func TestByteSliceNilElement(t *testing.T) {
 		want []byte
 	}{
 		{"list", "list<blob>", func(typ DataType) (encodedValue, error) {
-			return encodeValueOwned(typ, MustCodecOf[[][]byte](), [][]byte{nil})
+			return encodeValueOwned(typ, CodecOf[[][]byte](), [][]byte{nil})
 		}, []byte{0, 0, 0, 1, 0, 0, 0, 0}},
 		{"set", "set<blob>", func(typ DataType) (encodedValue, error) {
 			return encodeValueOwned(typ, SetCodec(ByteSliceCodec), [][]byte{nil})
@@ -497,7 +497,7 @@ func TestByteSliceNilElement(t *testing.T) {
 			return encodeValueOwned(typ, VectorCodec(ByteSliceCodec), [][]byte{nil})
 		}, []byte{0}},
 		{"map value", "map<text, blob>", func(typ DataType) (encodedValue, error) {
-			return encodeValueOwned(typ, MustCodecOf[map[string][]byte](), map[string][]byte{"k": nil})
+			return encodeValueOwned(typ, CodecOf[map[string][]byte](), map[string][]byte{"k": nil})
 		}, []byte{0, 0, 0, 1, 0, 0, 0, 1, 'k', 0, 0, 0, 0}},
 		{"map key", "map<blob, int>", func(typ DataType) (encodedValue, error) {
 			return encodeValueOwned(typ, MapEntriesCodec(ByteSliceCodec, Int32Codec), []Entry[[]byte, int32]{{Key: nil, Value: 1}})

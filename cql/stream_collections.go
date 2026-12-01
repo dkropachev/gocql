@@ -162,7 +162,7 @@ func StreamMapEntries[K, V any](key StreamDecoder[K], value StreamDecoder[V]) St
 func (c streamMapCodec[K, V]) Compile(t DataType) (CompiledStreamValue[[]Entry[K, V]], error) {
 	kt, vt, ok := t.KeyValue()
 	if !ok {
-		return nil, typeValidation("type", "expected map, got %s", t)
+		return nil, mapTypeError(t)
 	}
 	if c.key == nil || c.value == nil {
 		return nil, typeValidation("stream codec", "nil map child")

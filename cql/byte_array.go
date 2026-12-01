@@ -80,7 +80,7 @@ func (c byteArrayR) encode(w *ValueWriter, p unsafe.Pointer) error {
 
 func (c byteArrayR) decode(r ValueReader, p unsafe.Pointer) error {
 	if err := requirePresent(r); err != nil {
-		return err
+		return nullAs(err, c.typ)
 	}
 	b := r.Bytes()
 	if b.Len() != c.typ.Len() {

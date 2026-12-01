@@ -252,7 +252,7 @@ func (f erasedColumn[R]) directRowOp() (rowOp[R], bool) {
 	if !ok {
 		return rowOp[R]{}, false
 	}
-	out := rowOp[R]{access: op.access, width: op.width, colWidth: op.colWidth, columnKind: op.columnKind, alt: op.alt, kind: op.kind, compiled: op.compiled}
+	out := rowOp[R]{access: op.access, width: op.width, colWidth: op.colWidth, columnKind: op.columnKind, alt: op.alt, kind: op.kind, compiled: op.compiled, rowError: op.rowError}
 	if op.field != nil {
 		out.field = erasedColumn[R]{inner: op.field}
 	}

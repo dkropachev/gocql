@@ -215,7 +215,7 @@ func TestTupleUDT(t *testing.T) {
 			}
 			options := []StructOption{UDTName("ks", "record"), IgnoreUnknownFields()}
 			encoder, decoder := UDTEncoder(params, options...), UDTDecoder(rows, options...)
-			encoded := containerGolden(t, typ, encoder, record{ID: 7, Body: CodecTestMust(BorrowText("x"))}, "0000000178ffffffff0000000400000007")
+			encoded := containerGolden(t, typ, encoder, record{ID: 7, Body: BorrowText("x")}, "0000000178ffffffff0000000400000007")
 			decoded, err := decodeValue(encoded, decoder)
 			if err != nil || decoded.ID != 7 || decoded.Body.string() != "x" {
 				t.Fatalf("UDT=%+v err=%v", decoded, err)
@@ -238,7 +238,7 @@ func TestTupleUDT(t *testing.T) {
 				Param("body", TextViewCodec, func(v record) Text { return v.Body }),
 				Param("gone", Int32Codec, func(v record) int32 { return v.Missing }),
 			)
-			containerGolden(t, typ, UDTEncoder(missingParams, options...), record{ID: 7, Body: CodecTestMust(BorrowText("x")), Missing: 42}, "0000000178ffffffff0000000400000007")
+			containerGolden(t, typ, UDTEncoder(missingParams, options...), record{ID: 7, Body: BorrowText("x"), Missing: 42}, "0000000178ffffffff0000000400000007")
 			// The compiled identity includes the keyspace and UDT name, not just fields.
 			bound, err := compileValueDecoder(decoder, typ)
 			if err != nil {
