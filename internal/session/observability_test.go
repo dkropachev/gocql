@@ -45,7 +45,7 @@ func TestCQLTraceReadOptions(t *testing.T) {
 		defer b.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		page, err := RunPage(ctx, s, b, cql.StartPage(), 0, testOptions(withProfile(options, &profile)))
+		page, err := RunPage(ctx, s, b, cql.PageState{}, 0, testOptions(withProfile(options, &profile)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +119,7 @@ func TestSpeculationLoserHostMetrics(t *testing.T) {
 	profile.Speculation = scheduleSpeculation{}
 	before := s.Metrics()
 	bound := runtimeQuery(t)
-	page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: cql.Some(true)}, &profile)))
+	page, err := RunPage(ctx, s, bound, cql.PageState{}, 0, testOptions(withProfile(Options{Idempotent: cql.Some(true)}, &profile)))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -80,7 +80,8 @@ func (b *Batch) Reset() { (*implSession.Batch)(b).Reset() }
 // Exec sends b as one CQL BATCH request of b.Kind on the session its members
 // belong to. A batch with no members is rejected with a cql.ValidationError
 // before anything is sent. A batch known to be conditional is rejected with
-// cqlerr.ErrConditionalExec before it is sent; send it with Apply, or with
+// a cql.ValidationError whose Field is "Exec" before it is sent; send it
+// with Apply, or with
 // RunConditional to read its rows. At most one execopt.CompiledOptions may
 // be passed. A BATCH response is a single page, so the paging options,
 // execopt.Options.PageSize and Prefetch, do not apply and are ignored: the
@@ -102,11 +103,11 @@ func (b *Batch) Exec(ctx context.Context, options ...execopt.CompiledOptions) (c
 // member's statement; it maps the previous values of the columns it names
 // and skips the rest. To read [applied] alone, pass cql.CASApplied (X is
 // then cql.EmptyRow); Apply does that with nothing to close. A nil decoder
-// does the same, but Go cannot infer X from it, so it needs an explicit type
-// argument. Which rows the server returns differs between Cassandra and
+// is rejected with a cql.ValidationError whose Field is "decoder" before
+// anything is sent. Which rows the server returns differs between Cassandra and
 // ScyllaDB: on ScyllaDB row i belongs to statement i, on Cassandra rows
 // belong to rows of the partition. A batch without a conditional member,
-// declared or inferred (see cql.UnknownStatement), is rejected before it is
+// inferred as cql.UnknownStatement describes, is rejected before it is
 // sent: it has no [applied] to report, so send it with Exec. An empty batch,
 // execopt.CompiledOptions and batch ownership are as for Exec. The rows hold
 // a pooled query until they are closed, as Prepared.Run's do. Once they are

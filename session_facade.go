@@ -209,8 +209,11 @@ func (s *Session) UnpreparedEach[P, R any](ctx context.Context, statement cql.St
 
 // UnpreparedAll executes an occasional statement and iterates every row
 // across all pages, decoding each into dst, as Worker.All does. The statement's
-// execution is closed when the loop ends; there is nothing to close. Parameters are
-// described by statement.BindMarkers, as for UnpreparedExec. At most one
+// execution is closed when the loop ends; there is nothing to close.
+// A successful run's cql.Result, its warnings, CQL trace and achieved
+// consistency, is not available; use UnpreparedEach when the Result
+// matters. Parameters are described by statement.BindMarkers, as for
+// UnpreparedExec. At most one
 // execopt.CompiledOptions may be passed; omitting it uses the session defaults.
 func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) iter.Seq2[*R, error] {
 	o, ok := oneOption(options)

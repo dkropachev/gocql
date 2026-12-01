@@ -99,14 +99,25 @@ type runtimePolicy struct {
 	events  atomic.Int32
 	mu      sync.Mutex
 	seen    []routing2.AttemptEvent
+	infos   []routing2.Info
 }
 
 func (p *runtimePolicy) Validate(*routing.MetadataSnapshot) error { return nil }
 func (p *runtimePolicy) Pick(routing2.Info, *routing.MetadataSnapshot) (routing.Route, bool) {
 	return routing.Route{}, false
 }
-func (p *runtimePolicy) Fallback(routing2.Info, *routing.MetadataSnapshot) routing.QueryPlan {
+func (p *runtimePolicy) Fallback(info routing2.Info, _ *routing.MetadataSnapshot) routing.QueryPlan {
+	p.mu.Lock()
+	p.infos = append(p.infos, info)
+	p.mu.Unlock()
 	return &routing.InternalTargetPlan{InternalTargets: append([]metadata.Target(nil), p.targets...)}
+}
+
+// routed returns the routing.Info of every plan the policy built.
+func (p *runtimePolicy) routed() []routing2.Info {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]routing2.Info(nil), p.infos...)
 }
 func (p *runtimePolicy) Learn(e routing2.AttemptEvent) {
 	p.events.Add(1)
@@ -154,7 +165,7 @@ func runtimeSpeculativeLoserWriterKeepsInput(t *testing.T, pageTimeout time.Dura
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	bound := runtimeQuery(t)
-	page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: cql.Some(true), CustomPayload: []cql.PayloadEntry{{Key: "borrowed", Value: []byte("per-call-payload")}}}, handle)))
+	page, err := RunPage(ctx, s, bound, cql.PageState{}, 0, testOptions(withProfile(Options{Idempotent: cql.Some(true), CustomPayload: []cql.PayloadEntry{{Key: "borrowed", Value: []byte("per-call-payload")}}}, handle)))
 	if err != nil {
 		t.Fatal(err)
 	}

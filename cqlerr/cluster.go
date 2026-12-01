@@ -28,10 +28,6 @@ func (e *ServerMismatchError) Error() string {
 // Kind returns KindInvalid.
 func (e *ServerMismatchError) Kind() Kind { return KindInvalid }
 
-// ErrConditionalExec reports an Exec call for a statement or batch known to
-// be conditional. Nothing was sent.
-var ErrConditionalExec = errors.New("gocql: conditional statements return rows: use Apply, or One, Each, All or Run to read them; for a batch, Apply or RunConditional")
-
 // ErrStaleRows is reported by a Rows handle whose query has started a later
 // execution. Its storage now belongs to that execution.
 var ErrStaleRows = errors.New("gocql: rows belong to an earlier execution of the query")

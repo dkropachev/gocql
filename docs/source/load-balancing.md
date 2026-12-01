@@ -118,7 +118,10 @@ tables without writing their schema, and `routingtest.Request(ks, table,
 token)` describes an ordinary request, with `StatementKind` set to
 `cql.OrdinaryStatement`. A `routing.Info` whose `StatementKind` is left at its
 zero value, `cql.UnknownStatement`, routes as possibly conditional, in replica
-order without `Pick`.
+order without `Pick`. A SERIAL or LOCAL_SERIAL read keeps its own kind,
+`cql.OrdinaryStatement`, but runs a Paxos round, so the built-in policies
+route it as they route a conditional statement; a custom policy that treats
+conditional statements apart checks `info.Consistency.IsSerial()` too.
 
 `routing.PlanFor(policy, info, m)` returns the routes a session would try,
 in order: it calls `Validate` first and returns its error, then takes the

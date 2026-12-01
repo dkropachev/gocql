@@ -140,11 +140,14 @@ func TestPool(t *testing.T) {
 		table := fmt.Sprintf("pool_stream_%x", time.Now().UnixNano())
 		qualified := (fixtureKeyspace("") + ".") + table
 		ddl := func(stmt string) {
-			if _, err := metadataExecOnConn(ctx, s, stmt, *func() *implSession.Options {
-				opaqueStorageValue := new(implSession.Options)
-				implSession.OptionsData(opaqueStorageValue).InternalConnection = conn
-				return opaqueStorageValue
-			}()); err != nil {
+			if err := resendOnGroup0Conflict(ctx, func() error {
+				_, err := metadataExecOnConn(ctx, s, stmt, *func() *implSession.Options {
+					opaqueStorageValue := new(implSession.Options)
+					implSession.OptionsData(opaqueStorageValue).InternalConnection = conn
+					return opaqueStorageValue
+				}())
+				return err
+			}); err != nil {
 				t.Fatal(err)
 			}
 			if err := (*implSession.Session)(s).Core().AwaitV2SchemaAgreementOn(ctx, conn); err != nil {

@@ -58,7 +58,7 @@ func TestPageStateResumesOnAnotherSession(t *testing.T) {
 		}
 		return rows, page.State(), srv.sent()
 	}
-	rows, state, _ := run(cql.StartPage(), false)
+	rows, state, _ := run(cql.PageState{}, false)
 	if rows != "ab" || !state.More() {
 		t.Fatalf("first page %q, more %v", rows, state.More())
 	}

@@ -19,7 +19,6 @@ var sentinels = map[string]struct {
 }{
 	"ErrBusy":                         {ErrBusy, "gocql: worker is busy"},
 	"ErrClosed":                       {ErrClosed, "gocql: closed"},
-	"ErrConditionalExec":              {ErrConditionalExec, "gocql: conditional statements return rows: use Apply, or One, Each, All or Run to read them; for a batch, Apply or RunConditional"},
 	"ErrConnectionClosed":             {ErrConnectionClosed, "gocql: connection closed"},
 	"ErrFrameTooBig":                  {ErrFrameTooBig, "gocql: frame length is bigger than the maximum allowed"},
 	"ErrNoConnections":                {ErrNoConnections, "gocql: no connections available"},

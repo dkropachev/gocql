@@ -80,7 +80,7 @@ func TestFailureIdempotence(t *testing.T) {
 			s, _, peers := runtimeTestSession(t, 1)
 			defer s.Close()
 			go refuse(peers[0])
-			_, err := RunPage(ctx, s, secretQuery(t, cql.OrdinaryStatement), cql.StartPage(), 0, testOptions(options(idempotent)))
+			_, err := RunPage(ctx, s, secretQuery(t, cql.OrdinaryStatement), cql.PageState{}, 0, testOptions(options(idempotent)))
 			return err
 		},
 		"ExecBatch": func(ctx context.Context, idempotent bool) error {

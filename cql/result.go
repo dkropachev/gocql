@@ -6,7 +6,9 @@ package cql
 // CASResult is a row of a conditional statement's result: Applied reports
 // whether the statement applied, and Previous holds the existing row the server
 // returned with it, if any. Its zero value did not apply and holds no row.
-type CASResult[R any] struct {
+type CASResult[R any] struct { //nolint:govet // Applied first, as callers read it, not memory layout
+	// Applied reports whether the statement applied.
+	Applied bool
 	// Previous holds the existing row the server returned, if any. What the
 	// server returns differs: ScyllaDB returns the existing row whether or
 	// not the statement applied, its columns null when there was no row
@@ -17,8 +19,6 @@ type CASResult[R any] struct {
 	// true. Code that runs on both reads Previous only when Applied is
 	// false.
 	Previous Option[R]
-	// Applied reports whether the statement applied.
-	Applied bool
 }
 type casRows[R any] struct{ decoder RowDecoder[R] }
 type compiledCASRow[R any] struct {

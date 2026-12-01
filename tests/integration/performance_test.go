@@ -58,7 +58,7 @@ func TestPerformance(t *testing.T) {
 		ks := testKeyspaceName(t, fmt.Sprintf("%x", time.Now().UnixNano()))
 		runDDL := func(stmt string) {
 			t.Helper()
-			if _, e := s.UnpreparedCommand(ctx, stmt); e != nil {
+			if e := resendOnGroup0Conflict(ctx, func() error { _, e := s.UnpreparedCommand(ctx, stmt); return e }); e != nil {
 				t.Fatal(e)
 			}
 		}
@@ -352,7 +352,7 @@ func TestPerformance(t *testing.T) {
 		ks := testKeyspaceName(t, fmt.Sprintf("%x", time.Now().UnixNano()))
 		runDDL := func(stmt string) {
 			t.Helper()
-			if _, e := s.UnpreparedCommand(ctx, stmt); e != nil {
+			if e := resendOnGroup0Conflict(ctx, func() error { _, e := s.UnpreparedCommand(ctx, stmt); return e }); e != nil {
 				t.Fatal(e)
 			}
 		}

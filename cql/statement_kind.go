@@ -22,7 +22,10 @@ const (
 	// INSERT, UPDATE, DELETE or BATCH with an IF outside string literals,
 	// quoted identifiers and comments; otherwise it is ordinary, a SELECT
 	// included. ScyllaDB also reports whether a prepared statement is
-	// conditional, which makes it conditional.
+	// conditional, which makes it conditional. A SELECT run at SERIAL or
+	// LOCAL_SERIAL consistency stays ordinary in every report, but runs a
+	// Paxos round, so the driver routes it as a conditional statement: a
+	// custom routing policy checks routing.Info.Consistency.IsSerial().
 	UnknownStatement StatementKind = iota
 
 	// OrdinaryStatement is a statement known not to be conditional.

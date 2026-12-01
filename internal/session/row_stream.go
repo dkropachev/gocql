@@ -97,7 +97,7 @@ func (rt *InternalSessionRuntime) runStream[B, R any](ctx context.Context, bound
 		opaqueStorageValue.privateStorage.request = request
 		opaqueStorageValue.privateStorage.limits = limits
 		opaqueStorageValue.privateStorage.decoder = decoder
-		opaqueStorageValue.state = cql.StartPage()
+		opaqueStorageValue.state = cql.PageState{}
 		opaqueStorageValue.privateStorage.history = paging.InternalPagingHistory{InternalMaxCount: rt.config.Limits.MaxPagingStates, InternalMaxBytes: rt.config.Limits.MaxPagingStateBytes}
 		opaqueStorageValue.privateStorage.pageBuffered = !incremental
 		opaqueStorageValue.privateStorage.bufferedPlans = plans
@@ -499,7 +499,7 @@ func (s *RowStream[R]) acquire(plan implRouting.QueryPlan) error {
 			s.privateStorage.prepared = prepared
 			// Conditional PREPARE responses may omit result columns. The actual
 			// response supplies and validates their shape before decoding output.
-			knownColumns := prepared.InternalColumns.Len() != 0 || request.routing.StatementKind == cql.OrdinaryStatement
+			knownColumns := prepared.InternalColumns.Len() != 0 || request.routedKind() == cql.OrdinaryStatement
 			if knownColumns && (s.privateStorage.plan == nil || !s.privateStorage.columns.Equal(prepared.InternalColumns)) {
 				plan, err := s.privateStorage.decoder.Compile(prepared.InternalColumns)
 				if err != nil {

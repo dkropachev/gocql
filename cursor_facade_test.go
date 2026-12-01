@@ -52,7 +52,7 @@ func TestCursorColumns(t *testing.T) {
 		wantColumns(t, "Rows.Columns", rows.Columns(), gridValueColumn)
 	})
 	t.Run("Page", func(t *testing.T) {
-		page, err := f.p.RunPage(f.ctx, gridKey, cql.StartPage(), 2, f.options)
+		page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, 2, f.options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -224,7 +224,7 @@ func TestCursorAll(t *testing.T) {
 	})
 	t.Run("Page", func(t *testing.T) {
 		f := newLifetimeFixture(t)
-		page, err := f.p.RunPage(f.ctx, gridKey, cql.StartPage(), 2, f.options)
+		page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, 2, f.options)
 		if err != nil {
 			t.Fatal(err)
 		}

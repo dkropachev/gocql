@@ -3,10 +3,6 @@
 
 package cql
 
-// StartPage returns the state that starts paging from the first page. It is
-// the zero PageState.
-func StartPage() PageState { return PageState{} }
-
 // ParsePageState decodes a cursor PageState.Cursor or MarshalText encoded,
 // start and completion included. Empty text is the start state, so a request without a
 // cursor starts paging. Any other input it cannot decode is rejected with a

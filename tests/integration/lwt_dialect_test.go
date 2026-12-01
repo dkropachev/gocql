@@ -73,7 +73,7 @@ func TestLWTDialect(t *testing.T) {
 			CQL: updateCQL, Params: updateParams,
 		}, execopt.PrepareOptions{})
 		_, err := conditional.Exec(ctx, update{K: 1, C: 1, V: 11, Expect: 10})
-		require.True(t, errors.Is(err, cqlerr.ErrConditionalExec), "%v", err)
+		requireExecValidation(t, err)
 		require.Equal(t, cqlerr.NotExecuted, cqlerr.ExecutionStatusOf(err))
 	})
 
@@ -118,7 +118,7 @@ func TestLWTDialect(t *testing.T) {
 			// static row to fall back to, so it has no previous values.
 			require.NoError(t, insert.AddToBatch(&batch, row{K: 1, C: 3, V: 30}))
 			_, err := batch.Exec(ctx)
-			require.True(t, errors.Is(err, cqlerr.ErrConditionalExec), "%v", err)
+			requireExecValidation(t, err)
 			rows, err := batch.RunConditional(ctx, decoder)
 			skipIfTabletsReject(t, err)
 			require.NoError(t, err)
@@ -161,4 +161,13 @@ func TestLWTDialect(t *testing.T) {
 			require.NotEmpty(t, rows)
 		}
 	})
+}
+
+// requireExecValidation asserts that err is the cql.ValidationError Exec
+// returns for a statement or batch known to be conditional.
+func requireExecValidation(t *testing.T, err error) {
+	t.Helper()
+	validation, ok := errors.AsType[*cql.ValidationError](err)
+	require.True(t, ok, "%v", err)
+	require.Equal(t, "Exec", validation.Field, "%v", err)
 }

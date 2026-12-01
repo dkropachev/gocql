@@ -186,10 +186,10 @@ func TestPageState(t *testing.T) {
 	// receiver held, and that the start state's pre-release encodings, a
 	// single zero byte and its text "AA", are rejected.
 	t.Run("EmptyStart", func(t *testing.T) {
-		if b, err := StartPage().MarshalBinary(); err != nil || b == nil || len(b) != 0 {
+		if b, err := (PageState{}).MarshalBinary(); err != nil || b == nil || len(b) != 0 {
 			t.Fatalf("start MarshalBinary = %v, %v; want empty", b, err)
 		}
-		if text, err := StartPage().MarshalText(); err != nil || len(text) != 0 {
+		if text, err := (PageState{}).MarshalText(); err != nil || len(text) != 0 {
 			t.Fatalf("start MarshalText = %q, %v; want empty", text, err)
 		}
 		inputs := map[string]func(*PageState) error{

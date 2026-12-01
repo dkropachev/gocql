@@ -447,7 +447,7 @@ func TestStructMapping(t *testing.T) {
 			}
 		})
 		t.Run("RunPage", func(t *testing.T) {
-			state, n := cql.StartPage(), 0
+			state, n := cql.PageState{}, 0
 			for pages := 0; ; pages++ {
 				page, err := read.RunPage(ctx, 2, state, 0)
 				if err != nil {
@@ -491,7 +491,7 @@ func TestStructMapping(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer read.Close()
-			page, err := read.RunPage(ctx, 2, cql.StartPage(), 0)
+			page, err := read.RunPage(ctx, 2, cql.PageState{}, 0)
 			if err != nil {
 				t.Fatal(err)
 			}

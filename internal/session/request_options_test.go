@@ -66,7 +66,7 @@ func TestRunPagePageSizeDoesNotLeak(t *testing.T) {
 	}
 
 	t.Run("Pooled", func(t *testing.T) {
-		runPage(t, func() (*Page[[]byte], error) { return p.RunPage(ctx, 1, cql.StartPage(), 7, CompiledOptions{}) })
+		runPage(t, func() (*Page[[]byte], error) { return p.RunPage(ctx, 1, cql.PageState{}, 7, CompiledOptions{}) })
 		waitIdle(t, p, 1)
 		exec(t, func() (bool, cql.Result, error) { return p.One(ctx, 1, nil, CompiledOptions{}) })
 	})
@@ -76,7 +76,7 @@ func TestRunPagePageSizeDoesNotLeak(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer q.Close()
-		runPage(t, func() (*Page[[]byte], error) { return q.RunPage(ctx, 1, cql.StartPage(), 7) })
+		runPage(t, func() (*Page[[]byte], error) { return q.RunPage(ctx, 1, cql.PageState{}, 7) })
 		exec(t, func() (bool, cql.Result, error) { return q.One(ctx, 1, nil) })
 	})
 	t.Run("CompiledOptions", func(t *testing.T) {
@@ -85,7 +85,7 @@ func TestRunPagePageSizeDoesNotLeak(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		runPage(t, func() (*Page[[]byte], error) { return p.RunPage(ctx, 1, cql.StartPage(), 7, options) })
+		runPage(t, func() (*Page[[]byte], error) { return p.RunPage(ctx, 1, cql.PageState{}, 7, options) })
 		waitIdle(t, p, 1)
 		exec(t, func() (bool, cql.Result, error) { return p.One(ctx, 1, nil, options) })
 		if size := options.p.resolved.InternalProfile.PageSize; size != want {

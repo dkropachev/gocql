@@ -897,12 +897,9 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	// retried like a conditional statement (strict replica order, no
 	// speculation, no client timestamp), but its result is ordinary rows, so
 	// the none column's up-front conditional rejection does not apply.
-	if resolved.InternalProfile.Consistency == cql.ConsistencySerial || resolved.InternalProfile.Consistency == cql.ConsistencyLocalSerial {
-		// Errors and retry policies see the statement's own kind: an
-		// outcome-unknown SERIAL read applied nothing.
-		request.serialRead, request.ownKind = true, request.routing.StatementKind
-		request.routing.StatementKind = cql.ConditionalStatement
-	}
+	// routing.Info, errors and retry policies see the statement's own kind:
+	// an outcome-unknown SERIAL read applied nothing.
+	request.serialRead = resolved.InternalProfile.Consistency.IsSerial()
 	hooks := rt.observerHooks
 	if overridesObserver(values) {
 		// NewCompiledOptions found the hooks for its session; options
@@ -970,7 +967,7 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	} else {
 		logical.observerCtx = ctx
 	}
-	if mode := rt.config.Timestamps.Mode(); mode != settings.ServerTimestampMode && request.routing.StatementKind == cql.OrdinaryStatement && !request.hasCounter {
+	if mode := rt.config.Timestamps.Mode(); mode != settings.ServerTimestampMode && request.routedKind() == cql.OrdinaryStatement && !request.hasCounter {
 		if mode == settings.DriverTimestampMode {
 			request.timestamp = rt.timestamps.next(started)
 		} else {
@@ -991,7 +988,7 @@ func (rt *InternalSessionRuntime) run[R any](ctx context.Context, b *Bound[R], o
 	if err != nil {
 		return Rows[R]{}, err
 	}
-	response, err := rt.executePage(runctx, request, cql.StartPage())
+	response, err := rt.executePage(runctx, request, cql.PageState{})
 	if err != nil {
 		cancel()
 		request.InternalLogical.InternalFinish(InternalExecutionErrorResult(err), err)
@@ -1168,7 +1165,7 @@ func (rt *InternalSessionRuntime) exec[R any](ctx context.Context, b *Bound[R], 
 	if err != nil {
 		return InternalExecutionErrorResult(err), err
 	}
-	response, err := rt.executePage(runctx, request, cql.StartPage())
+	response, err := rt.executePage(runctx, request, cql.PageState{})
 	if err != nil {
 		cancel()
 		result := InternalExecutionErrorResult(err)
@@ -1228,7 +1225,7 @@ func (rt *InternalSessionRuntime) apply[R any](ctx context.Context, b *Bound[R],
 }
 
 func (rt *InternalSessionRuntime) applyPage(ctx context.Context, request *InternalExecutionRequest, scratch *eachScratch) (bool, cql.Result, error) {
-	response, err := rt.executePage(ctx, request, cql.StartPage())
+	response, err := rt.executePage(ctx, request, cql.PageState{})
 	if err != nil {
 		return false, InternalExecutionErrorResult(err), err
 	}
@@ -1273,7 +1270,8 @@ func (rt *InternalSessionRuntime) execColumns(request *InternalExecutionRequest,
 //
 //go:noinline
 func conditionalExec() (cql.Result, error) {
-	return cql.Result{}, notSent(cqlerr.ErrConditionalExec)
+	err := notSent(cqltype.TypeValidation("Exec", "conditional statements return rows: use Apply, or One, Each, All or Run to read them; for a batch, Apply or RunConditional"))
+	return InternalExecutionErrorResult(err), err
 }
 
 type typedAttemptOutcome struct {
@@ -1382,7 +1380,7 @@ func requestSpeculationSkip(request *InternalExecutionRequest) cql.SpeculationSk
 	if request.options.InternalProfile.Speculation == nil {
 		return cql.SpeculationNotSkipped
 	}
-	return speculationSkip(request.routing.StatementKind, request.isIdempotent())
+	return speculationSkip(request.routedKind(), request.isIdempotent())
 }
 
 // speculationDelay returns the delay before the speculative attempt that

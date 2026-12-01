@@ -3,7 +3,9 @@
 Prefer `One` for a single row and `Each` or `All` to visit every row: they
 reuse the worker's scratch space and leave nothing to close. `All` is the range
 form, `for row, err := range prepared.All(ctx, parameters, &dst)`; each row is
-valid until the next iteration and `break` releases the execution. The
+valid until the next iteration and `break` releases the execution. `All`
+returns no `Result`, so a successful run's warnings, trace and achieved
+consistency are not available: use `Each` or `Run` when they matter. The
 yielded pointer is `dst` for every row, so `append(rows, *row)` keeps a copy
 while `append(ptrs, row)` keeps the same row many times. Pass a nil `dst` to
 decode each row into a new value the loop may keep; `One` with a nil `dst`

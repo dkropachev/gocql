@@ -145,7 +145,7 @@ func TestConfig(t *testing.T) {
 			// RunPage never prefetches, and a BATCH response is a single
 			// page, so their paging options are ignored: the calls get past
 			// validation to look for a connection, which this session lacks.
-			_, err = RunPage(context.Background(), s, b, implCql.StartPage(), 0, testOptions(Options{Prefetch: implCql.Option[int]{Set: true, Value: 1}}))
+			_, err = RunPage(context.Background(), s, b, implCql.PageState{}, 0, testOptions(Options{Prefetch: implCql.Option[int]{Set: true, Value: 1}}))
 			if hasErrorType[*implCql.ValidationError](err) || !errors.Is(err, cqlerr.ErrNoConnections) {
 				t.Fatal("RunPage with prefetch:", err)
 			}
@@ -376,7 +376,7 @@ func TestConfig(t *testing.T) {
 			conditional := codecTestMust(BindUnpreparedBorrowed(binding.Statement[implCql.EmptyParams, implCql.Bytes]{Kind: implCql.ConditionalStatement, CQL: "UPDATE ks.tbl SET value = 0x01 WHERE k = 0 IF EXISTS", Params: implCql.NoParams, Rows: implCql.OneColumn(implCql.BytesViewCodec)}, implCql.NewColumns(), implCql.NoParams))
 			unpaged := options.Values()
 			unpaged.PageSize = implCql.Unpaged
-			page := codecTestMust(RunPage(ctx, s, conditional, implCql.StartPage(), 0, testOptions(unpaged)))
+			page := codecTestMust(RunPage(ctx, s, conditional, implCql.PageState{}, 0, testOptions(unpaged)))
 			if err := page.Close(); err != nil {
 				t.Fatal(err)
 			}

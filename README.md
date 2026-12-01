@@ -92,7 +92,8 @@ for row, err := range prepared.All(ctx, input, &dst) {
 
 Rows stream page by page, not into memory; each yielded row is valid until the
 next iteration, and `break` releases the execution. An error is yielded once.
-`All` returns no `Result`; use `Each` when the result matters.
+`All` returns no `Result`, so a successful run's warnings, trace and achieved
+consistency are not available; use `Each` or `Run` when they matter.
 `prepared.Run(ctx, input)` returns `Rows` for pull iteration, and
 `prepared.RunPage(ctx, input, state, pageSize)` returns one `Page` for explicit
 paging, such as a paginated endpoint that hands its client a cursor. Both hold

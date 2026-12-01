@@ -24,6 +24,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 )
 
 // The examples connect to localhost:9042, as a user's program would, and
@@ -34,6 +35,22 @@ import (
 // it printed to stdout and to the log, and what it wrote.
 var flagExamplesCluster = flag.String("examples.cluster", os.Getenv("GOCQL_EXAMPLES_CLUSTER"),
 	"address of a ScyllaDB node to run the cluster-backed examples against; also $GOCQL_EXAMPLES_CLUSTER")
+
+// setupCommand runs stmt, a statement of the examples' setup, resending it
+// while ScyllaDB aborts it as the loser of two concurrent schema changes,
+// which applied nothing (docs/flaky-tests.md).
+func setupCommand(ctx context.Context, t *testing.T, s *gocql.Session, stmt string) error {
+	t.Helper()
+	for attempt := 1; ; attempt++ {
+		_, err := s.UnpreparedCommand(ctx, stmt)
+		server, ok := errors.AsType[cqlerr.ServerError](err)
+		if !ok || server.Message() != "Failed to apply group 0 change due to concurrent modification" || attempt == 4 {
+			return err
+		}
+		t.Logf("%s: resending after a concurrent schema change, attempt %d", stmt, attempt)
+		time.Sleep(time.Duration(attempt) * 100 * time.Millisecond)
+	}
+}
 
 // clusterExample is one example and what it must print.
 type clusterExample struct {
@@ -76,7 +93,7 @@ func TestClusterExamples(t *testing.T) {
 	defer s.Close()
 	exec := func(t *testing.T, stmt string) {
 		t.Helper()
-		if _, err := s.UnpreparedCommand(ctx, stmt); err != nil {
+		if err := setupCommand(ctx, t, s, stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
 		}
 	}
@@ -89,7 +106,7 @@ func TestClusterExamples(t *testing.T) {
 	// Without tablets where the version has them, so the LWT examples run
 	// on versions without LWT on tablets too.
 	keyspace := "CREATE KEYSPACE example WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}"
-	if _, err := s.UnpreparedCommand(ctx, keyspace+" AND tablets = {'enabled': false}"); err != nil {
+	if err := setupCommand(ctx, t, s, keyspace+" AND tablets = {'enabled': false}"); err != nil {
 		t.Logf("creating keyspace example without tablets: %v; creating it with the defaults", err)
 		exec(t, keyspace)
 	}
@@ -109,7 +126,7 @@ func TestClusterExamples(t *testing.T) {
 	exec(t, "INSERT INTO example.table1 (id, name, score) VALUES (1, 'first', 1.5)")
 	defer func() {
 		for _, stmt := range []string{"DROP KEYSPACE IF EXISTS example", "DROP KEYSPACE IF EXISTS app"} {
-			if _, err := s.UnpreparedCommand(ctx, stmt); err != nil {
+			if err := setupCommand(ctx, t, s, stmt); err != nil {
 				t.Errorf("%s: %v", stmt, err)
 			}
 		}

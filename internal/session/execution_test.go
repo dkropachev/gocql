@@ -663,7 +663,7 @@ func TestExecution(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			bound := runtimeQuery(t)
-			page, err := RunPage(ctx, s, bound, implCql.StartPage(), 0, testOptions(withProfile(Options{}, handle)))
+			page, err := RunPage(ctx, s, bound, implCql.PageState{}, 0, testOptions(withProfile(Options{}, handle)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -697,7 +697,7 @@ func TestExecution(t *testing.T) {
 			bound := runtimeQuery(t)
 			finished := make(chan error, 1)
 			go func() {
-				page, err := RunPage(ctx, s, bound, implCql.StartPage(), 0, testOptions(withProfile(Options{}, handle)))
+				page, err := RunPage(ctx, s, bound, implCql.PageState{}, 0, testOptions(withProfile(Options{}, handle)))
 				if page != nil {
 					page.Close()
 				}
@@ -755,7 +755,9 @@ func TestExecution(t *testing.T) {
 		// TestExecution/Speculation/ConditionalNeverSpeculates checks that a
 		// conditional statement and a SERIAL read, both idempotent and with a
 		// speculation policy, send one attempt only, to the first replica:
-		// a second Paxos round would compete with the first.
+		// a second Paxos round would compete with the first. The routing
+		// policy sees the statement's own kind, a SERIAL read's ordinary,
+		// with its consistency.
 		t.Run("ConditionalNeverSpeculates", func(t *testing.T) {
 			for _, tc := range []struct {
 				name        string
@@ -793,7 +795,7 @@ func TestExecution(t *testing.T) {
 					defer b.Close()
 					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 					defer cancel()
-					page, err := RunPage(ctx, s, b, implCql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: implCql.Some(true), Consistency: tc.consistency}, handle)))
+					page, err := RunPage(ctx, s, b, implCql.PageState{}, 0, testOptions(withProfile(Options{Idempotent: implCql.Some(true), Consistency: tc.consistency}, handle)))
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -805,6 +807,11 @@ func TestExecution(t *testing.T) {
 					}
 					if n := policy.events.Load(); n != 1 {
 						t.Fatalf("%d attempts, want 1", n)
+					}
+					for _, info := range policy.routed() {
+						if info.StatementKind != tc.kind || info.Consistency.IsSerial() != tc.consistency.Set {
+							t.Fatalf("routing.Info = %+v, want kind %v", info, tc.kind)
+						}
 					}
 				})
 			}
@@ -828,7 +835,7 @@ func TestExecution(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			bound := runtimeQuery(t)
-			page, err := RunPage(ctx, s, bound, implCql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: implCql.Some(true), CQLTrace: implCql.Some(true)}, handle)))
+			page, err := RunPage(ctx, s, bound, implCql.PageState{}, 0, testOptions(withProfile(Options{Idempotent: implCql.Some(true), CQLTrace: implCql.Some(true)}, handle)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -873,7 +880,7 @@ func TestExecution(t *testing.T) {
 					BoundData(b).InternalRequest.routing.StatementKind = kind
 					result := make(chan error, 1)
 					go func() {
-						page, err := RunPage(context.Background(), s, b, implCql.StartPage(), 0, testOptions(withProfile(Options{Idempotent: implCql.Some(true)}, handle)))
+						page, err := RunPage(context.Background(), s, b, implCql.PageState{}, 0, testOptions(withProfile(Options{Idempotent: implCql.Some(true)}, handle)))
 						if page != nil {
 							page.Close()
 						}

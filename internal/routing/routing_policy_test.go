@@ -41,6 +41,11 @@ func TestRoutingPolicy(t *testing.T) {
 					t.Fatal("SERIAL order changed", got)
 				}
 			}
+			// A SERIAL read keeps its ordinary kind and is planned as a
+			// conditional statement: fixed order and a strict shard pin.
+			if plan := NewPlan(policy, info, m).(*InternalLazyRoutingPlan); !plan.conditional || !plan.strict {
+				t.Fatalf("SERIAL read plan: conditional %t, strict %t; want both", plan.conditional, plan.strict)
+			}
 			SnapshotData(m).InternalHosts[0].Enabled = false
 			if got := v2PlanIDs(NewPlan(policy, info, m)); bytes.Contains(got, []byte{1}) {
 				t.Fatal("disabled host in plan")

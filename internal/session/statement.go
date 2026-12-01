@@ -164,7 +164,7 @@ func Prepare[P, R any](ctx context.Context, s *implCluster.Core, statement bindi
 	// A confirmed ordinary statement keeps eager zero-column validation.
 	// ScyllaDB does return conditional result metadata; a conditional
 	// statement's plan still compiles at EXECUTE when it does not fit here,
-	// as on Cassandra, so Exec rejects it with ErrConditionalExec instead of
+	// as on Cassandra, so Exec rejects it with a ValidationError instead of
 	// Prepare failing on the [applied] column.
 	if columns.Len() != 0 || kind == cql.OrdinaryStatement {
 		rows, err = codec.CompileRow(statement.Rows, columns)

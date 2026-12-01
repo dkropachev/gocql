@@ -41,8 +41,7 @@ type Result struct {
 	AttemptLatency time.Duration
 	// FetchedRows is the number of rows the responses held, over every
 	// page, a stream's included. It counts rows fetched, which can exceed
-	// the rows a caller read when iteration stopped early; a stream's
-	// counts only the rows its NextInto delivered.
+	// the rows a caller read when iteration stopped early.
 	FetchedRows int64
 	// AchievedConsistency is the consistency level the last completed
 	// attempt ran at, which a retry policy may have lowered. It is unset
@@ -278,8 +277,8 @@ func (p PageState) More() bool { return p.kind == 1 }
 // Complete reports whether the server has finished paging.
 func (p PageState) Complete() bool { return p.kind == 2 }
 
-// IsZero reports whether this is the start state, the zero PageState that
-// StartPage returns: neither More nor Complete. A PageState holds a slice, so
+// IsZero reports whether this is the start state, the zero PageState:
+// neither More nor Complete. A PageState holds a slice, so
 // it cannot be compared with ==. The json ",omitzero" option uses IsZero, so
 // it leaves a start cursor out.
 func (p PageState) IsZero() bool { return p.kind == 0 }

@@ -268,7 +268,8 @@ func (r *RowStream[R]) Close() error { return (*implSession.RowStream[R])(r).Clo
 func (r *RowStream[R]) Columns() cql.Columns { return (*implSession.RowStream[R])(r).Columns() }
 
 // Result returns the execution's result so far, as Rows.Result does. Its
-// FetchedRows counts the rows NextInto delivered.
+// FetchedRows counts the rows of every page received, which can exceed the
+// rows NextInto delivered.
 func (r *RowStream[R]) Result() cql.Result { return (*implSession.RowStream[R])(r).Info().Result }
 
 // OutputStarted reports whether a row has been written to the caller's
