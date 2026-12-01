@@ -711,6 +711,7 @@ package cql
 	var cql.StreamFloat64 cql.StreamDecoder[float64]
 	var cql.StreamIP cql.StreamDecoder[net.IP]
 	func cql.StreamIgnoreColumn[R any](name string) cql.StreamOutputField[R]
+	var cql.StreamInt cql.StreamDecoder[int]
 	var cql.StreamInt16 cql.StreamDecoder[int16]
 	var cql.StreamInt32 cql.StreamDecoder[int32]
 	var cql.StreamInt64 cql.StreamDecoder[int64]
@@ -730,7 +731,6 @@ package cql
 	type cql.StreamRowReader struct
 		cql.StreamRowReader method (*T) Context() context.Context
 		cql.StreamRowReader method (*T) ReadColumn[T any](plan cql.CompiledStreamValue[T], dst *T) error
-		cql.StreamRowReader method (*T) RequireEnd() error
 		cql.StreamRowReader method (*T) SkipColumn() error
 	func cql.StreamRowWithReset[R any](reset func(*R), fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
 	func cql.StreamSelect[P, R any](text string, params cql.ParamEncoder[P], rows cql.StreamRowDecoder[R]) cql.StreamStatement[P, R]
