@@ -36,7 +36,8 @@ type PerShard struct {
 	// not be empty or start below 1024, and has no effect, which Build
 	// rejects, where the shard-aware port is not dialed: with ShardAwarePort
 	// false, under WithClientRoutes without ShardAwarePort, and with a
-	// Cassandra dialect, as a cqlerr.UnsupportedSettingError.
+	// Cassandra dialect, as a cql.ValidationError wrapping a
+	// cqlerr.UnsupportedSettingError.
 	SourcePorts PortRange
 	// ShardAwarePort chooses whether each new connection picks its shard by
 	// dialing the node's ScyllaDB shard-aware port from a local source
@@ -48,7 +49,8 @@ type PerShard struct {
 	// ScyllaDB's Proxy Protocol v2 shard-aware listener and passes the
 	// client's source port, since NAT rewrites the port and loses the shard.
 	// Cassandra has no shard-aware port: Build with a Cassandra dialect
-	// fails on a set true with a cqlerr.UnsupportedSettingError, and an
+	// fails on a set true with a cql.ValidationError wrapping a
+	// cqlerr.UnsupportedSettingError, and an
 	// unset or false ShardAwarePort has no effect there.
 	ShardAwarePort cql.Option[bool]
 }

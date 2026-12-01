@@ -25,7 +25,8 @@ none, as ScyllaDB's `system.peers` does not. Without `WithPort`, contact points
 that all name one port make it the default, so `config.New(config.ScyllaV4,
 "10.0.0.1:19042")` dials discovered nodes on 19042 too, and `Config.String`
 shows it. With `WithPort` chosen, `Build` rejects contact points that all name
-another port, unless `WithDiscovery(false)` or client routes are set. `Build` also
+another port, unless `WithDiscovery(false)` or client routes are set.
+`WithPort(0)` clears a chosen port, so the contact points decide it again. `Build` also
 rejects a contact point it cannot parse, such as `"h:abc"`, and one that holds a
 comma or whitespace, such as `"h1,h2"`: pass each contact point as its own
 argument. A single absolute path, optionally prefixed with `unix:`, connects to a
@@ -117,8 +118,10 @@ the driver's default: `WithReconnect(nil)` the default backoff,
 keeps the default, `retry.Safe{MaxAttempts: 3}` or the default routing policy. Turning a policy off takes
 an explicit value: `retry.NeverRetry{}`, or a reconnect policy (`endpoint.ReconnectFunc` adapts a function) whose `Delay` returns
 false. `endpoint.Backoff` is a ready-made exponential policy, with an attempt
-limit (`MaxAttempts`) and jitter, for `WithReconnect` and `WithConnectRetry`. The one exception is `WithTimestampGenerator(nil)`, which sends no
-client timestamp so the server assigns one.
+limit (`MaxAttempts`) and jitter, for `WithReconnect` and `WithConnectRetry`.
+`WithTimestampGenerator(nil)` restores the driver's timestamps too; to send no
+client timestamp, so the server assigns one, pass
+`WithTimestampGenerator(config.ServerTimestamps())`.
 
 ## Execution defaults
 
@@ -183,7 +186,8 @@ connection take another shard's connection. Cassandra has no shard-aware port, s
 rejects `SourcePorts` and a `ShardAwarePort` set true with a
 `cql.ValidationError` wrapping a `cqlerr.UnsupportedSettingError`.
 
-`WithConnectRetry(policy)` retries `Connect` when no contact point answers,
+`WithConnectRetry(policy)` retries `Connect` when no contact point answers or
+none resolves, resolving the contact points again in each round and
 waiting `policy.Delay(n)` after the nth failed round, until `Delay` declines or
 `Connect`'s context ends; rejected credentials, an authenticator class
 `auth.Password` does not allow (`auth.ErrNotAllowed`), an invalid request and a

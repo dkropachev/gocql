@@ -112,7 +112,8 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// in an int32, before 1901 or after 2038, is rejected with a
 	// cql.ValidationError. Only native protocol 5 carries it: on a session
 	// of another dialect, Session.CompileOptions and every execution fail
-	// with a cqlerr.UnsupportedSettingError, and nothing is sent. There is
+	// with a cql.ValidationError wrapping a cqlerr.UnsupportedSettingError,
+	// and nothing is sent. There is
 	// no option for a write timestamp: name it in the statement, with USING
 	// TIMESTAMP ? bound to a parameter.
 	Now cql.Option[time.Time]
@@ -147,8 +148,9 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// with a zero HostID, or with AnyShardFallback and no ShardID, is
 	// rejected with a cql.ValidationError. Only ScyllaDB has shards: a
 	// ShardID on a session of another dialect fails
-	// Session.CompileOptions and every execution with a
-	// cqlerr.UnsupportedSettingError, and nothing is sent. Laid over a
+	// Session.CompileOptions and every execution with a cql.ValidationError
+	// wrapping a cqlerr.UnsupportedSettingError, and nothing is sent. Laid
+	// over a
 	// view, a set Target replaces the view's whole.
 	Target cql.Option[metadata.Target]
 	// Retry replaces the default retry policy, retry.Safe{MaxAttempts: 3}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -44,8 +45,7 @@ type Config struct {
 // a set zero turns it off. So a value left unset in a flag, an environment
 // variable or a file can be passed as is. Build rejects a negative
 // duration. A nil
-// provider or policy restores the driver's default; the one exception is
-// WithTimestampGenerator, where nil sends no client timestamp.
+// provider, policy or generator restores the driver's default.
 // The timeouts set here bound connections, lookups and metadata requests; a
 // request's own time limits are execution defaults, the ExecutionTimeout and
 // PageTimeout of the execopt.Options WithDefaults sets.
@@ -167,9 +167,15 @@ func (b *ConfigBuilder) Build() (Config, error) {
 // all name one other port would have the driver dial the nodes it discovers
 // on the wrong port, so Build rejects them unless WithDiscovery(false) or
 // WithClientRoutes is set; name no port in them, or set WithPort to theirs.
+// WithPort(0) clears the chosen port: Build infers it again from the contact
+// points, as without WithPort. Default 0, inferred.
 func (b *ConfigBuilder) WithPort(port uint16) *ConfigBuilder {
-	b.settings.Port = port
-	b.portChosen = true
+	if port == 0 {
+		b.settings.Port = 9042 // the default, which Build replaces by the contact points' common port
+	} else {
+		b.settings.Port = port
+	}
+	b.portChosen = port != 0
 	return b
 }
 
@@ -182,7 +188,10 @@ func (b *ConfigBuilder) WithContactPoints(contactPoints ...string) *ConfigBuilde
 	return b
 }
 
-// WithKeyspace sets the keyspace every connection uses. Default none.
+// WithKeyspace sets the keyspace every connection uses. The name is exact
+// and case-sensitive, as stored in system_schema: the driver sends it quoted,
+// USE "<name>", so a keyspace created as MyApp without quotes, which the
+// server stores as myapp, is "myapp". Default none.
 func (b *ConfigBuilder) WithKeyspace(name string) *ConfigBuilder {
 	b.settings.Keyspace = name
 	return b
@@ -428,7 +437,8 @@ func (b *ConfigBuilder) WithAddressTranslator(translator endpoint.Translator) *C
 // setting; no routes removes them. Build rejects an empty or repeated
 // connection ID, and client routes together with WithAddressTranslator. Only
 // ScyllaDB has client routes: Build with a Cassandra dialect fails with a
-// cqlerr.UnsupportedSettingError. Default none.
+// cql.ValidationError wrapping a cqlerr.UnsupportedSettingError. Default
+// none.
 func (b *ConfigBuilder) WithClientRoutes(routes ...ClientRoute) *ConfigBuilder {
 	b.routes = append([]ClientRoute(nil), routes...)
 	return b
@@ -456,7 +466,10 @@ func (b *ConfigBuilder) WithReconnect(policy endpoint.ReconnectPolicy) *ConfigBu
 // control connection gocql.Connect opens to a contact point, when every
 // contact point failed: after the nth failed round, Connect waits
 // policy.Delay(n) and tries again, until Delay declines or Connect's context
-// ends. A failure no retry can fix ends Connect at once: rejected
+// ends. Each round resolves the contact points again, so a host name that
+// did not resolve, or now resolves to other addresses, is looked up afresh,
+// and a round where none resolves is retried like one where none answers.
+// A failure no retry can fix ends Connect at once: rejected
 // credentials, or an authenticator class auth.Password does not allow
 // (cqlerr.KindUnauthorized), an invalid request or protocol
 // violation (cqlerr.KindInvalid, cqlerr.KindProtocol), a closed session
@@ -536,21 +549,40 @@ func (b *ConfigBuilder) WithPreparedCacheSize(n int) *ConfigBuilder {
 // WithTimestampGenerator supplies client timestamps: the driver calls next
 // once per stamped request and sends the time it returns, truncated to the
 // microsecond, as CQL's write timestamps are. Return strictly increasing
-// times when two writes of one session to a cell must keep their order. A
-// nil next sends no client timestamp, so the server assigns one: unlike
-// every other setter, nil does not restore the default. By default the
-// driver stamps each request with the time it was admitted, strictly
-// increasing per session. Only ordinary statements, and batches of them, are
-// stamped: a conditional one, declared or inferred (cql.UnknownStatement),
-// and a counter write take no generated timestamp. A statement that names
-// its own timestamp with USING TIMESTAMP keeps it.
+// times when two writes of one session to a cell must keep their order.
+// ServerTimestamps sends no client timestamp, so the server assigns one. A
+// nil next restores the default: the driver stamps each request with the
+// time it was admitted, strictly increasing per session. Only ordinary
+// statements, and batches of them, are stamped: a conditional one, declared
+// or inferred (cql.UnknownStatement), and a counter write take no generated
+// timestamp. A statement that names its own timestamp with USING TIMESTAMP
+// keeps it.
 func (b *ConfigBuilder) WithTimestampGenerator(next func() time.Time) *ConfigBuilder {
-	if next == nil {
+	switch {
+	case next == nil:
+		b.settings.Timestamps = implSettings.DriverTimestamps()
+	case isServerTimestamps(next):
 		b.settings.Timestamps = implSettings.GeneratedTimestamps(nil)
-		return b
+	default:
+		b.settings.Timestamps = implSettings.GeneratedTimestamps(func() int64 { return next().UnixMicro() })
 	}
-	b.settings.Timestamps = implSettings.GeneratedTimestamps(func() int64 { return next().UnixMicro() })
 	return b
+}
+
+// ServerTimestamps returns the generator that, passed to
+// ConfigBuilder.WithTimestampGenerator, sends no client timestamp, so the
+// server assigns each write's timestamp when it applies it. Called
+// directly, it returns the zero time.Time; only WithTimestampGenerator gives
+// it its meaning, and a function that wraps it is an ordinary generator.
+func ServerTimestamps() func() time.Time { return serverTimestamps }
+
+func serverTimestamps() time.Time { return time.Time{} }
+
+// isServerTimestamps reports whether next is the generator ServerTimestamps
+// returns. A func value can be compared only through its code pointer, which
+// is unique to the top-level function serverTimestamps.
+func isServerTimestamps(next func() time.Time) bool {
+	return reflect.ValueOf(next).Pointer() == reflect.ValueOf(serverTimestamps).Pointer()
 }
 
 // WithStartup sets what each connection reports in STARTUP: the

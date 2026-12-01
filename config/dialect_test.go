@@ -99,6 +99,10 @@ func TestScyllaOnlySettings(t *testing.T) {
 				if invalid, ok := errors.AsType[*cql.ValidationError](err); !ok || invalid.Field != tc.setting || !errors.Is(err, errors.ErrUnsupported) {
 					t.Fatalf("%v: Build = %v, want a ValidationError for %q that is errors.ErrUnsupported", d, err, tc.setting)
 				}
+				// The text names the setting once.
+				if want := "gocql: unsupported " + tc.setting + ": "; !strings.HasPrefix(err.Error(), want) || strings.Count(err.Error(), "gocql:") != 1 {
+					t.Fatalf("%v: Build = %q, want it to start with %q and say gocql: once", d, err, want)
+				}
 			}
 			if !errors.Is(&cqlerr.UnsupportedSettingError{}, errors.ErrUnsupported) || (&cqlerr.UnsupportedSettingError{}).Is(cqlerr.ErrClosed) {
 				t.Fatal("UnsupportedSettingError.Is")
@@ -134,11 +138,18 @@ func TestDialectText(t *testing.T) {
 		}
 	}
 	for _, s := range []string{"", "scylla", "ScyllaV5", "Dialect(0)"} {
-		if d, err := ParseDialect(s); err == nil {
-			t.Fatalf("ParseDialect(%q) = %v, want an error", s, d)
+		if d, err := ParseDialect(s); !isDialectError(err) {
+			t.Fatalf("ParseDialect(%q) = %v, %v; want a ValidationError for dialect", s, d, err)
 		}
 	}
-	if _, err := Dialect(0).MarshalText(); err == nil {
-		t.Fatal("the zero Dialect marshaled")
+	if _, err := Dialect(0).MarshalText(); !isDialectError(err) {
+		t.Fatalf("the zero Dialect marshaled with error %v, want a ValidationError for dialect", err)
 	}
+}
+
+// isDialectError reports whether err is a cql.ValidationError whose Field is
+// "dialect", with the driver's prefix.
+func isDialectError(err error) bool {
+	invalid, ok := errors.AsType[*cql.ValidationError](err)
+	return ok && invalid.Field == "dialect" && strings.HasPrefix(err.Error(), "gocql: invalid dialect: ")
 }

@@ -276,7 +276,7 @@ documented methods.
 
 - **Contains:** how nodes are addressed, dialed and kept connected:
   `Dialer`, `Resolver`, `Translator` and their adapters, `DefaultDialer`,
-  `DialTarget`, `Peer`, `TLSSource`, and the reconnect and conviction
+  `DialTarget`, `Peer`, `TLSSource`, `ReportingTLSSource`, and the reconnect and conviction
   policies, with `Backoff`, the default reconnect policy's type.
 - **Must not contain:** pool management or shard selection logic.
 - **Future:** proxy and private-link dialers, shard-aware port fallback

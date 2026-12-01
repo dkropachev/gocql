@@ -35,12 +35,10 @@ func (s *Core) startReconnectingDownedHosts() {
 
 // reconnectTypedDownedHosts keeps independent bounded backoff state for each host.
 func (s *Core) reconnectTypedDownedHosts(policy implSettings.ReconnectPolicy, initial time.Duration) {
-	type retryState struct {
-		next    time.Time
-		attempt int
-		stopped bool
+	schedule := newReconnectSchedule(policy)
+	warnNegative := func(host *implEndpoint.HostInfo) {
+		s.logger().Warn("reconnect policy returned a negative delay; not reconnecting host", logging.KeyHost, host.ConnectAddress().String())
 	}
-	retries := make(map[cql.UUID]retryState)
 	tick := min(max(initial, time.Millisecond), time.Second)
 	timer := time.NewTicker(tick)
 	defer timer.Stop()
@@ -52,11 +50,14 @@ func (s *Core) reconnectTypedDownedHosts(policy implSettings.ReconnectPolicy, in
 			for _, host := range s.privateStorage.InternalHostSource.InternalGetHostsList() {
 				id := implEndpoint.InternalHostInfoHostUUID(host)
 				if host.IsUp() {
-					delete(retries, id)
+					schedule.up(id)
 					continue
 				}
-				state := retries[id]
-				if state.stopped || now.Before(state.next) {
+				due, negative := schedule.due(id, now)
+				if negative {
+					warnNegative(host)
+				}
+				if !due {
 					continue
 				}
 				if s.privateStorage.InternalCtx.Err() != nil {
@@ -66,15 +67,60 @@ func (s *Core) reconnectTypedDownedHosts(policy implSettings.ReconnectPolicy, in
 					continue // a request that routes there opens its pool
 				}
 				_ = s.privateStorage.InternalPool.InternalAddHost(host) // the pool logs its failures
-				state.attempt++
-				delay, again := policy.Delay(state.attempt + 1)
-				if delay < 0 {
-					s.logger().Warn("reconnect policy returned a negative delay; not reconnecting host", logging.KeyHost, host.ConnectAddress().String())
+				if schedule.attempted(id, now) {
+					warnNegative(host)
 				}
-				state.stopped = !again || delay < 0
-				state.next = now.Add(max(delay, time.Millisecond))
-				retries[id] = state
 			}
 		}
 	}
+}
+
+// reconnectSchedule paces the reconnection of each down host by the
+// reconnect policy: attempt n starts policy.Delay(n) after the host was first
+// seen down, for n == 1, or after attempt n-1. The count starts again once
+// the host is up.
+type reconnectSchedule struct {
+	policy implSettings.ReconnectPolicy
+	hosts  map[cql.UUID]reconnectState
+}
+
+type reconnectState struct {
+	next    time.Time
+	attempt int // attempts made
+	stopped bool
+}
+
+func newReconnectSchedule(policy implSettings.ReconnectPolicy) *reconnectSchedule {
+	return &reconnectSchedule{policy: policy, hosts: make(map[cql.UUID]reconnectState)}
+}
+
+// up forgets a host that is up again.
+func (r *reconnectSchedule) up(id cql.UUID) { delete(r.hosts, id) }
+
+// due reports whether the down host id is due its next attempt at now. The
+// first time it sees the host down it schedules attempt 1 policy.Delay(1)
+// later instead; negative reports that the policy gave a negative delay
+// then, which stops the host's reconnection.
+func (r *reconnectSchedule) due(id cql.UUID, now time.Time) (due, negative bool) {
+	state, seen := r.hosts[id]
+	if !seen {
+		return false, r.schedule(id, state, now)
+	}
+	return !state.stopped && !now.Before(state.next), false
+}
+
+// attempted records that the host id was reconnected at now and schedules
+// its next attempt; it reports whether the policy gave a negative delay.
+func (r *reconnectSchedule) attempted(id cql.UUID, now time.Time) (negative bool) {
+	state := r.hosts[id]
+	state.attempt++
+	return r.schedule(id, state, now)
+}
+
+func (r *reconnectSchedule) schedule(id cql.UUID, state reconnectState, now time.Time) (negative bool) {
+	delay, again := r.policy.Delay(state.attempt + 1)
+	state.stopped = !again || delay < 0
+	state.next = now.Add(max(delay, time.Millisecond))
+	r.hosts[id] = state
+	return delay < 0
 }

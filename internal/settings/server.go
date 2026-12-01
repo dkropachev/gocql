@@ -83,8 +83,8 @@ func DialectName(server Server, protocol int) string {
 }
 
 // ScyllaOnly reports a setting that only the ScyllaV4 dialect supports, used
-// on a session of c's Cassandra dialect, as an UnsupportedSettingError naming
-// the setting and the dialect. It returns nil for a ScyllaDB session, and for
+// on a session of c's Cassandra dialect, as a cql.ValidationError wrapping an
+// UnsupportedSettingError naming the setting and the dialect. It returns nil for a ScyllaDB session, and for
 // one of ServerAny, which only the driver's own tests open.
 func ScyllaOnly(c *Config, setting string) error {
 	if c.Server != ServerCassandra {

@@ -267,53 +267,75 @@ func sessionSubscribeToEvents(s *Core, name string, queueSize int, filter eventb
 
 // connectControlLegacy opens the control connection under the legacy
 // InitialReconnectionPolicy.
-func (s *Core) connectControlLegacy(hosts []*implEndpoint.HostInfo) error {
+func (s *Core) connectControlLegacy() ([]*implEndpoint.HostInfo, error) {
 	reconnectionPolicy := s.privateStorage.InternalCfg.InitialReconnectionPolicy
 	// Validate rejects a non-positive limit, but a custom policy can still
 	// return one here; read it once so the loop runs at least once.
 	maxRetries := reconnectionPolicy.GetMaxRetries()
 	if maxRetries <= 0 {
-		return fmt.Errorf("no connection attempted, %T.GetMaxRetries returned %d", reconnectionPolicy, maxRetries)
+		return nil, fmt.Errorf("no connection attempted, %T.GetMaxRetries returned %d", reconnectionPolicy, maxRetries)
 	}
+	var hosts []*implEndpoint.HostInfo
 	var err error
 	for i := 0; i < maxRetries; i++ {
 		if i != 0 {
 			time.Sleep(reconnectionPolicy.GetInterval(i))
 		}
 
-		if err = s.privateStorage.InternalControl.InternalConnect(hosts); err != nil {
+		if hosts, err = s.connectControlOnce(); err != nil {
 			s.logger().Debug("control connection attempt failed", "attempt", i, logging.Err(err))
 			continue
 		}
 		break
 	}
-	return err
+	return hosts, err
+}
+
+// resolveContactPoints resolves the configured contact points, skipping the
+// ones that do not resolve; it fails only when none does.
+func (s *Core) resolveContactPoints() ([]*implEndpoint.HostInfo, error) {
+	cfg := &s.privateStorage.InternalCfg
+	return implEndpoint.InternalResolveInitialEndpoints(cfg.DNSResolver, cfg.Hosts, cfg.Port, s.privateStorage.InternalLogger)
+}
+
+// connectControlOnce is one round of opening the control connection: it
+// resolves the contact points again, so a name that did not resolve, or
+// resolved to other addresses, in an earlier round is looked up afresh, and
+// returns the addresses it dialed.
+func (s *Core) connectControlOnce() ([]*implEndpoint.HostInfo, error) {
+	hosts, err := s.resolveContactPoints()
+	if err != nil {
+		return nil, err
+	}
+	return hosts, s.privateStorage.InternalControl.InternalConnect(hosts)
 }
 
 // connectControlRetrying opens the control connection, asking policy for
 // the delay before each new attempt (config.ConfigBuilder.WithConnectRetry).
-// An error no retry can fix, rejected credentials or a configuration the
-// cluster refuses, ends the attempts at once.
-func (s *Core) connectControlRetrying(hosts []*implEndpoint.HostInfo, policy endpoint2.ReconnectPolicy) error {
+// Each attempt resolves the contact points again, and failing to resolve any
+// is retried like failing to dial them. An error no retry can fix, rejected
+// credentials or a configuration the cluster refuses, ends the attempts at
+// once.
+func (s *Core) connectControlRetrying(policy endpoint2.ReconnectPolicy) ([]*implEndpoint.HostInfo, error) {
 	for attempt := 1; ; attempt++ {
-		err := s.privateStorage.InternalControl.InternalConnect(hosts)
+		hosts, err := s.connectControlOnce()
 		if err == nil {
-			return nil
+			return hosts, nil
 		}
 		s.logger().Debug("control connection attempt failed", "attempt", attempt, logging.Err(err))
 		if !connectRetryable(err) {
-			return err
+			return nil, err
 		}
 		delay, again := policy.Delay(attempt)
 		if !again || delay < 0 {
-			return err
+			return nil, err
 		}
 		timer := time.NewTimer(delay)
 		select {
 		case <-timer.C:
 		case <-s.privateStorage.InternalCtx.Done():
 			timer.Stop()
-			return err
+			return nil, err
 		}
 	}
 }
@@ -337,17 +359,14 @@ func (s *Core) init() error {
 		return nil
 	}
 
-	hosts, err := implEndpoint.InternalResolveInitialEndpoints(s.privateStorage.InternalCfg.DNSResolver, s.privateStorage.InternalCfg.Hosts, s.privateStorage.InternalCfg.Port, s.privateStorage.InternalLogger)
-	if err != nil {
-		return err
-	}
-
+	var hosts []*implEndpoint.HostInfo
+	var err error
 	if !s.privateStorage.InternalCfg.privateStorage.InternalDisableControlConn {
 		s.privateStorage.InternalControl = createControlConn(s)
 		if retry := s.privateStorage.InternalCfg.ConnectRetry; retry != nil {
-			err = s.connectControlRetrying(hosts, retry)
+			hosts, err = s.connectControlRetrying(retry)
 		} else {
-			err = s.connectControlLegacy(hosts)
+			hosts, err = s.connectControlLegacy()
 		}
 		if err != nil {
 			return err
@@ -384,6 +403,9 @@ func (s *Core) init() error {
 		s.privateStorage.InternalUseSystemSchema = newer
 		defer conn.InternalFinalizeConnection()
 	} else {
+		if hosts, err = s.resolveContactPoints(); err != nil {
+			return err
+		}
 		// For testing purposes we populate host ids
 		for _, host := range hosts {
 			if implEndpoint.HostInfoData(host).InternalHostId.IsZero() {

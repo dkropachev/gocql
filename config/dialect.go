@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/scylladb/gocql/v2/cql"
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 )
 
@@ -23,7 +24,8 @@ import (
 // it reads results that differ between Cassandra and ScyllaDB; see
 // docs/source/server-differences.md. Because the dialect is part of the
 // configuration, Build rejects a setting the dialect does not support with a
-// cqlerr.UnsupportedSettingError, before a session is opened. It is fixed when
+// cql.ValidationError wrapping a cqlerr.UnsupportedSettingError, before a
+// session is opened. It is fixed when
 // the session opens, so requests pay nothing for it.
 //
 // The dialects are ScyllaV4, CassandraV4 and CassandraV5. The zero Dialect
@@ -55,11 +57,11 @@ func (d Dialect) String() string {
 }
 
 // MarshalText implements encoding.TextMarshaler with the name String
-// returns, and returns an error for a value String does not name, such as
-// the zero Dialect.
+// returns, and returns a cql.ValidationError for a value String does not
+// name, such as the zero Dialect.
 func (d Dialect) MarshalText() ([]byte, error) {
 	if _, _, ok := implSettings.DialectSpec(uint8(d)); !ok {
-		return nil, fmt.Errorf("invalid dialect %v", d)
+		return nil, &cql.ValidationError{Field: "dialect", Err: fmt.Errorf("undefined dialect %d", uint8(d))}
 	}
 	return []byte(d.String()), nil
 }
@@ -67,7 +69,8 @@ func (d Dialect) MarshalText() ([]byte, error) {
 // UnmarshalText implements encoding.TextUnmarshaler, so a Dialect can be a
 // flag (flag.TextVar) or a field of a JSON or YAML configuration. It accepts
 // the names String returns, "ScyllaV4", "CassandraV4" and "CassandraV5", in
-// any case, and returns an error for any other text.
+// any case, and returns a cql.ValidationError whose Field is "dialect" for
+// any other text.
 func (d *Dialect) UnmarshalText(text []byte) error {
 	for _, candidate := range [...]Dialect{ScyllaV4, CassandraV4, CassandraV5} {
 		if strings.EqualFold(string(text), candidate.String()) {
@@ -75,11 +78,12 @@ func (d *Dialect) UnmarshalText(text []byte) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("invalid dialect %q; want ScyllaV4, CassandraV4 or CassandraV5", string(text))
+	return &cql.ValidationError{Field: "dialect", Err: fmt.Errorf("unknown dialect %q; want ScyllaV4, CassandraV4 or CassandraV5", string(text))}
 }
 
 // ParseDialect parses a dialect name, such as "ScyllaV4", ignoring case. It
-// is Dialect.UnmarshalText for a string.
+// is Dialect.UnmarshalText for a string, so it rejects an unknown name with a
+// cql.ValidationError.
 func ParseDialect(s string) (Dialect, error) {
 	var d Dialect
 	err := d.UnmarshalText([]byte(s))

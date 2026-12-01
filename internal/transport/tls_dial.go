@@ -54,8 +54,8 @@ type InternalV2TLSHostDialer struct {
 	// answered holds the keys (tlsHostKey) of the nodes that answered TLS,
 	// guarded by mu; allTLS is set once every known node is among them.
 	answered map[string]struct{}
-	// InternalLogger receives a warning when the TLS source reports a new
-	// error from an Err() error method, such as a TLSFileSource reload that
+	// InternalLogger receives a warning when the TLS source, an
+	// endpoint.ReportingTLSSource, reports a new error, such as a TLSFileSource reload that
 	// failed; the session's logger rate-limits it. Nil logs nothing.
 	InternalLogger *slog.Logger
 	// sourceErr is the last error the TLS source reported, guarded by mu.
@@ -257,7 +257,7 @@ func (d *InternalV2TLSHostDialer) selectedTLS(ctx context.Context, host metadata
 		if c = source.TLSConfig(); c == nil {
 			return nil, cqltype.TypeValidation("TLS source", "returned no config")
 		}
-		if reporter, ok := source.(interface{ Err() error }); ok {
+		if reporter, ok := source.(endpoint.ReportingTLSSource); ok {
 			d.noteSourceErr(reporter.Err())
 		}
 	}
