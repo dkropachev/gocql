@@ -254,10 +254,10 @@ func builtin[T any]() cql.Codec[T] {
 	return c
 }
 
-// scalarType returns cql.ScalarType(kind), which never fails for a scalar kind.
+// scalarType returns cql.ScalarType(kind), which is valid for a scalar kind.
 func scalarType(kind cql.Kind) cql.DataType {
-	t, err := cql.ScalarType(kind)
-	if err != nil {
+	t := cql.ScalarType(kind)
+	if err := t.Err(); err != nil {
 		panic(err)
 	}
 	return t

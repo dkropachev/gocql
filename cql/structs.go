@@ -50,9 +50,15 @@ type FieldMapper[T any] interface {
 //	var _ cql.CodecProvider[T] = T{}
 //
 // Struct mappings and CodecOf map a field or value of the type, and of the
-// types derived from it, such as []T or *T, with that codec. The codec must
-// not be CodecOf of the type itself, which would derive it from the method
-// again.
+// types derived from it, such as []T or *T, with that codec. The method
+// must not return CodecOf[T]() alone, which calls the method again and fails
+// with a ValidationError; CodecOf[T] with an option such as UDTName maps T
+// by its fields without calling it, so the method can return a package
+// variable that CodecOf sets (see CodecOf):
+//
+//	var addressCodec = cql.MustCodecOf[address](cql.UDTName("ks", "address"))
+//
+//	func (address) CQLCodec() cql.Codec[address] { return addressCodec }
 type CodecProvider[T any] interface {
 	// CQLCodec returns the codec of a value of the type.
 	CQLCodec() Codec[T]

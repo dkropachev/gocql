@@ -10,8 +10,8 @@ import (
 
 func FoundationScalar(t *testing.T, kind Kind) DataType {
 	t.Helper()
-	d, err := ScalarType(kind)
-	if err != nil {
+	d := ScalarType(kind)
+	if err := d.Err(); err != nil {
 		t.Fatal(err)
 	}
 	return d

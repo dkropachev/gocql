@@ -326,7 +326,7 @@ prepared metadata. See [batches](statements/batches.md) and
 
 | v1 | v2 |
 | --- | --- |
-| `gocql.UUID`, `gocql.ParseUUID` | `cql.UUID`, `cql.ParseUUID` |
+| `gocql.UUID`, `gocql.ParseUUID` | `cql.UUID`, `cql.ParseUUID`; it, `cql.UUIDFromBytes` and the date, time, timestamp and duration parsers fail with a `cql.ValidationError` |
 | `gocql.TimeUUID()`, `gocql.UUIDFromTime` | `cql.NewTimeUUID()`, `cql.TimeUUIDFromTime` (type `cql.TimeUUID`) |
 | `gocql.UUID.Time`, `Clock`, `Node` | the same methods on `cql.TimeUUID`, with `Clock` returning `uint16` and `Node` `[6]byte`; convert a `cql.UUID` with `cql.TimeUUIDFromUUID`, which checks it is version 1 |
 | `gocql.UUID.Timestamp` | `cql.TimeUUID.Ticks`, the 100-nanosecond intervals since 1582 |
@@ -334,6 +334,7 @@ prepared metadata. See [batches](statements/batches.md) and
 | `[]byte` for a blob | the same: nil binds NULL and `[]byte{}` an empty blob, and NULL decodes to nil (`cql.ByteSliceCodec`) |
 | `net.IP` for an inet | the same, with `cql.IPCodec`; `netip.Addr` with `cql.AddrCodec` does not allocate |
 | a `gocql.Unmarshaler` that reads NULL as a zero value | a `cql.Decoder` never sees NULL unless it implements `cql.NullDecoder`; otherwise the decode fails with `cql.ErrNull` |
+| `gocql.NewNativeType`, `gocql.CollectionType`, `gocql.UDTTypeInfo` | `cql.ScalarType(kind)` or a predeclared type such as `cql.IntType`, `cql.ListType`, `cql.MapType`, `cql.UDTType`; none returns an error: an invalid type reports it through `DataType.Err` |
 | a custom (class name) column type | `cql.CustomType(class)`; read it as bytes with `cql.ByteSliceCodec`, `cql.BytesViewCodec` or `cql.ValueCodec` |
 | `gocql.Any`, `gocql.One`, `gocql.Two`, `gocql.Three` | `cql.ConsistencyAny`, `cql.ConsistencyOne`, `cql.ConsistencyTwo`, `cql.ConsistencyThree` |
 | `gocql.Quorum`, `gocql.All`, `gocql.LocalQuorum`, `gocql.EachQuorum` | `cql.ConsistencyQuorum`, `cql.ConsistencyAll`, `cql.ConsistencyLocalQuorum`, `cql.ConsistencyEachQuorum` |

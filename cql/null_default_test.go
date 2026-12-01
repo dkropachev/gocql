@@ -111,8 +111,8 @@ func TestNullDefault(t *testing.T) {
 // as the struct field's zero value.
 func TestUDTAddedField(t *testing.T) {
 	integer, text := rowTestType(t, KindInt), rowTestType(t, KindText)
-	old := CodecTestMust(UDTType("ks", "person", ColumnSpec{Name: "name", Type: text}))
-	grown := CodecTestMust(UDTType("ks", "person", ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "age", Type: integer}, ColumnSpec{Name: "nick", Type: text}))
+	old := UDTType("ks", "person", ColumnSpec{Name: "name", Type: text})
+	grown := UDTType("ks", "person", ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "age", Type: integer}, ColumnSpec{Name: "nick", Type: text})
 	type before struct{ Name string }
 	type person struct {
 		Name string
@@ -155,7 +155,7 @@ func TestUDTAddedField(t *testing.T) {
 			Name []byte
 			Age  int32
 		}
-		grown2 := CodecTestMust(UDTType("ks", "person", ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "age", Type: integer}))
+		grown2 := UDTType("ks", "person", ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "age", Type: integer})
 		row := StreamRow(
 			StreamColumn("name", StreamTextBytes, func(v *streamed) *[]byte { return &v.Name }),
 			StreamColumn("age", StreamInt32, func(v *streamed) *int32 { return &v.Age }))

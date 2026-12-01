@@ -65,15 +65,10 @@ type ValueField struct {
 	Value Value
 }
 
-// ValueEntry is one key and value of a map Value.
+// ValueEntry is one key and value of a map Value, the Entry of two Values.
 //
 // Its zero value holds two zero Values.
-type ValueEntry struct {
-	// Key is the entry's key.
-	Key Value
-	// Value is the entry's value.
-	Value Value
-}
+type ValueEntry = Entry[Value, Value]
 
 // Type returns the value's type.
 func (v Value) Type() DataType { return v.typ }
@@ -85,20 +80,13 @@ func (v Value) State() CellState { return v.state }
 // CellNull does.
 func (v Value) IsNull() bool { return v.state == CellNull }
 
-var dynamicScalarTypes = func() [KindDuration + 1]DataType {
-	var result [KindDuration + 1]DataType
-	for kind := KindASCII; kind <= KindDuration; kind++ {
-		result[kind], _ = ScalarType(kind)
-	}
-	return result
-}()
-
-func dynamicScalar(kind Kind) Value { return Value{typ: dynamicScalarTypes[kind]} }
+func dynamicScalar(kind Kind) Value { return Value{typ: scalarTypes[kind]} }
 
 // NullValue constructs a NULL cell. It has no type: it binds a NULL of
-// whatever type the bind marker, collection element or tuple or UDT member
-// has, so Type returns the zero DataType. A decoded NULL keeps its column's
-// type.
+// whatever type the bind marker or tuple or UDT member has, so Type returns
+// the zero DataType; a decoded NULL keeps its column's type. A list or set
+// element and a map key or value cannot be NULL: ListValue, SetValue and
+// MapValue report one through Value.Err.
 func NullValue() Value { return Value{state: CellNull} }
 
 // UnsetValue constructs an UNSET parameter, which leaves the bind marker's
@@ -181,7 +169,7 @@ func TextValue(s string) Value {
 // the value is bound or read with Text.
 func ASCIIValue(s string) Value {
 	v := TextValue(s)
-	v.typ = dynamicScalarTypes[KindASCII]
+	v.typ = scalarTypes[KindASCII]
 	return v
 }
 
@@ -233,11 +221,11 @@ func TimeOfDayValue(n TimeOfDay) Value {
 // TimestampValue(ts.Time()), which is in range.
 func TimestampValue(t time.Time) Value {
 	if t.IsZero() {
-		return failedValue(&ValidationError{Field: "value", Err: errZeroTime})
+		return failedValue(errZeroTime)
 	}
 	ts, ok := timestampFromTime(t)
 	if !ok {
-		return failedValue(&ValidationError{Field: "value", Err: errTimestampRange})
+		return failedValue(errTimestampRange)
 	}
 	v := dynamicScalar(KindTimestamp)
 	v.bits = uint64(ts)
@@ -440,9 +428,9 @@ func (v Value) TimeOfDay() (TimeOfDay, error) {
 	return TimeOfDay(int64(v.bits)), nil
 }
 
-// Inet returns a present inet.
-func (v Value) Inet() (netip.Addr, error) {
-	if err := v.require("Inet", KindInet); err != nil {
+// Addr returns a present inet, as AddrCodec decodes it.
+func (v Value) Addr() (netip.Addr, error) {
+	if err := v.require("Addr", KindInet); err != nil {
 		return netip.Addr{}, err
 	}
 	return v.inet, nil
@@ -475,8 +463,13 @@ func (v Value) Decimal() (Decimal, error) {
 	return Decimal{Scale: v.scale, Unscaled: n}, err
 }
 
-// Clone detaches a lazy aggregate by copying its encoded backing, without
-// decoding its children. Explicit input descriptors are cloned recursively.
+// Clone returns a copy of the value that holds no borrowed storage, so a
+// decoded value stays valid after its page is released; a value built by
+// ListValue, UDTValue or another constructor is copied with its elements,
+// fields and entries. A decoded collection, tuple or UDT is copied as its
+// encoded bytes, not decoded. Like DynamicRow.Clone, it panics with
+// ErrReleased when the value borrows bytes of a page that has been
+// released, as decoded text, blobs and collections do.
 func (v Value) Clone() Value {
 	if !bytesLease(v.bytes).IsZero() || v.bytes.Len() != 0 {
 		v.bytes = v.bytes.Clone()
@@ -505,8 +498,8 @@ func (v Value) Clone() Value {
 	return v
 }
 
-// ValueCodec checks and serializes the explicit variant selected by
-// Value.Type, and decodes any cell into a Value. A `codec=DynamicCodec`
+// ValueCodec encodes a Value whose Type matches the column's, and decodes
+// any cell into a Value. A `codec=DynamicCodec`
 // tag, its name before the thirteenth review pass, still names it.
 var ValueCodec Codec[Value] = dynamicCodec{}
 

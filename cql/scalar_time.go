@@ -152,7 +152,7 @@ func midnight(t time.Time) bool {
 }
 
 // errZeroTime is TimestampTimeCodec's error for the zero time.Time.
-var errZeroTime = errors.New("gocql: zero time.Time; bind a cql.Nullable[time.Time] or a nil *time.Time for NULL")
+var errZeroTime error = &ValidationError{Field: "timestamp", Err: errors.New("zero time.Time; bind a cql.Nullable[time.Time] or a nil *time.Time for NULL")}
 
 // TimeDurationCodec maps duration and time to time.Duration, the default
 // codec of time.Duration struct fields, which therefore map a CQL duration

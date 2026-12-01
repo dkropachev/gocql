@@ -45,8 +45,8 @@ var addressCodec = cql.MustCodecOf[address](cql.UDTName("example", "address"))
 func (address) CQLCodec() cql.Codec[address] { return addressCodec }
 
 func Example_userDefinedTypes() {
-	typ, err := cql.UDTType("example", "address", cql.ColumnSpec{Name: "street", Type: cql.TextType}, cql.ColumnSpec{Name: "number", Type: cql.IntType})
-	if err != nil {
+	typ := cql.UDTType("example", "address", cql.ColumnSpec{Name: "street", Type: cql.TextType}, cql.ColumnSpec{Name: "number", Type: cql.IntType})
+	if err := typ.Err(); err != nil {
 		log.Fatal(err)
 	}
 	encoded, err := cql.ValueOf(typ, addressCodec, address{"Main Street", 42})

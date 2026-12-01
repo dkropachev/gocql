@@ -28,8 +28,8 @@ func codecTestMust[T any](v T, err error) T {
 }
 func foundationScalar(t testing.TB, kind cql.Kind) cql.DataType {
 	t.Helper()
-	d, err := cql.ScalarType(kind)
-	if err != nil {
+	d := cql.ScalarType(kind)
+	if err := d.Err(); err != nil {
 		t.Fatal(err)
 	}
 	return d

@@ -48,7 +48,7 @@ func cloneField(v ValueField) ValueField {
 	return ValueField{Name: v.Name, Value: v.Value.Clone()}
 }
 func dynamicTestType(kind Kind) DataType {
-	return dynamicTestMust(ScalarType(kind))
+	return ScalarType(kind)
 }
 func dynamicTestHex(s string) []byte { return dynamicTestMust(hex.DecodeString(s)) }
 func dynamicTestDecode(t *testing.T, typ DataType, body []byte) Value {
@@ -179,7 +179,7 @@ func TestDynamic(t *testing.T) {
 			if trailing.State() != CellNull || !trailing.Type().Equal(text) {
 				t.Fatal("dynamic tuple row lost omitted trailing null")
 			}
-			udt := dynamicTestMust(UDTType("ks", "record", ColumnSpec{Name: "n", Type: integer}, ColumnSpec{Name: "s", Type: text}))
+			udt := UDTType("ks", "record", ColumnSpec{Name: "n", Type: integer}, ColumnSpec{Name: "s", Type: text})
 			encoded = dynamicTestMust(encodeValueBorrowed(udt, UDTEncoder(NamedDynamicParams, UDTName("ks", "record")), []ValueField{{Name: "s", Value: TextValue("borrowed")}, {Name: "n", Value: IntValue(2)}}))
 			lease := wire.NewLease(bytesChain(encoded.Bytes()), nil)
 			encoded.body = bytesView(bytesChain(encoded.body), wire.RefOf(lease))
@@ -427,7 +427,7 @@ func TestDynamic(t *testing.T) {
 		t.Run("AggregateWireAndMetadata", func(t *testing.T) {
 			integer, text := dynamicTestType(KindInt), dynamicTestType(KindText)
 			tuple := TupleType(text, integer)
-			udt := dynamicTestMust(UDTType("ks", "record", ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "number", Type: integer}))
+			udt := UDTType("ks", "record", ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "number", Type: integer})
 			fixed := VectorType(integer, 2)
 			pair := VectorValue(integer, IntValue(1), IntValue(2))
 			tests := []struct {
@@ -489,7 +489,7 @@ func TestDynamic(t *testing.T) {
 			if err := buildErr(UDTValue(udt, ValueField{Name: "name", Value: TextValue("a")}, ValueField{Name: "unknown", Value: IntValue(1)})); err == nil {
 				t.Fatal("unknown UDT field accepted")
 			}
-			other := dynamicTestMust(UDTType("ks", "other", ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "number", Type: integer}))
+			other := UDTType("ks", "other", ColumnSpec{Name: "name", Type: text}, ColumnSpec{Name: "number", Type: integer})
 			value := tests[4].value
 			if _, err := encodeValueBorrowed(other, ValueCodec, value); err == nil {
 				t.Fatal("wrong UDT identity accepted")
@@ -733,10 +733,10 @@ func TestDynamic(t *testing.T) {
 							t.Fatalf("UUID: %v", e)
 						}
 					case KindInet:
-						a, e := got.Inet()
-						b, _ := test.value.Inet()
+						a, e := got.Addr()
+						b, _ := test.value.Addr()
 						if e != nil || a != b {
-							t.Fatalf("Inet: %v", e)
+							t.Fatalf("Addr: %v", e)
 						}
 					case KindDuration:
 						a, e := got.Duration()
@@ -756,15 +756,6 @@ func TestDynamic(t *testing.T) {
 						}
 					}
 				})
-			}
-			legacy := dynamicTestType(Kind(0x000A))
-			encoded, err := encodeValueBorrowed(legacy, ValueCodec, TextValue("v"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			value, err := decodeValue(encoded, ValueCodec)
-			if err != nil || value.Type().Kind() != KindText {
-				t.Fatal("legacy text ID did not decode as text", err)
 			}
 			if _, err := IntValue(1).TextView(); err == nil {
 				t.Fatal("wrong accessor accepted")
@@ -840,7 +831,7 @@ func TestDynamic(t *testing.T) {
 			if err != nil || len(values) != 2 || values[1].State() != CellNull || !values[1].Type().Equal(text) {
 				t.Fatal("missing trailing tuple member did not retain typed null", err)
 			}
-			udt := dynamicTestMust(UDTType("ks", "record", ColumnSpec{Name: "x", Type: integer}, ColumnSpec{Name: "y", Type: text}))
+			udt := UDTType("ks", "record", ColumnSpec{Name: "x", Type: integer}, ColumnSpec{Name: "y", Type: text})
 			omitted := dynamicTestDecode(t, udt, nil)
 			fields, err := dynamicTestCollect(omitted.Fields(), cloneField)
 			if err != nil || len(fields) != 2 || fields[0].Value.State() != CellNull || fields[1].Value.State() != CellNull {

@@ -250,9 +250,9 @@ type udtPerson struct {
 // name none, and inside an enclosing struct through WithCodec.
 func TestCodecOfUDT(t *testing.T) {
 	address := func(keyspace string) DataType {
-		return CodecTestMust(UDTType(keyspace, "address",
+		return UDTType(keyspace, "address",
 			ColumnSpec{Name: "street", Type: rowTestType(t, KindText)},
-			ColumnSpec{Name: "zip_code", Type: rowTestType(t, KindInt)}))
+			ColumnSpec{Name: "zip_code", Type: rowTestType(t, KindInt)})
 	}
 	value := udtPerson{Name: "n", Address: udtAddress{Street: "s", ZipCode: 12345}}
 	for _, keyspace := range []string{"ks1", "ks2"} {
@@ -270,7 +270,7 @@ func TestCodecOfUDT(t *testing.T) {
 	if err := codec.CheckType(address("ks2")); err == nil {
 		t.Fatal("a codec naming ks1 accepted the UDT of ks2")
 	}
-	other := CodecTestMust(UDTType("ks1", "other", ColumnSpec{Name: "street", Type: rowTestType(t, KindText)}, ColumnSpec{Name: "zip_code", Type: rowTestType(t, KindInt)}))
+	other := UDTType("ks1", "other", ColumnSpec{Name: "street", Type: rowTestType(t, KindText)}, ColumnSpec{Name: "zip_code", Type: rowTestType(t, KindInt)})
 	if err := MustCodecOf[udtAddress](UDTName("", "address")).CheckType(other); err == nil {
 		t.Fatal("accepted a UDT of another name")
 	}
@@ -282,7 +282,7 @@ func TestCodecOfUDT(t *testing.T) {
 		t.Fatal("zero options rejected a UDT:", err)
 	}
 	// The struct's fields and the UDT's must match unless options relax it.
-	narrow := CodecTestMust(UDTType("ks1", "address", ColumnSpec{Name: "street", Type: rowTestType(t, KindText)}))
+	narrow := UDTType("ks1", "address", ColumnSpec{Name: "street", Type: rowTestType(t, KindText)})
 	if err := codec.CheckType(narrow); err == nil {
 		t.Fatal("accepted a UDT without a struct field's field")
 	}
@@ -314,9 +314,9 @@ func TestTupleCodec(t *testing.T) {
 // WithCodec of a UDT codec also maps []T, *T and map values of T, and
 // CodecOf takes IgnoreUnknownFields for extra UDT fields.
 func TestUDTCodecCollections(t *testing.T) {
-	address := CodecTestMust(UDTType("ks", "address",
+	address := UDTType("ks", "address",
 		ColumnSpec{Name: "street", Type: rowTestType(t, KindText)},
-		ColumnSpec{Name: "zip_code", Type: rowTestType(t, KindInt)}))
+		ColumnSpec{Name: "zip_code", Type: rowTestType(t, KindInt)})
 	type holder struct {
 		List []udtAddress
 		Set  []udtAddress
@@ -342,10 +342,10 @@ func TestUDTCodecCollections(t *testing.T) {
 	}
 
 	// A UDT with a field the struct has not.
-	wide := CodecTestMust(UDTType("ks", "address",
+	wide := UDTType("ks", "address",
 		ColumnSpec{Name: "street", Type: rowTestType(t, KindText)},
 		ColumnSpec{Name: "zip_code", Type: rowTestType(t, KindInt)},
-		ColumnSpec{Name: "country", Type: rowTestType(t, KindText)}))
+		ColumnSpec{Name: "country", Type: rowTestType(t, KindText)})
 	if err := MustCodecOf[udtAddress]().CheckType(wide); err == nil {
 		t.Fatal("accepted an extra UDT field")
 	}

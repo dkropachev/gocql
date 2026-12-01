@@ -4,7 +4,6 @@
 package cql
 
 import (
-	"fmt"
 	"time"
 )
 
@@ -80,10 +79,10 @@ func (d *Duration) UnmarshalText(text []byte) error {
 
 // TimeDuration returns d as a time.Duration, as TimeDurationCodec decodes
 // it. It fails for a duration with months or days, whose length in time
-// depends on the calendar.
+// depends on the calendar, with a ValidationError.
 func (d Duration) TimeDuration() (time.Duration, error) {
 	if d.Months != 0 || d.Days != 0 {
-		return 0, fmt.Errorf("gocql: duration %s has months or days, which time.Duration cannot hold", d)
+		return 0, typeValidation("duration", "%s has months or days, which time.Duration cannot hold", d)
 	}
 	return time.Duration(d.Nanoseconds), nil
 }

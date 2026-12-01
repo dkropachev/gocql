@@ -65,7 +65,7 @@ func TimeOfDayFromTime(t time.Time) TimeOfDay {
 func (t TimeOfDay) TimeDuration() time.Duration { return time.Duration(t) }
 
 // errDateRange is the error for a date outside the CQL date range.
-var errDateRange = errors.New("gocql: calendar date outside CQL date range")
+var errDateRange error = &ValidationError{Field: "date", Err: errors.New("calendar date outside CQL date range")}
 
 // Time returns midnight UTC of the date.
 func (d Date) Time() time.Time { return time.Unix(int64(d)*86400, 0).UTC() }
@@ -88,7 +88,7 @@ func TimestampFromTime(t time.Time) Timestamp {
 
 // errTimestampRange is the error for a time outside the int64 millisecond
 // range.
-var errTimestampRange = errors.New("gocql: timestamp outside int64 millisecond range")
+var errTimestampRange error = &ValidationError{Field: "timestamp", Err: errors.New("outside int64 millisecond range")}
 
 // timestampFromTime is TimestampFromTime, false outside the int64
 // millisecond range.

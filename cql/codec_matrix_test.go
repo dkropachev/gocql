@@ -283,8 +283,6 @@ func TestCodecMatrix(t *testing.T) {
 	str.paths = matrixDecoders[string]
 	asciiStr := matrixOf("ascii/string", cql.KindASCII, cql.StringCodec, cql.KindBlob, "plain")
 	asciiStr.emptyDecodes, asciiStr.noEmptyCodec, asciiStr.badValues = true, true, []string{"é"}
-	varcharStr := matrixOf("legacy-text/string", cql.Kind(0x000A), cql.StringCodec, cql.KindBlob, "v")
-	varcharStr.emptyDecodes, varcharStr.noEmptyCodec = true, true
 	blob := matrixOf("blob/Bytes", cql.KindBlob, cql.BytesViewCodec, cql.KindText, cql.BorrowBytes([]byte{1, 2, 3}))
 	blob.emptyDecodes, blob.noEmptyCodec, blob.equal = true, true, bytesEq
 	byteSlice := matrixOf("blob/[]byte", cql.KindBlob, cql.ByteSliceCodec, cql.KindText, []byte{1, 2, 3})
@@ -344,12 +342,12 @@ func TestCodecMatrix(t *testing.T) {
 		paths:  matrixDecoders[cql.Pair[int32, string]],
 	}
 
-	udtType := mustMatrixType(cql.UDTType("ks", "pair", cql.ColumnSpec{Name: "first", Type: intType}, cql.ColumnSpec{Name: "second", Type: textType}))
+	udtType := cql.UDTType("ks", "pair", cql.ColumnSpec{Name: "first", Type: intType}, cql.ColumnSpec{Name: "second", Type: textType})
 	udtOpts, err := cql.UDTNameOf(udtType)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrongUDT := mustMatrixType(cql.UDTType("ks", "other", cql.ColumnSpec{Name: "first", Type: intType}, cql.ColumnSpec{Name: "second", Type: textType}))
+	wrongUDT := cql.UDTType("ks", "other", cql.ColumnSpec{Name: "first", Type: intType}, cql.ColumnSpec{Name: "second", Type: textType})
 	udt := codecMatrix[cql.Pair[int32, string]]{
 		label: "udt/Pair", typ: udtType, wrongType: wrongUDT,
 		enc: cql.UDTEncoder(cql.Params(cql.Param("first", cql.Int32Codec, func(p cql.Pair[int32, string]) int32 { return p.First }),
@@ -370,7 +368,7 @@ func TestCodecMatrix(t *testing.T) {
 		i32,
 		matrixOf("bigint/int64", cql.KindBigInt, cql.Int64Codec, cql.KindDouble, math.MinInt64, 0, math.MaxInt64),
 		counter,
-		f32, f64, str, asciiStr, varcharStr, text, ascii, blob, byteSlice, varint, decimal,
+		f32, f64, str, asciiStr, text, ascii, blob, byteSlice, varint, decimal,
 		matrixOf("date/Date", cql.KindDate, cql.DateCodec, cql.KindInt, math.MinInt32, 0, math.MaxInt32),
 		timeOfDay,
 		matrixOf("timestamp/Timestamp", cql.KindTimestamp, cql.TimestampCodec, cql.KindInt, math.MinInt64, 0, math.MaxInt64),
@@ -405,14 +403,7 @@ func matrixBytes(t *testing.T, chain wire.Chain) []byte {
 	return buf
 }
 
-func matrixType(kind cql.Kind) cql.DataType { return mustMatrixType(cql.ScalarType(kind)) }
-
-func mustMatrixType(t cql.DataType, err error) cql.DataType {
-	if err != nil {
-		panic(err)
-	}
-	return t
-}
+func matrixType(kind cql.Kind) cql.DataType { return cql.ScalarType(kind) }
 
 // wantColumnError fails t unless err is a CodecError for column index at
 // stage.

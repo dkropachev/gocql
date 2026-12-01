@@ -14,14 +14,15 @@ import (
 // ParseDate parses a date in the YYYY-MM-DD form CQL accepts as a literal and
 // Date.String prints. The year may have a sign and more than four digits,
 // such as -0001-01-01 or +12345-06-07, for dates outside years 1 to 9999.
+// It fails with a ValidationError.
 func ParseDate(s string) (Date, error) {
 	year, month, day, ok := parseDateParts(s)
 	if !ok {
-		return 0, fmt.Errorf("gocql: invalid date %q; want YYYY-MM-DD", s)
+		return 0, typeValidation("date", "%q; want YYYY-MM-DD", s)
 	}
 	t := time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
 	if t.Day() != day || int(t.Month()) != month {
-		return 0, fmt.Errorf("gocql: invalid date %q: no such day", s)
+		return 0, typeValidation("date", "%q: no such day", s)
 	}
 	d, ok := dateFromTime(t)
 	if !ok {
@@ -58,9 +59,10 @@ func parseDateParts(s string) (year, month, day int, ok bool) {
 // ParseTimeOfDay parses a time of day in the HH:MM:SS[.fffffffff] form CQL
 // accepts as a literal and TimeOfDay.String prints, with up to nine
 // fractional digits; HH:MM is accepted too.
+// It fails with a ValidationError.
 func ParseTimeOfDay(s string) (TimeOfDay, error) {
 	bad := func() (TimeOfDay, error) {
-		return 0, fmt.Errorf("gocql: invalid time %q; want HH:MM:SS[.fffffffff]", s)
+		return 0, typeValidation("time", "%q; want HH:MM:SS[.fffffffff]", s)
 	}
 	clock, fraction, hasFraction := strings.Cut(s, ".")
 	parts := strings.Split(clock, ":")
@@ -115,9 +117,10 @@ var timestampLayouts = []string{
 // without a zone is UTC, as Timestamp.String prints one. A fraction finer
 // than a millisecond, which a timestamp cannot hold, is rejected rather than
 // truncated.
+// It fails with a ValidationError.
 func ParseTimestamp(s string) (Timestamp, error) {
 	bad := func(reason string) (Timestamp, error) {
-		return 0, fmt.Errorf("gocql: invalid timestamp %q: %s", s, reason)
+		return 0, typeValidation("timestamp", "%q: %s", s, reason)
 	}
 	body, loc := s, time.UTC
 	if strings.HasSuffix(body, "Z") {
@@ -164,9 +167,10 @@ func ParseTimestamp(s string) (Timestamp, error) {
 // case too); ISO 8601 designators, such as P1Y2M3DT4H5M6S or P2W; and the
 // ISO 8601 alternative form, P0001-02-03T04:05:06. A leading minus negates
 // the whole duration. Each component must fit Duration's fields.
+// It fails with a ValidationError.
 func ParseDuration(s string) (Duration, error) {
 	bad := func(reason string) (Duration, error) {
-		return Duration{}, fmt.Errorf("gocql: invalid duration %q: %s", s, reason)
+		return Duration{}, typeValidation("duration", "%q: %s", s, reason)
 	}
 	body := s
 	negative := strings.HasPrefix(body, "-")

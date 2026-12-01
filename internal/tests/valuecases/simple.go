@@ -494,7 +494,7 @@ var simpleTypesCases = SimpleTypes{
 	},
 	{
 		CQLName: "text",
-		CQLType: 0x000A,
+		CQLType: 0x000D,
 		Cases: []SimpleTypeCase{
 			{
 				Name: "val",

@@ -38,10 +38,10 @@ type Address struct {
 // the codec maps Address fields of an enclosing struct; an empty keyspace
 // matches the UDT in any keyspace.
 func ExampleCodecOf_udtName() {
-	typ, err := cql.UDTType("app", "address",
+	typ := cql.UDTType("app", "address",
 		cql.ColumnSpec{Name: "street", Type: cql.TextType},
 		cql.ColumnSpec{Name: "zip_code", Type: cql.IntType})
-	if err != nil {
+	if err := typ.Err(); err != nil {
 		log.Fatal(err)
 	}
 	address := cql.MustCodecOf[Address](cql.UDTName("", "address"))
@@ -67,10 +67,10 @@ func ExampleCodecOf_udtName() {
 // A struct with no codec of its own maps a UDT by field name, or a tuple by
 // position, whichever the column is, so a struct field needs no option.
 func ExampleCodecOf_struct() {
-	udt, err := cql.UDTType("app", "address",
+	udt := cql.UDTType("app", "address",
 		cql.ColumnSpec{Name: "street", Type: cql.TextType},
 		cql.ColumnSpec{Name: "zip_code", Type: cql.IntType})
-	if err != nil {
+	if err := udt.Err(); err != nil {
 		log.Fatal(err)
 	}
 	tuple := cql.TupleType(cql.TextType, cql.IntType)

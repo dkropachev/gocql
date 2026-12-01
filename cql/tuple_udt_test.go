@@ -150,7 +150,7 @@ func TestTupleUDT(t *testing.T) {
 	})
 	t.Run("UDTDecoder", func(t *testing.T) {
 		t.Run("IgnoredSuffixValidatesFraming", func(t *testing.T) {
-			typ, _ := UDTType("ks", "record", ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)}, ColumnSpec{Name: "ignored", Type: rowTestType(t, KindBlob)})
+			typ := UDTType("ks", "record", ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)}, ColumnSpec{Name: "ignored", Type: rowTestType(t, KindBlob)})
 			decoder := UDTDecoder(Row(Column("id", Int32Codec, func(v *int32) *int32 { return v })), UDTName("ks", "record"), IgnoreUnknownFields())
 			for _, bad := range []string{"000000040000000700", "00000004000000070000000401", "0000000400000007fffffffe", "0000000400000007ffffffff00"} {
 				body, _ := hex.DecodeString(bad)
@@ -164,7 +164,7 @@ func TestTupleUDT(t *testing.T) {
 				ID   int32
 				Body Text
 			}
-			typ, _ := UDTType("ks", "record", ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)}, ColumnSpec{Name: "body", Type: rowTestType(t, KindText)})
+			typ := UDTType("ks", "record", ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)}, ColumnSpec{Name: "body", Type: rowTestType(t, KindText)})
 			rows := Row(
 				Column("id", Int32Codec, func(v *record) *int32 { return &v.ID }),
 				Column("body", TextViewCodec, func(v *record) *Text { return &v.Body }),
@@ -198,7 +198,7 @@ func TestTupleUDT(t *testing.T) {
 				Missing int32
 			}
 			integer, text := rowTestType(t, KindInt), rowTestType(t, KindText)
-			typ, _ := UDTType("ks", "record", ColumnSpec{Name: "body", Type: text}, ColumnSpec{Name: "extra", Type: integer}, ColumnSpec{Name: "id", Type: integer})
+			typ := UDTType("ks", "record", ColumnSpec{Name: "body", Type: text}, ColumnSpec{Name: "extra", Type: integer}, ColumnSpec{Name: "id", Type: integer})
 			params := Params(
 				Param("id", Int32Codec, func(v record) int32 { return v.ID }),
 				Param("body", TextViewCodec, func(v record) Text { return v.Body }),
@@ -244,14 +244,14 @@ func TestTupleUDT(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			other, _ := UDTType("other", "record", columnSlice(typ.Fields())...)
+			other := UDTType("other", "record", columnSlice(typ.Fields())...)
 			if _, err := bound.Decode(valueReaderFromLease(other, CellPresent, bytesChain(encoded.body), nil)); err == nil {
 				t.Fatal("compiled UDT accepted different identity")
 			}
 		})
 	})
 	t.Run("UDTEncoder", func(t *testing.T) {
-		typ := CodecTestMust(UDTType("ks", "record", ColumnSpec{Name: "v", Type: FoundationScalar(t, KindInt)}))
+		typ := UDTType("ks", "record", ColumnSpec{Name: "v", Type: FoundationScalar(t, KindInt)})
 		params := Params(Param("v", Int32Codec, func(v int32) int32 { return v }))
 		rows := Row(Column("v", Int32Codec, func(v *int32) *int32 { return v }))
 		for _, options := range []StructOption{UDTName("other", ""), UDTName("other", "record"), UDTName("ks", "wrong")} {
@@ -265,8 +265,8 @@ func TestTupleUDT(t *testing.T) {
 	})
 	t.Run("UDTName", func(t *testing.T) {
 		t.Run("ForDerivesIdentity", func(t *testing.T) {
-			typ, err := UDTType("ks", "record", ColumnSpec{Name: "id", Type: IntType})
-			if err != nil {
+			typ := UDTType("ks", "record", ColumnSpec{Name: "id", Type: IntType})
+			if err := typ.Err(); err != nil {
 				t.Fatal(err)
 			}
 			options, err := UDTNameOf(typ)
@@ -284,7 +284,7 @@ func TestTupleUDT(t *testing.T) {
 		})
 		t.Run("PropagateThroughComposition", func(t *testing.T) {
 			integer := rowTestType(t, KindInt)
-			typ, _ := UDTType("ks", "record", ColumnSpec{Name: "id", Type: integer}, ColumnSpec{Name: "extra", Type: integer})
+			typ := UDTType("ks", "record", ColumnSpec{Name: "id", Type: integer}, ColumnSpec{Name: "extra", Type: integer})
 			options := []StructOption{UDTName("ks", "record"), IgnoreUnknownFields()}
 			params := ConvertParams(Params(Param("id", Int32Codec, func(v int32) int32 { return v })), func(v int64) (int32, error) { return int32(v), nil })
 			rows := ConvertRows(Row(Column("id", Int32Codec, func(v *int32) *int32 { return v })), func(v int32) (int64, error) { return int64(v), nil }, func(v int64) int64 { return v })

@@ -51,7 +51,7 @@ func streamGrowRow[R any](t testing.TB, columns Columns, plan CompiledStreamRow[
 // map[K]struct{}, nested slices, pointer and Nullable elements, and structs
 // as UDTs or tuples inside slices and maps, reusing storage between rows.
 func TestStreamRowOfDerived(t *testing.T) {
-	address := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
+	address := UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType})
 	columns := NewColumns(
 		ColumnSpec{Name: "id", Type: BigIntType},
 		ColumnSpec{Name: "m", Type: MapType(TextType, TextType)},
@@ -230,7 +230,7 @@ type fourteenthResetRow struct {
 // of a derived stream mapping reset every form of field: pointers, maps,
 // slices, Nullable and a struct inside itself.
 func TestStreamRowOfDerivedReset(t *testing.T) {
-	address := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
+	address := UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType})
 	columns := NewColumns(
 		ColumnSpec{Name: "id", Type: BigIntType},
 		ColumnSpec{Name: "p", Type: address},

@@ -34,10 +34,11 @@ type Decimal struct {
 }
 
 // VarintFromBytes returns the Varint of a nonempty signed two's-complement
-// big-endian representation, such as a varint cell's body. It copies b.
+// big-endian representation, such as a varint cell's body. It copies b, and
+// fails with a ValidationError for an empty b.
 func VarintFromBytes(b []byte) (Varint, error) {
 	if len(b) == 0 {
-		return Varint{}, errors.New("gocql: varint requires at least one byte")
+		return Varint{}, typeValidation("varint", "no bytes, want at least one")
 	}
 	return varintFromCanonical(BorrowBytes(b))
 }

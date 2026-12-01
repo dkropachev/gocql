@@ -98,7 +98,7 @@ func TestTypes(t *testing.T) {
 				cassandraWrite(t, session, fmt.Sprintf("INSERT INTO %s(ip,name) VALUES(?,?)", table), cql.InetValue(want), cql.TextValue("Test IP"))
 				for i := 0; i < 2; i++ {
 					row := cassandraRead(t, session, "SELECT ip FROM "+table)
-					got, err := cassandraField(t, row, "ip").Inet()
+					got, err := cassandraField(t, row, "ip").Addr()
 					require.NoError(t, err)
 					require.Equal(t, want.String(), got.String())
 					require.Equal(t, want, got)
@@ -164,8 +164,8 @@ func TestTypes(t *testing.T) {
 					for _, vc := range tc.Cases {
 						for _, lc := range vc.LangCases {
 							t.Run(vc.Name+"/"+lc.LangType, func(t *testing.T) {
-								typ, err := cql.ScalarType(cql.Kind(tc.CQLType))
-								if err != nil {
+								typ := cql.ScalarType(cql.Kind(tc.CQLType))
+								if err := typ.Err(); err != nil {
 									t.Fatal(err)
 								}
 								value, err := serializationFixtureValue(cql.Kind(tc.CQLType), lc.Value)
@@ -197,8 +197,8 @@ func TestTypes(t *testing.T) {
 					for _, vc := range tc.Cases {
 						for _, lc := range vc.LangCases {
 							t.Run(vc.Name+"/"+lc.LangType, func(t *testing.T) {
-								typ, err := cql.ScalarType(cql.Kind(tc.CQLType))
-								if err != nil {
+								typ := cql.ScalarType(cql.Kind(tc.CQLType))
+								if err := typ.Err(); err != nil {
 									t.Fatal(err)
 								}
 								state := cql.CellPresent

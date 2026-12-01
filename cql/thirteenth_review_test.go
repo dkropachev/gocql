@@ -33,13 +33,13 @@ func (thirteenthUDTOnly) CQLCodec() Codec[thirteenthUDTOnly] {
 // removed UDTCodecOf and TupleCodecOf, applying each to the struct it maps
 // by its fields.
 func TestCodecOfRecordOptions(t *testing.T) {
-	udt := CodecTestMust(UDTType("ks", "address",
-		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
-	other := CodecTestMust(UDTType("ks", "place",
-		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
-	wide := CodecTestMust(UDTType("ks", "address",
-		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}, ColumnSpec{Name: "city", Type: TextType}))
-	narrow := CodecTestMust(UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType}))
+	udt := UDTType("ks", "address",
+		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType})
+	other := UDTType("ks", "place",
+		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType})
+	wide := UDTType("ks", "address",
+		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}, ColumnSpec{Name: "city", Type: TextType})
+	narrow := UDTType("ks", "address", ColumnSpec{Name: "street", Type: TextType})
 	tuple := TupleType(TextType, IntType)
 	var verr *ValidationError
 
@@ -101,7 +101,7 @@ func TestCodecOfRecordOptions(t *testing.T) {
 		t.Fatal("UDTName skipped a list element")
 	}
 	type outer struct{ Home thirteenthAddress }
-	outerType := CodecTestMust(UDTType("ks", "outer", ColumnSpec{Name: "home", Type: other}))
+	outerType := UDTType("ks", "outer", ColumnSpec{Name: "home", Type: other})
 	if err := MustCodecOf[outer](UDTName("", "outer")).CheckType(outerType); err != nil {
 		t.Fatalf("UDTName reached a nested struct: %v", err)
 	}
@@ -130,8 +130,8 @@ func TestCodecOfRecordOptions(t *testing.T) {
 
 // TestUDTCodecOptions checks UDTCodec's options.
 func TestUDTCodecOptions(t *testing.T) {
-	udt := CodecTestMust(UDTType("ks", "address",
-		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType}))
+	udt := UDTType("ks", "address",
+		ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType})
 	codec := UDTCodec(ParamsOf[thirteenthAddress](), RowOf[thirteenthAddress](), UDTName("ks", "address"))
 	if err := codec.CheckType(udt); err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestTimestampValueDeferred(t *testing.T) {
 // the collection DataType constructors report a mismatch when the value or
 // type is used, not when it is built.
 func TestDeferredConstructors(t *testing.T) {
-	udt := CodecTestMust(UDTType("ks", "u", ColumnSpec{Name: "a", Type: IntType}))
+	udt := UDTType("ks", "u", ColumnSpec{Name: "a", Type: IntType})
 	tuple := TupleType(IntType, TextType)
 	for name, v := range map[string]Value{
 		"list element":    ListValue(IntType, TextValue("x")),
@@ -264,7 +264,7 @@ func TestDeferredConstructors(t *testing.T) {
 // TestValueAny checks the Go type Any returns for each kind.
 func TestValueAny(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 6_000_000, time.UTC)
-	udt := CodecTestMust(UDTType("ks", "u", ColumnSpec{Name: "a", Type: IntType}, ColumnSpec{Name: "b", Type: TextType}))
+	udt := UDTType("ks", "u", ColumnSpec{Name: "a", Type: IntType}, ColumnSpec{Name: "b", Type: TextType})
 	for _, tc := range []struct {
 		v    Value
 		want any
@@ -497,8 +497,8 @@ func TestWithNamedCodec(t *testing.T) {
 	type udt struct {
 		N int32 `cql:"n,codec=myInt"`
 	}
-	typ, err := UDTType("ks", "u", ColumnSpec{Name: "n", Type: IntType})
-	if err != nil {
+	typ := UDTType("ks", "u", ColumnSpec{Name: "n", Type: IntType})
+	if err := typ.Err(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := CodecOf[udt](); err == nil || !strings.Contains(err.Error(), "WithNamedCodec") {
@@ -550,8 +550,8 @@ func TestStructMappingStrictness(t *testing.T) {
 	if _, err := StreamRowOf[row](IgnoreUnknownFields()).Compile(extra); err != nil {
 		t.Error(err)
 	}
-	narrow, err := UDTType("ks", "r", ColumnSpec{Name: "id", Type: IntType})
-	if err != nil {
+	narrow := UDTType("ks", "r", ColumnSpec{Name: "id", Type: IntType})
+	if err := narrow.Err(); err != nil {
 		t.Fatal(err)
 	}
 	if err := MustCodecOf[row]().CheckType(narrow); err == nil {

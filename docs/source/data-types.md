@@ -1,8 +1,9 @@
 # Typed codecs
 
 Use immutable `DataType` and `Columns` descriptors. `ScalarType`, `ListType`,
-`SetType`, `MapType`, `TupleType`, `UDTType` and `VectorType` construct them;
-predeclared scalars such as `TextType` and `IntType` need no error check.
+`SetType`, `MapType`, `TupleType`, `UDTType` and `VectorType` construct them
+without returning an error; predeclared scalars such as `TextType` and
+`IntType` are `ScalarType` of their kind.
 `ParseDataType("map<text, frozen<list<int>>>")` parses a type as CQL writes
 it; a user-defined type needs its fields, so it is built with `UDTType` or
 read from metadata.
@@ -74,10 +75,12 @@ takes a `Date`, which `Value.Date` returns and `DateFromTime` converts from a
 `TimeOfDay.TimeDuration` returns the time since midnight as a
 `time.Duration` (`Duration` is the CQL duration type).
 `BigIntValue` also binds a counter. `NullValue()` and `UnsetValue()` have no
-type: they bind NULL or UNSET of whatever type the marker has. Accessors such
+type: they bind NULL or UNSET of whatever type the marker has, and
+`NullValue()` a NULL tuple or UDT member; a list or set element and a map key
+or value cannot be NULL. Accessors such
 as `Int64`, `Float64`, `Text` and `Time` read a present value; `Int64` reads
 the integer kinds and a varint that fits, and `Time` and `TimeOfDay` a date,
-time or timestamp; `Text` copies
+time or timestamp; `Addr` reads an inet as a `netip.Addr`; `Text` copies
 text into a string and `TextView` borrows it; `Len`, `At(i)` and
 `Field(name)` read a collection's size, a tuple member or a list, set or
 vector element, and a UDT's field, each `At` or `Field` of a decoded value
@@ -93,16 +96,16 @@ a list, set, vector or tuple, `map[string]any` for a UDT and
 map cannot hold; NULL is nil.
 `ListValue`, `SetValue` and `VectorValue` take the element type and the
 values: `cql.ListValue(cql.TextType, cql.TextValue("a"))`; `MapValue` takes
-the key and value types and the entries, and `TupleValue` and `UDTValue` the
+the key and value types and the entries, each a `ValueEntry`, which is
+`cql.Entry[cql.Value, cql.Value]`, and `TupleValue` and `UDTValue` the
 type and the members. `UDTValue` may name some of the fields, in any order;
-the others bind NULL. These constructors, `EmptyValue`, and `ListType`,
-`SetType`, `MapType`, `TupleType` and `VectorType` return no error either: a
-value or type they cannot build, such as a list of an element of another
-type, is invalid, of `KindInvalid`, and binding it, its accessors and
+the others bind NULL. These constructors, `EmptyValue`, and the type constructors return no error
+either: a value or type they cannot build, such as a list of an element of
+another type, a UDT with a repeated field name or `ScalarType(cql.KindList)`,
+is invalid, of `KindInvalid`, and binding it, its accessors and
 `ValueAs` fail with the reason, which `Value.Err` and `DataType.Err` return
 (nil for a valid value or type, `NullValue` and `UnsetValue`) and `String`
-prints as `<invalid: reason>`. `UDTType` still returns an error for an empty or
-repeated name. A dynamic value binds a marker or member by the rules
+prints as `<invalid: reason>`. A dynamic value binds a marker or member by the rules
 of the typed codecs: an integer, varint included, binds any integer type and a float either
 float type, checking the range when it is encoded; text and ascii bind each
 other, validated for the marker's kind; and a UDT value binds its UDT after
@@ -121,7 +124,10 @@ their 16 bytes, which puts the timestamp's low bits first. A `Varint`, and
 so a `Decimal`, owns its bytes: a decoded one outlives its response, and two
 of one integer are `==`; `VarintViewCodec` reads a varint's bytes without
 copying them. `ParseDecimal` reads a decimal as `Decimal.String` prints it, and
-`Decimal.Rat` returns its exact value. `Duration.TimeDuration` and
+`Decimal.Rat` returns its exact value. `ParseUUID`, `UUIDFromBytes`, the
+`TimeUUID` constructors, `ParseDate`, `ParseTimeOfDay`, `ParseTimestamp`,
+`ParseDuration`, `ParseVarint`, `ParseDecimal`, `VarintFromBytes` and
+`Duration.TimeDuration` fail with a `cql.ValidationError`. `Duration.TimeDuration` and
 `DurationFromTimeDuration` convert a duration without months or days to and
 from `time.Duration`. `DateFromTime`, which takes the calendar date in the
 time's own location, and `TimestampFromTime` do not fail: a time outside the
@@ -132,7 +138,9 @@ session, `ValueOf(typ, enc, v)` encodes a typed value into a dynamic `Value`
 and `ValueAs(v, dec)` decodes one with a typed decoder, with the codec
 implementation execution uses; a `Value` owns what `ValueOf` encodes. A
 decoder sees an empty value as a response holds it, CellPresent with an empty
-body. Explicit owned conversion/Clone detaches payloads. Custom codecs use checked reader/writer
+body. `Value.Clone` copies a decoded value out of its page, so it outlives
+the response; like `DynamicRow.Clone`, it panics with `ErrReleased` once the
+page it borrows is released. Custom codecs use checked reader/writer
 interfaces and preserve metadata validation and lifetime rules.
 
 Streaming has separate `cql.StreamDecoder` and `cql.StreamRowDecoder` plans; these

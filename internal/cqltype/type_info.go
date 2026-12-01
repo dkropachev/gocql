@@ -91,7 +91,7 @@ func dataTypeFromInfoDepth(info TypeInfo, depth int) (cql.DataType, error) {
 			}
 			fields[i] = cql.ColumnSpec{Name: f.Name, Type: v}
 		}
-		return cql.UDTType(t.KeySpace, t.Name, fields...)
+		return Checked(cql.UDTType(t.KeySpace, t.Name, fields...))
 	case VectorType:
 		if t.Dimensions <= 0 || t.Dimensions > math.MaxUint16 {
 			return cql.DataType{}, TypeValidation("dimension", "invalid vector dimension %d", t.Dimensions)
@@ -102,7 +102,7 @@ func dataTypeFromInfoDepth(info TypeInfo, depth int) (cql.DataType, error) {
 		}
 		return Checked(cql.VectorType(e, uint16(t.Dimensions)))
 	default:
-		return cql.ScalarType(info.Type())
+		return Checked(cql.ScalarType(info.Type()))
 	}
 }
 

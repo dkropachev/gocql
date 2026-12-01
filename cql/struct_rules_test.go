@@ -231,8 +231,8 @@ func TestStructMappingRules(t *testing.T) {
 
 func ruleType(t *testing.T, kind cql.Kind) cql.DataType {
 	t.Helper()
-	typ, err := cql.ScalarType(kind)
-	if err != nil {
+	typ := cql.ScalarType(kind)
+	if err := typ.Err(); err != nil {
 		t.Fatal(err)
 	}
 	return typ

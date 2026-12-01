@@ -255,8 +255,8 @@ func assertSerializationValue(t testing.TB, want, got cql.Value) {
 		b, f := got.UUID()
 		equal = e == nil && f == nil && a == b
 	case cql.KindInet:
-		a, e := want.Inet()
-		b, f := got.Inet()
+		a, e := want.Addr()
+		b, f := got.Addr()
 		equal = e == nil && f == nil && a == b
 	case cql.KindDuration:
 		a, e := want.Duration()
@@ -338,13 +338,9 @@ func assertSerializationValue(t testing.TB, want, got cql.Value) {
 // serializationFixtureValue translates only the finite historical scalar corpus.
 // Conversions are explicit fixture setup, outside driver binding and decoding.
 func serializationFixtureValue(kind cql.Kind, input any) (cql.Value, error) {
-	typ, err := cql.ScalarType(kind)
-	if err != nil {
+	if err := cql.ScalarType(kind).Err(); err != nil {
 		return cql.Value{}, err
 	}
-	// The corpus still names text by its pre-v3 wire ID 0x000A, which
-	// ScalarType maps to KindText; switch on the resolved kind.
-	kind = typ.Kind()
 	null := func() (cql.Value, error) { return cql.NullValue(), nil }
 	switch v := input.(type) {
 	case *bool:
