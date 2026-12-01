@@ -262,3 +262,10 @@ with `SameSchema`, needs its `PartitionKey`, `ClusteringColumns` and
 `OrderedColumns` filled to agree with `Columns`. A `metadata.NewTable` that
 derives them from the columns' kinds and positions would remove the
 bookkeeping. Deferred as a compatible addition.
+
+## A contact point flag on endpoint.Peer
+
+A `Translator` tells a contact point that has not been discovered yet by its
+zero `Peer.HostID`, as `ExampleAddress` does. A `Peer.ContactPoint` field
+would name the case outright. Deferred as a compatible addition; the zero
+host ID already carries the information.

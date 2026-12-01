@@ -1356,7 +1356,7 @@ package endpoint
 	type endpoint.DialerFunc func(ctx context.Context, target endpoint.DialTarget) (net.Conn, error)
 		endpoint.DialerFunc method (T) DialContext(ctx context.Context, target endpoint.DialTarget) (net.Conn, error)
 	func endpoint.MapAddrPortTranslator(addrs map[net/netip.AddrPort]endpoint.Address) endpoint.Translator
-	func endpoint.MapTranslator(addrs map[net/netip.Addr]net/netip.Addr) endpoint.Translator
+	func endpoint.MapTranslator(addrs map[net/netip.Addr]string) endpoint.Translator
 	type endpoint.Peer struct
 		endpoint.Peer field RPCAddress net/netip.AddrPort
 		endpoint.Peer field BroadcastAddress net/netip.Addr

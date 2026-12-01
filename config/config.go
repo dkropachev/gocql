@@ -663,7 +663,8 @@ func (b *ConfigBuilder) WithErrorStatementText(maxBytes int) *ConfigBuilder {
 }
 
 // String lists the effective settings. Credentials and TLS material are not
-// printed.
+// printed, and a custom dialer, resolver or reconnect policy is named by its
+// type only.
 func (c Config) String() string {
 	if c.settings == nil {
 		return "config.Config{}"
@@ -676,8 +677,15 @@ func (c Config) String() string {
 	fmt.Fprintf(&w, " address translator=%t client routes=%d", s.AddressTranslator != nil, clientRouteCount(s.ClientRoutes))
 	fmt.Fprintf(&w, " connect timeout=%v dns timeout=%v read stall timeout=%v write stall timeout=%v", s.ConnectTimeout, s.DNSTimeout, s.ReadTimeout, s.WriteTimeout)
 	fmt.Fprintf(&w, " heartbeat=%v/%v metadata timeout=%v", s.KeepaliveInterval, s.KeepaliveTimeout, s.Metadata.RequestTimeout)
+	fmt.Fprintf(&w, " connect retry=%s reconnect=%s", describeReconnect(s.ConnectRetry), describeReconnect(s.Reconnect))
+	fmt.Fprintf(&w, " dialer=%s resolver=%s host filter=%t", describeHook(s.Dialer, endpoint.DefaultDialer{}), describeHook(s.DNSResolver, nil), s.HostFilter != nil)
+	if socket := describeSocket(s); socket != "" {
+		fmt.Fprintf(&w, " socket=%s", socket)
+	}
 	if p := s.Pool; p.ConnectionsPerHost > 0 {
 		fmt.Fprintf(&w, " pool=PerHost{Connections:%d}", p.ConnectionsPerHost)
+	} else if s.Server != implSettings.ServerScylla {
+		fmt.Fprintf(&w, " pool=PerShard{Connections:%d MaxExcess:%d ShardAwarePort:n/a}", p.ConnectionsPerShard, p.MaxExcessPerShard)
 	} else {
 		sa := p.AdvancedShardAwareness
 		fmt.Fprintf(&w, " pool=PerShard{Connections:%d MaxExcess:%d SourcePorts:%d-%d ShardAwarePort:%t}", p.ConnectionsPerShard, p.MaxExcessPerShard, sa.SourcePortStart, sa.SourcePortEnd, sa.Enabled)
@@ -687,6 +695,55 @@ func (c Config) String() string {
 		fmt.Fprintf(&w, " consistency=%v page timeout=%v execution timeout=%v page size=%d default idempotence=%t", p.Consistency, p.PageTimeout, p.ExecutionTimeout, p.PageSize, p.Idempotent)
 	}
 	return w.String()
+}
+
+// describeReconnect prints a reconnect policy without calling its methods:
+// "none" for nil, an endpoint.Backoff's fields, or else its type.
+func describeReconnect(p endpoint.ReconnectPolicy) string {
+	switch p := p.(type) {
+	case nil:
+		return "none"
+	case endpoint.Backoff:
+		return fmt.Sprintf("Backoff%+v", p)
+	}
+	return fmt.Sprintf("%T", p)
+}
+
+// describeHook prints a hook as "default" when it is nil or def, or else as
+// its type, so a hook's own String cannot print what it holds.
+func describeHook(hook, def any) string {
+	if hook == nil || (def != nil && hook == def) {
+		return "default"
+	}
+	return fmt.Sprintf("%T", hook)
+}
+
+// describeSocket prints the socket options WithSocket set, as a Socket
+// literal, or "" when it set none.
+func describeSocket(s *implSettings.Config) string {
+	var fields []string
+	if s.LocalAddress.IsValid() {
+		fields = append(fields, "LocalAddress:"+s.LocalAddress.String())
+	}
+	if s.ChosenSocketOptions&implSettings.SocketNoDelay != 0 {
+		fields = append(fields, fmt.Sprintf("Nagle:%t", !s.NoDelay))
+	}
+	if s.ChosenSocketOptions&implSettings.SocketKeepalive != 0 {
+		fields = append(fields, fmt.Sprintf("Keepalive:%v", s.SocketKeepalive))
+	}
+	if s.Linger.Set {
+		fields = append(fields, fmt.Sprintf("Linger:%v", s.Linger.Value))
+	}
+	if s.ReceiveBuffer != 0 {
+		fields = append(fields, fmt.Sprintf("ReceiveBuffer:%d", s.ReceiveBuffer))
+	}
+	if s.SendBuffer != 0 {
+		fields = append(fields, fmt.Sprintf("SendBuffer:%d", s.SendBuffer))
+	}
+	if len(fields) == 0 {
+		return ""
+	}
+	return "Socket{" + strings.Join(fields, " ") + "}"
 }
 
 // Dialect returns the dialect the Config was built for, the one passed to

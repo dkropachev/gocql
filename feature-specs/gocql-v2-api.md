@@ -2539,7 +2539,7 @@ type Translator interface {
     Translate(ctx context.Context, peer Peer, addr netip.AddrPort, kind PortKind) (Address, error)
 }
 type TranslatorFunc func(ctx context.Context, peer Peer, addr netip.AddrPort, kind PortKind) (Address, error)
-func MapTranslator(addrs map[netip.Addr]netip.Addr) Translator              // by IP, keeping the port
+func MapTranslator(addrs map[netip.Addr]string) Translator                  // by IP to an IP or DNS name, keeping the port
 func MapAddrPortTranslator(addrs map[netip.AddrPort]Address) Translator   // by address and port, as for Docker Compose
 type PortKind uint8 // PortCQL, PortTLS, PortShardAware, PortShardAwareTLS
 type Address struct { Host string; Port uint16 } // Host: an IP address or a DNS name

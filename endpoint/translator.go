@@ -5,6 +5,7 @@ package endpoint
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/netip"
 	"strconv"
@@ -50,28 +51,40 @@ func (fn TranslatorFunc) Translate(ctx context.Context, peer Peer, addr netip.Ad
 	return fn(ctx, peer, addr, kind)
 }
 
-// MapTranslator returns a Translator that dials the address addrs maps a
-// node's IP to, keeping the port, so every endpoint of the node, CQL, TLS
-// and shard-aware, moves to the mapped address. An IP addrs does not map is
-// dialed unchanged. IPv4-mapped IPv6 keys and values are taken as IPv4. The
-// map is copied, so later changes to addrs do not reach the translator.
-func MapTranslator(addrs map[netip.Addr]netip.Addr) Translator {
-	m := make(map[netip.Addr]netip.Addr, len(addrs))
+// MapTranslator returns a Translator that dials the host addrs maps a node's
+// IP to, keeping the port, so every endpoint of the node, CQL, TLS and
+// shard-aware, moves to the mapped host. Each value is an IP address, such
+// as "10.0.0.10", or a DNS name, such as "node1.db.example.com"; a name is
+// resolved on every dial and, as for any Address, is the name a TLS
+// connection to the node sends and verifies in place of its IP address. An
+// IP addrs does not map is dialed unchanged, and one mapped to "" fails its
+// dials. IPv4-mapped IPv6 keys and values are taken as IPv4. The map is
+// copied, so later changes to addrs do not reach the translator.
+func MapTranslator(addrs map[netip.Addr]string) Translator {
+	m := make(map[netip.Addr]string, len(addrs))
 	for from, to := range addrs {
-		m[from.Unmap()] = to.Unmap()
+		if ip, err := netip.ParseAddr(to); err == nil {
+			to = ip.Unmap().String()
+		}
+		m[from.Unmap()] = to
 	}
 	return mapTranslator(m)
 }
 
 // mapTranslator is the Translator MapTranslator returns.
-type mapTranslator map[netip.Addr]netip.Addr
+type mapTranslator map[netip.Addr]string
 
-// Translate dials the mapped IP of addr, or addr when it is not mapped.
+// Translate dials the mapped host of addr with addr's port, or addr when it
+// is not mapped.
 func (m mapTranslator) Translate(_ context.Context, _ Peer, addr netip.AddrPort, _ PortKind) (Address, error) {
-	if ip, ok := m[addr.Addr().Unmap()]; ok {
-		return AddressOf(netip.AddrPortFrom(ip, addr.Port())), nil
+	host, ok := m[addr.Addr().Unmap()]
+	if !ok {
+		return AddressOf(addr), nil
 	}
-	return AddressOf(addr), nil
+	if host == "" {
+		return Address{}, fmt.Errorf("endpoint: MapTranslator maps %v to an empty host", addr.Addr())
+	}
+	return Address{Host: host, Port: addr.Port()}, nil
 }
 
 // MapAddrPortTranslator returns a Translator that dials the Address addrs

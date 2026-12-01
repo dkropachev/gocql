@@ -50,19 +50,23 @@ func ExampleResolver() {
 	_ = cfg
 }
 
-// ExampleMapTranslator dials nodes through their private addresses, kept in
-// a table keyed by the address each node advertises. Ports are preserved,
-// so CQL and shard-aware endpoints stay distinct, and a node the table does
-// not list is dialed as it advertises itself.
+// ExampleMapTranslator dials nodes through their private addresses or DNS
+// names, kept in a table keyed by the address each node advertises. Ports
+// are preserved, so CQL and shard-aware endpoints stay distinct, and a node
+// the table does not list is dialed as it advertises itself. A node mapped
+// to a name is resolved on every dial and, over TLS, verified against the
+// name.
 func ExampleMapTranslator() {
-	translator := endpoint.MapTranslator(map[netip.Addr]netip.Addr{
-		netip.MustParseAddr("203.0.113.10"): netip.MustParseAddr("10.0.0.10"),
-		netip.MustParseAddr("203.0.113.11"): netip.MustParseAddr("10.0.0.11"),
+	translator := endpoint.MapTranslator(map[netip.Addr]string{
+		netip.MustParseAddr("203.0.113.10"): "10.0.0.10",
+		netip.MustParseAddr("203.0.113.11"): "node2.db.example.com",
 	})
 	addr, err := translator.Translate(context.Background(), endpoint.Peer{}, netip.MustParseAddrPort("203.0.113.10:19042"), endpoint.PortShardAware)
 	if err != nil {
 		log.Fatal(err)
 	}
+	fmt.Println(addr)
+	addr, _ = translator.Translate(context.Background(), endpoint.Peer{}, netip.MustParseAddrPort("203.0.113.11:9042"), endpoint.PortCQL)
 	fmt.Println(addr)
 	addr, _ = translator.Translate(context.Background(), endpoint.Peer{}, netip.MustParseAddrPort("203.0.113.12:9042"), endpoint.PortCQL)
 	fmt.Println(addr)
@@ -75,6 +79,7 @@ func ExampleMapTranslator() {
 	_ = cfg
 	// Output:
 	// 10.0.0.10:19042
+	// node2.db.example.com:9042
 	// 203.0.113.12:9042
 }
 

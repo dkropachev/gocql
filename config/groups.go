@@ -128,7 +128,8 @@ func Off() cql.Option[time.Duration] { return cql.Some(time.Duration(0)) }
 // its default, applied best-effort: such a connection keeps the OS's setting.
 type Socket struct {
 	// LocalAddress is the source address of every connection. The zero
-	// Addr means any.
+	// Addr means any. It requires TCP: endpoint.DefaultDialer fails a
+	// dial on another network with a cqlerr.UnsupportedSettingError.
 	LocalAddress netip.Addr
 	// Nagle turns Nagle's algorithm on or off; off sets TCP_NODELAY. Unset
 	// is off, best-effort.
