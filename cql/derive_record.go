@@ -43,6 +43,7 @@ type recordShape struct {
 	typ     reflect.Type
 	members []recordMember
 	opts    recordOptions
+	own     bool // typ is the deriver's own type, mapped without its CQLCodec
 }
 
 // record derives the record codec of struct t, or false when t has no
@@ -51,7 +52,7 @@ func (d *deriver) record(t reflect.Type) (derived, bool, error) {
 	if s, ok := d.records[t]; ok {
 		return derived{codec: s, decodes: true}, true, nil
 	}
-	s := &recordShape{typ: t}
+	s := &recordShape{typ: t, own: t == d.own}
 	if d.recOpts != nil {
 		d.recOpts.used = true
 		s.opts = *d.recOpts

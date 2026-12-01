@@ -248,7 +248,7 @@ func TestInetIPCodecMethods(t *testing.T) {
 func TestScalarCodecClone(t *testing.T) {
 	codec := ScalarCodec([]Kind{KindInt},
 		func(w *ValueWriter, v int) error { return Int32Codec.Encode(w, int32(v)) },
-		func(b []byte) (int, error) { return len(b), nil })
+		func(_ DataType, b []byte) (int, error) { return len(b), nil })
 	if got := codec.Clone(42); got != 42 {
 		t.Fatalf("Clone(42) = %d", got)
 	}

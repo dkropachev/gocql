@@ -37,7 +37,9 @@ func TestDataType(t *testing.T) {
 			t.Fatal("At exposed mutable column")
 		}
 		frozen := udt.WithFrozen(true)
-		if udt.Frozen() || udt.FrozenKnown() || !frozen.Frozen() || !frozen.FrozenKnown() || !udt.Equal(frozen) || typeFingerprint(udt) != typeFingerprint(frozen) {
+		uf, uk := udt.Frozen()
+		ff, fk := frozen.Frozen()
+		if uf || uk || !ff || !fk || !udt.Equal(frozen) || typeFingerprint(udt) != typeFingerprint(frozen) {
 			t.Fatal("frozen annotation changed wire compatibility or was lost")
 		}
 		changed, _ := UDTType("ks", "record", ColumnSpec{Name: "other", Type: integer}, ColumnSpec{Name: "b", Type: text})

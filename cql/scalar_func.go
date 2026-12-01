@@ -20,13 +20,14 @@ import (
 //
 // encode writes the value's body with the ValueWriter, such as with Write or
 // Uint64; ValueWriter.Type tells which of kinds the column is. decode gets
-// the body as a slice that borrows the response, as UnmarshalText and
+// the column's type, which tells the same, and the body as a slice that
+// borrows the response, as UnmarshalText and
 // UnmarshalBinary get theirs: it must copy any part of it the value keeps,
 // since the response's storage is reused. It is called for an empty value
 // too. Decoding copies the body only when the response holds it in more
 // than one piece. It fails at CheckType for an empty kinds or a nil
 // function.
-func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode func(b []byte) (T, error)) Codec[T] {
+func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode func(t DataType, b []byte) (T, error)) Codec[T] {
 	return funcScalarCodec[T]{kinds: slices.Clone(kinds), encode: encode, decode: decode}
 }
 
@@ -55,7 +56,7 @@ func TextMarshalerCodec[T any, PT interface {
 			_, err = w.Write(text)
 			return err
 		},
-		decode: func(b []byte) (T, error) {
+		decode: func(_ DataType, b []byte) (T, error) {
 			var v T
 			err := PT(&v).UnmarshalText(b)
 			return v, err
@@ -85,7 +86,7 @@ func BinaryMarshalerCodec[T any, PT interface {
 			_, err = w.Write(b)
 			return err
 		},
-		decode: func(b []byte) (T, error) {
+		decode: func(_ DataType, b []byte) (T, error) {
 			var v T
 			err := PT(&v).UnmarshalBinary(b)
 			return v, err
@@ -112,7 +113,7 @@ func validTextBytes(b []byte, ascii bool) error {
 // funcScalarCodec is the codec ScalarCodec and TextMarshalerCodec build.
 type funcScalarCodec[T any] struct {
 	encode func(*ValueWriter, T) error
-	decode func([]byte) (T, error)
+	decode func(DataType, []byte) (T, error)
 	kinds  []Kind
 	// text validates the decoded bytes as text or ascii.
 	text bool
@@ -161,7 +162,7 @@ func (c funcScalarCodec[T]) Decode(r ValueReader) (T, error) {
 			return zero, err
 		}
 	}
-	return c.decode(b)
+	return c.decode(r.typ, b)
 }
 
 // Clone returns v: a scalar holds no borrowed storage.

@@ -38,7 +38,9 @@ type address struct {
 	Number int32  `cql:"number"`
 }
 
-var addressCodec = cql.UDTCodec(cql.ParamsOf[address](), cql.RowOf[address](), cql.UDTName("example", "address"))
+// addressCodec maps address by its fields: UDTName makes CodecOf map the
+// struct itself rather than call the CQLCodec method that returns it.
+var addressCodec = cql.MustCodecOf[address](cql.UDTName("example", "address"))
 
 func (address) CQLCodec() cql.Codec[address] { return addressCodec }
 

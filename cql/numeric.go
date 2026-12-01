@@ -53,7 +53,7 @@ func varintFromCanonical(b Bytes) (Varint, error) {
 	}
 	var first byte
 	seen := false
-	var trim int64
+	var trim int
 	done := false
 	err := eachBytes(b, func(s wire.Span) error {
 		if done {

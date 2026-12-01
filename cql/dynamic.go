@@ -294,11 +294,14 @@ func (v Value) require(kinds ...Kind) error {
 // Bool returns a present boolean.
 func (v Value) Bool() (bool, error) { err := v.require(KindBoolean); return v.bits != 0, err }
 
-// Int64 returns a present tinyint, smallint, int, bigint, counter, date,
-// time or timestamp as an int64.
+// Int64 returns a present tinyint, smallint, int, bigint or counter, or a
+// present varint that fits, as an int64. A varint that does not fit fails
+// with a ValidationError. Time and TimeOfDay read a date, time or timestamp.
 func (v Value) Int64() (int64, error) {
-	err := v.require(KindTinyInt, KindSmallInt, KindInt, KindBigInt, KindCounter, KindDate, KindTime, KindTimestamp)
-	return int64(v.bits), err
+	if err := v.require(KindTinyInt, KindSmallInt, KindInt, KindBigInt, KindCounter, KindVarint); err != nil {
+		return 0, err
+	}
+	return dynamicInt64(v)
 }
 
 // Float64 returns a present float or double as a float64.
@@ -624,10 +627,10 @@ func dynamicCompatible(actual, wanted DataType) error {
 }
 
 // dynamicInteger reports whether k is an integer kind a dynamic integer
-// binds.
+// binds: a value of one binds a column of another when it fits.
 func dynamicInteger(k Kind) bool {
 	switch k {
-	case KindTinyInt, KindSmallInt, KindInt, KindBigInt, KindCounter:
+	case KindTinyInt, KindSmallInt, KindInt, KindBigInt, KindCounter, KindVarint:
 		return true
 	}
 	return false
@@ -643,17 +646,28 @@ func udtField(t DataType, name string) (ColumnSpec, bool) {
 	return ColumnSpec{}, false
 }
 
-// dynamicInt64 returns a dynamic integer value's int64.
-func dynamicInt64(v Value) int64 {
+// dynamicInt64 returns a dynamic integer value's int64, failing for a
+// varint that does not fit.
+func dynamicInt64(v Value) (int64, error) {
 	switch v.typ.Kind() {
 	case KindTinyInt:
-		return int64(int8(v.bits))
+		return int64(int8(v.bits)), nil
 	case KindSmallInt:
-		return int64(int16(v.bits))
+		return int64(int16(v.bits)), nil
 	case KindInt:
-		return int64(int32(v.bits))
+		return int64(int32(v.bits)), nil
+	case KindVarint:
+		n, err := varintOf(v.bytes)
+		if err != nil {
+			return 0, err
+		}
+		i, err := n.Int64()
+		if err != nil {
+			return 0, varintRangeError(n, KindBigInt)
+		}
+		return i, nil
 	default:
-		return int64(v.bits)
+		return int64(v.bits), nil
 	}
 }
 func checkDynamicValue(t DataType, v Value, nested bool) error {
@@ -866,8 +880,16 @@ func encodeDynamicChecked(w *ValueWriter, v Value) error {
 		// A value of another kind that checkDynamicValue let bind the cell
 		// is encoded by the typed codec that widens or checks it.
 		switch {
+		case want == KindVarint:
+			// Every integer fits a varint.
+			n, _ := dynamicInt64(v)
+			return Int64Codec.Encode(w, n)
 		case dynamicInteger(want):
-			return Int64Codec.Encode(w, dynamicInt64(v))
+			n, err := dynamicInt64(v)
+			if err != nil {
+				return err
+			}
+			return Int64Codec.Encode(w, n)
 		case want == KindFloat || want == KindDouble:
 			f := math.Float64frombits(v.bits)
 			if v.typ.Kind() == KindFloat {
@@ -1057,7 +1079,7 @@ func decodeDynamicAggregate(r ValueReader, shape *streamValidationPlan) (Value, 
 	return v, nil
 }
 func dynamicCursor(b Bytes) ValueCursor {
-	return ValueCursor{cursor: *wire.NewCursor(bytesChain(b)), initialized: true, lease: bytesLease(b), initial: b.Len()}
+	return ValueCursor{cursor: *wire.NewCursor(bytesChain(b)), initialized: true, lease: bytesLease(b), initial: int64(b.Len())}
 }
 func dynamicField(c *ValueCursor, t DataType, shape *streamValidationPlan) (Value, error) {
 	if err := c.check(); err != nil {

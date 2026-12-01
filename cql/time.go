@@ -50,6 +50,19 @@ func dateFromTime(t time.Time) (Date, bool) {
 	return Date(days), true
 }
 
+// TimeOfDayFromTime converts a time to a CQL time: the clock reading of t
+// in t's own location, as t.Clock returns it with its nanoseconds, not of
+// the instant in UTC. Convert t first, with t.UTC() or t.In(loc), for the
+// time of day in another location. DateFromTime gives the date of the same
+// reading.
+func TimeOfDayFromTime(t time.Time) TimeOfDay {
+	h, m, s := t.Clock()
+	return TimeOfDay(int64(h)*int64(time.Hour) + int64(m)*int64(time.Minute) + int64(s)*int64(time.Second) + int64(t.Nanosecond()))
+}
+
+// Duration returns the time since midnight as a time.Duration.
+func (t TimeOfDay) Duration() time.Duration { return time.Duration(t) }
+
 // errDateRange is the error for a date outside the CQL date range.
 var errDateRange = errors.New("gocql: calendar date outside CQL date range")
 

@@ -473,7 +473,7 @@ func validateSequenceLayout(r ValueReader, kind Kind, element DataType, width in
 	if err != nil {
 		return Bytes{}, 0, 0, err
 	}
-	body, err := r.Bytes().Slice(4, r.body.Len()-4)
+	body, err := r.Bytes().Slice(4, int(r.body.Len())-4)
 	if err != nil {
 		return Bytes{}, 0, 0, err
 	}
@@ -500,7 +500,7 @@ func validateMapBody(r ValueReader) (Bytes, int, error) {
 	if err != nil {
 		return Bytes{}, 0, err
 	}
-	body, err := r.Bytes().Slice(4, r.body.Len()-4)
+	body, err := r.Bytes().Slice(4, int(r.body.Len())-4)
 	if err != nil {
 		return Bytes{}, 0, err
 	}

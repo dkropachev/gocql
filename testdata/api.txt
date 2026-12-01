@@ -318,13 +318,15 @@ package cql
 	func cql.BorrowText(s string) (cql.Text, error)
 	var cql.ByteSliceCodec cql.Codec[[]byte]
 	type cql.Bytes struct
-		cql.Bytes method (T) At(offset int64) (byte, error)
+		cql.Bytes method (T) AppendTo(dst []byte) ([]byte, error)
+		cql.Bytes method (T) At(offset int) (byte, error)
 		cql.Bytes method (T) Clone() cql.Bytes
 		cql.Bytes method (T) Copy() ([]byte, error)
 		cql.Bytes method (T) CopyTo(dst []byte) (int, error)
+		cql.Bytes method (T) Equal(p []byte) (bool, error)
 		cql.Bytes method (T) Format(f fmt.State, verb rune)
-		cql.Bytes method (T) Len() int64
-		cql.Bytes method (T) Slice(offset int64, length int64) (cql.Bytes, error)
+		cql.Bytes method (T) Len() int
+		cql.Bytes method (T) Slice(offset int, length int) (cql.Bytes, error)
 		cql.Bytes method (T) WriteTo(w io.Writer) (int64, error)
 	var cql.BytesViewCodec cql.Codec[cql.Bytes]
 	var cql.CASApplied cql.RowDecoder[cql.CASResult[cql.EmptyRow]]
@@ -425,8 +427,7 @@ package cql
 		cql.DataType method (T) Element() (cql.DataType, bool)
 		cql.DataType method (T) Equal(other cql.DataType) bool
 		cql.DataType method (T) Fields() cql.Columns
-		cql.DataType method (T) Frozen() bool
-		cql.DataType method (T) FrozenKnown() bool
+		cql.DataType method (T) Frozen() (frozen bool, known bool)
 		cql.DataType method (T) KeyValue() (cql.DataType, cql.DataType, bool)
 		cql.DataType method (T) Kind() cql.Kind
 		cql.DataType method (T) String() string
@@ -667,7 +668,7 @@ package cql
 		cql.RowReader method (*T) ReadColumn[T any](decoder cql.Decoder[T]) (T, error)
 		cql.RowReader method (*T) SkipColumn() error
 	func cql.RowWithReset[R any](reset func(*R), fields ...cql.OutputField[R]) cql.RowDecoder[R]
-	func cql.ScalarCodec[T any](kinds []cql.Kind, encode func(*cql.ValueWriter, T) error, decode func(b []byte) (T, error)) cql.Codec[T]
+	func cql.ScalarCodec[T any](kinds []cql.Kind, encode func(*cql.ValueWriter, T) error, decode func(t cql.DataType, b []byte) (T, error)) cql.Codec[T]
 	func cql.ScalarType(kind cql.Kind) (cql.DataType, error)
 	func cql.Select[P, R any](text string, params cql.ParamEncoder[P], rows cql.RowDecoder[R]) cql.Statement[P, R]
 	func cql.SetCodec[T any](element cql.Codec[T]) cql.Codec[[]T]
@@ -795,22 +796,27 @@ package cql
 		cql.Text method (T) Bytes() cql.Bytes
 		cql.Text method (T) Clone() cql.Text
 		cql.Text method (T) Copy() (string, error)
+		cql.Text method (T) Equal(s string) (bool, error)
 		cql.Text method (T) Format(f fmt.State, verb rune)
+		cql.Text method (T) Len() int
 	func cql.TextMarshalerCodec[T any, PT interface{*T; encoding.TextMarshaler; encoding.TextUnmarshaler}]() cql.Codec[T]
 	var cql.TextType cql.DataType
 	func cql.TextValue(s string) cql.Value
 	var cql.TextViewCodec cql.Codec[cql.Text]
 	var cql.TimeDurationCodec cql.Codec[time.Duration]
 	type cql.TimeOfDay int64
+		cql.TimeOfDay method (T) Duration() time.Duration
 		cql.TimeOfDay method (T) MarshalText() ([]byte, error)
 		cql.TimeOfDay method (T) String() string
 		cql.TimeOfDay method (*T) UnmarshalText(text []byte) error
 	var cql.TimeOfDayCodec cql.Codec[cql.TimeOfDay]
+	func cql.TimeOfDayFromTime(t time.Time) cql.TimeOfDay
 	func cql.TimeOfDayValue(n cql.TimeOfDay) cql.Value
 	var cql.TimeType cql.DataType
 	type cql.TimeUUID [16]byte
 		cql.TimeUUID method (T) Bytes() []byte
 		cql.TimeUUID method (T) Clock() uint16
+		cql.TimeUUID method (T) Compare(o cql.TimeUUID) int
 		cql.TimeUUID method (T) IsZero() bool
 		cql.TimeUUID method (T) MarshalText() ([]byte, error)
 		cql.TimeUUID method (T) Node() [6]byte
@@ -875,6 +881,7 @@ package cql
 		cql.ValidationError method (*T) Unwrap() error
 	type cql.Value struct
 		cql.Value method (T) Any() (#rv1 any, #rv2 error)
+		cql.Value method (T) At(i int) (cql.Value, error)
 		cql.Value method (T) Bool() (bool, error)
 		cql.Value method (T) Bytes() ([]byte, error)
 		cql.Value method (T) BytesView() (cql.Bytes, error)

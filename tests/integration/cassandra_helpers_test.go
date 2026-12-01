@@ -45,6 +45,14 @@ func cassandraInt(t testing.TB, row cql.DynamicRow, name string) int64 {
 	}
 	return v
 }
+func cassandraTimestamp(t testing.TB, row cql.DynamicRow, name string) cql.Timestamp {
+	t.Helper()
+	v, err := cassandraField(t, row, name).Time()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cql.TimestampFromTime(v)
+}
 func cassandraText(t testing.TB, row cql.DynamicRow, name string) string {
 	t.Helper()
 	v, err := cassandraField(t, row, name).TextView()

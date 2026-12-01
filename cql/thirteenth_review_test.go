@@ -110,7 +110,7 @@ func TestCodecOfRecordOptions(t *testing.T) {
 	// ignored.
 	for _, build := range []func() error{
 		func() error { _, err := CodecOf[int32](UDTName("", "u")); return err },
-		func() error { _, err := CodecOf[thirteenthUDTOnly](IgnoreUnknownFields()); return err },
+		func() error { _, err := CodecOf[[]thirteenthUDTOnly](IgnoreUnknownFields()); return err },
 		func() error { _, err := CodecOf[[]string](NullAsZero()); return err },
 	} {
 		if err := build(); !errors.As(err, &verr) {
@@ -160,8 +160,8 @@ func TestTimeOnDateLocalMidnight(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", loc, err)
 		}
-		if d, _ := v.Int64(); Date(d).String() != "2026-01-02" {
-			t.Fatalf("%s: wrote %s", loc, Date(d))
+		if d, _ := v.Any(); d.(Date).String() != "2026-01-02" {
+			t.Fatalf("%s: wrote %v", loc, d)
 		}
 		got := CodecTestMust(ValueAs(v, TimestampTimeCodec))
 		if want := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC); !got.Equal(want) || got.Location() != time.UTC {
@@ -181,8 +181,8 @@ func TestTimestampValueDeferred(t *testing.T) {
 		t.Fatalf("Time: %v", got)
 	}
 	ts := Timestamp(-1)
-	if n, _ := TimestampValue(ts.Time()).Int64(); n != -1 {
-		t.Fatalf("from a Timestamp: %d", n)
+	if n, _ := TimestampValue(ts.Time()).Time(); TimestampFromTime(n) != -1 {
+		t.Fatalf("from a Timestamp: %v", n)
 	}
 	for _, bad := range []time.Time{{}, time.Date(400_000_000, 1, 1, 0, 0, 0, 0, time.UTC)} {
 		v := TimestampValue(bad)
@@ -388,7 +388,7 @@ func TestScalarCodecBorrows(t *testing.T) {
 	body := []byte{1, 2, 3}
 	var seen []byte
 	codec := ScalarCodec([]Kind{KindBlob}, func(w *ValueWriter, v int) error { return nil },
-		func(b []byte) (int, error) { seen = b; return len(b), nil })
+		func(_ DataType, b []byte) (int, error) { seen = b; return len(b), nil })
 	if n := CodecTestMust(decodeValue(CodecTestMust(encodedBody(BlobType, CellPresent, body)), codec)); n != 3 || &seen[0] != &body[0] {
 		t.Fatal("ScalarCodec copied a contiguous body")
 	}

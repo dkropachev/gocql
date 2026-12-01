@@ -4,6 +4,7 @@
 package cql
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"unsafe"
@@ -42,11 +43,22 @@ import (
 //     a UDT field always decodes.
 //
 // Each fails with a ValidationError when T maps no struct by its fields,
-// such as a type with its own CQLCodec method; in a Types group NullAsZero
-// is ignored then. A CQLCodec method of T must not return CodecOf[T], which
-// would call the method again: return UDTCodec or TupleCodec instead, as
-// cmd/cqlgen -udt does. CodecOf also applies WithCodec, and the parts of a
-// Types group it uses, and rejects other options.
+// such as a []S of a type S with its own CQLCodec method; in a Types group
+// NullAsZero is ignored then. Passed alone, any of them maps a struct T by
+// its fields even when T has a CQLCodec method, which CodecOf then does not
+// call, so the method can return a package variable that CodecOf sets:
+//
+//	var addressCodec = cql.MustCodecOf[address](cql.UDTName("ks", "address"))
+//
+//	func (address) CQLCodec() cql.Codec[address] { return addressCodec }
+//
+// Without such an option CodecOf[T] calls T's CQLCodec method, so the
+// method must not derive its codec with CodecOf[T]() alone: a call that
+// reaches CodecOf[T]() again from inside the method fails with a
+// ValidationError. UDTCodec and TupleCodec over ParamsOf and RowOf, which
+// cmd/cqlgen -udt generates, need no option. CodecOf also applies
+// WithCodec, and the parts of a Types group it uses, and rejects other
+// options.
 func CodecOf[T any](opts ...StructOption) (Codec[T], error) {
 	d, err := deriveValue[T](opts)
 	if err != nil {
@@ -102,22 +114,35 @@ func deriveValue[T any](opts []StructOption) (derived, error) {
 		return derived{}, err
 	}
 	rec := &recordOptions{udt: set.udt, nullZero: set.nullZero}
-	d, err := deriveRecordField(t, set.codecs, set.named, rec)
+	fieldOption := ""
+	for _, name := range set.bare {
+		if recordOption(name) {
+			fieldOption = name
+			break
+		}
+	}
+	d, err := deriveRecordField(t, set.codecs, set.named, rec, fieldOption != "" && recordStruct(t))
 	if err != nil {
-		if t.Kind() == reflect.Struct {
+		var verr *ValidationError
+		if t.Kind() == reflect.Struct && !(errors.As(err, &verr) && verr.Field == "CQLCodec") {
 			err = fmt.Errorf("%w; ParamsOf and RowOf map a struct's fields as separate columns", err)
 		}
 		return d, err
 	}
-	if !rec.used {
-		for _, name := range set.bare {
-			switch name {
-			case "UDTName", "IgnoreUnknownFields", "AllowMissingFields", "NullAsZero":
-				return derived{}, typeValidation(name, "%s maps no struct by its fields, as a UDT or a tuple", t)
-			}
-		}
+	if !rec.used && fieldOption != "" {
+		return derived{}, typeValidation(fieldOption, "%s maps no struct by its fields, as a UDT or a tuple", t)
 	}
 	return d, nil
+}
+
+// recordOption reports whether the option named name applies to a struct
+// CodecOf maps by its fields.
+func recordOption(name string) bool {
+	switch name {
+	case "UDTName", "IgnoreUnknownFields", "AllowMissingFields", "NullAsZero":
+		return true
+	}
+	return false
 }
 
 // derivedCodecOf returns d as a Codec[T]: its generic leaf codec when it has

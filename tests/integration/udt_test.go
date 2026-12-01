@@ -134,9 +134,9 @@ func TestUDT(t *testing.T) {
 			for _, f := range fields {
 				switch f.Name {
 				case "created_timestamp":
-					n, e := f.Value.Int64()
-					if e != nil || cql.Timestamp(n) != stamp {
-						t.Fatalf("timestamp: %d %v", n, e)
+					ts, e := f.Value.Time()
+					if e != nil || cql.TimestampFromTime(ts) != stamp {
+						t.Fatalf("timestamp: %v %v", ts, e)
 					}
 				case "message":
 					v, e := f.Value.TextView()

@@ -296,7 +296,7 @@ func TestCommonFieldTypes(t *testing.T) {
 func TestScalarCodecContract(t *testing.T) {
 	var kept []byte
 	c := ScalarCodec([]Kind{KindBlob}, func(w *ValueWriter, v string) error { _, err := w.Write([]byte(v)); return err },
-		func(b []byte) (string, error) { kept = b; return string(b), nil })
+		func(_ DataType, b []byte) (string, error) { kept = b; return string(b), nil })
 	if err := c.CheckType(IntType); err == nil {
 		t.Fatal("accepted int")
 	}

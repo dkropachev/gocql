@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/scylladb/gocql/v2/internal/structmap"
@@ -248,6 +249,13 @@ func genericOf(t, example reflect.Type) bool {
 // t or *t as func() cql.Codec[t], or false. A field's type is known only as
 // a reflect.Type, which cannot instantiate CodecProvider[t] for an
 // assertion, so the method is found by name and its signature checked.
+//
+// The method may derive its codec with CodecOf, which calls this function
+// again for t unless an option maps t by its fields. Once more than
+// maxCodecMethodDepth calls for t are in flight, a call fails with a
+// ValidationError instead of recursing until the stack overflows: a method
+// that recurses reaches the limit quickly, while concurrent calls from
+// other goroutines stay far below it.
 func cqlCodecMethod(t reflect.Type) (any, bool, error) {
 	m, ok := reflect.PointerTo(t).MethodByName("CQLCodec")
 	if !ok {
@@ -258,12 +266,27 @@ func cqlCodecMethod(t reflect.Type) (any, bool, error) {
 	if ft.NumIn() != 1 || ft.NumOut() != 1 || ft.Out(0).Kind() != reflect.Interface || !genericInterfaceOf(ft.Out(0), want, t) {
 		return nil, false, fmt.Errorf("type %s: method CQLCodec must be func() cql.Codec[%s]", t, t)
 	}
+	depth, _ := codecMethodDepth.LoadOrStore(t, new(atomic.Int32))
+	inFlight := depth.(*atomic.Int32)
+	defer inFlight.Add(-1)
+	if inFlight.Add(1) > maxCodecMethodDepth {
+		return nil, false, typeValidation("CQLCodec", "type %s: CQLCodec derives the codec of %s, which calls CQLCodec again; set a package variable to CodecOf[%s](UDTName(keyspace, name)), which maps %s by its fields, and return it", t, t, t, t)
+	}
 	out := reflect.New(t).MethodByName("CQLCodec").Call(nil)[0]
 	if out.IsNil() {
-		return nil, false, fmt.Errorf("type %s: CQLCodec returned a nil codec", t)
+		return nil, false, typeValidation("CQLCodec", "type %s: CQLCodec returned a nil codec; a package variable it returns is nil until it is initialized, so a variable set from CodecOf[%s] must pass UDTName, IgnoreUnknownFields, AllowMissingFields or NullAsZero, which map %s by its fields without calling CQLCodec", t, t, t)
 	}
 	return out.Interface(), true, nil
 }
+
+// codecMethodDepth maps a type to the *atomic.Int32 count of calls of its
+// CQLCodec method cqlCodecMethod has in flight, on any goroutine.
+var codecMethodDepth sync.Map
+
+// maxCodecMethodDepth is the number of calls of one type's CQLCodec method
+// in flight past which cqlCodecMethod reports recursion. A recursing method
+// reaches it long before the stack overflows.
+const maxCodecMethodDepth = 10000
 
 // genericInterfaceOf reports whether iface is Codec[arg], given example, an
 // instance of Codec.
@@ -288,6 +311,9 @@ type deriver struct {
 	// recOpts holds CodecOf's options for the structs it maps by their
 	// fields, or nil; deriver.record applies them.
 	recOpts *recordOptions
+	// own is the type CodecOf maps by its fields although it has a
+	// CQLCodec method, whose codec CodecOf is deriving, or nil.
+	own     reflect.Type
 	leafTag string // a built-in codec name from the field's `codec=` tag
 	depth   int    // of the type being derived; the field's own type is 1
 	tagUsed bool
@@ -311,9 +337,13 @@ func deriveField(t reflect.Type, tag string, options map[reflect.Type]derived, n
 }
 
 // deriveRecordField is deriveField with no tag for CodecOf, which applies
-// rec to the structs it maps by their fields.
-func deriveRecordField(t reflect.Type, options map[reflect.Type]derived, named namedCodecs, rec *recordOptions) (derived, error) {
+// rec to the structs it maps by their fields. With own set, t is mapped by
+// its fields without its CQLCodec method, as are the fields of t of type t.
+func deriveRecordField(t reflect.Type, options map[reflect.Type]derived, named namedCodecs, rec *recordOptions, own bool) (derived, error) {
 	d := &deriver{options: options, named: named, records: map[reflect.Type]*recordShape{}, recOpts: rec}
+	if own {
+		d.own = t
+	}
 	return d.derive(t, 0)
 }
 
@@ -458,15 +488,21 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 		if out, ok := d.exactLeaf(t); ok {
 			return out, nil
 		}
-		codec, ok, err := cqlCodecMethod(t)
-		if err != nil {
-			return derived{}, err
+		if s, ok := d.records[t]; ok && s.own {
+			// A field of the type CodecOf maps by its fields.
+			return derived{codec: s, decodes: true}, nil
 		}
-		if ok {
-			if f, ok := codec.(fieldCodec); ok {
-				return f.fieldCodec(), nil
+		if t != d.own {
+			codec, ok, err := cqlCodecMethod(t)
+			if err != nil {
+				return derived{}, err
 			}
-			return reflectDerived(t, codec), nil
+			if ok {
+				if f, ok := codec.(fieldCodec); ok {
+					return f.fieldCodec(), nil
+				}
+				return reflectDerived(t, codec), nil
+			}
 		}
 		if out, ok := d.leafFor(t, false); ok {
 			return out, nil

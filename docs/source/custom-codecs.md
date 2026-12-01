@@ -14,8 +14,9 @@ does need one, pick the smallest tool that fits:
   column's kind, and one with `MarshalBinary` and `UnmarshalBinary` a blob
   column with `cql.BinaryMarshalerCodec[T]()`.
 - Any other scalar takes `cql.ScalarCodec(kinds, encode, decode)`: `encode`
-  writes the cell's body with the `ValueWriter`, and `decode` reads it from
-  a byte slice that borrows the response, as `UnmarshalText` and
+  writes the cell's body with the `ValueWriter`, and `decode` gets the
+  column's `DataType`, which tells which of `kinds` it is, and reads the
+  body from a byte slice that borrows the response, as `UnmarshalText` and
   `UnmarshalBinary` get theirs, so it copies whatever part the value keeps.
   The codec checks the column kind, fails on NULL with an error matching
   `cql.ErrNull`, and clones values as they are.
@@ -33,7 +34,7 @@ type Fixed4 struct{ units int64 }
 
 var fixed4Codec = cql.ScalarCodec([]cql.Kind{cql.KindBlob},
     func(w *cql.ValueWriter, v Fixed4) error { return w.Uint64(uint64(v.units)) },
-    func(b []byte) (Fixed4, error) {
+    func(_ cql.DataType, b []byte) (Fixed4, error) {
         if len(b) != 8 {
             return Fixed4{}, fmt.Errorf("fixed4 needs 8 bytes, got %d", len(b))
         }

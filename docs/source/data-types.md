@@ -29,7 +29,9 @@ TimestampCodec and DurationCodec. `Int64Codec` also reads and writes a counter
 column, so an `int64` field maps one. An integer codec widens: `Int64Codec`
 and `IntCodec` also decode int, smallint and tinyint, `Int32Codec` smallint
 and tinyint, and `Int16Codec` tinyint, losslessly; encoding into the narrower
-column fails with a `CodecError` for a value outside its range.
+column fails with a `CodecError` for a value outside its range. Every
+integer codec also maps varint: it encodes into one losslessly, and decoding
+fails with a `ValidationError` for a value outside its Go type's range.
 `Float64Codec` likewise decodes float, and encodes into it rounding to the
 nearest float32, failing beyond float32's range. A non-nullable destination,
 such as an `int64` field, fails on NULL with an error matching `cql.ErrNull`;
@@ -37,7 +39,9 @@ use `Nullable[T]` or `*T` (or `cql.NonNull(v)` to build a present one) for a col
 that may be NULL, or `cql.NullAsZero()` or a `nullzero` tag to read NULL as
 the zero value. `StringCodec` and `ByteSliceCodec` encode a Go string and []byte and decode
 an owned copy; TextViewCodec and BytesViewCodec decode a borrowed Text and Bytes
-without copying. `ByteSliceCodec` encodes a nil `[]byte` as NULL and
+without copying. `Text.Equal` and `Bytes.Equal` compare a view with a string
+or a slice, and `Bytes.AppendTo` appends it to a slice with room, without
+allocating; `Len`, `At` and `Slice` count bytes as `int`. `ByteSliceCodec` encodes a nil `[]byte` as NULL and
 `[]byte{}` as an empty blob, and decodes NULL to nil and an empty blob to a
 non-nil empty slice. A list, set, vector or map element cannot be NULL, so
 there a nil `[]byte` encodes an empty blob; a tuple or UDT field keeps it
@@ -60,12 +64,19 @@ payload, such as a `TextValue` that is not UTF-8 or a `TimestampValue` of a
 `time.Time` outside the millisecond range, fails when it is bound.
 `TimeOfDayValue` builds a time value and `TimestampValue` a timestamp from a
 `time.Time`, as `Value.TimeOfDay` and `Value.Time` read them; `DateValue`
-takes a `Date`, which `DateFromTime` converts from a `time.Time`.
+takes a `Date`, which `DateFromTime` converts from a `time.Time`, as
+`TimeOfDayFromTime` converts its clock reading to a `TimeOfDay`; both read
+the time in its own location. `TimeOfDay.Duration` returns the time since
+midnight as a `time.Duration`.
 `BigIntValue` also binds a counter. `NullValue()` and `UnsetValue()` have no
 type: they bind NULL or UNSET of whatever type the marker has. Accessors such
-as `Int64`, `Float64`, `Text` and `Time` read a present value; `Text` copies
-text into a string and `TextView` borrows it; `Len` and
-`Field(name)` read a collection's size and a UDT's field, and `Elements`,
+as `Int64`, `Float64`, `Text` and `Time` read a present value; `Int64` reads
+the integer kinds and a varint that fits, and `Time` and `TimeOfDay` a date,
+time or timestamp; `Text` copies
+text into a string and `TextView` borrows it; `Len`, `At(i)` and
+`Field(name)` read a collection's size, a tuple member or a list, set or
+vector element, and a UDT's field, each `At` or `Field` of a decoded value
+reading it from its start, and `Elements`,
 `Entries` and `Fields` return an `iter.Seq2` that ranges over every member,
 ending with an error for a malformed member or a value of another kind.
 `Any` returns a value as the natural Go type of its kind, such as `int32`
@@ -84,7 +95,7 @@ type, is invalid, of `KindInvalid`, and binding it, its accessors and
 `ValueAs` fail with the reason, which `String` prints as
 `<invalid: reason>`. `UDTType` still returns an error for an empty or
 repeated name. A dynamic value binds a marker or member by the rules
-of the typed codecs: an integer binds any integer type and a float either
+of the typed codecs: an integer, varint included, binds any integer type and a float either
 float type, checking the range when it is encoded; text and ascii bind each
 other, validated for the marker's kind; and a UDT value binds its UDT after
 `ALTER TYPE ADD`, the added fields as NULL. `Bytes` copies a blob and
@@ -93,7 +104,10 @@ and `Varint`, `Decimal`, `Date`, `TimeOfDay`, `Timestamp` and `Duration`
 print, in a CQL literal form; their `MarshalText` and `UnmarshalText` use
 that form, so `encoding/json` writes a date as `"2026-01-02"`. `VarintFromInt64`
 and `Varint.Int64` convert a varint that fits an `int64`, `VarintFromBigInt`
-and `BigInt` any other, and `Cmp` orders varints and decimals. A `Varint`, and
+and `BigInt` any other, and `Cmp` orders varints and decimals.
+`TimeUUID.Compare` orders timeuuids as the server does, by timestamp and
+then by the remaining bytes compared signed, unlike `bytes.Compare` on
+their 16 bytes, which puts the timestamp's low bits first. A `Varint`, and
 so a `Decimal`, owns its bytes: a decoded one outlives its response, and two
 of one integer are `==`; `VarintViewCodec` reads a varint's bytes without
 copying them. `ParseDecimal` reads a decimal as `Decimal.String` prints it, and
@@ -235,10 +249,25 @@ _ = users
 
 For the UDT options, pass `CodecOf` with them to `cql.WithCodec`, as in
 `cql.WithCodec(cql.MustCodecOf[Address](cql.UDTName("", "address")))`, or
-give the type a `CQLCodec` method returning
-`cql.UDTCodec(cql.ParamsOf[Address](), cql.RowOf[Address](), opts...)`,
-which `go run github.com/scylladb/gocql/v2/cmd/cqlgen -udt=Address`
-generates. `UDTName(keyspace, name)` names the UDT the codec expects, an
+give the type a `CQLCodec` method returning a package variable set from
+`CodecOf` with them, as `Example_userDefinedTypes` does:
+
+<!-- snippet: skip -->
+```go
+var addressCodec = cql.MustCodecOf[Address](cql.UDTName("ks", "address"))
+
+func (Address) CQLCodec() cql.Codec[Address] { return addressCodec }
+```
+
+Passed alone, `UDTName`, `IgnoreUnknownFields`, `AllowMissingFields` and
+`NullAsZero` make `CodecOf[Address]` map the struct by its fields without
+calling its `CQLCodec` method, so the variable is set before the method
+returns it. `CodecOf[Address]()` with none of them calls the method, so
+the method must not build its codec that way: a call that comes back to it
+fails with a `cql.ValidationError`. `go run
+github.com/scylladb/gocql/v2/cmd/cqlgen -udt=Address` generates a method
+returning `cql.UDTCodec(cql.ParamsOf[Address](), cql.RowOf[Address]())`
+over the generated mappings instead. `UDTName(keyspace, name)` names the UDT the codec expects, an
 empty keyspace matching the UDT in any keyspace and an empty name a UDT of
 any name, and makes `CodecOf` reject a tuple column.
 `cql.IgnoreUnknownFields()` accepts UDT fields the struct lacks, and

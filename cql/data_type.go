@@ -238,17 +238,19 @@ func (t DataType) CustomClass() (string, bool) {
 	return t.descriptor.Name, true
 }
 
-// Frozen reports whether the type is annotated frozen. See FrozenKnown.
-func (t DataType) Frozen() bool { return t.descriptor != nil && t.descriptor.frozen }
-
-// FrozenKnown reports whether a schema or caller supplied the frozen annotation.
-// Native protocol result metadata does not carry this annotation.
-func (t DataType) FrozenKnown() bool {
-	return t.descriptor != nil && t.descriptor.frozenKnown
+// Frozen reports whether the type is annotated frozen, and known whether a
+// schema or caller supplied that annotation. Native protocol result metadata
+// does not carry it, so a type from a result has known false: frozen false
+// then means unknown, not "not frozen".
+func (t DataType) Frozen() (frozen, known bool) {
+	if t.descriptor == nil {
+		return false, false
+	}
+	return t.descriptor.frozen, t.descriptor.frozenKnown
 }
 
 // WithFrozen returns a copy of the type with the frozen annotation set to
-// frozen, which FrozenKnown then reports. The zero DataType is returned
+// frozen, which Frozen then reports as known. The zero DataType is returned
 // unchanged.
 func (t DataType) WithFrozen(frozen bool) DataType {
 	if t.descriptor == nil {
