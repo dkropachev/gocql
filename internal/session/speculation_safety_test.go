@@ -131,7 +131,7 @@ func TestSpeculationSafety(t *testing.T) {
 		}
 		hosts := map[cql.UUID]int{}
 		for _, a := range failure.Attempts {
-			hosts[a.Target.HostID] = a.Attempt
+			hosts[a.HostID] = a.Attempt
 			if a.ExecutionStatus != cqlerr.NotExecuted {
 				t.Fatalf("attempt %+v", a)
 			}
@@ -175,7 +175,7 @@ func TestSpeculationSafety(t *testing.T) {
 			t.Fatalf("status %v, result %d attempts, error lists %+v; want 2 possibly applied", failure.ExecutionStatus(), failure.Result.Attempts, failure.Attempts)
 		}
 		for i, a := range failure.Attempts {
-			if a.Attempt != i+1 || a.Target.HostID != routes.targets[i].HostID || a.ExecutionStatus != cqlerr.MaybeExecuted || !errors.Is(a.Err, context.Canceled) {
+			if a.Attempt != i+1 || a.HostID != routes.targets[i].HostID || a.ExecutionStatus != cqlerr.MaybeExecuted || !errors.Is(a.Err, context.Canceled) {
 				t.Fatalf("attempt %d: %+v", i+1, a)
 			}
 		}
@@ -228,9 +228,9 @@ func TestSpeculationSafety(t *testing.T) {
 			byAttempt[e.Attempt] = e
 		}
 		first, spec, retried := byAttempt[1], byAttempt[2], byAttempt[3]
-		if len(byAttempt) != 3 || first.Target.HostID != routes.targets[0].HostID || first.Err == nil ||
-			!spec.Speculative || spec.Target.HostID != routes.targets[1].HostID || !spec.Canceled ||
-			retried.Speculative || retried.Target.HostID != routes.targets[2].HostID || retried.Err != nil {
+		if len(byAttempt) != 3 || first.HostID != routes.targets[0].HostID || first.Err == nil ||
+			!spec.Speculative || spec.HostID != routes.targets[1].HostID || !spec.Canceled ||
+			retried.Speculative || retried.HostID != routes.targets[2].HostID || retried.Err != nil {
 			t.Fatalf("attempt events %+v", byAttempt)
 		}
 		if got := s.Metrics(); got.Attempts != 3 || got.Retries != 1 || got.Speculations != 1 {

@@ -174,9 +174,9 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	Speculation retry.SpeculationPolicy
 	// Observer observes the execution as well as the session's hooks
 	// (config.ConfigBuilder.WithObserver), joined after them as observe.Join
-	// joins them: each hook calls the session's first, then this one's, and
-	// the context this Request hook receives is the one the session's
-	// returned. The zero Hooks adds nothing. To observe an execution with
+	// joins them: each hook calls the session's first, then this one's, the
+	// end functions they return are called this one's first, and the
+	// context this Request hook receives is the one the session's returned. The zero Hooks adds nothing. To observe an execution with
 	// Observer alone, set SessionObserver to cql.Some(false) too.
 	Observer observe.Hooks
 	// SessionObserver, set false, leaves the session's hooks

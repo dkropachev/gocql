@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
-	"github.com/scylladb/gocql/v2/metadata"
 )
 
 func TestAttemptFailureCQLTrace(t *testing.T) {
@@ -19,7 +18,7 @@ func TestAttemptFailureCQLTrace(t *testing.T) {
 		t.Error("an attempt without a trace session has a reference")
 	}
 	id, host := cql.RandomUUID(), cql.RandomUUID()
-	ref, ok := AttemptFailure{CQLTraceID: cql.Some(id), Target: metadata.Target{HostID: host}, Page: 3, Attempt: 2}.CQLTrace()
+	ref, ok := AttemptFailure{CQLTraceID: cql.Some(id), HostID: host, Page: 3, Attempt: 2}.CQLTrace()
 	if want := (cql.CQLTraceRef{ID: id, HostID: host, Page: 3, Attempt: 2, Failed: true}); !ok || ref != want {
 		t.Errorf("CQLTrace = %+v, %v, want %+v", ref, ok, want)
 	}
@@ -159,7 +158,7 @@ func TestExecutionErrorAttempts(t *testing.T) {
 	timeout := newQueryError(queryErrorState{InternalErr: ErrTimeoutNoResponse, InternalPotentiallyExecuted: true})
 	attempts := []AttemptFailure{
 		{Err: overloaded, Address: "10.0.0.1:9042", Attempt: 1, ExecutionStatus: NotExecuted},
-		{Err: timeout, Address: "10.0.0.2:9042", Target: metadata.Target{ShardID: cql.Option[uint32]{Value: 3, Set: true}}, Attempt: 2, ExecutionStatus: MaybeExecuted},
+		{Err: timeout, Address: "10.0.0.2:9042", ShardID: cql.Option[uint32]{Value: 3, Set: true}, Attempt: 2, ExecutionStatus: MaybeExecuted},
 	}
 
 	t.Run("LastAttemptIsCause", func(t *testing.T) {

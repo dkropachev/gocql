@@ -105,7 +105,9 @@
 //	err         the error that caused the record
 //	suppressed  how many records like this one the rate limit dropped
 //	hook        the observe.Hooks hook whose panic a record reports
-//	request_id  the request a record is about, observe.RequestStart.ID
+//	request_id  the request a record is about, observe.RequestStart.RequestID
+//	panic       the value an observe.Hooks hook panicked with
+//	stack       the stack of the goroutine whose hook panicked
 //
 // Messages and other attributes describe the event for a reader and may
 // change. A record that one request causes, such as a panic in one of its

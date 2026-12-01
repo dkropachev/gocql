@@ -156,7 +156,7 @@ var hotPathEnded atomic.Uint64
 // hotPathEnd is an end function built once: the event carries the
 // request's start, so it needs no closure per request.
 var hotPathEnd = func(e observe.RequestEvent) {
-	if e.ID != 0 {
+	if e.RequestID != 0 {
 		hotPathEnded.Add(1)
 	}
 }

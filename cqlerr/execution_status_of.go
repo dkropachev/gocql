@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
-	"github.com/scylladb/gocql/v2/metadata"
 )
 
 type executionStatusReporter interface {
@@ -106,6 +105,12 @@ type AttemptFailure struct {
 	// to, as in routing.AttemptStart, and empty when the host has not
 	// reported one.
 	Datacenter, Rack string
+	// HostID is the ID of the host the attempt was sent to, as in
+	// routing.AttemptStart.HostID.
+	HostID cql.UUID
+	// ShardID is the shard of the connection the attempt was sent on, set
+	// only when the host is shard-aware, as in routing.AttemptStart.ShardID.
+	ShardID cql.Option[uint32]
 	// RequestID is the ID of the attempt's request, as
 	// routing.AttemptStart.RequestID reports it to the observer, so that the
 	// failure can be matched with the request's events. Zero means unknown.
@@ -120,10 +125,6 @@ type AttemptFailure struct {
 	// Attempt is the 1-based number of the attempt among its page's
 	// attempts, as in routing.AttemptStart.Attempt.
 	Attempt int
-	// Target is the host the attempt was sent to and, when the host is
-	// shard-aware, the shard of the connection, as in
-	// routing.AttemptEvent.Target.
-	Target metadata.Target
 	// Consistency is the consistency level the attempt used.
 	Consistency cql.Consistency
 	// CQLTraceID is the CQL trace session the server recorded for the
@@ -151,7 +152,7 @@ func (a AttemptFailure) CQLTrace() (cql.CQLTraceRef, bool) {
 	if !a.CQLTraceID.Set {
 		return cql.CQLTraceRef{}, false
 	}
-	return cql.CQLTraceRef{ID: a.CQLTraceID.Value, HostID: a.Target.HostID, Page: a.Page, Attempt: a.Attempt, Speculative: a.Speculative, Failed: true}, true
+	return cql.CQLTraceRef{ID: a.CQLTraceID.Value, HostID: a.HostID, Page: a.Page, Attempt: a.Attempt, Speculative: a.Speculative, Failed: true}, true
 }
 
 // String returns the attempt's number, its host, its shard on a shard-aware
@@ -179,11 +180,11 @@ func (a AttemptFailure) writeErr(b *strings.Builder) {
 func (a AttemptFailure) writeTarget(b *strings.Builder) {
 	target := a.Address
 	if target == "" {
-		target = a.Target.HostID.String()
+		target = a.HostID.String()
 	}
 	fmt.Fprintf(b, "#%d %s", a.Attempt, target)
-	if a.Target.ShardID.Set {
-		fmt.Fprintf(b, "/shard%d", a.Target.ShardID.Value)
+	if a.ShardID.Set {
+		fmt.Fprintf(b, "/shard%d", a.ShardID.Value)
 	}
 }
 

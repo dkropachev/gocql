@@ -372,9 +372,9 @@ func (p *skipFailed) Learn(e routing.AttemptEvent) {
 	switch {
 	case e.Canceled:
 	case e.Err != nil:
-		p.failed.Store(e.Target.HostID, struct{}{})
+		p.failed.Store(e.HostID, struct{}{})
 	default:
-		p.failed.Delete(e.Target.HostID)
+		p.failed.Delete(e.HostID)
 	}
 	p.Builtin.Learn(e)
 }

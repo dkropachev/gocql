@@ -15,6 +15,7 @@ import (
 	"github.com/scylladb/gocql/v2/cqlerr"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	"github.com/scylladb/gocql/v2/internal/settings"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/retry"
 	routing2 "github.com/scylladb/gocql/v2/routing"
@@ -23,7 +24,8 @@ import (
 // TestAttemptRecordsWhere checks that the retry policy's Attempt and the
 // ExecutionError's AttemptFailure name the connection, host location,
 // request and page of the failed attempt as the observer's AttemptStart
-// does.
+// does, and that none names a shard on a host that is not shard-aware,
+// even for a request pinned to one.
 func TestAttemptRecordsWhere(t *testing.T) {
 	for _, general := range []bool{false, true} {
 		name := "Direct"
@@ -67,7 +69,7 @@ func TestAttemptRecordsWhere(t *testing.T) {
 			defer bound.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{Observer: hooks}, &profile)))
+			page, err := RunPage(ctx, s, bound, cql.StartPage(), 0, testOptions(withProfile(Options{Observer: hooks, Target: cql.Some(metadata.Target{HostID: conns[0].InternalHostID(), ShardID: cql.Some[uint32](0)})}, &profile)))
 			if page != nil {
 				page.Close()
 			}
@@ -84,11 +86,14 @@ func TestAttemptRecordsWhere(t *testing.T) {
 			if a.Address != "10.0.0.7:9042" || a.AddrPort != conns[0].InternalAddrPort || a.Datacenter != "dc1" || a.Rack != "r1" {
 				t.Errorf("retry.Attempt at %q %v in %q/%q, want 10.0.0.7:9042 in dc1/r1", a.Address, a.AddrPort, a.Datacenter, a.Rack)
 			}
+			if start.HostID != conns[0].InternalHostID() || start.ShardID.Set {
+				t.Errorf("AttemptStart on host %v shard %+v, want %v and no shard", start.HostID, start.ShardID, conns[0].InternalHostID())
+			}
 			// retry.Attempt embeds the AttemptStart the observer saw.
 			if a.RequestID == 0 || a.Page != 1 || a.Started.IsZero() || a.AttemptStart != start {
 				t.Errorf("retry.Attempt %+v, AttemptStart %+v", a.AttemptStart, start)
 			}
-			if recorded.Address != start.Address || recorded.AddrPort != start.AddrPort || recorded.Datacenter != start.Datacenter || recorded.Rack != start.Rack || recorded.Target != start.Target ||
+			if recorded.Address != start.Address || recorded.AddrPort != start.AddrPort || recorded.Datacenter != start.Datacenter || recorded.Rack != start.Rack || recorded.HostID != start.HostID || recorded.ShardID != start.ShardID ||
 				recorded.RequestID != start.RequestID || recorded.SessionID != start.SessionID || recorded.Page != start.Page {
 				t.Errorf("AttemptFailure %+v, AttemptStart %+v", recorded, start)
 			}

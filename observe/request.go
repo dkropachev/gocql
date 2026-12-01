@@ -40,7 +40,7 @@ import (
 // panicked ("Request", "RequestEnd", "Attempt", "AttemptEnd", "Prepare",
 // "PrepareEnd" or "Retry", the end ones for the functions those hooks
 // return; a profile's CQL trace sampler and a routing policy's Learn are
-// logged the same way as "CQLTraceSampler" and "Learn"), request_id, the RequestStart.ID of the request, absent
+// logged the same way as "CQLTraceSampler" and "Learn"), request_id, the RequestStart.RequestID of the request, absent
 // for the PREPARE of Session.Prepare, panic, the value, and stack, the
 // panicking goroutine's stack. The driver calls each end function a hook returns
 // once, as its request or attempt ends, so a panic that Join recovers in a
@@ -69,10 +69,11 @@ type Hooks struct {
 	// knows it (PrepareStart.Reprepare). For a request's PREPARE, ctx is the
 	// context Request returned for that request, or its caller's context
 	// without a Request hook, as for Attempt and Retry; for Session.Prepare
-	// it is the caller's context. The function it returns, if not nil, is called
-	// once with the outcome, possibly on another goroutine. Only the
-	// session's hooks (config.ConfigBuilder.WithObserver) see PREPAREs; an
-	// execution's execopt.Options.Observer does not.
+	// it is the caller's context. A request's PREPARE reaches the hooks
+	// that observe its execution, as its Attempt and Retry hooks do, and
+	// Session.Prepare's the session's (config.ConfigBuilder.WithObserver).
+	// The function it returns, if not nil, is called once with the outcome,
+	// possibly on another goroutine.
 	Prepare func(ctx context.Context, start PrepareStart) func(PrepareEvent)
 	// Retry is called after each failed attempt once the driver decided
 	// what to do next, with the context Request returned, or the caller's
@@ -115,9 +116,9 @@ type RequestStart struct {
 	// attribute of the driver's log records, and the SESSION_ID its
 	// connections report to the cluster.
 	SessionID cql.UUID
-	// ID identifies the request within the session; its attempts carry it as
-	// RequestID.
-	ID uint64
+	// RequestID identifies the request within the session, as the
+	// RequestID of its attempts, PREPAREs and retries does.
+	RequestID uint64
 	// PageSize is the rows per page the request asks for, as its options
 	// resolved it; cql.Unpaged asks for the whole result in one page.
 	PageSize int

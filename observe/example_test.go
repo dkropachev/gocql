@@ -106,7 +106,7 @@ func ExampleBoundValues_Format() {
 	hooks := observe.Hooks{Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
 		var values strings.Builder
 		if err := start.Values.Format(&values, redact); err == nil {
-			log.Printf("request %d: %s [%s]", start.ID, start.Statement, values.String())
+			log.Printf("request %d: %s [%s]", start.RequestID, start.Statement, values.String())
 		}
 		return ctx, nil
 	}}

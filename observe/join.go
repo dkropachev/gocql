@@ -10,9 +10,12 @@ import (
 	"github.com/scylladb/gocql/v2/routing"
 )
 
-// Join returns Hooks that call every hooks' functions, in the order given.
-// Each field of the result calls the same field of every argument that sets
-// it, is that function when one argument sets it, and is nil when none does.
+// Join returns Hooks that call every hooks' functions, in the order given,
+// and the end functions Request, Attempt and Prepare return in the reverse
+// order, as deferred calls run, so a span the first hooks start ends after
+// the spans of later hooks that it parents. Each field of the result calls
+// the same field of every argument that sets it, is that function when one
+// argument sets it, and is nil when none does.
 //
 // The joined Request passes each Request the context the one before it
 // returned, and Attempt gets the context the last one returned. A panic in
@@ -128,15 +131,16 @@ func startRequest(requests []func(context.Context, RequestStart) (context.Contex
 	}
 	return ctx, func(e RequestEvent) {
 		ended := started
-		for _, end := range ends {
-			ended.call(func() { end(e) })
+		for i := len(ends) - 1; i >= 0; i-- {
+			ended.call(func() { ends[i](e) })
 		}
 		ended.raise()
 	}
 }
 
 // startEach calls each hook with ctx and start and returns a function that
-// calls the end functions they returned, as Join's Attempt and Prepare do.
+// calls the end functions they returned, last first, as Join's Attempt and
+// Prepare do.
 func startEach[S, E any](hooks []func(context.Context, S) func(E), ctx context.Context, start S) func(E) {
 	var started hookPanic
 	ends := make([]func(E), 0, len(hooks))
@@ -152,8 +156,8 @@ func startEach[S, E any](hooks []func(context.Context, S) func(E), ctx context.C
 	}
 	return func(e E) {
 		ended := started
-		for _, end := range ends {
-			ended.call(func() { end(e) })
+		for i := len(ends) - 1; i >= 0; i-- {
+			ended.call(func() { ends[i](e) })
 		}
 		ended.raise()
 	}

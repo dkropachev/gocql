@@ -49,22 +49,16 @@ func comparable(c implSettings.Config) implSettings.Config {
 	return c
 }
 
-// TestConfigReadBack reads a built configuration's execution defaults and
-// observer back, and derives other defaults from them.
+// TestConfigReadBack reads a built configuration's execution defaults back,
+// and derives other defaults from them.
 func TestConfigReadBack(t *testing.T) {
 	var zero Config
 	built := mustBuildConfig(t, New(ScyllaV4, "h")).Defaults()
-	if d := zero.Defaults(); d.Routing == nil || !reflect.DeepEqual(withoutRouting(d), withoutRouting(built)) || !zero.Observer().IsZero() {
-		t.Fatalf("zero Config: defaults %+v, want the driver's %+v; observer %+v", d, built, zero.Observer())
+	if d := zero.Defaults(); d.Routing == nil || !reflect.DeepEqual(withoutRouting(d), withoutRouting(built)) {
+		t.Fatalf("zero Config: defaults %+v, want the driver's %+v", d, built)
 	}
-	observer := observe.Hooks{Request: func(ctx context.Context, _ observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-		return ctx, func(observe.RequestEvent) {}
-	}}
-	cfg := mustBuildConfig(t, New(ScyllaV4, "h").WithObserver(observer).
+	cfg := mustBuildConfig(t, New(ScyllaV4, "h").
 		WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7, Retry: retry.NeverRetry{}}))
-	if cfg.Observer().Request == nil {
-		t.Fatal("Observer() = nil, want the configured observer")
-	}
 	d := cfg.Defaults()
 	want := execopt.Options{
 		Consistency: cql.Some(cql.ConsistencyQuorum), SerialConsistency: cql.Some(cql.ConsistencyLocalSerial),

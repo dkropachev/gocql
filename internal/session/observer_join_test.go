@@ -59,8 +59,9 @@ func (o *orderObserver) StartAttempt(context.Context, routing2.AttemptStart) fun
 }
 
 // TestObserverJoin checks that execopt.Options.Observer is joined after the
-// session's observer, each hook calling the session's first and the
-// per-call observer getting the session's request context, for options
+// session's observer, each hook calling the session's first, the end
+// functions the per-call one's first, and the per-call observer getting
+// the session's request context, for options
 // compiled for the session, without a session, and for a reusable query;
 // and that SessionObserver set false leaves the session's observer out,
 // with or without a per-call one.
@@ -83,7 +84,7 @@ func TestObserverJoin(t *testing.T) {
 		}
 		return o
 	}
-	joined := []string{"session request", "call request", "session attempt", "call attempt", "session attempt end", "call attempt end", "session request end", "call request end"}
+	joined := []string{"session request", "call request", "session attempt", "call attempt", "call attempt end", "session attempt end", "call request end", "session request end"}
 	for _, c := range []struct {
 		name    string
 		options CompiledOptions

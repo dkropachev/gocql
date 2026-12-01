@@ -30,13 +30,13 @@ func TestNodes(t *testing.T) {
 func TestString(t *testing.T) {
 	event := cql.MinTimeUUID(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 	info := Info{
-		ID:          cql.UUID{15: 1},
+		Ref:         cql.CQLTraceRef{ID: cql.UUID{15: 1}},
 		Coordinator: netip.MustParseAddr("10.0.0.1"),
 		Duration:    1500 * time.Microsecond,
 		Events:      []Event{{ID: event, Activity: "Parsing", Source: netip.MustParseAddr("10.0.0.2"), Elapsed: 42 * time.Microsecond}},
 	}
 	got := info.String()
-	for _, want := range []string{"Tracing session: " + info.ID.String(), "coordinator 10.0.0.1, client -", "duration 1.5ms", " Parsing | 2026-01-02 03:04:05.000000 | 10.0.0.2 | 42\n"} {
+	for _, want := range []string{"Tracing session: " + info.Ref.ID.String(), "coordinator 10.0.0.1, client -", "duration 1.5ms", " Parsing | 2026-01-02 03:04:05.000000 | 10.0.0.2 | 42\n"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("String() lacks %q:\n%s", want, got)
 		}
@@ -44,8 +44,8 @@ func TestString(t *testing.T) {
 	if strings.Contains(got, "page") {
 		t.Fatalf("String() of an Info without a Ref names a page:\n%s", got)
 	}
-	info.Ref = cql.CQLTraceRef{ID: info.ID, Page: 2, Attempt: 3, Failed: true, Speculative: true}
-	if got := info.String(); !strings.HasPrefix(got, "Tracing session: "+info.ID.String()+" (page 2, attempt 3, failed, speculative)\n") {
+	info.Ref = cql.CQLTraceRef{ID: info.Ref.ID, Page: 2, Attempt: 3, Failed: true, Speculative: true}
+	if got := info.String(); !strings.HasPrefix(got, "Tracing session: "+info.Ref.ID.String()+" (page 2, attempt 3, failed, speculative)\n") {
 		t.Fatalf("String() with a Ref:\n%s", got)
 	}
 }
@@ -112,12 +112,19 @@ func TestNotReady(t *testing.T) {
 	}
 }
 
-// TestReadOptions checks that Fetch's reads are idempotent, untraced, never
+// TestReadOptions checks that Fetch reads at ONE unless Fetcher.Consistency
+// is set, and that its reads are idempotent, untraced, never
 // speculate and leave the session's hooks out, so the profile's CQL trace
 // sampler is never offered a trace read. The session package's
 // TestCQLTraceReadOptions runs these options against a profile that samples
 // and speculates.
 func TestReadOptions(t *testing.T) {
+	if got := (Fetcher{}).consistency(); got != cql.ConsistencyOne {
+		t.Fatalf("unset Consistency reads at %v, want ONE", got)
+	}
+	if got := (Fetcher{Consistency: cql.Some(cql.ConsistencyLocalOne)}).consistency(); got != cql.ConsistencyLocalOne {
+		t.Fatalf("Consistency LOCAL_ONE reads at %v", got)
+	}
 	o := readOptions(cql.ConsistencyLocalOne)
 	if o.Consistency != cql.Some(cql.ConsistencyLocalOne) || o.Idempotent != cql.Some(true) || o.CQLTrace != cql.Some(false) || o.SessionObserver != cql.Some(false) {
 		t.Fatalf("readOptions = %+v", o)
@@ -257,7 +264,7 @@ func TestFetchReadiness(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.ID != id || info.Duration != 1500*time.Microsecond || info.Command != "QUERY" || len(info.Events) != 2 || !info.Settled {
+		if info.Ref.ID != id || info.Duration != 1500*time.Microsecond || info.Command != "QUERY" || len(info.Events) != 2 || !info.Settled {
 			t.Fatalf("info %+v", info)
 		}
 		// Two polls before the row was ready, one that found no events,
@@ -275,7 +282,7 @@ func TestFetchReadiness(t *testing.T) {
 		if !errors.Is(err, ErrNotReady) || !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("err %v, want ErrNotReady and the context's error", err)
 		}
-		if info.ID != id || info.Events != nil {
+		if info.Ref.ID != id || info.Events != nil {
 			t.Fatalf("info %+v", info)
 		}
 	})
@@ -294,7 +301,7 @@ func TestFetchReadiness(t *testing.T) {
 		if elapsed := time.Since(start); elapsed > time.Second {
 			t.Fatalf("waited %v past MaxWait", elapsed)
 		}
-		if info.ID != id {
+		if info.Ref.ID != id {
 			t.Fatalf("info %+v", info)
 		}
 		// A negative MaxWait leaves ctx alone to bound the wait.
@@ -333,7 +340,7 @@ func TestFetchReadiness(t *testing.T) {
 	})
 	t.Run("NilSession", func(t *testing.T) {
 		info, err := Fetch(context.Background(), nil, cql.CQLTraceRef{ID: id})
-		if _, ok := errors.AsType[*cql.ValidationError](err); !ok || info.ID != id {
+		if _, ok := errors.AsType[*cql.ValidationError](err); !ok || info.Ref.ID != id {
 			t.Fatalf("err %v, info %+v", err, info)
 		}
 	})
@@ -350,14 +357,14 @@ func TestFetchAll(t *testing.T) {
 		read = append(read, id)
 		attempts = append(attempts, ref.Attempt)
 		if id == bad {
-			return Info{ID: id, Command: "partial"}, broken
+			return Info{Ref: cql.CQLTraceRef{ID: id}, Command: "partial"}, broken
 		}
-		return Info{ID: id, Command: "QUERY"}, nil
+		return Info{Ref: cql.CQLTraceRef{ID: id}, Command: "QUERY"}, nil
 	})
 	if !slices.Equal(read, []cql.UUID{ok, bad, ok}) || !slices.Equal(attempts, []int{1, 2, 3}) {
 		t.Fatalf("read %v, attempts %v", read, attempts)
 	}
-	if len(infos) != 3 || infos[0].Command != "QUERY" || infos[1].ID != bad || infos[1].Command != "" || infos[2].Command != "QUERY" {
+	if len(infos) != 3 || infos[0].Command != "QUERY" || infos[1].Ref.ID != bad || infos[1].Command != "" || infos[2].Command != "QUERY" {
 		t.Fatalf("infos %+v", infos)
 	}
 	if infos[1].Ref != refs[1] || infos[0].Ref.Attempt != 0 {

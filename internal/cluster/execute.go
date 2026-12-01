@@ -149,7 +149,7 @@ func (s *Core) ObserveSafely(ctx context.Context, hook string, requestID uint64,
 				if requestID != 0 {
 					args = append(args, logging.KeyRequestID, requestID)
 				}
-				args = append(args, "panic", v, "stack", string(stack))
+				args = append(args, logging.KeyPanic, v, logging.KeyStack, string(stack))
 				s.logger().ErrorContext(ctx, "observer panicked", args...)
 			}()
 		}

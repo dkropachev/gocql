@@ -57,7 +57,7 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 		attempt.RequestID, attempt.SessionID = l.id, l.sessionID()
 	}
 	if conn != nil {
-		attempt.Target = attemptTarget(request, conn)
+		attempt.HostID, attempt.ShardID = conn.InternalHostID(), connShard(conn)
 		attempt.Address, attempt.AddrPort = conn.Address(), conn.AddrPort()
 		location := conn.InternalLocation()
 		attempt.Datacenter, attempt.Rack = location.Datacenter, location.Rack

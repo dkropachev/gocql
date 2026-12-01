@@ -58,6 +58,12 @@ type AttemptStart struct {
 	// span's server.address and server.port take it, and is the zero
 	// AddrPort for a Unix socket connection.
 	AddrPort netip.AddrPort
+	// HostID is the ID of the host the attempt was sent to.
+	HostID cql.UUID
+	// ShardID is the shard of the connection the attempt was sent on, set
+	// only when the host is shard-aware; it is unset on any other host,
+	// whatever shard the request asked for.
+	ShardID cql.Option[uint32]
 	// RequestID is the ID of the attempt's request.
 	RequestID uint64
 	// SessionID identifies the session that runs the attempt, as
@@ -72,8 +78,6 @@ type AttemptStart struct {
 	// first attempt of every page is 1, and retries and speculative
 	// attempts of that page count on from it.
 	Attempt int
-	// Target is the host, and shard, the attempt was sent to.
-	Target metadata.Target
 	// Consistency is the consistency level the attempt uses.
 	Consistency cql.Consistency
 	// Speculative reports a speculative attempt.
@@ -88,12 +92,12 @@ type AttemptEvent struct {
 	// Err is the attempt's error, or nil when it succeeded.
 	Err error
 	// Finished is when the attempt's response or failure arrived, or when
-	// the request stopped waiting for it; Finished minus Started is
-	// Latency.
+	// the request stopped waiting for it.
 	Finished time.Time
 	AttemptStart
 	// Latency is how long the attempt took, from sending it to its
-	// response or its failure.
+	// response or its failure: exactly Finished.Sub(Started), given for a
+	// histogram or a routing policy to record as is.
 	Latency time.Duration
 	// CQLTraceID is the CQL trace session the attempt's response named, when
 	// the execution ran with CQL tracing and a response arrived. CQLTrace
@@ -119,5 +123,5 @@ func (e AttemptEvent) CQLTrace() (cql.CQLTraceRef, bool) {
 	if !e.CQLTraceID.Set {
 		return cql.CQLTraceRef{}, false
 	}
-	return cql.CQLTraceRef{ID: e.CQLTraceID.Value, HostID: e.Target.HostID, Page: e.Page, Attempt: e.Attempt, Failed: e.Err != nil, Speculative: e.Speculative}, true
+	return cql.CQLTraceRef{ID: e.CQLTraceID.Value, HostID: e.HostID, Page: e.Page, Attempt: e.Attempt, Failed: e.Err != nil, Speculative: e.Speculative}, true
 }

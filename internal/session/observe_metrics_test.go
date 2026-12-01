@@ -278,7 +278,7 @@ func TestBoundValuesView(t *testing.T) {
 	if n != 2 || plain.String() != "id=42, secret='hunter2'" || redacted.String() != "id=42, secret=<redacted>" {
 		t.Fatalf("%d values: %q, redacted %q", n, plain.String(), redacted.String())
 	}
-	if start.PageSize != 10 || start.ID == 0 || start.BatchStatements != nil || start.Batch.Set {
+	if start.PageSize != 10 || start.RequestID == 0 || start.BatchStatements != nil || start.Batch.Set {
 		t.Fatalf("start %+v", start)
 	}
 }
@@ -447,14 +447,14 @@ func TestObserverEventsCarryStartAndLocation(t *testing.T) {
 	if _, err := Exec(context.Background(), s, b, testOptions(Options{Observer: hooks, PageSize: 10})); err != nil {
 		t.Fatal(err)
 	}
-	if ended.ID == 0 || ended.Statement == "" || ended.PageSize != 10 || ended.Pages != 1 || values != 0 {
+	if ended.RequestID == 0 || ended.Statement == "" || ended.PageSize != 10 || ended.Pages != 1 || values != 0 {
 		t.Fatalf("RequestEvent %+v with %d values, want its start", ended, values)
 	}
 	if attempt.Datacenter != "dc1" || attempt.Rack != "r1" {
 		t.Fatalf("AttemptStart in %q/%q, want dc1/r1", attempt.Datacenter, attempt.Rack)
 	}
-	if attempt.SessionID != (cql.UUID{15: 9}) || attempt.SessionID != s.ID() || attempt.RequestID != ended.ID {
-		t.Fatalf("AttemptStart of session %v request %d, want session %v request %d", attempt.SessionID, attempt.RequestID, s.ID(), ended.ID)
+	if attempt.SessionID != (cql.UUID{15: 9}) || attempt.SessionID != s.ID() || attempt.RequestID != ended.RequestID {
+		t.Fatalf("AttemptStart of session %v request %d, want session %v request %d", attempt.SessionID, attempt.RequestID, s.ID(), ended.RequestID)
 	}
 	// An attempt's end, like a request's, says when it finished.
 	if attemptEnd.Finished.IsZero() || !attemptEnd.Finished.Equal(attemptEnd.Started.Add(attemptEnd.Latency)) || attemptEnd.Finished.After(ended.Finished) {

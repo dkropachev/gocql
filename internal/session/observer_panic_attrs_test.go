@@ -105,7 +105,7 @@ func TestObserverPanicAttributes(t *testing.T) {
 		profile.CQLTraceSampler = func(routing2.Info) bool { panic(implCluster.HookCQLTraceSampler) }
 		hooks := observe.Hooks{
 			Request: func(_ context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-				id.Store(start.ID)
+				id.Store(start.RequestID)
 				panic(implCluster.HookRequest)
 			},
 			Attempt: func(context.Context, routing2.AttemptStart) func(routing2.AttemptEvent) {
@@ -138,7 +138,7 @@ func TestObserverPanicAttributes(t *testing.T) {
 		profile.Retry = retryOnce{}
 		hooks := observe.Hooks{
 			Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-				id.Store(start.ID)
+				id.Store(start.RequestID)
 				return ctx, func(observe.RequestEvent) { panic(implCluster.HookRequestEnd) }
 			},
 			Attempt: func(context.Context, routing2.AttemptStart) func(routing2.AttemptEvent) {

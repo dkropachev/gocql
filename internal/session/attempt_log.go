@@ -9,7 +9,6 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
-	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	"github.com/scylladb/gocql/v2/internal/runtimeerrors"
 	"github.com/scylladb/gocql/v2/internal/transport"
 )
@@ -96,10 +95,7 @@ func (l *attemptLog) record(failure AttemptFailure, request *InternalExecutionRe
 		failure.Address, failure.AddrPort = conn.Address(), conn.AddrPort()
 		location := conn.InternalLocation()
 		failure.Datacenter, failure.Rack = location.Datacenter, location.Rack
-		failure.Target.HostID = conn.InternalHostID()
-		if implEndpoint.ScyllaHostFeaturesData(&conn.InternalScyllaSupported.ScyllaHostFeatures).InternalNrShards > 0 {
-			failure.Target.ShardID = cql.Option[uint32]{Value: uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard), Set: true}
-		}
+		failure.HostID, failure.ShardID = conn.InternalHostID(), connShard(conn)
 	}
 	l.failures = append(l.failures, failure)
 	l.raise(failure.ExecutionStatus)

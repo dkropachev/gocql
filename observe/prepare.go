@@ -34,12 +34,12 @@ type PrepareStart struct {
 	// HostID is the ID of the host the PREPARE is sent to.
 	HostID cql.UUID
 	// ShardID is the shard of the connection the PREPARE is sent on, set
-	// when the host is shard-aware, as in metadata.Target.ShardID.
+	// when the host is shard-aware, as in routing.AttemptStart.ShardID.
 	ShardID cql.Option[uint32]
 	// SessionID identifies the session, as RequestStart.SessionID does.
 	SessionID cql.UUID
 	// RequestID is the ID of the request whose execution sends the
-	// PREPARE, as RequestStart.ID names it, when a request prepares its
+	// PREPARE, as RequestStart.RequestID names it, when a request prepares its
 	// statement again on a host, and zero for the PREPARE of
 	// Session.Prepare, which belongs to no request. When concurrent
 	// requests need the same PREPARE, one is sent, under the ID of the
@@ -61,11 +61,11 @@ type PrepareStart struct {
 type PrepareEvent struct {
 	// Err is the PREPARE's error, or nil when it succeeded.
 	Err error
-	// Finished is when the PREPARE's outcome arrived; Finished minus
-	// Started is Latency.
+	// Finished is when the PREPARE's outcome arrived.
 	Finished time.Time
 	// PrepareStart is the PREPARE, as the Prepare hook received it.
 	PrepareStart
-	// Latency is the time from sending the PREPARE to its outcome.
+	// Latency is the time from sending the PREPARE to its outcome, exactly
+	// Finished.Sub(Started), given for a histogram to record as is.
 	Latency time.Duration
 }

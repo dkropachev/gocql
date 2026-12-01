@@ -68,8 +68,6 @@ type Info struct {
 	// reference Fetch read it with: its page and attempt numbers, its
 	// coordinator, and whether the attempt failed or was speculative.
 	Ref cql.CQLTraceRef
-	// ID is the trace session ID, Ref.ID.
-	ID cql.UUID
 	// Settled reports that Events stopped changing for Fetcher.Settle. It is
 	// false when Settle is negative or ctx ended first: nodes may still have
 	// been writing events, so Events may be incomplete.
@@ -113,7 +111,7 @@ func (i Info) Nodes() []netip.Addr {
 // elapsed microseconds.
 func (i Info) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Tracing session: %s", i.ID)
+	fmt.Fprintf(&b, "Tracing session: %s", i.Ref.ID)
 	if i.Ref.Page > 0 || i.Ref.Attempt > 0 {
 		fmt.Fprintf(&b, " (page %d, attempt %d", i.Ref.Page, i.Ref.Attempt)
 		if i.Ref.Failed {
@@ -158,10 +156,14 @@ type Fetcher struct {
 	// ready. If ctx ends while settling, Fetch returns the events read so far
 	// and no error, with Info.Settled false.
 	Settle time.Duration
-	// Consistency is the consistency the trace tables are read at. Zero
-	// (cql.ConsistencyAny, which cannot read) means cql.ConsistencyOne.
-	Consistency cql.Consistency
+	// Consistency is the consistency the trace tables are read at. Unset
+	// means cql.ConsistencyOne.
+	Consistency cql.Option[cql.Consistency]
 }
+
+// consistency is the consistency f reads at: Consistency, or ONE when it
+// is unset.
+func (f Fetcher) consistency() cql.Consistency { return f.Consistency.Or(cql.ConsistencyOne) }
 
 // ErrNotReady is returned when ctx ends, or Fetcher.MaxWait passes, before
 // the trace session is ready. errors.Is also matches the error that ended
@@ -182,7 +184,7 @@ func FetchAll(ctx context.Context, s *gocql.Session, refs []cql.CQLTraceRef) ([]
 // Fetch reads one: the sessions cql.Result.CQLTraces lists, also on the
 // Result a failed execution returns alongside its error. It returns one Info
 // per reference, also for a session it could not read, which holds only its
-// Ref and ID, and the errors of those sessions joined, each naming its session; a
+// Ref, and the errors of those sessions joined, each naming its session; a
 // session that fails does not keep the later ones from being read. Once ctx
 // ends, the remaining sessions fail with ErrNotReady; f.MaxWait bounds each
 // session's wait apart.
@@ -197,7 +199,7 @@ func fetchAll(ctx context.Context, refs []cql.CQLTraceRef, fetch func(context.Co
 	for i, ref := range refs {
 		info, err := fetch(ctx, ref)
 		if err != nil {
-			info = Info{ID: ref.ID, Ref: ref}
+			info = Info{Ref: ref}
 			errs = append(errs, fmt.Errorf("trace session %s: %w", ref.ID, err))
 		}
 		infos[i] = info
@@ -230,15 +232,11 @@ var compileUntracked = link.Get[func(*gocql.Session, execopt.Options) (execopt.C
 // them, and they never speculate.
 func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRef) (Info, error) {
 	id := ref.ID
-	empty := Info{ID: id, Ref: ref}
+	empty := Info{Ref: ref}
 	if s == nil {
 		return empty, &cql.ValidationError{Field: "session", Err: errors.New("nil session")}
 	}
-	consistency := f.Consistency
-	if consistency == cql.ConsistencyAny {
-		consistency = cql.ConsistencyOne
-	}
-	base := readOptions(consistency)
+	base := readOptions(f.consistency())
 	anywhere, err := compileUntracked(s, base)
 	if err != nil {
 		return empty, err
@@ -302,7 +300,7 @@ func readOptions(consistency cql.Consistency) execopt.Options {
 // fetch is Fetch reading the session row with readSession and its events
 // with readEvents.
 func (f Fetcher) fetch(ctx context.Context, ref cql.CQLTraceRef, readSession func(context.Context) (sessionRow, bool, error), readEvents func(context.Context) ([]Event, error)) (Info, error) {
-	info := Info{ID: ref.ID, Ref: ref}
+	info := Info{Ref: ref}
 	maxWait := f.MaxWait
 	if maxWait == 0 {
 		maxWait = 10 * time.Second

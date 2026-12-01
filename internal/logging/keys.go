@@ -34,6 +34,8 @@ const (
 	KeySession    = "session"
 	KeyHook       = "hook"
 	KeyRequestID  = "request_id"
+	KeyPanic      = "panic"
+	KeyStack      = "stack"
 )
 
 // Err returns the standard error attribute.

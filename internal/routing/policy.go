@@ -971,9 +971,9 @@ func (p *InternalRoutingPolicy) Learn(e routing2.AttemptEvent) {
 	if !p.InternalOptions.Latency.Enabled || e.Canceled || !InternalRoutingLatencySample(e.Err) || e.Latency <= 0 {
 		return
 	}
-	v, found := p.InternalLatencies.Load(e.Target.HostID)
+	v, found := p.InternalLatencies.Load(e.HostID)
 	if !found {
-		v, _ = p.InternalLatencies.LoadOrStore(e.Target.HostID, &InternalRoutingLatency{})
+		v, _ = p.InternalLatencies.LoadOrStore(e.HostID, &InternalRoutingLatency{})
 	}
 	now := e.Started.Add(e.Latency)
 	if e.Started.IsZero() {

@@ -1671,7 +1671,8 @@ type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe
     SessionID cql.UUID // as RequestStart.SessionID
     Page int    // 1-based, within the request
     Attempt int // 1-based, within the page
-    Target metadata.Target
+    HostID cql.UUID
+    ShardID cql.Option[uint32] // the connection's; set only on a shard-aware host
     Address string
     AddrPort netip.AddrPort // zero for a Unix socket
     Consistency cql.Consistency
@@ -1697,7 +1698,7 @@ type Hooks struct { // a nil hook is skipped; later hooks are new fields
 }
 func (Hooks) IsZero() bool
 type RequestStart struct {
-    ID uint64
+    RequestID uint64 // as routing.AttemptStart.RequestID
     SessionID cql.UUID
     Started time.Time
     Statement string
@@ -1719,7 +1720,8 @@ type RequestEvent struct { // what ran is in the RequestStart
     Waited time.Duration // sum of each page's send-to-response time, the failed page to the end; no row reading
     Pages int // per-request counts are int; metrics' cumulative counters uint64
 }
-// Join calls every argument's hooks in order, field by field. A pool
+// Join calls every argument's hooks in order, field by field, and the end
+// functions they return in reverse order. A pool
 // connecting or a host marked down is an event.KindPool event, not a hook.
 func Join(hooks ...Hooks) Hooks
 ```
@@ -1928,7 +1930,7 @@ Session API; it is not a Session method because it needs nothing internal.
 ```go
 // package cqltrace
 type Info struct {
-    ID cql.UUID
+    Ref cql.CQLTraceRef // the reference read; Ref.ID is the trace session
     Coordinator, Client netip.Addr
     Started time.Time
     Duration time.Duration
@@ -1950,7 +1952,7 @@ type Fetcher struct {
     Poll time.Duration          // 0: 100ms
     Settle time.Duration        // 0: 200ms; <0: return once ready
     MaxWait time.Duration       // 0: 10s; <0: only ctx bounds the wait; past it: ErrNotReady
-    Consistency cql.Consistency // 0 (Any): One
+    Consistency cql.Option[cql.Consistency] // unset: One
 }
 // Fetch reads from ref.HostID, then from any replica once a read there fails;
 // its reads skip the session's hooks and metrics.
@@ -2219,7 +2221,7 @@ default; with it, `Build` rejects contact points that all name one other port,
 unless discovery is off or client routes are set. `WithDefaults(execopt.Options)` replaces the complete execution defaults, laid over the driver's, which `Build` validates, naming the field in the error's `Field` ("WithDefaults.PageSize");
 `Config.Defaults()` reads a built configuration's defaults back with every
 field set, to derive another.
-`Config.Observer()` returns the hooks. Slice inputs are copied; Build snapshots
+Slice inputs are copied; Build snapshots
 configuration values while callback/provider objects remain shared and concurrency-safe.
 These functions are the entry points:
 
@@ -2230,7 +2232,6 @@ func (*ConfigBuilder) Build() (Config, error)
 func (*ConfigBuilder) Clone() *ConfigBuilder // an independent copy to specialize
 func (*ConfigBuilder) WithDefaults(execopt.Options) *ConfigBuilder // zero: the driver's defaults
 func (Config) Defaults() execopt.Options
-func (Config) Observer() observe.Hooks
 func (*ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder
 func (*ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder
 func (*ConfigBuilder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *ConfigBuilder // one node: keep host.HostID == id

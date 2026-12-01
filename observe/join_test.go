@@ -19,8 +19,8 @@ type ctxKey string
 // requestHook and attemptHook append what the hooks named name see to *log.
 func requestHook(name string, log *[]string) observe.Hooks {
 	return observe.Hooks{Request: func(ctx context.Context, start observe.RequestStart) (context.Context, func(observe.RequestEvent)) {
-		*log = append(*log, fmt.Sprintf("%s start %d parent=%v", name, start.ID, ctx.Value(ctxKey("span"))))
-		id := start.ID
+		*log = append(*log, fmt.Sprintf("%s start %d parent=%v", name, start.RequestID, ctx.Value(ctxKey("span"))))
+		id := start.RequestID
 		return context.WithValue(ctx, ctxKey("span"), name), func(observe.RequestEvent) {
 			*log = append(*log, fmt.Sprintf("%s end %d", name, id))
 		}
@@ -38,6 +38,9 @@ func both(name string, log *[]string) observe.Hooks {
 	return observe.Hooks{Request: requestHook(name, log).Request, Attempt: attemptHook(name, log).Attempt}
 }
 
+// TestJoin checks that the joined hooks call every argument's start hooks in
+// order and their end functions in reverse order, pass each Request the
+// context the one before returned, and raise the first panic after all ran.
 func TestJoin(t *testing.T) {
 	t.Run("Union", func(t *testing.T) {
 		var log []string
@@ -45,7 +48,7 @@ func TestJoin(t *testing.T) {
 		if o.Request == nil || o.Attempt == nil {
 			t.Fatal("joined hooks lack a hook")
 		}
-		ctx, endRequest := o.Request(context.Background(), observe.RequestStart{ID: 7})
+		ctx, endRequest := o.Request(context.Background(), observe.RequestStart{RequestID: 7})
 		endAttempt := o.Attempt(ctx, routing.AttemptStart{Attempt: 1})
 		endAttempt(routing.AttemptEvent{AttemptStart: routing.AttemptStart{Attempt: 1}})
 		endRequest(observe.RequestEvent{})
@@ -54,10 +57,10 @@ func TestJoin(t *testing.T) {
 			"c start 7 parent=a",
 			"b attempt 1 parent=c",
 			"c attempt 1 parent=c",
-			"b attempt end 1",
 			"c attempt end 1",
-			"a end 7",
+			"b attempt end 1",
 			"c end 7",
+			"a end 7",
 		}
 		if !slices.Equal(log, want) {
 			t.Fatalf("calls\n%q\nwant\n%q", log, want)
@@ -70,9 +73,9 @@ func TestJoin(t *testing.T) {
 		if o.Attempt != nil || o.Request == nil {
 			t.Fatal("a join of request hooks has an attempt hook or no request hook")
 		}
-		_, end := o.Request(context.Background(), observe.RequestStart{ID: 3})
+		_, end := o.Request(context.Background(), observe.RequestStart{RequestID: 3})
 		end(observe.RequestEvent{})
-		want := []string{"a start 3 parent=<nil>", "b start 3 parent=a", "a end 3", "b end 3"}
+		want := []string{"a start 3 parent=<nil>", "b start 3 parent=a", "b end 3", "a end 3"}
 		if !slices.Equal(log, want) {
 			t.Fatalf("calls\n%q\nwant\n%q", log, want)
 		}
@@ -86,7 +89,7 @@ func TestJoin(t *testing.T) {
 		}
 		end := o.Attempt(context.Background(), routing.AttemptStart{Attempt: 2})
 		end(routing.AttemptEvent{AttemptStart: routing.AttemptStart{Attempt: 2}})
-		want := []string{"a attempt 2 parent=<nil>", "b attempt 2 parent=<nil>", "a attempt end 2", "b attempt end 2"}
+		want := []string{"a attempt 2 parent=<nil>", "b attempt 2 parent=<nil>", "b attempt end 2", "a attempt end 2"}
 		if !slices.Equal(log, want) {
 			t.Fatalf("calls\n%q\nwant\n%q", log, want)
 		}
@@ -106,7 +109,7 @@ func TestJoin(t *testing.T) {
 		}
 		end := o.Prepare(context.Background(), observe.PrepareStart{Statement: "S", Reprepare: true})
 		end(observe.PrepareEvent{})
-		want := []string{"a prepare S reprepare=true", "b prepare S reprepare=true", "a prepare end <nil>", "b prepare end <nil>"}
+		want := []string{"a prepare S reprepare=true", "b prepare S reprepare=true", "b prepare end <nil>", "a prepare end <nil>"}
 		if !slices.Equal(log, want) {
 			t.Fatalf("calls\n%q\nwant\n%q", log, want)
 		}
@@ -127,7 +130,7 @@ func TestJoin(t *testing.T) {
 		if o.Request == nil || o.Attempt == nil {
 			t.Fatal("Join lost a hook")
 		}
-		o.Request(context.Background(), observe.RequestStart{ID: 1})
+		o.Request(context.Background(), observe.RequestStart{RequestID: 1})
 		if calls != 1 || len(log) != 1 {
 			t.Fatalf("single request hook: %d calls, log %q", calls, log)
 		}
@@ -144,7 +147,7 @@ func TestJoin(t *testing.T) {
 		o := observe.Join(bad, requestHook("a", &log), badEnd, attemptHook("b", &log))
 		// A panic in a start hook still starts the others and is raised
 		// from the end function, after every end ran.
-		_, end := o.Request(context.Background(), observe.RequestStart{ID: 1})
+		_, end := o.Request(context.Background(), observe.RequestStart{RequestID: 1})
 		if end == nil {
 			t.Fatal("no end function after a panicking start")
 		}
@@ -203,8 +206,8 @@ func TestJoinRetry(t *testing.T) {
 // TestEventsCarryStart checks that RequestEvent and PrepareEvent embed the
 // start their hook received, so one end function serves every request.
 func TestEventsCarryStart(t *testing.T) {
-	e := observe.RequestEvent{RequestStart: observe.RequestStart{ID: 3, Statement: "SELECT 1"}, Pages: 1}
-	if e.ID != 3 || e.Statement != "SELECT 1" || e.Pages != 1 {
+	e := observe.RequestEvent{RequestStart: observe.RequestStart{RequestID: 3, Statement: "SELECT 1"}, Pages: 1}
+	if e.RequestID != 3 || e.Statement != "SELECT 1" || e.Pages != 1 {
 		t.Fatalf("RequestEvent fields: %+v", e)
 	}
 	p := observe.PrepareEvent{PrepareStart: observe.PrepareStart{Statement: "SELECT 2", Reprepare: true}}
