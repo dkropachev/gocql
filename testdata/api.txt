@@ -347,6 +347,7 @@ package cql
 	type cql.CellState uint8
 		cql.CellState method (T) String() string
 	const cql.CellUnset cql.CellState = 2
+	func cql.CheckMapping(m any) error
 	type cql.Codec[T any] interface
 		cql.Codec method CheckType(cql.DataType) error
 		cql.Codec method Clone(T) T
@@ -456,6 +457,7 @@ package cql
 		cql.DecimalParts field Scale int32
 	var cql.DecimalType cql.DataType
 	func cql.DecimalValue(n cql.Decimal) cql.Value
+	func cql.DecodeRow[R any](dec cql.RowDecoder[R], columns ...cql.ValueField) (R, error)
 	type cql.Decoder[T any] interface
 		cql.Decoder method CheckType(cql.DataType) error
 		cql.Decoder method Clone(T) T
@@ -580,7 +582,7 @@ package cql
 	const cql.NoCompression cql.Compression = 0
 	var cql.NoParams cql.EmptyParams
 	func cql.NonNull[T any](v T) cql.Nullable[T]
-	func cql.NullAsZero() cql.StructOption
+	func cql.NullAsError() cql.StructOption
 	type cql.NullDecoder[T any] interface
 		cql.NullDecoder method DecodeNull(cql.DataType) (T, error)
 	func cql.NullValue() cql.Value

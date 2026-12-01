@@ -61,7 +61,9 @@ func (e *StreamCapabilityError) Error() string {
 	return fmt.Sprintf("gocql: streaming protocol %d/compression %v: %s", e.Protocol, e.Compression, e.Reason)
 }
 
-// StreamDecoder compiles a value decoder that writes into seeded caller storage.
+// StreamDecoder compiles a value decoder that writes into caller storage,
+// reusing the destination's storage and growing it within
+// execopt.StreamOptions.MaxGrowBytes.
 type StreamDecoder[T any] interface {
 	// Compile checks the decoder against the column type and returns the plan
 	// that decodes values of it.
@@ -81,7 +83,9 @@ type CompiledStreamValue[T any] interface {
 	DecodeInto(*StreamValueReader, *T) error
 }
 
-// StreamRowDecoder compiles row mappings that decode into seeded caller storage.
+// StreamRowDecoder compiles row mappings that decode into caller storage,
+// reusing the destination's storage and growing it within
+// execopt.StreamOptions.MaxGrowBytes.
 type StreamRowDecoder[R any] interface {
 	// Compile checks the decoder against the result columns and returns the
 	// plan that decodes rows of them.
@@ -110,8 +114,8 @@ type streamDecodeState struct {
 	rows         []*StreamRowReader
 	discard      []byte
 	discardBytes int
-	// growBytes is how many bytes a row may allocate beyond its seeded
-	// capacity (execopt.StreamOptions.MaxGrowBytes), and grown how many the
+	// growBytes is how many bytes a row may allocate beyond its
+	// destinations' capacity (execopt.StreamOptions.MaxGrowBytes), and grown how many the
 	// current row has; beginStreamRow resets grown.
 	growBytes, grown int64
 	scalar           [32]byte
@@ -302,9 +306,9 @@ func (r *StreamValueReader) capacity(n int64, available int) error {
 }
 
 // Reserve makes room for n elements in *dst, for a custom StreamDecoder
-// that fills seeded storage, as the built-in decoders do. Within its
-// capacity it does nothing; beyond it, it grows *dst to exactly n elements,
-// keeping the seeded slots and its length, when the row's growth budget
+// that reuses the destination's storage, as the built-in decoders do.
+// Within its capacity it does nothing; beyond it, it grows *dst to exactly
+// n elements, keeping the existing slots and its length, when the row's growth budget
 // (execopt.StreamOptions.MaxGrowBytes) covers the extra elements' bytes, and
 // fails with a StreamCapacityError otherwise. The budget is shared by every
 // decoder of the row.
@@ -480,9 +484,17 @@ type StreamRowReader struct {
 	allowMissing bool
 	active       bool
 	// nullZero makes the next ReadColumn reset its destination for a NULL
-	// or missing cell instead of failing (NullAsZero).
+	// or missing cell instead of failing, unless its plan decodes NULL
+	// (streamNullDecoder): a struct mapping's default, unless NullAsError
+	// or the notnull tag.
 	nullZero bool
 }
+
+// streamNullDecoder marks a built-in stream plan that decodes NULL into a
+// value other than the one its Reset leaves, as StreamMap decodes it as a
+// nil map while Reset keeps the map's storage. A struct mapping lets it
+// decode a NULL cell rather than reset the field.
+type streamNullDecoder interface{ decodesNull() }
 
 // streamReaderWorkingStorageBytes reports the actual retained byte
 // scratch plus conservative scope descriptor capacities. Validation plans/maps
@@ -604,13 +616,15 @@ func (r *StreamRowReader) ReadColumn[T any](plan CompiledStreamValue[T], dst *T)
 	}
 	if r.nullZero {
 		r.nullZero = false
-		return r.column(func(value *StreamValueReader) error {
-			if value.State() == CellNull {
-				plan.Reset(dst)
-				return nil
-			}
-			return plan.DecodeInto(value, dst)
-		})
+		if _, decodes := plan.(streamNullDecoder); !decodes {
+			return r.column(func(value *StreamValueReader) error {
+				if value.State() == CellNull {
+					plan.Reset(dst)
+					return nil
+				}
+				return plan.DecodeInto(value, dst)
+			})
+		}
 	}
 	return r.column(func(value *StreamValueReader) error { return plan.DecodeInto(value, dst) })
 }

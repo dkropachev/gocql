@@ -33,7 +33,8 @@ import (
 
 func Example_nulls() {
 	// A Nullable[string] tells NULL from an empty string, as a struct field
-	// of that type does; a string field would fail on NULL with cql.ErrNull.
+	// of that type does; RowOf reads NULL into a string field as "", and
+	// fails with cql.ErrNull only under cql.NullAsError or a notnull tag.
 	codec := cql.MustCodecOf[cql.Nullable[string]]()
 	null, err := cql.ValueOf(cql.TextType, codec, cql.Nullable[string]{})
 	if err != nil {

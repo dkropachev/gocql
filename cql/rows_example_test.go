@@ -12,28 +12,10 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 )
 
-// These examples run without a cluster. A UDT's fields decode as a row's
-// columns do, so decodeFields decodes a UDT value with a row decoder in
-// place of a query's result; an application passes the decoder to a
-// statement, as each example's Select shows.
-
-// decodeFields decodes the fields of a UDT value with rows, allowing struct
-// fields the value lacks, as a statement's struct mapping does.
-func decodeFields[R any](rows cql.RowDecoder[R], fields ...cql.ValueField) R {
-	specs := make([]cql.ColumnSpec, len(fields))
-	for i, f := range fields {
-		specs[i] = cql.ColumnSpec{Name: f.Name, Type: f.Value.Type()}
-	}
-	typ, err := cql.UDTType("app", "row", specs...)
-	if err != nil {
-		log.Fatal(err)
-	}
-	row, err := cql.ValueAs(cql.UDTValue(typ, fields...), cql.UDTDecoder(rows, cql.AllowMissingFields()))
-	if err != nil {
-		log.Fatal(err)
-	}
-	return row
-}
+// These examples run without a cluster: cql.DecodeRow decodes one row of
+// values with a row decoder, through the path a query's result takes; an
+// application passes the decoder to a statement, as each example's Select
+// shows.
 
 type user struct {
 	ID    int64
@@ -49,13 +31,16 @@ func ExampleRowOf() {
 	users := cql.RowOf[user]()
 	_ = cql.Select("SELECT id, name FROM app.users WHERE id = ?", cql.OneParamOf[int64](), users)
 
-	u := decodeFields(users,
+	u, err := cql.DecodeRow(users,
 		cql.ValueField{Name: "id", Value: cql.BigIntValue(7)},
 		cql.ValueField{Name: "name", Value: cql.TextValue("Ann")})
+	if err != nil {
+		log.Fatal(err)
+	}
 	fmt.Printf("%d %s %q\n", u.ID, u.Name, u.Email)
 
 	// RowOf never fails; Prepare compiles the decoder against the result.
-	_, err := users.Compile(cql.NewColumns(
+	_, err = users.Compile(cql.NewColumns(
 		cql.ColumnSpec{Name: "id", Type: cql.BigIntType},
 		cql.ColumnSpec{Name: "nickname", Type: cql.TextType}))
 	fmt.Println(err != nil && strings.Contains(err.Error(), "nickname"))
@@ -70,8 +55,11 @@ func ExampleOneColumnOf() {
 	names := cql.OneColumnOf[[]string]()
 	_ = cql.Select("SELECT tags FROM app.posts WHERE id = ?", cql.OneParamOf[int64](), names)
 
-	tags := decodeFields(names, cql.ValueField{Name: "tags",
+	tags, err := cql.DecodeRow(names, cql.ValueField{Name: "tags",
 		Value: cql.SetValue(cql.TextType, cql.TextValue("go"), cql.TextValue("cql"))})
+	if err != nil {
+		log.Fatal(err)
+	}
 	fmt.Println(tags)
 	// Output: [go cql]
 }
@@ -94,9 +82,12 @@ func ExampleRow() {
 		cql.ColumnSpec{Name: "count", Type: cql.BigIntType},
 		cql.ColumnSpec{Name: "count", Type: cql.BigIntType}))
 	fmt.Println(err)
-	c := decodeFields(rows,
+	c, err := cql.DecodeRow(rows,
 		cql.ValueField{Name: "total", Value: cql.BigIntValue(10)},
 		cql.ValueField{Name: "distinct", Value: cql.BigIntValue(4)})
+	if err != nil {
+		log.Fatal(err)
+	}
 	fmt.Println(c.Total, c.Distinct)
 	// Output:
 	// <nil>
@@ -109,9 +100,12 @@ func ExampleRow() {
 func ExampleDynamicRows() {
 	_ = cql.Select("SELECT * FROM app.users", cql.NoParams, cql.DynamicRows)
 
-	row := decodeFields(cql.DynamicRows,
+	row, err := cql.DecodeRow(cql.DynamicRows,
 		cql.ValueField{Name: "id", Value: cql.BigIntValue(7)},
 		cql.ValueField{Name: "name", Value: cql.TextValue("Ann")})
+	if err != nil {
+		log.Fatal(err)
+	}
 	for column, err := range row.All() {
 		if err != nil {
 			log.Fatal(err)
@@ -142,11 +136,14 @@ func ExamplePairRows() {
 		cql.ColumnSpec{Name: "name", Type: cql.TextType},
 		cql.ColumnSpec{Name: "email", Type: cql.TextType}))
 	fmt.Println(err)
-	p := decodeFields(rows,
+	p, err := cql.DecodeRow(rows,
 		cql.ValueField{Name: "written", Value: cql.BigIntValue(1700000000000000)},
 		cql.ValueField{Name: "id", Value: cql.BigIntValue(7)},
 		cql.ValueField{Name: "name", Value: cql.TextValue("Ann")},
 		cql.ValueField{Name: "email", Value: cql.TextValue("ann@example.com")})
+	if err != nil {
+		log.Fatal(err)
+	}
 	fmt.Println(p.First, p.Second.Name, p.Second.Email)
 	// Output:
 	// <nil>
@@ -166,7 +163,10 @@ func ExampleConvertRows() {
 	}, nil)
 	_ = cql.Select("SELECT email FROM app.users WHERE id = ?", cql.OneParamOf[int64](), emails)
 
-	e := decodeFields(emails, cql.ValueField{Name: "email", Value: cql.TextValue("ann@example.com")})
+	e, err := cql.DecodeRow(emails, cql.ValueField{Name: "email", Value: cql.TextValue("ann@example.com")})
+	if err != nil {
+		log.Fatal(err)
+	}
 	fmt.Println(e)
 	// Output: ann@example.com
 }

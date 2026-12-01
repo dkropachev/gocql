@@ -128,7 +128,7 @@ func TestNullDecoderRule(t *testing.T) {
 		// A struct field with a codec from a CQLCodec method, which the
 		// mapping calls through reflection.
 		type row struct{ V nullInt }
-		rowPlan := CodecTestMust(RowOf[row]().Compile(columns))
+		rowPlan := CodecTestMust(RowOf[row](NullAsError()).Compile(columns))
 		if _, err := decodeRow(rowPlan, newRowReader(columns, chain, wire.NewLease(chain, nil))); !errors.Is(err, ErrNull) {
 			t.Fatalf("CQLCodec field: %v", err)
 		}

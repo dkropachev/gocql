@@ -4,6 +4,7 @@
 package cql
 
 import (
+	"errors"
 	"reflect"
 	"unsafe"
 
@@ -22,18 +23,18 @@ var cqlPkgPath = reflect.TypeFor[Value]().PkgPath()
 
 // recordMember is one mapped field of a record struct.
 type recordMember struct {
-	codec    rcodec
-	name     string // the field's column name, matched against a UDT field
-	offset   uintptr
-	nullZero bool // the field's nullzero tag
+	codec   rcodec
+	name    string // the field's column name, matched against a UDT field
+	offset  uintptr
+	notNull bool // the field's notnull tag
 }
 
 // recordOptions are the options CodecOf applies to the structs it maps by
-// their fields: the UDT options, and NullAsZero for a tuple's members.
+// their fields: the UDT options, and NullAsError for a tuple's members.
 type recordOptions struct {
-	udt      udtOptions
-	nullZero bool
-	used     bool // a struct took them
+	udt       udtOptions
+	nullError bool
+	used      bool // a struct took them
 }
 
 // recordShape is the uncompiled rcodec of a struct mapped as a UDT or a
@@ -65,7 +66,7 @@ func (d *deriver) record(t reflect.Type) (derived, bool, error) {
 			return err
 		}
 		decodes = decodes && m.decodes
-		s.members = append(s.members, recordMember{codec: m.codec, name: tag.Column, offset: sf.Offset, nullZero: tag.NullZero})
+		s.members = append(s.members, recordMember{codec: m.codec, name: tag.Column, offset: sf.Offset, notNull: tag.NotNull})
 		return nil
 	})
 	if err != nil || len(s.members) == 0 {
@@ -222,12 +223,17 @@ func (c recordR) decode(r ValueReader, p unsafe.Pointer) error {
 		if err == nil && field >= 0 {
 			m := c.shape.members[field]
 			// A UDT field decodes NULL, and a trailing field the value
-			// predates, as zero; a tuple member does so only with the
-			// nullzero tag or NullAsZero.
-			if v.err == nil && v.state == CellNull && (c.kind == KindUDT || m.nullZero || c.shape.opts.nullZero) {
+			// predates, as zero. A tuple member's decoder decodes NULL,
+			// and the member stays zero when the decoder rejects it,
+			// unless the notnull tag or NullAsError.
+			null := v.err == nil && v.state == CellNull
+			if null && c.kind == KindUDT {
 				err = checkBytesAlive(v.Bytes())
 			} else {
 				err = c.codecs[index].decode(v, unsafe.Add(p, m.offset))
+				if err != nil && null && !m.notNull && !c.shape.opts.nullError && errors.Is(err, ErrNull) {
+					err = nil
+				}
 			}
 		}
 		if err != nil {

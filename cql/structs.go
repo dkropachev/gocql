@@ -142,17 +142,20 @@ func ParamsOf[P any](opts ...StructOption) ParamEncoder[P] {
 // name needs positional Row and ColumnAt instead. A []byte field decodes a
 // blob, not text or ascii.
 //
-// A NULL cell fails to decode into a field that cannot hold NULL, with an
-// error matching ErrNull, unless the field's tag has nullzero,
-// `cql:"name,nullzero"`, or NullAsZero is given: then the field stays zero.
-// A Nullable or pointer field holds NULL as invalid or nil, and a slice or
-// map field as nil; an empty collection decodes as a non-nil empty one.
+// A NULL cell leaves a field that cannot hold NULL at its zero value, as v1
+// and gocqlx read it, so a row written through ParamsOf with some fields
+// nil or unset, or a column added by ALTER TABLE ADD, reads back into the
+// same struct. NullAsError, for every field, or the notnull tag,
+// `cql:"name,notnull"`, for one, makes it fail with an error matching
+// ErrNull instead. A Nullable, pointer or Value field holds NULL as
+// invalid, nil or a NULL Value, and a slice or map field as nil; an empty
+// collection decodes as a non-nil empty one.
 //
 // Explicit Params and Row are stricter: every field needs a column, and
 // every column a field.
 //
 // RowOf applies WithCodec, WithNamedCodec, ReuseBuffers,
-// IgnoreUnknownFields, AllowMissingFields and NullAsZero, and the parts of a
+// IgnoreUnknownFields, AllowMissingFields and NullAsError, and the parts of a
 // Types group it uses, and rejects other options. Like ParamsOf, it never
 // fails: its errors surface when the decoder is compiled, at Prepare.
 func RowOf[R any](opts ...StructOption) RowDecoder[R] {

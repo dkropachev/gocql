@@ -249,8 +249,14 @@ func TestRecursiveRecord(t *testing.T) {
 	if _, err := OneParamOf[twelfthNode]().Compile(columns); err == nil || !strings.Contains(err.Error(), "twelfthNode") {
 		t.Fatalf("compiled a list of text into nodes: %v", err)
 	}
-	if err := mappingErr(StreamRowOf[struct{ N twelfthNode }]()); err == nil || !strings.Contains(err.Error(), "StreamUDT") {
+	// StreamRowOf derives the inner struct as it compiles, which follows
+	// the column type too.
+	streamed := StreamRowOf[struct{ N twelfthNode }]()
+	if err := mappingErr(streamed); err != nil {
 		t.Fatalf("StreamRowOf of a recursive struct: %v", err)
+	}
+	if _, err := streamed.Compile(columns); err == nil || !strings.Contains(err.Error(), "twelfthNode") {
+		t.Fatalf("streamed a list of text into nodes: %v", err)
 	}
 }
 
@@ -260,7 +266,7 @@ func TestRecursiveRecord(t *testing.T) {
 func TestTypesGroup(t *testing.T) {
 	upper := WithCodec(ConvertCodec(StringCodec, func(s fieldTag) (string, error) { return strings.ToUpper(string(s)), nil },
 		func(s string) (fieldTag, error) { return fieldTag(s), nil }))
-	group := Types(upper, WithStreamDecoder(StreamString), NullAsZero(), NilAsUnset())
+	group := Types(upper, WithStreamDecoder(StreamString), NullAsError(), NilAsUnset())
 	type row struct {
 		Tag fieldTag
 		N   int32
@@ -280,8 +286,8 @@ func TestTypesGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	var verr *ValidationError
-	if err := mappingErr(ParamsOf[row](NullAsZero())); !errors.As(err, &verr) {
-		t.Fatalf("lone NullAsZero: %v", err)
+	if err := mappingErr(ParamsOf[row](NullAsError())); !errors.As(err, &verr) {
+		t.Fatalf("lone NullAsError: %v", err)
 	}
 	for _, bad := range []StructOption{Types(ReuseBuffers()), Types(nil), Types(Types())} {
 		if err := mappingErr(RowOf[row](bad)); !errors.As(err, &verr) || verr.Field != "Types" {

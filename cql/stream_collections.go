@@ -31,13 +31,16 @@ type streamSequencePlan[T any] struct {
 	width        int64
 }
 
-// StreamList decodes a list into seeded slice slots using child. Seed each nested buffer too.
+// StreamList decodes a list into the destination slice using child, reusing
+// its elements and their storage, nested buffers included, and growing it
+// within execopt.StreamOptions.MaxGrowBytes.
 // NULL decodes as an empty slice while preserving capacity; StreamNullable preserves NULL.
 func StreamList[T any](child StreamDecoder[T]) StreamDecoder[[]T] {
 	return streamSequenceCodec[T]{kind: KindList, element: child}
 }
 
-// StreamSet decodes a set into seeded slice slots using child, preserving server order.
+// StreamSet decodes a set into the destination slice using child, preserving
+// server order, as StreamList reuses and grows it.
 // NULL decodes as an empty slice while preserving capacity; StreamNullable preserves NULL.
 func StreamSet[T any](child StreamDecoder[T]) StreamDecoder[[]T] {
 	return streamSequenceCodec[T]{kind: KindSet, element: child}
@@ -50,7 +53,8 @@ func StreamSlice[T any](child StreamDecoder[T]) StreamDecoder[[]T] {
 	return streamSequenceCodec[T]{kind: anySequence, element: child}
 }
 
-// StreamVector decodes a vector into seeded slice storage using child.
+// StreamVector decodes a vector into the destination slice using child, as
+// StreamList reuses and grows it.
 func StreamVector[T any](child StreamDecoder[T]) StreamDecoder[[]T] {
 	return streamSequenceCodec[T]{kind: KindVector, element: child}
 }
@@ -148,7 +152,9 @@ type streamMapPlan[K, V any] struct {
 	keyValidation, valueValidation *streamValidationPlan
 }
 
-// StreamMapEntries decodes a map into seeded entry slots using key and value decoders.
+// StreamMapEntries decodes a map into the destination's entries using key
+// and value decoders, reusing their storage and growing it within
+// execopt.StreamOptions.MaxGrowBytes.
 // NULL decodes as an empty slice while preserving capacity; StreamNullable preserves NULL.
 func StreamMapEntries[K, V any](key StreamDecoder[K], value StreamDecoder[V]) StreamDecoder[[]Entry[K, V]] {
 	return streamMapCodec[K, V]{key, value}

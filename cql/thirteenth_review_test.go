@@ -86,13 +86,13 @@ func TestCodecOfRecordOptions(t *testing.T) {
 		t.Fatal("IgnoreUnknownFields relaxed a tuple")
 	}
 
-	// NullAsZero decodes a NULL tuple member as zero.
+	// A NULL tuple member decodes as zero, unless NullAsError.
 	nullZip := TupleValue(tuple, TextValue("a"), NullValue())
-	if _, err := ValueAs(nullZip, MustCodecOf[thirteenthAddress]()); !errors.Is(err, ErrNull) {
-		t.Fatalf("a NULL tuple member decoded: %v", err)
+	if got := CodecTestMust(ValueAs(nullZip, MustCodecOf[thirteenthAddress]())); got != (thirteenthAddress{Street: "a"}) {
+		t.Fatalf("a NULL tuple member: %+v", got)
 	}
-	if got := CodecTestMust(ValueAs(nullZip, MustCodecOf[thirteenthAddress](NullAsZero()))); got != (thirteenthAddress{Street: "a"}) {
-		t.Fatalf("NullAsZero: %+v", got)
+	if _, err := ValueAs(nullZip, MustCodecOf[thirteenthAddress](NullAsError())); !errors.Is(err, ErrNull) {
+		t.Fatalf("NullAsError: %v", err)
 	}
 
 	// The options reach the struct of a derived form, not nested structs.
@@ -106,18 +106,18 @@ func TestCodecOfRecordOptions(t *testing.T) {
 		t.Fatalf("UDTName reached a nested struct: %v", err)
 	}
 
-	// An option with no struct to apply to fails; in a group NullAsZero is
+	// An option with no struct to apply to fails; in a group NullAsError is
 	// ignored.
 	for _, build := range []func() error{
 		func() error { _, err := CodecOf[int32](UDTName("", "u")); return err },
 		func() error { _, err := CodecOf[[]thirteenthUDTOnly](IgnoreUnknownFields()); return err },
-		func() error { _, err := CodecOf[[]string](NullAsZero()); return err },
+		func() error { _, err := CodecOf[[]string](NullAsError()); return err },
 	} {
 		if err := build(); !errors.As(err, &verr) {
 			t.Fatalf("an unused option: %v", err)
 		}
 	}
-	if _, err := CodecOf[int32](Types(NullAsZero())); err != nil {
+	if _, err := CodecOf[int32](Types(NullAsError())); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(CodecTestMust(ValueAs(CodecTestMust(ValueOf(udt, MustCodecOf[thirteenthUDTOnly](), thirteenthUDTOnly{"x", 1})), MustCodecOf[thirteenthAddress]())), thirteenthAddress{"x", 1}) {

@@ -126,7 +126,7 @@ func TestStructOptionTargets(t *testing.T) {
 		{"CodecOf ReuseBuffers", "ReuseBuffers", func() error { _, err := CodecOf[row](UDTName("", "u"), ReuseBuffers()); return err }},
 		{"CodecOf NilAsUnset", "NilAsUnset", func() error { _, err := CodecOf[row](NilAsUnset()); return err }},
 		{"CodecOf UDTName on a leaf", "UDTName", func() error { _, err := CodecOf[int32](UDTName("", "u")); return err }},
-		{"CodecOf NullAsZero on a leaf", "NullAsZero", func() error { _, err := CodecOf[[]string](NullAsZero()); return err }},
+		{"CodecOf NullAsError on a leaf", "NullAsError", func() error { _, err := CodecOf[[]string](NullAsError()); return err }},
 		{"nil", "StructOption", func() error { return mappingErr(RowOf[row](nil)) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

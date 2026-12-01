@@ -65,24 +65,38 @@ type directParamField[P any] interface {
 }
 
 // rowOps returns the ops of a row plan's compiled fields. A nullZeroField
-// becomes its field's op, which skips a NULL cell.
+// becomes its field's op, which leaves the field zero for a NULL its
+// decoder rejects.
 func rowOps[R any](ordered []OutputField[R]) []rowOp[R] {
 	ops := make([]rowOp[R], len(ordered))
 	for i, field := range ordered {
-		zero := false
+		null := nullStrict
 		if z, ok := field.(nullZeroField[R]); ok {
-			field, zero = z.OutputField, true
+			field, null = z.OutputField, nullAbsorb
 		}
-		ops[i] = rowOp[R]{field: field, nullZero: zero}
+		ops[i] = rowOp[R]{field: field, null: null}
 		if d, ok := field.(directRowField[R]); ok {
 			if op, ok := d.directRowOp(); ok {
-				op.nullZero = zero
+				op.null = null
 				ops[i] = op
 			}
 		}
 	}
 	return ops
 }
+
+// nullMode is how a row op treats a NULL cell.
+type nullMode uint8
+
+const (
+	// nullStrict decodes it, and fails when the decoder rejects it.
+	nullStrict nullMode = iota
+	// nullAbsorb decodes it, and leaves the field zero when the decoder
+	// rejects it with ErrNull: a struct mapping's default.
+	nullAbsorb
+	// nullSkip leaves the field zero without decoding: a UDT's fields.
+	nullSkip
+)
 
 // paramOps returns the ops of a parameter plan's compiled fields.
 func paramOps[P any](ordered []InputField[P]) []paramOp[P] {
@@ -107,7 +121,7 @@ type rowOp[R any] struct {
 	columnKind, alt Kind
 	kind            directKind
 	compiled        bool
-	nullZero        bool // a NULL cell leaves the field zero
+	null            nullMode
 }
 
 // directRowOp compiles f, already compiled for its column, into a direct op

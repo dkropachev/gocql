@@ -61,7 +61,3 @@ func mappingErr(mapping any) error {
 	}
 	return nil
 }
-
-func (c paramsCodec[P]) deferredErr() error     { return c.err }
-func (c rowCodec[R]) deferredErr() error        { return c.err }
-func (c streamRowsCodec[R]) deferredErr() error { return c.err }

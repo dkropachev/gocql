@@ -4,6 +4,7 @@
 package cql
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -40,7 +41,7 @@ func builtinFieldTypes() []structmap.BuiltinFieldType {
 //   - WithCodec and WithNamedCodec: ParamsOf, RowOf and CodecOf.
 //   - WithEncoder and NilAsUnset: ParamsOf.
 //   - ReuseBuffers: RowOf.
-//   - NullAsZero: RowOf, StreamRowOf and CodecOf.
+//   - NullAsError: RowOf, StreamRowOf and CodecOf.
 //   - IgnoreUnknownFields: RowOf, StreamRowOf, CodecOf and the UDT
 //     constructors.
 //   - AllowMissingFields: every mapping; ParamsOf, RowOf and StreamRowOf
@@ -97,7 +98,7 @@ type structOptionSet struct {
 	// bare names the options passed alone, outside a Types group.
 	bare         []string
 	reuseBuffers bool
-	nullZero     bool
+	nullError    bool
 	nilUnset     bool
 }
 
@@ -108,7 +109,7 @@ type structConfig[P any] struct {
 	erasedStreams map[reflect.Type]erasedStreamEntry // streams, for erasedBase
 	udt           udtOptions
 	reuseBuffers  bool
-	nullZero      bool
+	nullError     bool
 	nilUnset      bool
 }
 
@@ -134,8 +135,16 @@ type erasedEntry struct {
 	column func(name string, offset uintptr) OutputField[erasedBase]
 }
 
+// erasedStreamEntry builds the streamed field of one Go type: column a
+// struct field of it, and value a value of it inside a derived type, such
+// as a slice's element or a map's value (streamDeriver.value).
 type erasedStreamEntry struct {
 	column func(name string, offset uintptr) StreamOutputField[erasedBase]
+	value  StreamDecoder[erasedBase]
+}
+
+func erasedStreamEntryOf[V any](dec StreamDecoder[V]) erasedStreamEntry {
+	return erasedStreamEntry{column: erasedStreamColumnOf(dec), value: erasedStreamValueOf(dec)}
 }
 
 func erasedParamOf[V any](enc Encoder[V]) func(string, uintptr) InputField[*erasedBase] {
@@ -475,10 +484,11 @@ func generatedStructOptions[P any](fields StructFields[P], config structConfig[P
 			}
 			fields.Params[i] = field
 		}
-		if i, ok := columns[tag.Column]; ok && tag.NullZero {
+		zero := nullAsZero(tag, config.nullError)
+		if i, ok := columns[tag.Column]; ok && zero {
 			fields.Columns[i] = nullZeroField[P]{fields.Columns[i]}
 		}
-		if i, ok := streams[tag.Column]; ok && tag.NullZero {
+		if i, ok := streams[tag.Column]; ok && zero {
 			fields.StreamColumns[i] = nullZeroStream(fields.StreamColumns[i])
 		}
 		return nil
@@ -587,7 +597,7 @@ func reflectRow[R any](config structConfig[R]) (rowCodec[R], error) {
 			return rowCodec[R]{}, fmt.Errorf("gocql: struct mapping of %s: field %s: type %s only binds parameters", reflect.TypeFor[R](), f.sf.Name, f.sf.Type)
 		}
 		columns[i] = f.entry.column(f.tag.Column, f.sf.Offset)
-		if f.tag.NullZero {
+		if nullAsZero(f.tag, config.nullError) {
 			columns[i] = nullZeroField[R]{columns[i]}
 		}
 	}
@@ -603,7 +613,14 @@ func structParams[P any](fields []InputField[P]) ParamEncoder[P] {
 }
 
 func structRow[R any](fields []OutputField[R], reset func(*R), config structConfig[R]) rowCodec[R] {
-	return rowCodec[R]{fields: append([]OutputField[R](nil), fields...), optional: true, extra: config.udt.allowExtra, reset: reset, nullZero: config.nullZero}
+	return rowCodec[R]{fields: append([]OutputField[R](nil), fields...), optional: true, extra: config.udt.allowExtra, reset: reset}
+}
+
+// nullAsZero reports whether a struct mapping leaves the field with tag at
+// its zero value for a NULL its decoder rejects: unless the tag has
+// notnull or the mapping NullAsError.
+func nullAsZero(tag structmap.FieldTag, nullError bool) bool {
+	return !tag.NotNull && !nullError
 }
 
 // nilUnsetParam returns field, which binds struct field sf, binding UNSET
@@ -660,8 +677,10 @@ func (unsetEncoder) CheckType(DataType) error                { return nil }
 func (unsetEncoder) Encode(w *ValueWriter, _ struct{}) error { return w.Unset() }
 
 // nullZeroField decodes its field, leaving it zero for a NULL or missing
-// cell instead of failing (NullAsZero, the nullzero tag). The plans that
-// run it skip the cell themselves (rowOps).
+// cell that its decoder rejects with ErrNull instead of failing: a struct
+// mapping's default, unless NullAsError or the notnull tag. A decoder that
+// accepts NULL, such as a pointer's, a Nullable's or a Value's, still
+// decodes it. The plans that run it check the cell themselves (rowOps).
 type nullZeroField[R any] struct{ OutputField[R] }
 
 func (f nullZeroField[R]) compile(typ DataType) (OutputField[R], error) {
@@ -673,10 +692,12 @@ func (f nullZeroField[R]) compile(typ DataType) (OutputField[R], error) {
 }
 
 func (f nullZeroField[R]) decode(r *RowReader, row *R) error {
-	if r.skipNullCell() {
+	at, null := r.index, r.nullCellNext()
+	err := f.OutputField.decode(r, row)
+	if err != nil && null && r.index == at+1 && errors.Is(err, ErrNull) {
 		return nil
 	}
-	return f.OutputField.decode(r, row)
+	return err
 }
 
 type reuseBuffersOption struct{}
@@ -757,22 +778,28 @@ func UDTNameOf(typ DataType) (StructOption, error) {
 	return UDTName(keyspace, name), nil
 }
 
-type nullAsZeroOption struct{}
+type nullAsErrorOption struct{}
 
-func (nullAsZeroOption) option() (string, structTarget) {
-	return "NullAsZero", targetRows | targetStream | targetValue
+func (nullAsErrorOption) option() (string, structTarget) {
+	return "NullAsError", targetRows | targetStream | targetValue
 }
-func (nullAsZeroOption) apply(c *structOptionSet) { c.nullZero = true }
+func (nullAsErrorOption) apply(c *structOptionSet) { c.nullError = true }
 
-// NullAsZero makes RowOf and StreamRowOf leave a field at its zero value for
-// a NULL cell instead of failing with an error matching ErrNull, and CodecOf
-// do so for a NULL member of a struct it maps as a tuple. The
-// `cql:"name,nullzero"` tag does the same for one field. A UDT's fields
-// always decode so: the server sends NULL for every field added by ALTER
-// TYPE ADD since the value was written, so CodecOf accepts the option for a
-// UDT but needs none. A Nullable or pointer field already decodes NULL, as
-// invalid or nil.
-func NullAsZero() StructOption { return nullAsZeroOption{} }
+// NullAsError makes RowOf and StreamRowOf fail with an error matching
+// ErrNull for a NULL cell in a field that cannot hold NULL, instead of
+// leaving the field at its zero value, and CodecOf do so for a NULL member
+// of a struct it maps as a tuple. The `cql:"name,notnull"` tag does the
+// same for one field, whatever the mapping's options.
+//
+// Without either, a struct mapping reads NULL into such a field as its zero
+// value, as v1 and gocqlx do: a row written with some columns unset, or
+// selected after ALTER TABLE ADD, reads back into the struct ParamsOf wrote
+// it from. A Nullable, pointer or Value field holds NULL as invalid, nil or
+// a NULL Value with or without the option, and a slice or map field as nil.
+// A UDT's fields always decode NULL as zero: the server sends NULL for
+// every field added by ALTER TYPE ADD since the value was written, so
+// CodecOf accepts the option for a UDT but it changes nothing there.
+func NullAsError() StructOption { return nullAsErrorOption{} }
 
 type nilAsUnsetOption struct{}
 
@@ -853,7 +880,7 @@ func structOptions[P any](target structTarget, opts []StructOption) (structConfi
 			return erasedStreamColumn[P](column(name, offset))
 		}}
 	}
-	config.udt, config.reuseBuffers, config.nullZero, config.nilUnset = set.udt, set.reuseBuffers, set.nullZero, set.nilUnset
+	config.udt, config.reuseBuffers, config.nullError, config.nilUnset = set.udt, set.reuseBuffers, set.nullError, set.nilUnset
 	return config, nil
 }
 
@@ -899,7 +926,7 @@ func (typesOption) apply(*structOptionSet)         {}
 // override or a null rule.
 func groupable(opt StructOption) bool {
 	switch opt.(type) {
-	case nullAsZeroOption, nilAsUnsetOption:
+	case nullAsErrorOption, nilAsUnsetOption:
 		return true
 	}
 	_, ok := opt.(interface{ typeOverride() })
@@ -911,7 +938,7 @@ func (namedCodecOption[V]) typeOverride()  {}
 func (streamCodecOption[V]) typeOverride() {}
 
 // Types groups type overrides, WithCodec, WithNamedCodec, WithEncoder and
-// WithStreamDecoder, and the null rules, NullAsZero and NilAsUnset, into one option that every
+// WithStreamDecoder, and the null rules, NullAsError and NilAsUnset, into one option that every
 // struct mapping and CodecOf accept. Each applies the parts it uses and
 // ignores the others, so one list serves the ParamsOf, RowOf and StreamRowOf
 // mappings of a struct, or of every struct of an application:
@@ -935,7 +962,7 @@ func Types(opts ...StructOption) StructOption {
 		}
 		if !groupable(opt) {
 			name, _ := opt.option()
-			group.err = typeValidation("Types", "a group holds WithCodec, WithNamedCodec, WithEncoder, WithStreamDecoder, NullAsZero and NilAsUnset, not %s; pass it to the mapping alone", name)
+			group.err = typeValidation("Types", "a group holds WithCodec, WithNamedCodec, WithEncoder, WithStreamDecoder, NullAsError and NilAsUnset, not %s; pass it to the mapping alone", name)
 			break
 		}
 	}
@@ -1151,7 +1178,7 @@ func erasedStreamBuiltins() []erasedStreamBuiltin {
 	add(streamBuiltin(StreamTimeOfDay, "cql.TimeOfDay", "TimeOfDay", "Time", true, "TimeOfDay")...)
 	add(streamBuiltin(StreamTimestamp, "cql.Timestamp", "Timestamp", "Timestamp", true)...)
 	add(streamBuiltin(StreamDuration, "cql.Duration", "Duration", "Duration", true)...)
-	// The allocating decoders, for the types the seeded ones do not cover.
+	// The allocating decoders, for the types the reusing ones do not cover.
 	add(streamBuiltin(StreamString, "string", "String", "String", true)...)
 	add(streamBuiltin(StreamTimestampTime, "time.Time", "TimestampTime", "TimestampTime", true)...)
 	add(streamBuiltin(StreamTimeDuration, "time.Duration", "TimeDuration", "TimeDuration", true)...)
@@ -1177,41 +1204,41 @@ var streamEmptyCapable = map[string]bool{
 // vector entry: those tags already select the default decoder's.
 func streamBuiltin[V any](dec StreamDecoder[V], typeSrc, goName, name string, def bool, aliases ...string) []erasedStreamBuiltin {
 	names := append([]string{name}, aliases...)
-	entry := func(typ reflect.Type, typeSrc, decSrc string, names []string, def bool, column func(string, uintptr) StreamOutputField[erasedBase]) erasedStreamBuiltin {
-		return erasedStreamBuiltin{erasedStreamEntry: erasedStreamEntry{column: column}, BuiltinFieldType: structmap.BuiltinFieldType{
+	entry := func(typ reflect.Type, typeSrc, decSrc string, names []string, def bool, e erasedStreamEntry) erasedStreamBuiltin {
+		return erasedStreamBuiltin{erasedStreamEntry: e, BuiltinFieldType: structmap.BuiltinFieldType{
 			Type: typ, TypeSrc: typeSrc, DecoderSrc: decSrc, Names: names, Default: def,
 		}}
 	}
 	src := "cql.Stream" + goName
 	plain := []erasedStreamBuiltin{
-		entry(reflect.TypeFor[V](), typeSrc, src, names, def, erasedStreamColumnOf(dec)),
+		entry(reflect.TypeFor[V](), typeSrc, src, names, def, erasedStreamEntryOf(dec)),
 		entry(reflect.TypeFor[Nullable[V]](), "cql.Nullable["+typeSrc+"]", "cql.StreamNullable("+src+")",
-			names, def, erasedStreamColumnOf(StreamNullable(dec))),
+			names, def, erasedStreamEntryOf(StreamNullable(dec))),
 	}
 	if streamEmptyCapable[goName] {
 		plain = append(plain, entry(reflect.TypeFor[MaybeEmpty[V]](), "cql.MaybeEmpty["+typeSrc+"]", "cql.StreamMaybeEmpty("+src+")",
-			names, def, erasedStreamColumnOf(StreamMaybeEmpty(dec))))
+			names, def, erasedStreamEntryOf(StreamMaybeEmpty(dec))))
 	}
 	if !def {
 		return append(plain, entry(reflect.TypeFor[[]V](), "[]"+typeSrc, "cql.StreamSlice("+src+")",
-			names, false, erasedStreamColumnOf(StreamSlice(dec))))
+			names, false, erasedStreamEntryOf(StreamSlice(dec))))
 	}
-	// A pointer allocates its value, which a decoder of seeded storage
-	// cannot fill.
+	// A pointer allocates its value, so a decoder reusing the
+	// destination's storage has none to reuse.
 	if t := reflect.TypeFor[V](); t.Kind() != reflect.Slice && t != reflect.TypeFor[DecimalParts]() {
 		plain = append(plain, entry(reflect.TypeFor[*V](), "*"+typeSrc, "cql.StreamPointer("+src+")",
-			names, def, erasedStreamColumnOf(StreamPointer(dec))))
+			names, def, erasedStreamEntryOf(StreamPointer(dec))))
 	}
 	return append(plain, []erasedStreamBuiltin{
 		// A slice takes its element's default decoder.
 		entry(reflect.TypeFor[[]V](), "[]"+typeSrc, "cql.StreamSlice("+src+")",
-			nil, def, erasedStreamColumnOf(StreamSlice(dec))),
+			nil, def, erasedStreamEntryOf(StreamSlice(dec))),
 		entry(reflect.TypeFor[[]V](), "[]"+typeSrc, "cql.StreamList("+src+")",
-			[]string{"List"}, false, erasedStreamColumnOf(StreamList(dec))),
+			[]string{"List"}, false, erasedStreamEntryOf(StreamList(dec))),
 		entry(reflect.TypeFor[[]V](), "[]"+typeSrc, "cql.StreamSet("+src+")",
-			[]string{"Set"}, false, erasedStreamColumnOf(StreamSet(dec))),
+			[]string{"Set"}, false, erasedStreamEntryOf(StreamSet(dec))),
 		entry(reflect.TypeFor[[]V](), "[]"+typeSrc, "cql.StreamVector("+src+")",
-			[]string{"Vector"}, false, erasedStreamColumnOf(StreamVector(dec))),
+			[]string{"Vector"}, false, erasedStreamEntryOf(StreamVector(dec))),
 	}...)
 }
 
@@ -1230,9 +1257,9 @@ type streamCodecOption[V any] struct{ decoder StreamDecoder[V] }
 
 func (streamCodecOption[V]) option() (string, structTarget) { return "WithStreamDecoder", targetStream }
 func (o streamCodecOption[V]) apply(c *structOptionSet) {
-	c.streams[reflect.TypeFor[V]()] = erasedStreamEntry{column: erasedStreamColumnOf(o.decoder)}
-	c.streams[reflect.TypeFor[Nullable[V]]()] = erasedStreamEntry{column: erasedStreamColumnOf(StreamNullable(o.decoder))}
-	c.streams[reflect.TypeFor[[]V]()] = erasedStreamEntry{column: erasedStreamColumnOf(StreamSlice(o.decoder))}
+	c.streams[reflect.TypeFor[V]()] = erasedStreamEntryOf(o.decoder)
+	c.streams[reflect.TypeFor[Nullable[V]]()] = erasedStreamEntryOf(StreamNullable(o.decoder))
+	c.streams[reflect.TypeFor[[]V]()] = erasedStreamEntryOf(StreamSlice(o.decoder))
 }
 
 // WithStreamDecoder maps the struct's fields of type V, Nullable[V] and []V
@@ -1271,7 +1298,7 @@ func reflectStreamRow[R any](config structConfig[R]) (StreamRowDecoder[R], error
 	s := newStreamDeriver(config.erasedStreams)
 	var columns []StreamOutputField[R]
 	err := eachStructField(reflect.TypeFor[R](), func(sf reflect.StructField, tag structmap.FieldTag) error {
-		column, err := s.field(sf.Type, tag)
+		column, err := s.field(sf.Type, tag, config.nullError)
 		if err == nil {
 			columns = append(columns, erasedStreamColumn[R](column(tag.Column, sf.Offset)))
 		}
@@ -1284,5 +1311,5 @@ func reflectStreamRow[R any](config structConfig[R]) (StreamRowDecoder[R], error
 }
 
 func structStreamRow[R any](fields []StreamOutputField[R], config structConfig[R]) StreamRowDecoder[R] {
-	return streamRowsCodec[R]{fields: streamDeclarations(fields), structMapping: true, ignoreExtra: config.udt.allowExtra, nullZero: config.nullZero}
+	return streamRowsCodec[R]{fields: streamDeclarations(fields), structMapping: true, ignoreExtra: config.udt.allowExtra}
 }

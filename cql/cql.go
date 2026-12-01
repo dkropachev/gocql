@@ -57,7 +57,10 @@
 // RowOf, ParamsOf and StreamRowOf never fail: a struct they cannot map, an
 // option they do not apply, or a `codec=` tag they cannot resolve makes the
 // mapping fail when it is compiled, at Prepare, with an error naming the
-// field, as OneColumnOf defers its errors. They use the struct's
+// field, as OneColumnOf defers its errors. CheckMapping reports such an
+// error without columns, for an init function or a unit test, and DecodeRow
+// decodes one row of Values with any RowDecoder, as a result row decodes,
+// for a test or an example without a cluster. They use the struct's
 // FieldMapper, which cmd/cqlgen generates, or else reflect the struct once.
 // A type that maps as one value with a codec of its own implements
 // CodecProvider.

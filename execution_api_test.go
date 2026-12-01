@@ -339,23 +339,54 @@ func TestRowStreamAll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run after a panicking loop = %v, want the stream closed", err)
 	}
-	// A nil dst cannot be seeded: All yields a ValidationError once and
-	// closes the stream.
-	var errs int
+	// A nil dst decodes into one R that All allocates and reuses: every row
+	// is yielded through the same pointer.
+	var nilGot string
+	var first *[]byte
 	for row, err := range last.All(nil) {
-		if row != nil || !isValidationField(err, "dst") {
-			t.Fatalf("All(nil) yielded %v, %v; want a dst cql.ValidationError", row, err)
+		if err != nil {
+			t.Fatalf("All(nil) = %v", err)
 		}
-		errs++
+		if first == nil {
+			first = row
+		} else if row != first {
+			t.Fatal("All(nil) yielded a new pointer for a later row")
+		}
+		nilGot += string(*row)
 	}
-	if errs != 1 || last.OutputStarted() {
-		t.Fatalf("All(nil) yielded %d errors, OutputStarted %v; want one error and no output", errs, last.OutputStarted())
+	if nilGot != "abc" || !last.OutputStarted() {
+		t.Fatalf("All(nil) = %q, OutputStarted %v; want every row", nilGot, last.OutputStarted())
 	}
 	next, err := w.Run(f.ctx, gridKey)
 	if err != nil {
 		t.Fatalf("Run after All(nil) = %v, want the stream closed", err)
 	}
 	_ = next.Close()
+
+	// With no growth allowed, the R All(nil) allocates has no capacity, so
+	// the first row that needs some fails.
+	exact, err := f.ps.With(f.s.MustCompileOptions(gridOptions)).Worker(execopt.StreamOptions{MaxGrowBytes: cql.Some(0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer exact.Close()
+	exactStream, err := exact.Run(f.ctx, gridKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows, capacityErrs int
+	for _, err := range exactStream.All(nil) {
+		if err == nil {
+			rows++
+		} else if _, ok := errors.AsType[*cql.StreamCapacityError](err); ok {
+			capacityErrs++
+		} else {
+			t.Fatalf("All(nil) without growth = %v, want a cql.StreamCapacityError", err)
+		}
+	}
+	if rows != 0 || capacityErrs != 1 {
+		t.Fatalf("All(nil) without growth yielded %d rows and %d capacity errors", rows, capacityErrs)
+	}
 }
 
 // isValidationField reports whether err is a cql.ValidationError for field.

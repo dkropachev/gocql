@@ -48,12 +48,14 @@ type streamFieldPlan[R any] struct {
 }
 
 // StreamColumn maps a named result column into caller storage returned by field.
-// Seed buffer capacity before decoding; stream decoders do not grow payload buffers.
+// The decoder reuses the field's storage from row to row, growing it within
+// execopt.StreamOptions.MaxGrowBytes.
 func StreamColumn[R, V any](name string, decoder StreamDecoder[V], field func(*R) *V) StreamOutputField[R] {
 	return makeStreamColumn(fieldLocation{name: name}, decoder, field)
 }
 
-// StreamColumnAt maps a zero-based result column into seeded caller storage returned by field.
+// StreamColumnAt maps a zero-based result column into the caller storage
+// returned by field, as StreamColumn does.
 func StreamColumnAt[R, V any](index int, decoder StreamDecoder[V], field func(*R) *V) StreamOutputField[R] {
 	return makeStreamColumn(fieldLocation{index: index, positional: true}, decoder, field)
 }
@@ -88,7 +90,8 @@ func makeStreamColumn[R, V any](loc fieldLocation, decoder StreamDecoder[V], fie
 }
 
 // nullZeroStream makes field reset its destination for a NULL cell instead
-// of failing (the nullzero tag).
+// of failing: a struct mapping's default, unless NullAsError or the notnull
+// tag.
 func nullZeroStream[R any](field StreamOutputField[R]) StreamOutputField[R] {
 	inner := field.streamDeclaration()
 	return &streamOutputField[R]{loc: inner.loc, resetMissing: inner.resetMissing, compile: func(t DataType) (streamFieldPlan[R], error) {
@@ -130,9 +133,6 @@ type streamRowsCodec[R any] struct {
 	structMapping bool
 	// ignoreExtra skips columns without a field (IgnoreUnknownFields).
 	ignoreExtra bool
-	// nullZero resets a field for a NULL cell instead of failing
-	// (NullAsZero).
-	nullZero bool
 }
 type streamRowsPlan[R any] struct {
 	reset   func(*R)
@@ -202,7 +202,7 @@ func (c streamRowsCodec[R]) compile(columns Columns, strict bool, options udtOpt
 		if err != nil {
 			return nil, columnError(CodecStageStreamCompile, index, columnSlice(columns)[index].Name, err)
 		}
-		if nullZero || c.nullZero {
+		if nullZero {
 			compiled = nullZeroPlan(compiled)
 		}
 		plan.ordered[index] = compiled
@@ -244,7 +244,9 @@ type streamOneColumnPlan[T any] struct {
 	columns Columns
 }
 
-// StreamOneColumn decodes one result column into seeded caller storage with decoder.
+// StreamOneColumn decodes one result column into caller storage with
+// decoder, which reuses the destination's storage, growing it within
+// execopt.StreamOptions.MaxGrowBytes.
 func StreamOneColumn[T any](decoder StreamDecoder[T]) StreamRowDecoder[T] {
 	return streamOneColumn[T]{decoder}
 }
