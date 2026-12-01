@@ -75,9 +75,6 @@ func (rt *InternalSessionRuntime) runStream[B, R any](ctx context.Context, bound
 	if err != nil {
 		return nil, notSent(err)
 	}
-	if v := options.values(); v.Prefetch.Set && v.Prefetch.Value != 0 {
-		return nil, notSent(cqltype.TypeValidation("stream prefetch", "must be zero"))
-	}
 	runctx, cancel, request, err := rt.admit(ctx, bound, options)
 	if err != nil {
 		return nil, err

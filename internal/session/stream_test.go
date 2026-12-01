@@ -107,9 +107,10 @@ func TestStream(t *testing.T) {
 			if c.InternalStreams.InUse() != 0 {
 				t.Fatal("capability leaked stream")
 			}
+			// A stream ignores a prefetch: it reaches the same capability check.
 			_, err = RunStream(ctx, s, b, cql.StreamOneColumn(cql.StreamByteSlice), StreamOptions{Incremental: true, Options: Options{Prefetch: cql.Option[int]{Set: true, Value: 1}}})
-			if _, ok := errors.AsType[*cql.ValidationError](err); !ok {
-				t.Fatal(err)
+			if _, ok := errors.AsType[*cqlerr.StreamCapabilityError](err); !ok {
+				t.Fatal("stream with prefetch:", err)
 			}
 		})
 	})

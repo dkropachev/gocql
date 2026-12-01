@@ -247,6 +247,37 @@ func TestEmptyBatch(t *testing.T) {
 	}
 }
 
+// TestPreparedStreamSessionDefaults runs a stream worker whose view takes
+// the session's defaults compiled as options: their Prefetch, set true, is
+// ignored, as streams never prefetch.
+func TestPreparedStreamSessionDefaults(t *testing.T) {
+	f := newLifetimeFixture(t)
+	defaults := f.s.Defaults()
+	if defaults.Prefetch != cql.Some(true) {
+		t.Fatalf("Session.Defaults().Prefetch = %+v, want cql.Some(true)", defaults.Prefetch)
+	}
+	w, err := f.ps.With(f.s.MustCompileOptions(defaults)).Worker()
+	if err != nil {
+		t.Fatalf("Worker of a view with the session's defaults: %v", err)
+	}
+	defer w.Close()
+	stream, err := w.Run(f.ctx, gridKey)
+	if err != nil {
+		t.Fatalf("Run with a set Prefetch: %v", err)
+	}
+	dst := make([]byte, 0, 16)
+	var got string
+	for row, err := range stream.All(&dst) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		got += string(*row)
+	}
+	if got != "abc" {
+		t.Fatalf("stream rows = %q, want every page's rows", got)
+	}
+}
+
 // TestRowStreamAll ranges over a RowStream: the loop decodes every page into
 // the seeded destination, and breaking out of it, or panicking in its body,
 // closes the stream, so the worker runs again at once instead of reporting
