@@ -482,9 +482,25 @@ func (g *generator) structFields(s structType) (_ []genField, buffered, stream b
 			buffered = false
 			bufferedErr = fmt.Errorf("%s: no codec for type %s; add a `codec=` tag", where, f.typeSrc)
 		}
-		_, streamDec, streamConvert, ok, err := g.codec(file, g.streams, v.Type(), ft.Stream, "stream")
-		if err != nil {
-			return nil, false, false, fmt.Errorf("%s: %w", where, err)
+		// Without a `stream=` tag, StreamRowOf reads a `codec=` tag as the
+		// stream tag it stands for, and rejects any other: leave such a
+		// field, and one whose stand-in needs the derivation, to it.
+		streamTag, fromCodec := ft.Stream, false
+		if streamTag == "" && ft.Codec != "" {
+			streamTag, fromCodec = structmap.StreamTagOfCodec(ft.Codec, g.streamNames)
+		}
+		var streamDec string
+		var streamConvert conversion
+		if ft.Stream == "" && ft.Codec != "" && !fromCodec {
+			ok = false
+		} else {
+			_, streamDec, streamConvert, ok, err = g.codec(file, g.streams, v.Type(), streamTag, "stream")
+			if err != nil && fromCodec {
+				ok, err = false, nil
+			}
+			if err != nil {
+				return nil, false, false, fmt.Errorf("%s: %w", where, err)
+			}
 		}
 		if ok && f.encoderSrc != "" && streamConvert != f.convert {
 			// The field accessors are shared, so both mappings convert alike.

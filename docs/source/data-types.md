@@ -154,9 +154,10 @@ encode a nil slice or map as NULL and a non-nil empty one as an empty
 collection, as `ByteSliceCodec` does for a blob, and decode NULL as nil and
 an empty collection as a non-nil empty one, so the two round-trip in a
 frozen collection, the only kind that stores them apart. As a collection
-element, a nil slice is an empty collection. The streaming counterparts,
-which keep the destination's storage, accept NULL as an empty collection;
-use `cql.StreamNullable` to preserve NULL there. Vectors retain their
+element, a nil slice is an empty collection. The streaming list, set and
+map entry decoders, which keep the destination's storage, decode NULL as an
+empty slice that keeps its capacity, and `cql.StreamMap` and a map field
+as a nil map; use `cql.StreamNullable` to preserve NULL there. Vectors retain their
 declared dimension and reject NULL without a nullable wrapper.
 
 `TimeUUID` is distinct from `UUID`, so struct mappings choose the appropriate
@@ -204,10 +205,11 @@ empty value as `Empty` (for the types that have one, such as the numbers,
 set, `cql.Pair[A, B]` a two-member tuple (`PairCodec`), and the forms nest:
 `[][]int32`, `map[string][]Status` or `*Nullable[[]string]`. Any other
 struct maps a UDT or a tuple, whichever the column is; see below. A
-`codec=` tag naming a leaf codec, such as `codec=ASCIIStringCodec`, applies
-to the leaves it maps; `codec=InetCodec`, `codec=InetIPCodec` and
-`codec=DynamicCodec` still name `AddrCodec`, `IPCodec` and `ValueCodec`, and
-a `stream=` tag takes `Addr` and `IP` beside `Inet` and `InetIP`. Any other
+`codec=` tag naming a leaf codec, such as `codec=IntCodec`, applies to the
+leaves it maps. A `stream=` tag names a stream decoder without its `Stream`
+prefix, such as `stream=Addr` or `stream=TextBytes`; `cql.StreamRowOf` reads
+a `codec=` tag without one as the tag of the same decoder, and `RowOf` and
+`ParamsOf` reject a `stream=` name no decoder has. Any other
 `codec=` tag is a Go expression, such as `codec=geo.PointCodec`, which
 `cmd/cqlgen` evaluates into the struct's generated `cql.FieldMapper`;
 reflection rejects it rather than ignore it, unless
@@ -296,7 +298,8 @@ any name, and makes `CodecOf` reject a tuple column.
 `cql.AllowMissingFields()` struct fields the UDT lacks; neither relaxes a
 tuple, which `CodecOf` matches by position. A NULL tuple member decodes as
 zero, unless `cql.NullAsError()` or its field's `notnull` tag; a UDT field
-always decodes NULL as zero. Either way the
+always decodes NULL as zero, so `CodecOf` rejects `NullAsError` beside
+`UDTName`, which rules a tuple out. Either way the
 codec also maps `[]Address`, `*Address` and map values of `Address`; the
 options apply to the struct the codec maps, not to the structs of its
 fields. A tuple field maps by position without a codec, or with
@@ -366,7 +369,8 @@ _, _, _ = insert, query, stream
 
 `cql.StreamRowOf` never decodes a field whose type has a `CQLCodec` method
 as its underlying type: that codec decodes whole values, so the field needs
-`cql.WithStreamDecoder` or a `stream=` tag.
+`cql.WithStreamDecoder` or a `stream=` tag. For a UDT struct, pass
+`cql.WithStreamDecoder(cql.StreamUDT(cql.StreamRowOf[Address](), cql.UDTName("", "address")))`.
 
 
 See [custom codec contracts](custom-codecs.md) for extension interfaces and plan

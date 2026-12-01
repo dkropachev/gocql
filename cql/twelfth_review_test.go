@@ -185,7 +185,7 @@ func TestRecordAutoMapping(t *testing.T) {
 		t.Fatal("auto mapping differs from UDTCodec")
 	}
 	type streamed struct {
-		Name  []byte `cql:"name,stream=Text"`
+		Name  []byte `cql:"name,stream=TextBytes"`
 		Home  twelfthAddress
 		Point twelfthPoint
 	}

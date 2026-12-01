@@ -134,12 +134,12 @@ type leafType struct {
 	structmap.BuiltinFieldType
 }
 
-func leaf[V any](c Codec[V], typeSrc, name string, aliases ...string) leafType {
+func leaf[V any](c Codec[V], typeSrc, name string) leafType {
 	return leafType{
 		BuiltinFieldType: structmap.BuiltinFieldType{
 			Type: reflect.TypeFor[V](), TypeSrc: typeSrc,
 			EncoderSrc: "cql." + name, DecoderSrc: "cql." + name,
-			Names: append([]string{name}, aliases...), Default: true,
+			Names: []string{name}, Default: true,
 		},
 		derive: sync.OnceValue(func() derived { return deriveCodec(c) }),
 	}
@@ -159,17 +159,14 @@ var leafTypes = sync.OnceValue(func() []leafType {
 		leaf(IntCodec, "int", "IntCodec"),
 		leaf(Float32Codec, "float32", "Float32Codec"),
 		leaf(Float64Codec, "float64", "Float64Codec"),
-		// ASCIIStringCodec names StringCodec, which maps ascii too, in a tag.
-		leaf(StringCodec, "string", "StringCodec", "ASCIIStringCodec"),
+		leaf(StringCodec, "string", "StringCodec"),
 		leaf(TextViewCodec, "cql.Text", "TextViewCodec"),
 		leaf(ByteSliceCodec, "[]byte", "ByteSliceCodec"),
 		leaf(BytesViewCodec, "cql.Bytes", "BytesViewCodec"),
 		leaf(UUIDCodec, "cql.UUID", "UUIDCodec"),
 		leaf(TimeUUIDCodec, "cql.TimeUUID", "TimeUUIDCodec"),
-		// InetCodec, InetIPCodec and DynamicCodec are the codecs' names
-		// before the thirteenth review pass, kept as tags.
-		leaf(AddrCodec, "netip.Addr", "AddrCodec", "InetCodec"),
-		leaf(IPCodec, "net.IP", "IPCodec", "InetIPCodec"),
+		leaf(AddrCodec, "netip.Addr", "AddrCodec"),
+		leaf(IPCodec, "net.IP", "IPCodec"),
 		leaf(VarintCodec, "cql.Varint", "VarintCodec"),
 		leaf(VarintBigIntCodec, "*big.Int", "VarintBigIntCodec"),
 		leaf(DecimalCodec, "cql.Decimal", "DecimalCodec"),
@@ -179,7 +176,7 @@ var leafTypes = sync.OnceValue(func() []leafType {
 		leaf(DurationCodec, "cql.Duration", "DurationCodec"),
 		leaf(TimestampTimeCodec, "time.Time", "TimestampTimeCodec"),
 		leaf(TimeDurationCodec, "time.Duration", "TimeDurationCodec"),
-		leaf(ValueCodec, "cql.Value", "ValueCodec", "DynamicCodec"),
+		leaf(ValueCodec, "cql.Value", "ValueCodec"),
 	}
 })
 

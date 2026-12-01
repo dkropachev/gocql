@@ -43,9 +43,16 @@ return stream.Err()
 ```
 
 `cql.StreamRowOf` maps a struct by column name, as `cql.RowOf` does, with
-the streaming decoders: blob, text, ascii and varint columns decode into
-`[]byte` fields (blob by default; `cql:"name,stream=Text"` picks text) and
-lists, sets and vectors into slices. `cql.StreamRow` and
+the streaming decoders: a `string` field decodes text, a `[]byte` field a
+blob (`cql:"name,stream=TextBytes"` picks text into `[]byte`, and
+`stream=VarintBytes` a varint), and lists, sets and vectors decode into
+slices or arrays. A `stream=` tag names a decoder without its `Stream`
+prefix: `stream=Decimal` is `cql.StreamDecimal` and `stream=DecimalParts`
+`cql.StreamDecimalParts`. A field with no `stream=` tag reads its `codec=`
+tag as the tag of the same decoder, `codec=SetCodec` as `stream=Set` and
+`codec=StringCodec` as `stream=String`; any other `codec=` tag, such as a
+Go expression for `cmd/cqlgen`, fails unless the field has a `stream=` tag
+or `cql.WithStreamDecoder` maps its type. `cql.StreamRow` and
 `cql.StreamRowWithReset` map columns by hand, for an accessor that is not a
 plain field or for state to clear between rows.
 
@@ -78,7 +85,7 @@ Both stream modes decode into caller-owned output. Page buffering holds a full
 page; incremental mode bounds receive scratch and has the protocol/compression
 restrictions below. Caller-buffer capacity is a separate budget in both modes.
 
-Decoders write a value into the destination's existing capacity, at any
+Decoders write a value into the destination's storage, at any
 depth (a blob, a list or set and its elements, a map's entries, a
 `StreamCell`, a `DecimalParts`' digits), and grow a `[]byte` or slice that
 is too small while the row's growth stays within
@@ -154,18 +161,28 @@ with an error matching `cql.ErrNull` instead. A map field decodes NULL as
 nil, and a UDT's fields decode NULL, and a field the value predates, as zero.
 
 The reusing decoders, such as `cql.StreamTextBytes`, grow the caller's
-buffers only within `MaxGrowBytes`. `cql.StreamString`, `cql.StreamPointer`, `cql.StreamMap`,
+buffers only within `MaxGrowBytes`. `cql.StreamString`, `cql.StreamPointer`,
 `cql.StreamTimestampTime`, `cql.StreamTimeDuration` and
 `cql.StreamDecimal` allocate each value instead, as the buffered codecs
 do, and never reuse a buffer between rows; `cql.StreamRowOf` maps `string`,
-`time.Time`, `time.Duration`, `cql.Decimal` and pointer fields with them.
-It derives any other field type from its parts, as `cql.RowOf` derives a
-codec: nested slices such as `[][]string` reuse their elements' storage,
-`map[K]V` decodes a map and `map[K]struct{}` a set, as `cql.StreamMap` does,
-and a struct inside a slice or a map decodes a UDT or a tuple, so
-`map[string][]Address` needs no option. A type with no decoder at any depth
-fails with an error naming the `cql.StreamDecoder` to pass to
-`cql.WithStreamDecoder`, which also applies inside a derived type. The
+`time.Time`, `time.Duration`, `cql.Decimal` and pointer fields with them,
+and `int` with `cql.StreamInt`. `cql.StreamMap` allocates a map only for a
+nil destination: it clears and refills the destination's map, so copy a map
+that must outlive its row. `cql.StreamRowOf` derives any other field type
+from its parts, as `cql.RowOf` derives a codec: nested slices such as
+`[][]string` reuse their elements' storage, an `[N]T` array decodes exactly
+N elements, any `[16]byte` a uuid, `map[K]V` decodes a map and
+`map[K]struct{}` a set, as `cql.StreamMap` does, and a struct inside a slice
+or a map decodes a UDT or a tuple, so `map[string][]Address` needs no
+option. `cql.Varint`, `*big.Int`, `cql.Text`, `cql.Bytes` and `cql.Pair`
+fields have no stream decoder: the error names the field type to use
+instead, a `[]byte` tagged `stream=VarintBytes`, a `string`, a `[]byte` or a
+struct of two fields. A type with no decoder at any depth otherwise fails
+with an error naming the `cql.StreamDecoder` to pass to
+`cql.WithStreamDecoder`, which also applies inside a derived type. A UDT
+struct with a `CQLCodec` method, as `cqlgen -udt` generates, needs one:
+`cql.WithStreamDecoder(cql.StreamUDT(cql.StreamRowOf[Address](),
+cql.UDTName("", "address")))`. The
 integer and float decoders widen as the buffered codecs do: `cql.StreamInt64`
 also decodes int, smallint and tinyint.
 Preparation validates the streaming decoder against available result metadata;

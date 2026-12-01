@@ -22,7 +22,7 @@ type Fixture struct { //nolint:govet // field order mirrors the column list, not
 	Float     float32
 	Double    float64
 	Text      string
-	ASCII     string `cql:"ascii,codec=ASCIIStringCodec"`
+	ASCII     string `cql:"ascii,codec=StringCodec"`
 	Blob      []byte
 	Bytes     cql.Bytes
 	ID        Key `cql:"id"` // an alias maps like the type it names
@@ -70,7 +70,7 @@ type StreamFixture struct { //nolint:govet // field order mirrors the column lis
 	ID      int32
 	Key     Key
 	Payload []byte
-	Name    []byte `cql:"name,stream=Text"`
+	Name    []byte `cql:"name,stream=TextBytes"`
 	Pieces  [][]byte
 	Tags    []int32 `cql:"tags,codec=SetCodec,stream=Set"`
 	Maybe   cql.Nullable[int64]

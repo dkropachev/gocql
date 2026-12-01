@@ -302,7 +302,7 @@ func TestStream(t *testing.T) {
 							return
 						}
 						if err == nil {
-							if err := next.RequireEnd(); err != nil {
+							if err := next.requireEnd(); err != nil {
 								t.Error(err)
 							}
 							if err := scope.RequireEnd(); err != nil {
@@ -348,7 +348,7 @@ func TestStream(t *testing.T) {
 			if err := plan.DecodeInto(next, &value); err != nil || value != 7 {
 				t.Fatal(value, err)
 			}
-			if err := next.RequireEnd(); err != nil {
+			if err := next.requireEnd(); err != nil {
 				t.Fatal(err)
 			}
 			// Cancellation is enforced where a page reads its source.

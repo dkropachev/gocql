@@ -21,8 +21,13 @@
 // expression, such as `cql:"location,codec=geo.PointCodec"`, which
 // reflection rejects unless cql.WithNamedCodec names it. The buffered mapping (ParamsOf,
 // RowOf) and the streaming one (cql.StreamRowOf) are each generated when every
-// field has a codec for it. Structs embedded by value are flattened as
-// reflection flattens them.
+// field has a codec for it. A `stream=` tag names a stream decoder without
+// its Stream prefix, such as stream=TextBytes; without one, a `codec=` tag
+// stands for the tag of the same decoder, as in cql.StreamRowOf, such as
+// codec=SetCodec for stream=Set, and a struct with a field whose `codec=`
+// tag has no stream counterpart gets no streaming mapping, so
+// cql.StreamRowOf reports the field. Structs embedded by value are
+// flattened as reflection flattens them.
 //
 // Usage, in the file that declares the struct:
 //

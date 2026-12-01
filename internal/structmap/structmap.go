@@ -115,6 +115,27 @@ type BuiltinFieldType struct {
 	Default bool
 }
 
+// StreamTagOfCodec returns the `stream=` tag StreamRowOf reads a field's
+// `codec=` tag as when the field has no `stream=` tag: ListCodec, SetCodec
+// and VectorCodec stand for List, Set and Vector, and a leaf codec XCodec for
+// the stream decoder StreamX, X, when streamNames has X. ok is false for any
+// other codec.
+func StreamTagOfCodec(codec string, streamNames map[string]bool) (stream string, ok bool) {
+	switch codec {
+	case "ListCodec":
+		return "List", true
+	case "SetCodec":
+		return "Set", true
+	case "VectorCodec":
+		return "Vector", true
+	}
+	name, cut := strings.CutSuffix(codec, "Codec")
+	if !cut || !streamNames[name] {
+		return "", false
+	}
+	return name, true
+}
+
 // SelectBuiltin picks among the built-in entries for one Go type: the one
 // named codec, or the default when codec is empty.
 func SelectBuiltin(candidates []BuiltinFieldType, codec string) (int, bool) {

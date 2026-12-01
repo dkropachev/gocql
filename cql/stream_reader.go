@@ -625,9 +625,10 @@ func (r *StreamRowReader) SkipColumn() error {
 	return r.column(func(value *StreamValueReader) error { return value.Skip() })
 }
 
-// RequireEnd returns an error unless every column of the row was read or
-// skipped.
-func (r *StreamRowReader) RequireEnd() error {
+// requireEnd returns an error unless every column of the row was read or
+// skipped. The driver calls it after each row's DecodeInto, so a custom
+// StreamRowDecoder need not.
+func (r *StreamRowReader) requireEnd() error {
 	if err := r.check(); err != nil {
 		return err
 	}

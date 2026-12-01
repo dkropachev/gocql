@@ -63,7 +63,8 @@ handles to close, even for one read in a request handler. `Prepared` has a
 shared `All` and `Run` backed by a pool. A `PreparedStream.All(ctx, value,
 dst *R, options ...execopt.StreamOptions) iter.Seq2[*R, error]` on an internal
 pool of stream queries would close that gap. The `RowStream.All` rules would
-carry over: a nil `dst` is rejected, and the stream closes when the loop ends.
+carry over: a nil `dst` makes `All` allocate one row that every iteration
+reuses, and the stream closes when the loop ends.
 
 Deferred because it adds API only, so it fits a minor release, and streams
 are an expert API. Reconsider when users ask for a one-shot stream read.

@@ -233,7 +233,7 @@ func (s *RowStream[R]) nextBuffered(dst *R) bool {
 			if err := p.plan.DecodeInto(p.bufferedReader, dst); err != nil {
 				return fail(err)
 			}
-			if err := p.bufferedReader.RequireEnd(); err != nil {
+			if err := codec.FinishStreamRow(p.bufferedReader); err != nil {
 				return fail(err)
 			}
 			p.bufferedIndex++

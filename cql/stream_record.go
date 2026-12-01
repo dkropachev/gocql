@@ -5,6 +5,7 @@ package cql
 
 import (
 	"fmt"
+	"go/token"
 	"reflect"
 	"sync"
 
@@ -15,20 +16,36 @@ import (
 // structs it maps as a UDT or a tuple (see deriver.record), built for
 // erasedBase.
 type streamDeriver struct {
-	options  map[reflect.Type]erasedStreamBuiltin
-	records  map[reflect.Type]bool // the structs being derived
+	options map[reflect.Type]erasedStreamBuiltin
+	records map[reflect.Type]bool // the structs being derived
+	// named holds the `codec=` names WithNamedCodec gives in a Types
+	// group, which StreamRowOf accepts beside a `stream=` tag.
+	named    map[string]bool
 	builtins []erasedStreamBuiltin
 }
 
 func (b erasedStreamBuiltin) meta() structmap.BuiltinFieldType { return b.BuiltinFieldType }
 
-func newStreamDeriver(options map[reflect.Type]erasedStreamEntry) *streamDeriver {
-	s := &streamDeriver{builtins: erasedStreamBuiltins(), options: map[reflect.Type]erasedStreamBuiltin{}, records: map[reflect.Type]bool{}}
+func newStreamDeriver(options map[reflect.Type]erasedStreamEntry, named map[string]bool) *streamDeriver {
+	s := &streamDeriver{builtins: erasedStreamBuiltins(), options: map[reflect.Type]erasedStreamBuiltin{}, records: map[reflect.Type]bool{}, named: named}
 	for typ, e := range options {
 		s.options[typ] = erasedStreamBuiltin{erasedStreamEntry: e}
 	}
 	return s
 }
+
+// streamNames holds the names a `stream=` tag gives a built-in stream
+// decoder: each decoder's name without its Stream prefix, and List, Set
+// and Vector.
+var streamNames = sync.OnceValue(func() map[string]bool {
+	names := map[string]bool{}
+	for _, b := range erasedStreamBuiltins() {
+		for _, n := range b.Names {
+			names[n] = true
+		}
+	}
+	return names
+})
 
 // field returns the builder of a streamed field of type typ with tag: a
 // built-in its `stream=` tag names, then an option for its type, then the
@@ -37,7 +54,11 @@ func newStreamDeriver(options map[reflect.Type]erasedStreamEntry) *streamDeriver
 // whole values, not streams. The field resets for a NULL its decoder
 // rejects unless its tag has notnull or nullError is set (NullAsError).
 func (s *streamDeriver) field(typ reflect.Type, tag structmap.FieldTag, nullError bool) (func(string, uintptr) StreamOutputField[erasedBase], error) {
-	column, err := s.resolve(typ, tag.Stream)
+	stream, err := s.streamTag(typ, tag)
+	if err != nil {
+		return nil, err
+	}
+	column, err := s.resolve(typ, stream)
 	if err != nil || !nullAsZero(tag, nullError) {
 		return column, err
 	}
@@ -46,10 +67,57 @@ func (s *streamDeriver) field(typ reflect.Type, tag structmap.FieldTag, nullErro
 	}, nil
 }
 
+// streamTag returns the `stream=` tag a field of type typ is resolved
+// with. Without one, its `codec=` tag stands for one: ListCodec, SetCodec
+// and VectorCodec for List, Set and Vector, and a leaf codec XCodec for the
+// stream decoder StreamX. Any other `codec=` tag fails unless an option
+// (WithStreamDecoder) maps typ, as does a name that is neither a built-in
+// codec nor given by WithNamedCodec in a Types group.
+func (s *streamDeriver) streamTag(typ reflect.Type, tag structmap.FieldTag) (string, error) {
+	if err := checkStreamTag(tag); err != nil {
+		return "", err
+	}
+	if tag.Codec == "" {
+		return tag.Stream, nil
+	}
+	if token.IsIdentifier(tag.Codec) && !builtinTag(tag.Codec) && !s.named[tag.Codec] {
+		return "", fmt.Errorf("codec %q is not a built-in codec", tag.Codec)
+	}
+	if tag.Stream != "" {
+		return tag.Stream, nil
+	}
+	if stream, ok := structmap.StreamTagOfCodec(tag.Codec, streamNames()); ok {
+		return stream, nil
+	}
+	if _, ok := s.options[typ]; ok {
+		return "", nil
+	}
+	return "", fmt.Errorf("codec %q has no stream decoder, and StreamRowOf does not ignore it; add a `stream=` tag naming the field's stream decoder, or pass cql.WithStreamDecoder for %s", tag.Codec, typ)
+}
+
+// checkStreamTag fails for a `stream=` tag that is a bare name but not a
+// built-in stream decoder's, such as a misspelled one, in every struct
+// mapping, so that RowOf and ParamsOf do not ignore it. Any other tag is a
+// Go expression, which only cmd/cqlgen evaluates; StreamRowOf accepts it
+// by reflection for a type WithStreamDecoder maps.
+func checkStreamTag(tag structmap.FieldTag) error {
+	if tag.Stream == "" || !token.IsIdentifier(tag.Stream) || streamNames()[tag.Stream] {
+		return nil
+	}
+	return fmt.Errorf("stream %q is not a built-in stream decoder; a `stream=` tag names one without its Stream prefix, as stream=TextBytes names cql.StreamTextBytes", tag.Stream)
+}
+
 func (s *streamDeriver) resolve(typ reflect.Type, stream string) (func(string, uintptr) StreamOutputField[erasedBase], error) {
 	if _, ok := s.options[typ]; !ok && stream == "" {
 		if hasCQLCodec(typ) {
-			return nil, fmt.Errorf("type %s has a CQLCodec method, which StreamRowOf cannot use; pass cql.WithStreamDecoder with a cql.StreamDecoder[%s]", typ, typ)
+			// A type with a CQLCodec method does not map as its layout:
+			// derive it, which takes an option at any depth and otherwise
+			// names the type with the method.
+			dec, err := s.value(typ, typ, anySequence, &streamLeaf{})
+			if err != nil {
+				return nil, err
+			}
+			return erasedStreamColumnAt(dec), nil
 		}
 		if recordStruct(typ) && len(builtinsFor(s.builtins, typ)) == 0 {
 			column, ok, err := s.record(typ)
@@ -58,26 +126,34 @@ func (s *streamDeriver) resolve(typ reflect.Type, stream string) (func(string, u
 			}
 		}
 	}
-	entry, err := resolveStreamField(s.builtins, s.options, typ, stream, "cql.WithStreamDecoder")
+	entry, err := resolveStreamField(s.builtins, s.options, typ, stream)
 	if err == nil {
 		return entry.column, nil
 	}
 	// No decoder for the type itself: derive one from its parts, as
-	// CodecOf derives a codec. A `stream=` tag on a derived slice names
-	// its sequence kind only.
+	// CodecOf derives a codec. A `stream=` tag on a derived slice or array
+	// names its sequence kind, and one naming a leaf decoder applies to
+	// the leaves it decodes.
 	kind := anySequence
+	leaf := &streamLeaf{used: true}
 	switch stream {
 	case "":
 	case "List", "Set", "Vector":
-		if typ.Kind() != reflect.Slice {
+		if typ.Kind() != reflect.Slice && typ.Kind() != reflect.Array {
 			return nil, err
 		}
 		kind = map[string]Kind{"List": KindList, "Set": KindSet, "Vector": KindVector}[stream]
 	default:
-		return nil, err
+		if !streamNames()[stream] {
+			return nil, err
+		}
+		leaf = &streamLeaf{name: stream}
 	}
-	dec, err := s.value(typ, typ, kind)
-	if err != nil {
+	dec, derr := s.value(typ, typ, kind, leaf)
+	if derr != nil {
+		return nil, derr
+	}
+	if !leaf.used {
 		return nil, err
 	}
 	return erasedStreamColumnAt(dec), nil
@@ -100,7 +176,7 @@ func (s *streamDeriver) record(t reflect.Type) (func(string, uintptr) StreamOutp
 // the inner one when it is compiled, which follows the finite column type.
 func (s *streamDeriver) recordValue(t reflect.Type) (StreamDecoder[erasedBase], bool, error) {
 	if s.records[t] {
-		return &streamLazyRecord{typ: t, options: s.options}, true, nil
+		return &streamLazyRecord{typ: t, options: s.options, named: s.named}, true, nil
 	}
 	s.records[t] = true
 	defer delete(s.records, t)
@@ -131,12 +207,13 @@ type streamLazyRecord struct {
 	dec     StreamDecoder[erasedBase]
 	err     error
 	options map[reflect.Type]erasedStreamBuiltin
+	named   map[string]bool
 	once    sync.Once
 }
 
 func (c *streamLazyRecord) decoder() (StreamDecoder[erasedBase], error) {
 	c.once.Do(func() {
-		s := &streamDeriver{builtins: erasedStreamBuiltins(), options: c.options, records: map[reflect.Type]bool{}}
+		s := &streamDeriver{builtins: erasedStreamBuiltins(), options: c.options, records: map[reflect.Type]bool{}, named: c.named}
 		var ok bool
 		c.dec, ok, c.err = s.recordValue(c.typ)
 		if c.err == nil && !ok {

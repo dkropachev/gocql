@@ -96,7 +96,7 @@
 // A []byte field decodes a blob only: RowOf and StreamRowOf reject a text
 // or ascii column for it, where v1 scanned either into []byte. Use a
 // string field, or cql.Text for a borrowed view; StreamRowOf takes
-// `cql:"name,stream=Text"` on a []byte field.
+// `cql:"name,stream=TextBytes"` on a []byte field.
 //
 // # Dynamic values
 //
@@ -124,7 +124,12 @@
 // StreamTuple and StreamUDT mirror RowWithReset, RowOf, Column, ColumnAt,
 // OneColumn, TupleDecoder and UDTDecoder. Both share column matching and
 // struct tags, but compile separate plans because their storage and lifetime
-// contracts differ.
+// contracts differ: StreamRowOf reads a field's `stream=` tag, and without
+// one reads its `codec=` tag as the tag of the same decoder, such as
+// `codec=SetCodec` as `stream=Set` and `codec=StringCodec` as
+// `stream=String`, and rejects any other `codec=` tag rather than ignore
+// it. RowOf and ParamsOf check that a `stream=` tag naming a decoder names
+// a built-in one.
 //
 // A StreamStatement pairs CQL and a ParamEncoder with a StreamRowDecoder;
 // StreamSelect (a SELECT, Idempotent) or NewStreamStatement builds one and
@@ -133,16 +138,18 @@
 // reuse it from row to row, growing a buffer that is too small within the
 // row's budget, execopt.StreamOptions.MaxGrowBytes (1 MiB unless set), as
 // StreamValueReader.Reserve does for a custom decoder; beyond it they report
-// StreamCapacityError. Text, ascii, blob and
-// varint values decode into []byte, so
-// applications choose separate row structs when buffered and streaming field
-// types differ. StreamString, StreamPointer, StreamMap,
-// StreamTimestampTime, StreamTimeDuration and StreamDecimal allocate
-// each value instead, for fields an application keeps.
+// StreamCapacityError. StreamString, StreamPointer, StreamTimestampTime,
+// StreamTimeDuration and StreamDecimal allocate each value instead, for
+// fields an application keeps, so one row struct serves both RowOf and
+// StreamRowOf for the common field types; StreamMap allocates a map only
+// for a nil destination and otherwise clears and refills it. Varint,
+// *big.Int, Text, Bytes and Pair fields have no stream decoder: StreamRowOf
+// names the field type to use instead.
 //
 // StreamList, StreamSet, StreamVector and StreamMapEntries decode into the same Go
 // containers as ListCodec, SetCodec, VectorCodec and MapEntriesCodec, with streaming
-// element decoders. StreamNullable preserves NULL; unwrapped list, set and map
-// decoders accept NULL as an empty collection, matching buffered decoding,
-// and vectors reject it.
+// element decoders. StreamNullable preserves NULL; the unwrapped list, set
+// and map entry decoders decode NULL as an empty slice that keeps its
+// storage, where buffered decoding gives nil, StreamMap and a map field
+// decode it as a nil map, as buffered decoding does, and vectors reject it.
 package cql

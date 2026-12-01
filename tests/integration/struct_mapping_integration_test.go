@@ -28,7 +28,7 @@ type smRecord struct {
 	Bucket int32
 	ID     cql.UUID `cql:"id"`
 	Name   string
-	ASCII  string `cql:"ascii_name,codec=ASCIIStringCodec"`
+	ASCII  string `cql:"ascii_name,codec=StringCodec"`
 	Flag   bool
 	Tiny   int8
 	Small  int16
@@ -159,7 +159,7 @@ func repeatMarkers(n int) string {
 type smStream struct {
 	Bucket int32
 	ID     cql.UUID `cql:"id"`
-	Name   []byte   `cql:"name,stream=Text"`
+	Name   []byte   `cql:"name,stream=TextBytes"`
 	Blob   []byte
 	Big    int64
 	Maybe  cql.Nullable[int32]

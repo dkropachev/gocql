@@ -478,9 +478,7 @@ var (
 	// version 1.
 	TimeUUIDCodec Codec[TimeUUID] = scalarCodec[TimeUUID]{kind: KindTimeUUID, encode: encodeTimeUUID, decode: decodeTimeUUID}
 
-	// AddrCodec maps inet to netip.Addr, as a 4- or 16-byte address. A
-	// `codec=InetCodec` tag, its name before the thirteenth review pass,
-	// still names it.
+	// AddrCodec maps inet to netip.Addr, as a 4- or 16-byte address.
 	AddrCodec Codec[netip.Addr] = scalarCodec[netip.Addr]{kind: KindInet, encode: encodeInet, decode: decodeInet}
 
 	// StringCodec maps text and ascii to string. It decodes into a newly

@@ -110,6 +110,33 @@ func streamCounter() StreamDecoder[int64] {
 	return c
 }
 
+// streamIntFrom adapts the int64 stream decoder base to int, as intFrom
+// adapts the int64 codec, failing for a value that does not fit an int.
+func streamIntFrom(base streamScalarCodec[int64]) streamScalarCodec[int] {
+	c := streamScalarCodec[int]{kind: base.kind, alternative: base.alternative, minimum: base.minimum, maximum: base.maximum,
+		decode: func(r *StreamValueReader) (int, error) {
+			v, err := base.decode(r)
+			if err != nil {
+				return 0, err
+			}
+			if int64(int(v)) != v {
+				return 0, fmt.Errorf("gocql: bigint %d overflows int", v)
+			}
+			return int(v), nil
+		},
+	}
+	if base.narrow != nil {
+		c.narrow = func(k Kind) (streamScalarCodec[int], bool) {
+			n, ok := base.narrow(k)
+			if !ok {
+				return streamScalarCodec[int]{}, false
+			}
+			return streamIntFrom(n), true
+		}
+	}
+	return c
+}
+
 // streamInteger decodes the kind of size bytes into T and, for an integer
 // kind, widens the narrower integer kinds.
 func streamInteger[T ~int8 | ~int16 | ~int32 | ~int64](kind Kind, size int64) StreamDecoder[T] {
@@ -204,6 +231,11 @@ var (
 	// StreamInt64 decodes bigint and counter into int64.
 	StreamInt64 = streamCounter()
 
+	// StreamInt decodes bigint and counter into int, as StreamInt64 does
+	// into int64 and IntCodec maps them. Decoding fails for a value outside
+	// int's range, which only a 32-bit platform has.
+	StreamInt StreamDecoder[int] = streamIntFrom(streamCounter().(streamScalarCodec[int64]))
+
 	// StreamTimestamp decodes timestamp into Timestamp.
 	StreamTimestamp = streamInteger[Timestamp](KindTimestamp, 8)
 
@@ -269,12 +301,13 @@ var (
 
 	// StreamTextBytes decodes text and ascii into a []byte, validating UTF-8 for
 	// text and ASCII for ascii. The value is written into the destination's
-	// existing capacity; a value that does not fit fails with a
+	// storage, which grows within the row's budget,
+	// execopt.StreamOptions.MaxGrowBytes; a value beyond it fails with a
 	// StreamCapacityError.
 	StreamTextBytes StreamDecoder[[]byte] = streamBytesCodec{kind: KindText}
 
-	// StreamByteSlice decodes blob into a []byte, within the destination's capacity
-	// as for StreamTextBytes. NULL decodes to an empty slice that keeps its
+	// StreamByteSlice decodes blob into a []byte, reusing the destination's
+	// storage as StreamTextBytes does. NULL decodes to an empty slice that keeps its
 	// capacity, so a later row can reuse it; unlike ByteSliceCodec, NULL and
 	// an empty blob then read the same. To tell them apart, decode with
 	// StreamNullable(StreamByteSlice), a Nullable[[]byte] field in StreamRowOf,
@@ -282,8 +315,8 @@ var (
 	StreamByteSlice StreamDecoder[[]byte] = streamBytesCodec{kind: KindBlob}
 
 	// StreamVarintBytes decodes varint into a []byte holding the big-endian
-	// two's-complement integer, within the destination's capacity as for
-	// StreamTextBytes.
+	// two's-complement integer, reusing the destination's storage as
+	// StreamTextBytes does.
 	StreamVarintBytes StreamDecoder[[]byte] = streamBytesCodec{kind: KindVarint}
 )
 
@@ -367,8 +400,8 @@ func (p streamBytesPlan) DecodeInto(r *StreamValueReader, dst *[]byte) error {
 //
 // The driver fills it; its zero value is empty.
 type DecimalParts struct {
-	// Unscaled holds the unscaled integer's bytes, written into its existing
-	// capacity.
+	// Unscaled holds the unscaled integer's bytes, written into its
+	// storage, which grows within the row's budget.
 	Unscaled []byte
 	// Scale is the power of ten Unscaled is divided by.
 	Scale int32
@@ -376,8 +409,8 @@ type DecimalParts struct {
 type streamDecimalCodec struct{}
 type streamDecimalPlan struct{ typ DataType }
 
-// StreamDecimalParts decodes decimal into DecimalParts. Unscaled is written into
-// its existing capacity, as for StreamTextBytes.
+// StreamDecimalParts decodes decimal into DecimalParts. Unscaled reuses its
+// storage, as StreamTextBytes does.
 var StreamDecimalParts StreamDecoder[DecimalParts] = streamDecimalCodec{}
 
 func (streamDecimalCodec) Compile(t DataType) (CompiledStreamValue[DecimalParts], error) {
