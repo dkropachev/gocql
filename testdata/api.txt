@@ -1905,6 +1905,7 @@ package retry
 		retry.PolicyFunc method (T) Decide(a retry.Attempt) retry.Decision
 	type retry.Safe struct
 		retry.Safe field MaxAttempts int
+		retry.Safe field RetryRateLimited bool
 		retry.Safe method (T) Decide(a retry.Attempt) retry.Decision
 	const retry.Same retry.Action = 1
 	type retry.Speculation struct

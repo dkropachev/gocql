@@ -46,7 +46,7 @@ func ExamplePolicyFunc() {
 // and the request is not idempotent, so it returns the error instead.
 func ExampleDecision_replay() {
 	reads := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
-		if a.Attempt < 3 && a.Routing.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeReadTimeout) {
+		if a.StartedCount() < 3 && a.Routing.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeReadTimeout) {
 			// Reads change nothing, so sending one again is safe. A write
 			// timeout reports a write, and an attempt that got no response
 			// proves nothing about its statement: both are left to Safe.

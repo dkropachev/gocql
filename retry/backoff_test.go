@@ -57,6 +57,29 @@ func TestBackoff(t *testing.T) {
 			}
 		}
 	})
+	// Only a retry after a refusal for load waits; every other retry goes
+	// at once.
+	t.Run("LoadOnly", func(t *testing.T) {
+		b := retry.Backoff{Policy: retry.Safe{MaxAttempts: 100, RetryRateLimited: true}, Min: 10 * time.Millisecond, NoJitter: true}
+		for _, tc := range []struct {
+			name   string
+			err    error
+			action retry.Action
+			delay  time.Duration
+		}{
+			{"Unavailable", &cqlerr.UnavailableError{}, retry.Next, 10 * time.Millisecond},
+			{"Overloaded", cqlerr.NewOtherServerError(cqlerr.CodeOverloaded, ""), retry.Next, 10 * time.Millisecond},
+			{"RateLimited", &cqlerr.RateLimitReachedError{RejectedByCoordinator: true}, retry.Next, 10 * time.Millisecond},
+			{"Bootstrapping", cqlerr.NewOtherServerError(cqlerr.CodeBootstrapping, ""), retry.Next, 0},
+			{"ConnectionClosed", cqlerr.ErrConnectionClosed, retry.Next, 0},
+			{"ReadTimeout", &cqlerr.ReadTimeoutError{Received: 2, BlockFor: 2}, retry.Same, 0},
+		} {
+			d := b.Decide(retry.Attempt{Err: tc.err, Attempt: 1, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}, ExecutionStatus: cqlerr.NotExecuted})
+			if d.Action != tc.action || d.Delay != tc.delay {
+				t.Errorf("%s: %+v, want %v after %v", tc.name, d, tc.action, tc.delay)
+			}
+		}
+	})
 	t.Run("KeepsPolicyDecision", func(t *testing.T) {
 		own := retry.Backoff{Policy: retry.PolicyFunc(func(retry.Attempt) retry.Decision {
 			return retry.Decision{Action: retry.Same, Delay: time.Minute, Replay: true, Consistency: cql.Some(cql.ConsistencyOne)}

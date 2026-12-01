@@ -80,8 +80,9 @@ even for a statement not marked idempotent, and moves an idempotent ordinary
 statement to the next host after a coordinator server error
 (`cqlerr.CodeServer`); `Retryable` rejects both. `Retryable` accepts a
 rate-limited request and an idempotent write timeout; `Safe` stops on these,
-and an application loop, as above, or a `retry.Backoff`-wrapped policy can
-retry them (see [retry policy](retry-policy.md)).
+unless `retry.Safe.RetryRateLimited` is set for the first, and an
+application loop, as above, or a `retry.Backoff`-wrapped policy can retry
+them (see [retry policy](retry-policy.md)).
 
 An error that holds no `cqlerr.ExecutionError`, which a call that runs no
 statement of yours returns, such as `Connect`'s `*cqlerr.ConnectError`, a
@@ -232,11 +233,10 @@ gocql: request: #1 10.0.0.1:9042/shard3: invalid query: unconfigured table t; st
 ```
 
 A prepared statement reports the CQL text it was prepared from. A batch
-reports its kind in `failure.Batch`, unset for a single statement, whatever
-the statement setting; with the setting it also
-reports its statement count in `failure.BatchSize` and its first
-statement in `failure.Statement`, rendered as
-`batch of 3 statements, first "INSERT ..."`. Bound values are left out in
+reports its kind in `failure.Batch`, unset for a single statement, and its
+statement count in `failure.BatchSize`, whatever the statement setting; with
+the setting it also reports its first statement in `failure.Statement`, and
+the message renders both as `batch of 3 statements, first "INSERT ..."`. Bound values are left out in
 every mode; only literals written into the CQL text itself appear.
 
 `failure.Keyspace` and `failure.Table` name the statement's table when the

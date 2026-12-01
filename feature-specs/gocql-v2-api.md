@@ -1792,11 +1792,15 @@ type Decision struct { // an invalid decision fails with a ValidationError wrapp
 }
 type Policy interface { Decide(Attempt) Decision }
 type PolicyFunc func(Attempt) Decision
-type Safe struct { MaxAttempts int } // attempts, speculative ones included; past its server-error rules it retries only when Attempt.Retryable()
+// MaxAttempts: attempts, speculative ones included; past its server-error
+// rules it retries only when Attempt.Retryable(). RetryRateLimited: a
+// KindRateLimited attempt moves to Next when Attempt.Retryable(); off: Stop.
+type Safe struct { MaxAttempts int; RetryRateLimited bool }
 type NeverRetry struct{}                     // stops after the first failed attempt
-// Delays Policy's (nil: Safe{}) retries that set no Delay: Min*2^(Attempt-1)
-// capped at Max (zero: 100ms, 2s), jittered unless NoJitter. Attempt counts
-// speculative attempts.
+// Delays Policy's (nil: Safe{}) retries that set no Delay after an
+// Overloaded (not Bootstrapping), Unavailable or RateLimited kind:
+// Min*2^(Attempt-1) capped at Max (zero: 100ms, 2s), jittered unless
+// NoJitter; other retries go at once. Attempt counts speculative attempts.
 type Backoff struct { Policy Policy; Min, Max time.Duration; NoJitter bool }
 ```
 

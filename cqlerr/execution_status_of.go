@@ -239,8 +239,10 @@ type ExecutionError struct {
 	// Result holds what the responses carried before the request failed:
 	// warnings, CQL trace IDs and custom payload.
 	Result cql.Result
-	// BatchSize is the number of statements of a batch whose first
-	// statement Statement holds, and zero otherwise.
+	// BatchSize is the number of statements of a batch, and zero for a
+	// single statement. Unlike Statement it is set whatever
+	// WithErrorStatementText says, since a count holds no CQL text; Error
+	// names it only with Statement, as the batch's first statement.
 	BatchSize int
 	// Idempotent reports that the request was idempotent as the driver
 	// resolved it: execopt.Options.Idempotent when set, else the statement's
