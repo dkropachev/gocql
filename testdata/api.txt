@@ -1924,6 +1924,7 @@ package routing
 	func routing.AppendReplicaRoutes(dst []metadata.Route, info routing.Info, snapshot *metadata.Snapshot) []metadata.Route
 	type routing.AttemptEvent struct
 		routing.AttemptEvent field Err error
+		routing.AttemptEvent field Routing routing.Info
 		routing.AttemptEvent field Finished time.Time
 		routing.AttemptEvent field AttemptStart routing.AttemptStart
 		routing.AttemptEvent field Started time.Time
@@ -1966,6 +1967,7 @@ package routing
 		routing.Builtin method (*T) Validate(m *metadata.Snapshot) error
 	func routing.CDCPartitioner() routing.TokenPartitioner
 	func routing.Concat(policies ...routing.Policy) routing.Policy
+	func routing.ConcatPlans(plans ...routing.Plan) routing.Plan
 	func routing.FilterHosts(p routing.Policy, keep func(m *metadata.Snapshot, h metadata.HostSnapshot) bool) routing.Policy
 	func routing.FilterPlan(plan routing.Plan, keep func(metadata.Route) bool) routing.Plan
 	func routing.HostPlan(snapshot *metadata.Snapshot) routing.Plan
@@ -1976,14 +1978,16 @@ package routing
 		routing.Info field Table string
 		routing.Info field Token cql.Option[int64]
 		routing.Info field Consistency cql.Consistency
+		routing.Info field SerialConsistency cql.Consistency
 		routing.Info field StatementKind cql.StatementKind
 		routing.Info field Target cql.Option[metadata.Target]
+		routing.Info method (T) Conditional() bool
 	type routing.LatencyOptions struct
 		routing.LatencyOptions field Enabled bool
 		routing.LatencyOptions field ExclusionThreshold float64
 		routing.LatencyOptions field RetryPeriod time.Duration
 	type routing.Learner interface
-		routing.Learner method Learn(routing.AttemptEvent)
+		routing.Learner method Learn(event routing.AttemptEvent)
 	func routing.Murmur3Partitioner() routing.TokenPartitioner
 	func routing.NewPolicy(options routing.Options) *routing.Builtin
 	type routing.Options struct
@@ -2014,6 +2018,7 @@ package routing
 		routing.RemoteOptions field Allow bool
 		routing.RemoteOptions field ForLocalConsistency bool
 	func routing.ReplicaPlan(info routing.Info, snapshot *metadata.Snapshot) routing.Plan
+	func routing.ReplicaRoutes(info routing.Info, snapshot *metadata.Snapshot) iter.Seq[metadata.Route]
 	func routing.RouteTo(snapshot *metadata.Snapshot, target metadata.Target) (metadata.Route, bool)
 	func routing.Routes(plan routing.Plan) iter.Seq[metadata.Route]
 	func routing.SingleTarget(target metadata.Target) *routing.Builtin
@@ -2040,6 +2045,7 @@ package routing/routingtest
 	func routing/routingtest.NewSnapshot(c routing/routingtest.Cluster) (*metadata.Snapshot, error)
 	func routing/routingtest.PartitionKey(components ...[]byte) routing.PartitionKey
 	func routing/routingtest.Request(keyspace string, table string, token int64) routing.Info
+	func routing/routingtest.Ring(replicationFactor int, tokens map[int64]metadata.HostSnapshot) []metadata.TokenRange
 	func routing/routingtest.SetUsable(m *metadata.Snapshot, id cql.UUID, usable bool) bool
 	type routing/routingtest.Table struct
 		routing/routingtest.Table field Keyspace string
