@@ -44,7 +44,7 @@ func (s *Session) Dialect() config.Dialect {
 
 // Prepare prepares statement for repeated execution. The returned handle is
 // immutable and safe to share between goroutines. At most one execopt.PrepareOptions
-// may be passed; omitting it uses the session keyspace and any eligible host.
+// may be passed; omitting it uses any eligible host.
 // Prepare is bounded, as a one-page execution is, by ctx and the session's
 // default PageTimeout (30s by default) and ExecutionTimeout, whichever expires
 // first. Concurrent calls for the same statement and
@@ -55,7 +55,7 @@ func (s *Session) Prepare[P, R any](ctx context.Context, statement cql.Statement
 	switch len(options) {
 	case 0:
 	case 1:
-		o = implSession.PrepareOptions{Keyspace: options[0].Keyspace, HostID: options[0].HostID}
+		o = implSession.PrepareOptions{HostID: options[0].HostID}
 	default:
 		return nil, tooManyPrepareOptions()
 	}
@@ -73,7 +73,7 @@ func (s *Session) PrepareStream[P, R any](ctx context.Context, statement cql.Str
 	switch len(options) {
 	case 0:
 	case 1:
-		o = implSession.PrepareOptions{Keyspace: options[0].Keyspace, HostID: options[0].HostID}
+		o = implSession.PrepareOptions{HostID: options[0].HostID}
 	default:
 		return nil, tooManyPrepareOptions()
 	}
@@ -86,9 +86,10 @@ func (s *Session) PrepareStream[P, R any](ctx context.Context, statement cql.Str
 // each execution, resolves the overrides against the session's defaults once,
 // and picks the compiled form the session's protocol uses. It is the only way
 // to make an execopt.CompiledOptions other than the zero value, which uses the
-// session defaults. An execopt.CompiledOptions used on another session applies
-// its original overrides to that session's defaults and is resolved again on
-// each call. Use context deadlines for per-request time limits. Policy and
+// session defaults. The result belongs to this session: a call, view or
+// worker of another session given it fails with a cql.ValidationError whose
+// Field is "options", as one given another session's prepared statement
+// does. Use context deadlines for per-request time limits. Policy and
 // observer objects remain shared and must be safe for concurrent use. An
 // invalid value is rejected with a cql.ValidationError, and a setting the
 // dialect lacks with a cqlerr.UnsupportedSettingError.
@@ -299,16 +300,19 @@ func (s *Session) Metadata() *metadata.Snapshot { return s.internal().Metadata()
 // (config.ConfigBuilder.WithDefaults), which every execution starts from,
 // with every field that can be a default set: Consistency,
 // SerialConsistency, ExecutionTimeout, PageTimeout, PageSize, Prefetch,
-// Idempotent, Retry, Routing and Speculation, and CQLTraceSampler when the
-// session has one. To change some settings for some executions, set the
-// matching execopt.Options fields; the settings they leave unset stay the
-// session's:
+// Retry, Routing and Speculation, and CQLTraceSampler when the session has
+// one. Idempotent is left unset: config.ConfigBuilder.WithDefaultIdempotence
+// chooses the session's. To change some settings for some executions, set
+// the matching execopt.Options fields; the settings they leave unset stay
+// the session's:
 //
 //	options, err := session.CompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
 //
-// To start another configuration from this session's defaults, change the
-// returned options and pass them to config.ConfigBuilder.WithDefaults. A
-// zero Session returns the driver's defaults.
+// The result is meant for config.ConfigBuilder.WithDefaults: change it and
+// pass it there to start another configuration from this session's
+// defaults. Compiled as call options, every field it sets overrides the
+// value a Prepared.With view sets. A zero Session returns the driver's
+// defaults.
 func (s *Session) Defaults() execopt.Options {
 	p := s.internal().DefaultProfile()
 	if p == nil {

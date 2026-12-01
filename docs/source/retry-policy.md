@@ -5,7 +5,8 @@ The driver's default is `retry.Safe{MaxAttempts: 3}`; set another for the
 session with `config.ConfigBuilder.WithDefaults`, and read it back with
 `Session.Defaults`. `retry.Attempt` carries the failed attempt's error
 (`Err`), its 1-based number (`Attempt`), idempotence (`Idempotent`: the
-statement's or the session's default, or `execopt.Options.Idempotent` when set), its
+statement's or the session's default, `config.ConfigBuilder.WithDefaultIdempotence`,
+or `execopt.Options.Idempotent` when set), its
 `Consistency`, its `StatementKind` (`cql.ConditionalStatement` when it or a
 batch member is conditional), the kind of batch it sends (`Batch`, unset for a
 single statement), `ExecutionStatus`, which reports whether the attempt

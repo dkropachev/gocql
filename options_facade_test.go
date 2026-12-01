@@ -237,15 +237,17 @@ func TestPreparedStreamWith(t *testing.T) {
 	if got := internal.Defaults().Values(); got.Consistency != cql.Some(cql.ConsistencyOne) || got.PageSize != 7 {
 		t.Fatalf("With(a).With(b) defaults = %+v, want b's consistency and a's page size", got)
 	}
-	unpaged := codecTestMust(compileOptions(execopt.Options{PageSize: cql.Unpaged}))
-	prefetch := codecTestMust(compileOptions(execopt.Options{Prefetch: cql.Some(true)}))
-	bad := ps.With(unpaged).With(prefetch)
+	s1, _, _ := runtimeTestSession(t, 0)
+	s2, _, _ := runtimeTestSession(t, 0)
+	own := s1.MustCompileOptions(execopt.Options{PageSize: cql.Unpaged})
+	foreign := s2.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
+	bad := ps.With(own).With(foreign)
 	_, err := bad.Worker()
 	if _, ok := errors.AsType[*cqlerr.ExecutionError](err); !ok {
-		t.Fatalf("Worker of prefetch over an unpaged stream view = %v, want an ExecutionError", err)
+		t.Fatalf("Worker of another session's options over a stream view = %v, want an ExecutionError", err)
 	}
-	if _, ok := errors.AsType[*cqlerr.UnsupportedSettingError](err); !ok {
-		t.Fatalf("Worker of prefetch over an unpaged stream view = %v, want an UnsupportedSettingError", err)
+	if !isValidationField(err, "options") {
+		t.Fatalf("Worker of another session's options over a stream view = %v, want a ValidationError of options", err)
 	}
 	if _, again := bad.With(b).Worker(); !errors.Is(again, err) {
 		t.Fatalf("With on a broken stream view dropped its error: %v", again)

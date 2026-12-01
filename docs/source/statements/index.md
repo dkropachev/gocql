@@ -142,10 +142,11 @@ For execution options:
   the call's. A field none of them sets keeps the session's value.
 - Use a request context deadline for a per-request time limit.
 
-Compiled options snapshot explicit overrides and the originating session's defaults.
-On another session, the original overrides are resolved against that session's
-defaults on every call. Set every field you need identical across sessions
-explicitly. Policies and observers remain shared objects and must
+Compiled options snapshot explicit overrides and the originating session's defaults,
+and belong to that session: another session rejects them with a
+`*cql.ValidationError` whose `Field` is `"options"`, before anything is sent.
+Compile the options once per session, from `CompiledOptions.Values` if need be;
+the zero `CompiledOptions` works on every session. Policies and observers remain shared objects and must
 support concurrent use.
 
 Compiling options snapshots custom payloads and the session's defaults and precomputes request

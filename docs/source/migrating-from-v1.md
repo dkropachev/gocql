@@ -95,7 +95,7 @@ defer session.Close()
 | `cluster.ProtoVersion` | the dialect passed to `config.New` |
 | `cluster.Keyspace` | `WithKeyspace(name)` |
 | `cluster.Consistency`, `SerialConsistency`, `PageSize`, `Timeout` | `WithDefaults(execopt.Options{...})` with `Consistency`, `SerialConsistency`, `PageSize` and `PageTimeout`. v1's `Timeout` bounded one request frame, one page; `PageTimeout` does the same. `ExecutionTimeout` instead bounds the whole execution, every page and the time between pages included |
-| `cluster.DefaultIdempotence` | `WithDefaults(execopt.Options{Idempotent: cql.Some(true)})`: every ordinary statement is idempotent unless `execopt.Options.Idempotent` says otherwise |
+| `cluster.DefaultIdempotence` | `config.ConfigBuilder.WithDefaultIdempotence(true)`: every ordinary statement is idempotent unless `execopt.Options.Idempotent` says otherwise |
 | `cluster.ConnectTimeout` | `WithConnectTimeout(d)`; zero keeps the 5s default |
 | `cluster.WriteTimeout`, `cluster.ReadTimeout` | `WithWriteStallTimeout(d)` and `WithReadStallTimeout(d)`, which drop a connection whose socket accepts or delivers no bytes for d. They are not request timeouts: v1's `Timeout` is the `PageTimeout` of `WithDefaults` |
 | limits on frame sizes, metadata depth and paging state (none in v1) | `WithLimits(config.Limits{...})`; a zero field keeps its default |
@@ -211,7 +211,7 @@ if !found {
 | `iter.Host()` | `Result.HostID`; `rows.Result().HostID` on an open `Rows` |
 | `query.GetRoutingKey()` | `prepared.Routing(params)`, whose `Token` is the partition's token |
 | `query.Trace(tracer)` | `execopt.Options{CQLTrace: cql.Some(true)}`, then `cqltrace.Fetch`; see [tracing](tracing.md) |
-| a keyspace other than the session's | a qualified table name; on `CassandraV5`, also `execopt.PrepareOptions{Keyspace: name}` for a prepared statement |
+| a keyspace other than the session's | a qualified table name |
 | `query.Release()` | nothing to release; a reusable `prepared.Worker()` is closed with `Close` |
 
 v1 sent a client timestamp with every request. v2 stamps only ordinary

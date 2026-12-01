@@ -71,7 +71,7 @@ it is absent.
 A request speculates only when it is idempotent and known to be ordinary.
 Mark a statement idempotent with `Statement.WithIdempotent(true)`, which its prepared
 statement, workers and batch members carry, or every ordinary statement with
-execution defaults whose `Idempotent` is `cql.Some(true)`; `execopt.Options.Idempotent`, when
+`config.ConfigBuilder.WithDefaultIdempotence(true)`; `execopt.Options.Idempotent`, when
 set, overrides both for one execution. A statement is classified when it is
 prepared or bound: one read
 with `cql.CASRows`, or an INSERT, UPDATE, DELETE or BATCH with `IF` in its

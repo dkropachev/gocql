@@ -52,7 +52,8 @@ page whose state is complete, without sending a request, so a client that
 sends the last cursor back reads no rows instead of an error. The page size is an argument so it can come from each request; zero
 uses the resolved page size. The page size `cql.Unpaged`, as that argument or
 as `execopt.Options{PageSize: cql.Unpaged}`, sends no page size, so the
-server returns the whole result in one response; keep it for small results. Check iteration errors and close all delivered pages.
+server returns the whole result in one response; `Prefetch` is then ignored,
+since there is no next page. Keep it for small results. Check iteration errors and close all delivered pages.
 A server that sends back a paging state the execution has already seen fails
 it with `cqlerr.ErrPagingNoProgress`, since paging would loop, and a state
 over the session's paging limits (`config.Limits`) with

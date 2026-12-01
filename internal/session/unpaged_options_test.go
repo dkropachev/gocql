@@ -15,7 +15,7 @@ import (
 
 // TestUnpagedPageSize checks that cqltype.Unpaged, set on options or on a
 // session profile, resolves to a request without a page size, and that it
-// rejects an explicit prefetch.
+// ignores a prefetch, the profile's or the options'.
 func TestUnpagedPageSize(t *testing.T) {
 	unpaged := Options{PageSize: cql.Unpaged}
 	r, err := resolveOptionValues(nil, unpaged)
@@ -37,8 +37,14 @@ func TestUnpagedPageSize(t *testing.T) {
 		t.Fatal("options profile", r.InternalProfile.PageSize, err)
 	}
 	unpaged.Prefetch = cql.Some(1)
-	if _, err := resolveOptionValues(nil, unpaged); !hasErrorType[*settings.UnsupportedSettingError](err) {
-		t.Fatal("prefetch", err)
+	if r, err := resolveOptionValues(nil, unpaged); err != nil || r.InternalProfile.Prefetch != 0 {
+		t.Fatal("prefetch", r.InternalProfile.Prefetch, err)
+	}
+	if profile.Prefetch == 0 {
+		t.Fatal("the default profile does not prefetch")
+	}
+	if r, err := resolveOptionValues(&profile, Options{}); err != nil || r.InternalProfile.Prefetch != 0 {
+		t.Fatal("session profile prefetch", r.InternalProfile.Prefetch, err)
 	}
 	unpaged.Prefetch = cql.Some(0)
 	if _, err := resolveOptionValues(nil, unpaged); err != nil {

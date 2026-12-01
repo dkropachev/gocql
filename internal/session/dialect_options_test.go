@@ -11,7 +11,6 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
-	"github.com/scylladb/gocql/v2/internal/binding"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/metadata"
@@ -19,11 +18,12 @@ import (
 )
 
 // An execution option one dialect lacks fails compiling for a session of
-// that dialect, and executing there options compiled without a session or for
-// a session of another dialect, with an UnsupportedSettingError naming the
-// option and the dialect, before anything is sent. A session of the dialect
-// that has it compiles and admits it. Prepared.Routing checks options as an
-// execution does.
+// that dialect, and executing there options compiled without a session,
+// with an UnsupportedSettingError naming the option and the dialect, before
+// anything is sent; options compiled for another session fail there with a
+// ValidationError of "options" first. A session of the dialect that has it
+// compiles and admits it. Prepared.Routing checks options as an execution
+// does.
 func TestDialectOnlyOptions(t *testing.T) {
 	for name, tc := range map[string]struct {
 		values   Options
@@ -96,8 +96,10 @@ func TestDialectOnlyOptions(t *testing.T) {
 				_, err := NewCompiledOptions(s, tc.values)
 				check(t, config, "compile", err)
 				check(t, config, "execute unbound", admit(t, s, unbound))
-				check(t, config, "execute compiled for "+settings.DialectName(supporting.Server, supporting.Protocol), admit(t, s, foreign))
-				check(t, config, "route compiled for "+settings.DialectName(supporting.Server, supporting.Protocol), route(s, foreign))
+				check(t, config, "route unbound", route(s, unbound))
+				if err := admit(t, s, foreign); !isOptionsValidation(err) {
+					t.Fatalf("execute compiled for another session: %v, want a ValidationError of options", err)
+				}
 			}
 			for _, config := range tc.accepted {
 				s := session(t, config.Server, config.Protocol)
@@ -118,17 +120,9 @@ func TestDialectOnlyOptions(t *testing.T) {
 	}
 }
 
-// TestSessionKeyspaceOption checks that preparing in a keyspace other than
-// the session's is rejected on protocol 4, which cannot send it.
-func TestSessionKeyspaceOption(t *testing.T) {
-	s := testSession(t)
-	rt := InternalRuntimeFor(s)
-	config := rt.config
-	config.Server, config.Protocol, config.Keyspace = settings.ServerScylla, 4, "app"
-	rt.config = config
-	statement := binding.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: "SELECT * FROM t", Params: cql.NoParams}
-	_, err := Prepare(context.Background(), s, statement, PrepareOptions{Keyspace: "other"})
-	if unsupported, ok := errors.AsType[*cqlerr.UnsupportedSettingError](err); !ok || unsupported.Setting != "Keyspace" {
-		t.Fatalf("Prepare in another keyspace on protocol 4: %v", err)
-	}
+// isOptionsValidation reports whether err is the ValidationError of
+// CompiledOptions compiled for another session.
+func isOptionsValidation(err error) bool {
+	v, ok := errors.AsType[*cql.ValidationError](err)
+	return ok && v.Field == "options"
 }

@@ -170,20 +170,22 @@ func TestOptions(t *testing.T) {
 				t.Fatal("options not resolved for their session at creation", r.InternalProfile)
 			}
 
-			// On another session, bound options are resolved again for that
-			// session: its defaults apply, not those of the binding session.
+			// Another session rejects bound options; the zero options and
+			// options built without a session belong to every session.
 			_, other := attachmentSession()
-			otherProfile := settings.InternalDefaultProfile()
-			otherProfile.PageSize = 11
-			other.InternalSetProfile(&otherProfile)
-			scratch = InternalResolvedOptions{}
-			if r := bound.resolve(other, &scratch); r != &scratch || r.InternalProfile.PageSize != 11 || r.InternalProfile.Consistency != cql.ConsistencyOne {
-				t.Fatal("bound options not resolved for another session", r.InternalProfile)
+			if err := bound.sessionError(other); !isOptionsValidation(err) {
+				t.Fatal("bound options accepted by another session", err)
 			}
-			if r := bound.resolveFixed(other); r == &bound.p.resolved || r.InternalProfile.PageSize != 11 || r.templates == nil {
-				t.Fatal("bound options not fixed for another session", r.InternalProfile)
+			if err := bound.sessionError(rt); err != nil {
+				t.Fatal("bound options rejected by their session", err)
 			}
 			unbound := testOptions(overrides)
+			if err := unbound.sessionError(other); err != nil {
+				t.Fatal("options without a session rejected", err)
+			}
+			if err := (CompiledOptions{}).sessionError(other); err != nil {
+				t.Fatal("zero options rejected", err)
+			}
 			scratch = InternalResolvedOptions{}
 			if r := unbound.resolve(rt, &scratch); r != &scratch || r.InternalProfile.PageSize != 7 {
 				t.Fatal("options without a session not resolved for this one", r.InternalProfile)

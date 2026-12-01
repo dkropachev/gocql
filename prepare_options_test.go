@@ -28,7 +28,7 @@ func TestPrepareOptions(t *testing.T) {
 			var s *testSession
 			statement := cql.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: "SELECT now() FROM system.local"}
 			ctx := context.Background()
-			for _, options := range [][]execopt.PrepareOptions{nil, {{Keyspace: "ks"}}} {
+			for _, options := range [][]execopt.PrepareOptions{nil, {{HostID: cql.Some(cql.UUID{15: 1})}}} {
 				if _, err := s.Prepare(ctx, statement, options...); err == nil || strings.Contains(err.Error(), "at most one") {
 					t.Fatalf("%d PrepareOptions: %v", len(options), err)
 				}

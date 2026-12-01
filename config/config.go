@@ -62,8 +62,11 @@ type ConfigBuilder struct {
 	settings        implSettings.Config
 	schemaChange    SchemaChange
 	discoveryChosen bool
-	portChosen      bool
-	dialect         Dialect
+	// idempotent is the session's default idempotence,
+	// WithDefaultIdempotence.
+	idempotent bool
+	portChosen bool
+	dialect    Dialect
 	// started reports that New made the builder.
 	started bool
 }
@@ -118,6 +121,7 @@ func (b *ConfigBuilder) Build() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	profile.Idempotent = b.idempotent
 	settings.DefaultProfile = &profile
 	settings.ClientRoutes = clientRoutesOptions(b.routes)
 	if path, _ := implSettings.InternalUnixSocketPath(settings.ContactPoints); path != "" {
@@ -640,7 +644,7 @@ func (c Config) String() string {
 	}
 	fmt.Fprintf(&w, " discovery=%t metadata=%v prepared cache=%d", s.Metadata.InitialDiscovery, s.Metadata.Mode, s.PreparedCacheSize)
 	if p := s.DefaultProfile; p != nil {
-		fmt.Fprintf(&w, " consistency=%v page timeout=%v execution timeout=%v page size=%d", p.Consistency, p.PageTimeout, p.ExecutionTimeout, p.PageSize)
+		fmt.Fprintf(&w, " consistency=%v page timeout=%v execution timeout=%v page size=%d default idempotence=%t", p.Consistency, p.PageTimeout, p.ExecutionTimeout, p.PageSize, p.Idempotent)
 	}
 	return w.String()
 }

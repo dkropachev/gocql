@@ -370,6 +370,9 @@ func (p *Prepared[P, R]) Routing(value P, options CompiledOptions) (routing2.Inf
 	if err != nil {
 		return routing2.Info{}, err
 	}
+	if err := options.sessionError(rt); err != nil {
+		return routing2.Info{}, err
+	}
 	var resolvedScratch InternalResolvedOptions
 	resolved := options.resolve(rt, &resolvedScratch)
 	if err := fillOptionRouting(&info, rt, resolved); err != nil {

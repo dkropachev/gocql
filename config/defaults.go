@@ -30,16 +30,13 @@ import (
 // set. The last call wins: a second WithDefaults replaces the first whole,
 // and the zero Options restores the driver's defaults.
 //
-// As a session default, a set Idempotent applies to ordinary statements:
-// cql.Some(true) marks every one safe to run more than once, as
-// cql.Statement.Idempotent marks one, though not conditional statements or
-// counter writes, and cql.Some(false), like unset, leaves each statement's
-// own mark. Speculation retry.NoSpeculation{} turns speculation off, as it
-// does per call.
+// Speculation retry.NoSpeculation{} turns speculation off, as it does per
+// call.
 //
 // The fields that describe one execution rather than defaults, Now, Target,
-// CQLTrace (choose a CQLTraceSampler instead), CustomPayload, Observer
-// (WithObserver sets the session's hooks) and SessionObserver, fail Build
+// Idempotent (WithDefaultIdempotence sets the session's), CQLTrace (choose a
+// CQLTraceSampler instead), CustomPayload, Observer (WithObserver sets the
+// session's hooks) and SessionObserver, fail Build
 // with a cql.ValidationError whose Field names the field, such as
 // "WithDefaults.Target"; an invalid setting fails
 // it the same way, such as "WithDefaults.PageSize" for a negative page size
@@ -52,14 +49,27 @@ func (b *ConfigBuilder) WithDefaults(o execopt.Options) *ConfigBuilder {
 	return b
 }
 
+// WithDefaultIdempotence chooses whether the session's ordinary statements
+// run as idempotent, safe to run more than once, so that the retry policy
+// may retry them and a speculation policy speculate them, as
+// cql.Statement.Idempotent marks one statement. True marks every ordinary
+// statement, though not conditional statements, SERIAL reads or counter
+// writes, which only their own mark or execopt.Options.Idempotent makes
+// idempotent; false leaves each statement's own mark. A call's
+// execopt.Options.Idempotent, when set, overrides both. Default false.
+func (b *ConfigBuilder) WithDefaultIdempotence(on bool) *ConfigBuilder {
+	b.idempotent = on
+	return b
+}
+
 // Defaults returns the execution defaults of c, as gocql.Session.Defaults
 // does for a session connected with c: the options WithDefaults chose laid
 // over the driver's defaults, every field that can be a default set. Pass
 // them, changed, to WithDefaults to derive another configuration's
-// defaults. The zero Config returns the zero Options.
+// defaults. The zero Config returns the driver's defaults.
 func (c Config) Defaults() execopt.Options {
 	if c.settings == nil || c.settings.DefaultProfile == nil {
-		return execopt.Options{}
+		return defaultsOf(implSettings.DefaultConfig().DefaultProfile)
 	}
 	return defaultsOf(c.settings.DefaultProfile)
 }
@@ -68,6 +78,9 @@ func (c Config) Defaults() execopt.Options {
 // cql.ValidationError of a field that cannot be a default. The settings
 // themselves are validated with the rest of the configuration.
 func defaultsProfile(o execopt.Options) (implSettings.Profile, error) {
+	if o.Idempotent.Set {
+		return implSettings.Profile{}, &cql.ValidationError{Field: "WithDefaults.Idempotent", Err: errors.New("is set per execution; WithDefaultIdempotence sets the session's")}
+	}
 	for _, f := range []struct {
 		name string
 		set  bool
@@ -102,9 +115,6 @@ func defaultsProfile(o execopt.Options) (implSettings.Profile, error) {
 	if v, ok := o.Prefetch.Get(); ok {
 		p.Prefetch = prefetchPages(v)
 	}
-	if v, ok := o.Idempotent.Get(); ok {
-		p.Idempotent = v
-	}
 	if o.Retry != nil {
 		p.Retry = o.Retry
 	}
@@ -125,7 +135,7 @@ func defaultsProfile(o execopt.Options) (implSettings.Profile, error) {
 }
 
 // defaultsOf returns the execution defaults p as options, every setting p
-// holds set: a nil speculation policy is retry.NoSpeculation{}, and a nil
+// holds set but Idempotent, which WithDefaultIdempotence chooses: a nil speculation policy is retry.NoSpeculation{}, and a nil
 // retry policy, which disables retries, retry.NeverRetry{}.
 func defaultsOf(p *implSettings.Profile) execopt.Options {
 	o := execopt.Options{
@@ -135,7 +145,6 @@ func defaultsOf(p *implSettings.Profile) execopt.Options {
 		PageTimeout:       cql.Some(p.PageTimeout),
 		PageSize:          int(p.PageSize),
 		Prefetch:          cql.Some(p.Prefetch != 0),
-		Idempotent:        cql.Some(p.Idempotent),
 		Retry:             p.Retry,
 		Routing:           implRouting.PublicPolicy(p.Routing),
 		Speculation:       p.Speculation,

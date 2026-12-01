@@ -226,6 +226,10 @@ func newPreparedQuery[P, R any](p *Prepared[P, R], options CompiledOptions, pool
 	if err := newQueryState(p.privateStorage.InternalState.InternalSession, &q.state, q.retire, pool); err != nil {
 		return nil, err
 	}
+	if err := options.sessionError(q.state.runtime); err != nil {
+		q.state.runtime.unregisterQuery(&q.state)
+		return nil, err
+	}
 	q.state.resolved = options.resolveFixed(q.state.runtime)
 	q.state.execCtx = newExecutionContext()
 	return q, nil
@@ -253,6 +257,10 @@ func newUnpreparedQuery[P, R any](s *implCluster.Core, statement binding.Stateme
 	}
 	q.bound.privateStorage.InternalRequest = InternalExecutionRequest{statement: statement.CQL, InternalSource: source, routing: routing2.Info{StatementKind: statement.Kind}, hasCounter: hasCounterColumn(columns), idempotent: statement.Idempotent}
 	if err := newQueryState(s, &q.state, q.retire, nil); err != nil {
+		return nil, err
+	}
+	if err := options.sessionError(q.state.runtime); err != nil {
+		q.state.runtime.unregisterQuery(&q.state)
 		return nil, err
 	}
 	q.state.resolved = options.resolveFixed(q.state.runtime)

@@ -188,9 +188,9 @@ Per-execution settings are written as plain `execopt.Options` values (package
 `execopt.Options{PageSize: 100}`, and compiled once into `execopt.CompiledOptions`,
 which every execution entry point takes. `session.CompileOptions` makes them,
 running the session's dialect checks up front and choosing the compiled form
-its protocol uses. Passing none uses the session default. Options compiled for
-another session are resolved against the executing session's defaults on each
-execution.
+its protocol uses. Passing none uses the session default. Compiled options
+belong to their session: another session rejects them with a
+`*cql.ValidationError`.
 `endpoint.Dialer`, `endpoint.Resolver`,
 `endpoint.Translator`, `ReconnectPolicy`, `routing.TokenPartitioner`,
 `routing.Policy`, observers and immutable

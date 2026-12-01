@@ -137,8 +137,9 @@ func TestConfig(t *testing.T) {
 			s, _, _ := runtimeTestSession(t, 0)
 			b := runtimeQuery(t)
 			defer b.Close()
-			_, err := InternalCompileOptions(s, Options{PageSize: implCql.Unpaged, Prefetch: implCql.Option[int]{Set: true, Value: 1}})
-			if v, ok := errors.AsType[*implCql.ValidationError](err); !ok || v.Field != "Prefetch" || !hasErrorType[*settings.UnsupportedSettingError](err) {
+			// An unpaged result has no next page: its prefetch is ignored.
+			unpaged, err := InternalCompileOptions(s, Options{PageSize: implCql.Unpaged, Prefetch: implCql.Option[int]{Set: true, Value: 1}})
+			if err != nil || InternalResolveFor(s, unpaged).InternalProfile.Prefetch != 0 {
 				t.Fatal("unpaged with prefetch", err)
 			}
 			// RunPage never prefetches, and a BATCH response is a single

@@ -106,32 +106,6 @@ func TestPrepared(t *testing.T) {
 			require.Equal(t, "one", cassandraText(t, cassandraRead(t, session, stmt, cql.TextValue("key")), "field"))
 			require.Equal(t, "two", cassandraText(t, cassandraRead(t, other, stmt, cql.TextValue("key")), "field"))
 		})
-		t.Run("OverriddenKeyspace", func(t *testing.T) {
-			session := createV2Session(t)
-			defer session.Close()
-			if (*implSession.Session)(session).Data().InternalCfg.ProtoVersion < 5 {
-				t.Skip("This tests only runs on proto > 4 due SetKeyspace availability")
-			}
-			ks := testKeyspaceName(t)
-			table := testTableName(t)
-			cassandraDDL(t, session, fmt.Sprintf("CREATE KEYSPACE %s WITH replication={'class':'SimpleStrategy','replication_factor':1}", ks))
-			defer cassandraDDL(t, session, "DROP KEYSPACE "+ks)
-			for _, keyspace := range []string{fixtureKeyspace(""), ks} {
-				cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s.%s(id int PRIMARY KEY)", keyspace, table))
-			}
-			defer cassandraDDL(t, session, ("DROP TABLE "+fixtureKeyspace("")+".")+table)
-			insert := "INSERT INTO " + table + "(id) VALUES(?)"
-			for i, keyspace := range []string{fixtureKeyspace(""), ks} {
-				batch := &gocql.Batch{Kind: cql.LoggedBatch}
-				cassandraAdd(t, batch, cassandraWritePrepared(t, session, insert, execopt.PrepareOptions{Keyspace: keyspace}), []cql.Value{cql.IntValue(int32(i + 1))})
-				cassandraBatch(t, session, batch, execopt.Options{})
-			}
-			for i, keyspace := range []string{fixtureKeyspace(""), ks} {
-				prepared := cassandraPrepared(t, session, cql.Statement[cql.EmptyParams, int32]{CQL: "SELECT * FROM " + table, Params: cql.NoParams, Rows: cql.OneColumn(cql.Int32Codec)}, execopt.PrepareOptions{Keyspace: keyspace})
-				require.Equal(t, keyspace, prepared.Info().Keyspace)
-				require.Equal(t, int32(i+1), cassandraReadOne(t, session, prepared, cql.EmptyParams{}, execopt.Options{}))
-			}
-		})
 	})
 
 	t.Run("Prepare", func(t *testing.T) {

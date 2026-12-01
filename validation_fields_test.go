@@ -41,6 +41,7 @@ var documentedValidationFields = []string{
 	"WithTLS",
 	"compression",
 	"consistency",
+	"options",
 }
 
 // TestDocumentedValidationFields lists the ValidationError Field values the

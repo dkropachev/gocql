@@ -130,14 +130,17 @@ and no speculation), and the fields it leaves unset keep them. A second call
 replaces the first whole. `Build` validates the defaults, and a
 `cql.ValidationError` names the field after `WithDefaults` in its `Field`,
 such as `WithDefaults.PageSize`. The fields that describe one execution
-(`Now`, `Target`, `CQLTrace`, `CustomPayload`, `Observer` and
+(`Now`, `Target`, `Idempotent`, `CQLTrace`, `CustomPayload`, `Observer` and
 `SessionObserver`) are rejected the same way: choose a `CQLTraceSampler`
-instead of `CQLTrace`, and `WithObserver` instead of `Observer`. As a
-default, `Idempotent: cql.Some(true)` marks every ordinary statement
-idempotent, though not conditional statements or counter writes.
+instead of `CQLTrace`, and `WithObserver` instead of `Observer`.
+`WithDefaultIdempotence(true)` marks every ordinary statement idempotent,
+though not conditional statements, SERIAL reads or counter writes; the
+default, false, leaves each statement's own mark.
 
 `Config.Defaults` and `Session.Defaults` return the defaults with every field
-that can be a default set, so a configuration can start from another's:
+that can be a default set, so a configuration can start from another's. They
+are meant for `WithDefaults`: compiled as call options, every field they set
+overrides the value a `Prepared.With` view sets.
 
 ```go
 defaults := session.Defaults()

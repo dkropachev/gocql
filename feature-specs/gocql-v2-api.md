@@ -839,8 +839,7 @@ captured parameters through retries, pages, accepted writes and callbacks.
 ```go
 // package execopt
 type PrepareOptions struct {
-    Keyspace string
-    HostID cql.Option[cql.UUID]
+    HostID cql.Option[cql.UUID] // statements are prepared in the session's keyspace; qualify table names for another
 }
 
 // package gocql
@@ -908,7 +907,7 @@ speculation from the session's defaults is reported per call in
 Result.SpeculationSkipped. Prepared.Apply and Worker.Apply run a
 conditional statement and report its [applied] column through cql.CASApplied,
 whatever R is; One with a nil dst on a conditional statement is rejected
-before sending, since the row always exists. A default Idempotent (config.ConfigBuilder.WithDefaults) does not
+before sending, since the row always exists. The default idempotence (config.ConfigBuilder.WithDefaultIdempotence) does not
 mark a conditional request (a SERIAL read included) or a counter write.
 
 Prepared.Exec, One, Each and All run on queries the prepared statement keeps in
@@ -1481,9 +1480,9 @@ also interrupts active streams; already written caller output remains valid.
 // Session.CompileOptions is the only constructor: it runs the dialect checks
 // up front, resolves the session's defaults and keyspace once, and
 // chooses the compiled form the session's protocol uses, so a later protocol
-// can compile differently. On another session, execopt.CompiledOptions are resolved again
-// for that session on each execution. The zero execopt.CompiledOptions uses the
-// executing session's defaults.
+// can compile differently. Another session rejects non-zero
+// execopt.CompiledOptions with a cql.ValidationError (Field "options"). The
+// zero execopt.CompiledOptions uses the executing session's defaults.
 func (s *Session) CompileOptions(execopt.Options) (execopt.CompiledOptions, error)
 func (s *Session) MustCompileOptions(execopt.Options) execopt.CompiledOptions // panics on error
 func (s *Session) Defaults() execopt.Options // the session's defaults, every field that can be one set; Options override them field by field
@@ -1498,8 +1497,8 @@ type Options struct {
     ExecutionTimeout cql.Option[time.Duration]    // replaces the default execution timeout; Some(0): no limit
     PageTimeout cql.Option[time.Duration]         // replaces the default page timeout; Some(0): no limit
     PageSize int                                  // 0 inherits; cql.Unpaged: whole result; above it rejected
-    Prefetch cql.Option[bool]                     // replaces the default prefetch
-    Idempotent cql.Option[bool]                   // overrides cql.Statement.Idempotent and the default
+    Prefetch cql.Option[bool]                     // replaces the default prefetch; ignored when unpaged
+    Idempotent cql.Option[bool]                   // overrides cql.Statement.Idempotent and WithDefaultIdempotence; not a WithDefaults field
     Now cql.Option[time.Time]                     // server's now, sent in Unix seconds; outside int32 rejected
     CQLTrace cql.Option[bool]                     // server-side CQL tracing; Some(false) clears a view's
     CustomPayload []cql.PayloadEntry
@@ -1516,13 +1515,13 @@ type PayloadEntry struct { Key string; Value []byte } // nil Value is null
 
 // package config
 func (*ConfigBuilder) WithDefaults(execopt.Options) *ConfigBuilder // laid over the driver's defaults; per-execution fields rejected
-func (Config) Defaults() execopt.Options                          // every field that can be a default set
+func (*ConfigBuilder) WithDefaultIdempotence(bool) *ConfigBuilder  // true: every ordinary statement, not conditional or counter writes; v1 DefaultIdempotence; default false
+func (Config) Defaults() execopt.Options                          // every field that can be a default set; the zero Config's are the driver's
 // Fields that can be defaults: Consistency, SerialConsistency,
-// ExecutionTimeout, PageTimeout, PageSize (1 to cql.Unpaged), Prefetch,
-// Idempotent (Some(true): every ordinary statement, not conditional or
-// counter writes; v1 DefaultIdempotence), Retry, Routing, Speculation,
-// CQLTraceSampler. Now, Target, CQLTrace, CustomPayload, Observer and
-// SessionObserver fail Build with Field "WithDefaults.<field>". Every
+// ExecutionTimeout, PageTimeout, PageSize (1 to cql.Unpaged; Prefetch is
+// ignored when unpaged), Prefetch, Retry, Routing, Speculation,
+// CQLTraceSampler. Now, Target, Idempotent, CQLTrace, CustomPayload, Observer
+// and SessionObserver fail Build with Field "WithDefaults.<field>". Every
 // request carries a serial consistency, LOCAL_SERIAL by default.
 
 // package cql
@@ -1590,8 +1589,7 @@ parameters are copied into the batch when AddToBatch appends them. Returned Resu
 payloads use owned storage, because Result outlives pages; this explicit escape
 is an ownership conversion, not a per-cell receive copy.
 
-execopt.PrepareOptions.Keyspace affects prepare/cache identity. v3/v4
-nondefault keyspace requires
+A statement is prepared in the session's keyspace; another keyspace requires
 a qualified CQL statement or a session established in that keyspace. No
 concurrently mutable session-wide USE operation exists. Host pinning still
 validates host eligibility; a shard ID is strict unless metadata.Target.AnyShardFallback

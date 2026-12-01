@@ -380,42 +380,6 @@ func TestRouting(t *testing.T) {
 				require.Equal(t, initial+i+1, size)
 			}
 		})
-		t.Run("OverriddenKeyspace", func(t *testing.T) {
-			session := createV2Session(t)
-			defer session.Close()
-			if (*implSession.Session)(session).Data().InternalCfg.ProtoVersion < 5 {
-				t.Skip("This tests only runs on proto > 4 due SetKeyspace availability")
-			}
-			ks := testKeyspaceName(t)
-			table := testTableName(t)
-			cassandraDDL(t, session, fmt.Sprintf("CREATE KEYSPACE %s WITH replication={'class':'SimpleStrategy','replication_factor':1}", ks))
-			defer cassandraDDL(t, session, "DROP KEYSPACE "+ks)
-			for _, keyspace := range []string{fixtureKeyspace(""), ks} {
-				cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s.%s(id int PRIMARY KEY)", keyspace, table))
-			}
-			defer cassandraDDL(t, session, ("DROP TABLE "+fixtureKeyspace("")+".")+table)
-			insert := "INSERT INTO " + table + "(id) VALUES(?)"
-			selectCQL := "SELECT * FROM " + table + " WHERE id=?"
-			for i, keyspace := range []string{fixtureKeyspace(""), ks} {
-				write := routingTestInfo(t, cassandraWritePrepared(t, session, insert, execopt.PrepareOptions{Keyspace: keyspace}), []cql.Value{cql.IntValue(int32(i + 1))})
-				require.Equal(t, keyspace, write.Keyspace)
-				require.True(t, write.Token.Set)
-				runtime := runtimeFor(session)
-				runtime.InternalMu.Lock()
-				found := false
-				for key, state := range runtime.InternalPrepared {
-					if key.InternalCql == insert && key.InternalKeyspace == keyspace {
-						found = true
-						require.Equal(t, keyspace, state.InternalInfo.Keyspace)
-					}
-				}
-				runtime.InternalMu.Unlock()
-				require.True(t, found, "cache must include keyspace-specific statement")
-				read := routingTestInfo(t, cassandraDynamicPrepared(t, session, selectCQL, execopt.PrepareOptions{Keyspace: keyspace}), []cql.Value{cql.IntValue(1)})
-				require.Equal(t, keyspace, read.Keyspace)
-				require.True(t, read.Token.Set)
-			}
-		})
 	})
 
 	t.Run("Tablets", func(t *testing.T) {

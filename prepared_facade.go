@@ -224,8 +224,8 @@ func (p *Prepared[P, R]) Worker() (*Worker[P, R], error) {
 // routes, in order, that the session would try; the policy may shuffle or
 // learn, so neither says which replica serves the execution. Routing takes no pooled
 // query and is safe for concurrent use. At most one execopt.CompiledOptions may
-// be passed. Options an execution would reject before sending, such as a
-// Keyspace other than the statement's, return the same cql.ValidationError;
+// be passed. Options an execution would reject before sending, such as
+// options another session compiled, return the same cql.ValidationError;
 // a closed session returns cqlerr.ErrClosed.
 func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error) {
 	var o implSession.CompiledOptions
@@ -257,8 +257,9 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 // options than it keeps compiles again for the older ones, so compile
 // recurring options once, rather than per call. A combination that is not
 // valid fails the call before anything is sent with a cqlerr.ExecutionError
-// around the error compiling it would return: for an unpaged view and a call
-// that sets Prefetch, a cqlerr.UnsupportedSettingError.
+// around the error compiling it would return: for call options another
+// session compiled, a cql.ValidationError whose Field is "options". A
+// Prefetch laid over an unpaged view, or under an unpaged call, is ignored.
 //
 // Defaults whose execopt.Options.Speculation names a policy for a statement
 // that cannot speculate, a conditional one or one that is not idempotent by
@@ -271,10 +272,10 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 // With on a view lays defaults over the view's own field by field, as a
 // call's options are laid over them, so p.With(a).With(b) is a view of a
 // with b laid over it; the order, lowest first, is a, then b, then a call's
-// options. A combination that is not valid fails the new view's every call,
-// Routing and Worker included, with such a cqlerr.ExecutionError, around a
-// cqlerr.UnsupportedSettingError for unpaged defaults with Prefetch, and so does
-// every view made from it by With, whatever defaults it passes. For defaults
+// options. Defaults that are not valid, or that another session compiled,
+// fail the new view's every call, Routing and Worker included, with such a
+// cqlerr.ExecutionError around a cql.ValidationError, and so does every view
+// made from it by With, whatever defaults it passes. For defaults
 // that replace a view's whole, call With on the Prepared that
 // Session.Prepare returned, whose defaults are the session's.
 //
