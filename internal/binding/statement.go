@@ -96,6 +96,13 @@ func FromPublic[P, R any](s *cql.Statement[P, R]) Statement[P, R] {
 	return Statement[P, R]{CQL: m.CQL, Params: m.Params, Rows: m.Rows, BindMarkers: m.BindMarkers, Idempotent: m.Idempotent, SelectBuilt: m.selectBuilt}
 }
 
+// ToPublic returns the public form of s, the inverse of FromPublic.
+func ToPublic[P, R any](s *Statement[P, R]) cql.Statement[P, R] {
+	var out cql.Statement[P, R]
+	*link.Mirror[publicStatement[P, R]](&out) = publicStatement[P, R]{CQL: s.CQL, Params: s.Params, Rows: s.Rows, BindMarkers: s.BindMarkers, Idempotent: s.Idempotent, selectBuilt: s.SelectBuilt}
+	return out
+}
+
 // emptyParams and emptyRows fill a nil Params or Rows of a statement without
 // bind markers or result columns. They are the driver's own, so a package
 // variable an application reassigns cannot change them.

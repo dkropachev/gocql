@@ -78,7 +78,7 @@ func TestQuery(t *testing.T) {
 			(*implSession.Session)(session).Data().InternalLogger = logging.Nop()
 			defer session.Close()
 			for _, tc := range testCases {
-				err := session.UnpreparedAddToBatch(&gocql.Batch{}, cql.Write(tc.input, cql.NoParams), cql.EmptyParams{})
+				err := (&gocql.Batch{}).AddUnprepared(session, cql.Write(tc.input, cql.NoParams), cql.EmptyParams{})
 				v := errors.Is(err, cqlerr.ErrUseStmt)
 				if v != tc.exp {
 					t.Fatalf("expected %v but got %v for statement %q", tc.exp, v, tc.input)
@@ -122,7 +122,7 @@ func TestQuery(t *testing.T) {
 			_, err := read.Run(context.Background(), []cql.Value{cql.IntValue(1)})
 			require.Error(t, err)
 			write := cassandraPrepared(t, session, cql.Statement[[]cql.Value, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,cluster,value) VALUES(?,?,?)", table), Params: cql.DynamicParams})
-			err = write.AddToBatch(&gocql.Batch{}, []cql.Value{cql.IntValue(1), cql.IntValue(2)})
+			err = (&gocql.Batch{}).Add(write, []cql.Value{cql.IntValue(1), cql.IntValue(2)})
 			require.Error(t, err, "invalid batch entry must fail while it is added")
 		})
 		// Makes sure that the application can manually bind query parameters using the query meta data supplied at runtime
@@ -194,7 +194,7 @@ func TestQuery(t *testing.T) {
 			_, err := read.Run(context.Background(), []cql.Value{cql.IntValue(1), cql.IntValue(2)})
 			require.Error(t, err)
 			write := cassandraPrepared(t, session, cql.Statement[[]cql.Value, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,value) VALUES(?,?)", table), Params: cql.DynamicParams})
-			err = write.AddToBatch(&gocql.Batch{}, []cql.Value{cql.IntValue(1), cql.IntValue(2), cql.IntValue(3)})
+			err = (&gocql.Batch{}).Add(write, []cql.Value{cql.IntValue(1), cql.IntValue(2), cql.IntValue(3)})
 			require.Error(t, err, "invalid batch entry must fail while it is added")
 		})
 		// Verify unset column will not replace an existing column
@@ -291,7 +291,7 @@ func TestQuery(t *testing.T) {
 
 			// Native BATCH retains its independent custom-payload frame path.
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
-			if err := session.UnpreparedAddToBatch(batch, insert, cql.EmptyParams{}); err != nil {
+			if err := batch.AddUnprepared(session, insert, cql.EmptyParams{}); err != nil {
 				t.Fatal(err)
 			}
 			result, err = batch.Exec(context.Background(), bindOptions(session, options))
@@ -818,7 +818,7 @@ func TestQuery(t *testing.T) {
 		}
 		batch := gocql.Batch{Kind: cql.UnloggedBatch}
 		for i := int32(0); i < 3; i++ {
-			if err := write.AddToBatch(&batch, record{K: 2, C: i, P: payload}); err != nil {
+			if err := batch.Add(write, record{K: 2, C: i, P: payload}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -861,7 +861,7 @@ func TestQuery(t *testing.T) {
 			for _, stmt := range append(toPrepare, cantPrepare...) {
 				t.Run(stmt, func(t *testing.T) {
 					statement := cql.Write(stmt, cql.NoParams)
-					err := session.UnpreparedAddToBatch(&gocql.Batch{}, statement, cql.EmptyParams{})
+					err := (&gocql.Batch{}).AddUnprepared(session, statement, cql.EmptyParams{})
 					if firstCQLWord(stmt) == "USE" {
 						require.ErrorIs(t, err, cqlerr.ErrUseStmt)
 						_, err = session.Prepare(context.Background(), statement)
@@ -914,7 +914,7 @@ func TestQuery(t *testing.T) {
 			for _, test := range shouldPrepareTests {
 				t.Run(fmt.Sprintf("formerly_prepared_%t_%s", test.Result, firstCQLWord(test.Stmt)), func(t *testing.T) {
 					statement := cql.Write(test.Stmt, cql.NoParams)
-					if err := session.UnpreparedAddToBatch(&gocql.Batch{}, statement, cql.EmptyParams{}); err != nil {
+					if err := (&gocql.Batch{}).AddUnprepared(session, statement, cql.EmptyParams{}); err != nil {
 						t.Fatal(err)
 					}
 					if _, err := session.Prepare(context.Background(), statement); !errors.Is(err, cqlerr.ErrNoConnections) {

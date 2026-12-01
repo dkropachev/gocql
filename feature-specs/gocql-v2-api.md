@@ -855,13 +855,13 @@ captured parameters through retries, pages, accepted writes and callbacks.
 // package gocql
 func (s *Session) Prepare[P, R any](context.Context, cql.Statement[P, R]) (*Prepared[P, R], error) // any eligible host, in the session's keyspace; qualify table names for another
 func (p *Prepared[P, R]) BindMarkers() cql.Columns
-func (p *Prepared[P, R]) Columns() cql.Columns
+func (p *Prepared[P, R]) Columns() cql.Columns // the result metadata last adopted for the statement
+func (p *Prepared[P, R]) Statement() cql.Statement[P, R] // a copy of the statement prepared
 func (p *Prepared[P, R]) Info() PreparedInfo
 type PreparedInfo struct {
     Keyspace, Table string
     PartitionKeyIndexes []int
-    Kind cql.StatementKind
-    Generation uint64
+    StatementKind cql.StatementKind
 }
 
 // One-shot calls, safe for concurrent use; at most one execopt.CompiledOptions.
@@ -872,7 +872,6 @@ func (p *Prepared[P, R]) Each(context.Context, P, *R, func(*R) error, ...execopt
 func (p *Prepared[P, R]) All(context.Context, P, *R, ...execopt.CompiledOptions) iter.Seq2[*R, error]
 func (p *Prepared[P, R]) Run(context.Context, P, ...execopt.CompiledOptions) (Rows[R], error)                // holds a pooled query until closed
 func (p *Prepared[P, R]) RunPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) (Page[R], error) // 0..cql.Unpaged
-func (p *Prepared[P, R]) AddToBatch(*Batch, P) error
 func (p *Prepared[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error)
 func (p *Prepared[P, R]) With(execopt.CompiledOptions) *Prepared[P, R] // a view with its own defaults, sharing the preparation and pool; call options are laid over them field by field
 func (p *Prepared[P, R]) Err() error // the cql.ValidationError every call of a view whose defaults cannot run fails with, or nil
@@ -885,7 +884,6 @@ func (s *Session) UnpreparedOne[P, R any](context.Context, cql.Statement[P, R], 
 func (s *Session) UnpreparedEach[P, R any](context.Context, cql.Statement[P, R], P, *R, func(*R) error, ...execopt.CompiledOptions) (Result, error)
 func (s *Session) UnpreparedAll[P, R any](context.Context, cql.Statement[P, R], P, *R, ...execopt.CompiledOptions) iter.Seq2[*R, error]
 func (s *Session) UnpreparedApply[P, R any](context.Context, cql.Statement[P, R], P, ...execopt.CompiledOptions) (applied bool, Result, error)
-func (s *Session) UnpreparedAddToBatch[P, R any](*Batch, cql.Statement[P, R], P) error
 func (w *Worker[P, R]) Exec(context.Context, P) (Result, error)
 func (w *Worker[P, R]) Each(context.Context, P, *R, func(*R) error) (Result, error)
 func (w *Worker[P, R]) One(context.Context, P, *R) (bool, Result, error)
@@ -943,7 +941,7 @@ releasing the response, preserving already-owned built-in destination buffers.
 Each lends borrowed fields only during its callback. Custom row/value decoders
 fall back to their recursive Clone contract when One detaches results.
 Session.UnpreparedExec, UnpreparedOne, UnpreparedEach, UnpreparedAll and UnpreparedApply provide occasional typed
-CQL text execution without a caller-owned query, and UnpreparedAddToBatch
+CQL text execution without a caller-owned query, and Batch.AddUnprepared
 appends an unprepared statement to a batch. They take at most one
 execopt.CompiledOptions, used as compiled. Their cleanup stops admission
 on every return and keeps any remaining drain registered with the session.
@@ -962,7 +960,7 @@ mapping by name (Param, ParamsOf without ByPosition) without BindMarkers sends a
 names-for-values flag: one value per field, in field order, named after the
 field and typed by the same Go-type defaults, which the server binds to the
 marker of that name, a ? marker's column or a :x marker's x. A BATCH cannot
-name its values, so UnpreparedAddToBatch still needs BindMarkers for it, as
+name its values, so Batch.AddUnprepared still needs BindMarkers for it, as
 does a Go type without a default. Worker options are captured at construction, including owned
 custom payload bytes; the session's defaults are loaded per execution, and
 never change an active execution's retry or continuation options.
@@ -971,7 +969,7 @@ A worker call while a Rows, Page or RowStream of the worker is open, or while an
 goroutine's call runs, returns cqlerr.ErrBusy. Cancellation may return while accepted
 transport writes or callbacks still drain; the worker's next execution waits for
 that drain within its own context instead of returning ErrBusy.
-Prepared.AddToBatch uses storage of its own and works during a worker's drain. Close() stops
+Batch.Add uses storage of its own and works during a worker's drain. Close() stops
 the worker, cancels a running call (which returns an error matching
 context.Canceled), stops an open handle with cqlerr.ErrClosed, and returns at once; Wait(ctx) joins the drain, returning ctx.Err() when ctx ends
 first, and Session.Close joins the rest. The session refers to an open worker
@@ -1211,7 +1209,8 @@ The user-facing description is docs/source/statements/streaming.md.
 // Streaming is always prepared: Session.PrepareStream, then PreparedStream.Worker.
 func (s *Session) PrepareStream[P, R any](context.Context, cql.StreamStatement[P, R]) (*PreparedStream[P, R], error)
 func (p *PreparedStream[P, R]) BindMarkers() cql.Columns
-func (p *PreparedStream[P, R]) Columns() cql.Columns
+func (p *PreparedStream[P, R]) Columns() cql.Columns // the result metadata last adopted for the statement
+func (p *PreparedStream[P, R]) Statement() cql.StreamStatement[P, R] // a copy of the statement prepared
 func (p *PreparedStream[P, R]) Info() PreparedInfo
 func (p *PreparedStream[P, R]) Worker(...execopt.StreamOptions) (*StreamWorker[P, R], error) // at most one StreamOptions
 func (p *PreparedStream[P, R]) With(execopt.CompiledOptions) *PreparedStream[P, R] // a view whose workers use these overrides
@@ -1547,8 +1546,10 @@ const (LoggedBatch BatchKind = 0; UnloggedBatch BatchKind = 1; CounterBatch Batc
 const MaxBatchStatements                          // 65,535
 type Batch struct {
     Kind cql.BatchKind // zero: cql.LoggedBatch; set while building, sent with every execution
-    /* reusable owned members appended by AddToBatch */
+    /* reusable owned members appended by Add and AddUnprepared */
 }
+func (b *Batch) Add[P, R any](*Prepared[P, R], P) error
+func (b *Batch) AddUnprepared[P, R any](*Session, cql.Statement[P, R], P) error
 func (b *Batch) Len() int
 func (b *Batch) Reset() // keeps storage and Kind
 
@@ -1600,7 +1601,7 @@ queueing and cleanup waits. Cleanup continues independently where required to
 release an orphan stream; returning a context error never authorizes reuse of
 still-borrowed input before Wait. Worker construction copies custom payload bytes and checks source views while
 capturing options. Public batch execution also owns its options payload; batch
-parameters are copied into the batch when AddToBatch appends them. Returned Result
+parameters are copied into the batch when Add appends them. Returned Result
 payloads use owned storage, because Result outlives pages; this explicit escape
 is an ownership conversion, not a per-cell receive copy.
 
@@ -1617,7 +1618,7 @@ before send. Timestamps use one value per logical execution reused across
 retries; generated timestamps are concurrency-safe.
 
 A Batch owns its members' encoded parameters in storage it reuses after Reset:
-appending to a batch at its working size does not allocate. AddToBatch validates
+appending to a batch at its working size does not allocate. Add validates
 the session and keyspace of each member as it is appended. An execution that
 returns before its writer finished, after cancellation, keeps the storage it
 reads: a later Reset gives the batch fresh storage instead. At most

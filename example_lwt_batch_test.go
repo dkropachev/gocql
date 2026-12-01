@@ -71,11 +71,11 @@ func ExampleCASBatchRows() {
 		{PK: "pk1", CK: "ck1", Value: "b", Version: 1},
 		{PK: "pk1", CK: "ck2", Value: "B", Version: 0},
 	} {
-		if err := queryPrepared.AddToBatch(&batch, value); err != nil {
+		if err := batch.Add(queryPrepared, value); err != nil {
 			log.Fatal(err)
 		}
 	}
-	rows, err := batch.RunConditional(ctx, statement.Rows)
+	rows, err := batch.RunConditional(ctx, queryPrepared.Statement().Rows)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func ExampleBatch_Apply() {
 		{PK: "pk1", CK: "ck1", Value: "c", Version: 2},
 		{PK: "pk1", CK: "ck2", Value: "C", Version: 2},
 	} {
-		if err := queryPrepared.AddToBatch(&batch, value); err != nil {
+		if err := batch.Add(queryPrepared, value); err != nil {
 			log.Fatal(err)
 		}
 	}

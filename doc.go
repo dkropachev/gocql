@@ -66,9 +66,9 @@
 // copied during execution admission. Session.UnpreparedCommand runs CQL text
 // with nothing to bind and no result, such as DDL.
 //
-// Prepared.AddToBatch and Session.UnpreparedAddToBatch append statements to
-// a Batch, and Batch.Exec sends it on the session its members belong to. A
-// conditional batch is sent with Batch.Apply, which reports whether it
+// Batch.Add and Batch.AddUnprepared append statements to a Batch, and
+// Batch.Exec sends it on the session its members belong to. A conditional
+// batch is sent with Batch.Apply, which reports whether it
 // applied, or with Batch.RunConditional, which returns its rows as
 // CASBatchRows, whose Applied reports the same. Both reject a batch known to have no
 // conditional member. A BATCH response is a single page, so the batch calls

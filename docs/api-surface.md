@@ -55,7 +55,7 @@ the statement repeatedly, so it prepares the statement. Batch pages stay
 empty because a BATCH response is a single page.
 
 A batch sends itself, as a prepared statement does: its members belong to one
-session, which `AddToBatch` checks, so the batch needs no session argument.
+session, which `Batch.Add` checks, so the batch needs no session argument.
 The batch row names its verbs for what a batch returns: its one-row and
 many-rows verbs differ from the other rows', `Apply`, whose one row is
 whether a conditional batch applied, and `RunConditional`, whose rows are a
@@ -176,9 +176,11 @@ page state. Explicit paging is the pages column only.
   `Each` with `All` and `Run` (no `Run` in the throwaway row), `RunPage`.
   Throwaway methods carry the `Unprepared` prefix in front of the verb. The
   batch row is the exception described under the grid.
-- `AddToBatch` appears once, on `Prepared`, which every reusable form starts
-  from; a worker's statement joins a batch through the `Prepared` it was
-  made from. `Prepared.Routing` reports
+- A member joins a batch through `Batch.Add`, which takes a `Prepared`, the
+  form every reusable form starts from; a worker's statement joins through
+  the `Prepared` it was made from. `Prepared.Statement` returns the
+  statement prepared, whose `Rows` is the decoder `Batch.RunConditional`
+  takes. `Prepared.Routing` reports
   where an execution with the given values and options would go. It lives on
   `Prepared`, which every reusable form starts from, and takes the shared
   form's options, so reading a route needs no worker.
@@ -190,10 +192,11 @@ A batch is a reusable request: it gets the same performance treatment as the
 reusable kinds, and its happy path is a reused `Batch` sent with `Batch.Exec`
 and no options.
 
-- **Building.** A member joins with `AddToBatch` on the statement that
-  supplies it: `Prepared.AddToBatch` for a prepared statement, and
-  `Session.UnpreparedAddToBatch` for a throwaway statement, which compiles its parameters on every call like the other
-  throwaway methods. `AddToBatch` encodes the value straight into storage
+- **Building.** A member joins with a method of the batch, the receiver it
+  changes: `Batch.Add(prepared, value)` for a prepared statement, and
+  `Batch.AddUnprepared(session, statement, value)` for a throwaway
+  statement, which compiles its parameters on every call like the other
+  throwaway methods. Both encode the value straight into storage
   the `Batch` owns and touches no execution state. The zero `Batch` is ready,
   and `Reset` keeps the storage and the kind for the next batch. `Len` and
   `Size` report the statements and the encoded value bytes held, so a caller
@@ -247,12 +250,12 @@ and no options.
   - The wire batch of an attempt reuses the batch's item storage. Only a
     concurrent speculative attempt builds its own.
   - Per-member work at send time is a lookup of the prepared ID on the
-    attempt's host. Encoding, routing and validation happen at `AddToBatch`.
+    attempt's host. Encoding, routing and validation happen at `Batch.Add`.
   - A cancelled execution that may still read the batch keeps its storage,
     and `Reset` abandons the storage to that execution instead of copying it
     on every send.
 - **Routing.** The batch routes by its first routable member's keyspace,
-  table and token. Members must share one session, checked at `AddToBatch`;
+  table and token. Members must share one session, checked at `Batch.Add`;
   they may span keyspaces, as a logged batch may.
 
 ## Exceptions

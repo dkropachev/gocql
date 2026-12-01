@@ -141,7 +141,7 @@ list). A mapping by name, such as `cql.ParamsOf`, whose markers' order only
 the CQL gives, sends its values named after its fields, typed by the same
 defaults, and the server binds each to the marker of its name: the column of
 a `?` marker, or `x` of a `:x` marker. Every field then needs a marker of its
-name. A batch cannot name its values, so `UnpreparedAddToBatch` needs
+name. A batch cannot name its values, so `Batch.AddUnprepared` needs
 `WithBindMarkers` for a mapping by name, as every call does for a Go type
 without a default; either fails before it is sent. `cql.ParamsOf` with
 `cql.ByPosition()` is positional, so a batch needs no markers for it.

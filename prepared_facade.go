@@ -292,7 +292,7 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 // at ONE in another, rather than passing the options on every call.
 //
 // A view's defaults do not apply to the members it adds to a batch with
-// AddToBatch, Idempotent among them: a batch runs with the options passed to
+// Batch.Add, Idempotent among them: a batch runs with the options passed to
 // Batch.Exec, Batch.Apply or Batch.RunConditional.
 func (p *Prepared[P, R]) With(defaults execopt.CompiledOptions) *Prepared[P, R] {
 	return (*Prepared[P, R])(p.internal().With(implSession.CompiledOptions(defaults)))
@@ -304,24 +304,21 @@ func (p *Prepared[P, R]) With(defaults execopt.CompiledOptions) *Prepared[P, R] 
 // made. A Prepared that Session.Prepare returned has no error.
 func (p *Prepared[P, R]) Err() error { return p.internal().DefaultsError() }
 
-// AddToBatch encodes value straight into storage batch owns. Calls on p are
-// concurrency-safe and take no pooled query, but appending to one batch
-// requires exclusive ownership of it. A batch that holds members of another
-// session, or already holds MaxBatchStatements, is rejected with a
-// *cql.ValidationError and left unchanged. The defaults of a view made by
-// With, such as its Idempotent, do not apply to the member: the batch's
-// options are those passed to Batch.Exec, Batch.Apply or Batch.RunConditional.
-func (p *Prepared[P, R]) AddToBatch(batch *Batch, value P) error {
-	return p.internal().AddToBatch((*implSession.Batch)(batch), value)
-}
-
 // BindMarkers returns the statement's immutable bind-marker metadata, one
 // column per marker, as the server reported it when preparing.
 func (p *Prepared[P, R]) BindMarkers() cql.Columns { return p.internal().BindMarkers() }
 
-// Columns returns the statement's initial immutable result metadata. Actual
-// execution metadata can change after schema updates; cursor Columns reports it.
+// Columns returns the result metadata last adopted for the statement: the
+// metadata of its preparation, replaced when a re-preparation or a response
+// after a schema change reports new columns. An execution's own metadata, which a cursor's
+// Columns reports, can be newer.
 func (p *Prepared[P, R]) Columns() cql.Columns { return p.internal().Columns() }
+
+// Statement returns a copy of the statement p was prepared from, as
+// Session.Prepare was given it; a view made by With returns its Prepared's.
+// Its Rows is the decoder to pass to Batch.RunConditional for a batch of
+// p's members. A zero Prepared returns the zero statement.
+func (p *Prepared[P, R]) Statement() cql.Statement[P, R] { return p.internal().Statement() }
 
 // Info returns the statement's preparation information.
 func (p *Prepared[P, R]) Info() PreparedInfo { return PreparedInfo(p.internal().Info()) }

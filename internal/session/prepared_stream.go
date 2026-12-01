@@ -42,6 +42,14 @@ func FromPublicStream[P, R any](s *cql.StreamStatement[P, R]) StreamStatement[P,
 	return StreamStatement[P, R]{CQL: m.CQL, Params: m.Params, Rows: m.Rows, Idempotent: m.Idempotent, SelectBuilt: m.selectBuilt}
 }
 
+// ToPublicStream returns the public form of s, the inverse of
+// FromPublicStream.
+func ToPublicStream[P, R any](s *StreamStatement[P, R]) cql.StreamStatement[P, R] {
+	var out cql.StreamStatement[P, R]
+	*link.Mirror[publicStreamStatement[P, R]](&out) = publicStreamStatement[P, R]{CQL: s.CQL, Params: s.Params, Rows: s.Rows, Idempotent: s.Idempotent, selectBuilt: s.SelectBuilt}
+	return out
+}
+
 // PreparedStream is immutable and shareable. Each worker creates its own Query.
 // Its initial plan is immutable; each query revalidates changed result metadata.
 type PreparedStream[P, R any] struct {
@@ -53,6 +61,8 @@ type PreparedStream[P, R any] struct {
 	decoder     cql.StreamRowDecoder[R]
 	plan        cql.CompiledStreamRow[R]
 	columns     cql.Columns
+	// statement is the statement as PrepareStream was given it.
+	statement StreamStatement[P, R]
 }
 
 // With returns a copy of p whose workers use defaults laid over p's own
@@ -111,7 +121,7 @@ func PrepareStream[P, R any](ctx context.Context, session *implCluster.Core, sta
 		}
 	}
 	p := &Prepared[P, cql.EmptyRow]{privateStorage: PreparedStorage[P, cql.EmptyRow]{InternalState: prepared.state, kind: prepared.kind, idempotent: prepared.idempotent, params: prepared.params, rows: execRowsDecoder{}}}
-	return &PreparedStream[P, R]{prepared: p, decoder: statement.Rows, columns: prepared.columns, plan: plan}, nil
+	return &PreparedStream[P, R]{prepared: p, decoder: statement.Rows, columns: prepared.columns, plan: plan, statement: statement}, nil
 }
 
 // Query creates independent worker-owned execution state with fixed options.
@@ -158,6 +168,16 @@ func (p *PreparedStream[P, R]) Columns() cql.Columns {
 	}
 	return p.prepared.Columns()
 }
+
+// Statement returns a copy of the statement p was prepared from, or the zero
+// statement for a nil p.
+func (p *PreparedStream[P, R]) Statement() cql.StreamStatement[P, R] {
+	if p == nil {
+		return cql.StreamStatement[P, R]{}
+	}
+	return ToPublicStream(&p.statement)
+}
+
 func (p *PreparedStream[P, R]) Info() PreparedInfo {
 	if p == nil {
 		return PreparedInfo{}

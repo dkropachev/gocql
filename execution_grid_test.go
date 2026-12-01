@@ -46,11 +46,11 @@ var gridNonExecution = map[string][]string{
 	"Session": {
 		"AwaitSchemaAgreement", "Close", "Closed", "CompileOptions", "Defaults", "Dialect",
 		"HostMetrics", "ID", "LoadPlacement", "Metadata", "Metrics", "MustCompileOptions", "Prepare", "PrepareStream",
-		"RefreshMetadata", "Subscribe", "UnpreparedAddToBatch", "UnpreparedApply", "UnpreparedCommand", "Wait", "WaitMetadata",
+		"RefreshMetadata", "Subscribe", "UnpreparedApply", "UnpreparedCommand", "Wait", "WaitMetadata",
 	},
 	"Worker":   {"Apply", "Close", "Wait"},
-	"Batch":    {"Len", "Reset", "Size"},
-	"Prepared": {"AddToBatch", "Apply", "BindMarkers", "Columns", "Err", "Info", "Routing", "With", "Worker"},
+	"Batch":    {"Add", "AddUnprepared", "Len", "Reset", "Size"},
+	"Prepared": {"Apply", "BindMarkers", "Columns", "Err", "Info", "Routing", "Statement", "With", "Worker"},
 }
 
 // gridExceptions are the execution methods outside the grid that

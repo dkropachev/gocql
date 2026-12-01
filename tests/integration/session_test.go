@@ -387,7 +387,7 @@ func TestSession(t *testing.T) {
 			statement := cql.Statement[int32, cql.EmptyRow]{CQL: "INSERT INTO test(id) VALUES (?)", Params: cql.Params(cql.ParamAt(0, cql.Int32Codec, func(n int32) int32 { encoded = n; return n }))}
 			statement.BindMarkers = cql.NewColumns(cql.ColumnSpec{Name: "id", Type: intType})
 			batch := &gocql.Batch{}
-			require.NoError(t, session.UnpreparedAddToBatch(batch, statement, int32(1)))
+			require.NoError(t, batch.AddUnprepared(session, statement, int32(1)))
 			require.Equal(t, int32(1), encoded, "typed parameter accessor encodes the value when it is added")
 			// An incomplete session now reports ErrNoConnections from the typed path.
 			// It does not construct the old mutable Query/Iter error holder.

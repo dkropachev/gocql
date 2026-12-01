@@ -156,7 +156,7 @@ func cassandraUnpreparedAll[R any](t testing.TB, s *gocql.Session, stmt string, 
 // cassandraAdd appends p with value to batch.
 func cassandraAdd[P, R any](t testing.TB, batch *gocql.Batch, p *gocql.Prepared[P, R], value P) {
 	t.Helper()
-	if err := p.AddToBatch(batch, value); err != nil {
+	if err := batch.Add(p, value); err != nil {
 		t.Fatal(err)
 	}
 }

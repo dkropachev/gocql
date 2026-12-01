@@ -1,6 +1,6 @@
 # Batches
 
-Append each typed member with `prepared.AddToBatch(&batch, parameters)`, then
+Append each typed member with `batch.Add(prepared, parameters)`, then
 send the batch with `batch.Exec(ctx)`. The batch sends itself on the session
 its members belong to; a batch with no members is rejected with a
 `*cql.ValidationError`. Members of several statements of one
@@ -15,7 +15,7 @@ var rows []int32
 ```go
 batch := gocql.Batch{Kind: cql.UnloggedBatch}
 for _, r := range rows {
-	if err := insert.AddToBatch(&batch, r); err != nil {
+	if err := batch.Add(insert, r); err != nil {
 		return err
 	}
 }
@@ -25,7 +25,7 @@ if _, err := batch.Exec(ctx); err != nil {
 batch.Reset()
 ```
 
-For an occasional statement, `session.UnpreparedAddToBatch(&batch, statement,
+For an occasional statement, `batch.AddUnprepared(session, statement,
 parameters)` adds it without preparing it. Parameters are described by
 `Statement.BindMarkers`, as for `session.UnpreparedExec`, and are compiled on
 every call, so prepare a statement you add often. An unprepared member gives
@@ -38,8 +38,8 @@ overrides that for one execution. A member's kind is resolved as it is
 alone: an unclassified member with an `IF` condition is conditional, which
 makes the batch conditional.
 
-`AddToBatch` encodes the parameters straight into storage the batch owns, so
-later input mutation cannot change the batch. `Prepared.AddToBatch` takes no
+`Add` encodes the parameters straight into storage the batch owns, so
+later input mutation cannot change the batch. `Add` takes no
 pooled query and uses no worker's execution state, so it works while a worker
 of the statement runs or has an open `Rows`. `Exec`, `Apply` and
 `RunConditional` take at most one
@@ -92,7 +92,8 @@ conditional batch applied, send it with
 `applied, result, err := batch.Apply(ctx)`, which leaves
 nothing to close. To read the rows the server returns, use
 `batch.RunConditional(ctx, decoder)`, which takes a
-`cql.CASRows` decoder, or `cql.CASApplied` for `[applied]` alone (a nil
+`cql.CASRows` decoder, such as `prepared.Statement().Rows` of a member's
+statement, or `cql.CASApplied` for `[applied]` alone (a nil
 decoder is a `cql.ValidationError`), and returns
 `CASBatchRows`. Iterate them with
 `NextInto`, like the `Rows` of `prepared.Run`, or call `Applied`, which

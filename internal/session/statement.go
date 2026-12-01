@@ -29,7 +29,6 @@ type PreparedInfo struct {
 	Keyspace, Table     string
 	PartitionKeyIndexes []int
 	StatementKind       cql.StatementKind
-	Generation          uint64
 }
 type InternalHostPrepared struct {
 	InternalResult                 *model.ResultSchemaIdentity
@@ -150,6 +149,7 @@ func prepareStatement[P, R any](ctx context.Context, s *implCluster.Core, statem
 }
 
 func Prepare[P, R any](ctx context.Context, s *implCluster.Core, statement binding.Statement[P, R], options PrepareOptions) (*Prepared[P, R], error) {
+	given := statement
 	prepared, err := prepareStatement(ctx, s, &statement, options)
 	if err != nil {
 		return nil, err
@@ -186,6 +186,7 @@ func Prepare[P, R any](ctx context.Context, s *implCluster.Core, statement bindi
 	return func() *Prepared[P, R] {
 		opaqueStorageValue := new(Prepared[P, R])
 		opaqueStorageValue.privateStorage.kind = kind
+		opaqueStorageValue.privateStorage.statement = &given
 		opaqueStorageValue.privateStorage.idempotent = prepared.idempotent
 		opaqueStorageValue.privateStorage.InternalState = state
 		opaqueStorageValue.privateStorage.params = plan
@@ -211,6 +212,16 @@ func (p *Prepared[P, R]) Columns() cql.Columns {
 	defer p.privateStorage.InternalState.InternalMu.RUnlock()
 	return p.privateStorage.InternalState.InternalColumns
 }
+
+// Statement returns a copy of the statement p was prepared from, or the zero
+// statement when p has none.
+func (p *Prepared[P, R]) Statement() cql.Statement[P, R] {
+	if p == nil || p.privateStorage.statement == nil {
+		return cql.Statement[P, R]{}
+	}
+	return binding.ToPublic(p.privateStorage.statement)
+}
+
 func (p *Prepared[P, R]) Info() PreparedInfo {
 	if p == nil || p.privateStorage.InternalState == nil {
 		return PreparedInfo{}
@@ -314,6 +325,9 @@ type PreparedStorage[P, R any] struct {
 	InternalState *InternalPreparedState
 	plans         *InternalResultPlanCache[R]
 	pool          *queryPool[P, R]
+	// statement is the statement as Prepare was given it, nil for the
+	// prepared half of a PreparedStream.
+	statement *binding.Statement[P, R]
 	// root is the Prepared a view made by With shares its pool with, nil
 	// for a Prepared that owns its pool.
 	root *Prepared[P, R]
@@ -349,7 +363,7 @@ func (p *Prepared[P, R]) With(defaults CompiledOptions) *Prepared[P, R] {
 	}
 	s := &p.privateStorage
 	v := new(Prepared[P, R])
-	v.privateStorage = PreparedStorage[P, R]{params: s.params, rows: s.rows, InternalState: s.InternalState, plans: s.plans, kind: s.kind, idempotent: s.idempotent, root: root, defaults: s.defaults}
+	v.privateStorage = PreparedStorage[P, R]{params: s.params, rows: s.rows, InternalState: s.InternalState, plans: s.plans, kind: s.kind, idempotent: s.idempotent, statement: s.statement, root: root, defaults: s.defaults}
 	if s.defaultsErr != nil {
 		v.privateStorage.defaultsErr = s.defaultsErr
 		return v
