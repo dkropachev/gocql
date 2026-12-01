@@ -128,6 +128,7 @@ type streamRowsCodec[R any] struct {
 	err    error // a struct mapping that failed to build (StreamRowOf)
 	reset  func(*R)
 	fields []*streamOutputField[R]
+	info   structInfo // the struct of StreamRowOf
 	// structMapping maps like buffered struct rows: every column needs a
 	// field, and fields without a column are allowed.
 	structMapping bool
@@ -135,10 +136,11 @@ type streamRowsCodec[R any] struct {
 	ignoreExtra bool
 }
 type streamRowsPlan[R any] struct {
-	reset   func(*R)
-	resets  []func(*R)
-	ordered []streamFieldPlan[R]
-	columns Columns
+	reset    func(*R)
+	resets   []func(*R)
+	ordered  []streamFieldPlan[R]
+	columns  Columns
+	goFields []string // the Go field of each column, for a struct mapping
 }
 
 // StreamRowWithReset maps result columns into caller storage. reset, which may be
@@ -185,11 +187,24 @@ func (c streamRowsCodec[R]) compile(columns Columns, strict bool, options udtOpt
 	if c.structMapping && !strict {
 		extra, missing = c.ignoreExtra, true
 	}
-	mapping, err := streamFieldMapping(columns, locations, extra, missing)
+	owner := c.info.name
+	if strict {
+		owner = ""
+	}
+	if c.info.byPosition && !strict {
+		if err := c.info.checkArity(columns.Len(), "result columns"); err != nil {
+			return nil, err
+		}
+		locations, extra, missing = positionalLocations(len(locations)), false, false
+	}
+	mapping, err := streamFieldMapping(columns, locations, extra, missing, owner)
 	if err != nil {
 		return nil, err
 	}
 	plan := streamRowsPlan[R]{reset: c.reset, ordered: make([]streamFieldPlan[R], columns.Len()), columns: columns, resets: make([]func(*R), len(c.fields))}
+	if owner != "" {
+		plan.goFields = make([]string, columns.Len())
+	}
 	for i, f := range c.fields {
 		plan.resets[i] = f.resetMissing
 	}
@@ -198,9 +213,12 @@ func (c streamRowsCodec[R]) compile(columns Columns, strict bool, options udtOpt
 			plan.ordered[index] = streamFieldPlan[R]{decode: func(r *StreamRowReader, _ *R) error { return r.SkipColumn() }}
 			continue
 		}
+		if plan.goFields != nil {
+			plan.goFields[index] = c.info.goField(field)
+		}
 		compiled, err := c.fields[field].compile(columnSlice(columns)[index].Type)
 		if err != nil {
-			return nil, columnError(CodecStageStreamCompile, index, columnSlice(columns)[index].Name, err)
+			return nil, withGoField(columnError(CodecStageStreamCompile, index, columnSlice(columns)[index].Name, err), c.info.goField(field))
 		}
 		if nullZero {
 			compiled = nullZeroPlan(compiled)
@@ -230,8 +248,11 @@ func (p streamRowsPlan[R]) DecodeInto(r *StreamRowReader, dst *R) error {
 	if r.index != 0 || !r.matches(p.columns) {
 		return r.shared.fail(typeValidation("stream metadata", "row shape differs from compiled plan"))
 	}
-	for _, field := range p.ordered {
+	for i, field := range p.ordered {
 		if err := field.decode(r, dst); err != nil {
+			if p.goFields != nil {
+				err = withGoField(err, p.goFields[i])
+			}
 			return r.shared.fail(err)
 		}
 	}
@@ -375,8 +396,8 @@ func (p streamRecordPlan[R]) DecodeInto(r *StreamValueReader, dst *R) error {
 	return r.RequireEnd()
 }
 
-func streamFieldMapping(columns Columns, locations []fieldLocation, extra, missing bool) ([]int, error) {
-	mapping, err := mapColumnFields(columns, locations, false, missing, extra)
+func streamFieldMapping(columns Columns, locations []fieldLocation, extra, missing bool, owner string) ([]int, error) {
+	mapping, err := mapColumnFields(columns, locations, false, missing, extra, owner, false)
 	if err != nil {
 		return nil, typeValidation("stream field", "%v", err)
 	}

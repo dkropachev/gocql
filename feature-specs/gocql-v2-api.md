@@ -293,14 +293,14 @@ type CodecProvider[T any] interface { CQLCodec() Codec[T] }
 type StructOption /* opaque */
 func ParamsOf[P any](...StructOption) ParamEncoder[P] // errors at Compile
 func RowOf[R any](...StructOption) RowDecoder[R] // errors at Compile
-func CheckMapping(any) error // the struct-level error of a RowOf, ParamsOf or StreamRowOf mapping
+func CheckMapping(any) error // the struct-level error of a mapping, through the package's wrappers; nil for a custom one
 func DecodeRow[R any](RowDecoder[R], ...ValueField) (R, error) // one row of Values, through the row path
 func UDTCodec[T any](ParamEncoder[T], RowDecoder[T], ...StructOption) Codec[T]
 func PairCodec[A, B any](Codec[A], Codec[B]) Codec[Pair[A, B]] // tuple<a, b>
 func CodecOf[T any](...StructOption) (Codec[T], error) // a field's derived codec; a struct maps a UDT or a tuple
 func MustCodecOf[T any](...StructOption) Codec[T]
 func OneParamOf[T any](...StructOption) ParamEncoder[T] // OneParam(derived); errors at Compile
-func OneColumnOf[T any](...StructOption) RowDecoder[T]  // OneColumn(derived); errors at Compile
+func OneColumnOf[T any](...StructOption) RowDecoder[T]  // OneColumn(derived), NULL as zero unless NullAsError; errors at Compile
 func WithCodec[V any](Codec[V]) StructOption
 func WithNamedCodec[V any](name string, c Codec[V]) StructOption // resolves `codec=name` tags for reflection
 func WithEncoder[V any](Encoder[V]) StructOption
@@ -309,7 +309,8 @@ func IgnoreUnknownFields() StructOption    // RowOf, StreamRowOf, CodecOf, UDTs:
 func AllowMissingFields() StructOption   // every mapping; implied by ParamsOf, RowOf, StreamRowOf
 func UDTName(keyspace, name string) StructOption
 func UDTNameOf(DataType) (StructOption, error)
-func NullAsError() StructOption          // RowOf, StreamRowOf, CodecOf: NULL fails a field that cannot hold it
+func NullAsError() StructOption          // RowOf, StreamRowOf, CodecOf, OneColumnOf: NULL fails a field that cannot hold it
+func ByPosition() StructOption           // ParamsOf, RowOf, StreamRowOf: field i maps marker or column i
 func NilAsUnset() StructOption           // ParamsOf: a nil pointer, slice or map binds UNSET
 func Bind[T any](T) BindValue[T]
 func BindNull[T any]() BindValue[T]
@@ -357,9 +358,10 @@ cloning both reach the same field without reflection. Accessors must return a
 non-nil address belonging to the supplied row; they must not capture an external
 mutable destination. `PairParams`/`PairRows` split Columns at the left side's fixed arity
 (OneParam/OneColumn: one; Params/Row/RowWithReset of only ParamAt/ColumnAt: the
-highest index plus one; a nested pair: the sum of its sides), computed at
-Compile, and concatenate positional plans. Compile rejects any other left side
-with "left side has no fixed arity"; named composition
+highest index plus one; a ByPosition struct mapping: its fields; a nested pair:
+the sum of its sides), or, when only the right side has one, before the right
+side's trailing columns, computed at Compile, and concatenate positional plans.
+Compile rejects a pair neither side of which has one; named composition
 uses `Params`/`Row` with accessors. `ConvertRows`' final function is its
 ownership-detaching clone, or nil to detach each A before mapping it; a wrong clone is a custom codec
 contract violation. The empty row decoder (a nil `Rows` of a `Statement[P, EmptyRow]`) accepts only results with zero physical columns;

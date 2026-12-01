@@ -6,7 +6,13 @@ package cql
 // StructFields is a struct's generated mapping. cmd/cqlgen generates it as
 // the struct's FieldMapper method, which ParamsOf, RowOf and StreamRowOf
 // call instead of reflecting the struct. A nil slice means that mapping
-// reflects the struct, and reports a field it cannot map.
+// reflects the struct, and reports a field it cannot map. The names of a
+// non-nil slice must be those reflection gives the struct's fields, by
+// their tags or in snake_case, each once, so that the tags' rules and the
+// options apply: a mapping whose names differ, as when a tag changed after
+// cqlgen ran, fails with a ValidationError asking to rerun cqlgen. Columns
+// and StreamColumns may leave out a field that only binds parameters, such
+// as a BindValue.
 //
 // The zero StructFields reflects the struct in every mapping.
 type StructFields[P any] struct {
@@ -67,7 +73,8 @@ type CodecProvider[T any] interface {
 // statement repeats binds the same field each time; two ? markers the server
 // names alike, as it names WHERE a > ? AND a < ? after their column, are
 // rejected when the statement is prepared, since one field would bind both:
-// name them, as in WHERE a > :low AND a < :high. The fields of a struct
+// name them, as in WHERE a > :low AND a < :high, or map the struct by
+// position with ByPosition. The fields of a struct
 // embedded by value, exported or not, map as if declared in P. Like Go's
 // field promotion, but by column rather than Go name, a shallower field
 // hides deeper ones with the same column whatever their order, and two at
@@ -114,9 +121,9 @@ type CodecProvider[T any] interface {
 // `cql:"name,nilunset"`, or NilAsUnset is given: then a nil one binds
 // UNSET, which leaves the column unchanged.
 //
-// ParamsOf applies WithCodec, WithNamedCodec, WithEncoder, NilAsUnset and
-// AllowMissingFields, its default, and the parts of a Types group it uses,
-// and rejects other options.
+// ParamsOf applies WithCodec, WithNamedCodec, WithEncoder, NilAsUnset,
+// ByPosition and AllowMissingFields, its default, and the parts of a Types
+// group it uses, and rejects other options.
 //
 // ParamsOf never fails: a struct it cannot map, or an option it rejects,
 // makes the encoder's Compile fail, at Prepare, with an error naming the
@@ -139,7 +146,7 @@ func ParamsOf[P any](opts ...StructOption) ParamEncoder[P] {
 // field whose column is not selected stays zero (AllowMissingFields is its
 // default), but every result column needs a field, unless
 // IgnoreUnknownFields is given, and a result with two columns of the same
-// name needs positional Row and ColumnAt instead. A []byte field decodes a
+// name needs ByPosition, or positional Row and ColumnAt, instead. A []byte field decodes a
 // blob, not text or ascii.
 //
 // A NULL cell leaves a field that cannot hold NULL at its zero value, as v1
@@ -155,8 +162,8 @@ func ParamsOf[P any](opts ...StructOption) ParamEncoder[P] {
 // every column a field.
 //
 // RowOf applies WithCodec, WithNamedCodec, ReuseBuffers,
-// IgnoreUnknownFields, AllowMissingFields and NullAsError, and the parts of a
-// Types group it uses, and rejects other options. Like ParamsOf, it never
+// IgnoreUnknownFields, AllowMissingFields, NullAsError and ByPosition, and
+// the parts of a Types group it uses, and rejects other options. Like ParamsOf, it never
 // fails: its errors surface when the decoder is compiled, at Prepare.
 func RowOf[R any](opts ...StructOption) RowDecoder[R] {
 	dec, err := generatedRow(generatedFields[R](), targetRows, opts...)

@@ -34,9 +34,10 @@ integer codec also maps varint: it encodes into one losslessly, and decoding
 fails with a `ValidationError` for a value outside its Go type's range.
 `Float64Codec` likewise decodes float, and encodes into it rounding to the
 nearest float32, failing beyond float32's range. A non-nullable destination,
-such as `OneColumnOf[int64]`, fails on NULL with an error matching `cql.ErrNull`;
-a struct mapping reads NULL into such a field as its zero value unless
-`cql.NullAsError()` or a `notnull` tag asks for the error. Use `Nullable[T]` or
+such as `OneColumn(cql.Int64Codec)`, fails on NULL with an error matching `cql.ErrNull`;
+a struct mapping reads NULL into such a field as its zero value, and
+`OneColumnOf[int64]()` reads it as 0 likewise, unless `cql.NullAsError()`
+or a `notnull` tag asks for the error. Use `Nullable[T]` or
 `*T` (or `cql.NonNull(v)` to build a present one) to tell NULL apart;
 `Nullable.Get` returns the value and whether it is present, and `Or(def)`
 the value or a default for NULL, as `Option`'s do.

@@ -62,7 +62,7 @@ import (
 // WithCodec, and the parts of a Types group it uses, and rejects other
 // options.
 func CodecOf[T any](opts ...StructOption) (Codec[T], error) {
-	d, err := deriveValue[T](opts)
+	d, _, err := deriveValue[T](opts, false)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +87,7 @@ func MustCodecOf[T any](opts ...StructOption) Codec[T] {
 // struct's fields as separate markers. A type the rules do not map, or an
 // option CodecOf rejects, fails when the statement is prepared or bound.
 func OneParamOf[T any](opts ...StructOption) ParamEncoder[T] {
-	d, err := deriveValue[T](opts)
+	d, _, err := deriveValue[T](opts, false)
 	if err != nil {
 		return OneParam[T](failedCodec[T]{err: err})
 	}
@@ -100,27 +100,44 @@ func OneParamOf[T any](opts ...StructOption) ParamEncoder[T] {
 // separate columns. A type the rules do not map, one that only binds
 // parameters, or an option CodecOf rejects, fails when the statement is
 // prepared or run.
+//
+// A NULL cell that T cannot hold, as an int64 or a string cannot, reads as
+// T's zero value, as a struct field of type T reads it; NullAsError makes
+// it fail with an error matching ErrNull instead, and for a struct T mapped
+// as a tuple also applies to its members, as in CodecOf. A pointer,
+// Nullable or Value T holds NULL. OneColumn and Row, with a codec the
+// application chose, keep the codec's strict NULL handling.
 func OneColumnOf[T any](opts ...StructOption) RowDecoder[T] {
-	c, err := CodecOf[T](opts...)
-	if err != nil {
-		return OneColumn[T](failedCodec[T]{err: err})
+	d, nullError, err := deriveValue[T](opts, true)
+	if err == nil && !d.decodes {
+		err = typeValidation("codec", "%s only binds parameters; use OneParamOf", reflect.TypeFor[T]())
 	}
-	return OneColumn(c)
+	if err != nil {
+		return singleColumnRows[T]{decoder: failedCodec[T]{err: err}}
+	}
+	return singleColumnRows[T]{decoder: derivedCodecOf[T](d), nullZero: !nullError}
 }
 
-// deriveValue derives the codec of a value of type T with opts.
-func deriveValue[T any](opts []StructOption) (derived, error) {
+// deriveValue derives the codec of a value of type T with opts, and reports
+// whether they hold NullAsError. With rowNull, as for OneColumnOf, whose
+// NullAsError also applies to the column itself, NullAsError does not fail
+// for a T that maps no struct by its fields.
+func deriveValue[T any](opts []StructOption, rowNull bool) (derived, bool, error) {
 	t := reflect.TypeFor[T]()
 	set, err := applyOptions(targetValue, t.String(), opts)
 	if err != nil {
-		return derived{}, err
+		return derived{}, false, err
 	}
 	rec := &recordOptions{udt: set.udt, nullError: set.nullError}
-	fieldOption := ""
+	fieldOption, strictOption := "", ""
 	for _, name := range set.bare {
 		if recordOption(name) {
-			fieldOption = name
-			break
+			if fieldOption == "" {
+				fieldOption = name
+			}
+			if strictOption == "" && !(rowNull && name == "NullAsError") {
+				strictOption = name
+			}
 		}
 	}
 	d, err := deriveRecordField(t, set.codecs, set.named, rec, fieldOption != "" && recordStruct(t))
@@ -129,13 +146,17 @@ func deriveValue[T any](opts []StructOption) (derived, error) {
 		if t.Kind() == reflect.Struct && !(errors.As(err, &verr) && verr.Field == "CQLCodec") {
 			err = fmt.Errorf("%w; ParamsOf and RowOf map a struct's fields as separate columns", err)
 		}
-		return d, err
+		return d, false, err
 	}
-	if !rec.used && fieldOption != "" {
-		return derived{}, typeValidation(fieldOption, "%s maps no struct by its fields, as a UDT or a tuple", t)
+	if !rec.used && strictOption != "" {
+		return derived{}, false, typeValidation(strictOption, "%s maps no struct by its fields, as a UDT or a tuple", t)
 	}
-	return d, nil
+	return d, set.nullError, nil
 }
+
+// deferredErr is the error of a codec that could not be derived, which
+// CheckMapping reports.
+func (c failedCodec[T]) deferredErr() error { return c.err }
 
 // recordOption reports whether the option named name applies to a struct
 // CodecOf maps by its fields.

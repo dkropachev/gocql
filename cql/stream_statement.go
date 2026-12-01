@@ -92,8 +92,8 @@ func (s StreamStatement[P, R]) WithIdempotent(idempotent bool) StreamStatement[P
 // When R or *R is a FieldMapper whose StreamColumns are set, as cmd/cqlgen
 // generates, that mapping is used; otherwise R is reflected once, here.
 // StreamRowOf applies WithStreamDecoder, IgnoreUnknownFields,
-// AllowMissingFields (its default) and NullAsError, and the parts of a Types
-// group it uses, and rejects other options. Like RowOf, it never fails: its
+// AllowMissingFields (its default), NullAsError and ByPosition, and the
+// parts of a Types group it uses, and rejects other options. Like RowOf, it never fails: its
 // errors surface when the decoder is compiled, at PrepareStream.
 func StreamRowOf[R any](opts ...StructOption) StreamRowDecoder[R] {
 	dec, err := generatedStreamRow(generatedFields[R](), opts...)

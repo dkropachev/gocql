@@ -279,7 +279,15 @@ An invalid cluster config returns a `*cql.ValidationError` naming the field.
 
 ## Decoding
 
-A row that does not decode fails with a `*cql.CodecError` naming the column.
-NULL in a column whose destination cannot hold it, such as `OneColumnOf[int64]`
+A row that does not decode fails with a `*cql.CodecError` naming the column;
+for a struct mapping its `GoField` also names the Go field, such as
+`main.User.Name`, and so does a column whose type the field cannot take,
+when the statement is prepared. A result column no field maps fails with
+`result column "x" has no field in main.User; add one or pass
+cql.IgnoreUnknownFields()`, and a bind marker no field maps with
+`bind marker "x" has no field in main.User`.
+NULL in a column whose destination cannot hold it, such as `OneColumn(cql.Int64Codec)`,
+`OneColumnOf[int64](cql.NullAsError())`
 or an `int64` struct field under `cql.NullAsError()` or a `notnull` tag,
 matches `cql.ErrNull`; map that column to a `cql.Nullable[T]` field instead.
+`OneColumnOf[int64]()` reads it as 0, as an `int64` struct field does.

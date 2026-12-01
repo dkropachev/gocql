@@ -46,6 +46,7 @@
 //
 //	To read                                   Use
 //	a struct, by column name                  RowOf (ExampleRowOf)
+//	a struct, by column position              RowOf with ByPosition (ExampleByPosition)
 //	one column's value                        OneColumnOf (ExampleOneColumnOf)
 //	columns known only at run time            DynamicRows (ExampleDynamicRows)
 //	full control, or a repeated column name   Row with Column and ColumnAt (ExampleRow)
@@ -57,13 +58,23 @@
 // RowOf, ParamsOf and StreamRowOf never fail: a struct they cannot map, an
 // option they do not apply, or a `codec=` tag they cannot resolve makes the
 // mapping fail when it is compiled, at Prepare, with an error naming the
-// field, as OneColumnOf defers its errors. CheckMapping reports such an
+// field, as OneColumnOf defers its errors; a CodecError of a struct
+// mapping names the Go field in GoField. CheckMapping reports such an
 // error without columns, for an init function or a unit test, and DecodeRow
 // decodes one row of Values with any RowDecoder, as a result row decodes,
 // for a test or an example without a cluster. They use the struct's
 // FieldMapper, which cmd/cqlgen generates, or else reflect the struct once.
 // A type that maps as one value with a codec of its own implements
 // CodecProvider.
+//
+// ByPosition maps a struct's fields by declaration order instead of by
+// name, field i to bind marker or result column i, with one field per
+// marker or column: for WHERE pk = ? AND ck > ? AND ck < ?, whose two ck
+// markers the server names alike, a struct {PK int64; From, To int32}
+// with ParamsOf[T](ByPosition()) binds pk, the lower and the upper bound.
+// Such a mapping has a fixed number of fields, so it can be either side of
+// PairRows and PairParams, and a statement run without preparation or in
+// a batch infers its markers from it without WithBindMarkers.
 //
 // Struct mapping strictness follows one rule. A database field that no
 // struct field maps, a result column or a UDT field, is an error unless
@@ -73,7 +84,9 @@
 // AllowMissingFields: a statement binds or selects the columns it names,
 // so one struct serves its table's INSERT, UPDATE and SELECT statements, a
 // field whose column is not selected stays zero, and a misspelled column
-// or tag still fails, as a column without a field. CodecOf and the UDT
+// or tag still fails, as a column without a field. With ByPosition every
+// marker or column needs a field and every field one, and neither option
+// applies. CodecOf and the UDT
 // codecs do not imply it: a UDT's fields are its whole type, so a struct
 // field the UDT lacks is a mismatch to opt in to. A struct mapped as a
 // tuple matches by position, and both options leave it strict. The

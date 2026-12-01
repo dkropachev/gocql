@@ -54,13 +54,23 @@ func inferBindMarkers(encoder any, byName bool) (Columns, bool, error) {
 }
 
 func (c paramsCodec[P]) inferMarkers(byName bool) (Columns, error) {
-	if byName && len(c.fields) != 0 && c.fields[0] != nil && !c.fields[0].location().positional {
+	if c.err != nil {
+		return Columns{}, c.err
+	}
+	if byName && !c.info.byPosition && len(c.fields) != 0 && c.fields[0] != nil && !c.fields[0].location().positional {
 		return c.inferNamedMarkers()
 	}
 	specs := make([]ColumnSpec, len(c.fields))
 	seen := make([]bool, len(c.fields))
-	for _, field := range c.fields {
+	for i, field := range c.fields {
+		if field == nil {
+			return Columns{}, fmt.Errorf("nil parameter field at index %d", i)
+		}
 		loc := field.location()
+		if c.info.byPosition {
+			// ByPosition maps field i to marker i.
+			loc = fieldLocation{index: i, positional: true}
+		}
 		if !loc.positional {
 			return Columns{}, errNamedMarkers
 		}

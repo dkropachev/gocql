@@ -446,7 +446,7 @@ func (c mappedRows[A, B]) compileUDT(columns Columns, options udtOptions) (Compi
 	return compiledMappedRow[A, B]{plan: plan, codec: c.codec, mapValue: c.mapValue, cloneValue: c.cloneValue}, nil
 }
 func (c pairedParams[A, B]) compileUDT(columns Columns, options udtOptions) (CompiledParams[Pair[A, B]], error) {
-	left, right, err := pairSplit(c.a, columns)
+	left, right, err := pairSplit(c.a, c.b, columns, false)
 	if err != nil {
 		return nil, err
 	}
@@ -461,7 +461,7 @@ func (c pairedParams[A, B]) compileUDT(columns Columns, options udtOptions) (Com
 	return compiledPairedParams[A, B]{left: left, right: right, a: a, b: b}, nil
 }
 func (c pairedRows[A, B]) compileUDT(columns Columns, options udtOptions) (CompiledRow[Pair[A, B]], error) {
-	left, right, err := pairSplit(c.a, columns)
+	left, right, err := pairSplit(c.a, c.b, columns, true)
 	if err != nil {
 		return nil, err
 	}

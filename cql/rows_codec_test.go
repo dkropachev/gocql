@@ -150,8 +150,8 @@ func TestRowsCodec(t *testing.T) {
 				t.Fatal("unaccounted parameter accepted")
 			}
 		})
-		// The split is the left side's fixed arity; a left side without one
-		// fails at Compile.
+		// The split is the left side's fixed arity, or the right side's from
+		// the end; a pair without one fails at Compile.
 		t.Run("PairArity", func(t *testing.T) {
 			integer := rowTestType(t, KindInt)
 			columns := NewColumns(
@@ -185,15 +185,25 @@ func TestRowsCodec(t *testing.T) {
 			if _, err := nested.Compile(columns); err != nil {
 				t.Fatalf("nested pair on the left: %v", err)
 			}
+			two := NewColumns(ColumnSpec{Name: "a", Type: integer}, ColumnSpec{Name: "n", Type: integer})
 			named := Row(Column("a", Int32Codec, func(v *int32) *int32 { return v }))
-			if _, err := PairRows(named, OneColumn(Int32Codec)).Compile(columns); err == nil || !strings.Contains(err.Error(), "left side has no fixed arity") {
-				t.Fatalf("named left side: %v", err)
+			if _, err := PairRows(named, OneColumn(Int32Codec)).Compile(two); err != nil {
+				t.Fatalf("named left side, split from the end: %v", err)
+			}
+			if _, err := PairRows(named, OneColumn(Int32Codec)).Compile(columns); err == nil {
+				t.Fatal("named left side given b and c: no error")
 			}
 			namedParams := Params(Param("a", Int32Codec, func(v int32) int32 { return v }))
-			if _, err := PairParams(namedParams, OneParam(Int32Codec)).Compile(columns); err == nil || !strings.Contains(err.Error(), "left side has no fixed arity") {
-				t.Fatalf("named left parameters: %v", err)
+			if _, err := PairParams(namedParams, OneParam(Int32Codec)).Compile(two); err != nil {
+				t.Fatalf("named left parameters, split from the end: %v", err)
 			}
-			if _, err := PairRows(PairRows(named, OneColumn(Int32Codec)), OneColumn(Int32Codec)).Compile(columns); err == nil {
+			if _, err := PairRows(named, named).Compile(columns); err == nil || !strings.Contains(err.Error(), "neither side has a fixed number of columns") || !strings.Contains(err.Error(), "OneColumn") {
+				t.Fatalf("two named sides: %v", err)
+			}
+			if _, err := PairParams(namedParams, namedParams).Compile(columns); err == nil || !strings.Contains(err.Error(), "fixed number of bind markers") || strings.Contains(err.Error(), "OneColumn") || strings.Contains(err.Error(), "ColumnAt") {
+				t.Fatalf("two named parameter sides: %v", err)
+			}
+			if _, err := PairRows(PairRows(named, OneColumn(Int32Codec)), named).Compile(columns); err == nil {
 				t.Fatal("pair with a named left side has a fixed arity")
 			}
 		})

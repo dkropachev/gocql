@@ -48,6 +48,7 @@ func builtinFieldTypes() []structmap.BuiltinFieldType {
 //     imply it.
 //   - UDTName: CodecOf and the UDT constructors.
 //   - WithStreamDecoder: StreamRowOf.
+//   - ByPosition: ParamsOf, RowOf and StreamRowOf.
 //
 // Types groups the type overrides and the null rules into one option that
 // every mapping accepts, each applying the parts it uses, so one option list
@@ -100,6 +101,7 @@ type structOptionSet struct {
 	reuseBuffers bool
 	nullError    bool
 	nilUnset     bool
+	byPosition   bool
 }
 
 type structConfig[P any] struct {
@@ -111,6 +113,7 @@ type structConfig[P any] struct {
 	reuseBuffers  bool
 	nullError     bool
 	nilUnset      bool
+	byPosition    bool
 }
 
 // Built-in field types and options name a field type V but not the struct,
@@ -389,11 +392,11 @@ func generatedParams[P any](fields StructFields[P], target structTarget, opts ..
 		return reflectParams(config)
 	}
 	fields.Columns, fields.StreamColumns = nil, nil
-	fields, err = generatedStructOptions(fields, config)
+	fields, goFields, err := generatedStructOptions(fields, config)
 	if err != nil {
 		return nil, err
 	}
-	return structParams(fields.Params), nil
+	return structParams(fields.Params, newStructInfo[P](goFields.params, config.byPosition)), nil
 }
 
 // GeneratedRow decodes rows with the generated mapping fields, with opts
@@ -407,7 +410,7 @@ func generatedRow[R any](fields StructFields[R], target structTarget, opts ...St
 		return reflectRow(config)
 	}
 	fields.Params, fields.StreamColumns = nil, nil
-	fields, err = generatedStructOptions(fields, config)
+	fields, goFields, err := generatedStructOptions(fields, config)
 	if err != nil {
 		return rowCodec[R]{}, err
 	}
@@ -415,16 +418,28 @@ func generatedRow[R any](fields StructFields[R], target structTarget, opts ...St
 	if err != nil {
 		return rowCodec[R]{}, err
 	}
-	return structRow(fields.Columns, reset, config), nil
+	return structRow(fields.Columns, reset, config, goFields.columns), nil
 }
+
+// generatedGoFields holds the Go field of each field of a generated
+// mapping, in its order.
+type generatedGoFields struct{ params, columns, streams []string }
 
 // generatedStructOptions applies options and per-field tags to a generated
 // mapping. It replaces only the fields whose type a type option derives:
 // the generated defaults may contain Go codec expressions that reflection
 // cannot evaluate, so rebuilding the entire mapping reflectively would lose
 // them. Field discovery and option resolution happen here, never during
-// execution.
-func generatedStructOptions[P any](fields StructFields[P], config structConfig[P]) (StructFields[P], error) {
+// execution. It fails when the mapping's names are not those of P's
+// fields, as when a tag changed after cqlgen ran: the tags' rules, such as
+// notnull, nilunset and the NULL default, could not be applied. With
+// ByPosition it orders the mapping as P declares its fields. It returns the
+// Go field of each mapping field.
+func generatedStructOptions[P any](fields StructFields[P], config structConfig[P]) (StructFields[P], generatedGoFields, error) {
+	var goFields generatedGoFields
+	if err := checkGeneratedNames(fields); err != nil {
+		return fields, goFields, err
+	}
 	fields.Params = append([]InputField[P](nil), fields.Params...)
 	fields.Columns = append([]OutputField[P](nil), fields.Columns...)
 	fields.StreamColumns = append([]StreamOutputField[P](nil), fields.StreamColumns...)
@@ -448,6 +463,8 @@ func generatedStructOptions[P any](fields StructFields[P], config structConfig[P
 	if len(config.streams) != 0 {
 		streamBuiltins = streamBuiltinFields[P]()
 	}
+	var order []string
+	goNames := map[string]string{}
 	err := eachStructField(reflect.TypeFor[P](), func(sf reflect.StructField, tag structmap.FieldTag) error {
 		// An option replaces the generated codec of a field whose type is
 		// derived from the option's, unless a built-in tag selects the
@@ -491,9 +508,145 @@ func generatedStructOptions[P any](fields StructFields[P], config structConfig[P
 		if i, ok := streams[tag.Column]; ok && zero {
 			fields.StreamColumns[i] = nullZeroStream(fields.StreamColumns[i])
 		}
+		order = append(order, tag.Column)
+		goNames[tag.Column] = sf.Name
 		return nil
 	})
-	return fields, err
+	if err != nil {
+		return fields, goFields, err
+	}
+	if config.byPosition {
+		fields.Params = declarationOrder(fields.Params, params, order)
+		fields.Columns = declarationOrder(fields.Columns, columns, order)
+		fields.StreamColumns = declarationOrder(fields.StreamColumns, streams, order)
+		params, columns, streams = orderIndex(order, params), orderIndex(order, columns), orderIndex(order, streams)
+	}
+	goFields.params = goFieldNames(len(fields.Params), params, goNames)
+	goFields.columns = goFieldNames(len(fields.Columns), columns, goNames)
+	goFields.streams = goFieldNames(len(fields.StreamColumns), streams, goNames)
+	return fields, goFields, nil
+}
+
+// declarationOrder returns fields, indexed by column in index, ordered as
+// order lists the columns: a ByPosition mapping binds field i to marker or
+// column i in P's declaration order, whatever order the generated mapping
+// lists them in.
+func declarationOrder[F any](fields []F, index map[string]int, order []string) []F {
+	if fields == nil {
+		return nil
+	}
+	out := make([]F, 0, len(fields))
+	for _, name := range order {
+		if i, ok := index[name]; ok {
+			out = append(out, fields[i])
+		}
+	}
+	return out
+}
+
+// orderIndex returns the index of each column of order in fields ordered by
+// declarationOrder.
+func orderIndex(order []string, index map[string]int) map[string]int {
+	out := map[string]int{}
+	for _, name := range order {
+		if _, ok := index[name]; ok {
+			out[name] = len(out)
+		}
+	}
+	return out
+}
+
+// goFieldNames returns the Go field of each of n mapping fields, indexed by
+// column in index.
+func goFieldNames(n int, index map[string]int, goNames map[string]string) []string {
+	names := make([]string, n)
+	for column, i := range index {
+		names[i] = goNames[column]
+	}
+	return names
+}
+
+// checkGeneratedNames fails when a generated mapping's names differ from
+// those reflection gives P's fields, by their tags or in snake_case: a name
+// with no field, a field with no name, except in Columns and StreamColumns
+// for a field that only binds parameters, such as a BindValue, or a field
+// given twice. Such a mapping is stale, generated before a tag or a field
+// changed.
+func checkGeneratedNames[P any](fields StructFields[P]) error {
+	t := reflect.TypeFor[P]()
+	reflected := map[string]bool{}
+	paramOnly := map[string]bool{}
+	if err := eachStructField(t, func(sf reflect.StructField, tag structmap.FieldTag) error {
+		reflected[tag.Column] = true
+		if bindValueType(sf.Type) {
+			paramOnly[tag.Column] = true
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	stale := func(format string, args ...any) error {
+		return typeValidation("CQLFields", "CQLFields of %s does not match its fields' tags: %s; rerun cqlgen", t, fmt.Sprintf(format, args...))
+	}
+	check := func(list string, n int, loc func(int) (fieldLocation, bool), skip map[string]bool) error {
+		seen := map[string]bool{}
+		for i := range n {
+			l, ok := loc(i)
+			if !ok || l.positional {
+				continue
+			}
+			if !reflected[l.name] {
+				return stale("%s names %q, which no field has", list, l.name)
+			}
+			if seen[l.name] {
+				return stale("%s names %q twice", list, l.name)
+			}
+			seen[l.name] = true
+		}
+		for name := range reflected {
+			if !seen[name] && !skip[name] {
+				return stale("%s has no %q", list, name)
+			}
+		}
+		return nil
+	}
+	if fields.Params != nil {
+		if err := check("Params", len(fields.Params), func(i int) (fieldLocation, bool) {
+			if fields.Params[i] == nil {
+				return fieldLocation{}, false
+			}
+			return fields.Params[i].location(), true
+		}, nil); err != nil {
+			return err
+		}
+	}
+	if fields.Columns != nil {
+		if err := check("Columns", len(fields.Columns), func(i int) (fieldLocation, bool) {
+			if fields.Columns[i] == nil {
+				return fieldLocation{}, false
+			}
+			return fields.Columns[i].location(), true
+		}, paramOnly); err != nil {
+			return err
+		}
+	}
+	if fields.StreamColumns != nil {
+		if err := check("StreamColumns", len(fields.StreamColumns), func(i int) (fieldLocation, bool) {
+			if fields.StreamColumns[i] == nil {
+				return fieldLocation{}, false
+			}
+			return fields.StreamColumns[i].streamDeclaration().loc, true
+		}, paramOnly); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// bindValueType reports whether t is a BindValue, which only binds
+// parameters.
+func bindValueType(t reflect.Type) bool {
+	return t.Kind() == reflect.Struct && t.PkgPath() == reflect.TypeFor[BindValue[int]]().PkgPath() && strings.HasPrefix(t.Name(), "BindValue[")
 }
 
 // derivesFrom reports whether a field of type t is derived from a type that
@@ -575,14 +728,16 @@ func reflectParams[P any](config structConfig[P]) (ParamEncoder[P], error) {
 		return nil, err
 	}
 	params := make([]InputField[P], len(fields))
+	goFields := make([]string, len(fields))
 	for i, f := range fields {
 		param, err := nilUnsetParam(f.entry.param(f.tag.Column, f.sf.Offset), f.sf, f.tag, config.nilUnset)
 		if err != nil {
 			return nil, fmt.Errorf("gocql: struct mapping of %s: field %s: %w", reflect.TypeFor[P](), f.sf.Name, err)
 		}
 		params[i] = typedParam[P]{InputField: param, goType: f.sf.Type}
+		goFields[i] = f.sf.Name
 	}
-	return structParams(params), nil
+	return structParams(params, newStructInfo[P](goFields, config.byPosition)), nil
 }
 
 // ReflectRow maps the fields of struct R by reflection, once, here.
@@ -592,7 +747,9 @@ func reflectRow[R any](config structConfig[R]) (rowCodec[R], error) {
 		return rowCodec[R]{}, err
 	}
 	columns := make([]OutputField[R], len(fields))
+	goFields := make([]string, len(fields))
 	for i, f := range fields {
+		goFields[i] = f.sf.Name
 		if f.entry.column == nil {
 			return rowCodec[R]{}, fmt.Errorf("gocql: struct mapping of %s: field %s: type %s only binds parameters", reflect.TypeFor[R](), f.sf.Name, f.sf.Type)
 		}
@@ -605,16 +762,82 @@ func reflectRow[R any](config structConfig[R]) (rowCodec[R], error) {
 	if err != nil {
 		return rowCodec[R]{}, err
 	}
-	return structRow(columns, reset, config), nil
+	return structRow(columns, reset, config, goFields), nil
 }
 
-func structParams[P any](fields []InputField[P]) ParamEncoder[P] {
-	return paramsCodec[P]{fields: append([]InputField[P](nil), fields...), optional: true}
+func structParams[P any](fields []InputField[P], info structInfo) ParamEncoder[P] {
+	return paramsCodec[P]{fields: append([]InputField[P](nil), fields...), optional: true, info: info}
 }
 
-func structRow[R any](fields []OutputField[R], reset func(*R), config structConfig[R]) rowCodec[R] {
-	return rowCodec[R]{fields: append([]OutputField[R](nil), fields...), optional: true, extra: config.udt.allowExtra, reset: reset}
+func structRow[R any](fields []OutputField[R], reset func(*R), config structConfig[R], goFields []string) rowCodec[R] {
+	return rowCodec[R]{fields: append([]OutputField[R](nil), fields...), optional: true, extra: config.udt.allowExtra, reset: reset,
+		info: newStructInfo[R](goFields, config.byPosition)}
 }
+
+// structInfo describes the struct of a struct mapping, for its errors and
+// ByPosition. The zero structInfo is that of an explicit mapping, such as
+// Params or Row.
+type structInfo struct {
+	name       string   // the struct's Go type, such as "main.User"
+	goFields   []string // the Go field path of each mapping field
+	byPosition bool     // field i maps marker or column i (ByPosition)
+}
+
+func newStructInfo[P any](goFields []string, byPosition bool) structInfo {
+	return structInfo{name: reflect.TypeFor[P]().String(), goFields: goFields, byPosition: byPosition}
+}
+
+// goField returns the type and Go field path of mapping field i, such as
+// "main.User.Name", or "" when it is unknown.
+func (s structInfo) goField(i int) string {
+	if s.name == "" || i < 0 || i >= len(s.goFields) || s.goFields[i] == "" {
+		return ""
+	}
+	return s.name + "." + s.goFields[i]
+}
+
+// checkArity fails when a ByPosition mapping's fields do not match the n
+// markers or columns, what, one for one.
+func (s structInfo) checkArity(n int, what string) error {
+	if n != len(s.goFields) {
+		return typeValidation("ByPosition", "%s has %d fields, the statement has %d %s", s.name, len(s.goFields), n, what)
+	}
+	return nil
+}
+
+// positionalLocations returns the locations of n fields mapped by
+// position, field i to marker or column i.
+func positionalLocations(n int) []fieldLocation {
+	locations := make([]fieldLocation, n)
+	for i := range locations {
+		locations[i] = fieldLocation{index: i, positional: true}
+	}
+	return locations
+}
+
+type byPositionOption struct{}
+
+func (byPositionOption) option() (string, structTarget) {
+	return "ByPosition", targetParams | targetRows | targetStream
+}
+func (byPositionOption) apply(c *structOptionSet) { c.byPosition = true }
+
+// ByPosition makes ParamsOf, RowOf and StreamRowOf map the struct's fields
+// by position rather than by name: its exported fields that a `cql:"-"` tag
+// does not skip, in declaration order, with a struct embedded by value
+// flattened in place, as CodecOf maps a struct to a tuple, map bind marker
+// or result column 0, 1 and so on. The tags still pick codecs and set
+// notnull and nilunset; their names are ignored. The struct must have one
+// field per marker or column, or Compile fails naming the struct, so
+// IgnoreUnknownFields and AllowMissingFields do not apply.
+//
+// It suits a statement whose markers the server names alike, such as
+// WHERE pk = ? AND ck > ? AND ck < ?, and a result of expressions. A
+// positional mapping has a fixed number of fields, so it can be either
+// side of PairRows and PairParams, and a statement run without preparation
+// or in a batch infers its markers' types from the fields' Go types without
+// WithBindMarkers.
+func ByPosition() StructOption { return byPositionOption{} }
 
 // nullAsZero reports whether a struct mapping leaves the field with tag at
 // its zero value for a NULL its decoder rejects: unless the tag has
@@ -881,6 +1104,7 @@ func structOptions[P any](target structTarget, opts []StructOption) (structConfi
 		}}
 	}
 	config.udt, config.reuseBuffers, config.nullError, config.nilUnset = set.udt, set.reuseBuffers, set.nullError, set.nilUnset
+	config.byPosition = set.byPosition
 	return config, nil
 }
 
@@ -1283,11 +1507,11 @@ func generatedStreamRow[R any](fields StructFields[R], opts ...StructOption) (St
 	if fields.StreamColumns == nil {
 		return reflectStreamRow(config)
 	}
-	fields, err = generatedStructOptions(fields, config)
+	fields, goFields, err := generatedStructOptions(fields, config)
 	if err != nil {
 		return nil, err
 	}
-	return structStreamRow(fields.StreamColumns, config), nil
+	return structStreamRow(fields.StreamColumns, config, goFields.streams), nil
 }
 
 // ReflectStreamRow maps the fields of struct R by reflection with the
@@ -1297,19 +1521,22 @@ func generatedStreamRow[R any](fields StructFields[R], opts ...StructOption) (St
 func reflectStreamRow[R any](config structConfig[R]) (StreamRowDecoder[R], error) {
 	s := newStreamDeriver(config.erasedStreams)
 	var columns []StreamOutputField[R]
+	var goFields []string
 	err := eachStructField(reflect.TypeFor[R](), func(sf reflect.StructField, tag structmap.FieldTag) error {
 		column, err := s.field(sf.Type, tag, config.nullError)
 		if err == nil {
 			columns = append(columns, erasedStreamColumn[R](column(tag.Column, sf.Offset)))
+			goFields = append(goFields, sf.Name)
 		}
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return structStreamRow(columns, config), nil
+	return structStreamRow(columns, config, goFields), nil
 }
 
-func structStreamRow[R any](fields []StreamOutputField[R], config structConfig[R]) StreamRowDecoder[R] {
-	return streamRowsCodec[R]{fields: streamDeclarations(fields), structMapping: true, ignoreExtra: config.udt.allowExtra}
+func structStreamRow[R any](fields []StreamOutputField[R], config structConfig[R], goFields []string) StreamRowDecoder[R] {
+	return streamRowsCodec[R]{fields: streamDeclarations(fields), structMapping: true, ignoreExtra: config.udt.allowExtra,
+		info: newStructInfo[R](goFields, config.byPosition)}
 }
