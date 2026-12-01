@@ -27,7 +27,7 @@
 // the same rule.
 //
 // Options.ExecutionTimeout, when set, replaces the profile's ExecutionTimeout, so it can
-// lengthen the limit as well as shorten it, and cql.Some(time.Duration(0))
+// lengthen the limit as well as shorten it, and config.Off(), a set zero,
 // removes it. The resulting limit and the call's context both bound the whole
 // execution, retries, every page Rows fetches and the time the caller spends
 // between pages included, and whichever expires first ends it.

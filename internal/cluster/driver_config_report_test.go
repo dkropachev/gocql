@@ -204,6 +204,7 @@ func TestDriverConfigReport(t *testing.T) {
 			name         string
 			timeout      time.Duration
 			agreement    time.Duration
+			noWait       bool
 			isScyllaConn bool
 			want         controlPlaneReport
 		}{
@@ -257,6 +258,14 @@ func TestDriverConfigReport(t *testing.T) {
 				},
 			},
 			{
+				name:      "schema changes that do not wait report 0 whatever the agreement timeout",
+				agreement: 60 * time.Second,
+				noWait:    true,
+				want: controlPlaneReport{
+					Schema: controlPlaneSchemaReport{Agreement: schemaAgreementReport{TimeoutMs: 0}},
+				},
+			},
+			{
 				name:      "schema agreement of 0 is reported verbatim, not treated as unset",
 				timeout:   0,
 				agreement: 0,
@@ -270,6 +279,7 @@ func TestDriverConfigReport(t *testing.T) {
 				cfg := *InternalNewClusterSettings("127.0.0.1")
 				cfg.MetadataSchemaRequestTimeout = tt.timeout
 				cfg.MaxWaitSchemaAgreement = tt.agreement
+				cfg.NoSchemaChangeWait = tt.noWait
 				got := buildControlPlaneReport(&cfg, nil, tt.isScyllaConn)
 				if diff := cmp.Diff(tt.want, got); diff != "" {
 					t.Errorf("buildControlPlaneReport() mismatch:\n%s", diff)

@@ -37,7 +37,7 @@ func cleanupNamespaces(t *testing.T, allowed []string) {
 	matches := func(name string) bool { return owns(name) && (allowed == nil || selected[name]) }
 	cfg := createV2Cluster(func(c *config.ConfigBuilder) {
 		c.WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindSchema, event.KindTopology, event.KindStatus}}).
-			WithSchemaChange(config.SchemaChange{Wait: cql.Some(config.SchemaChangeWaitNone)})
+			WithSchemaChange(config.SchemaChange{Wait: config.SchemaChangeWaitNone})
 	})
 	s, err := gocql.Connect(ctx, mustBuild(t, cfg))
 	if err != nil {

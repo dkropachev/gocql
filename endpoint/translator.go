@@ -22,7 +22,7 @@ type Translator interface {
 	//
 	// addr's IP is the address the node advertises to clients, untranslated:
 	// for a discovered node, the first valid one of its rpc_address,
-	// preferred_ip and broadcast_address (Peer.RPCAddress, PreferredIP and
+	// preferred_ip and broadcast_address (Peer.RPCAddress's IP, PreferredIP and
 	// BroadcastAddress), else the peer column of system.peers; for a contact
 	// point, the address it resolved to, or, once the control connection
 	// reads it from system.local, the address that connection dialed. addr's
@@ -81,7 +81,8 @@ const (
 	// PortCQL is the node's CQL port, Peer.Port, dialed in plaintext or,
 	// without config.TLS.Port, over TLS.
 	PortCQL PortKind = iota + 1
-	// PortTLS is the session's TLS port (config.TLS.Port), Peer.TLSPort.
+	// PortTLS is the session's TLS port, config.TLS.Port: Translate's addr
+	// carries it.
 	PortTLS
 	// PortShardAware is the node's plaintext ScyllaDB shard-aware port,
 	// Peer.ShardAwarePort.
@@ -143,16 +144,21 @@ func (a Address) String() string {
 // system.peers, as known when its address is translated. Zero fields are
 // unknown; a contact point that has not been discovered yet has no HostID.
 type Peer struct {
-	// RPCAddress, BroadcastAddress, ListenAddress and PreferredIP are the
+	// RPCAddress is the address the node advertises for CQL clients, the
+	// rpc_address column, with its CQL port, Port, as
+	// metadata.HostSnapshot.RPCAddress has it; the zero AddrPort when the
+	// node advertises none.
+	RPCAddress netip.AddrPort
+	// BroadcastAddress, ListenAddress and PreferredIP are the other
 	// addresses the node advertises.
-	RPCAddress, BroadcastAddress, ListenAddress, PreferredIP netip.Addr
+	BroadcastAddress, ListenAddress, PreferredIP netip.Addr
 	// Datacenter and Rack are the node's location.
 	Datacenter, Rack string
 	// HostID is the node's host ID, or the zero UUID when not yet known.
 	HostID cql.UUID
-	// Port is the node's CQL port. TLSPort is the port TLS connections dial
-	// (config.TLS.Port), zero when the session sets none. ShardAwarePort and
-	// ShardAwarePortTLS are the node's ScyllaDB shard-aware ports, zero when
-	// not advertised. Translate's PortKind says which one it is asked for.
-	Port, TLSPort, ShardAwarePort, ShardAwarePortTLS uint16
+	// Port is the node's CQL port. ShardAwarePort and ShardAwarePortTLS are
+	// the node's ScyllaDB shard-aware ports, zero when not advertised.
+	// Translate's PortKind says which one it is asked for; for PortTLS, the
+	// session's config.TLS.Port, the port is the port of Translate's addr.
+	Port, ShardAwarePort, ShardAwarePortTLS uint16
 }

@@ -179,8 +179,11 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("NoContactPoints", func(t *testing.T) {
-		if _, err := New(ScyllaV4).Build(); err == nil || !strings.Contains(err.Error(), "WithContactPoints") {
-			t.Fatalf("Build without contact points = %v", err)
+		for setter, b := range map[string]*ConfigBuilder{"New": New(ScyllaV4), "WithContactPoints": New(ScyllaV4, "h").WithContactPoints()} {
+			_, err := b.Build()
+			if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != setter || !strings.Contains(err.Error(), "WithContactPoints") {
+				t.Fatalf("Build without contact points = %v, want a %s ValidationError naming WithContactPoints", err, setter)
+			}
 		}
 	})
 
@@ -201,9 +204,9 @@ func TestConfigBuilder(t *testing.T) {
 
 	t.Run("ExclusiveOptionsReplace", func(t *testing.T) {
 		c := mustBuildConfig(t, New(ScyllaV4, "h").
-			WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: time.Second}).WithHeartbeat(Heartbeat{Interval: cql.Some(time.Duration(0))}).
+			WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: time.Second}).WithHeartbeat(Heartbeat{Interval: Off()}).
 			WithPool(PerHost{Connections: 4}).WithPool(PerShard{Connections: 2, ShardAwarePort: cql.Some(false)}).
-			WithMetadata(Metadata{Refresh: cql.Some(time.Second)}).WithMetadata(Metadata{Refresh: cql.Some(time.Duration(0))}).
+			WithMetadata(Metadata{Refresh: cql.Some(time.Second)}).WithMetadata(Metadata{Refresh: Off()}).
 			WithPreparedCacheSize(10).WithPreparedCacheSize(0).
 			WithTimestampGenerator(func() time.Time { return time.UnixMicro(1) }).WithTimestampGenerator(nil)).settings
 		if c.KeepaliveInterval != 0 || c.Pool.ConnectionsPerHost != 0 || c.Pool.ConnectionsPerShard != 2 || c.Pool.AdvancedShardAwareness.Enabled ||
@@ -219,7 +222,7 @@ func TestConfigBuilder(t *testing.T) {
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithTimestampGenerator(nil)).settings; c.Timestamps.Mode() != implSettings.ServerTimestampMode {
 			t.Fatalf("a nil timestamp generator: mode %d", c.Timestamps.Mode())
 		}
-		c = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some(time.Duration(0))}).WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: 2 * time.Second}).WithPool(PerShard{Connections: 2}).WithPool(PerHost{Connections: 4})).settings
+		c = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: 2 * time.Second}).WithPool(PerShard{Connections: 2}).WithPool(PerHost{Connections: 4})).settings
 		if c.KeepaliveInterval != time.Second || c.KeepaliveTimeout != 2*time.Second || c.Pool.ConnectionsPerHost != 4 {
 			t.Fatalf("reverse order: %+v", c)
 		}
@@ -279,7 +282,7 @@ func TestConfigBuilder(t *testing.T) {
 			"WithHostFilter all nodes":                  c.HostFilter == nil,
 			"WithAddressTranslator identity":            c.AddressTranslator == nil,
 			"WithClientRoutes none":                     c.ClientRoutes == nil,
-			"WithReconnect jittered backoff":            c.Reconnect == endpoint.Backoff{Min: time.Second, Max: 32 * time.Second, Jitter: true},
+			"WithReconnect jittered backoff":            c.Reconnect == endpoint.Backoff{},
 			"WithConviction SimpleConvictionPolicy":     c.Conviction == nil,
 			"WithMetadata Mode ModeFull":                c.Metadata.Mode == metadata.ModeFull,
 			"WithMetadata Keyspaces all":                len(c.Metadata.Keyspaces) == 0,
@@ -364,7 +367,7 @@ func TestConfigBuilder(t *testing.T) {
 			WithClientRoutes(ClientRoute{ConnectionID: "c1", Hostname: "a"}).WithClientRoutes().
 			WithDiscovery(false).WithDiscovery(true).
 			WithConfigReport(false).WithConfigReport(true).
-			WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWaitNone)}).WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWaitRefresh)}).
+			WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitNone}).WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitRefresh}).
 			WithDefaultProfile(NewProfile().WithPageSize(0).WithPageSize(42).WithPrefetch(false).WithPrefetch(true))
 		c := mustBuildConfig(t, b).settings
 		if c.KeepaliveInterval != 30*time.Second || c.KeepaliveTimeout != 30*time.Second || c.TLS != nil || c.ClientRoutes != nil || !c.Metadata.InitialDiscovery || !c.ReportConfiguration ||
@@ -675,7 +678,10 @@ func TestConfigBuilder(t *testing.T) {
 			c.Metadata.RequestTimeout != 31*time.Second || c.Metadata.AgreementTimeout != 60*time.Second || c.Metadata.AgreementPoll != 200*time.Millisecond {
 			t.Fatalf("a zero bound did not take its default: %+v", c)
 		}
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some(time.Duration(0))})).settings; c.KeepaliveInterval != 0 {
+		if Off() != cql.Some(time.Duration(0)) {
+			t.Fatalf("Off() = %+v, want a set zero", Off())
+		}
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()})).settings; c.KeepaliveInterval != 0 {
 			t.Fatalf("a set zero Heartbeat.Interval left heartbeats on: interval %v", c.KeepaliveInterval)
 		}
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{})).settings; c.KeepaliveInterval != 30*time.Second || c.KeepaliveTimeout != 30*time.Second {
@@ -714,8 +720,8 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("DisableMethods", func(t *testing.T) {
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some(time.Duration(0))}).WithMetadata(Metadata{Refresh: cql.Some(time.Duration(0))}).WithPreparedCacheSize(0).WithTimestampGenerator(nil).
-			WithConfigReport(false).WithDiscovery(false).WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWaitNone)}).WithPool(PerShard{ShardAwarePort: cql.Some(false)}).WithSocket(Socket{Nagle: cql.Some(true)})).settings
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithMetadata(Metadata{Refresh: Off()}).WithPreparedCacheSize(0).WithTimestampGenerator(nil).
+			WithConfigReport(false).WithDiscovery(false).WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitNone}).WithPool(PerShard{ShardAwarePort: cql.Some(false)}).WithSocket(Socket{Nagle: cql.Some(true)})).settings
 		if c.KeepaliveInterval != 0 || c.Metadata.PeriodicRefresh != 0 || c.PreparedCacheSize != 0 || c.Timestamps.Mode() != implSettings.ServerTimestampMode ||
 			c.ReportConfiguration || c.Metadata.InitialDiscovery || c.Metadata.AutomaticAgreement || c.Metadata.RefreshAfterAgreement || c.Pool.AdvancedShardAwareness.Enabled || c.NoDelay {
 			t.Fatalf("a disabling setting left its feature on: %+v", c)
@@ -860,7 +866,8 @@ func TestConfigBuilder(t *testing.T) {
 			"MetadataRefreshNegative":          {New(ScyllaV4, "h").WithMetadata(Metadata{Refresh: cql.Some(-time.Second)}), "WithMetadata", "Metadata.Refresh"},
 			"MetadataTimeoutNegative":          {New(ScyllaV4, "h").WithMetadata(Metadata{Timeout: -time.Second}), "WithMetadata", "Metadata.Timeout"},
 			"MetadataModeUnknown":              {New(ScyllaV4, "h").WithMetadata(Metadata{Mode: cql.Some(metadata.Mode(9))}), "WithMetadata", "Metadata.Mode"},
-			"ContactPointsCommaSeparated":      {New(ScyllaV4, "h1,h2"), "WithContactPoints", "own argument"},
+			"ContactPointsCommaSeparated":      {New(ScyllaV4, "h1,h2"), "New", "own argument"},
+			"ContactPointsCommaSeparatedLater": {New(ScyllaV4).WithContactPoints("h1,h2"), "WithContactPoints", "own argument"},
 			"ContactPointWithSpace":            {New(ScyllaV4).WithContactPoints("h1 "), "WithContactPoints", "whitespace"},
 			"PasswordWithNUL":                  {New(ScyllaV4, "h").WithAuth(auth.Password("user\x00", "pass")), "WithAuth", "NUL"},
 			"ProviderValidateError":            {New(ScyllaV4, "h").WithAuth(invalidProvider{}), "WithAuth", "no credentials"},
@@ -989,12 +996,13 @@ func TestConfigBuilder(t *testing.T) {
 			b      *ConfigBuilder
 			setter string
 		}{
-			"PortNotNumber":   {New(ScyllaV4, "h:abc"), "WithContactPoints"},
-			"PortZero":        {New(ScyllaV4, "h:0"), "WithContactPoints"},
-			"PortTooLarge":    {New(ScyllaV4, "h:65536"), "WithContactPoints"},
-			"NoHost":          {New(ScyllaV4, ":9042"), "WithContactPoints"},
-			"Empty":           {New(ScyllaV4, ""), "WithContactPoints"},
-			"BracketsNoPort":  {New(ScyllaV4, "[::1]"), "WithContactPoints"},
+			"PortNotNumber":   {New(ScyllaV4, "h:abc"), "New"},
+			"PortZero":        {New(ScyllaV4, "h:0"), "New"},
+			"PortTooLarge":    {New(ScyllaV4, "h:65536"), "New"},
+			"NoHost":          {New(ScyllaV4, ":9042"), "New"},
+			"Empty":           {New(ScyllaV4, ""), "New"},
+			"BracketsNoPort":  {New(ScyllaV4, "[::1]"), "New"},
+			"ReplacedByLater": {New(ScyllaV4, "h:9042").WithContactPoints("h:0"), "WithContactPoints"},
 			"OtherCommonPort": {New(ScyllaV4, "a:19042", "b:19042").WithPort(9042), "WithPort"},
 			"OtherPortOnce":   {New(ScyllaV4).WithPort(9042).WithContactPoints("a:19042"), "WithPort"},
 		} {
@@ -1256,17 +1264,21 @@ func TestSchemaChangeWait(t *testing.T) {
 		{SchemaChangeWaitAgreement, "agreement", true, false},
 		{SchemaChangeWaitRefresh, "refresh", true, true},
 	} {
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Wait: cql.Some(tc.wait)})).settings
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Wait: tc.wait})).settings
 		if c.Metadata.AutomaticAgreement != tc.agree || c.Metadata.RefreshAfterAgreement != tc.refreshes || tc.wait.String() != tc.name {
 			t.Fatalf("%v: agreement %v, refresh %v", tc.wait, c.Metadata.AutomaticAgreement, c.Metadata.RefreshAfterAgreement)
 		}
 	}
-	_, err := New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Wait: cql.Some(SchemaChangeWait(3))}).Build()
+	_, err := New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Wait: SchemaChangeWait(3)}).Build()
 	if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithSchemaChange" || !strings.Contains(err.Error(), "SchemaChangeWait(3)") {
 		t.Fatalf("Build = %v, want a WithSchemaChange ValidationError", err)
 	}
-	// Poll and Timeout reach the settings; zero keeps the defaults, and an
-	// unset Wait is SchemaChangeWaitRefresh.
+	// The zero SchemaChangeWait is the default, SchemaChangeWaitRefresh.
+	if SchemaChangeWait(0) != SchemaChangeWaitRefresh || (SchemaChange{}).Wait != SchemaChangeWaitRefresh {
+		t.Fatalf("the zero SchemaChangeWait is %v, want refresh", SchemaChangeWait(0))
+	}
+	// Poll and Timeout reach the settings; zero keeps the defaults, and the
+	// zero Wait refreshes.
 	c := mustBuildConfig(t, New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Poll: time.Second, Timeout: time.Minute * 2})).settings
 	if c.Metadata.AgreementPoll != time.Second || c.Metadata.AgreementTimeout != 2*time.Minute || !c.Metadata.RefreshAfterAgreement {
 		t.Fatalf("schema change = %+v", c.Metadata)

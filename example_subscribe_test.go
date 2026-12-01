@@ -11,7 +11,6 @@ import (
 
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
-	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/event"
 	"github.com/scylladb/gocql/v2/metadata"
 )
@@ -31,7 +30,7 @@ func ExampleSession_WaitMetadata() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cfg, err := config.New(config.ScyllaV4, "localhost:9042").
-		WithSchemaChange(config.SchemaChange{Wait: cql.Some(config.SchemaChangeWaitNone)}).
+		WithSchemaChange(config.SchemaChange{Wait: config.SchemaChangeWaitNone}).
 		Build()
 	if err != nil {
 		log.Fatal(err)

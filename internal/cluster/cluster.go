@@ -317,6 +317,11 @@ type InternalClusterSettings struct {
 	//
 	// Default: false
 	DisableDriverConfigReporting bool
+	// NoSchemaChangeWait is set when a schema change does not wait for
+	// agreement (config.SchemaChangeWaitNone). MaxWaitSchemaAgreement still
+	// bounds Session.AwaitSchemaAgreement, but the configuration report
+	// gives 0, "do not wait".
+	NoSchemaChangeWait bool
 }
 
 // newClusterSettings generates a new config for the default cluster implementation.

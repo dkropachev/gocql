@@ -133,35 +133,34 @@ type Limits struct {
 
 // SchemaChangeWait is what a statement that changes the schema waits for
 // before it returns, as SchemaChange.Wait chooses. The zero
-// SchemaChangeWait is SchemaChangeWaitNone; the default, an unset
-// SchemaChange.Wait, is SchemaChangeWaitRefresh. Later releases may add
-// values, so a switch over them needs a default case.
+// SchemaChangeWait is SchemaChangeWaitRefresh, the default. Later releases
+// may add values, so a switch over them needs a default case.
 type SchemaChangeWait uint8
 
 const (
-	// SchemaChangeWaitNone returns as soon as the coordinator answers. Call
-	// gocql.Session.AwaitSchemaAgreement where agreement matters; schema
-	// events still reload metadata in the background.
-	SchemaChangeWaitNone SchemaChangeWait = iota
+	// SchemaChangeWaitRefresh waits for agreement and then reloads the
+	// changed keyspace's metadata, so Session.Metadata and routing see the
+	// change when the statement returns. It is the default.
+	SchemaChangeWaitRefresh SchemaChangeWait = iota
 	// SchemaChangeWaitAgreement waits for the nodes to agree on the schema,
 	// so a statement that uses the change on any node finds it.
 	SchemaChangeWaitAgreement
-	// SchemaChangeWaitRefresh waits for agreement and then reloads the
-	// changed keyspace's metadata, so Session.Metadata and routing see the
-	// change when the statement returns.
-	SchemaChangeWaitRefresh
+	// SchemaChangeWaitNone returns as soon as the coordinator answers. Call
+	// gocql.Session.AwaitSchemaAgreement where agreement matters; schema
+	// events still reload metadata in the background.
+	SchemaChangeWaitNone
 )
 
-// String returns "none", "agreement" or "refresh", or SchemaChangeWait(n)
+// String returns "refresh", "agreement" or "none", or SchemaChangeWait(n)
 // for a value it does not define.
 func (w SchemaChangeWait) String() string {
 	switch w {
-	case SchemaChangeWaitNone:
-		return "none"
-	case SchemaChangeWaitAgreement:
-		return "agreement"
 	case SchemaChangeWaitRefresh:
 		return "refresh"
+	case SchemaChangeWaitAgreement:
+		return "agreement"
+	case SchemaChangeWaitNone:
+		return "none"
 	default:
 		return fmt.Sprintf("SchemaChangeWait(%d)", uint8(w))
 	}

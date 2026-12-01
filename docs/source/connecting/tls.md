@@ -159,8 +159,9 @@ loaded. The source runs no goroutine: a dial checks the files when the
 interval, its last argument (zero means one minute), has passed since the last check, and compares their
 content, so Kubernetes secret volumes that swap a symlink are seen. A check that
 fails, such as a key that does not match its certificate yet, keeps the current
-files; `Err` reports it and the next due check retries. `Reload` checks
-immediately.
+files; `Err` reports it, the session logs it as a warning on the next dial
+(rate-limited, once per failed check), and the next due check retries.
+`Reload` checks immediately.
 
 A resumed connection does not send its client certificate again, and Go checks
 only the expiry and host name of the cached server certificate, not the current
@@ -170,7 +171,9 @@ identity or one verified under the old CA. Each node then needs one full
 handshake before tickets are reused.
 
 Any type with a `TLSConfig() *tls.Config` method is a source, for example one
-fed by Vault or cert-manager:
+fed by Vault or cert-manager. A source that also has an `Err() error` method,
+as `TLSFileSource` does, has each new non-nil error it reports logged as a
+warning when a connection is dialed:
 
 <!-- snippet
 var initial, next *tls.Config

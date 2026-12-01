@@ -190,7 +190,7 @@ func TestFraming(t *testing.T) {
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					session := createV2Session(t, func(c *config.ConfigBuilder) {
-						c.WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindSchema}}).WithSchemaChange(config.SchemaChange{Wait: cql.Some(config.SchemaChangeWaitNone)})
+						c.WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindSchema}}).WithSchemaChange(config.SchemaChange{Wait: config.SchemaChangeWaitNone})
 					})
 					defer session.Close()
 
@@ -222,7 +222,7 @@ func TestFraming(t *testing.T) {
 		// test_empty_sentinel_id_triggers_metadata_changed (scylladb/python-driver#770).
 		t.Run("ScyllaEmpty", func(t *testing.T) {
 			session := createV2Session(t, func(c *config.ConfigBuilder) {
-				c.WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindSchema}}).WithSchemaChange(config.SchemaChange{Wait: cql.Some(config.SchemaChangeWaitNone)})
+				c.WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindSchema}}).WithSchemaChange(config.SchemaChange{Wait: config.SchemaChangeWaitNone})
 			})
 			defer session.Close()
 			conn := getRandomConn(t, session)

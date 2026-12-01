@@ -122,9 +122,9 @@ package gocql
 package auth
 	var auth.ErrNotAllowed error
 	type auth.Exchange interface
-		auth.Exchange method Challenge(context.Context, cql.Nullable[[]byte]) (cql.Nullable[[]byte], error)
+		auth.Exchange method Challenge(ctx context.Context, challenge cql.Nullable[[]byte]) (cql.Nullable[[]byte], error)
 		auth.Exchange method Close()
-		auth.Exchange method Success(context.Context, cql.Nullable[[]byte]) error
+		auth.Exchange method Success(ctx context.Context, message cql.Nullable[[]byte]) error
 	func auth.Password(username string, password string, allowed ...string) auth.Provider
 	const auth.PasswordAuthenticator untyped string = "org.apache.cassandra.auth.PasswordAuthenticator"
 	func auth.PasswordFunc(get func(ctx context.Context) (user string, password string, err error), allowed ...string) auth.Provider
@@ -211,6 +211,7 @@ package config
 	func config.New(dialect config.Dialect, contactPoints ...string) *config.ConfigBuilder
 	func config.NewProfile() *config.ProfileBuilder
 	func config.NewTLSFileSource(base *crypto/tls.Config, files config.TLSFiles, interval time.Duration) (*config.TLSFileSource, error)
+	func config.Off() cql.Option[time.Duration]
 	func config.ParseDialect(s string) (config.Dialect, error)
 	type config.PerHost struct
 		config.PerHost field Connections int
@@ -255,15 +256,15 @@ package config
 		config.SchemaAgreementHosts method (T) String() string
 	const config.SchemaAgreementUpHosts config.SchemaAgreementHosts = 0
 	type config.SchemaChange struct
-		config.SchemaChange field Wait cql.Option[config.SchemaChangeWait]
+		config.SchemaChange field Wait config.SchemaChangeWait
 		config.SchemaChange field Hosts config.SchemaAgreementHosts
 		config.SchemaChange field Poll time.Duration
 		config.SchemaChange field Timeout time.Duration
 	type config.SchemaChangeWait uint8
 		config.SchemaChangeWait method (T) String() string
 	const config.SchemaChangeWaitAgreement config.SchemaChangeWait = 1
-	const config.SchemaChangeWaitNone config.SchemaChangeWait = 0
-	const config.SchemaChangeWaitRefresh config.SchemaChangeWait = 2
+	const config.SchemaChangeWaitNone config.SchemaChangeWait = 2
+	const config.SchemaChangeWaitRefresh config.SchemaChangeWait = 0
 	const config.ScyllaV4 config.Dialect = 1
 	type config.Socket struct
 		config.Socket field LocalAddress net/netip.Addr
@@ -1308,7 +1309,7 @@ package endpoint
 		endpoint.Backoff field Min time.Duration
 		endpoint.Backoff field Max time.Duration
 		endpoint.Backoff field MaxAttempts int
-		endpoint.Backoff field Jitter bool
+		endpoint.Backoff field NoJitter bool
 		endpoint.Backoff method (T) Delay(attempt int) (time.Duration, bool)
 	const endpoint.ConvictionControl endpoint.ConvictionSource = 1
 	type endpoint.ConvictionEvent struct
@@ -1338,7 +1339,7 @@ package endpoint
 		endpoint.DialerFunc method (T) DialContext(ctx context.Context, target endpoint.DialTarget) (net.Conn, error)
 	func endpoint.MapTranslator(addrs map[net/netip.Addr]net/netip.Addr) endpoint.Translator
 	type endpoint.Peer struct
-		endpoint.Peer field RPCAddress net/netip.Addr
+		endpoint.Peer field RPCAddress net/netip.AddrPort
 		endpoint.Peer field BroadcastAddress net/netip.Addr
 		endpoint.Peer field ListenAddress net/netip.Addr
 		endpoint.Peer field PreferredIP net/netip.Addr
@@ -1346,7 +1347,6 @@ package endpoint
 		endpoint.Peer field Rack string
 		endpoint.Peer field HostID cql.UUID
 		endpoint.Peer field Port uint16
-		endpoint.Peer field TLSPort uint16
 		endpoint.Peer field ShardAwarePort uint16
 		endpoint.Peer field ShardAwarePortTLS uint16
 	const endpoint.PortCQL endpoint.PortKind = 1

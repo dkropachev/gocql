@@ -2135,9 +2135,9 @@ requires that exact coordinator host identity to report successfully, even if a
 later topology excludes or temporarily loses it; absence cannot count as
 agreement. Manual agreement does not refresh metadata.
 `ConfigBuilder.WithSchemaChange`'s `SchemaChange.Wait` chooses what a
-successful DDL waits for: `SchemaChangeWaitNone`, `SchemaChangeWaitAgreement`,
-or `SchemaChangeWaitRefresh` (the default, when unset), agreement and then a metadata
-refresh. Automatic agreement/refresh runs within the original operation context; failure reports
+successful DDL waits for: `SchemaChangeWaitRefresh` (the zero value and default),
+agreement and then a metadata refresh, `SchemaChangeWaitAgreement`, or
+`SchemaChangeWaitNone`. Automatic agreement/refresh runs within the original operation context; failure reports
 that the DDL already succeeded and never retries the successful DDL.
 
 Session.Close atomically rejects new session work, sets Closed()==true, cancels
@@ -2164,9 +2164,13 @@ are: `WithTLS(config.TLS)`, `WithSocket(config.Socket)`,
 `WithStartup(config.Startup)`. Each call replaces the whole setting, the zero
 value is the default, a zero field keeps its default, and a field whose zero
 is a value of its own is a `cql.Option` (`Heartbeat.Interval`, `Metadata.Refresh`,
-`Metadata.ServerTimeout`, `Metadata.Mode`, `SchemaChange.Wait`, and the
+`Metadata.ServerTimeout`, `Metadata.Mode`, and the
 `Socket` options, where a set option is required of a custom dialer's
-connection and an unset one applied best-effort). Cross rules are checked
+connection and an unset one applied best-effort). `config.Off()` is the set
+zero duration, `cql.Some(time.Duration(0))`, that turns off a heartbeat,
+periodic refresh, server timeout, TCP keepalive or an `execopt.Options`
+timeout; it does not fit `Socket.Linger`, whose set zero resets connections
+on close. Cross rules are checked
 within the one value, and the error's `Field` names the setter and its
 message the field. An on/off setting takes a bool (`WithDiscovery(false)`),
 and a size or interval whose zero has no other meaning turns its feature off
@@ -2184,7 +2188,7 @@ error; a `cql.ValidationError`'s `Field` names the setter to fix and its
 message the limit. Correcting a setting clears the error on the next Build.
 Optional zero durations disable their budget. `Build` parses the contact
 points, rejecting one that holds a comma or whitespace (a list passed as one
-string), calls an auth provider's `Validate` when it implements
+string; `Field` "New" or "WithContactPoints", whichever passed them), calls an auth provider's `Validate` when it implements
 `auth.Validator` (`auth.Password` rejects credentials with NUL; `Field`
 "WithAuth"), and asks the reconnect
 policy for `Delay(1)` once, rejecting a negative delay. A setting the server
@@ -2215,7 +2219,7 @@ func (*ConfigBuilder) WithPool(Pool) *ConfigBuilder // PerShard or PerHost; nil:
 func (*ConfigBuilder) WithConnectRetry(endpoint.ReconnectPolicy) *ConfigBuilder // nil: Connect tries once
 func (*ConfigBuilder) WithTLS(TLS) *ConfigBuilder               // zero: plaintext
 func (*ConfigBuilder) WithSocket(Socket) *ConfigBuilder         // zero: the defaults
-func (*ConfigBuilder) WithHeartbeat(Heartbeat) *ConfigBuilder   // zero: 30s interval and timeout; Interval cql.Some(0): off
+func (*ConfigBuilder) WithHeartbeat(Heartbeat) *ConfigBuilder   // zero: 30s interval and timeout; Interval Off(): off
 func (*ConfigBuilder) WithMetadata(Metadata) *ConfigBuilder     // zero: the defaults
 func (*ConfigBuilder) WithSchemaChange(SchemaChange) *ConfigBuilder // zero: the defaults
 func (*ConfigBuilder) WithStartup(Startup) *ConfigBuilder       // zero: the defaults
@@ -2255,8 +2259,8 @@ type Metadata struct {
     IgnoreEvents           []event.Kind
 }
 type SchemaChange struct {
-    Wait          cql.Option[SchemaChangeWait] // unset: SchemaChangeWaitRefresh
-    Poll, Timeout time.Duration                // 0: 200ms, 60s
+    Wait          SchemaChangeWait // zero: SchemaChangeWaitRefresh
+    Poll, Timeout time.Duration    // 0: 200ms, 60s
 }
 type Startup struct{ ApplicationName, ApplicationVersion, ClientID, CQLVersion string } // CQLVersion "": 3.0.0
 type Pool interface{ /* sealed: PerShard, PerHost */ }
@@ -2269,6 +2273,7 @@ type PerShard struct {
 type PerHost struct{ Connections int } // 0: 1; never the shard-aware port
 type PortRange struct{ First, Last uint16 }
 func NewProfile() *ProfileBuilder
+func Off() cql.Option[time.Duration] // cql.Some(time.Duration(0))
 func NewTLSFileSource(base *tls.Config, files TLSFiles, interval time.Duration) (*TLSFileSource, error) // 0: one minute
 type ClientRoute struct { ConnectionID, Hostname string }
 
@@ -2307,7 +2312,7 @@ connection; open connections keep theirs, and a nil result
 fails the dial. Build validates the source's config at that time. `TLSFileSource` (`NewTLSFileSource(base, TLSFiles, interval)`) loads the client
 certificate/key and CA from files over base, fails if they cannot be loaded,
 and rechecks them during a dial once interval has passed, keeping the current
-files when a check fails. Context-taking hooks honor cancellation; synchronous callbacks are
+files when a check fails; a session logs a rate-limited warning on a dial whose source reports a new error from an `Err() error` method, as `TLSFileSource` does. Context-taking hooks honor cancellation; synchronous callbacks are
 prompt/nonblocking and cannot reenter blocking Close/Wait. Client
 routes supply per-connection-ID endpoint overrides and disable advanced shard
 awareness (shard selection by source port through the shard-aware port), which
@@ -2425,10 +2430,11 @@ type Resolver interface {
     LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
 type Peer struct {
-    RPCAddress, BroadcastAddress, ListenAddress, PreferredIP netip.Addr
-    Datacenter, Rack string
-    HostID cql.UUID
-    Port, TLSPort, ShardAwarePort, ShardAwarePortTLS uint16 // TLSPort: config.TLS.Port
+    RPCAddress                                   netip.AddrPort // rpc_address and Port, as metadata.HostSnapshot.RPCAddress
+    BroadcastAddress, ListenAddress, PreferredIP netip.Addr
+    Datacenter, Rack                             string
+    HostID                                       cql.UUID
+    Port, ShardAwarePort, ShardAwarePortTLS      uint16 // a PortTLS addr carries config.TLS.Port
 }
 type Translator interface {
     Translate(ctx context.Context, peer Peer, addr netip.AddrPort, kind PortKind) (Address, error)
@@ -2438,10 +2444,10 @@ type PortKind uint8 // PortCQL, PortTLS, PortShardAware, PortShardAwareTLS
 type Address struct { Host string; Port uint16 } // Host: an IP address or a DNS name
 func AddressOf(netip.AddrPort) Address
 func (Address) String() string
-type Backoff struct { // a ReconnectPolicy; the default is {time.Second, 32 * time.Second, 0, true}
+type Backoff struct { // a ReconnectPolicy; the zero Backoff is the default
     Min, Max    time.Duration // 0: 1s, 32s
     MaxAttempts int           // 0: unlimited
-    Jitter      bool          // a delay from half the computed one up to it
+    NoJitter    bool          // the computed delay, not one from half of it up to it
 }
 
 // package auth
@@ -2454,8 +2460,8 @@ type Provider interface {
     Start(ctx context.Context, host metadata.HostSnapshot, authenticator string) (Exchange, cql.Nullable[[]byte], error)
 }
 type Exchange interface {
-    Challenge(context.Context, cql.Nullable[[]byte]) (cql.Nullable[[]byte], error)
-    Success(context.Context, cql.Nullable[[]byte]) error
+    Challenge(ctx context.Context, challenge cql.Nullable[[]byte]) (cql.Nullable[[]byte], error)
+    Success(ctx context.Context, message cql.Nullable[[]byte]) error
     Close()
 }
 type Validator interface{ Validate() error } // called once by Build

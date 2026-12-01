@@ -60,6 +60,7 @@ func InternalConnectCluster(ctx context.Context, config implSettings.Config, ini
 	legacy.DisableInitialHostLookup = !config.Metadata.InitialDiscovery
 	legacy.MetadataSchemaRequestTimeout = config.Metadata.RequestTimeout
 	legacy.MaxWaitSchemaAgreement = config.Metadata.AgreementTimeout
+	legacy.NoSchemaChangeWait = !config.Metadata.AutomaticAgreement
 	legacy.Events.DisableNodeStatusEvents = !config.Metadata.StatusEvents
 	legacy.Events.DisableTopologyEvents = !config.Metadata.TopologyEvents
 	legacy.Events.DisableSchemaEvents = !config.Metadata.SchemaEvents
@@ -95,7 +96,7 @@ func InternalConnectCluster(ctx context.Context, config implSettings.Config, ini
 			return err == nil && config.HostFilter(snapshot)
 		})
 	}
-	hostDialer := &transport.InternalV2TLSHostDialer{InternalConfig: config.Connectivity()}
+	hostDialer := &transport.InternalV2TLSHostDialer{InternalConfig: config.Connectivity(), InternalLogger: config.Logger}
 	legacy.HostDialer = hostDialer
 	var typedSession *Core
 	if config.TLSFallback {

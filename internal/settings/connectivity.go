@@ -10,6 +10,7 @@ import "github.com/scylladb/gocql/v2/internal/connectivity"
 func (c Config) Connectivity() connectivity.Config {
 	return connectivity.Config{
 		ContactPoints:       c.ContactPoints,
+		ContactSetter:       c.ContactSetter(),
 		Protocol:            c.Protocol,
 		ConnectTimeout:      c.ConnectTimeout,
 		DNSTimeout:          c.DNSTimeout,

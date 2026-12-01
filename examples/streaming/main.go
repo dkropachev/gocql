@@ -55,10 +55,14 @@ func run() (resultErr error) {
 	serverName := flag.String("server-name", "", "TLS server DNS identity")
 	uri := flag.String("tls-uri", "", "explicit TLS URI identity instead of DNS")
 	flag.Parse()
-	builder := config.New(d, strings.Split(*hosts, ",")...).
+	contactPoints := strings.Split(*hosts, ",")
+	for i, host := range contactPoints {
+		contactPoints[i] = strings.TrimSpace(host)
+	}
+	builder := config.New(d, contactPoints...).
 		WithPool(config.PerHost{Connections: 1}).
-		WithHeartbeat(config.Heartbeat{Interval: cql.Some(time.Duration(0))}).
-		WithMetadata(config.Metadata{Refresh: cql.Some(time.Duration(0))})
+		WithHeartbeat(config.Heartbeat{Interval: config.Off()}).
+		WithMetadata(config.Metadata{Refresh: config.Off()})
 	if *password == "" {
 		*password = os.Getenv("GOCQL_PASSWORD")
 	}

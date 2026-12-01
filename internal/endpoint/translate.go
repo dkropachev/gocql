@@ -45,7 +45,7 @@ func InternalPeerOf(h *HostInfo) endpoint.Peer {
 		HostID:            s.InternalHostId,
 		Datacenter:        s.InternalDataCenter,
 		Rack:              s.InternalRack,
-		RPCAddress:        InternalNetIPAddr(s.InternalRpcAddress),
+		RPCAddress:        peerRPCAddress(s.InternalRpcAddress, s.InternalPort),
 		BroadcastAddress:  InternalNetIPAddr(s.InternalBroadcastAddress),
 		ListenAddress:     InternalNetIPAddr(s.InternalListenAddress),
 		PreferredIP:       InternalNetIPAddr(s.InternalPreferredIP),
@@ -53,6 +53,15 @@ func InternalPeerOf(h *HostInfo) endpoint.Peer {
 		ShardAwarePort:    s.InternalScyllaFeatures.ShardAwarePort(),
 		ShardAwarePortTLS: s.InternalScyllaFeatures.ShardAwarePortTLS(),
 	}
+}
+
+// peerRPCAddress is a node's rpc_address with its CQL port, or the zero
+// AddrPort when it advertises no valid one.
+func peerRPCAddress(ip net.IP, port int) netip.AddrPort {
+	if !InternalValidIpAddr(ip) {
+		return netip.AddrPort{}
+	}
+	return netip.AddrPortFrom(InternalNetIPAddr(ip), uint16(port))
 }
 
 // InternalNetIPAddr converts ip, unmapping IPv4-in-IPv6. Nil is the zero Addr.
@@ -227,9 +236,7 @@ func InternalDialEndpoint(ctx context.Context, host *HostInfo, kind endpoint.Por
 		return netip.AddrPort{}, "", nil
 	}
 	addr := netip.AddrPortFrom(InternalNetIPAddr(connectIP), port)
-	peer := InternalPeerOf(host)
-	peer.TLSPort = tlsPort
-	translated, name, err := InternalTranslateAddressPort(ctx, t.Translator, t, peer, addr, stored, kind, t.Logger)
+	translated, name, err := InternalTranslateAddressPort(ctx, t.Translator, t, InternalPeerOf(host), addr, stored, kind, t.Logger)
 	if err != nil {
 		return netip.AddrPort{}, "", err
 	}
