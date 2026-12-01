@@ -246,6 +246,7 @@ package config
 	const config.SchemaChangeWaitNone config.SchemaChangeWait = 2
 	const config.SchemaChangeWaitRefresh config.SchemaChangeWait = 0
 	const config.ScyllaV4 config.Dialect = 1
+	func config.ServerTimestamps() func() time.Time
 	const config.SnappyCompression config.Compression = 2
 	type config.Socket struct
 		config.Socket field LocalAddress net/netip.Addr
@@ -1367,6 +1368,9 @@ package endpoint
 		endpoint.ReconnectFunc method (T) Delay(attempt int) (time.Duration, bool)
 	type endpoint.ReconnectPolicy interface
 		endpoint.ReconnectPolicy method Delay(attempt int) (time.Duration, bool)
+	type endpoint.ReportingTLSSource interface
+		endpoint.ReportingTLSSource method Err() error
+		endpoint.ReportingTLSSource method TLSConfig() *crypto/tls.Config
 	type endpoint.Resolver interface
 		endpoint.Resolver method LookupNetIP(ctx context.Context, network string, host string) ([]net/netip.Addr, error)
 	type endpoint.SimpleConvictionPolicy struct
