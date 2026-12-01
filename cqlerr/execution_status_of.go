@@ -229,7 +229,7 @@ type ExecutionError struct {
 	// the CQL text.
 	Statement string
 	// Keyspace and Table name the table of the request's statement, as
-	// retry.Attempt.Keyspace and Table do, when the driver knows it: from a
+	// retry.Attempt.Routing.Keyspace and Table do, when the driver knows it: from a
 	// prepared statement's metadata; an unprepared statement may report
 	// only the keyspace it was sent with. A batch reports those of the
 	// member it routes by. Unlike Statement they are set whatever
@@ -247,7 +247,7 @@ type ExecutionError struct {
 	// or the session default. Retryable reads it.
 	Idempotent bool
 	// StatementKind classifies the request's statement, or a batch's
-	// statements together, as retry.Attempt.StatementKind does:
+	// statements together, as retry.Attempt.Routing.StatementKind does:
 	// cql.ConditionalStatement when it is a lightweight transaction. A
 	// SERIAL or LOCAL_SERIAL read reports its own kind, OrdinaryStatement,
 	// though the driver routes it as a conditional statement.

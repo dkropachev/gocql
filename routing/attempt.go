@@ -75,6 +75,12 @@ type AttemptStart struct {
 	// span's server.address and server.port take it, and is the zero
 	// AddrPort for a Unix socket connection.
 	AddrPort netip.AddrPort
+	// Routing describes the attempt's request for routing, as
+	// observe.RequestStart.Routing does, so that a Learner, an observer or
+	// a retry policy can tell requests apart by table, token, statement
+	// kind or consistency. Its Consistency is the request's; Consistency
+	// below is the one the attempt uses, which a retry may have changed.
+	Routing Info
 	// HostID is the ID of the host the attempt was sent to.
 	HostID cql.UUID
 	// ShardID is the shard of the connection the attempt was sent on, set
@@ -108,10 +114,6 @@ type AttemptStart struct {
 type AttemptEvent struct {
 	// Err is the attempt's error, or nil when it succeeded.
 	Err error
-	// Routing describes the attempt's request for routing, as
-	// observe.RequestStart.Routing does, so that a Learner can tell
-	// requests apart by table, token or consistency.
-	Routing Info
 	// Finished is when the attempt's response or failure arrived, or when
 	// the request stopped waiting for it.
 	Finished time.Time

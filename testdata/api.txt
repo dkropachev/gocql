@@ -1856,14 +1856,13 @@ package retry
 	type retry.Attempt struct
 		retry.Attempt field Context context.Context
 		retry.Attempt field Err error
-		retry.Attempt field Keyspace string
-		retry.Attempt field Table string
 		retry.Attempt field AttemptStart routing.AttemptStart
 		retry.Attempt field Started time.Time
 		retry.Attempt field Address string
 		retry.Attempt field Datacenter string
 		retry.Attempt field Rack string
 		retry.Attempt field AddrPort net/netip.AddrPort
+		retry.Attempt field Routing routing.Info
 		retry.Attempt field HostID cql.UUID
 		retry.Attempt field ShardID cql.Option[uint32]
 		retry.Attempt field RequestID uint64
@@ -1875,7 +1874,6 @@ package retry
 		retry.Attempt field InFlight int
 		retry.Attempt field AttemptsStarted int
 		retry.Attempt field Idempotent bool
-		retry.Attempt field StatementKind cql.StatementKind
 		retry.Attempt field Batch cql.Option[cql.BatchKind]
 		retry.Attempt field ExecutionStatus cqlerr.ExecutionStatus
 		retry.Attempt field Elapsed time.Duration
@@ -1911,14 +1909,12 @@ package retry
 	const retry.Same retry.Action = 1
 	type retry.Speculation struct
 		retry.Speculation field Context context.Context
-		retry.Speculation field Keyspace string
-		retry.Speculation field Table string
+		retry.Speculation field Routing routing.Info
 		retry.Speculation field AttemptsStarted int
 		retry.Speculation field Elapsed time.Duration
 		retry.Speculation field LatencyP50 time.Duration
 		retry.Speculation field LatencyP95 time.Duration
 		retry.Speculation field LatencyP99 time.Duration
-		retry.Speculation field Consistency cql.Consistency
 	type retry.SpeculationPolicy interface
 		retry.SpeculationPolicy method Delay(s retry.Speculation) (time.Duration, bool)
 	type retry.SpeculationPolicyFunc func(retry.Speculation) (time.Duration, bool)
@@ -1926,10 +1922,8 @@ package retry
 	const retry.Stop retry.Action = 0
 
 package routing
-	func routing.AppendReplicaRoutes(dst []metadata.Route, info routing.Info, snapshot *metadata.Snapshot) []metadata.Route
 	type routing.AttemptEvent struct
 		routing.AttemptEvent field Err error
-		routing.AttemptEvent field Routing routing.Info
 		routing.AttemptEvent field Finished time.Time
 		routing.AttemptEvent field AttemptStart routing.AttemptStart
 		routing.AttemptEvent field Started time.Time
@@ -1937,6 +1931,7 @@ package routing
 		routing.AttemptEvent field Datacenter string
 		routing.AttemptEvent field Rack string
 		routing.AttemptEvent field AddrPort net/netip.AddrPort
+		routing.AttemptEvent field Routing routing.Info
 		routing.AttemptEvent field HostID cql.UUID
 		routing.AttemptEvent field ShardID cql.Option[uint32]
 		routing.AttemptEvent field RequestID uint64
@@ -1956,6 +1951,7 @@ package routing
 		routing.AttemptStart field Datacenter string
 		routing.AttemptStart field Rack string
 		routing.AttemptStart field AddrPort net/netip.AddrPort
+		routing.AttemptStart field Routing routing.Info
 		routing.AttemptStart field HostID cql.UUID
 		routing.AttemptStart field ShardID cql.Option[uint32]
 		routing.AttemptStart field RequestID uint64
@@ -1975,6 +1971,13 @@ package routing
 	func routing.ConcatPlans(plans ...routing.Plan) routing.Plan
 	func routing.FilterHosts(p routing.Policy, keep func(m *metadata.Snapshot, h metadata.HostSnapshot) bool) routing.Policy
 	func routing.FilterPlan(plan routing.Plan, keep func(metadata.Route) bool) routing.Plan
+	type routing.Forward struct
+		routing.Forward field Policy routing.Policy
+		routing.Forward method (T) Fallback(routing.Info, *metadata.Snapshot) routing.Plan
+		routing.Forward method (T) Learn(e routing.AttemptEvent)
+		routing.Forward method (T) Pick(routing.Info, *metadata.Snapshot) (metadata.Route, bool)
+		routing.Forward method (T) Uses(m *metadata.Snapshot, h metadata.HostSnapshot) bool
+		routing.Forward method (T) Validate(m *metadata.Snapshot) error
 	func routing.HostPlan(snapshot *metadata.Snapshot) routing.Plan
 	type routing.HostSelector interface
 		routing.HostSelector method Uses(m *metadata.Snapshot, h metadata.HostSnapshot) bool

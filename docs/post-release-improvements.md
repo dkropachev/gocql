@@ -231,3 +231,18 @@ statement is prepared; a custom `Codec[T]` only gets `CheckType` and runs
 its checks per value. A `TypeCompiler[T]` interface, returning a codec
 compiled for one `DataType`, would let application codecs do the same.
 Deferred because it is speed, not correctness, and adds API only.
+
+## A per-datacenter ring builder in routingtest
+
+`routingtest.Ring` places replicas as `SimpleStrategy` does; a test of
+`NetworkTopologyStrategy` placement lists its ranges by hand. A
+`RingByDatacenter(factors map[string]int, tokens)` would build them.
+Deferred by the eighteenth API review pass as a compatible addition.
+
+## Per-table latency for speculation
+
+`retry.Speculation` carries the session's latency percentiles, so a policy
+that speculates after a table's own p99 keeps its own histogram, fed from a
+`routing.Learner`. Per-table percentiles in `Speculation` would spare it,
+at the cost of a histogram per table in the session. Deferred by the
+eighteenth API review pass as a compatible addition.

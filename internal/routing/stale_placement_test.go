@@ -6,6 +6,7 @@ package routing
 import (
 	"errors"
 	"math"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -47,7 +48,7 @@ func staleTabletSnapshot(signal *atomic.Uint64) *MetadataSnapshot {
 // TestStalePlacementPublicLookups is the regression test for public lookups
 // on a snapshot whose placement epoch the session moved past, as it does
 // when more than 1024 tablet hints are pending (internal/cluster's
-// QueueTabletFeedback): Replicas, ReplicaRoutes, AppendReplicaRoutes and
+// QueueTabletFeedback): Replicas, ReplicaRoutes and
 // TokenRanges answered from no placement at all, for every snapshot the
 // application held, until the next publication. They answer from the
 // snapshot's own tablets; only the built-in plan skips them.
@@ -61,11 +62,8 @@ func TestStalePlacementPublicLookups(t *testing.T) {
 		if err != nil || len(replicas) != 2 || replicas[0].Host.HostID != (cql.UUID{15: 1}) || replicas[0].ShardID != cql.Some[uint32](2) {
 			t.Fatalf("%s: Replicas = %v, %v", when, replicas, err)
 		}
-		if routes := routing.AppendReplicaRoutes(nil, info, m.Public()); len(routes) != 2 || routes[1].ShardID() != cql.Some[uint32](3) {
+		if routes := slices.Collect(routing.ReplicaRoutes(info, m.Public())); len(routes) != 2 || routes[1].ShardID() != cql.Some[uint32](3) {
 			t.Fatalf("%s: replica routes = %v", when, routes)
-		}
-		if routes := routing.AppendReplicaRoutes(make([]metadata.Route, 0, 4), info, m.Public()); len(routes) != 2 {
-			t.Fatalf("%s: AppendReplicaRoutes = %v", when, routes)
 		}
 		ranges, complete, err := m.Public().TokenRanges("ks", "t")
 		if err != nil || len(ranges) != 1 || ranges[0].End != 100 || complete {

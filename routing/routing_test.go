@@ -60,9 +60,6 @@ func TestWithoutSession(t *testing.T) {
 		t.Error("Fallback found a route without a session")
 	}
 	p.Learn(routing.AttemptEvent{})
-	if r := routing.AppendReplicaRoutes(nil, routing.Info{}, nil); r != nil {
-		t.Errorf("AppendReplicaRoutes = %v", r)
-	}
 	for r := range routing.ReplicaRoutes(routing.Info{Keyspace: "ks", Table: "t", Token: cql.Some(int64(1))}, nil) {
 		t.Errorf("ReplicaRoutes found %v without a session", r)
 	}
@@ -122,13 +119,14 @@ func TestPlanFunc(t *testing.T) {
 // TestAttemptFailureMirrorsAttemptStart checks that cqlerr.AttemptFailure,
 // which cannot embed AttemptStart because routing imports cqlerr, has each
 // of its fields under the same name and type, so the two cannot drift apart.
-// Started is the one exception: AttemptFailure reports the attempt's Latency
-// instead.
+// Started and Routing are the exceptions: AttemptFailure reports the
+// attempt's Latency instead, and its request's routing, the same for every
+// attempt, is the ExecutionError's (Keyspace, Table, StatementKind).
 func TestAttemptFailureMirrorsAttemptStart(t *testing.T) {
 	start := reflect.TypeFor[routing.AttemptStart]()
 	failure := reflect.TypeFor[cqlerr.AttemptFailure]()
 	for field := range start.Fields() {
-		if field.Name == "Started" {
+		if field.Name == "Started" || field.Name == "Routing" {
 			continue
 		}
 		mirror, ok := failure.FieldByName(field.Name)

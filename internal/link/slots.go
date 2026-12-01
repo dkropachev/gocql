@@ -165,15 +165,12 @@ var (
 	// nil argument given to a routing combinator, such as FilterHosts, or to
 	// one it wraps, and nil for any other policy. Package routing fills it.
 	PolicyArgumentError = NewSlot("routing.argumentError")
-	// ReplicaRoutes holds func(dst []metadata.Route, *metadata.Snapshot,
-	// routing.Info) []metadata.Route, which appends to dst.
-	ReplicaRoutes = NewSlot("routing.replicaRoutes")
 	// ReplicaTargets holds func(*metadata.Snapshot, routing.Info)
 	// []metadata.Target: the replicas of the request's token, in placement
 	// order, as the snapshot holds them, read-only.
 	ReplicaTargets = NewSlot("routing.replicaTargets")
 	// ReplicaTargetRoute holds func(*metadata.Snapshot, metadata.Target,
-	// token int64) (metadata.Route, bool): the route ReplicaRoutes gives a
+	// token int64) (metadata.Route, bool): the route routing.ReplicaRoutes gives a
 	// replica of the token, and false when the snapshot has no such host.
 	ReplicaTargetRoute = NewSlot("routing.replicaTargetRoute")
 	// RouteTo holds func(*metadata.Snapshot, cql.UUID) (metadata.Route,
@@ -183,7 +180,7 @@ var (
 	// a route to every host.
 	HostPlan = NewSlot("routing.hostPlan")
 	// ReplicaPlan holds func(*metadata.Snapshot, routing.Info)
-	// routing.Plan: a lazy plan of the routes ReplicaRoutes appends.
+	// routing.Plan: a lazy plan of the routes routing.ReplicaRoutes yields.
 	ReplicaPlan = NewSlot("routing.replicaPlan")
 	// PlanRoutes holds func(routing.Policy, routing.Info, *metadata.Snapshot)
 	// ([]metadata.Route, error): the routes a session tries for a request.

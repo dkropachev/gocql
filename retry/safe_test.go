@@ -15,6 +15,7 @@ import (
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/internal/runtimeerrors"
 	"github.com/scylladb/gocql/v2/retry"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 // attempt builds the Attempt the driver passes for err: the error as an
@@ -22,7 +23,7 @@ import (
 // status the driver derives.
 func attempt(err error, sent bool, idempotent bool) retry.Attempt {
 	err = runtimeerrors.NewQueryError(runtimeerrors.QueryErrorState{InternalErr: err, InternalPotentiallyExecuted: sent})
-	return retry.Attempt{Err: err, Attempt: 1, Idempotent: idempotent, StatementKind: cql.OrdinaryStatement, ExecutionStatus: cqlerr.ExecutionStatusOf(err)}
+	return retry.Attempt{Err: err, Attempt: 1, Idempotent: idempotent, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}, ExecutionStatus: cqlerr.ExecutionStatusOf(err)}
 }
 
 // TestSafe pins retry.Safe's decision for every class of failure, for
@@ -145,12 +146,12 @@ func TestSafe(t *testing.T) {
 			{cqlerr.CodeOverloaded, retry.Next},
 			{cqlerr.CodeBootstrapping, retry.Next},
 		} {
-			a := retry.Attempt{Err: fmt.Errorf("wrapped: %w", codeError{tc.code}), Attempt: 1, StatementKind: cql.OrdinaryStatement, ExecutionStatus: cqlerr.NotExecuted}
+			a := retry.Attempt{Err: fmt.Errorf("wrapped: %w", codeError{tc.code}), Attempt: 1, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}, ExecutionStatus: cqlerr.NotExecuted}
 			if got := (retry.Safe{}).Decide(a); got.Action != tc.want {
 				t.Errorf("%v: %v, want %v", tc.code, got.Action, tc.want)
 			}
 		}
-		a := retry.Attempt{Err: codeError{cqlerr.CodeServer}, Attempt: 1, Idempotent: true, StatementKind: cql.OrdinaryStatement, ExecutionStatus: cqlerr.MaybeExecuted}
+		a := retry.Attempt{Err: codeError{cqlerr.CodeServer}, Attempt: 1, Idempotent: true, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}, ExecutionStatus: cqlerr.MaybeExecuted}
 		if got := (retry.Safe{}).Decide(a); got.Action != retry.Next {
 			t.Errorf("idempotent server error: %v, want next", got.Action)
 		}
@@ -182,7 +183,7 @@ func TestSafe(t *testing.T) {
 		} {
 			for _, kind := range []cql.StatementKind{cql.ConditionalStatement, cql.UnknownStatement} {
 				a := attempt(tc.err, tc.sent, true)
-				a.StatementKind = kind
+				a.Routing.StatementKind = kind
 				if tc.sent && a.ExecutionStatus != cqlerr.MaybeExecuted && tc.want == retry.Stop {
 					t.Fatalf("%s: status %v, want maybe executed", tc.name, a.ExecutionStatus)
 				}
@@ -226,7 +227,7 @@ func TestSafe(t *testing.T) {
 			{"Unlogged/Conditional", unavailable, cql.Some(cql.UnloggedBatch), false, cql.ConditionalStatement, retry.Stop},
 		} {
 			a := attempt(tc.err, true, tc.idempotent)
-			a.Batch, a.StatementKind = tc.batch, tc.kind
+			a.Batch, a.Routing.StatementKind = tc.batch, tc.kind
 			if got := (retry.Safe{}).Decide(a); got.Action != tc.want {
 				t.Errorf("%s: %v, want %v", tc.name, got.Action, tc.want)
 			}

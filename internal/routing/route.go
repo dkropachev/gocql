@@ -137,7 +137,7 @@ func (p *hostPlan) Next() (Route, bool) {
 }
 
 // replicaTargets returns the replicas of info's token in placement order,
-// as AppendReplicaRoutes reads them: the snapshot's own slice, which the
+// as routing.ReplicaRoutes reads them: the snapshot's own slice, which the
 // caller must not modify.
 func (m *MetadataSnapshot) replicaTargets(info routing.Info) []Target {
 	if m == nil || !info.Token.Set || info.Keyspace == "" || info.Table == "" {
@@ -147,7 +147,7 @@ func (m *MetadataSnapshot) replicaTargets(info routing.Info) []Target {
 	return replicas
 }
 
-// replicaTargetRoute returns the route AppendReplicaRoutes gives replica t
+// replicaTargetRoute returns the route routing.ReplicaRoutes gives replica t
 // of token, and false when the snapshot has no host for it.
 func (m *MetadataSnapshot) replicaTargetRoute(t Target, token int64) (Route, bool) {
 	if m == nil {

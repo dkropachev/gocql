@@ -21,16 +21,17 @@ import (
 // could apply them twice; the driver then reports the attempt MaybeExecuted.
 // The rule holds on every server, ScyllaDB included: the driver does not rely
 // on the order in which a server checks a batch's partitions. It also holds
-// for a conditional batch, and for a batch whose Attempt.StatementKind is
-// UnknownStatement, which may be conditional and span partitions. A logged
-// batch is checked whole before its batch log is written, so it is retried.
+// for a conditional batch, and for a batch whose
+// Attempt.Routing.StatementKind is UnknownStatement, which may be
+// conditional and span partitions. A logged batch is checked whole before
+// its batch log is written, so it is retried.
 //
 // It retries in place a read timeout that had enough replicas but no data,
 // setting Decision.Replay for an ordinary statement, since a read changed
 // nothing, and an idempotent logged batch whose batch log write timed out.
 // It moves an idempotent request that is not a possible lightweight
-// transaction (Attempt.StatementKind is cql.OrdinaryStatement) on after a
-// coordinator server error. Every other server error stops. Any other
+// transaction (Attempt.Routing.StatementKind is cql.OrdinaryStatement) on
+// after a coordinator server error. Every other server error stops. Any other
 // failure moves on only when Attempt.Retryable holds: the error is
 // transient, and the attempt did not execute or the request is idempotent
 // and not a possible lightweight transaction. So a codec error or a closed
@@ -91,12 +92,12 @@ func (p Safe) Decide(a Attempt) Decision {
 		// ordinary statement is safe even when it is not marked
 		// idempotent. A possible lightweight transaction is left to the
 		// driver's rule: its read may be the Paxos round of a write.
-		return Decision{Action: Same, Replay: a.StatementKind == cql.OrdinaryStatement}
+		return Decision{Action: Same, Replay: a.Routing.StatementKind == cql.OrdinaryStatement}
 	}
 	if write, ok := errors.AsType[*cqlerr.WriteTimeoutError](a.Err); ok && a.Idempotent && write.WriteType == cqlerr.WriteTypeBatchLog {
 		return Decision{Action: Same}
 	}
-	if a.Idempotent && a.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeServer) {
+	if a.Idempotent && a.Routing.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeServer) {
 		return Decision{Action: Next}
 	}
 	if _, ok := errors.AsType[cqlerr.ServerError](a.Err); ok {

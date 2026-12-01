@@ -1318,7 +1318,7 @@ func (s *InternalSessionRuntime) beginAttempt(request *InternalExecutionRequest,
 		return started, nil
 	}
 	location := conn.InternalLocation()
-	end := request.InternalLogical.startAttempt(routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative})
+	end := request.InternalLogical.startAttempt(routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing})
 	return started, end
 }
 
@@ -1331,7 +1331,7 @@ func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionReques
 		requestID = request.InternalLogical.id
 	}
 	location := conn.InternalLocation()
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative}, Err: err, Routing: request.routing, CQLTraceID: responseTraceID(response)}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing}, Err: err, CQLTraceID: responseTraceID(response)}
 	event.Finished = time.Now()
 	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event)
@@ -1423,9 +1423,7 @@ func (s *InternalSessionRuntime) speculationDelay(ctx context.Context, request *
 		Context:         ctx,
 		AttemptsStarted: started,
 		Elapsed:         now.Sub(*first),
-		Keyspace:        request.routing.Keyspace,
-		Table:           request.routing.Table,
-		Consistency:     request.routing.Consistency,
+		Routing:         request.routing,
 		LatencyP50:      p50,
 		LatencyP95:      p95,
 		LatencyP99:      p99,

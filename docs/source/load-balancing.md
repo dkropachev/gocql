@@ -118,8 +118,8 @@ A policy may also implement two optional interfaces:
   fails for the session's default policy.
 - `routing.Learner`: `Learn` receives every attempt's outcome, a
   `routing.AttemptEvent`: the `routing.AttemptStart` the attempt began with,
-  embedded, the request's `routing.Info` as `Routing`, and its error,
-  latency and status. The session calls it on the attempt's goroutine as the
+  embedded, which holds the request's `routing.Info` as `Routing`, and its
+  error, latency and status. The session calls it on the attempt's goroutine as the
   attempt ends, so it must be cheap and must not block.
 
 Package `routing/routingtest` builds snapshots from hosts, schema, token
@@ -172,11 +172,12 @@ that owns the token when the host's sharding is known, in placement order on
 every call, since a conditional request must reach the same first replica
 each time), which read the
 snapshot one route per `Next` without copying its hosts, so a plan a request
-abandons after its first route costs little. `routing.Routes` collects a
-plan into a slice, `routing.ReplicaRoutes(info, m)` ranges over the replica
-routes without allocating, for a `Pick`, and `AppendReplicaRoutes` appends
-them to a buffer the policy reuses, one per concurrent call, as from a
-`sync.Pool`. `routing.RouteTo` gives one host,
+abandons after its first route costs little. `routing.Routes` ranges over a
+plan, and `slices.Collect(routing.Routes(plan))` collects it into a slice;
+`routing.ReplicaRoutes(info, m)` ranges over the replica routes without
+allocating, for a `Pick`, and `slices.AppendSeq(buf, routing.ReplicaRoutes(info, m))`
+appends them to a buffer the policy reuses, one per concurrent call, as from
+a `sync.Pool`. `routing.RouteTo` gives one host,
 or one shard of it, and `WithShardID` and `ShardOf` narrow a route.
 `Route.Datacenter` and `Route.Rack` name a route's locality, from the latest
 snapshot that indexed the host. `Snapshot.Locality()` returns the session's
@@ -424,6 +425,33 @@ func (p *skipFailed) Learn(e routing.AttemptEvent) {
 		p.failed.Delete(e.HostID)
 	}
 	p.Builtin.Learn(e)
+}
+```
+
+A wrapper of any other policy, such as one an application or a combinator
+built, embeds `routing.Forward` rather than the `routing.Policy` interface:
+an embedded interface promotes only `Pick` and `Fallback`, so the session
+would no longer validate the wrapped policy, feed its `Learn` or open pools
+only for the hosts it uses. `Forward`'s `Validate`, `Learn` and `Uses`
+forward to its `Policy` when it implements `Validator`, `Learner` and
+`HostSelector`, as the combinators do, and a `Forward` with a nil `Policy`
+fails `Validate` with a `cql.ValidationError`:
+
+```go
+// pinned sends every request first to one host, then follows the policy it
+// wraps, whose validation, learning and host selection it keeps.
+type pinned struct {
+	routing.Forward
+	host cql.UUID
+}
+
+func (p pinned) Pick(info routing.Info, m *metadata.Snapshot) (metadata.Route, bool) {
+	return routing.RouteTo(m, metadata.Target{HostID: p.host})
+}
+
+// pinnedThenLocal tries host first, then the default policy's routes.
+func pinnedThenLocal(host cql.UUID) routing.Policy {
+	return pinned{Forward: routing.Forward{Policy: routing.NewPolicy(routing.Options{})}, host: host}
 }
 ```
 

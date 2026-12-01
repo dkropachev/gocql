@@ -70,6 +70,54 @@ func (f *filterHostsPolicy) Uses(m *metadata.Snapshot, h metadata.HostSnapshot) 
 	return usesHost(f.policies[0], m, h) && f.keep(m, h)
 }
 
+// Forward is embedded by a policy that wraps another one, to forward the
+// optional interfaces to it: a struct that embeds a Policy interface
+// promotes only Pick and Fallback, so the session would no longer validate
+// the wrapped policy, feed it attempts or ask which hosts it uses. Embed
+// Forward instead, set its Policy, and override Pick, Fallback or any of
+// Forward's methods:
+//
+//	type pinned struct {
+//		routing.Forward
+//		host cql.UUID
+//	}
+//
+//	func (p pinned) Pick(info routing.Info, m *metadata.Snapshot) (metadata.Route, bool) {
+//		return routing.RouteTo(m, metadata.Target{HostID: p.host})
+//	}
+//
+// Validate, Learn and Uses forward to Policy when it implements Validator,
+// Learner and HostSelector, as FilterHosts, Prefer and Concat do. Its zero
+// value wraps no policy: its Validate fails with a *cql.ValidationError, so
+// that config.ConfigBuilder.Build and gocql.Session.CompileOptions reject
+// it.
+type Forward struct {
+	// Policy is the wrapped policy, which routes the requests the outer
+	// policy does not route itself.
+	Policy
+}
+
+// Validate fails when Policy is nil, or an argument of a combinator it
+// wraps, and otherwise validates Policy when it implements Validator.
+func (f Forward) Validate(m *metadata.Snapshot) error {
+	if f.Policy == nil {
+		return &cql.ValidationError{Field: "Forward.Policy", Err: errors.New("nil routing.Policy")}
+	}
+	if err := argumentError(f.Policy); err != nil {
+		return err
+	}
+	return combine(f.Policy).Validate(m)
+}
+
+// Learn feeds e to Policy when it implements Learner.
+func (f Forward) Learn(e AttemptEvent) { combine(f.Policy).Learn(e) }
+
+// Uses reports whether Policy uses h, as HostSelector describes: true when
+// Policy does not implement HostSelector.
+func (f Forward) Uses(m *metadata.Snapshot, h metadata.HostSnapshot) bool {
+	return usesHost(f.Policy, m, h)
+}
+
 // Prefer returns a policy that routes as p does, but tries the routes prefer
 // reports true for first, in p's order, and then p's other routes, in p's
 // order. Pick returns p's pick only when prefer accepts it, and otherwise
@@ -333,6 +381,9 @@ func init() {
 }
 
 var (
+	_ Validator    = Forward{}
+	_ Learner      = Forward{}
+	_ HostSelector = Forward{}
 	_ Validator    = (*preferPolicy)(nil)
 	_ Learner      = (*preferPolicy)(nil)
 	_ Validator    = (*concatPolicy)(nil)

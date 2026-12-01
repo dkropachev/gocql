@@ -10,9 +10,11 @@
 // wrapping a built-in one, or adapt a function that builds a plan with
 // PlanFunc, and test it on snapshots from package routing/routingtest.
 // HostPlan and ReplicaPlan give a policy lazy plans of a snapshot's hosts and
-// of a token's replicas; ReplicaRoutes, AppendReplicaRoutes and RouteTo give
-// it routes, and ConcatPlans, FilterPlan and Routes work on plans. PlanFor returns the routes a session
-// tries for a request under a policy. In a program that links no session,
+// of a token's replicas; ReplicaRoutes and RouteTo give it routes, and
+// ConcatPlans, FilterPlan and Routes work on plans. A policy that wraps
+// another one embeds Forward to keep the wrapped policy's validation,
+// learning and host selection. PlanFor returns the routes a session tries
+// for a request under a policy. In a program that links no session,
 // such as the tests of a policy library that do not import routingtest, the
 // built-in policies find no route and fail validation, those functions
 // return no routes, and PlanFor fails.
@@ -42,7 +44,10 @@ type Plan interface {
 // (execopt.Options.Target) goes there without consulting the policy. Methods
 // may be called concurrently.
 //
-// A Policy may also implement Validator, Learner and HostSelector.
+// A Policy may also implement Validator, Learner and HostSelector. A struct
+// that embeds a Policy interface to wrap it promotes only Pick and Fallback,
+// and so hides those from the session; embed Forward instead, which forwards
+// them to the wrapped policy.
 type Policy interface {
 	// Pick returns the first route, cheaply: without building a plan and
 	// without allocating. It returns false when it has no cheap answer, and
@@ -159,7 +164,8 @@ func SingleTarget(target metadata.Target) *Builtin {
 // first one. HostPlan is safe for concurrent use. It includes hosts the
 // session's host filter rejects (metadata.Route.Enabled) and hosts that are
 // down or have no connection (metadata.Route.Usable); a request skips a
-// route to a host the filter rejects. Routes collects it into a slice.
+// route to a host the filter rejects. Routes ranges over it, and
+// slices.Collect(Routes(plan)) collects it into a slice.
 func HostPlan(snapshot *metadata.Snapshot) Plan {
 	hostPlan, ok := link.Lookup[func(*metadata.Snapshot) Plan](link.HostPlan)
 	if !ok {
@@ -186,8 +192,8 @@ func HostPlan(snapshot *metadata.Snapshot) Plan {
 // returned, so a replica routed to any shard is not tried again, while a
 // replica routed to its shard is tried again on any shard of the host, as
 // the built-in policy's plan does. ReplicaRoutes yields the same routes
-// without allocating, for a policy's Pick, and AppendReplicaRoutes appends
-// them to a slice.
+// without allocating, for a policy's Pick; slices.AppendSeq appends them to a
+// slice a policy reuses.
 func ReplicaPlan(info Info, snapshot *metadata.Snapshot) Plan {
 	replicaPlan, ok := link.Lookup[func(*metadata.Snapshot, Info) Plan](link.ReplicaPlan)
 	if !ok {
@@ -199,7 +205,10 @@ func ReplicaPlan(info Info, snapshot *metadata.Snapshot) Plan {
 // ReplicaRoutes returns the routes of ReplicaPlan, in its order, as an
 // iterator that resolves one replica per step and allocates nothing, so
 // that a policy's Pick can look for a replica without building a plan or
-// a slice. Each loop over it reads the snapshot again.
+// a slice. Each loop over it reads the snapshot again. To append the routes
+// to a buffer reused across requests, use slices.AppendSeq; Pick and
+// Fallback may run concurrently, so a buffer must not be shared between
+// calls in flight: take one from a sync.Pool, for example.
 func ReplicaRoutes(info Info, snapshot *metadata.Snapshot) iter.Seq[metadata.Route] {
 	return func(yield func(metadata.Route) bool) {
 		targets, ok := link.Lookup[func(*metadata.Snapshot, Info) []metadata.Target](link.ReplicaTargets)
@@ -213,18 +222,6 @@ func ReplicaRoutes(info Info, snapshot *metadata.Snapshot) iter.Seq[metadata.Rou
 			}
 		}
 	}
-}
-
-// AppendReplicaRoutes appends the routes of ReplicaPlan, in its order, to
-// dst and returns the extended slice, so that a policy can reuse a buffer across
-// requests. Pick and Fallback may run concurrently, so a buffer must not be
-// shared between calls in flight: take one from a sync.Pool, for example.
-func AppendReplicaRoutes(dst []metadata.Route, info Info, snapshot *metadata.Snapshot) []metadata.Route {
-	replicaRoutes, ok := link.Lookup[func([]metadata.Route, *metadata.Snapshot, Info) []metadata.Route](link.ReplicaRoutes)
-	if !ok {
-		return dst
-	}
-	return replicaRoutes(dst, snapshot, info)
 }
 
 // RouteTo returns the route to target: to its shard when ShardID is set,

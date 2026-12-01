@@ -7,7 +7,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 // SpeculationPolicy schedules additional attempts of eligible executions.
@@ -94,8 +94,10 @@ type Speculation struct {
 	// another attempt started after it cannot help. It is nil only in the
 	// zero Speculation.
 	Context context.Context
-	// Keyspace and Table name the statement's table, when known.
-	Keyspace, Table string
+	// Routing describes the execution's request for routing, as
+	// routing.AttemptStart.Routing does: its keyspace, table, token,
+	// statement kind and consistency.
+	Routing routing.Info
 	// AttemptsStarted is the number of attempts started so far, speculative
 	// ones included.
 	AttemptsStarted int
@@ -105,6 +107,4 @@ type Speculation struct {
 	// percentiles, as metrics.Snapshot reports them, and zero until the
 	// session has measured enough requests.
 	LatencyP50, LatencyP95, LatencyP99 time.Duration
-	// Consistency is the execution's consistency level.
-	Consistency cql.Consistency
 }

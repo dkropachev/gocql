@@ -161,7 +161,7 @@ func TestSerialReadReportsOrdinaryKind(t *testing.T) {
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			if len(seen) != 1 || seen[0].StatementKind != cql.OrdinaryStatement {
+			if len(seen) != 1 || seen[0].Routing.StatementKind != cql.OrdinaryStatement {
 				t.Fatalf("attempts = %+v; want one of an ordinary statement", seen)
 			}
 			failure, ok := errors.AsType[*cqlerr.ExecutionError](err)
