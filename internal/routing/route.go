@@ -136,6 +136,32 @@ func (p *hostPlan) Next() (Route, bool) {
 	return Route{host: p.routes[k], shard: AnyShard}, true
 }
 
+// replicaTargets returns the replicas of info's token in placement order,
+// as AppendReplicaRoutes reads them: the snapshot's own slice, which the
+// caller must not modify.
+func (m *MetadataSnapshot) replicaTargets(info routing.Info) []Target {
+	if m == nil || !info.Token.Set || info.Keyspace == "" || info.Table == "" {
+		return nil
+	}
+	replicas, _ := m.placementReplicas(info.Keyspace, info.Table, info.Token.Value)
+	return replicas
+}
+
+// replicaTargetRoute returns the route AppendReplicaRoutes gives replica t
+// of token, and false when the snapshot has no host for it.
+func (m *MetadataSnapshot) replicaTargetRoute(t Target, token int64) (Route, bool) {
+	if m == nil {
+		return Route{}, false
+	}
+	x := m.routingIndex()
+	hosts := SnapshotData(m).InternalHosts
+	i, ok := x.host(t.HostID)
+	if !ok || i >= len(hosts) {
+		return Route{}, false
+	}
+	return replicaRoute(x.routes[i], t, &hosts[i], cql.Option[uint32]{}, token), true
+}
+
 // replicaPlan returns a plan of ReplicaRoutes(info) that resolves one
 // replica per Next, without building the routes up front.
 func (m *MetadataSnapshot) replicaPlan(info routing.Info) replicaPlan {

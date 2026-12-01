@@ -228,7 +228,7 @@ var validateRackLookup func()
 
 func (p *InternalRoutingPolicy) Validate(m *MetadataSnapshot) error {
 	if m == nil {
-		return cqltype.TypeValidation("routing", "missing metadata")
+		return cqltype.TypeValidation("Routing", "missing metadata")
 	}
 	// The index a snapshot publishes is never changed, so the last index
 	// that passed passes again. A miss validates the index in hand.
@@ -241,7 +241,7 @@ func (p *InternalRoutingPolicy) Validate(m *MetadataSnapshot) error {
 	}
 	if p.locality(idx).dc == "" {
 		if p.InternalOptions.Rack != "" {
-			return cqltype.TypeValidation("routing rack", "requires a datacenter: the policy and the session name none")
+			return cqltype.TypeValidation("Options.Rack", "requires a datacenter: the policy and the session name none")
 		}
 		return nil
 	}
@@ -257,23 +257,37 @@ func (p *InternalRoutingPolicy) Validate(m *MetadataSnapshot) error {
 func (p *InternalRoutingPolicy) validateIndex(idx *InternalRoutingHostIndex) error {
 	l := p.locality(idx)
 	if idx.enabledDC[l.dc] <= 0 {
-		return cqltype.TypeValidation("routing datacenter", "%q has no eligible hosts", l.dc)
+		return cqltype.TypeValidation(localityField("Options.Datacenter", "WithLocalDatacenter", p.InternalOptions.Datacenter != ""), "%q has no eligible hosts", l.dc)
 	}
 	if l.rack != "" {
 		if validateRackLookup != nil {
 			validateRackLookup()
 		}
 		if idx.enabledRack[l] <= 0 {
-			return cqltype.TypeValidation("routing rack", "%q has no eligible hosts", l.rack)
+			return cqltype.TypeValidation(localityField("Options.Rack", "WithLocalRack", p.InternalOptions.Rack != ""), "%q has no eligible hosts", l.rack)
 		}
 	}
 	return nil
+}
+
+// localityField names, for a validation error, the option a locality value
+// came from: the policy's own option when it set one, else the session's
+// setter.
+func localityField(own, session string, policySet bool) string {
+	if policySet {
+		return own
+	}
+	return session
 }
 
 // locality is the datacenter and rack the policy prefers among the hosts of
 // x: its own, else the local datacenter and rack of x's session.
 func (p *InternalRoutingPolicy) locality(x *InternalRoutingHostIndex) routingLocality {
 	if p.InternalOptions.Datacenter != "" || x == nil {
+		if x != nil && p.InternalOptions.Rack == "" && p.InternalOptions.Datacenter == x.local.dc {
+			// The session's own datacenter brings the session's rack.
+			return x.local
+		}
 		return routingLocality{p.InternalOptions.Datacenter, p.InternalOptions.Rack}
 	}
 	if p.InternalOptions.Rack != "" {
@@ -447,7 +461,7 @@ func (p *InternalRoutingPolicy) Pick(info routing2.Info, m *MetadataSnapshot) (R
 	if m == nil || info.Target.Set || o.FixedReplicaOrder || o.NoTokenAware || !info.Token.Set || info.Keyspace == "" || info.Table == "" {
 		return Route{}, false
 	}
-	if info.StatementKind != cql.OrdinaryStatement || info.Consistency.IsSerial() {
+	if info.Conditional() {
 		return Route{}, false
 	}
 	if d := p.InternalDecisions.Load(); d != nil && len(d.InternalSlow) > 0 {
@@ -552,8 +566,8 @@ func (p *InternalRoutingPolicy) planWith(info routing2.Info, m *MetadataSnapshot
 	if !o.NoTokenAware && info.Token.Set && info.Keyspace != "" && info.Table != "" {
 		plan.replicas, _ = m.lookupReplicas(lookup, info.Keyspace, info.Table, info.Token.Value)
 	}
-	plan.conditional = info.StatementKind != cql.OrdinaryStatement || info.Consistency.IsSerial()
-	plan.remote = o.Remote.Allow && (o.Remote.ForLocalConsistency || !localConsistency(info.Consistency))
+	plan.conditional = info.Conditional()
+	plan.remote = o.Remote.Allow && (o.Remote.ForLocalConsistency || !localRequest(info))
 	if !o.NoLeaderAware {
 		plan.leader = p.leader(info, m, lookup)
 	}
@@ -580,7 +594,7 @@ func (plan *InternalLazyRoutingPlan) init(info routing2.Info) {
 	plan.emitted = plan.smallEmitted[:0]
 	plan.token, plan.tokenSet = info.Token.Value, info.Token.Set
 	plan.shard = info.Target.Value.ShardID
-	plan.strict = info.StatementKind != cql.OrdinaryStatement || info.Consistency.IsSerial() || info.Target.Value.ShardID.Set && !info.Target.Value.AnyShardFallback
+	plan.strict = info.Conditional() || info.Target.Value.ShardID.Set && !info.Target.Value.AnyShardFallback
 }
 
 // prepare builds the replica permutation and the fallback groups.
@@ -757,6 +771,14 @@ func (p *InternalLazyRoutingPlan) InternalPenalty(t Target) bool {
 // datacenter alone satisfies.
 func localConsistency(c cql.Consistency) bool {
 	return c == cql.ConsistencyLocalOne || c == cql.ConsistencyLocalQuorum || c == cql.ConsistencyLocalSerial
+}
+
+// localRequest reports a request that must stay in the local datacenter: one
+// at a LOCAL_* consistency, or a possibly conditional one whose Paxos round
+// runs at LOCAL_SERIAL, which a remote coordinator would run among the
+// replicas of its own datacenter.
+func localRequest(info routing2.Info) bool {
+	return localConsistency(info.Consistency) || info.Conditional() && info.SerialConsistency == cql.ConsistencyLocalSerial
 }
 
 // remoteFull reports whether the plan already routed to as many hosts of

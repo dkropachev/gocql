@@ -915,6 +915,7 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 		request.routing.Keyspace = implCluster.SessionData(s).InternalCfg.Keyspace
 	}
 	request.routing.Consistency = resolved.InternalProfile.Consistency
+	request.routing.SerialConsistency = resolved.InternalProfile.SerialConsistency.Value
 	request.routing.Target = values.Target
 	// SERIAL/LOCAL_SERIAL main consistency is a Paxos read. It is routed and
 	// retried like a conditional statement (strict replica order, no
@@ -1331,7 +1332,7 @@ func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionReques
 		requestID = request.InternalLogical.id
 	}
 	location := conn.InternalLocation()
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative}, Err: err, CQLTraceID: responseTraceID(response)}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative}, Err: err, Routing: request.routing, CQLTraceID: responseTraceID(response)}
 	event.Finished = time.Now()
 	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event)

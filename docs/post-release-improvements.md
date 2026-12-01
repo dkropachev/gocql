@@ -170,3 +170,29 @@ them. A `Replication.Strategy()` returning a `ReplicationStrategy`
 `StrategyEverywhere`, `StrategyUnknown`) would name them once. Deferred because
 it is a compatible addition and the seventeenth review rated it low to medium
 confidence. Reconsider when users compare `Class` strings in their own code.
+
+## A Prefer predicate that sees the request and the host
+
+`routing.Prefer(p, prefer)` takes `func(metadata.Route) bool`, while
+`FilterHosts` takes `func(*metadata.Snapshot, metadata.HostSnapshot) bool`.
+A route carries its host's ID, datacenter, rack and usability, which covers
+the preferences seen so far (a datacenter, a rack, a shard), but a preference
+by request, such as "the replicas of this table in dc2", or by a host field
+a route does not carry, needs the `routing.Info` and the snapshot. Giving
+`prefer` `(Info, *metadata.Snapshot, metadata.Route)` would change the
+signature of every caller. The seventeenth API review pass deferred it:
+until a user needs more than the route, a policy can implement that order
+with its own `Fallback` and `routing.FilterPlan`. Reconsider before a
+release that may break `Prefer`'s callers, or add a second combinator.
+
+## A policy that treats every datacenter as local
+
+A built-in policy takes the session's local datacenter when its
+`routing.Options` name none, so in a session with `WithLocalDatacenter` no
+`NewPolicy` options give a policy that routes over every datacenter as one,
+as the default policy does in a session without a local datacenter.
+`Remote.Allow` with `ForLocalConsistency` comes close but still orders the
+local datacenter first. An `Options.AnyDatacenter` flag would cover the
+rare execution, such as a cross-datacenter maintenance job, that wants it.
+Deferred by the seventeenth API review pass as a compatible addition no
+user has asked for.

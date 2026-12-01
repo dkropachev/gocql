@@ -1639,10 +1639,12 @@ type Info struct {
     Token cql.Option[int64]
     StatementKind cql.StatementKind
     Consistency cql.Consistency
+    SerialConsistency cql.Consistency // SERIAL or LOCAL_SERIAL; zero: none sent (the server uses SERIAL)
     Target cql.Option[metadata.Target] // execopt.Options.Target: the session routes a pinned request
                                        // without the Policy, so Pick and Fallback never see it set;
                                        // observers and the CQL trace sampler do
 }
+func (Info) Conditional() bool // StatementKind is not OrdinaryStatement, or a SERIAL/LOCAL_SERIAL read
 // Route and Target are metadata.Route and metadata.Target, below.
 type Plan interface { Next() (metadata.Route, bool) }
 type Policy interface {
@@ -1651,15 +1653,17 @@ type Policy interface {
 }
 type PlanFunc func(Info, *metadata.Snapshot) Plan // Policy: Pick returns false, Fallback calls it
 type Validator interface { Validate(*metadata.Snapshot) error } // optional; once per snapshot
-type Learner interface { Learn(AttemptEvent) }                  // optional
+type Learner interface { Learn(event AttemptEvent) }            // optional; on the attempt's goroutine: cheap, never blocks
 type HostSelector interface { Uses(*metadata.Snapshot, metadata.HostSnapshot) bool } // optional; the session pools only the hosts the session's default policy uses
 func PlanOf(routes ...metadata.Route) Plan                         // a plan of routes, in order
 func HostPlan(*metadata.Snapshot) Plan                             // every host once, to any shard, lazily, from a host that rotates per call; filtered-out and down hosts included
 func ReplicaPlan(Info, *metadata.Snapshot) Plan                    // Info's replicas, lazily, from the snapshot's own placement, in placement order
+func ReplicaRoutes(Info, *metadata.Snapshot) iter.Seq[metadata.Route] // ReplicaPlan's routes, allocation-free, for Pick
 func AppendReplicaRoutes(dst []metadata.Route, Info, *metadata.Snapshot) []metadata.Route // ReplicaPlan's routes into a buffer
 func PlanFor(Policy, Info, *metadata.Snapshot) ([]metadata.Route, error) // the routes a session tries: Validate, Pick, Fallback, de-duplicated; pins honoured
 func RouteTo(*metadata.Snapshot, metadata.Target) (metadata.Route, bool) // false: no such host; AnyShardFallback: a missing shard routes to any
 func FilterPlan(Plan, keep func(metadata.Route) bool) Plan         // lazy
+func ConcatPlans(plans ...Plan) Plan                               // each plan in turn, lazily, skipping repeated routes
 func Routes(Plan) iter.Seq[metadata.Route]                         // consumes the plan
 // Policy combinators; each forwards Validate and Learn to the policies it wraps,
 // and its Validate fails with a cql.ValidationError for a nil policy or function,
@@ -1671,6 +1675,7 @@ type AttemptEvent struct {
     AttemptStart // how the attempt began
     Latency time.Duration
     Err error
+    Routing Info // the attempt's request
     ExecutionStatus cqlerr.ExecutionStatus // Executed when Err is nil
     CQLTraceID cql.Option[cql.UUID]
     Kind cqlerr.Kind // cqlerr.KindOf(Err); KindUnknown when Err is nil
@@ -1815,7 +1820,7 @@ cql.ValidationError naming WithLocalDatacenter and the datacenters.
 ```go
 // package routing
 type Options struct { // the zero Options is the default policy
-    Datacenter, Rack string // empty: the session's local datacenter and rack; a Rack alone is in the session's datacenter
+    Datacenter, Rack string // empty, or the session's datacenter without a Rack: the session's local datacenter and rack; a Rack alone is in the session's datacenter
     Remote RemoteOptions // zero: requests stay in the local datacenter
     Latency LatencyOptions
     NoTokenAware bool
@@ -1824,8 +1829,8 @@ type Options struct { // the zero Options is the default policy
 }
 type RemoteOptions struct {
     Allow bool
-    MaxHostsPerDC int        // per remote datacenter, in a plan; 0: every host
-    ForLocalConsistency bool // LOCAL_* requests may go remote too; default: they stay local
+    MaxHostsPerDC int        // per remote datacenter, in a plan, not in the pools; 0: every host
+    ForLocalConsistency bool // LOCAL_* requests, and conditional ones at LOCAL_SERIAL, may go remote too; default: they stay local
 }
 type LatencyOptions struct { // other tuning stays at the driver's defaults
     Enabled bool
@@ -1835,7 +1840,9 @@ type LatencyOptions struct { // other tuning stays at the driver's defaults
 func NewPolicy(Options) *Builtin // Builtin implements Policy, Validator and Learner
 // Invalid Options fail ConfigBuilder.Build, Session.CompileOptions and Validate
 // with a cql.ValidationError of Field "Options.Remote.MaxHostsPerDC" or
-// "Options.Latency.<field>".
+// "Options.Latency.<field>"; a local datacenter or rack without eligible hosts
+// fails Validate with Field "Options.Datacenter"/"Options.Rack" when the policy
+// names it, else "WithLocalDatacenter"/"WithLocalRack".
 func SingleTarget(metadata.Target) *Builtin
 type PartitionKey struct { /* logical canonical encoded component stream */ }
 func (k PartitionKey) Len() int64
@@ -1858,9 +1865,10 @@ type Cluster struct {
     Generation uint64
 }
 type Table struct { Keyspace, Name string }
-func NewSnapshot(Cluster) (*metadata.Snapshot, error) // links the built-in policies' engine; rejects duplicate hosts, unknown replicas, overlapping tablets; a host owns the End of each range it is first replica of
+func NewSnapshot(Cluster) (*metadata.Snapshot, error) // links the built-in policies' engine; rejects duplicate hosts, unknown replicas, a vnode range whose Start is not the previous End, overlapping tablets; a host owns the End of each range it is first replica of
 func Host(id cql.UUID, datacenter, rack string) metadata.HostSnapshot // enabled, up, connected
-func Request(keyspace, table string, token int64) routing.Info        // StatementKind OrdinaryStatement
+func Request(keyspace, table string, token int64) routing.Info        // OrdinaryStatement, LOCAL_QUORUM, serial LOCAL_SERIAL
+func Ring(replicationFactor int, tokens map[int64]metadata.HostSnapshot) []metadata.TokenRange // vnode ranges, SimpleStrategy placement
 func SetUsable(m *metadata.Snapshot, id cql.UUID, usable bool) bool // Route.Usable starts as Up && Connected
 func PartitionKey(components ...[]byte) routing.PartitionKey // composite encoding for several components
 ```

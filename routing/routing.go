@@ -10,8 +10,8 @@
 // wrapping a built-in one, or adapt a function that builds a plan with
 // PlanFunc, and test it on snapshots from package routing/routingtest.
 // HostPlan and ReplicaPlan give a policy lazy plans of a snapshot's hosts and
-// of a token's replicas; AppendReplicaRoutes and RouteTo give it routes, and
-// FilterPlan and Routes work on plans. PlanFor returns the routes a session
+// of a token's replicas; ReplicaRoutes, AppendReplicaRoutes and RouteTo give
+// it routes, and ConcatPlans, FilterPlan and Routes work on plans. PlanFor returns the routes a session
 // tries for a request under a policy. In a program that links no session,
 // such as the tests of a policy library that do not import routingtest, the
 // built-in policies find no route and fail validation, those functions
@@ -77,7 +77,8 @@ func (f PlanFunc) Fallback(info Info, snapshot *metadata.Snapshot) Plan {
 // cluster. The session calls Validate once per snapshot before it routes a
 // request with the policy, and again for the next snapshot; while Validate
 // fails, so do the requests the policy would route. Connect fails when it
-// fails for the default profile's policy.
+// fails for the session's default policy, the Routing of
+// config.ConfigBuilder.WithDefaults.
 type Validator interface {
 	// Validate checks the policy against a snapshot.
 	Validate(*metadata.Snapshot) error
@@ -86,15 +87,15 @@ type Validator interface {
 // HostSelector is implemented by a Policy that routes to only some of the
 // hosts, such as the built-in policy without Remote.Allow, which routes only
 // to its local datacenter. The session opens connection pools only for the
-// hosts the default profile's policy uses; a policy that does not implement
+// hosts the session's default policy uses; a policy that does not implement
 // HostSelector uses every host. A request routed by another policy, such as
 // an execopt.Options.Routing, to a host that has no pool opens the host's
 // pool when it gets there, and waits for it, bounded by its context and the
 // connect timeout, when its plan has no route with a connection.
 //
-// Filter, FilterHosts, Prefer and Concat implement it: Filter and Prefer
-// use what the policy they wrap uses, FilterHosts the hosts of those that
-// its keep function accepts, and Concat what any of its policies uses.
+// FilterHosts, Prefer and Concat implement it: Prefer uses what the policy
+// it wraps uses, FilterHosts the hosts of those that its keep function
+// accepts, and Concat what any of its policies uses.
 type HostSelector interface {
 	// Uses reports whether the policy may route a request to h, a host of
 	// the session's current snapshot m with every field the snapshot
@@ -116,10 +117,15 @@ func usesHost(p Policy, m *metadata.Snapshot, h metadata.HostSnapshot) bool {
 
 // Learner is implemented by a Policy that learns from attempts, such as one
 // that tracks latency. The session calls Learn with the outcome of every
-// attempt of the requests of the profiles that use the policy.
+// attempt of the requests the policy routes, as the session's default policy
+// or an execopt.Options.Routing, on the goroutine that ran the attempt, as
+// soon as the attempt ends. Learn must be cheap and must not block: the
+// request waits for it before it retries or returns, and a panic in it is
+// recovered and logged.
 type Learner interface {
-	// Learn receives the outcome of an attempt.
-	Learn(AttemptEvent)
+	// Learn receives the outcome of an attempt; event.Routing describes
+	// its request.
+	Learn(event AttemptEvent)
 }
 
 // NewPolicy builds the default token- and tablet-aware policy with options;
@@ -175,20 +181,38 @@ func HostPlan(snapshot *metadata.Snapshot) Plan {
 // replicas come in placement order on every call, since a conditional
 // (lightweight transaction) request must reach the same first replica each
 // time to avoid contention. A policy that should try the replicas, then every
-// host, concatenates the two: Concat(PlanFunc(func(info Info, m
-// *metadata.Snapshot) Plan { return ReplicaPlan(info, m) }), PlanFunc(func(_
-// Info, m *metadata.Snapshot) Plan { return HostPlan(m) })). HostPlan itself
-// skips nothing: Concat drops a route an earlier plan returned, so a
-// replica routed to any shard is not tried again, while a replica routed to
-// its shard is tried again on any shard of the host, as the built-in
-// policy's plan does. AppendReplicaRoutes returns the same routes in a slice
-// without allocating, for a policy's Pick.
+// host, concatenates the two: ConcatPlans(ReplicaPlan(info, m), HostPlan(m)).
+// HostPlan itself skips nothing: ConcatPlans drops a route an earlier plan
+// returned, so a replica routed to any shard is not tried again, while a
+// replica routed to its shard is tried again on any shard of the host, as
+// the built-in policy's plan does. ReplicaRoutes yields the same routes
+// without allocating, for a policy's Pick, and AppendReplicaRoutes appends
+// them to a slice.
 func ReplicaPlan(info Info, snapshot *metadata.Snapshot) Plan {
 	replicaPlan, ok := link.Lookup[func(*metadata.Snapshot, Info) Plan](link.ReplicaPlan)
 	if !ok {
 		return emptyPlan{}
 	}
 	return replicaPlan(snapshot, info)
+}
+
+// ReplicaRoutes returns the routes of ReplicaPlan, in its order, as an
+// iterator that resolves one replica per step and allocates nothing, so
+// that a policy's Pick can look for a replica without building a plan or
+// a slice. Each loop over it reads the snapshot again.
+func ReplicaRoutes(info Info, snapshot *metadata.Snapshot) iter.Seq[metadata.Route] {
+	return func(yield func(metadata.Route) bool) {
+		targets, ok := link.Lookup[func(*metadata.Snapshot, Info) []metadata.Target](link.ReplicaTargets)
+		if !ok {
+			return
+		}
+		route := link.Get[func(*metadata.Snapshot, metadata.Target, int64) (metadata.Route, bool)](link.ReplicaTargetRoute)
+		for _, t := range targets(snapshot, info) {
+			if r, ok := route(snapshot, t, info.Token.Value); ok && !yield(r) {
+				return
+			}
+		}
+	}
 }
 
 // AppendReplicaRoutes appends the routes of ReplicaPlan, in its order, to
@@ -285,6 +309,15 @@ func (p *filterPlan) Next() (metadata.Route, bool) {
 	}
 }
 
+// ConcatPlans returns a plan of the routes of each of plans in turn, read
+// lazily, one plan after the other, skipping a route an earlier plan
+// returned, as Concat's Fallback does; a nil plan is skipped. A policy's
+// Fallback builds one, such as ConcatPlans(ReplicaPlan(info, m),
+// HostPlan(m)) to try a request's replicas and then every host.
+func ConcatPlans(plans ...Plan) Plan {
+	return &concatPlan{plans: plans}
+}
+
 // PlanOf returns a plan of routes, in order. The plan keeps the slice
 // without copying it, so the caller must not modify it afterwards. A plan is followed by
 // one request, so it is not safe for concurrent use.
@@ -310,7 +343,12 @@ func (emptyPlan) Next() (metadata.Route, bool) { return metadata.Route{}, false 
 // SingleTarget. It implements Policy, Validator, Learner and HostSelector,
 // so a policy that embeds a *Builtin to override Pick or Fallback keeps the
 // built-in validation, latency tracking and pool selection without
-// forwarding them.
+// forwarding them. A request tries Pick's route before Fallback's, so a
+// policy that overrides Fallback overrides Pick too, with one consistent
+// with its plan or one returning false: with the built-in Pick, most
+// requests go to the built-in route and never reach the new Fallback. To
+// drop or reorder routes, wrapping the policy in FilterHosts or Prefer
+// handles both.
 //
 // The zero Builtin is the default policy, as NewPolicy(Options{}) returns. A
 // Builtin builds the session's policy on first use, so one made during package
@@ -354,7 +392,7 @@ func (b *Builtin) policy() Policy {
 
 // errNoSession is what a built-in policy reports in a program without a
 // session.
-var errNoSession = &cql.ValidationError{Field: "routing", Err: errors.New("the built-in policies need a session")}
+var errNoSession = &cql.ValidationError{Field: "Routing", Err: errors.New("the built-in policies need a session")}
 
 // Validate checks the policy against a snapshot: that the local datacenter
 // and rack, or the single target, have eligible hosts. In a program without a

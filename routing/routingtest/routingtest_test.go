@@ -54,6 +54,12 @@ func tabletKeyspace(c *routingtest.Cluster) {
 // host it routes to, once each.
 func planHosts(t *testing.T, policy routing.Policy, m *metadata.Snapshot) []byte {
 	t.Helper()
+	return planHostsFor(t, policy, m, info)
+}
+
+// planHostsFor is planHosts for the request info describes.
+func planHostsFor(t *testing.T, policy routing.Policy, m *metadata.Snapshot, info routing.Info) []byte {
+	t.Helper()
 	var out []byte
 	if r, ok := policy.Pick(info, m); ok {
 		out = append(out, r.HostID()[15])
@@ -436,8 +442,34 @@ func TestLocalDatacenter(t *testing.T) {
 		if got := planHosts(t, newPolicy(routing.Options{}), rack); !slices.Equal(got, []byte{2, 1}) {
 			t.Fatalf("local rack r2: %v", got)
 		}
-		if got := planHosts(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), local); len(got) != 4 || got[0] > 2 || got[1] > 2 {
-			t.Fatalf("local datacenter a, remote allowed: %v", got)
+		// Request's default LOCAL_QUORUM keeps the request local.
+		if got := planHosts(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), local); len(got) != 2 || got[0] > 2 || got[1] > 2 {
+			t.Fatalf("local datacenter a, remote allowed, LOCAL_QUORUM: %v", got)
+		}
+		if got := planHosts(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true, ForLocalConsistency: true}}), local); len(got) != 4 || got[0] > 2 || got[1] > 2 {
+			t.Fatalf("local datacenter a, remote allowed for local consistency: %v", got)
+		}
+		quorum := info
+		quorum.Consistency = cql.ConsistencyQuorum
+		if got := planHostsFor(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), local, quorum); len(got) != 4 || got[0] > 2 || got[1] > 2 {
+			t.Fatalf("local datacenter a, remote allowed, QUORUM: %v", got)
+		}
+		// A conditional request at QUORUM runs Paxos at its LOCAL_SERIAL
+		// serial consistency, which a remote coordinator would run in its
+		// own datacenter.
+		lwt := quorum
+		lwt.StatementKind = cql.ConditionalStatement
+		if got := planHostsFor(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), local, lwt); len(got) != 2 || got[0] > 2 || got[1] > 2 {
+			t.Fatalf("local datacenter a, remote allowed, LWT at LOCAL_SERIAL: %v", got)
+		}
+		lwt.SerialConsistency = cql.ConsistencySerial
+		if got := planHostsFor(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), local, lwt); len(got) != 4 {
+			t.Fatalf("local datacenter a, remote allowed, LWT at SERIAL: %v", got)
+		}
+		// The session's datacenter named as the policy's own keeps the
+		// session's rack.
+		if got := planHosts(t, newPolicy(routing.Options{Datacenter: "a"}), rack); !slices.Equal(got, []byte{2, 1}) {
+			t.Fatalf("own datacenter a, session rack r2: %v", got)
 		}
 		if got := planHosts(t, newPolicy(routing.Options{Datacenter: "b"}), rack); len(got) != 2 || slices.Contains(got, 1) || slices.Contains(got, 2) {
 			t.Fatalf("own datacenter b: %v", got)
@@ -451,6 +483,39 @@ func TestLocalDatacenter(t *testing.T) {
 	}
 	if err := newPolicy(routing.Options{Datacenter: "a"}).(routing.Validator).Validate(missing); err != nil {
 		t.Fatalf("the policy's own datacenter: %v", err)
+	}
+}
+
+// TestLocalityValidationFields checks that a local datacenter or rack
+// without eligible hosts names the option it came from: the policy's own
+// or the session's setter.
+func TestLocalityValidationFields(t *testing.T) {
+	c := cluster()
+	c.LocalDatacenter, c.LocalRack = "a", "r9"
+	badRack := mustSnapshot(t, c)
+	c.LocalDatacenter, c.LocalRack = "x", ""
+	badDC := mustSnapshot(t, c)
+	c.LocalDatacenter = ""
+	none := mustSnapshot(t, c)
+	for _, test := range []struct {
+		name    string
+		options routing.Options
+		m       *metadata.Snapshot
+		field   string
+	}{
+		{"session datacenter", routing.Options{}, badDC, "WithLocalDatacenter"},
+		{"own datacenter", routing.Options{Datacenter: "y"}, badRack, "Options.Datacenter"},
+		{"session rack", routing.Options{}, badRack, "WithLocalRack"},
+		{"session rack through own datacenter", routing.Options{Datacenter: "a"}, badRack, "WithLocalRack"},
+		{"own rack", routing.Options{Datacenter: "b", Rack: "r9"}, badRack, "Options.Rack"},
+		{"rack without datacenter", routing.Options{Rack: "r1"}, none, "Options.Rack"},
+		{"no snapshot", routing.Options{}, nil, "Routing"},
+	} {
+		err := routing.NewPolicy(test.options).Validate(test.m)
+		var v *cql.ValidationError
+		if !errors.As(err, &v) || v.Field != test.field {
+			t.Errorf("%s: Validate = %v, want Field %q", test.name, err, test.field)
+		}
 	}
 }
 
@@ -626,6 +691,12 @@ func TestNewSnapshotValidates(t *testing.T) {
 		"duplicate token": func(c *routingtest.Cluster) {
 			c.TokenRanges["ks"] = append(c.TokenRanges["ks"], c.TokenRanges["ks"][0])
 		},
+		"range not starting at the previous end": func(c *routingtest.Cluster) {
+			c.TokenRanges["ks"] = []metadata.TokenRange{{Start: 100, End: -100}, {Start: 0, End: 100}}
+		},
+		"single range not covering the ring": func(c *routingtest.Cluster) {
+			c.TokenRanges["ks"] = []metadata.TokenRange{{Start: 0, End: 100}}
+		},
 		"empty tablet": func(c *routingtest.Cluster) {
 			tabletKeyspace(c)
 			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "t"}: {{Start: 5, End: 5}}}
@@ -660,7 +731,7 @@ func TestCombinedPolicies(t *testing.T) {
 	c := cluster()
 	c.LocalDatacenter = "a"
 	m := mustSnapshot(t, c)
-	builtin := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}})
+	builtin := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true, ForLocalConsistency: true}})
 	notOne := func(r metadata.Route) bool { return r.HostID()[15] != 1 }
 	notHostOne := func(_ *metadata.Snapshot, h metadata.HostSnapshot) bool { return h.HostID[15] != 1 }
 	for range 20 {
@@ -827,6 +898,19 @@ func TestLazyPlans(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Fatalf("ReplicaPlan(%+v) = %v, want %v", request, got, want)
 		}
+		if got := slices.Collect(routing.ReplicaRoutes(request, m)); !slices.Equal(got, want) {
+			t.Fatalf("ReplicaRoutes(%+v) = %v, want %v", request, got, want)
+		}
+		// Stopping early stops the iterator.
+		for r := range routing.ReplicaRoutes(request, m) {
+			if r != want[0] {
+				t.Fatalf("ReplicaRoutes first route = %v, want %v", r, want[0])
+			}
+			break
+		}
+	}
+	if got := slices.Collect(routing.ReplicaRoutes(info, nil)); len(got) != 0 {
+		t.Fatalf("ReplicaRoutes of no snapshot = %v", got)
 	}
 	if _, ok := routing.HostPlan(nil).Next(); ok {
 		t.Fatal("HostPlan of no snapshot has a route")
@@ -906,5 +990,88 @@ func TestCombinedNilArguments(t *testing.T) {
 	}
 	if err := routing.Concat(builtin, routing.Prefer(builtin, metadata.Route.Usable)).(routing.Validator).Validate(m); err != nil {
 		t.Fatalf("Validate without nil arguments: %v", err)
+	}
+}
+
+// TestConcatPlans checks that ConcatPlans reads each plan in turn, skips
+// nil plans and drops a route an earlier plan returned.
+func TestConcatPlans(t *testing.T) {
+	m := mustSnapshot(t, cluster())
+	hosts := slices.Collect(routing.Routes(routing.PlanOf(hostRoutes(m)...)))
+	got := slices.Collect(routing.Routes(routing.ConcatPlans(nil, routing.PlanOf(hosts[2], hosts[0]), nil, routing.PlanOf(hosts[0], hosts[1], hosts[2], hosts[3]))))
+	if want := []metadata.Route{hosts[2], hosts[0], hosts[1], hosts[3]}; !slices.Equal(got, want) {
+		t.Fatalf("ConcatPlans = %v, want %v", hostIDs(got), hostIDs(want))
+	}
+	if _, ok := routing.ConcatPlans().Next(); ok {
+		t.Fatal("ConcatPlans of no plans has a route")
+	}
+	// The replicas, then every other host: a request keeps a route when
+	// every replica is down.
+	for _, h := range m.Hosts() {
+		routingtest.SetUsable(m, h.HostID, false)
+	}
+	got = slices.Collect(routing.Routes(routing.ConcatPlans(routing.ReplicaPlan(info, m), routing.HostPlan(m))))
+	if want := []cql.UUID{{15: 3}, {15: 1}, {15: 4}, {15: 2}}; !slices.Equal(hostIDs(got), want) {
+		t.Fatalf("replicas then hosts = %v, want %v", hostIDs(got), want)
+	}
+}
+
+// TestReplicaRoutesAllocs checks that ranging over ReplicaRoutes, as a
+// policy's Pick does, allocates nothing.
+func TestReplicaRoutesAllocs(t *testing.T) {
+	m := mustSnapshot(t, cluster())
+	var n int
+	allocs := testing.AllocsPerRun(100, func() {
+		for r := range routing.ReplicaRoutes(info, m) {
+			if r.Usable() {
+				n++
+			}
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("ReplicaRoutes allocates %v times per loop", allocs)
+	}
+	if n == 0 {
+		t.Fatal("ReplicaRoutes yielded no usable route")
+	}
+}
+
+// TestRing checks that Ring builds ranges that start where the previous one
+// ends and places replicas as SimpleStrategy does, which NewSnapshot
+// accepts.
+func TestRing(t *testing.T) {
+	hosts := []metadata.HostSnapshot{host(1, "a", "r1"), host(2, "a", "r2"), host(3, "b", "r1")}
+	ring := routingtest.Ring(2, map[int64]metadata.HostSnapshot{100: hosts[1], -100: hosts[0], 0: hosts[0], 200: hosts[2]})
+	type want struct {
+		replicas   []byte
+		start, end int64
+	}
+	wants := []want{{[]byte{1, 2}, 200, -100}, {[]byte{1, 2}, -100, 0}, {[]byte{2, 3}, 0, 100}, {[]byte{3, 1}, 100, 200}}
+	if len(ring) != len(wants) {
+		t.Fatalf("Ring = %+v", ring)
+	}
+	for i, w := range wants {
+		r := ring[i]
+		var ids []byte
+		for _, replica := range r.Replicas {
+			ids = append(ids, replica.Host.HostID[15])
+		}
+		if r.Start != w.start || r.End != w.end || !slices.Equal(ids, w.replicas) {
+			t.Errorf("range %d = (%d, %d] %v, want (%d, %d] %v", i, r.Start, r.End, ids, w.start, w.end, w.replicas)
+		}
+	}
+	m := mustSnapshot(t, routingtest.Cluster{Hosts: hosts, Tables: []routingtest.Table{{Keyspace: "ks", Name: "t"}}, TokenRanges: map[string][]metadata.TokenRange{"ks": ring}})
+	if got := hostIDs(routing.AppendReplicaRoutes(nil, routingtest.Request("ks", "t", 50), m)); !slices.Equal(got, []cql.UUID{{15: 2}, {15: 3}}) {
+		t.Fatalf("replicas of token 50 = %v", got)
+	}
+	one := routingtest.Ring(5, map[int64]metadata.HostSnapshot{7: hosts[0]})
+	if len(one) != 1 || one[0].Start != 7 || one[0].End != 7 || len(one[0].Replicas) != 1 {
+		t.Fatalf("Ring of one token = %+v", one)
+	}
+	if routingtest.Ring(1, nil) != nil {
+		t.Fatal("Ring of no tokens is not nil")
+	}
+	if r := routingtest.Ring(0, map[int64]metadata.HostSnapshot{7: hosts[0]}); len(r) != 1 || len(r[0].Replicas) != 0 {
+		t.Fatalf("Ring with no replication = %+v", r)
 	}
 }

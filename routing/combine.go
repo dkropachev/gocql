@@ -186,23 +186,39 @@ func (c *concatPolicy) Fallback(info Info, m *metadata.Snapshot) Plan {
 	return &concatPlan{policies: c.policies, info: info, snapshot: m}
 }
 
+// concatPlan reads the plans of plans, or of policies' Fallback, in turn.
 type concatPlan struct {
 	snapshot *metadata.Snapshot
 	plan     Plan
+	plans    []Plan
 	policies []Policy
 	seen     []metadata.Route
 	info     Info
 }
 
+// nextPlan returns the next plan to read, and false when there is none.
+func (p *concatPlan) nextPlan() (Plan, bool) {
+	if len(p.plans) > 0 {
+		next := p.plans[0]
+		p.plans = p.plans[1:]
+		return next, true
+	}
+	if len(p.policies) > 0 {
+		next := p.policies[0].Fallback(p.info, p.snapshot)
+		p.policies = p.policies[1:]
+		return next, true
+	}
+	return nil, false
+}
+
 func (p *concatPlan) Next() (metadata.Route, bool) {
 	for {
 		if p.plan == nil {
-			if len(p.policies) == 0 {
+			next, ok := p.nextPlan()
+			if !ok {
 				return metadata.Route{}, false
 			}
-			p.plan = p.policies[0].Fallback(p.info, p.snapshot)
-			p.policies = p.policies[1:]
-			if p.plan == nil {
+			if p.plan = next; p.plan == nil {
 				continue
 			}
 		}

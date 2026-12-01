@@ -29,16 +29,31 @@ type Info struct {
 	Token cql.Option[int64]
 	// Consistency is the request's consistency level.
 	Consistency cql.Consistency
+	// SerialConsistency is the serial consistency level the request sends,
+	// SERIAL or LOCAL_SERIAL, which a conditional statement's Paxos round
+	// runs at, or zero when it sends none and the server uses SERIAL. The
+	// built-in policies keep a conditional request at LOCAL_SERIAL in the
+	// local datacenter, as they keep one at a LOCAL_* Consistency, unless
+	// RemoteOptions.ForLocalConsistency is set.
+	SerialConsistency cql.Consistency
 	// StatementKind classifies the statement, or a batch's statements
 	// together. Any StatementKind but OrdinaryStatement is routed as possibly
 	// conditional. A SERIAL or LOCAL_SERIAL read keeps its own kind,
 	// OrdinaryStatement, but runs a Paxos round, so the built-in policies
-	// route it as a conditional statement; a custom policy that treats
-	// conditional statements apart checks Consistency.IsSerial() too.
+	// route it as a conditional statement; Conditional reports both.
 	StatementKind cql.StatementKind
 	// Target pins the request to a host, and to a shard of it when its
 	// ShardID is set, when set: it is execopt.Options.Target.
 	Target cql.Option[metadata.Target]
+}
+
+// Conditional reports whether the request runs, or may run, a Paxos round,
+// as the built-in policies route it: a statement not known to be ordinary
+// (StatementKind is not cql.OrdinaryStatement), or a SERIAL or LOCAL_SERIAL
+// read. The built-in policies try the replicas of such a request in a fixed
+// order, so that its attempts reach the same coordinator and do not contend.
+func (i Info) Conditional() bool {
+	return i.StatementKind != cql.OrdinaryStatement || i.Consistency.IsSerial()
 }
 
 // AttemptStart describes an attempt as it is sent to its target.
@@ -93,6 +108,10 @@ type AttemptStart struct {
 type AttemptEvent struct {
 	// Err is the attempt's error, or nil when it succeeded.
 	Err error
+	// Routing describes the attempt's request for routing, as
+	// observe.RequestStart.Routing does, so that a Learner can tell
+	// requests apart by table, token or consistency.
+	Routing Info
 	// Finished is when the attempt's response or failure arrived, or when
 	// the request stopped waiting for it.
 	Finished time.Time
