@@ -95,8 +95,11 @@ func ExecutionStatusOf(err error) ExecutionStatus {
 // ExecutionError.Attempts.
 //
 // It has the fields of the routing.AttemptStart the attempt began with,
-// under the same names, but Started, for which it reports Latency; it does
-// not embed it, because package routing imports this one.
+// under the same names, but Started, for which it reports Latency, and
+// Routing, which describes the request rather than the attempt:
+// ExecutionError.Keyspace, Table and StatementKind carry the request's
+// routing facts. It does not embed AttemptStart, because package routing
+// imports this one.
 //
 // The driver fills it; its zero value is empty.
 type AttemptFailure struct {
@@ -469,9 +472,12 @@ func severity(s ExecutionStatus) int {
 	}
 }
 
-// ConditionalUnknown reports whether err is the failure of a conditional
-// request (ExecutionError.StatementKind is cql.ConditionalStatement) that may
-// have applied: its ExecutionStatus is not NotExecuted. The outcome of such
+// ConditionalUnknown reports whether err is the failure of a possible
+// conditional request (ExecutionError.StatementKind is not
+// cql.OrdinaryStatement: cql.ConditionalStatement, or the zero
+// cql.UnknownStatement, which Retryable and retry.Attempt.Retryable also
+// treat as a possible lightweight transaction) that may have applied: its
+// ExecutionStatus is not NotExecuted. The outcome of such
 // an LWT is unknown whatever the cause, a server's CAS timeout
 // (CASWriteUnknownError on Cassandra's protocol 5, a WriteTimeoutError of
 // WriteTypeCAS otherwise), the driver's timeout, a lost connection or the
@@ -482,5 +488,5 @@ func severity(s ExecutionStatus) int {
 // CAS timeout may be an earlier attempt's.
 func ConditionalUnknown(err error) bool {
 	request, ok := errors.AsType[*ExecutionError](err)
-	return ok && request.StatementKind == cql.ConditionalStatement && request.ExecutionStatus() != NotExecuted
+	return ok && request.StatementKind != cql.OrdinaryStatement && request.ExecutionStatus() != NotExecuted
 }

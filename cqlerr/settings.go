@@ -7,11 +7,18 @@ import "errors"
 
 // UnsupportedSettingError reports a setting that the request, the session or
 // its server cannot honor. The driver returns it filled in; its zero value is
-// an error without detail. A setter or option that the dialect rejects, at
-// config.ConfigBuilder.Build, gocql.Session.CompileOptions or an execution,
-// fails with a *cql.ValidationError whose Field names it, wrapping
-// this error, so one errors.As for *cql.ValidationError covers every
-// configuration error. It matches errors.ErrUnsupported.
+// an error without detail. It matches errors.ErrUnsupported.
+//
+// A setter or option that the dialect rejects, at config.ConfigBuilder.Build,
+// gocql.Session.CompileOptions or an execution, fails with a
+// *cql.ValidationError whose Field names it, wrapping this error. A setting
+// only a host can refuse, found when Connect dials it or opens its session,
+// such as compression the server does not advertise or a metadata mode it
+// cannot serve, is a bare UnsupportedSettingError in that host's
+// ConnectError.Hosts entry. errors.Is(err, errors.ErrUnsupported), or
+// errors.As for *UnsupportedSettingError, covers both; errors.As for
+// *cql.ValidationError covers only the first, and the argument mistakes
+// that are not unsupported settings.
 type UnsupportedSettingError struct {
 	// Setting names what to change: the config.ConfigBuilder setter that
 	// chose the setting, such as "WithCompression" ("New" for the

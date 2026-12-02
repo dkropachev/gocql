@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
-	"github.com/scylladb/gocql/v2/cqlerr"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	"github.com/scylladb/gocql/v2/internal/settings"
@@ -27,7 +26,7 @@ import (
 // frame small.
 //
 //go:noinline
-func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *transport.Conn, err error, number int, consistency cql.Consistency, status cqlerr.ExecutionStatus, started, first time.Time, speculative bool, inFlight, attemptsStarted int) retry.Decision {
+func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *transport.Conn, err error, number int, consistency cql.Consistency, started, first time.Time, speculative bool, inFlight, attemptsStarted int) retry.Decision {
 	policy := request.options.InternalProfile.Retry
 	l := request.InternalLogical
 	observed := l != nil && l.hooks != nil && l.hooks.Retry != nil
@@ -47,7 +46,6 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 		},
 		Idempotent:      request.isIdempotent(),
 		Batch:           request.batchKind(),
-		ExecutionStatus: status,
 		InFlight:        inFlight,
 		AttemptsStarted: attemptsStarted,
 	}
@@ -63,37 +61,31 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 	if !first.IsZero() {
 		attempt.Elapsed = time.Since(first)
 	}
-	var decision retry.Decision
+	var requested retry.Decision
 	if policy != nil {
-		decision = policy.Decide(attempt)
+		requested = policy.Decide(attempt)
 	}
-	if (decision.Action == retry.Same || decision.Action == retry.Next) && !decision.Replay && !replaySafe(attempt) && checkDecision(decision, err) == nil {
+	applied := requested
+	if (requested.Action == retry.Same || requested.Action == retry.Next) && !requested.Replay && !attempt.ReplaySafe() && checkDecision(requested, err) == nil {
 		// The attempt may have been applied and the request is not safe to
 		// send again: give up with the attempt's error, as Stop does. An
 		// invalid decision still fails as checkDecision reports.
-		decision = retry.Decision{}
+		applied = retry.Decision{}
 	}
 	if observed {
-		observeRetry(l, attempt, decision)
+		observeRetry(l, attempt, requested, applied)
 	}
-	return decision
+	return applied
 }
 
-// observeRetry tells the request's Retry hook the decision the driver
-// carries out after attempt. It stays out of line, off the retry path of an
-// execution without the hook.
+// observeRetry tells the request's Retry hook the decision the policy
+// requested after attempt and the one the driver carries out. It stays out
+// of line, off the retry path of an execution without the hook.
 //
 //go:noinline
-func observeRetry(l *logicalExecution, attempt retry.Attempt, decision retry.Decision) {
+func observeRetry(l *logicalExecution, attempt retry.Attempt, requested, applied retry.Decision) {
 	ctx := l.logContext()
-	l.rt.ObserveSafely(ctx, implCluster.HookRetry, l.id, func() { l.hooks.Retry(ctx, attempt, decision) })
-}
-
-// replaySafe reports whether a request may be sent again after attempt
-// without the policy's Replay: the attempt did not execute, or the request
-// is idempotent and not a possible lightweight transaction.
-func replaySafe(attempt retry.Attempt) bool {
-	return attempt.ExecutionStatus == cqlerr.NotExecuted || attempt.Idempotent && attempt.Routing.StatementKind == cql.OrdinaryStatement
+	l.rt.ObserveSafely(ctx, implCluster.HookRetry, l.id, func() { l.hooks.Retry(ctx, attempt, requested, applied) })
 }
 
 // checkDecision reports whether d, a decision other than Stop, is one the

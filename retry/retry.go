@@ -67,6 +67,10 @@ func (a Action) String() string {
 // datacenter only, or match its log line with the request's events by
 // SessionID and RequestID.
 //
+// What the attempt may have done on the cluster and how it failed are read
+// from Err, by the ExecutionStatus and Kind methods, so an Attempt a test
+// builds is classified as the driver's is.
+//
 // Its zero value describes no failure.
 type Attempt struct {
 	// Context is the execution's context: the caller's, bounded by the
@@ -97,8 +101,6 @@ type Attempt struct {
 	// Batch is the kind of batch the request sends; it is unset for any
 	// other request.
 	Batch cql.Option[cql.BatchKind]
-	// ExecutionStatus reports what this attempt may have done on the cluster.
-	ExecutionStatus cqlerr.ExecutionStatus
 	// Elapsed is the time since the page's first attempt started, the
 	// failed attempt included, as in Speculation.Elapsed. A policy that
 	// bounds a page's retries by time reads it.
@@ -116,6 +118,32 @@ func (a Attempt) StartedCount() int {
 	return a.Attempt + a.InFlight
 }
 
+// ExecutionStatus reports what this attempt may have done on the cluster:
+// cqlerr.ExecutionStatusOf(a.Err). It is cqlerr.Executed for the zero
+// Attempt, whose Err is nil, as for any nil error.
+func (a Attempt) ExecutionStatus() cqlerr.ExecutionStatus {
+	return cqlerr.ExecutionStatusOf(a.Err)
+}
+
+// Kind classifies how this attempt failed: cqlerr.KindOf(a.Err). It is
+// cqlerr.KindUnknown for the zero Attempt.
+func (a Attempt) Kind() cqlerr.Kind {
+	return cqlerr.KindOf(a.Err)
+}
+
+// ReplaySafe reports whether the driver carries out Same or Next after this
+// attempt without Decision.Replay: the attempt did not execute
+// (ExecutionStatus is cqlerr.NotExecuted), or the request is Idempotent and
+// not a possible lightweight transaction (Routing.StatementKind is
+// cql.OrdinaryStatement). When it is false the driver treats Same and Next
+// as Stop unless the decision sets Replay; observe.Hooks.Retry then reports
+// the decision the policy requested and the Stop the driver applied. Unlike
+// Retryable, it does not look at Err's Kind: it is the driver's replay
+// rule, not a judgement of whether a retry can succeed.
+func (a Attempt) ReplaySafe() bool {
+	return a.ExecutionStatus() == cqlerr.NotExecuted || a.Idempotent && a.Routing.StatementKind == cql.OrdinaryStatement
+}
+
 // Retryable reports whether sending the request again after this attempt can
 // succeed and is safe, as cqlerr.Retryable does for the error a call
 // returns: Err's Kind is Transient, and the attempt did not execute
@@ -130,13 +158,13 @@ func (a Attempt) StartedCount() int {
 //
 // It is false for the zero Attempt.
 func (a Attempt) Retryable() bool {
-	if a.Err == nil || !cqlerr.KindOf(a.Err).Transient() {
+	if a.Err == nil || !a.Kind().Transient() {
 		return false
 	}
 	if agreement, ok := errors.AsType[*cqlerr.SchemaAgreementError](a.Err); ok && agreement.Applied {
 		return false
 	}
-	switch a.ExecutionStatus {
+	switch a.ExecutionStatus() {
 	case cqlerr.NotExecuted:
 		return true
 	case cqlerr.MaybeExecuted, cqlerr.PartiallyExecuted:
@@ -148,11 +176,11 @@ func (a Attempt) Retryable() bool {
 
 // Decision is a policy's answer. The zero value stops retrying.
 //
-// The driver replays a request only when that is safe: when the failed
-// attempt did not execute (Attempt.ExecutionStatus is cqlerr.NotExecuted),
-// or the request is idempotent and not a possible lightweight transaction
-// (Attempt.Idempotent, and Attempt.Routing.StatementKind is
-// cql.OrdinaryStatement).
+// The driver replays a request only when that is safe, as
+// Attempt.ReplaySafe reports: when the failed attempt did not execute
+// (Attempt.ExecutionStatus is cqlerr.NotExecuted), or the request is
+// idempotent and not a possible lightweight transaction (Attempt.Idempotent,
+// and Attempt.Routing.StatementKind is cql.OrdinaryStatement).
 // Otherwise it treats Same and Next as Stop and returns the attempt's error,
 // unless Replay is set.
 type Decision struct {

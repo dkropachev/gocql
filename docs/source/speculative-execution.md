@@ -6,8 +6,10 @@ default. Set the `Speculation` of the session's execution defaults
 (`config.ConfigBuilder.WithDefaults`) to a `retry.SpeculationPolicy`;
 `retry.NoSpeculation{}` turns it off. `Delay` receives a
 `retry.Speculation` and returns how long to wait before starting another
-attempt and whether to start one at all. The `Speculation` holds the attempts
-started so far, the time since the first, the request's `routing.Info` as
+attempt and whether to start one at all. The `Speculation` holds the attempts of
+the page started so far (`AttemptsStarted`: every page of a request that
+returns rows over several pages starts its count again), the time since the
+page's first, the request's `routing.Info` as
 `Routing` (its keyspace, table, token, statement kind and consistency), and
 the session's latency percentiles. Its `Context` is the
 execution's context, so a value the application attached with
@@ -18,7 +20,7 @@ fails the execution with a `cql.ValidationError`, as a negative retry delay
 does.
 
 `retry.FixedSpeculation{After: d, MaxAttempts: n}` starts another attempt
-every `d` until `n` attempts have started, as v1's
+every `d` until `n` attempts of the page have started, as v1's
 `SimpleSpeculativeExecution` did; a `MaxAttempts` of zero means two, one
 speculative attempt. `After` must be positive: execution defaults or
 `execopt.Options` whose `FixedSpeculation` leaves it zero fails with a
@@ -29,8 +31,8 @@ its `After` is zero or negative. Use `time.Nanosecond` to hedge at once.
 `retry.SpeculationPolicyFunc` makes a policy from a function:
 
 ```go
-// Start a second attempt once the first has taken the session's p95
-// latency, and only when it can still finish before the deadline.
+// Start a second attempt of each page once the first has taken the
+// session's p95 latency, and only when it can still finish before the deadline.
 speculation := retry.SpeculationPolicyFunc(func(s retry.Speculation) (time.Duration, bool) {
 	delay := max(s.LatencyP95, 10*time.Millisecond)
 	deadline, bounded := s.Context.Deadline()

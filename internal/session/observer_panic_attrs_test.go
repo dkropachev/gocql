@@ -143,7 +143,7 @@ func TestObserverPanicAttributes(t *testing.T) {
 			},
 			RequestEnd: func(context.Context, observe.RequestEvent) { panic(implCluster.HookRequestEnd) },
 			AttemptEnd: func(context.Context, routing2.AttemptEvent) { panic(implCluster.HookAttemptEnd) },
-			Retry:      func(context.Context, retry.Attempt, retry.Decision) { panic(implCluster.HookRetry) },
+			Retry:      func(context.Context, retry.Attempt, retry.Decision, retry.Decision) { panic(implCluster.HookRetry) },
 		}
 		b := runtimeQuery(t)
 		defer b.Close()

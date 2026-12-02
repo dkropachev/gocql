@@ -19,16 +19,15 @@ import (
 func ExamplePolicyFunc() {
 	policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
 		d := retry.Safe{MaxAttempts: 5}.Decide(a)
-		if d.Action != retry.Stop && cqlerr.KindOf(a.Err) == cqlerr.KindOverloaded {
+		if d.Action != retry.Stop && a.Kind() == cqlerr.KindOverloaded {
 			d.Delay = 100 * time.Millisecond
 		}
 		return d
 	})
 	overloaded := retry.Attempt{
-		Err:             cqlerr.NewOtherServerError(cqlerr.CodeOverloaded, "overloaded"),
-		Attempt:         1,
-		Routing:         routing.Info{StatementKind: cql.OrdinaryStatement},
-		ExecutionStatus: cqlerr.NotExecuted,
+		Err:     cqlerr.NewOtherServerError(cqlerr.CodeOverloaded, "overloaded"),
+		Attempt: 1,
+		Routing: routing.Info{StatementKind: cql.OrdinaryStatement},
 	}
 	d := policy.Decide(overloaded)
 	fmt.Println(d.Action, d.Delay)
@@ -55,10 +54,9 @@ func ExampleDecision_replay() {
 		return retry.Safe{}.Decide(a)
 	})
 	timedOut := retry.Attempt{
-		Err:             &cqlerr.ReadTimeoutError{Received: 1, BlockFor: 2},
-		Attempt:         1,
-		Routing:         routing.Info{StatementKind: cql.OrdinaryStatement},
-		ExecutionStatus: cqlerr.MaybeExecuted,
+		Err:     &cqlerr.ReadTimeoutError{Received: 1, BlockFor: 2},
+		Attempt: 1,
+		Routing: routing.Info{StatementKind: cql.OrdinaryStatement},
 	}
 	d := reads.Decide(timedOut)
 	fmt.Println(d.Action, d.Replay)
@@ -72,9 +70,8 @@ func ExampleDecision_replay() {
 func ExampleBackoff() {
 	policy := retry.Backoff{Policy: retry.Safe{MaxAttempts: 4}, Min: 50 * time.Millisecond, Max: 150 * time.Millisecond, NoJitter: true}
 	unavailable := retry.Attempt{
-		Err:             &cqlerr.UnavailableError{Required: 2, Alive: 1},
-		Routing:         routing.Info{StatementKind: cql.OrdinaryStatement},
-		ExecutionStatus: cqlerr.NotExecuted,
+		Err:     &cqlerr.UnavailableError{Required: 2, Alive: 1},
+		Routing: routing.Info{StatementKind: cql.OrdinaryStatement},
 	}
 	for attempt := 1; attempt <= 4; attempt++ {
 		unavailable.Attempt = attempt

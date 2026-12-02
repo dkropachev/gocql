@@ -732,7 +732,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			codec.SetDiagnostics(result, result.Warnings(), refs, result.CustomPayload())
 			s.privateStorage.mu.Unlock()
 		}
-		attemptStatus := log.fail(err, request, conn, attempt, consistency, event.CQLTraceID, false, event.Latency)
+		log.fail(err, request, conn, attempt, consistency, event.CQLTraceID, false, event.Latency)
 		// OutputStarted is set before Reset, so no decoder/partial row ever replays.
 		if s.Info().OutputStarted {
 			return err
@@ -750,7 +750,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			rt.countRetry(request)
 			continue
 		}
-		decision := decideRetry(pagectx, request, conn, err, attempt, consistency, attemptStatus, started, pageStarted, false, 0, attempt)
+		decision := decideRetry(pagectx, request, conn, err, attempt, consistency, started, pageStarted, false, 0, attempt)
 		if decision.Action == retry.Stop {
 			return err
 		}

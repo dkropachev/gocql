@@ -57,7 +57,7 @@ func TestCloseErrorForCallsKind(t *testing.T) {
 				t.Errorf("message %q, want %q", err, tc.cause)
 			}
 			attemptErr := runtimeerrors.NewQueryError(runtimeerrors.QueryErrorState{InternalErr: err, InternalPotentiallyExecuted: true})
-			a := retry.Attempt{Err: attemptErr, Attempt: 1, Idempotent: true, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}, ExecutionStatus: cqlerr.ExecutionStatusOf(attemptErr)}
+			a := retry.Attempt{Err: attemptErr, Attempt: 1, Idempotent: true, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}}
 			want := retry.Stop
 			if tc.next {
 				want = retry.Next

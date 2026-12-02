@@ -125,9 +125,11 @@ no allocation to a request.
   embeds the `PrepareStart` and adds `Finished`, as `routing.AttemptEvent`
   and `RequestEvent` do.
 - `Retry` is called after each failed attempt with the `retry.Attempt` the
-  retry policy saw and the decision the driver carries out: the policy's,
-  or `Stop` where the driver refused to replay an attempt that may have
-  executed, or where the execution has no retry policy. Its `ctx` is the
+  retry policy saw, the decision the policy requested and the decision the
+  driver applied. They differ where the driver refused to replay an attempt
+  that may have executed (`Attempt.ReplaySafe()` is false and the
+  decision did not set `Replay`): `applied` is then `Stop`. Without a
+  retry policy both are `Stop`. Its `ctx` is the
   context `Request` returned, the one to read the request's span from;
   `retry.Attempt.Context` is the execution's context, which carries the
   request's deadline and cancellation, as the retry policy sees it.

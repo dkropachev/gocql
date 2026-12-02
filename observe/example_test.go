@@ -74,8 +74,8 @@ func Example_prometheus() {
 		AttemptEnd: func(_ context.Context, e routing.AttemptEvent) {
 			attemptsOn(e.Address, e.Datacenter).Inc()
 		},
-		Retry: func(_ context.Context, _ retry.Attempt, d retry.Decision) {
-			retriesOf(d.Action.String()).Inc()
+		Retry: func(_ context.Context, _ retry.Attempt, _, applied retry.Decision) {
+			retriesOf(applied.Action.String()).Inc()
 		},
 	}
 	cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithHooks(hooks).Build()

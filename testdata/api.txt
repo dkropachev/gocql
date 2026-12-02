@@ -1790,7 +1790,7 @@ package observe
 		observe.Hooks field AttemptEnd func(ctx context.Context, event routing.AttemptEvent)
 		observe.Hooks field Prepare func(ctx context.Context, start observe.PrepareStart) context.Context
 		observe.Hooks field PrepareEnd func(ctx context.Context, event observe.PrepareEvent)
-		observe.Hooks field Retry func(ctx context.Context, attempt retry.Attempt, decision retry.Decision)
+		observe.Hooks field Retry func(ctx context.Context, attempt retry.Attempt, requested retry.Decision, applied retry.Decision)
 		observe.Hooks method (T) IsZero() bool
 	func observe.Join(hooks ...observe.Hooks) observe.Hooks
 	type observe.PrepareEvent struct
@@ -1883,8 +1883,10 @@ package retry
 		retry.Attempt field AttemptsStarted int
 		retry.Attempt field Idempotent bool
 		retry.Attempt field Batch cql.Option[cql.BatchKind]
-		retry.Attempt field ExecutionStatus cqlerr.ExecutionStatus
 		retry.Attempt field Elapsed time.Duration
+		retry.Attempt method (T) ExecutionStatus() cqlerr.ExecutionStatus
+		retry.Attempt method (T) Kind() cqlerr.Kind
+		retry.Attempt method (T) ReplaySafe() bool
 		retry.Attempt method (T) Retryable() bool
 		retry.Attempt method (T) StartedCount() int
 	type retry.Backoff struct

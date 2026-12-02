@@ -1710,11 +1710,12 @@ type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe
 type SpeculationPolicy interface { Delay(Speculation) (time.Duration, bool) }
 type SpeculationPolicyFunc func(Speculation) (time.Duration, bool)
 type NoSpeculation struct{} // for execopt.Options.Speculation: disables it
-type FixedSpeculation struct { After time.Duration; MaxAttempts int } // After > 0, validated, and Delay starts none otherwise; attempts, the first included; 0 = 2
+type FixedSpeculation struct { After time.Duration; MaxAttempts int } // After > 0, validated, and Delay starts none otherwise; attempts of each page, the first included; 0 = 2
 // A negative delay fails the execution with a cql.ValidationError.
 type Speculation struct {
     Context context.Context // the execution's; carries the caller's values and deadline
-    Started int; Elapsed time.Duration
+    AttemptsStarted int // of the page; every page starts its count again
+    Elapsed time.Duration
     Routing routing.Info // the execution's request
     LatencyP50, LatencyP95, LatencyP99 time.Duration
 }
@@ -1727,7 +1728,7 @@ type Hooks struct { // a nil hook is skipped; later hooks are new fields
     AttemptEnd func(context.Context, routing.AttemptEvent)
     Prepare    func(context.Context, PrepareStart) context.Context
     PrepareEnd func(context.Context, PrepareEvent)
-    Retry      func(context.Context, retry.Attempt, retry.Decision) // ctx: Request's; attempt.Context: the execution's
+    Retry      func(ctx context.Context, attempt retry.Attempt, requested, applied retry.Decision) // ctx: Request's; attempt.Context: the execution's; applied is Stop where the driver refused requested's replay
 }
 func (Hooks) IsZero() bool
 type RequestStart struct {
@@ -1779,9 +1780,13 @@ type Attempt struct {
     AttemptsStarted int // always set by the driver
     Idempotent bool // as resolved, as ExecutionError.Idempotent
     Batch cql.Option[cql.BatchKind]
-    ExecutionStatus cqlerr.ExecutionStatus
     Elapsed time.Duration // since the page's first attempt started
 }
+func (a Attempt) ExecutionStatus() cqlerr.ExecutionStatus // cqlerr.ExecutionStatusOf(a.Err)
+func (a Attempt) Kind() cqlerr.Kind                       // cqlerr.KindOf(a.Err)
+// NotExecuted, or Idempotent and OrdinaryStatement: the driver carries out
+// Same or Next without Decision.Replay.
+func (a Attempt) ReplaySafe() bool
 // Transient Err, and NotExecuted or Idempotent and OrdinaryStatement; never
 // an applied schema change whose agreement failed.
 func (a Attempt) Retryable() bool
@@ -2439,7 +2444,7 @@ type `T` in `err`, then in the attempts, newest first, and `AttemptIs(err,
 target)` is its `errors.Is` counterpart; `AttemptFailureAs[T](err)` also returns
 the attempt that failed with it. An `ExecutionError` literal reports the most
 severe status of its attempts, or `MaybeExecuted`, the zero status. `ConditionalUnknown(err)` reports a
-conditional request that may have applied, whatever ended it; a SERIAL read
+possible conditional request (any `StatementKind` but `OrdinaryStatement`) that may have applied, whatever ended it; a SERIAL read
 reports `OrdinaryStatement` and is not one. The driver's own timeout ends a request
 with `ErrRequestTimeout`, which matches `context.DeadlineExceeded` and is
 `KindTimeout`; the caller's own deadline, like its cancellation, is

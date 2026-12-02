@@ -254,8 +254,8 @@ func recovered(fn func()) (v any) {
 func TestJoinRetry(t *testing.T) {
 	var log []string
 	hook := func(name string, panics bool) observe.Hooks {
-		return observe.Hooks{Retry: func(ctx context.Context, a retry.Attempt, d retry.Decision) {
-			log = append(log, fmt.Sprintf("%s %d %v %v", name, a.Attempt, d.Action, ctx.Value(ctxKey("span"))))
+		return observe.Hooks{Retry: func(ctx context.Context, a retry.Attempt, requested, applied retry.Decision) {
+			log = append(log, fmt.Sprintf("%s %d %v %v %v", name, a.Attempt, requested.Action, applied.Action, ctx.Value(ctxKey("span"))))
 			if panics {
 				panic(name)
 			}
@@ -272,9 +272,9 @@ func TestJoinRetry(t *testing.T) {
 				t.Errorf("joined Retry raised %v, want the first panic", r)
 			}
 		}()
-		joined.Retry(ctx, retry.Attempt{Attempt: 2}, retry.Decision{Action: retry.Next})
+		joined.Retry(ctx, retry.Attempt{Attempt: 2}, retry.Decision{Action: retry.Next}, retry.Decision{})
 	}()
-	want := []string{"a 2 next s", "b 2 next s", "c 2 next s"}
+	want := []string{"a 2 next stop s", "b 2 next stop s", "c 2 next stop s"}
 	if !slices.Equal(log, want) {
 		t.Fatalf("calls %q, want %q", log, want)
 	}
@@ -290,7 +290,7 @@ func TestHooksIsZero(t *testing.T) {
 		"AttemptEnd": {AttemptEnd: func(context.Context, routing.AttemptEvent) {}},
 		"Prepare":    {Prepare: func(context.Context, observe.PrepareStart) context.Context { return nil }},
 		"PrepareEnd": {PrepareEnd: func(context.Context, observe.PrepareEvent) {}},
-		"Retry":      {Retry: func(context.Context, retry.Attempt, retry.Decision) {}},
+		"Retry":      {Retry: func(context.Context, retry.Attempt, retry.Decision, retry.Decision) {}},
 	} {
 		if h.IsZero() {
 			t.Errorf("Hooks with %s is zero", name)

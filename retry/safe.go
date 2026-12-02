@@ -91,7 +91,7 @@ func (p Safe) Decide(a Attempt) Decision {
 		}
 		return Decision{Action: Next}
 	}
-	if p.RetryRateLimited && cqlerr.KindOf(a.Err) == cqlerr.KindRateLimited && a.Retryable() {
+	if p.RetryRateLimited && a.Kind() == cqlerr.KindRateLimited && a.Retryable() {
 		return Decision{Action: Next}
 	}
 	if read, ok := errors.AsType[*cqlerr.ReadTimeoutError](a.Err); ok && read.Received >= read.BlockFor && !read.DataPresent {
