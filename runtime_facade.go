@@ -30,12 +30,10 @@ import (
 // unprepared members only has no replica to route to. A batch holds at most
 // MaxBatchStatements statements.
 //
-// The exported field Kind cql.BatchKind selects the batch's kind and is sent
-// with every execution: cql.LoggedBatch (the zero value),
-// cql.UnloggedBatch or cql.CounterBatch. It belongs to the batch rather than
-// to each send because the contents decide it: a counter batch holds only
-// counter updates, and an unlogged batch is chosen because its members share
-// a partition. Set it once when building:
+// Kind selects the batch's kind and is sent with every execution. It
+// belongs to the batch rather than to each send because the contents decide
+// it: a counter batch holds only counter updates, and an unlogged batch is
+// chosen because its members share a partition. Set it once when building:
 //
 //	batch := gocql.Batch{Kind: cql.UnloggedBatch}
 //
@@ -51,7 +49,31 @@ import (
 // as a counter statement is not.
 //
 // The zero Batch is a logged batch, ready to use.
-type Batch implSession.Batch
+type Batch struct {
+	_ noCopy
+	b implSession.Batch
+	// Kind is the batch's kind, read each time the batch is sent:
+	// cql.LoggedBatch (the zero value), cql.UnloggedBatch or
+	// cql.CounterBatch. Reset keeps it.
+	Kind cql.BatchKind
+}
+
+// noCopy makes go vet's copylocks check report a copy of the struct that
+// holds it.
+type noCopy struct{}
+
+// Lock and Unlock exist only for go vet's copylocks check.
+func (*noCopy) Lock()   {}
+func (*noCopy) Unlock() {}
+
+// internal returns b's engine with b.Kind applied, or nil for a nil b.
+func (b *Batch) internal() *implSession.Batch {
+	if b == nil {
+		return nil
+	}
+	b.b.Kind = b.Kind
+	return &b.b
+}
 
 // StopIteration may be returned by an Each callback to stop successfully.
 // A single-error wrapper has the same effect; joined errors remain failures.
@@ -61,7 +83,7 @@ type Batch implSession.Batch
 var StopIteration = implSession.StopIteration
 
 // Len returns the number of statements in the batch.
-func (b *Batch) Len() int { return (*implSession.Batch)(b).Len() }
+func (b *Batch) Len() int { return b.internal().Len() }
 
 // Size returns the bytes of the encoded values of the batch's statements,
 // each value's length prefix included. Statement texts and prepared IDs are
@@ -70,11 +92,11 @@ func (b *Batch) Len() int { return (*implSession.Batch)(b).Len() }
 // follow from these values but also count per-cell overhead and values
 // written as CQL literals, so Size is an estimate a caller can use to split a
 // batch well below the threshold.
-func (b *Batch) Size() int { return (*implSession.Batch)(b).Size() }
+func (b *Batch) Size() int { return b.internal().Size() }
 
 // Reset clears statements while preserving the batch's reusable capacity and
 // its Kind.
-func (b *Batch) Reset() { (*implSession.Batch)(b).Reset() }
+func (b *Batch) Reset() { b.internal().Reset() }
 
 // Add encodes value with p's parameters straight into storage b owns and
 // appends p's statement. Calls on p are concurrency-safe and take no pooled
@@ -88,7 +110,7 @@ func (b *Batch) Reset() { (*implSession.Batch)(b).Reset() }
 // member: the batch's options are those passed to Exec, Apply or
 // RunConditional.
 func (b *Batch) Add[P, R any](p *Prepared[P, R], value P) error {
-	return p.internal().AddToBatch((*implSession.Batch)(b), value)
+	return p.internal().AddToBatch(b.internal(), value)
 }
 
 // AddUnprepared appends an occasional statement of s with value to b without
@@ -101,7 +123,7 @@ func (b *Batch) Add[P, R any](p *Prepared[P, R], value P) error {
 // prepared member's token. Session ownership and MaxBatchStatements are
 // checked as by Add.
 func (b *Batch) AddUnprepared[P, R any](s *Session, statement cql.Statement[P, R], value P) error {
-	return s.internal().UnpreparedAddToBatch((*implSession.Batch)(b), internalStatement(statement), value)
+	return s.internal().UnpreparedAddToBatch(b.internal(), internalStatement(statement), value)
 }
 
 // Exec sends b as one CQL BATCH request of b.Kind on the session its members
@@ -121,7 +143,7 @@ func (b *Batch) Exec(ctx context.Context, options ...execopt.CompiledOptions) (c
 	if !ok {
 		return tooManyOptionsResult()
 	}
-	return (*implSession.Batch)(b).Exec(ctx, o)
+	return b.internal().Exec(ctx, o)
 }
 
 // RunConditional sends a conditional batch as one CQL BATCH request of b.Kind
@@ -145,7 +167,7 @@ func (b *Batch) RunConditional[X any](ctx context.Context, decoder cql.RowDecode
 	if !ok {
 		return CASBatchRows[X]{}, tooManyOptionsUnsent()
 	}
-	rows, err := (*implSession.Batch)(b).RunConditional(ctx, decoder, o)
+	rows, err := b.internal().RunConditional(ctx, decoder, o)
 	return CASBatchRows[X](rows), err
 }
 

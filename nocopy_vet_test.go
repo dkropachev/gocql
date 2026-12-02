@@ -21,8 +21,12 @@ func TestNoCopyVet(t *testing.T) {
 	if err == nil {
 		t.Fatal("go vet accepted copies of Batch, Worker and StreamWorker")
 	}
-	for _, typ := range []string{"v2.Batch", "v2.Worker[int, int]", "v2.StreamWorker[int, int]"} {
-		if !strings.Contains(string(out), typ+" contains github.com/scylladb/gocql/v2/internal/session.noCopy") {
+	for _, want := range []string{
+		"v2.Batch contains github.com/scylladb/gocql/v2.noCopy",
+		"v2.Worker[int, int] contains github.com/scylladb/gocql/v2/internal/session.noCopy",
+		"v2.StreamWorker[int, int] contains github.com/scylladb/gocql/v2/internal/session.noCopy",
+	} {
+		if typ, _, _ := strings.Cut(want, " contains "); !strings.Contains(string(out), want) {
 			t.Errorf("go vet did not report a copy of %s through noCopy:\n%s", typ, out)
 		}
 	}

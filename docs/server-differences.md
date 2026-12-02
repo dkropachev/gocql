@@ -163,7 +163,10 @@ Driver handling:
 - The same `CASRows` path as a single statement, run through
   `Batch.RunConditional`, which returns `CASBatchRows`: rows that
   iterate like `Rows`, plus `Applied`, which applies the rule above
-  (`internal/session/cas_batch.go`). `Batch.Exec` rejects a batch known
+  (`internal/session/cas_batch.go`). The driver counts `[applied]` over every
+  row once when the response arrives, decoding no other column, so `Applied`
+  consumes no rows and answers before, during and after iteration and after
+  `Close`. `Batch.Exec` rejects a batch known
   to be conditional before sending it (a `cql.ValidationError` for `Exec`), and
   `Batch.RunConditional` one known to have no conditional member, whose VOID
   result has no `[applied]`.

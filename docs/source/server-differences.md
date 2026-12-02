@@ -82,9 +82,9 @@ Write portable code this way:
 A batch is applied only when all its conditions hold. The portable test is: the
 batch was applied if and only if every row reports `Applied`.
 `batch.RunConditional` returns `CASBatchRows`, whose `Applied` makes
-that test for you, reading any rows you have not, and returns an error rather
-than an answer when it cannot tell, for example after the rows were closed
-early. `batch.Apply` makes the same test and returns only its answer,
+that test for you. It counts `[applied]` over every row when the response
+arrives, so it consumes no rows and answers the same before, during and after
+iteration, and after the rows are closed. `batch.Apply` makes the same test and returns only its answer,
 with no rows to close. Both reject a batch whose members are all known not
 to be conditional before sending it.
 

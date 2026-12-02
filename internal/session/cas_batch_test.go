@@ -83,12 +83,14 @@ func TestRunConditionalBatch(t *testing.T) {
 		// read is how many rows NextInto reads before Applied.
 		read int
 		want bool
+		// total is how many rows the result has.
+		total int
 	}{
-		{"AppliedUnread", applied, 0, true},
-		{"AppliedRead", applied, 2, true},
-		{"NotAppliedUnread", notApplied, 0, false},
-		{"NotAppliedPartlyRead", notApplied, 1, false},
-		{"NotAppliedRead", notApplied, 3, false},
+		{"AppliedUnread", applied, 0, true, 2},
+		{"AppliedRead", applied, 2, true, 2},
+		{"NotAppliedUnread", notApplied, 0, false, 3},
+		{"NotAppliedPartlyRead", notApplied, 1, false, 3},
+		{"NotAppliedRead", notApplied, 3, false, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			session, batch := newCASBatch(t, tc.body)
@@ -104,8 +106,14 @@ func TestRunConditionalBatch(t *testing.T) {
 			if err != nil || got != tc.want {
 				t.Fatalf("Applied = %v, %v; want %v", got, err, tc.want)
 			}
+			// Applied uses up nothing: the unread rows follow.
+			for i := tc.read; i < tc.total; i++ {
+				if !rows.NextInto(&row) {
+					t.Fatalf("row %d after Applied: %v", i, rows.Err())
+				}
+			}
 			if rows.NextInto(&row) {
-				t.Fatal("a row after Applied")
+				t.Fatal("a row past the end")
 			}
 			if got, err := rows.Applied(); err != nil || got != tc.want {
 				t.Fatalf("second Applied = %v, %v", got, err)
@@ -123,8 +131,8 @@ func TestRunConditionalBatch(t *testing.T) {
 		if err := rows.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := rows.Applied(); err == nil {
-			t.Fatalf("Applied after an early Close = %v", got)
+		if got, err := rows.Applied(); err != nil || !got {
+			t.Fatalf("Applied after an early Close = %v, %v", got, err)
 		}
 	})
 
@@ -142,8 +150,8 @@ func TestRunConditionalBatch(t *testing.T) {
 		}
 	})
 
-	// The next execution reuses the tally: a kept handle is stale and must
-	// not report or change it.
+	// The next execution reuses the rows storage: a kept handle is stale for
+	// iteration but still reports its own execution's Applied.
 	t.Run("StaleHandle", func(t *testing.T) {
 		session, batch := newCASBatch(t, notApplied)
 		old := runCASBatch(t, session, batch)
@@ -156,8 +164,11 @@ func TestRunConditionalBatch(t *testing.T) {
 		if old.NextInto(&row) {
 			t.Fatal("stale handle read a row")
 		}
-		if _, err := old.Applied(); err != cqlerr.ErrStaleRows {
-			t.Fatalf("stale Applied: %v", err)
+		if got, err := old.Applied(); err != nil || got {
+			t.Fatalf("stale Applied = %v, %v", got, err)
+		}
+		if err := old.Err(); err != cqlerr.ErrStaleRows {
+			t.Fatalf("stale Err: %v", err)
 		}
 		if err := old.Close(); err != nil {
 			t.Fatal(err)
@@ -167,8 +178,7 @@ func TestRunConditionalBatch(t *testing.T) {
 		}
 	})
 
-	// Reading the last row does not end the rows: only a NextInto that
-	// returns false does. Closing before that cannot tell.
+	// Closing before NextInto reports the end leaves Applied answering.
 	t.Run("ClosedAfterLastRow", func(t *testing.T) {
 		session, batch := newCASBatch(t, applied)
 		rows := runCASBatch(t, session, batch)
@@ -181,8 +191,8 @@ func TestRunConditionalBatch(t *testing.T) {
 		if err := rows.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := rows.Applied(); err == nil {
-			t.Fatalf("Applied after Close before the end = %v", got)
+		if got, err := rows.Applied(); err != nil || !got {
+			t.Fatalf("Applied after Close before the end = %v, %v", got, err)
 		}
 	})
 
@@ -212,6 +222,56 @@ func TestRunConditionalBatch(t *testing.T) {
 		session, batch := newCASBatch(t, runtimeRowsBody(nil, "a"))
 		if _, err := session.RunConditionalBatch(context.Background(), batch, casBatchDecoder, CompiledOptions{}); err == nil {
 			t.Fatal("rows without [applied] were accepted")
+		}
+	})
+
+	// The reviewer's case: decide on Applied, then read the rows.
+	t.Run("AppliedThenAll", func(t *testing.T) {
+		session, batch := newCASBatch(t, notApplied)
+		rows := runCASBatch(t, session, batch)
+		if got, err := rows.Applied(); err != nil || got {
+			t.Fatalf("Applied = %v, %v", got, err)
+		}
+		n := 0
+		for _, err := range rows.All(nil) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			n++
+		}
+		if n != 3 {
+			t.Fatalf("All after Applied yielded %d rows, want 3", n)
+		}
+	})
+
+	// Breaking out of All closes the rows; Applied still answers.
+	t.Run("BreakThenApplied", func(t *testing.T) {
+		session, batch := newCASBatch(t, notApplied)
+		rows := runCASBatch(t, session, batch)
+		for _, err := range rows.All(nil) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+		if got, err := rows.Applied(); err != nil || got {
+			t.Fatalf("Applied after break = %v, %v", got, err)
+		}
+	})
+
+	// A null [applied] counts as not applied, as CASRows decodes it.
+	t.Run("NullApplied", func(t *testing.T) {
+		body := casRowsBody(casBatchRow{true, "a"}, casBatchRow{true, "b"})
+		// Turn the second row's [applied] (after the first row's 4+1+4+1
+		// bytes) into a null: drop its byte and write length -1.
+		at := len(body) - (4 + 1 + 4 + 1)
+		null := append(append([]byte(nil), body[:at]...), 0xff, 0xff, 0xff, 0xff)
+		null = append(null, body[at+5:]...)
+		session, batch := newCASBatch(t, null)
+		rows := runCASBatch(t, session, batch)
+		defer rows.Close()
+		if got, err := rows.Applied(); err != nil || got {
+			t.Fatalf("Applied with a null = %v, %v", got, err)
 		}
 	})
 

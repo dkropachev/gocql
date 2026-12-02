@@ -5,54 +5,30 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"iter"
 
 	"github.com/scylladb/gocql/v2/cql"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
+	"github.com/scylladb/gocql/v2/internal/transport"
+	"github.com/scylladb/gocql/v2/internal/wire"
 )
-
-// casTally is what a CASBatchRows has learned from the rows read so far. A
-// Batch keeps the tally of its latest RunConditionalBatch, tied to the rows
-// storage owner, and resets it when the next one reuses that storage, so
-// tracking it allocates nothing once warm and costs RunBatch nothing. An
-// earlier handle on other storage keeps its own tally through its pointer.
-type casTally[X any] struct {
-	owner *batchRows[cql.CASResult[X]]
-	// scratch is the destination Applied decodes the rows the caller did not
-	// read into.
-	scratch cql.CASResult[X]
-	// rows reports that a row was read; notApplied, that one had Applied
-	// false.
-	rows, notApplied bool
-	// done reports that the rows were read to their end; closed, that
-	// they were closed before it.
-	done, closed bool
-}
-
-// casTallyFor returns b's tally for rows storage r, reset for a new
-// execution. A handle of an earlier execution on r is stale by then, so it
-// no longer reads or writes the tally.
-func (b *Batch) casTallyFor[X any](r *batchRows[cql.CASResult[X]]) *casTally[X] {
-	t, ok := b.cas.(*casTally[X])
-	if !ok || t.owner != r {
-		t = &casTally[X]{owner: r}
-		b.cas = t
-		return t
-	}
-	*t = casTally[X]{owner: r}
-	return t
-}
 
 // CASBatchRows are the rows of a conditional batch, each reporting whether
 // the batch applied, and whether it applied over all of them.
 //
 // Like Rows, CASBatchRows is a small value whose storage the Batch reuses
 // for its next execution once these rows are closed; a handle kept from an
-// earlier execution is stale. It is not safe for concurrent use.
+// earlier execution is stale for iteration. Applied stays answerable on it.
+// It is not safe for concurrent use.
 type CASBatchRows[X any] struct {
-	tally *casTally[X]
-	rows  Rows[cql.CASResult[X]]
+	// appliedErr is why Applied cannot answer, if anything.
+	appliedErr error
+	rows       Rows[cql.CASResult[X]]
+	// applied is the [applied] tally of every row, counted when the
+	// response arrived; known reports that the tally was taken.
+	applied, known bool
 }
 
 // All iterates the remaining rows as Rows.All does.
@@ -61,61 +37,80 @@ func (r CASBatchRows[X]) All(dst *cql.CASResult[X]) iter.Seq2[*cql.CASResult[X],
 }
 
 // NextInto decodes the next row into dst and reports whether there was one.
-func (r CASBatchRows[X]) NextInto(dst *cql.CASResult[X]) bool {
-	if r.rows.NextInto(dst) {
-		r.tally.rows = true
-		if !dst.Applied {
-			r.tally.notApplied = true
-		}
-		return true
-	}
-	if r.tally != nil && !r.rows.stale() && !r.tally.closed {
-		r.tally.done = true
-	}
-	return false
-}
+func (r CASBatchRows[X]) NextInto(dst *cql.CASResult[X]) bool { return r.rows.NextInto(dst) }
 
 // Applied reports whether the batch applied: on Cassandra and ScyllaDB alike,
-// it applied if and only if every row reports it. It reads the rows NextInto
-// has not, so it can be called without iterating, or after. It returns an
-// error instead when iteration failed, when the rows were closed before
-// NextInto or Applied reported their end (even right after the last row),
-// when the result had no rows, which no conditional batch returns, when the
-// handle is stale, and for the zero CASBatchRows.
+// it applied if and only if every row reports it. The [applied] column of
+// every row is counted once when the response arrives (a batch response is a
+// single page), so Applied neither reads nor uses up the rows: it may be
+// called before, during or after iteration, after breaking out of All, and
+// after Close, with the same answer each time. It returns an error instead
+// when the result had no rows, which no conditional batch returns, when an
+// [applied] value was malformed, and for the zero CASBatchRows. A failure
+// while iterating the rows is reported by Err, not by Applied.
 func (r CASBatchRows[X]) Applied() (bool, error) {
-	if r.tally == nil {
+	if !r.known {
 		return false, cqltype.TypeValidation("CASBatchRows", "zero rows handle")
 	}
-	if !r.rows.stale() && !r.tally.done && !r.tally.closed {
-		for r.NextInto(&r.tally.scratch) {
-		}
-		// The scratch row may borrow the response page; drop it.
-		var zero cql.CASResult[X]
-		r.tally.scratch = zero
+	if r.appliedErr != nil {
+		return false, r.appliedErr
 	}
-	if err := r.rows.Err(); err != nil {
-		return false, err
-	}
-	if !r.tally.done {
-		return false, cqltype.TypeValidation("CASBatchRows", "rows closed before Applied read them")
-	}
-	if !r.tally.rows {
+	return r.applied, nil
+}
+
+// tallyApplied reads the leading [applied] column of every row of response
+// without decoding the others: the batch applied if and only if every row
+// says so. A null [applied] counts as not applied, as CASRows decodes it.
+func tallyApplied(response *transport.InternalResponsePage) (bool, error) {
+	if response == nil || response.RowCount <= 0 {
 		return false, cqltype.TypeValidation("CASBatchRows", "conditional batch returned no rows")
 	}
-	return !r.tally.notApplied, nil
+	columns := response.Columns.Len()
+	if columns == 0 {
+		return false, cqltype.TypeValidation("CAS result", "first column must be [applied]")
+	}
+	cursor := wire.CursorOver(response.Rows)
+	applied := true
+	for range response.RowCount {
+		n, err := cursor.Uint32()
+		if err != nil {
+			return false, &cql.ProtocolError{Stage: "rows", Err: err}
+		}
+		switch length := int32(n); {
+		case length < 0:
+			applied = false
+		case length == 1:
+			b, err := cursor.Uint8()
+			if err != nil {
+				return false, &cql.ProtocolError{Stage: "rows", Err: err}
+			}
+			if b == 0 {
+				applied = false
+			}
+		default:
+			return false, &cql.ProtocolError{Stage: "rows", Err: fmt.Errorf("[applied] value of %d bytes, want 1", length)}
+		}
+		for range columns - 1 {
+			n, err := cursor.Uint32()
+			if err != nil {
+				return false, &cql.ProtocolError{Stage: "rows", Err: err}
+			}
+			if length := int32(n); length > 0 {
+				if err := cursor.Skip(int64(length)); err != nil {
+					return false, &cql.ProtocolError{Stage: "rows", Err: err}
+				}
+			}
+		}
+	}
+	return applied, nil
 }
 
 // Err returns the error that ended iteration, if any.
 func (r CASBatchRows[X]) Err() error { return r.rows.Err() }
 
 // Close releases the execution. It is idempotent, and does nothing for a
-// stale handle.
-func (r CASBatchRows[X]) Close() error {
-	if r.tally != nil && r.rows.live() != nil && !r.tally.done {
-		r.tally.closed = true
-	}
-	return r.rows.Close()
-}
+// stale handle. Applied keeps answering after it.
+func (r CASBatchRows[X]) Close() error { return r.rows.Close() }
 
 // Columns returns the result metadata of the rows.
 func (r CASBatchRows[X]) Columns() cql.Columns { return r.rows.Columns() }
@@ -173,5 +168,6 @@ func runConditionalBatch[X any](ctx context.Context, core *implCluster.Core, bat
 	if err != nil {
 		return CASBatchRows[X]{}, err
 	}
-	return CASBatchRows[X]{tally: batch.casTallyFor(r), rows: rows}, nil
+	applied, appliedErr := tallyApplied(r.holder.page.privateStorage.response)
+	return CASBatchRows[X]{appliedErr: appliedErr, rows: rows, applied: applied, known: true}, nil
 }

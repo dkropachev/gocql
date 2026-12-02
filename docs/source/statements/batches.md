@@ -98,8 +98,10 @@ nothing to close. To read the rows the server returns, use
 statement, or `cql.CASApplied` for `[applied]` alone (a nil
 decoder is a `cql.ValidationError`), and returns
 `CASBatchRows`. Iterate them with
-`NextInto`, like the `Rows` of `prepared.Run`, or call `Applied`, which
-reports whether the batch applied without you checking every row. Close the
+`NextInto`, like the `Rows` of `prepared.Run`, and call `Applied`, which
+reports whether the batch applied without you checking every row. `Applied`
+counts `[applied]` once when the response arrives, so it consumes no rows:
+call it before, during or after iterating, after a `break`, or after `Close`. Close the
 rows when done: until then they hold one of the session's pooled queries.
 Once they are closed, sending the batch again with the same decoder reuses
 their storage. Both reject a batch whose members are all known not to be

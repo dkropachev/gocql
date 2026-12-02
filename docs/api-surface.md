@@ -226,8 +226,9 @@ and no options.
     continuation, so there is no page state and no `Page`. Like
     `Prepared.Run`'s rows, the rows hold a pooled query until they are
     closed, and the session registers it so that `Session.Close` stops them.
-    `CASBatchRows` iterates like `Rows`, and its `Applied` reads whatever
-    rows are left and reports whether every row applied, the one outcome
+    `CASBatchRows` iterates like `Rows`, and its `Applied`, counted over
+    every row's `[applied]` when the response arrives and so consuming no
+    rows, reports whether every row applied, the one outcome
     test that holds on Cassandra and ScyllaDB alike. A batch whose members
     are all known not to be conditional is rejected before it is sent, the
     mirror of `Exec`'s rule. The driver offers no API mapping rows to

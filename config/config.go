@@ -838,6 +838,17 @@ func (c Config) Dialect() Dialect {
 	return Dialect(implSettings.DialectOf(c.settings.Server, c.settings.Protocol))
 }
 
+// Keyspace returns the session keyspace the Config was built with
+// (ConfigBuilder.WithKeyspace), or "" when none was set and for the zero
+// Config. Session.Keyspace reports the same for the session the Config
+// opened.
+func (c Config) Keyspace() string {
+	if c.settings == nil {
+		return ""
+	}
+	return c.settings.Keyspace
+}
+
 // resolved returns the settings to connect with, or an error for the zero
 // Config.
 func (c Config) resolved() (implSettings.Config, error) {

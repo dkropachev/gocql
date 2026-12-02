@@ -93,15 +93,16 @@ func (r Rows[R]) Result() cql.Result { return (implSession.Rows[R])(r).Info() }
 // to statement i, and its Previous comes from the row the server found for
 // that statement, while on Cassandra rows belong to rows of the partition;
 // see the server differences documentation. Ownership and staleness are as
-// for Rows. CASBatchRows must not be used concurrently.
+// for Rows, except that Applied keeps answering on a stale handle.
+// CASBatchRows must not be used concurrently.
 //
 // The zero CASBatchRows has no rows, and its Applied returns a
 // cql.ValidationError.
 type CASBatchRows[X any] implSession.CASBatchRows[X]
 
 // All returns an iterator over the remaining rows, as Rows.All does: with a
-// nil dst, each yielded row is an owned copy. Applied still reports the
-// outcome once the loop ran to the end.
+// nil dst, each yielded row is an owned copy. Applied reports the outcome
+// before, during and after the loop, including after a break.
 func (r CASBatchRows[X]) All(dst *cql.CASResult[X]) iter.Seq2[*cql.CASResult[X], error] {
 	return (implSession.CASBatchRows[X])(r).All(dst)
 }
@@ -114,13 +115,14 @@ func (r CASBatchRows[X]) NextInto(dst *cql.CASResult[X]) bool {
 }
 
 // Applied reports whether the batch applied: whether every row reports it.
-// It reads the rows NextInto has not, so it may be called with or without
-// iterating first. It returns an error instead when iteration failed, when
-// the rows were closed before NextInto or Applied reported their end (even
-// right after the last row), when the result had no rows, when the handle is
-// stale, and for the zero CASBatchRows. Once NextInto or Applied has
-// reported the end, Applied keeps reporting the outcome after Close, until
-// the batch is sent again and the handle becomes stale.
+// A BATCH response is a single page, so the [applied] column of every row is
+// counted once when the response arrives, decoding no other column. Applied
+// therefore reads nothing and uses up no rows: it gives the same answer
+// before, during and after iteration, after a break out of All, after Close,
+// and on a stale handle. It returns an error instead when the result had no
+// rows, which no conditional batch returns, when an [applied] value is
+// malformed, and for the zero CASBatchRows. An error while decoding the rows
+// is reported by Err, not Applied.
 func (r CASBatchRows[X]) Applied() (bool, error) {
 	return (implSession.CASBatchRows[X])(r).Applied()
 }
