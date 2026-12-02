@@ -27,6 +27,37 @@ type partitionKeyState struct {
 	chain wire.Chain
 }
 
+// NewPartitionKey returns the partition key of components, the encoded
+// values of a table's partition key columns in order, as a session builds it
+// for a request: a single component as its bytes, a composite key as each
+// component's 16-bit length, bytes and a zero byte. The key holds a copy of
+// the components. Hand it to a TokenPartitioner, such as
+// Murmur3Partitioner(), to compute a token from raw key bytes without a
+// snapshot; metadata.Snapshot.Token computes it from typed values and the
+// table's loaded schema. It fails with a cql.ValidationError whose Field is
+// "NewPartitionKey" when a component of a composite key exceeds 65535
+// bytes, which no request can bind.
+func NewPartitionKey(components ...[]byte) (PartitionKey, error) {
+	var b []byte
+	if len(components) == 1 {
+		b = append([]byte(nil), components[0]...)
+	} else {
+		for _, c := range components {
+			if len(c) > 65535 {
+				return PartitionKey{}, &cql.ValidationError{Field: "NewPartitionKey", Err: errors.New("composite component exceeds 65535 bytes")}
+			}
+			b = append(b, byte(len(c)>>8), byte(len(c)))
+			b = append(b, c...)
+			b = append(b, 0)
+		}
+	}
+	chain, err := wire.NewChain(wire.Borrow(b))
+	if err != nil {
+		return PartitionKey{}, err
+	}
+	return PartitionKey{state: partitionKeyState{chain: chain}}, nil
+}
+
 // Len returns the key's length in bytes.
 func (k PartitionKey) Len() int64 { return k.state.chain.Len() }
 

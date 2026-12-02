@@ -168,6 +168,11 @@ var (
 	// depth of combinators and Forward wrappers; nil for any other policy.
 	// Package routing fills it.
 	PolicyConfigError = NewSlot("routing.configError")
+	// PolicyLocality holds func(routing.Policy) (datacenter, rack string):
+	// the Options.Datacenter and Options.Rack of the NewPolicy a policy is,
+	// or wraps through Forward, FilterHosts, Prefer or Concat's first
+	// policy; empty for any other policy. Package routing fills it.
+	PolicyLocality = NewSlot("routing.policyLocality")
 	// BuiltinOptionsError holds func(routing.Policy) error: the error of the
 	// options of the session's implementation of a NewPolicy policy, as
 	// BuildPolicy built it, and nil for any other policy. Package

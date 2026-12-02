@@ -14,35 +14,49 @@ import (
 	"github.com/scylladb/gocql/v2/internal/settings"
 )
 
-// localityUnset reports whether config chooses no local datacenter: none of
-// its own, and a default routing policy that is built in and names none
-// either. Only then does the session's local datacenter decide locality.
-func localityUnset(config settings.Config) bool {
-	if config.LocalDatacenter != "" || config.DefaultProfile == nil {
-		return false
+// policyLocality returns the local datacenter and rack the default routing
+// policy of config names: the Options.Datacenter and Options.Rack of the
+// routing.NewPolicy it is or wraps (routing.Forward, FilterHosts, Prefer, the
+// first policy of Concat).
+func policyLocality(config settings.Config) (datacenter, rack string) {
+	if config.DefaultProfile == nil {
+		return "", ""
 	}
-	p, ok := config.DefaultProfile.Routing.(*routing.InternalRoutingPolicy)
-	return ok && p.InternalOptions.Datacenter == ""
+	return routing.PolicyLocality(config.DefaultProfile.Routing)
 }
 
 // inferLocalDatacenter chooses the session's local datacenter when its
-// configuration sets none (localityUnset), before any pool opens, from the
-// hosts that init discovered: the one datacenter every contact point the
-// discovered hosts match is in, or the cluster's only datacenter. When the
-// accepted hosts span several datacenters and the contact points do not
-// name one, it fails with a cql.ValidationError naming WithLocalDatacenter
-// and the datacenters seen, since LOCAL_* consistency would otherwise be
-// local to whichever coordinator serves a request. contacts are the hosts
-// the contact points resolved to, and control the control connection's
-// host, which is one of them; hosts are the discovered hosts, keyed by host
-// ID. The inferred datacenter is set in the peripheral configuration, which
-// the pools, the metadata snapshots and Connect's initV2Peripheral read.
+// configuration sets none with WithLocalDatacenter, before any pool opens,
+// whatever the shape of the default routing policy. A default policy that
+// names a datacenter (policyLocality) gives it, and its rack when
+// WithLocalRack sets none; config.ConfigBuilder.Build rejected one that
+// conflicts with WithLocalDatacenter or WithLocalRack. Otherwise it is
+// inferred from the hosts that init discovered: the one datacenter every
+// contact point the discovered hosts match is in, or the cluster's only
+// datacenter. When the accepted hosts span several datacenters and the
+// contact points do not name one, it fails with a cql.ValidationError naming
+// WithLocalDatacenter and the datacenters seen, since LOCAL_* consistency
+// would otherwise be local to whichever coordinator serves a request.
+// contacts are the hosts the contact points resolved to, and control the
+// control connection's host, which is one of them; hosts are the discovered
+// hosts, keyed by host ID. The chosen locality is set in the peripheral
+// configuration, which the pools, the metadata snapshots and Connect's
+// initV2Peripheral read.
 func (s *Core) inferLocalDatacenter(contacts []*implEndpoint.HostInfo, control *implEndpoint.HostInfo, hosts map[string]*implEndpoint.HostInfo) error {
 	p := s.Peripheral()
 	p.InternalMu.RLock()
 	config := p.InternalConfig
 	p.InternalMu.RUnlock()
-	if !localityUnset(config) {
+	if config.LocalDatacenter != "" {
+		return nil
+	}
+	if dc, rack := policyLocality(config); dc != "" {
+		p.InternalMu.Lock()
+		p.InternalConfig.LocalDatacenter = dc
+		if p.InternalConfig.LocalRack == "" {
+			p.InternalConfig.LocalRack = rack
+		}
+		p.InternalMu.Unlock()
 		return nil
 	}
 	contactAddrs := make(map[netip.AddrPort]bool, len(contacts))

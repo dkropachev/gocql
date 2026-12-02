@@ -195,6 +195,33 @@ func TestConfigBuilder(t *testing.T) {
 		}
 	})
 
+	// A default policy whose own datacenter or rack differs from the
+	// session's, as is or wrapped, fails Build; one that agrees, or names
+	// none, builds.
+	t.Run("LocalityConflict", func(t *testing.T) {
+		keep := func(*metadata.Snapshot, metadata.HostSnapshot) bool { return true }
+		dc2 := routing.NewPolicy(routing.Options{Datacenter: "dc2"})
+		for name, b := range map[string]*ConfigBuilder{
+			"datacenter":         New(ScyllaV4, "h").WithLocalDatacenter("dc1").WithDefaults(execopt.Options{Routing: dc2}),
+			"wrapped datacenter": New(ScyllaV4, "h").WithLocalDatacenter("dc1").WithDefaults(execopt.Options{Routing: routing.FilterHosts(dc2, keep)}),
+			"rack":               New(ScyllaV4, "h").WithLocalRack("r1").WithDefaults(execopt.Options{Routing: routing.NewPolicy(routing.Options{Rack: "r2"})}),
+		} {
+			_, err := b.Build()
+			if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithDefaults.Routing" {
+				t.Errorf("%s: Build = %v, want a ValidationError of WithDefaults.Routing", name, err)
+			}
+		}
+		for name, b := range map[string]*ConfigBuilder{
+			"same datacenter": New(ScyllaV4, "h").WithLocalDatacenter("dc2").WithLocalRack("r1").WithDefaults(execopt.Options{Routing: dc2}),
+			"policy only":     New(ScyllaV4, "h").WithDefaults(execopt.Options{Routing: routing.Prefer(dc2, metadata.Route.Usable)}),
+			"session only":    New(ScyllaV4, "h").WithLocalDatacenter("dc1"),
+		} {
+			if _, err := b.Build(); err != nil {
+				t.Errorf("%s: Build = %v", name, err)
+			}
+		}
+	})
+
 	t.Run("NoContactPoints", func(t *testing.T) {
 		for setter, b := range map[string]*ConfigBuilder{"New": New(ScyllaV4), "WithContactPoints": New(ScyllaV4, "h").WithContactPoints()} {
 			_, err := b.Build()
@@ -662,6 +689,7 @@ func TestConfigBuilder(t *testing.T) {
 		for field, o := range map[string]execopt.Options{
 			"Now":           {Now: cql.Some(time.Unix(1, 0))},
 			"Target":        {Target: cql.Some(metadata.Target{HostID: cql.UUID{1}})},
+			"Partition":     {Partition: cql.Some(routing.Partition{Table: "t"})},
 			"Idempotent":    {Idempotent: cql.Some(false)},
 			"CQLTrace":      {CQLTrace: cql.Some(false)},
 			"CustomPayload": {CustomPayload: []cql.PayloadEntry{{Key: "k"}}},

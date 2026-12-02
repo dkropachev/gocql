@@ -314,3 +314,12 @@ dial used. A `Hooks.Connect`/`ConnectEnd` pair, called for each connection
 the session opens with its host, shard and outcome, would cover it. Deferred
 by the fourteenth API review pass as a compatible addition (`observe.Hooks`
 gains hooks as new fields) and recorded by the twentieth.
+
+## Closing idle demand-opened pools
+
+A request that an `execopt.Options.Routing` sends to a host the default
+policy does not use, such as one in another datacenter, opens that host's
+pool, which then stays open for the session's life. Closing such a pool after
+it has been idle for a while would bound the cost of occasional remote
+routing. Deferred by the twentieth API review pass; the
+`execopt.Options.Routing` doc states the current behavior.

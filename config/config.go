@@ -16,6 +16,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/endpoint"
 	"github.com/scylladb/gocql/v2/execopt"
+	implRouting "github.com/scylladb/gocql/v2/internal/routing"
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/observe"
@@ -121,6 +122,9 @@ func (b *ConfigBuilder) Build() (Config, error) {
 		return Config{}, err
 	}
 	profile.Idempotent = b.idempotent
+	if err := localityConflict(&settings, &profile); err != nil {
+		return Config{}, err
+	}
 	settings.DefaultProfile = &profile
 	settings.ClientRoutes = clientRoutesOptions(b.routes)
 	if path, _ := implSettings.InternalUnixSocketPath(settings.ContactPoints); path != "" {
@@ -156,6 +160,23 @@ func (b *ConfigBuilder) Build() (Config, error) {
 	}
 	resolved := settings.Snapshot()
 	return Config{settings: &resolved}, nil
+}
+
+// localityConflict returns the cql.ValidationError, Field
+// "WithDefaults.Routing", of a default routing policy whose own
+// routing.Options.Datacenter or Rack, as a routing.NewPolicy given as is or
+// wrapped names them, differs from the session's WithLocalDatacenter or
+// WithLocalRack: the session would open its pools in one datacenter and
+// route per-call policies to another.
+func localityConflict(settings *implSettings.Config, profile *implSettings.Profile) error {
+	dc, rack := implRouting.PolicyLocality(profile.Routing)
+	if dc != "" && settings.LocalDatacenter != "" && dc != settings.LocalDatacenter {
+		return &cql.ValidationError{Field: "WithDefaults.Routing", Err: fmt.Errorf("the policy's Options.Datacenter %q differs from WithLocalDatacenter %q; set the local datacenter in one place", dc, settings.LocalDatacenter)}
+	}
+	if rack != "" && settings.LocalRack != "" && rack != settings.LocalRack {
+		return &cql.ValidationError{Field: "WithDefaults.Routing", Err: fmt.Errorf("the policy's Options.Rack %q differs from WithLocalRack %q; set the local rack in one place", rack, settings.LocalRack)}
+	}
+	return nil
 }
 
 // validatePlugins calls Validate on each plugged-in value that implements
@@ -443,8 +464,17 @@ func (b *ConfigBuilder) WithDiscovery(on bool) *ConfigBuilder {
 // and, unless routing.RemoteOptions.Allow is set, routes only there. Connect
 // fails when the cluster has no eligible host in dc.
 //
-// Without it, while the default routing policy names no datacenter either,
-// Connect infers the local datacenter: the one all the contact points it
+// Set the session's locality here rather than in the default policy's
+// routing.Options. A default policy (WithDefaults) whose own
+// routing.Options.Datacenter, as a routing.NewPolicy given as is or wrapped
+// in routing.Forward, FilterHosts, Prefer or as Concat's first policy names
+// it, differs from dc fails Build with a cql.ValidationError whose Field is
+// "WithDefaults.Routing"; without WithLocalDatacenter, that datacenter, and
+// its Options.Rack unless WithLocalRack is set, becomes the session's
+// locality, which per-call policies and metadata.Snapshot.Locality see.
+//
+// Without either, whatever the shape of the default routing policy, Connect
+// infers the local datacenter: the one all the contact points it
 // discovered are in, or the cluster's only one, and logs it at Info. On a
 // cluster whose nodes the host filter accepts span several datacenters, with
 // contact points in more than one, Connect fails with a cql.ValidationError
@@ -465,8 +495,10 @@ func (b *ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder {
 // fails with a cql.ValidationError whose Field is "WithLocalRack" when the
 // local datacenter has no eligible host in rack, or when there is no local
 // datacenter. Build rejects a name with surrounding whitespace, as
-// WithLocalDatacenter does. Default none: every rack of the local datacenter
-// is local.
+// WithLocalDatacenter does. A default policy whose own routing.Options.Rack
+// differs from rack fails Build with a cql.ValidationError whose Field is
+// "WithDefaults.Routing", as WithLocalDatacenter describes. Default none:
+// every rack of the local datacenter is local.
 func (b *ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder {
 	b.settings.LocalRack = rack
 	return b
@@ -482,7 +514,17 @@ func (b *ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder {
 // Address, RPCAddress, BroadcastAddress, HostID, Datacenter, Rack,
 // ReleaseVersion and Shards report them. Its state is not meaningful there:
 // Enabled is always true, Connected always false, and Up whatever it was
-// when the driver last saw the node. Default all nodes.
+// when the driver last saw the node.
+//
+// A node the filter rejects gets no connection at all: not for requests,
+// not for the control connection, and not for schema agreement, and no
+// routing policy's Validate counts it as eligible. To keep the session
+// connected to a node but leave it out of the routes and pools of one
+// policy, wrap that policy in routing.FilterHosts instead; the control
+// connection, discovery and other policies, such as an
+// execopt.Options.Routing, still use the node.
+//
+// Default all nodes.
 func (b *ConfigBuilder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *ConfigBuilder {
 	b.settings.HostFilter = keep
 	return b

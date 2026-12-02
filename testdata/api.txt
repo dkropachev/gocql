@@ -1523,6 +1523,7 @@ package execopt
 		execopt.Options field CQLTraceSampler func(context.Context, routing.Info) bool
 		execopt.Options field CustomPayload []cql.PayloadEntry
 		execopt.Options field Target cql.Option[metadata.Target]
+		execopt.Options field Partition cql.Option[routing.Partition]
 		execopt.Options field Retry retry.Policy
 		execopt.Options field Routing routing.Policy
 		execopt.Options field Speculation retry.SpeculationPolicy
@@ -2146,6 +2147,7 @@ package routing
 	type routing.Learner interface
 		routing.Learner method Learn(event routing.AttemptEvent)
 	func routing.Murmur3Partitioner() routing.TokenPartitioner
+	func routing.NewPartitionKey(components ...[]byte) (routing.PartitionKey, error)
 	func routing.NewPolicy(options routing.Options) *routing.Builtin
 	type routing.Options struct
 		routing.Options field Datacenter string
@@ -2155,6 +2157,10 @@ package routing
 		routing.Options field NoTokenAware bool
 		routing.Options field FixedReplicaOrder bool
 		routing.Options field NoLeaderAware bool
+	type routing.Partition struct
+		routing.Partition field Keyspace string
+		routing.Partition field Table string
+		routing.Partition field Token int64
 	type routing.PartitionKey struct
 		routing.PartitionKey method (T) ForEach(fn func(cql.Bytes) error) error
 		routing.PartitionKey method (T) Len() int64

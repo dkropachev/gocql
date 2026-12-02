@@ -199,8 +199,13 @@ func NewPolicy(options Options) *Builtin {
 // SingleTarget routes every request to target: to target's shard only when
 // it names one, unless target.AnyShardFallback lets a request use another
 // shard of the host. Its Validate checks that target is an eligible host. A
-// request pinned with execopt.Options.Target goes to that target instead,
-// without consulting the policy.
+// target with a zero HostID, or with AnyShardFallback and no ShardID, fails
+// config.ConfigBuilder.Build, gocql.Session.CompileOptions and Validate with
+// a cql.ValidationError whose Field is "SingleTarget.HostID" or
+// "SingleTarget.ShardID", whether the policy is used as is or wrapped; so do
+// a target that is not an eligible host and a shard the host lacks, at
+// Validate. A request pinned with execopt.Options.Target goes to that target
+// instead, without consulting the policy.
 func SingleTarget(target metadata.Target) *Builtin {
 	return &Builtin{single: true, target: target}
 }
@@ -442,16 +447,14 @@ func (b *Builtin) policy() Policy {
 	return b.impl
 }
 
-// configError reports the error of the options NewPolicy was given, which
+// configError reports the error of the options NewPolicy was given, or of
+// the target SingleTarget was given, which
 // config.ConfigBuilder.Build and gocql.Session.CompileOptions report for a
 // policy that wraps b too, and a nil b, which a policy that embeds a nil
 // *Builtin promotes.
 func (b *Builtin) configError() error {
 	if b == nil {
 		return &cql.ValidationError{Field: "Builtin", Err: errors.New("nil *routing.Builtin")}
-	}
-	if b.single {
-		return nil
 	}
 	p := b.policy()
 	if p == nil {

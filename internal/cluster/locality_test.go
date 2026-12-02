@@ -13,12 +13,14 @@ import (
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	"github.com/scylladb/gocql/v2/internal/routing"
 	"github.com/scylladb/gocql/v2/internal/settings"
+	"github.com/scylladb/gocql/v2/metadata"
 	publicRouting "github.com/scylladb/gocql/v2/routing"
 )
 
-// TestLocalityUnset checks when the session's configuration leaves the local
-// datacenter to Connect to infer.
-func TestLocalityUnset(t *testing.T) {
+// TestPolicyLocality checks that the default policy's own datacenter and
+// rack are found whatever wraps the built-in policy, and that Connect takes
+// them as the session's locality instead of inferring one.
+func TestPolicyLocality(t *testing.T) {
 	withPolicy := func(p routing.RoutingPolicy) settings.Config {
 		c := settings.DefaultConfig("h")
 		profile := *c.DefaultProfile
@@ -26,23 +28,47 @@ func TestLocalityUnset(t *testing.T) {
 		c.DefaultProfile = &profile
 		return c
 	}
-	if !localityUnset(settings.DefaultConfig("h")) {
-		t.Fatal("the default config sets a locality")
-	}
-	local := settings.DefaultConfig("h")
-	local.LocalDatacenter = "a"
-	own := codecMustPolicy(t, publicRouting.Options{Datacenter: "a"})
-	for name, c := range map[string]settings.Config{
-		"session locality": local,
-		"policy locality":  withPolicy(own),
-		"custom policy":    withPolicy(routing.EngineOf(fakeRoutingPolicy{})),
-		"no profile":       {},
+	own := publicRouting.NewPolicy(publicRouting.Options{Datacenter: "dc2", Rack: "r2"})
+	keep := func(*metadata.Snapshot, metadata.HostSnapshot) bool { return true }
+	for name, tc := range map[string]struct {
+		config   settings.Config
+		dc, rack string
+	}{
+		"default":        {config: settings.DefaultConfig("h")},
+		"no profile":     {},
+		"builtin":        {config: withPolicy(codecMustPolicy(t, publicRouting.Options{Datacenter: "dc2", Rack: "r2"})), dc: "dc2", rack: "r2"},
+		"FilterHosts":    {config: withPolicy(routing.EngineOf(publicRouting.FilterHosts(own, keep))), dc: "dc2", rack: "r2"},
+		"Prefer":         {config: withPolicy(routing.EngineOf(publicRouting.Prefer(own, func(metadata.Route) bool { return true }))), dc: "dc2", rack: "r2"},
+		"Concat first":   {config: withPolicy(routing.EngineOf(publicRouting.Concat(own, publicRouting.NewPolicy(publicRouting.Options{Datacenter: "dc1"})))), dc: "dc2", rack: "r2"},
+		"Concat second":  {config: withPolicy(routing.EngineOf(publicRouting.Concat(publicRouting.NewPolicy(publicRouting.Options{}), own)))},
+		"Forward":        {config: withPolicy(routing.EngineOf(fakeForward{publicRouting.Forward{Policy: own}})), dc: "dc2", rack: "r2"},
+		"SingleTarget":   {config: withPolicy(routing.EngineOf(publicRouting.SingleTarget(metadata.Target{HostID: cql.UUID{15: 1}})))},
+		"custom policy":  {config: withPolicy(routing.EngineOf(fakeRoutingPolicy{}))},
+		"embedded alone": {config: withPolicy(routing.EngineOf(struct{ *publicRouting.Builtin }{own})), dc: "dc2", rack: "r2"},
 	} {
-		if localityUnset(c) {
-			t.Errorf("%s: locality unset", name)
+		if dc, rack := policyLocality(tc.config); dc != tc.dc || rack != tc.rack {
+			t.Errorf("%s: policy locality %q/%q, want %q/%q", name, dc, rack, tc.dc, tc.rack)
 		}
 	}
+	// Connect takes a wrapped policy's datacenter and rack without
+	// inferring one, even on an ambiguous multi-datacenter cluster.
+	s := new(Core)
+	s.ConfigureV2Peripheral(withPolicy(routing.EngineOf(publicRouting.FilterHosts(own, keep))))
+	if err := s.inferLocalDatacenter(nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	p := s.Peripheral()
+	p.InternalMu.RLock()
+	dc, rack := p.InternalConfig.LocalDatacenter, p.InternalConfig.LocalRack
+	p.InternalMu.RUnlock()
+	if dc != "dc2" || rack != "r2" {
+		t.Fatalf("session locality %q/%q, want dc2/r2", dc, rack)
+	}
 }
+
+// fakeForward is an application's policy that wraps another through
+// routing.Forward.
+type fakeForward struct{ publicRouting.Forward }
 
 // TestInferLocalDatacenter checks that Connect takes the local datacenter
 // from the contact points, or from a single-datacenter cluster, and fails a
@@ -142,6 +168,23 @@ func TestInferLocalDatacenter(t *testing.T) {
 		p.InternalMu.RUnlock()
 		if rack != "r1" {
 			t.Fatalf("local rack %q, want r1", rack)
+		}
+	})
+	// A wrapped default policy without a datacenter of its own still has
+	// the local datacenter inferred, and an ambiguous cluster fails.
+	t.Run("WrappedDefault", func(t *testing.T) {
+		c := settings.DefaultConfig("h")
+		profile := *c.DefaultProfile
+		profile.Routing = routing.EngineOf(publicRouting.FilterHosts(publicRouting.NewPolicy(publicRouting.Options{}), func(*metadata.Snapshot, metadata.HostSnapshot) bool { return true }))
+		c.DefaultProfile = &profile
+		s := core(c)
+		if err := s.inferLocalDatacenter([]*implEndpoint.HostInfo{host("10.0.1.1", "", 0)}, nil, twoDCs); err != nil || localDC(s) != "dc2" {
+			t.Fatalf("inferLocalDatacenter = %v, local datacenter %q; want dc2", err, localDC(s))
+		}
+		s = core(c)
+		err := s.inferLocalDatacenter([]*implEndpoint.HostInfo{host("10.0.0.1", "", 0), host("10.0.1.1", "", 0)}, nil, twoDCs)
+		if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithLocalDatacenter" {
+			t.Fatalf("inferLocalDatacenter = %v, want a WithLocalDatacenter ValidationError", err)
 		}
 	})
 	t.Run("Configured", func(t *testing.T) {

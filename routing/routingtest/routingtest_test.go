@@ -265,8 +265,10 @@ func TestFilterHosts(t *testing.T) {
 	if none.(routing.HostSelector).Uses(m, host(3, "b", "r1")) {
 		t.Fatal("FilterHosts uses a host keep rejects")
 	}
-	if routes, err := routing.PlanFor(none, info, m); err != nil || len(routes) != 0 {
-		t.Fatalf("FilterHosts of a rejected SingleTarget = %v, %v", routes, err)
+	// keep rejects every host the wrapped policy uses: Validate fails, so
+	// the policy cannot silently route nowhere.
+	if routes, err := routing.PlanFor(none, info, m); !isField(err, "FilterHosts") || len(routes) != 0 {
+		t.Fatalf("FilterHosts of a rejected SingleTarget = %v, %v; want a FilterHosts ValidationError", routes, err)
 	}
 	// The built-in policy's Pick goes to a replica; one keep rejects sends
 	// the request to Fallback, which skips it too.
@@ -1004,6 +1006,10 @@ func TestCombinedNilArguments(t *testing.T) {
 		{"embedded Builtin of invalid options", wrapped{badOptions}, "Options.Remote.MaxHostsPerDC"},
 		{"Funcs without FallbackFunc", routing.Funcs{}, "Funcs.FallbackFunc"},
 		{"Concat of Funcs without FallbackFunc", routing.Concat(builtin, routing.Funcs{PickFunc: firstReplica}), "Funcs.FallbackFunc"},
+		{"SingleTarget without host", routing.SingleTarget(metadata.Target{}), "SingleTarget.HostID"},
+		{"SingleTarget fallback without shard", routing.SingleTarget(metadata.Target{HostID: cql.UUID{15: 1}, AnyShardFallback: true}), "SingleTarget.ShardID"},
+		{"FilterHosts of SingleTarget without host", routing.FilterHosts(routing.SingleTarget(metadata.Target{}), keep), "SingleTarget.HostID"},
+		{"Concat of SingleTarget without host and valid ones", routing.Concat(routing.SingleTarget(metadata.Target{}), builtin), "SingleTarget.HostID"},
 	} {
 		var invalid *cql.ValidationError
 		if err := test.policy.(routing.Validator).Validate(m); !errors.As(err, &invalid) || invalid.Field != test.field {
@@ -1027,6 +1033,36 @@ func TestCombinedNilArguments(t *testing.T) {
 	unknownHost := routing.SingleTarget(metadata.Target{HostID: cql.UUID{15: 9}})
 	if err := routing.Concat(unknownHost, builtin).(routing.Validator).Validate(m); err != nil {
 		t.Fatalf("Concat of a policy without eligible hosts and a valid one: %v", err)
+	}
+}
+
+// isField reports whether err is a cql.ValidationError of field.
+func isField(err error, field string) bool {
+	v, ok := errors.AsType[*cql.ValidationError](err)
+	return ok && v.Field == field
+}
+
+// TestFilterHostsRejectingEveryHost checks that FilterHosts fails Validate
+// when keep rejects every host the wrapped policy uses, as a keep naming the
+// local datacenter out would, and passes when keep accepts one of them.
+func TestFilterHostsRejectingEveryHost(t *testing.T) {
+	c := cluster()
+	c.LocalDatacenter = "a"
+	m := mustSnapshot(t, c)
+	notLocal := func(m *metadata.Snapshot, h metadata.HostSnapshot) bool {
+		dc, _ := m.Locality()
+		return h.Datacenter != dc
+	}
+	p := routing.FilterHosts(routing.NewPolicy(routing.Options{}), notLocal)
+	if routes, err := routing.PlanFor(p, info, m); !isField(err, "FilterHosts") || len(routes) != 0 {
+		t.Fatalf("PlanFor of a FilterHosts rejecting every local host = %v, %v; want a FilterHosts ValidationError", routes, err)
+	}
+	// With remote hosts allowed, keep leaves the other datacenter's.
+	remote := routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), notLocal)
+	for range 2 { // the second call takes the cached result
+		if err := remote.(routing.Validator).Validate(m); err != nil {
+			t.Fatalf("Validate of a FilterHosts keeping remote hosts: %v", err)
+		}
 	}
 }
 

@@ -364,14 +364,12 @@ func SetUsable(m *metadata.Snapshot, id cql.UUID, usable bool) bool {
 	return implRouting.SetDetachedUsable(m, id, usable)
 }
 
-// PartitionKey returns the partition key of components, the encoded values
-// of a table's partition key columns in order, as a session builds it for
-// a request: a single component as its bytes, a composite key as each
-// component's 16-bit length, bytes and a zero byte. A test hands it to a
-// routing.TokenPartitioner. It panics when a component of a composite key
+// PartitionKey returns routing.NewPartitionKey(components...), for a test
+// that hands keys to a routing.TokenPartitioner without checking errors. It
+// panics where NewPartitionKey fails: when a component of a composite key
 // exceeds 65535 bytes, which no request can bind.
 func PartitionKey(components ...[]byte) routing.PartitionKey {
-	k, err := implRouting.EncodePartitionKey(components...)
+	k, err := routing.NewPartitionKey(components...)
 	if err != nil {
 		panic(err)
 	}

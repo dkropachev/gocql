@@ -163,7 +163,11 @@ func (s *Core) initV2Peripheral(config settings.Config) error {
 	}
 	if config.DefaultProfile != nil {
 		if policy := config.DefaultProfile.Routing; policy != nil {
-			if err := policy.Validate(s.Metadata()); err != nil {
+			m := s.Metadata()
+			if err := policy.Validate(m); err != nil {
+				return err
+			}
+			if err := usesNoHost(policy, m); err != nil {
 				return err
 			}
 		}
@@ -174,6 +178,28 @@ func (s *Core) initV2Peripheral(config settings.Config) error {
 		})
 	}
 	return nil
+}
+
+// usesNoHost fails when m has hosts the host filter accepts and policy, the
+// session's default, validates but uses none of them: Connect then pooled
+// every accepted host, so that a failing Validate could report its error,
+// and the policy would route nowhere.
+func usesNoHost(policy routing.RoutingPolicy, m *routing.MetadataSnapshot) error {
+	public := m.Public()
+	enabled := 0
+	for _, h := range public.Hosts() {
+		if !h.Enabled {
+			continue
+		}
+		if routing.UsesHost(policy, public, h) {
+			return nil
+		}
+		enabled++
+	}
+	if enabled == 0 {
+		return nil
+	}
+	return cqltype.TypeValidation("WithDefaults.Routing", "the default routing policy validates but uses none of the %d hosts the host filter accepts", enabled)
 }
 
 func (s *Core) ConfigureV2Peripheral(config settings.Config) {

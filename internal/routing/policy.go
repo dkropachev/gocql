@@ -1076,22 +1076,36 @@ type singleTargetRouting struct {
 func SingleTargetRouting(t Target) RoutingPolicy {
 	return &singleTargetRouting{target: t}
 }
+
+// SingleTargetError returns the configuration error of a routing.SingleTarget
+// target, found without a snapshot: a zero host ID, or AnyShardFallback
+// without a shard ID.
+func SingleTargetError(t Target) error {
+	if t.HostID.IsZero() {
+		return cqltype.TypeValidation("SingleTarget.HostID", "empty host ID")
+	}
+	if t.AnyShardFallback && !t.ShardID.Set {
+		return cqltype.TypeValidation("SingleTarget.ShardID", "AnyShardFallback requires a shard ID")
+	}
+	return nil
+}
+
 func (p *singleTargetRouting) Validate(m *MetadataSnapshot) error {
-	if p.target.AnyShardFallback && !p.target.ShardID.Set {
-		return cqltype.TypeValidation("routing shard", "AnyShardFallback requires a shard ID")
+	if err := SingleTargetError(p.target); err != nil {
+		return err
 	}
 	if m != nil {
 		if i, ok := m.routingIndex().host(p.target.HostID); ok {
 			h := SnapshotData(m).InternalHosts[i]
 			if h.Enabled {
 				if !p.target.AnyShardFallback && p.target.ShardID.Set && (h.Shards == 0 || p.target.ShardID.Value >= h.Shards) {
-					return cqltype.TypeValidation("routing shard", "unavailable shard")
+					return cqltype.TypeValidation("SingleTarget.ShardID", "unavailable shard")
 				}
 				return nil
 			}
 		}
 	}
-	return cqltype.TypeValidation("routing host", "host is not eligible")
+	return cqltype.TypeValidation("SingleTarget.HostID", "host is not eligible")
 }
 
 // Pick returns false: a single target's plan is already its first route.

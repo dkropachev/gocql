@@ -453,8 +453,11 @@ func (s *Core) init() error {
 	// Pools open for the hosts the host filter accepts and the default
 	// profile's routing policy uses; a request that routes to another host
 	// opens its pool then. When the policy uses none of them, as for a
-	// datacenter the cluster lacks, every accepted host gets a pool, so that
-	// Connect reports the policy's validation error rather than no pool.
+	// datacenter the cluster lacks or a FilterHosts whose keep rejects every
+	// host, every accepted host gets a pool, so that Connect reports the
+	// policy's validation error rather than no pool. Connect never succeeds
+	// on that fallback: a policy that validates but uses no host fails it
+	// too (usesNoHost).
 	var eligible, routable []*implEndpoint.HostInfo
 	for _, host := range hostMap {
 		host := s.privateStorage.InternalHostSource.InternalAddOrUpdate(host)
