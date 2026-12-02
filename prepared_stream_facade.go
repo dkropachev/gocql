@@ -8,6 +8,7 @@ import (
 	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	implTransport "github.com/scylladb/gocql/v2/internal/transport"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 // PreparedStream is an immutable statement prepared for caller-storage decoding.
@@ -56,6 +57,25 @@ func (p *PreparedStream[P, R]) With(defaults execopt.CompiledOptions) *PreparedS
 // PreparedStream that Session.PrepareStream returned has no error.
 func (p *PreparedStream[P, R]) Err() error {
 	return (*implSession.PreparedStream[P, R])(p).DefaultsError()
+}
+
+// Routing reports where an execution of the statement with value and
+// options would be routed, without executing it, as Prepared.Routing does:
+// the keyspace, table, token and statement kind, and the consistency, serial
+// consistency, host and shard the options resolve to. The options are laid
+// over the defaults of a view made by With, as a worker's are. Pass the
+// token to metadata.Snapshot.Replicas, or the routing.Info to
+// routing.PlanFor, to pick a replica for execopt.Options.Target. Routing
+// takes no pooled query and is safe for concurrent use. At most one
+// execopt.CompiledOptions may be passed. A view whose Err is set, and
+// options another session compiled, return that cql.ValidationError as it
+// is; a closed session returns cqlerr.ErrClosed.
+func (p *PreparedStream[P, R]) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error) {
+	o, ok := oneOption(options)
+	if !ok {
+		return routing.Info{}, tooManyOptions()
+	}
+	return (*implSession.PreparedStream[P, R])(p).Routing(value, o)
 }
 
 // BindMarkers returns the immutable bind-marker metadata, one column per

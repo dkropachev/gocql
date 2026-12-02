@@ -339,7 +339,7 @@ func TestBatch(t *testing.T) {
 			s, _, peers := runtimeTestSession(t, 1)
 			defer s.Close()
 			defer peers[0].Close()
-			p := oneShotPrepare(t, s, peers[0], make(chan oneShotRequest, 1))
+			p := oneShotPrepareWrite(t, s, peers[0], make(chan oneShotRequest, 1))
 			var batch Batch
 			for i := range int32(3) {
 				if err := p.AddToBatch(&batch, i); err != nil {
@@ -363,6 +363,25 @@ func TestBatch(t *testing.T) {
 			fill()
 			if n := testing.AllocsPerRun(100, fill); n != 0 {
 				t.Fatalf("Prepared.AddToBatch and Reset allocate %v times per batch", n)
+			}
+		})
+
+		// TestBatch/AddToBatch/ResultColumnsRejected checks that a prepared
+		// statement with result columns, such as a SELECT, is refused as a
+		// member with the ValidationError Exec would return, leaving the
+		// batch unchanged.
+		t.Run("ResultColumnsRejected", func(t *testing.T) {
+			s, _, peers := runtimeTestSession(t, 1)
+			defer s.Close()
+			defer peers[0].Close()
+			p := oneShotPrepare(t, s, peers[0], make(chan oneShotRequest, 1))
+			var batch Batch
+			err := p.AddToBatch(&batch, 1)
+			if ve, ok := errors.AsType[*cql.ValidationError](err); !ok || ve.Field != "Add" {
+				t.Fatalf("AddToBatch of a SELECT = %v, want a ValidationError of Add", err)
+			}
+			if batch.Len() != 0 || batch.Size() != 0 {
+				t.Fatalf("rejected member changed the batch: %d statements, %d bytes", batch.Len(), batch.Size())
 			}
 		})
 	})

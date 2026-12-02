@@ -70,6 +70,60 @@ func TestPreparedRouting(t *testing.T) {
 	}
 }
 
+// TestPreparedStreamRouting checks that PreparedStream.Routing reports what
+// Prepared.Routing does for the same statement, lays the options over a
+// view's defaults, and returns its errors bare: it sends nothing.
+func TestPreparedStreamRouting(t *testing.T) {
+	f := newLifetimeFixture(t)
+	want, err := f.p.Routing(gridKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.ps.Routing(gridKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Keyspace != "ks" || got.Table != "tbl" || got.Token != want.Token || got.StatementKind != want.StatementKind || got.Consistency != want.Consistency {
+		t.Fatalf("PreparedStream.Routing = %+v, want %+v", got, want)
+	}
+	host := cql.UUID{15: 1}
+	quorum := f.s.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum)})
+	pinned := f.s.MustCompileOptions(execopt.Options{Target: cql.Some(metadata.Target{HostID: host})})
+	info, err := f.ps.With(quorum).Routing(gridKey, pinned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Consistency != cql.ConsistencyQuorum || info.Target != cql.Some(metadata.Target{HostID: host}) {
+		t.Fatalf("Routing of a QUORUM view pinned by the call = %+v", info)
+	}
+	if _, err := f.ps.Routing(gridKey, pinned, pinned); !isValidationField(err, "options") {
+		t.Fatalf("Routing with two options = %v, want a ValidationError of options", err)
+	}
+	other, _, _ := runtimeTestSession(t, 0)
+	foreign := other.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
+	for name, call := range map[string]func() error{
+		"call options": func() error { _, err := f.ps.Routing(gridKey, foreign); return err },
+		"view":         func() error { _, err := f.ps.With(quorum).With(foreign).Routing(gridKey); return err },
+	} {
+		err := call()
+		if !isValidationField(err, "options") {
+			t.Errorf("%s of another session: %v, want a ValidationError of options", name, err)
+		}
+		if _, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
+			t.Errorf("%s of another session: %v is an ExecutionError, but Routing sends nothing", name, err)
+		}
+	}
+	if _, err := new(PreparedStream[int32, []byte]).Routing(gridKey); !errors.As(err, new(*cql.ValidationError)) {
+		t.Fatalf("zero PreparedStream.Routing = %v, want a cql.ValidationError", err)
+	}
+	if err := f.s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ps.Routing(gridKey); !errors.Is(err, cqlerr.ErrClosed) {
+		t.Fatalf("Routing after Session.Close = %v, want cqlerr.ErrClosed", err)
+	}
+}
+
 // casAppliedBody is a v4 ROWS result of the [applied] column alone, one row
 // per value.
 func casAppliedBody(applied ...bool) []byte {

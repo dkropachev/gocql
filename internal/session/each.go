@@ -22,6 +22,9 @@ import (
 type eachScratch struct {
 	reader cql.RowReader
 	cursor wire.Cursor
+	// preserves records that the last page's plan keeps the destination
+	// when iteration ends (codec.PreservesRowDestination), as Rows do.
+	preserves bool
 }
 
 // nilEachCallback reports Each's nil callback. It stays out of line: building
@@ -141,6 +144,12 @@ func (rt *InternalSessionRuntime) eachPage[R any](ctx context.Context, b *Bound[
 			next.stop()
 		}
 	}()
+	if fn != nil && dst != nil {
+		// Rows that run out or fail clear dst, as a false Rows.NextInto
+		// does, so that it holds no borrowed field of a released response;
+		// a callback that stops early leaves its last row.
+		defer endEach(dst, scratch)
+	}
 	var result cql.Result
 	var history paging.InternalPagingHistory
 	var inline [paging.InternalInlineHistory]cql.PageState // the history's first tokens
@@ -190,6 +199,7 @@ func (rt *InternalSessionRuntime) eachPage[R any](ctx context.Context, b *Bound[
 		err = rt.decodeEach(ctx, response, b.privateStorage.InternalRows, plans, dst, fn, scratch)
 		response.Owner.Release()
 		if errors.Is(err, errStopEach) {
+			scratch.preserves = true // stopped early: dst keeps the last row
 			return true, result, nil
 		}
 		if err != nil {
@@ -201,6 +211,14 @@ func (rt *InternalSessionRuntime) eachPage[R any](ctx context.Context, b *Bound[
 		if historyErr != nil {
 			return false, result, historyErr
 		}
+	}
+}
+
+// endEach ends the rows of an Each or All decoding into dst: it clears dst
+// unless the last page's plan preserves it or the callback stopped early.
+func endEach[R any](dst *R, scratch *eachScratch) {
+	if !scratch.preserves {
+		clearDestination(dst)
 	}
 }
 
@@ -257,6 +275,7 @@ func (rt *InternalSessionRuntime) decodeEach[R any](ctx context.Context, respons
 	// Built-in plans clear the destination themselves; only an application
 	// plan needs it cleared here.
 	manages := codec.ManagesRowDestination(plan)
+	scratch.preserves = codec.PreservesRowDestination(plan)
 	scratch.cursor = wire.CursorOver(response.Rows)
 	reader := &scratch.reader
 	for i := int32(0); i < response.RowCount; i++ {

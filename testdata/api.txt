@@ -61,6 +61,7 @@ package gocql
 		gocql.PreparedStream method (*T) Columns() cql.Columns
 		gocql.PreparedStream method (*T) Err() error
 		gocql.PreparedStream method (*T) Info() gocql.PreparedInfo
+		gocql.PreparedStream method (*T) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error)
 		gocql.PreparedStream method (*T) Statement() cql.StreamStatement[P, R]
 		gocql.PreparedStream method (*T) With(defaults execopt.CompiledOptions) *gocql.PreparedStream[P, R]
 		gocql.PreparedStream method (*T) Worker(options ...execopt.StreamOptions) (*gocql.StreamWorker[P, R], error)

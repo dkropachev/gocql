@@ -337,7 +337,19 @@ func (p *Prepared[P, R]) AddToBatch(batch *Batch, value P) error {
 		return cqlerr.ErrClosed
 	}
 	routing := preparedRouting(state, p.privateStorage.kind)
+	if state.InternalColumns.Len() != 0 && routing.StatementKind != cql.ConditionalStatement {
+		return batchMemberColumns()
+	}
 	return batch.addValue(s, preparedSource{state: state}, state.InternalStatement, &routing, p.privateStorage.idempotent, p.privateStorage.params, state.InternalParameters, value, true)
+}
+
+// batchMemberColumns is the error of a batch member whose prepare metadata
+// has result columns, such as a SELECT, and that is not conditional: a BATCH
+// holds only writes, as Exec runs only statements without result columns.
+//
+//go:noinline
+func batchMemberColumns() error {
+	return cqltype.TypeValidation("Add", "the statement returns result columns; a batch holds only INSERT, UPDATE and DELETE statements")
 }
 
 // Routing encodes value and returns the routing information of an execution

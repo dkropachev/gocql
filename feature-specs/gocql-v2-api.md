@@ -1128,7 +1128,11 @@ string nor an owned byte slice is implicitly materialized.
 Every successful call replaces dst, including resetting fields not populated by
 the declared decoder. On false, any non-nil dst is set to its zero value, whether
 the cause is exhaustion, closure, cancellation, metadata/framing failure or a
-codec error. Partially decoded rows are never published as successful. The first
+codec error, unless the decoder preserves its destination (cql.ReuseBuffers, a
+cql.RowWithReset reset), which keeps the last row. Each and All of a statement
+or worker follow the same rule when their rows run out or fail; a callback or
+loop that stops early leaves the row it stopped at, whose borrowed views have
+expired. A RowStream never clears dst: its rows own their storage. Partially decoded rows are never published as successful. The first
 error is terminal and available through Err; exhaustion alone is not an error.
 On an active iterator, nil dst produces terminal ValidationError before consuming
 a row or performing paging I/O. A terminal iterator stays terminal and preserves
@@ -1214,12 +1218,13 @@ func (p *PreparedStream[P, R]) Info() PreparedInfo
 func (p *PreparedStream[P, R]) Worker(...execopt.StreamOptions) (*StreamWorker[P, R], error) // at most one StreamOptions
 func (p *PreparedStream[P, R]) With(execopt.CompiledOptions) *PreparedStream[P, R] // a view whose workers use these overrides
 func (p *PreparedStream[P, R]) Err() error // the cql.ValidationError Worker of a view fails with, or nil
+func (p *PreparedStream[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error) // as Prepared.Routing, over the view's defaults
 func (w *StreamWorker[P, R]) Run(context.Context, P) (*RowStream[R], error)
 func (w *StreamWorker[P, R]) Close() error // returns nil
 func (w *StreamWorker[P, R]) Wait(context.Context) error
 type RowStream[R any] struct { /* exclusive pull receiver, automatic paging */ }
-func (s *RowStream[R]) NextInto(*R) bool
-func (s *RowStream[R]) All(*R) iter.Seq2[*R, error] // closes the stream when the loop ends; nil dst is a ValidationError
+func (s *RowStream[R]) NextInto(*R) bool // false leaves dst: its rows own their storage; nil dst is a ValidationError
+func (s *RowStream[R]) All(*R) iter.Seq2[*R, error] // closes the stream when the loop ends; nil dst decodes into one new R
 func (s *RowStream[R]) Err() error
 func (s *RowStream[R]) Close() error
 func (s *RowStream[R]) Columns() cql.Columns
@@ -1547,7 +1552,7 @@ type Batch struct {
     Kind cql.BatchKind // zero: cql.LoggedBatch; set while building, sent with every execution
     /* reusable owned members appended by Add and AddUnprepared */
 }
-func (b *Batch) Add[P, R any](*Prepared[P, R], P) error
+func (b *Batch) Add[P, R any](*Prepared[P, R], P) error // a non-conditional statement with result columns is a ValidationError of "Add"
 func (b *Batch) AddUnprepared[P, R any](*Session, cql.Statement[P, R], P) error
 func (b *Batch) Len() int
 func (b *Batch) Reset() // keeps storage and Kind

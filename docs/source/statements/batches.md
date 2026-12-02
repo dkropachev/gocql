@@ -6,7 +6,9 @@ its members belong to; a batch with no members is rejected with a
 `*cql.ValidationError`. Members of several statements of one
 session may share a batch, and may write tables of different keyspaces. A
 member of another session is rejected with a `*cql.ValidationError`, as is
-the statement after `gocql.MaxBatchStatements`:
+the statement after `gocql.MaxBatchStatements`, and, as `Exec` rejects it, a
+prepared statement with result columns, such as a `SELECT`, that is not
+conditional:
 
 <!-- snippet
 var insert *gocql.Prepared[int32, cql.EmptyRow]

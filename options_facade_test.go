@@ -170,7 +170,8 @@ func TestPublicOptionFields(t *testing.T) {
 }
 
 // A second option fails every call before the handle is touched, with the same
-// validation error.
+// validation error: inside a not-executed ExecutionError for the calls that
+// execute, bare for Routing, which sends nothing.
 func TestTooManyOptions(t *testing.T) {
 	ctx := context.Background()
 	var p *Prepared[int32, []byte]
@@ -181,8 +182,34 @@ func TestTooManyOptions(t *testing.T) {
 		if ve, ok := errors.AsType[*cql.ValidationError](err); !ok || ve.Field != "options" || ve.Err.Error() != "at most one CompiledOptions" {
 			t.Errorf("%s: error %v", name, err)
 		}
+		if _, ok := errors.AsType[*cqlerr.ExecutionError](err); !ok || cqlerr.ExecutionStatusOf(err) != cqlerr.NotExecuted {
+			t.Errorf("%s: %v is not a not-executed ExecutionError (status %v)", name, err, cqlerr.ExecutionStatusOf(err))
+		}
 	}
-	_, err := p.Exec(ctx, 1, two...)
+	_, err := p.Routing(1, two...)
+	if ve, ok := errors.AsType[*cql.ValidationError](err); !ok || ve.Field != "options" {
+		t.Errorf("Routing: error %v", err)
+	}
+	if _, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
+		t.Errorf("Routing sends nothing, but returned an ExecutionError: %v", err)
+	}
+	var s *Session
+	_, err = s.UnpreparedExec(ctx, cql.Write("INSERT", cql.NoParams), cql.NoParams, two...)
+	check("UnpreparedExec", err)
+	_, err = s.UnpreparedCommand(ctx, "x", two...)
+	check("UnpreparedCommand", err)
+	_, _, err = s.UnpreparedOne(ctx, cql.Statement[cql.EmptyParams, []byte]{CQL: "SELECT", Params: cql.NoParams, Rows: cql.OneColumn(cql.ByteSliceCodec)}, cql.NoParams, &dst, two...)
+	check("UnpreparedOne", err)
+	_, _, err = s.UnpreparedApply(ctx, cql.Statement[cql.EmptyParams, []byte]{CQL: "UPDATE", Params: cql.NoParams, Rows: cql.OneColumn(cql.ByteSliceCodec)}, cql.NoParams, two...)
+	check("UnpreparedApply", err)
+	_, err = s.UnpreparedEach(ctx, cql.Statement[cql.EmptyParams, []byte]{CQL: "SELECT", Params: cql.NoParams, Rows: cql.OneColumn(cql.ByteSliceCodec)}, cql.NoParams, &dst, func(*[]byte) error { return nil }, two...)
+	check("UnpreparedEach", err)
+	for _, err := range s.UnpreparedAll(ctx, cql.Statement[cql.EmptyParams, []byte]{CQL: "SELECT", Params: cql.NoParams, Rows: cql.OneColumn(cql.ByteSliceCodec)}, cql.NoParams, &dst, two...) {
+		check("UnpreparedAll", err)
+	}
+	_, _, err = p.Apply(ctx, 1, two...)
+	check("Apply", err)
+	_, err = p.Exec(ctx, 1, two...)
 	check("Exec", err)
 	_, _, err = p.One(ctx, 1, &dst, two...)
 	check("One", err)
@@ -203,6 +230,17 @@ func TestTooManyOptions(t *testing.T) {
 	check("Run", err)
 	_, err = p.RunPage(ctx, 1, cql.PageState{}, 0, two...)
 	check("RunPage", err)
+	for _, size := range []int{-1, cql.Unpaged + 1} {
+		_, err = p.RunPage(ctx, 1, cql.PageState{}, size)
+		if !isValidationField(err, "pageSize") || cqlerr.ExecutionStatusOf(err) != cqlerr.NotExecuted {
+			t.Errorf("RunPage with page size %d: %v (status %v), want a not-executed pageSize ValidationError", size, err, cqlerr.ExecutionStatusOf(err))
+		}
+		var w *Worker[int32, []byte]
+		_, err = w.RunPage(ctx, 1, cql.PageState{}, size)
+		if !isValidationField(err, "pageSize") || cqlerr.ExecutionStatusOf(err) != cqlerr.NotExecuted {
+			t.Errorf("Worker.RunPage with page size %d: %v (status %v), want a not-executed pageSize ValidationError", size, err, cqlerr.ExecutionStatusOf(err))
+		}
+	}
 	var batch *Batch
 	_, err = batch.Exec(ctx, two...)
 	check("Batch.Exec", err)

@@ -49,7 +49,10 @@ func (s *Session) Dialect() config.Dialect {
 // default PageTimeout (30s by default) and ExecutionTimeout, whichever expires
 // first. Concurrent calls for the same statement and
 // keyspace share one PREPARE; a call never fails because another caller's
-// context ended.
+// context ended. A later call for the same statement and keyspace reuses the
+// cached preparation without sending a PREPARE, while the session's prepared
+// statement cache (config.ConfigBuilder.WithPreparedCacheSize, 1000
+// statements by default) holds it and no schema change has made it stale.
 func (s *Session) Prepare[P, R any](ctx context.Context, statement cql.Statement[P, R]) (*Prepared[P, R], error) {
 	p, err := s.internal().Prepare(ctx, internalStatement(statement), implSession.PrepareOptions{})
 	return (*Prepared[P, R])(p), err
@@ -213,7 +216,7 @@ func (s *Session) UnpreparedEach[P, R any](ctx context.Context, statement cql.St
 func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) iter.Seq2[*R, error] {
 	o, ok := oneOption(options)
 	if !ok {
-		return func(yield func(*R, error) bool) { yield(nil, tooManyOptions()) }
+		return func(yield func(*R, error) bool) { yield(nil, tooManyOptionsUnsent()) }
 	}
 	return s.internal().UnpreparedAll(ctx, internalStatement(statement), value, dst, o)
 }

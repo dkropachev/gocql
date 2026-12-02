@@ -43,6 +43,14 @@ func (r Rows[R]) Retain() (*PageLease, error) {
 }
 
 // NextInto decodes the next row into dst, reporting whether one exists.
+// When it returns false, because the rows ran out or iteration failed (see
+// Err), it clears dst, so that dst holds no field borrowed from a released
+// page, unless the decoder preserves it between rows (cql.ReuseBuffers, or a
+// cql.RowWithReset reset), which keeps the last row. Each and All of a
+// statement, which decode into a dst the same way, follow the same rule. A
+// nil dst ends iteration with a cql.ValidationError for "destination", which
+// Err returns; All, unlike NextInto, accepts a nil dst. A stale handle
+// returns false and leaves dst as it is.
 func (r Rows[R]) NextInto(dst *R) bool { return (implSession.Rows[R])(r).NextInto(dst) }
 
 // All returns an iterator over the remaining rows, fetching pages as
@@ -98,7 +106,9 @@ func (r CASBatchRows[X]) All(dst *cql.CASResult[X]) iter.Seq2[*cql.CASResult[X],
 	return (implSession.CASBatchRows[X])(r).All(dst)
 }
 
-// NextInto decodes the next row into dst, reporting whether one exists.
+// NextInto decodes the next row into dst, reporting whether one exists. A
+// false NextInto clears dst and a nil dst ends iteration with a
+// cql.ValidationError, as for Rows.NextInto.
 func (r CASBatchRows[X]) NextInto(dst *cql.CASResult[X]) bool {
 	return (implSession.CASBatchRows[X])(r).NextInto(dst)
 }
@@ -165,7 +175,9 @@ func (r Page[R]) Retain() (*PageLease, error) {
 	return (*PageLease)(lease), err
 }
 
-// NextInto decodes the next row into dst, reporting whether one exists.
+// NextInto decodes the next row into dst, reporting whether one exists. A
+// false NextInto clears dst, unless the decoder preserves it, and a nil dst
+// ends iteration with a cql.ValidationError, as for Rows.NextInto.
 func (r Page[R]) NextInto(dst *R) bool { return (implSession.PageHandle[R])(r).NextInto(dst) }
 
 // All returns an iterator over the page's remaining rows, as Rows.All does:
@@ -221,6 +233,10 @@ func (r Page[R]) Remaining() int { return (implSession.PageHandle[R])(r).Remaini
 type RowStream[R any] implSession.RowStream[R]
 
 // NextInto decodes the next row into dst, reporting whether one exists.
+// Unlike Rows.NextInto, a false NextInto leaves dst as it is: a stream's
+// rows own their storage, so the last row stays valid, as does any partial
+// row an error left. A nil dst ends iteration with a cql.ValidationError for
+// "stream destination", which Err returns; All accepts a nil dst.
 func (r *RowStream[R]) NextInto(dst *R) bool { return (*implSession.RowStream[R])(r).NextInto(dst) }
 
 // All returns an iterator over the stream's rows, decoding each into dst as

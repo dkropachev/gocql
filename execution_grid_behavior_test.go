@@ -831,6 +831,9 @@ func TestExecutionGridTooManyOptions(t *testing.T) {
 		if !errors.As(err, &validation) {
 			t.Errorf("%s with two options: err = %v, want a cql.ValidationError", name, err)
 		}
+		if status := cqlerr.ExecutionStatusOf(err); status != cqlerr.NotExecuted {
+			t.Errorf("%s with two options: status %v, want NotExecuted", name, status)
+		}
 	}
 	if sent := srv.sent(); len(sent) != 0 {
 		t.Fatalf("calls with two options sent %d requests", len(sent))
@@ -841,3 +844,109 @@ func TestExecutionGridTooManyOptions(t *testing.T) {
 func gridErr2[A any](_ A, err error) error { return err }
 
 func gridErr3[A, B any](_ A, _ B, err error) error { return err }
+
+// TestRowDestinationAfterLastRow checks the rule every call that decodes into
+// a dst follows: rows that run out clear dst, as a false Rows.NextInto does,
+// unless the decoder preserves it; a loop or callback that stops early leaves
+// the row it stopped at.
+func TestRowDestinationAfterLastRow(t *testing.T) {
+	cleared := gridSelect()
+	cleared.Rows = cql.OneColumn(cql.ByteSliceCodec)
+	preserved := gridSelect() // RowWithReset
+	type call func(ctx context.Context, s *Session, st cql.Statement[int32, []byte], dst *[]byte, stopAfter int) error
+	each := func(run func(fn func(*[]byte) error) (cql.Result, error), stopAfter int) error {
+		n := 0
+		_, err := run(func(*[]byte) error {
+			if n++; n == stopAfter {
+				return StopIteration
+			}
+			return nil
+		})
+		return err
+	}
+	all := func(seq iter.Seq2[*[]byte, error], stopAfter int) error {
+		_, err := gridRowsOf(seq, stopAfter)
+		return err
+	}
+	calls := map[string]call{
+		"Prepared.Each": func(ctx context.Context, s *Session, st cql.Statement[int32, []byte], dst *[]byte, stopAfter int) error {
+			p, o, err := gridShared(ctx, s, st, gridOptions)
+			if err != nil {
+				return err
+			}
+			return each(func(fn func(*[]byte) error) (cql.Result, error) { return p.Each(ctx, gridKey, dst, fn, o) }, stopAfter)
+		},
+		"Prepared.All": func(ctx context.Context, s *Session, st cql.Statement[int32, []byte], dst *[]byte, stopAfter int) error {
+			p, o, err := gridShared(ctx, s, st, gridOptions)
+			if err != nil {
+				return err
+			}
+			return all(p.All(ctx, gridKey, dst, o), stopAfter)
+		},
+		"Worker.Each": func(ctx context.Context, s *Session, st cql.Statement[int32, []byte], dst *[]byte, stopAfter int) error {
+			w, err := gridQuery(ctx, s, st, gridOptions)
+			if err != nil {
+				return err
+			}
+			defer w.Close()
+			return each(func(fn func(*[]byte) error) (cql.Result, error) { return w.Each(ctx, gridKey, dst, fn) }, stopAfter)
+		},
+		"Worker.All": func(ctx context.Context, s *Session, st cql.Statement[int32, []byte], dst *[]byte, stopAfter int) error {
+			w, err := gridQuery(ctx, s, st, gridOptions)
+			if err != nil {
+				return err
+			}
+			defer w.Close()
+			return all(w.All(ctx, gridKey, dst), stopAfter)
+		},
+		"Session.UnpreparedEach": func(ctx context.Context, s *Session, st cql.Statement[int32, []byte], dst *[]byte, stopAfter int) error {
+			o := s.MustCompileOptions(gridOptions)
+			return each(func(fn func(*[]byte) error) (cql.Result, error) {
+				return s.UnpreparedEach(ctx, st, gridKey, dst, fn, o)
+			}, stopAfter)
+		},
+		"Session.UnpreparedAll": func(ctx context.Context, s *Session, st cql.Statement[int32, []byte], dst *[]byte, stopAfter int) error {
+			return all(s.UnpreparedAll(ctx, st, gridKey, dst, s.MustCompileOptions(gridOptions)), stopAfter)
+		},
+		"Rows.All": func(ctx context.Context, s *Session, st cql.Statement[int32, []byte], dst *[]byte, stopAfter int) error {
+			p, o, err := gridShared(ctx, s, st, gridOptions)
+			if err != nil {
+				return err
+			}
+			rows, err := p.Run(ctx, gridKey, o)
+			if err != nil {
+				return err
+			}
+			return all(rows.All(dst), stopAfter)
+		},
+	}
+	for name, c := range calls {
+		for _, tc := range []struct {
+			name      string
+			st        cql.Statement[int32, []byte]
+			stopAfter int
+			want      string
+		}{
+			{"cleared/to the end", cleared, 0, ""},
+			{"cleared/stopped", cleared, 1, "a"},
+			{"preserved/to the end", preserved, 0, "c"},
+			{"preserved/stopped", preserved, 2, "b"},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				s, _, peers := runtimeTestSession(t, 1)
+				srv := newGridServer(t, peers[0], gridPages(t))
+				defer srv.stop(t, peers[0])
+				defer func() { _ = s.Close() }()
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				dst := []byte("stale")
+				if err := c(ctx, s, tc.st, &dst, tc.stopAfter); err != nil {
+					t.Fatal(err)
+				}
+				if string(dst) != tc.want || (tc.want == "" && dst != nil) {
+					t.Fatalf("dst after the call = %q, want %q", dst, tc.want)
+				}
+			})
+		}
+	}
+}

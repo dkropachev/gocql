@@ -6,6 +6,7 @@ package session
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -39,8 +40,10 @@ func TestUnpreparedCalls(t *testing.T) {
 			if !errors.Is(err, callbackError) || result.FetchedRows != 1 {
 				t.Fatal(result, err)
 			}
-			if _, err := dst.At(0); !errors.Is(err, cql.ErrReleased) {
-				t.Fatalf("Each unexpectedly detached its borrowed row: %v", err)
+			// Rows that ran out or failed clear dst, so it keeps no view of
+			// the released response.
+			if !reflect.ValueOf(dst).IsZero() {
+				t.Fatalf("Each left its last borrowed row in dst: %v", dst)
 			}
 		}
 		// A nil dst gives each row a new R the caller may keep: its
