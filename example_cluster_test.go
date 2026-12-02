@@ -135,9 +135,11 @@ func TestClusterExamples(t *testing.T) {
 	uuid := `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
 	count := func(t *testing.T, query string) int {
 		t.Helper()
-		var n int64
+		// Each clears its destination after the last row, so the count is
+		// read in the callback.
+		var row, n int64
 		_, err := s.UnpreparedEach(ctx, cql.Select(query, cql.NoParams, cql.OneColumn(cql.Int64Codec)),
-			cql.NoParams, &n, func(*int64) error { return nil })
+			cql.NoParams, &row, func(r *int64) error { n = *r; return nil })
 		if err != nil {
 			t.Fatalf("%s: %v", query, err)
 		}

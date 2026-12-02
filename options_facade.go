@@ -60,7 +60,9 @@ func nowRange(now time.Time) error {
 }
 
 // pageSize32 checks a RunPage page size, which the protocol carries as an
-// int32: a negative one, or one above cql.Unpaged, is a cql.ValidationError.
+// int32: a negative one, or one above cql.Unpaged, is a cql.ValidationError
+// inside a not-executed cqlerr.ExecutionError, as RunPage refuses the call
+// before sending anything.
 func pageSize32(pageSize int) (int32, error) {
 	if pageSize < 0 || pageSize > cql.Unpaged {
 		return 0, pageSizeRange()
@@ -72,7 +74,7 @@ func pageSize32(pageSize int) (int32, error) {
 //
 //go:noinline
 func pageSizeRange() error {
-	return &cql.ValidationError{Field: "pageSize", Err: errors.New("must not be negative or above cql.Unpaged")}
+	return implSession.InternalNotSent(&cql.ValidationError{Field: "pageSize", Err: errors.New("must not be negative or above cql.Unpaged")})
 }
 
 // tooManyStreamWorkerOptions is the error of a PreparedStream.Worker call
@@ -96,20 +98,31 @@ func oneOption(options []execopt.CompiledOptions) (implSession.CompiledOptions, 
 	}
 }
 
-// tooManyOptions is the error of a call given more than one CompiledOptions.
-// It and the helpers below stay out of line to keep the error path out of the
-// facade methods.
+// tooManyOptions is the error of a call that sends nothing, such as
+// Prepared.Routing, given more than one CompiledOptions: the bare
+// cql.ValidationError. It and the helpers below stay out of line to keep the
+// error path out of the facade methods.
 //
 //go:noinline
 func tooManyOptions() error {
 	return &cql.ValidationError{Field: "options", Err: errors.New("at most one CompiledOptions")}
 }
 
-// tooManyOptionsResult returns tooManyOptions with its execution result.
+// tooManyOptionsUnsent is the error of an execution given more than one
+// CompiledOptions: tooManyOptions inside a not-executed
+// cqlerr.ExecutionError, as for every refusal before a request is sent.
+//
+//go:noinline
+func tooManyOptionsUnsent() error {
+	return implSession.InternalNotSent(tooManyOptions())
+}
+
+// tooManyOptionsResult returns tooManyOptionsUnsent with its execution
+// result.
 //
 //go:noinline
 func tooManyOptionsResult() (cql.Result, error) {
-	err := tooManyOptions()
+	err := tooManyOptionsUnsent()
 	return implSession.InternalExecutionErrorResult(err), err
 }
 

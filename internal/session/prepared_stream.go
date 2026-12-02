@@ -11,6 +11,7 @@ import (
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	"github.com/scylladb/gocql/v2/internal/link"
+	routing2 "github.com/scylladb/gocql/v2/routing"
 )
 
 // StreamStatement pairs CQL and its parameters with a streaming result decoder.
@@ -154,6 +155,23 @@ func (p *PreparedStream[P, R]) DefaultsQuery(options StreamOptions) (*StreamQuer
 	}
 	q.plans.columns, q.plans.plan = p.columns, p.plan
 	return q, nil
+}
+
+// Routing returns the routing information of an execution of the statement
+// with value and options laid over p's defaults, as Prepared.Routing does.
+// It sends nothing, so its errors are returned as they are.
+func (p *PreparedStream[P, R]) Routing(value P, options CompiledOptions) (routing2.Info, error) {
+	if p == nil || p.prepared == nil {
+		return routing2.Info{}, cqltype.TypeValidation("prepared stream", "nil handle")
+	}
+	if p.defaultsErr != nil {
+		return routing2.Info{}, p.defaultsErr
+	}
+	o, err := composeOptions(p.defaults, options)
+	if err != nil {
+		return routing2.Info{}, err
+	}
+	return p.prepared.Routing(value, o)
 }
 
 func (p *PreparedStream[P, R]) BindMarkers() cql.Columns {

@@ -63,8 +63,10 @@ import (
 //
 // A value Session.CompileOptions rejects fails with a cql.ValidationError
 // whose Field is the Go name of the field: "Consistency",
-// "SerialConsistency", "ExecutionTimeout", "PageTimeout", "PageSize",
-// "Prefetch", "Now", "Target" or "CustomPayload".
+// "SerialConsistency", "ExecutionTimeout", "PageTimeout", "PageSize", "Now",
+// "Target" or "CustomPayload". Routing and Speculation fail with their
+// policy's own cql.ValidationError, such as that of a routing.NewPolicy
+// option or of a retry.FixedSpeculation whose After is not positive.
 type Options struct { //nolint:govet // field order is the reading order of the API spec, not memory layout
 	// Consistency replaces the default consistency level when set.
 	Consistency cql.Option[cql.Consistency]

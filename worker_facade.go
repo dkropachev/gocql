@@ -55,6 +55,11 @@ func (w *Worker[P, R]) One(ctx context.Context, value P, dst *R) (bool, cql.Resu
 // its borrowed fields detached, which fn may keep. With cql.ReuseBuffers, or a [cql.RowWithReset] reset that keeps slices,
 // []byte fields reuse their capacity, so a slice kept from one call of fn
 // aliases the next row's data: keep bytes.Clone(row.Field).
+// When the rows run out or the execution fails, Each clears dst, as a false
+// Rows.NextInto does, unless the decoder preserves it; a callback that stops
+// early, or a call refused before it executes, such as for an invalid
+// argument, leaves dst as it was, and a
+// row left in it has borrowed fields that expired when Each returned.
 func (w *Worker[P, R]) Each(ctx context.Context, value P, dst *R, fn func(*R) error) (cql.Result, error) {
 	return w.internal().Each(ctx, value, dst, fn)
 }

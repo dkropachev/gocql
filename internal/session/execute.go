@@ -845,6 +845,10 @@ func (rt *InternalSessionRuntime) admit[R any](ctx context.Context, b *Bound[R],
 	return runctx, cancel, request, err
 }
 
+// InternalNotSent is notSent for the root package's facade, whose own
+// argument checks refuse a call before anything is sent.
+func InternalNotSent(err error) error { return notSent(err) }
+
 // notSent reports err, a failure before a request was sent, as an
 // ExecutionError whose status says nothing was applied.
 func notSent(err error) error {

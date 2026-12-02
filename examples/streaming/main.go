@@ -25,6 +25,7 @@ import (
 	"github.com/scylladb/gocql/v2/endpoint"
 	"github.com/scylladb/gocql/v2/execopt"
 	"github.com/scylladb/gocql/v2/metadata"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 // record maps a row of the example table by column name; StreamRowOf
@@ -184,11 +185,22 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	if err != nil {
 		return err
 	}
-	hostsSnapshot := s.Metadata().Hosts()
-	if len(hostsSnapshot) == 0 {
-		return fmt.Errorf("missing discovered hosts")
+	// Routing reports where the statement would go without running it, and
+	// routing.PlanFor lists the routes the session's policy would try for
+	// it: the stream is pinned to the first. A statement that binds its
+	// partition key gets a token, so the first route is one of its replicas.
+	info, err := prepared.Routing(cql.NoParams)
+	if err != nil {
+		return err
 	}
-	pinned, err := s.CompileOptions(execopt.Options{PageSize: 2, Target: cql.Some(metadata.Target{HostID: hostsSnapshot[0].HostID})})
+	routes, err := routing.PlanFor(s.Defaults().Routing, info, s.Metadata())
+	if err != nil {
+		return err
+	}
+	if len(routes) == 0 {
+		return fmt.Errorf("no route for %s", table)
+	}
+	pinned, err := s.CompileOptions(execopt.Options{PageSize: 2, Target: cql.Some(metadata.Target{HostID: routes[0].HostID()})})
 	if err != nil {
 		return err
 	}

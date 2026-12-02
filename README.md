@@ -112,11 +112,11 @@ options; zero uses the resolved page size. The page size `cql.Unpaged`, as that 
 `execopt.Options{PageSize: cql.Unpaged}`, requests the whole result in one
 response.
 
-`session.UnpreparedExec`, `session.UnpreparedOne`, `session.UnpreparedEach` and
-`session.UnpreparedAll` handle occasional CQL text executions without leaving a worker to close; prepare
+`session.UnpreparedExec`, `session.UnpreparedApply`, `session.UnpreparedOne`,
+`session.UnpreparedEach` and `session.UnpreparedAll` handle occasional CQL text executions without leaving a worker to close; prepare
 a statement that runs repeatedly; `session.UnpreparedCommand(ctx, text)` runs
 text with nothing to bind, such as DDL. Each call copies its parameters during admission. A worker call while
-a `Rows`, `Page` or stream of the worker is open, or while another goroutine's
+a `Rows` or `Page` of the worker is open, or while another goroutine's
 call runs, returns `ErrBusy`; a call after an execution that already returned
 waits until that execution's accepted writes drain. `worker.Close()`
 permanently stops the worker and any open handle and returns at once; a call

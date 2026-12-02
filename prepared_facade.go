@@ -14,14 +14,17 @@ import (
 )
 
 // Prepared is an immutable typed statement prepared on a session. Share it
-// between goroutines and call Exec, One, Each or All for ordinary executions,
-// or Run or RunPage for a handle the caller closes. A Prepared has no Close
+// between goroutines and call Exec, Apply, One, Each or All for ordinary
+// executions, or Run or RunPage for a handle the caller closes. A Prepared has no Close
 // obligation.
 //
 // Each call ends in options ...execopt.CompiledOptions. The variadic is Go's
 // form of an optional parameter: omit it for the session defaults, as in
 // p.Exec(ctx, v), or for the defaults of a view made by With, or pass
-// exactly one value; a second fails the call with a validation error. The
+// exactly one value; a second fails the call with a cql.ValidationError
+// whose Field is "options", inside a cqlerr.ExecutionError reporting
+// NotExecuted for the calls that execute, as every refusal before sending
+// is, and bare from Routing and Worker, which send nothing. The
 // options are execopt.CompiledOptions rather than execopt.Options because these
 // calls are the hot path: Session.CompileOptions validates, copies and
 // resolves the settings once at setup, and each call only passes the frozen
@@ -49,12 +52,8 @@ func (p *Prepared[P, R]) internal() *implSession.Prepared[P, R] {
 // sessions of the attempts that failed, or the zero Result for an error
 // that is not one.
 func (p *Prepared[P, R]) Exec(ctx context.Context, value P, options ...execopt.CompiledOptions) (cql.Result, error) {
-	var o implSession.CompiledOptions
-	switch len(options) {
-	case 0:
-	case 1:
-		o = implSession.CompiledOptions(options[0])
-	default:
+	o, ok := oneOption(options)
+	if !ok {
 		return tooManyOptionsResult()
 	}
 	return p.internal().Exec(ctx, value, o)
@@ -71,12 +70,8 @@ func (p *Prepared[P, R]) Exec(ctx context.Context, value P, options ...execopt.C
 // with One and a cql.CASRows decoder. Apply is safe for concurrent use. At
 // most one execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) Apply(ctx context.Context, value P, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
-	var o implSession.CompiledOptions
-	switch len(options) {
-	case 0:
-	case 1:
-		o = implSession.CompiledOptions(options[0])
-	default:
+	o, ok := oneOption(options)
+	if !ok {
 		return tooManyOptionsFound()
 	}
 	return p.internal().Apply(ctx, value, o)
@@ -96,12 +91,8 @@ func (p *Prepared[P, R]) Apply(ctx context.Context, value P, options ...execopt.
 // One is safe for concurrent use with independent destinations. At most one
 // execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) One(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
-	var o implSession.CompiledOptions
-	switch len(options) {
-	case 0:
-	case 1:
-		o = implSession.CompiledOptions(options[0])
-	default:
+	o, ok := oneOption(options)
+	if !ok {
 		return tooManyOptionsFound()
 	}
 	return p.internal().One(ctx, value, dst, o)
@@ -116,13 +107,14 @@ func (p *Prepared[P, R]) One(ctx context.Context, value P, dst *R, options ...ex
 // its borrowed fields detached, which fn may keep. With cql.ReuseBuffers, or a [cql.RowWithReset] reset that keeps slices,
 // []byte fields reuse their capacity, so a slice kept from one call of fn
 // aliases the next row's data: keep bytes.Clone(row.Field).
+// When the rows run out or the execution fails, Each clears dst, as a false
+// Rows.NextInto does, unless the decoder preserves it; a callback that stops
+// early, or a call refused before it executes, such as for an invalid
+// argument, leaves dst as it was, and a
+// row left in it has borrowed fields that expired when Each returned.
 func (p *Prepared[P, R]) Each(ctx context.Context, value P, dst *R, fn func(*R) error, options ...execopt.CompiledOptions) (cql.Result, error) {
-	var o implSession.CompiledOptions
-	switch len(options) {
-	case 0:
-	case 1:
-		o = implSession.CompiledOptions(options[0])
-	default:
+	o, ok := oneOption(options)
+	if !ok {
 		return tooManyOptionsResult()
 	}
 	return p.internal().Each(ctx, value, dst, fn, o)
@@ -145,13 +137,9 @@ func (p *Prepared[P, R]) All(ctx context.Context, value P, dst *R, options ...ex
 }
 
 func preparedAll[P, R any](p *Prepared[P, R], ctx context.Context, value P, dst *R, options []execopt.CompiledOptions, yield func(*R, error) bool) {
-	var o implSession.CompiledOptions
-	switch len(options) {
-	case 0:
-	case 1:
-		o = implSession.CompiledOptions(options[0])
-	default:
-		yield(nil, tooManyOptions())
+	o, ok := oneOption(options)
+	if !ok {
+		yield(nil, tooManyOptionsUnsent())
 		return
 	}
 	p.internal().All(ctx, value, dst, o)(yield)
@@ -165,13 +153,9 @@ func preparedAll[P, R any](p *Prepared[P, R], ctx context.Context, value P, dst 
 // finds them. Run is safe for concurrent use; each Rows is not. At most one
 // execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) Run(ctx context.Context, value P, options ...execopt.CompiledOptions) (Rows[R], error) {
-	var o implSession.CompiledOptions
-	switch len(options) {
-	case 0:
-	case 1:
-		o = implSession.CompiledOptions(options[0])
-	default:
-		return Rows[R]{}, tooManyOptions()
+	o, ok := oneOption(options)
+	if !ok {
+		return Rows[R]{}, tooManyOptionsUnsent()
 	}
 	rows, err := p.internal().Run(ctx, value, o)
 	return Rows[R](rows), err
@@ -194,13 +178,9 @@ func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageSta
 	if err != nil {
 		return Page[R]{}, err
 	}
-	var o implSession.CompiledOptions
-	switch len(options) {
-	case 0:
-	case 1:
-		o = implSession.CompiledOptions(options[0])
-	default:
-		return Page[R]{}, tooManyOptions()
+	o, ok := oneOption(options)
+	if !ok {
+		return Page[R]{}, tooManyOptionsUnsent()
 	}
 	page, err := p.internal().RunPage(ctx, value, cql.PageState(state), size, o)
 	return Page[R](implSession.InternalPageHandle(page)), err
@@ -231,12 +211,8 @@ func (p *Prepared[P, R]) Worker() (*Worker[P, R], error) {
 // options another session compiled, return the same cql.ValidationError;
 // a closed session returns cqlerr.ErrClosed.
 func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error) {
-	var o implSession.CompiledOptions
-	switch len(options) {
-	case 0:
-	case 1:
-		o = implSession.CompiledOptions(options[0])
-	default:
+	o, ok := oneOption(options)
+	if !ok {
 		return routing.Info{}, tooManyOptions()
 	}
 	return p.internal().Routing(value, o)

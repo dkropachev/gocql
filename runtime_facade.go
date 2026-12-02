@@ -80,7 +80,10 @@ func (b *Batch) Reset() { (*implSession.Batch)(b).Reset() }
 // appends p's statement. Calls on p are concurrency-safe and take no pooled
 // query, but appending to b requires exclusive ownership of it. A batch that
 // holds members of another session, or already holds MaxBatchStatements, is
-// rejected with a *cql.ValidationError and left unchanged. The defaults of a
+// rejected with a *cql.ValidationError and left unchanged, as is a statement
+// whose prepared metadata has result columns, such as a SELECT, unless it is
+// conditional: the error's Field is "Add", by the rule Prepared.Exec applies.
+// The defaults of a
 // view made by Prepared.With, such as its Idempotent, do not apply to the
 // member: the batch's options are those passed to Exec, Apply or
 // RunConditional.
@@ -140,7 +143,7 @@ func (b *Batch) Exec(ctx context.Context, options ...execopt.CompiledOptions) (c
 func (b *Batch) RunConditional[X any](ctx context.Context, decoder cql.RowDecoder[cql.CASResult[X]], options ...execopt.CompiledOptions) (CASBatchRows[X], error) {
 	o, ok := oneOption(options)
 	if !ok {
-		return CASBatchRows[X]{}, tooManyOptions()
+		return CASBatchRows[X]{}, tooManyOptionsUnsent()
 	}
 	rows, err := (*implSession.Batch)(b).RunConditional(ctx, decoder, o)
 	return CASBatchRows[X](rows), err

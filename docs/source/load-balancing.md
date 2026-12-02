@@ -375,8 +375,10 @@ Each stage of a request has its own answer:
 - **Statement and values, before executing**: `Prepared.Routing(value)`
   returns the keyspace, table, token and statement kind, and the consistency
   and any host or shard pinned by the options passed after the value, without
-  sending anything. Pass its token to `Snapshot.Replicas`
-  for the candidate replicas. These are the candidates, not a promise: the
+  sending anything; `PreparedStream.Routing(value)` does the same for a
+  streaming statement. Pass its token to `Snapshot.Replicas`
+  for the candidate replicas, or the `routing.Info` to `routing.PlanFor`
+  for the routes the policy would try. These are the candidates, not a promise: the
   routing policy picks among them when the request runs, and the built-in
   policy picks a random replica.
 - **After executing**: `Result.HostID` names the host of the attempt that

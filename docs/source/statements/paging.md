@@ -19,6 +19,16 @@ the next advancement or Close unless a retained `PageLease` pins that page.
 `CloneRow` explicitly detaches the current row. A retained page survives Session.Close and
 does not retain worker input storage.
 
+When the rows run out or iteration fails, `NextInto` returns false and clears
+`dst`, so that it holds no field of a released page; `Each` and `All` clear
+`dst` the same way when their rows run out or fail. A decoder that preserves
+its destination between rows, `cql.ReuseBuffers` or a `cql.RowWithReset`
+reset, keeps the last row instead, and a loop or callback that stops early
+leaves the row it stopped at, whose borrowed fields have expired. `NextInto`
+with a nil `dst` ends iteration with a `cql.ValidationError`, which `Err`
+returns; `All` accepts a nil `dst`. A `RowStream` never clears `dst`: its rows
+own their storage.
+
 For explicit paging call `RunPage(ctx, parameters, state, pageSize)` with the
 zero `cql.PageState` for the first page, and carry the returned page state to
 the next call:
