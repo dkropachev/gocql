@@ -35,7 +35,11 @@ name and the argument types without the spaces outside quoted names, such
 as `add(int,int)`. `Function(ks, name, argTypes...)` finds one overload,
 whatever the spaces in the types, `metadata.Keyspace.FunctionsNamed` lists
 them all, and `metadata.Function.Signature` and
-`metadata.Aggregate.Signature` return the key. `metadata.Keyspace.Equal` and
+`metadata.Aggregate.Signature` return the key. `metadata.Signature(name,
+argTypes...)` builds one, as from a function Schema event's `Object` and
+`ArgumentTypes`, and `Snapshot.FunctionBySignature(ks, sig)` and
+`AggregateBySignature` find the overload a signature, such as one
+`FunctionSignatures` lists, names. `metadata.Keyspace.Equal` and
 `SameSchema` match functions and aggregates by `Signature`, so a keyspace
 built by hand under other keys compares as the driver's would.
 
@@ -77,6 +81,9 @@ object that does not exist from one the session does not load.
 `Snapshot.SchemaLoaded(ks)` is true when the snapshot holds the whole schema
 of the keyspace, so that a failed `Table` lookup in it means the table did
 not exist when the snapshot was taken; `Snapshot.Mode` returns the mode.
+`Snapshot.Loads(ks)` is true when the mode and `config.Metadata.Keyspaces`
+load the keyspace, so that a failed `Keyspace` lookup means it did not
+exist rather than that the session leaves it out.
 
 ## Snapshot versus live state
 
@@ -141,9 +148,9 @@ again to catch up.
 
 ### Waiting for a condition
 
-`Session.WaitMetadata` subscribes, checks a predicate on the current
-snapshot, and checks it again after each event, so a wait for a schema
-object takes one call:
+`Session.WaitMetadata` checks a predicate on the current snapshot and
+checks it again after each publication, so a wait for a schema object
+takes one call:
 
 ```go
 m, err := session.WaitMetadata(ctx, func(m *metadata.Snapshot) bool {
@@ -152,8 +159,10 @@ m, err := session.WaitMetadata(ctx, func(m *metadata.Snapshot) bool {
 })
 ```
 
-A change the session publishes without an event, such as a tablet learned
-from a response, is seen at the next event: wait on what events report.
+Every publication wakes it, whether an event, a refresh, `LoadPlacement`
+or a tablet learned from a response published it. Publications that follow
+each other quickly may wake it once; the predicate sees the latest
+snapshot.
 
 ## Schema changes from this session
 
@@ -190,3 +199,11 @@ made:
 Both return the snapshot published once the refresh ended. A part that
 fails to reload keeps its previous metadata and is reported as a
 `*cqlerr.PartialRefreshError`.
+
+A refresh that changes a keyspace's schema in the published snapshot
+delivers a Schema event of the keyspace, so subscribers see changes no
+server event reported: `event.ChangeDropped` with `event.ObjectKeyspace`
+for a keyspace the refresh found dropped, `event.ChangeCreated` for one it
+found new, and `event.ChangeSchemaRefreshed`, which names no object, for
+one whose schema it found changed. A server event of the same change may
+arrive as well.

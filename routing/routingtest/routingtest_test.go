@@ -167,7 +167,7 @@ func TestTokenRangesMatchReplicas(t *testing.T) {
 				t.Fatalf("%v: Replicas(ks, %q) = %v, %v", mode, table, replicas, err)
 			}
 			ranges, complete, err := m.TokenRanges("ks", table)
-			if err != nil || !complete || len(ranges) != 1 || len(ranges[0].Replicas) != 4 {
+			if err != nil || !complete || len(ranges) != 2 || len(ranges[0].Replicas) != 4 {
 				t.Fatalf("%v: TokenRanges(ks, %q) = %v, %v, %v", mode, table, ranges, complete, err)
 			}
 		}
@@ -870,7 +870,7 @@ func TestSnapshotTopologyLookups(t *testing.T) {
 	if replicas, err := m.Replicas("ks", "unloaded", token); err != nil || len(replicas) != 4 {
 		t.Fatalf("Replicas of a table not loaded = %v, %v", replicas, err)
 	}
-	if ranges, complete, err := m.TokenRanges("ks", "t"); err != nil || !complete || len(ranges) != 1 || ranges[0].Replicas[1].Host != c.Hosts[0] || ranges[0].Replicas[0].ShardID.Set {
+	if ranges, complete, err := m.TokenRanges("ks", "t"); err != nil || !complete || len(ranges) != 2 || ranges[0].Replicas[1].Host != c.Hosts[0] || ranges[0].Replicas[0].ShardID.Set {
 		t.Fatalf("token ring %v complete %v, %v", ranges, complete, err)
 	}
 	tabletKeyspace(&c)
@@ -1102,7 +1102,7 @@ func TestRing(t *testing.T) {
 		replicas   []byte
 		start, end int64
 	}
-	wants := []want{{[]byte{1, 2}, 200, -100}, {[]byte{1, 2}, -100, 0}, {[]byte{2, 3}, 0, 100}, {[]byte{3, 1}, 100, 200}}
+	wants := []want{{[]byte{1, 2}, math.MinInt64, -100}, {[]byte{1, 2}, -100, 0}, {[]byte{2, 3}, 0, 100}, {[]byte{3, 1}, 100, 200}, {[]byte{1, 2}, 200, math.MaxInt64}}
 	if len(ring) != len(wants) {
 		t.Fatalf("Ring = %+v", ring)
 	}
@@ -1120,14 +1120,40 @@ func TestRing(t *testing.T) {
 	if got := hostIDs(slices.Collect(routing.ReplicaRoutes(routingtest.Request("ks", "t", 50), m))); !slices.Equal(got, []cql.UUID{{15: 2}, {15: 3}}) {
 		t.Fatalf("replicas of token 50 = %v", got)
 	}
+	// The snapshot returns the ranges as Ring built them, and the split
+	// tail's End is no host token.
+	got, complete, err := m.TokenRanges("ks", "t")
+	if err != nil || !complete || !slices.EqualFunc(got, ring, func(a, b metadata.TokenRange) bool { return a.Start == b.Start && a.End == b.End }) {
+		t.Fatalf("TokenRanges = %v, %v, %v; want %v", got, complete, err, ring)
+	}
+	if tokens, _ := m.HostTokens(hosts[0].HostID); !slices.Equal(tokens, []int64{-100, 0}) {
+		t.Fatalf("HostTokens of host 1 = %v", tokens)
+	}
+	for _, token := range []int64{math.MaxInt64, math.MinInt64 + 1, 201, -100} {
+		if got := hostIDs(slices.Collect(routing.ReplicaRoutes(routingtest.Request("ks", "t", token), m))); len(got) == 0 || got[0] != hosts[0].HostID {
+			t.Fatalf("replicas of token %d = %v", token, got)
+		}
+	}
 	one := routingtest.Ring(5, map[int64]metadata.HostSnapshot{7: hosts[0]})
-	if len(one) != 1 || one[0].Start != 7 || one[0].End != 7 || len(one[0].Replicas) != 1 {
+	if len(one) != 2 || one[0].Start != math.MinInt64 || one[0].End != 7 || one[1].Start != 7 || one[1].End != math.MaxInt64 || len(one[0].Replicas) != 1 || len(one[1].Replicas) != 1 {
 		t.Fatalf("Ring of one token = %+v", one)
+	}
+	// A token at either end of the ring leaves the empty part out.
+	for _, token := range []int64{math.MinInt64, math.MaxInt64} {
+		if r := routingtest.Ring(1, map[int64]metadata.HostSnapshot{token: hosts[0]}); len(r) != 1 || r[0].Start != math.MinInt64 || r[0].End != math.MaxInt64 {
+			t.Fatalf("Ring of token %d = %+v", token, r)
+		}
+	}
+	// A wrapping ring, as Cluster.TokenRanges also takes it, comes back
+	// split.
+	m = mustSnapshot(t, routingtest.Cluster{Hosts: hosts, Tables: []routingtest.Table{{Keyspace: "ks", Name: "t"}}, TokenRanges: map[string][]metadata.TokenRange{"ks": {{Start: 100, End: -100}, {Start: -100, End: 100}}}})
+	if got, _, _ := m.TokenRanges("ks", ""); len(got) != 3 || got[0].Start != math.MinInt64 || got[0].End != -100 || got[2].Start != 100 || got[2].End != math.MaxInt64 {
+		t.Fatalf("TokenRanges of a wrapping ring = %+v", got)
 	}
 	if routingtest.Ring(1, nil) != nil {
 		t.Fatal("Ring of no tokens is not nil")
 	}
-	if r := routingtest.Ring(0, map[int64]metadata.HostSnapshot{7: hosts[0]}); len(r) != 1 || len(r[0].Replicas) != 0 {
+	if r := routingtest.Ring(0, map[int64]metadata.HostSnapshot{7: hosts[0]}); len(r) != 2 || len(r[0].Replicas) != 0 {
 		t.Fatalf("Ring with no replication = %+v", r)
 	}
 }

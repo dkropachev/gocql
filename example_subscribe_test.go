@@ -15,11 +15,10 @@ import (
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
-// A caller waits for a schema change with WaitMetadata, which subscribes
-// before its first check, so that no change falls between the check and the
-// wait, and checks the current metadata again on each event. The session
-// publishes the metadata of a change before it delivers the change's event,
-// unless the event is Incomplete.
+// A caller waits for a schema change with WaitMetadata, which takes the
+// publication signal before its first check, so that no change falls
+// between the check and the wait, and checks the current metadata again
+// after each publication, whatever published it.
 //
 // By default a schema change statement returns only once the metadata shows
 // the change, so there would be nothing to wait for; this session sets

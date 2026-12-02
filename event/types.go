@@ -37,7 +37,11 @@ const (
 	KindStatus
 	// KindSchema reports a keyspace, table, view, type, function or aggregate
 	// change, and, with ChangeSchemaComplete, that the schema Incomplete
-	// Schema events of a keyspace lacked is published.
+	// Schema events of a keyspace lacked is published. A refresh,
+	// gocql.Session.RefreshSchema or RefreshMetadata, that changes a
+	// keyspace in the published snapshot delivers one too: ChangeDropped or
+	// ChangeCreated of ObjectKeyspace for a keyspace it found dropped or
+	// new, and ChangeSchemaRefreshed for one whose schema it found changed.
 	KindSchema
 	// KindControl reports that the control connection reconnected to
 	// another host.
@@ -127,6 +131,15 @@ const (
 	// Object are empty. A Filter.Keyspace selects it as it selects the
 	// keyspace's other Schema events.
 	ChangeSchemaComplete Change = "SCHEMA_COMPLETE"
+	// ChangeSchemaRefreshed is a Schema event the driver sends when a
+	// refresh, gocql.Session.RefreshSchema or RefreshMetadata, published a
+	// changed schema of Keyspace: a snapshot of its Generation or later
+	// holds it. It names no object, as ObjectKind and Object are empty:
+	// compare the keyspace with an earlier snapshot's to find what changed.
+	// The change may also have a server event of its own, delivered apart.
+	// A Filter.Keyspace selects it as it selects the keyspace's other Schema
+	// events.
+	ChangeSchemaRefreshed Change = "SCHEMA_REFRESHED"
 	// ChangeRoutesUpdated is a ClientRoute event: the server reported that
 	// client routes changed.
 	ChangeRoutesUpdated Change = "ROUTES_UPDATED"
@@ -189,7 +202,7 @@ type Event struct {
 	// does for a Control or Overflow event.
 	Change Change
 	// ObjectKind is what a Schema event changed, and empty otherwise and
-	// for ChangeSchemaComplete.
+	// for ChangeSchemaComplete and ChangeSchemaRefreshed.
 	ObjectKind ObjectKind
 	// Keyspace is the keyspace a Schema event concerns.
 	Keyspace string
@@ -310,11 +323,13 @@ type Filter struct {
 	// gocql.Session.Subscribe rejects a name with a character no keyspace
 	// name has, anything but ASCII letters, digits and underscores, such as
 	// a quoted identifier, with a cql.ValidationError. It narrows Schema
-	// events alone: the other kinds, which
-	// concern no keyspace, are delivered as Kinds selects them, so
+	// events alone: the other kinds, which concern no keyspace, are
+	// delivered as Kinds selects them, so
 	// Filter{Keyspace: "app", Kinds: []Kind{KindSchema, KindPool}} receives
-	// app's Schema events and every Pool event. Overflow events are always
-	// delivered.
+	// app's Schema events and every Pool event. Since it would narrow
+	// nothing without them, Subscribe rejects a Keyspace whose non-empty
+	// Kinds leave out KindSchema with a cql.ValidationError. Overflow events
+	// are always delivered.
 	Keyspace string
 	// Kinds, when not empty, lists the kinds to deliver. Overflow events are
 	// always delivered, so gocql.Session.Subscribe rejects KindOverflow in

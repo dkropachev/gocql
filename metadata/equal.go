@@ -22,7 +22,7 @@ func (ks *Keyspace) Equal(other *Keyspace) bool {
 	if ks == nil || other == nil {
 		return ks == other
 	}
-	return ks.sameOptions(other) &&
+	return ks.sameOptions(other, true) &&
 		maps.EqualFunc(ks.Tables, other.Tables, (*Table).Equal) &&
 		maps.EqualFunc(ks.Views, other.Views, (*View).Equal) &&
 		maps.EqualFunc(ks.Indexes, other.Indexes, (*Index).Equal)
@@ -32,26 +32,31 @@ func (ks *Keyspace) Equal(other *Keyspace) bool {
 // as Equal, but tables, views and the views backing indexes are compared
 // with SameSchema, which ignores their IDs and schema versions. It tells
 // whether a keyspace matches an expected schema, such as one on another
-// cluster. Two nil keyspaces are the same, and nil never matches non-nil.
+// cluster. Replication.Consistency is compared only when both keyspaces set
+// it: a session reads it only when its connections negotiate the extension
+// that reports it, so a keyspace loaded without it matches one loaded with
+// it. Equal compares it always. Two nil keyspaces are the same, and nil
+// never matches non-nil.
 func (ks *Keyspace) SameSchema(other *Keyspace) bool {
 	if ks == nil || other == nil {
 		return ks == other
 	}
-	return ks.sameOptions(other) &&
+	return ks.sameOptions(other, false) &&
 		maps.EqualFunc(ks.Tables, other.Tables, (*Table).SameSchema) &&
 		maps.EqualFunc(ks.Views, other.Views, (*View).SameSchema) &&
 		maps.EqualFunc(ks.Indexes, other.Indexes, (*Index).SameSchema)
 }
 
 // sameOptions compares what Equal and SameSchema compare alike: the name,
-// replication and options, and the types, functions and aggregates.
-func (ks *Keyspace) sameOptions(other *Keyspace) bool {
+// replication and options, and the types, functions and aggregates. With
+// strict unset, Replication.Consistency counts only when both set it.
+func (ks *Keyspace) sameOptions(other *Keyspace, strict bool) bool {
 	return ks.Name == other.Name &&
 		ks.Replication.Class == other.Replication.Class &&
 		compareStringMaps(ks.Replication.Options, other.Replication.Options) &&
 		ks.Replication.InitialTablets == other.Replication.InitialTablets &&
 		ks.Replication.TabletBased == other.Replication.TabletBased &&
-		ks.Replication.Consistency == other.Replication.Consistency &&
+		(ks.Replication.Consistency == other.Replication.Consistency || !strict && (!ks.Replication.Consistency.Set || !other.Replication.Consistency.Set)) &&
 		ks.DurableWrites == other.DurableWrites &&
 		maps.EqualFunc(ks.Types, other.Types, (*Type).Equal) &&
 		sameBySignature(ks.Functions, other.Functions, (*Function).Signature, (*Function).Equal) &&

@@ -26,6 +26,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -47,9 +48,15 @@ type Cluster struct {
 	Tables []Table
 	// TokenRanges holds the token ranges of each keyspace with their
 	// replicas, as a token ring places them; Ring builds them. Each range
-	// starts where the range before it in token order ends, and the first
-	// wraps around from the last. Of each replica, only Host.HostID and ShardID are read: a
-	// snapshot's replicas carry the host as Hosts lists it.
+	// starts where the range before it in token order ends. The ranges
+	// cover the whole ring in one of two forms: as Ring and
+	// metadata.Snapshot.TokenRanges return them, the first starting at
+	// math.MinInt64 and the last ending at math.MaxInt64, or with the first
+	// wrapping around from the last, its Start the last range's End, so
+	// that a single range whose Start equals its End, such as the zero
+	// TokenRange, is the whole ring. Of each replica, only Host.HostID and
+	// ShardID are read: a snapshot's replicas carry the host as Hosts lists
+	// it.
 	TokenRanges map[string][]metadata.TokenRange
 	// Tablets holds the tablets of each tablet table with their replicas. A
 	// table listed here is placed by its tablets alone: a token outside them
@@ -81,6 +88,8 @@ type Cluster struct {
 	// session does, so a vnode keyspace's tables are placed by its
 	// TokenRanges and a tablet keyspace's are not placed. Under
 	// metadata.ModeNone it holds no keyspace and no placement.
+	// metadata.Snapshot.Loads reports true for every keyspace but under
+	// metadata.ModeNone, as for a session without config.Metadata.Keyspaces.
 	Mode metadata.Mode
 }
 
@@ -97,7 +106,10 @@ type Table struct {
 // c.Partitioners. A host's tokens, which metadata.Snapshot.HostTokens
 // returns, are the End of each range of c.TokenRanges, of any keyspace,
 // whose first replica it is, as a token ring places a token's range on its
-// owner first; a host that is the first replica of no range has none. Each
+// owner first; a host that is the first replica of no range has none. The
+// range ending at math.MaxInt64 of a ring whose first range starts at
+// math.MinInt64 with the same replicas is the wrapped tail of that range, as
+// Ring splits it, and its End is no token. Each
 // route's Usable reports its host's Up && Connected until SetUsable changes
 // it. The snapshot shares c's keyspaces, which the caller must not modify
 // afterwards.
@@ -105,8 +117,8 @@ type Table struct {
 // It fails with a cql.ValidationError when c is not a cluster a session
 // could see: two hosts with one HostID, a replica whose HostID no host has,
 // two token ranges of a keyspace with one End, a token range whose Start is
-// not the End of the range before it in token order (the last range's, for
-// the first), as Ring builds them, a tablet that is empty or
+// not the End of the range before it in token order, ranges that do not
+// cover the ring in either form Cluster.TokenRanges takes, a tablet that is empty or
 // overlaps another tablet of its table, a tablet of a table that neither
 // Keyspaces nor Tables holds or whose keyspace in Keyspaces is not
 // Replication.TabletBased, or an empty name or nil partitioner in
@@ -206,11 +218,16 @@ func (c *Cluster) validate() error {
 	}
 	for ks, ranges := range c.TokenRanges {
 		ring := sorted(ranges)
+		split := len(ring) > 0 && ring[0].Start == math.MinInt64 && ring[len(ring)-1].End == math.MaxInt64
 		for i, r := range ring {
 			if i > 0 && r.End == ring[i-1].End {
 				return invalid("keyspace %s: two token ranges end at %d", ks, r.End)
 			}
-			if prev := ring[(i+len(ring)-1)%len(ring)]; r.Start != prev.End {
+			prev := ring[(i+len(ring)-1)%len(ring)]
+			if i == 0 && split {
+				prev.End = math.MinInt64
+			}
+			if r.Start != prev.End {
 				return invalid("keyspace %s: token range (%d, %d] does not start at %d, where the range before it ends", ks, r.Start, r.End, prev.End)
 			}
 			if err := replicas("keyspace "+ks, r); err != nil {
@@ -245,8 +262,9 @@ func (c *Cluster) validate() error {
 func (c *Cluster) hostTokens() map[cql.UUID][]int64 {
 	var out map[cql.UUID][]int64
 	for _, ranges := range c.TokenRanges {
-		for _, r := range ranges {
-			if len(r.Replicas) == 0 {
+		ring := sorted(ranges)
+		for i, r := range ring {
+			if len(r.Replicas) == 0 || i > 0 && i == len(ring)-1 && wrappedTail(ring[0], r) {
 				continue
 			}
 			if out == nil {
@@ -261,6 +279,12 @@ func (c *Cluster) hostTokens() map[cql.UUID][]int64 {
 		out[id] = slices.Compact(tokens)
 	}
 	return out
+}
+
+// wrappedTail reports whether last, the last range of a ring whose first is
+// first, is the part of first that Ring splits off at the end of the ring.
+func wrappedTail(first, last metadata.TokenRange) bool {
+	return first.Start == math.MinInt64 && last.End == math.MaxInt64 && slices.EqualFunc(first.Replicas, last.Replicas, func(a, b metadata.Replica) bool { return a.Target() == b.Target() })
 }
 
 // holds reports whether c's Keyspaces or Tables hold table t, or a view of
@@ -286,10 +310,13 @@ func Request(keyspace, table string, token int64) routing.Info {
 
 // Ring returns the token ranges of a vnode ring for Cluster.TokenRanges:
 // tokens maps each token of the ring to the host that owns it. The ranges
-// come in token order, each (Start, End] ending at a token and starting at
-// the token before it, the first wrapping around from the last token, as a
-// session builds them; a ring of one token has one range, the whole ring,
-// whose Start equals its End. A range's replicas are placed as
+// come in token order, as metadata.Snapshot.TokenRanges returns them: each
+// (Start, End] ends at a token and starts at the token before it, except
+// that the range that wraps around the ring, from the last token to the
+// first, is split in two with the same replicas, (math.MinInt64, first]
+// first and (last, math.MaxInt64] last, so that every range has
+// Start < End. A ring of one token has those two ranges around it. A
+// range's replicas are placed as
 // SimpleStrategy places them: the owner of its End, then the owners of the
 // following tokens, wrapping around, each host once, until there are
 // replicationFactor of them or no other host. It returns nil for no
@@ -314,7 +341,7 @@ func Ring(replicationFactor int, tokens map[int64]metadata.HostSnapshot) []metad
 			}
 		}
 	}
-	return out
+	return implRouting.UnwrapRing(out)
 }
 
 // Host returns a host of the cluster with id, in datacenter and rack, that

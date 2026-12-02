@@ -186,6 +186,18 @@ func TestSameSchema(t *testing.T) {
 	if ks.Equal(otherKS) || !ks.SameSchema(otherKS) {
 		t.Errorf("keyspaces differing in IDs: Equal %v, SameSchema %v", ks.Equal(otherKS), ks.SameSchema(otherKS))
 	}
+	// A keyspace loaded without the consistency option matches one loaded
+	// with it; two that both know it must agree.
+	unknown := populatedKeyspace()
+	unknown.Replication.Consistency = cql.Option[metadata.ConsistencyMode]{}
+	if !ks.SameSchema(unknown) || !unknown.SameSchema(ks) || ks.Equal(unknown) {
+		t.Errorf("keyspaces one of which lacks Consistency: SameSchema %v/%v, Equal %v", ks.SameSchema(unknown), unknown.SameSchema(ks), ks.Equal(unknown))
+	}
+	eventual := populatedKeyspace()
+	eventual.Replication.Consistency = cql.Some(metadata.ConsistencyEventual)
+	if ks.SameSchema(eventual) {
+		t.Error("Keyspace.SameSchema ignored differing Consistency values")
+	}
 	otherKS.Replication.InitialTablets = 16
 	if ks.SameSchema(otherKS) {
 		t.Error("Keyspace.SameSchema ignored the replication")

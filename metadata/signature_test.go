@@ -10,6 +10,23 @@ import (
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
+// TestSignatureFunc checks that Signature builds the key Function.Signature
+// gives: the spaces outside quoted names removed, and "name()" without
+// arguments.
+func TestSignatureFunc(t *testing.T) {
+	t.Parallel()
+	if got, want := metadata.Signature("merge", "map<text, int>", `frozen<"My Type">`), `merge(map<text,int>,frozen<"My Type">)`; got != want {
+		t.Errorf("Signature = %q, want %q", got, want)
+	}
+	if got := metadata.Signature("now"); got != "now()" {
+		t.Errorf("Signature without arguments = %q, want now()", got)
+	}
+	f := &metadata.Function{Name: "f", ArgumentTypes: []string{"tuple<int, text>"}}
+	if metadata.Signature(f.Name, f.ArgumentTypes...) != f.Signature() {
+		t.Error("Signature and Function.Signature disagree")
+	}
+}
+
 // TestSignature checks that Function.Signature and Aggregate.Signature
 // return the key the driver gives them: name and argument types without the
 // spaces outside quoted names.

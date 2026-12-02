@@ -40,6 +40,7 @@ type snapshotSource interface {
 	ClusterName() string
 	Mode() Mode
 	SchemaLoaded(keyspace string) bool
+	Loads(keyspace string) bool
 	KeyspaceNames() []string
 	TableNames(keyspace string) []string
 	ViewNames(keyspace string) []string
@@ -57,6 +58,8 @@ type snapshotSource interface {
 	Type(keyspace, name string) (*Type, bool)
 	Function(keyspace, name string, args ...string) (*Function, bool)
 	Aggregate(keyspace, name string, args ...string) (*Aggregate, bool)
+	FunctionBySignature(keyspace, signature string) (*Function, bool)
+	AggregateBySignature(keyspace, signature string) (*Aggregate, bool)
 	Replicas(keyspace, table string, token int64) ([]Replica, error)
 	Token(keyspace, table string, key ...cql.Value) (int64, error)
 	ColumnType(keyspace, table, column string) (cql.DataType, error)
@@ -273,14 +276,26 @@ func (s *Snapshot) TableViews(keyspace, table string) []*View {
 // It copies the whole keyspace; Table copies one table, and Replication only
 // the keyspace's replication. It reports false under ModeNone, for a
 // keyspace outside config.Metadata.Keyspaces, and for one that does not
-// exist. Mode tells the first apart, and the session's
-// config.Metadata.Keyspaces the second; SchemaLoaded does not, since it is
-// false for all three.
+// exist. Loads tells the first two, a keyspace the session does not load,
+// from the third, one it loads that does not exist; SchemaLoaded does not,
+// since it is false for all three.
 func (s *Snapshot) Keyspace(name string) (*Keyspace, bool) {
 	if s.empty() {
 		return nil, false
 	}
 	return s.src.Keyspace(name)
+}
+
+// Loads reports whether the session loads keyspace, whether or not it
+// exists: Mode is not ModeNone and config.Metadata.Keyspaces, when the
+// session sets it, names the keyspace. When Keyspace reports false, Loads
+// tells a keyspace that does not exist (true) from one the session does not
+// load (false). A nil or zero Snapshot loads nothing.
+func (s *Snapshot) Loads(keyspace string) bool {
+	if s.empty() {
+		return false
+	}
+	return s.src.Loads(keyspace)
 }
 
 // Replication returns the replication of keyspace, without copying the
@@ -346,6 +361,31 @@ func (s *Snapshot) Aggregate(keyspace, name string, args ...string) (*Aggregate,
 		return nil, false
 	}
 	return s.src.Aggregate(keyspace, name, args...)
+}
+
+// FunctionBySignature returns the user-defined function of keyspace whose
+// signature is sig, as FunctionSignatures lists it and Signature builds it,
+// such as "merge(map<text,int>,int)", as far as Mode loads it, without
+// copying the rest of the keyspace. sig is matched as it is, so a type
+// spaced otherwise, as in "map<text, int>", finds nothing: build it with
+// Signature, which removes those spaces, as from a function Schema event's
+// Object and ArgumentTypes. When it reports false, SchemaLoaded(keyspace)
+// tells a function that does not exist (true) from one not loaded (false).
+func (s *Snapshot) FunctionBySignature(keyspace, sig string) (*Function, bool) {
+	if s.empty() {
+		return nil, false
+	}
+	return s.src.FunctionBySignature(keyspace, sig)
+}
+
+// AggregateBySignature returns the user-defined aggregate of keyspace whose
+// signature is sig, as AggregateSignatures lists it and Signature builds
+// it, matched as FunctionBySignature matches a function's.
+func (s *Snapshot) AggregateBySignature(keyspace, sig string) (*Aggregate, bool) {
+	if s.empty() {
+		return nil, false
+	}
+	return s.src.AggregateBySignature(keyspace, sig)
 }
 
 // Index returns the secondary index keyspace.name, as far as Mode loads it,
@@ -433,6 +473,14 @@ func (s *Snapshot) ColumnType(keyspace, table, column string) (cql.DataType, err
 // one of its tablets, which the session learns from the responses to its
 // requests, so a tablet table's ranges are often incomplete: a token outside
 // them has no known replicas. gocql.Session.LoadPlacement loads them all.
+//
+// No range wraps around the ring: each has Start < End, and the range of a
+// token ring that would wrap from its last token to its first comes as two,
+// (math.MinInt64, first] first and (last, math.MaxInt64] last, with the same
+// replicas; a ring of one token has those two ranges around it. A complete
+// list therefore covers (math.MinInt64, math.MaxInt64] in order, and each
+// range bounds a "token(pk) > Start AND token(pk) <= End" scan as it is, so
+// the ranges of a full table scan are these.
 //
 // It finds the placement Replicas finds: an empty table names the token
 // ring of a vnode keyspace, and a table the snapshot does not hold has its

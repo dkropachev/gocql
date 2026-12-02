@@ -133,7 +133,8 @@ token)` describes an ordinary request at a session's default levels, with
 `StatementKind` set to `cql.OrdinaryStatement`, `Consistency` to
 `LOCAL_QUORUM` and `SerialConsistency` to `LOCAL_SERIAL`.
 `routingtest.Ring(replicationFactor, tokens)` builds `Cluster.TokenRanges`
-from the token each host owns, placing replicas as `SimpleStrategy` does; a
+from the token each host owns, placing replicas as `SimpleStrategy` does,
+split at the ends of the ring as `Snapshot.TokenRanges` returns them; a
 snapshot rejects ranges whose `Start` is not the `End` of the range before
 them. A `routing.Info` whose `StatementKind` is left at its
 zero value, `cql.UnknownStatement`, routes as possibly conditional, in replica
@@ -373,7 +374,11 @@ Each stage of a request has its own answer:
   table from `system.tablets` and returns a snapshot that holds them.
   `Snapshot.TokenRanges`, `Snapshot.Hosts` and `Snapshot.HostTokens` describe the ring;
   `TokenRanges` also reports whether its ranges are complete, which a tablet
-  table's are only once every tablet is known. Lookups take internal names:
+  table's are only once every tablet is known. No range wraps around the
+  ring: the vnode range from the last token to the first comes as
+  `(math.MinInt64, first]` and `(last, math.MaxInt64]`, so each range's
+  `Start` and `End` bound a `token(pk) > ? AND token(pk) <= ?` scan as they
+  are, and `TokenRange.Contains(token)` tests a token. Lookups take internal names:
   `metadata.Name` converts a CQL identifier such as `"MyTable"`.
 - **Statement and values, before executing**: `Prepared.Routing(value)`
   returns the keyspace, table, token and statement kind, and the consistency

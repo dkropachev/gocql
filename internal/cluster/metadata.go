@@ -39,9 +39,13 @@ import (
 type v2LatencySummary struct{ p50, p95, p99 time.Duration }
 
 type InternalV2PeripheralState struct {
-	routeDiagnostic     error
-	vnodeRanges         vnodeRangeCache
-	InternalSnapshot    atomic.Pointer[routing.MetadataSnapshot]
+	routeDiagnostic  error
+	vnodeRanges      vnodeRangeCache
+	InternalSnapshot atomic.Pointer[routing.MetadataSnapshot]
+	// published is closed, and replaced, by every storeSnapshot: a waiter
+	// that takes it before reading InternalSnapshot wakes at the next
+	// publication.
+	published           atomic.Pointer[chan struct{}]
 	InternalSubscribers map[*Subscription]struct{}
 	partitioners        atomic.Pointer[map[string]routing2.TokenPartitioner] // InternalConfig.Partitioners, for lock-free reads
 	schemaEpoch         map[string]uint64
@@ -125,6 +129,8 @@ func (s *Core) Peripheral() *InternalV2PeripheralState {
 	p := &InternalV2PeripheralState{InternalSubscribers: make(map[*Subscription]struct{}), schemaEpoch: make(map[string]uint64), schemaRevision: make(map[string]uint64), tableRevision: make(map[routing.InternalMetadataTable]uint64), schemaDropped: make(map[string]bool), schemaStale: make(map[string]bool), InternalFeedback: make(map[InternalV2TabletFeedbackKey]InternalV2PendingTabletFeedback), feedbackWake: make(chan struct{}, 1), knownTabletTables: make(map[routing.InternalMetadataTable]bool), InternalDone: make(chan struct{})}
 	p.schemaEpochs.Store(&map[string]uint64{})
 	p.tableRevisions.Store(&map[routing.InternalMetadataTable]uint64{})
+	published := make(chan struct{})
+	p.published.Store(&published)
 	if s.privateStorage.v2Peripheral.CompareAndSwap(nil, p) {
 		return p
 	}
@@ -274,6 +280,7 @@ func (s *Core) tryPublishV2Metadata() bool {
 	routing.SnapshotData(m).InternalDiagnostics = diagnostics
 	routing.SnapshotData(m).InternalPartitioners = config.Partitioners
 	routing.SnapshotData(m).InternalMode = config.Metadata.Mode
+	routing.SnapshotData(m).InternalKeyspaceFilter = config.Metadata.Keyspaces
 	if old != nil {
 		routing.SnapshotData(m).InternalGeneration = routing.SnapshotData(old).InternalGeneration + 1
 	}
@@ -468,8 +475,24 @@ func (s *Core) tryPublishV2Metadata() bool {
 		return false
 	}
 	s.UpdatePreparedSchemaSnapshot(old, m)
-	p.InternalSnapshot.Store(m)
+	p.storeSnapshot(m)
 	return true
+}
+
+// storeSnapshot publishes m and wakes the waiters of MetadataSignal.
+func (p *InternalV2PeripheralState) storeSnapshot(m *routing.MetadataSnapshot) {
+	p.InternalSnapshot.Store(m)
+	next := make(chan struct{})
+	close(*p.published.Swap(&next))
+}
+
+// MetadataSignal returns a channel closed at the next publication of a
+// metadata snapshot, whatever it changes, and one closed when the session
+// closes. A caller takes them before it reads Metadata, so that no
+// publication falls between the read and the wait.
+func (s *Core) MetadataSignal() (published, done <-chan struct{}) {
+	p := s.Peripheral()
+	return *p.published.Load(), p.InternalDone
 }
 func snapshotV2Host(s *Core, h *implEndpoint.HostInfo) (metadata.HostSnapshot, error) {
 	out, _, err := snapshotV2HostTokens(s, h)
@@ -519,6 +542,8 @@ func (s *Core) RefreshMetadata(ctx context.Context) error {
 		return cqlerr.ErrClosed
 	}
 	defer p.workers.Done()
+	prev := s.Metadata()
+	defer func() { s.publishV2RefreshEvents(prev, "") }()
 	var topologyErr error
 	select {
 	case <-ctx.Done():
@@ -560,7 +585,9 @@ func (s *Core) RefreshSchema(ctx context.Context, keyspace string) error {
 	if s.privateStorage.InternalControl == nil {
 		return implMetadata.InternalErrNoControl
 	}
+	prev := s.Metadata()
 	err := s.RefreshV2Keyspace(ctx, keyspace)
+	s.publishV2RefreshEvents(prev, keyspace)
 	if errors.Is(err, implMetadata.InternalErrKeyspaceDoesNotExist) {
 		return fmt.Errorf("keyspace %s: %w", keyspace, cqlerr.ErrNoKeyspace)
 	}

@@ -145,6 +145,18 @@ func (ks *Keyspace) AggregatesNamed(name string) []*Aggregate {
 	return named(ks.Aggregates, name, func(a *Aggregate) string { return a.Name })
 }
 
+// Signature returns the signature of the user-defined function or aggregate
+// name(argTypes), the key the driver gives it in Keyspace.Functions or
+// Keyspace.Aggregates and the form Snapshot.FunctionSignatures lists:
+// name, then the argument types in parentheses, comma-separated, each
+// without the spaces outside double-quoted names, such as
+// "merge(map<text,int>,int)" for Signature("merge", "map<text, int>",
+// "int"). It builds the key of a function or aggregate Schema event from
+// its Object and ArgumentTypes, for Snapshot.FunctionBySignature.
+func Signature(name string, argTypes ...string) string {
+	return signature(name, argTypes)
+}
+
 // signature is the key of a function or aggregate in its Keyspace map:
 // name(args), the arguments comma-separated and each without the spaces
 // outside double-quoted names, so that the server's "map<text, int>" and a
