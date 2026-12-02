@@ -28,7 +28,7 @@ func TestJoinAllocs(t *testing.T) {
 		AttemptEnd: func(context.Context, routing.AttemptEvent) { ended++ },
 		Prepare:    func(ctx context.Context, _ observe.PrepareStart) context.Context { return ctx },
 		PrepareEnd: func(context.Context, observe.PrepareEvent) { ended++ },
-		Retry:      func(context.Context, retry.Attempt, retry.Decision) { ended++ },
+		Retry:      func(context.Context, retry.Attempt, retry.Decision, retry.Decision) { ended++ },
 	}
 	o := observe.Join(hooks, hooks, hooks)
 	ctx := context.Background()
@@ -37,7 +37,7 @@ func TestJoinAllocs(t *testing.T) {
 		requestCtx := o.Request(ctx, start)
 		attemptCtx := o.Attempt(requestCtx, routing.AttemptStart{Attempt: 1})
 		o.AttemptEnd(attemptCtx, routing.AttemptEvent{})
-		o.Retry(requestCtx, retry.Attempt{}, retry.Decision{})
+		o.Retry(requestCtx, retry.Attempt{}, retry.Decision{}, retry.Decision{})
 		prepareCtx := o.Prepare(requestCtx, observe.PrepareStart{})
 		o.PrepareEnd(prepareCtx, observe.PrepareEvent{})
 		o.RequestEnd(requestCtx, observe.RequestEvent{RequestStart: start})

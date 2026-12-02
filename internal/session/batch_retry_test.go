@@ -109,8 +109,8 @@ func testBatchRejected(t *testing.T, kind cql.BatchKind, code cqlerr.ErrorCode, 
 		t.Errorf("Attempt.Kind = %v for a member of kind %v, want ordinary", a.Routing.StatementKind, member)
 	}
 	// The attempt's error carries the status reported beside it.
-	if got := cqlerr.ExecutionStatusOf(a.Err); got != a.ExecutionStatus {
-		t.Errorf("ExecutionStatusOf(Attempt.Err) = %v, Attempt.ExecutionStatus = %v", got, a.ExecutionStatus)
+	if got := cqlerr.ExecutionStatusOf(a.Err); got != a.ExecutionStatus() {
+		t.Errorf("ExecutionStatusOf(Attempt.Err) = %v, Attempt.ExecutionStatus = %v", got, a.ExecutionStatus())
 	}
 	if failure, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
 		if failure.Batch != cql.Some(kind) {
@@ -123,13 +123,13 @@ func testBatchRejected(t *testing.T, kind cql.BatchKind, code cqlerr.ErrorCode, 
 		}
 	}
 	if !partial {
-		if err != nil || len(policy.attempts) != 1 || a.ExecutionStatus != cqlerr.NotExecuted {
-			t.Fatalf("logged batch: %v after %d attempts, status %v; want a replay that succeeds", err, len(policy.attempts), a.ExecutionStatus)
+		if err != nil || len(policy.attempts) != 1 || a.ExecutionStatus() != cqlerr.NotExecuted {
+			t.Fatalf("logged batch: %v after %d attempts, status %v; want a replay that succeeds", err, len(policy.attempts), a.ExecutionStatus())
 		}
 		return
 	}
-	if a.ExecutionStatus != cqlerr.MaybeExecuted || len(policy.attempts) != 1 {
-		t.Errorf("attempts %d, status %v; want one attempt, MaybeExecuted", len(policy.attempts), a.ExecutionStatus)
+	if a.ExecutionStatus() != cqlerr.MaybeExecuted || len(policy.attempts) != 1 {
+		t.Errorf("attempts %d, status %v; want one attempt, MaybeExecuted", len(policy.attempts), a.ExecutionStatus())
 	}
 	failure, ok := errors.AsType[*cqlerr.ExecutionError](err)
 	if !ok || !errors.Is(err, code) || failure.ExecutionStatus() != cqlerr.MaybeExecuted || cqlerr.ExecutionStatusOf(err) != cqlerr.MaybeExecuted {

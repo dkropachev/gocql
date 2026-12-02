@@ -731,8 +731,7 @@ func TestExecution(t *testing.T) {
 		t.Run("SafeExecutionStatus", func(t *testing.T) {
 			for _, written := range []bool{false, true} {
 				err := runtimeerrors.NewQueryError(runtimeerrors.QueryErrorState{InternalErr: cqlerr.ErrConnectionClosed, InternalPotentiallyExecuted: written})
-				status := cqlerr.ExecutionStatusOf(err)
-				decision := (retry.Safe{}).Decide(retry.Attempt{Err: err, Attempt: 1, ExecutionStatus: status})
+				decision := (retry.Safe{}).Decide(retry.Attempt{Err: err, Attempt: 1})
 				if (decision.Action == retry.Next) == written {
 					t.Fatal(written, decision)
 				}

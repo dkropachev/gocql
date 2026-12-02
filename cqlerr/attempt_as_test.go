@@ -89,6 +89,8 @@ func TestConditionalUnknown(t *testing.T) {
 		{"caller canceled in flight", fmt.Errorf("op: %w", failed(context.Canceled, MaybeExecuted, cql.ConditionalStatement)), true},
 		{"not sent", failed(ErrNoConnections, NotExecuted, cql.ConditionalStatement), false},
 		{"ordinary", failed(ErrRequestTimeout, MaybeExecuted, cql.OrdinaryStatement), false},
+		{"unknown kind", failed(ErrRequestTimeout, MaybeExecuted, cql.UnknownStatement), true},
+		{"unknown kind not sent", failed(ErrNoConnections, NotExecuted, cql.UnknownStatement), false},
 		{"no execution error", casTimeout, false},
 		{"nil", nil, false},
 	} {

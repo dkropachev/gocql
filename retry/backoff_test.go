@@ -9,6 +9,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	"github.com/scylladb/gocql/v2/internal/runtimeerrors"
 	"github.com/scylladb/gocql/v2/retry"
 	"github.com/scylladb/gocql/v2/routing"
 )
@@ -16,7 +17,7 @@ import (
 func TestBackoff(t *testing.T) {
 	t.Parallel()
 	unavailable := func(n int) retry.Attempt {
-		return retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: n, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}, ExecutionStatus: cqlerr.NotExecuted}
+		return retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: n, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}}
 	}
 	t.Run("Exponential", func(t *testing.T) {
 		b := retry.Backoff{Policy: retry.Safe{MaxAttempts: 100}, Min: 10 * time.Millisecond, Max: 50 * time.Millisecond, NoJitter: true}
@@ -71,10 +72,10 @@ func TestBackoff(t *testing.T) {
 			{"Overloaded", cqlerr.NewOtherServerError(cqlerr.CodeOverloaded, ""), retry.Next, 10 * time.Millisecond},
 			{"RateLimited", &cqlerr.RateLimitReachedError{RejectedByCoordinator: true}, retry.Next, 10 * time.Millisecond},
 			{"Bootstrapping", cqlerr.NewOtherServerError(cqlerr.CodeBootstrapping, ""), retry.Next, 0},
-			{"ConnectionClosed", cqlerr.ErrConnectionClosed, retry.Next, 0},
+			{"ConnectionClosedBeforeSend", runtimeerrors.NewQueryError(runtimeerrors.QueryErrorState{InternalErr: cqlerr.ErrConnectionClosed}), retry.Next, 0},
 			{"ReadTimeout", &cqlerr.ReadTimeoutError{Received: 2, BlockFor: 2}, retry.Same, 0},
 		} {
-			d := b.Decide(retry.Attempt{Err: tc.err, Attempt: 1, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}, ExecutionStatus: cqlerr.NotExecuted})
+			d := b.Decide(retry.Attempt{Err: tc.err, Attempt: 1, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}})
 			if d.Action != tc.action || d.Delay != tc.delay {
 				t.Errorf("%s: %+v, want %v after %v", tc.name, d, tc.action, tc.delay)
 			}

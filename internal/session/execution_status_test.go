@@ -68,7 +68,7 @@ type recordingRetry struct {
 
 func (p *recordingRetry) Decide(a retry.Attempt) retry.Decision {
 	p.mu.Lock()
-	p.status = append(p.status, a.ExecutionStatus)
+	p.status = append(p.status, a.ExecutionStatus())
 	p.mu.Unlock()
 	if a.Attempt >= p.limit {
 		return retry.Decision{}

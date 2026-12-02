@@ -43,7 +43,7 @@ type NoSpeculation struct{}
 func (NoSpeculation) Delay(Speculation) (time.Duration, bool) { return 0, false }
 
 // FixedSpeculation starts another attempt After the previous one, until
-// MaxAttempts have started, the first included, as v1's
+// MaxAttempts of the page have started, the first included, as v1's
 // SimpleSpeculativeExecution did with NumAttempts = MaxAttempts-1 and
 // TimeoutDelay = After. A MaxAttempts of zero or less means two.
 //
@@ -58,13 +58,14 @@ type FixedSpeculation struct {
 	// After is the wait before each additional attempt. It must be
 	// positive.
 	After time.Duration
-	// MaxAttempts bounds the attempts started, the first and the
-	// speculative ones; zero or less means two.
+	// MaxAttempts bounds the attempts started for each page, the first
+	// and the speculative ones; zero or less means two. Every page of a
+	// request starts its count again.
 	MaxAttempts int
 }
 
-// Delay returns f.After while fewer than f.MaxAttempts attempts have
-// started. It returns false when After is zero or negative, which the
+// Delay returns f.After while fewer than f.MaxAttempts attempts of the page
+// have started. It returns false when After is zero or negative, which the
 // driver's validation rejects for a FixedSpeculation set directly, so that
 // one reached through another policy, such as a SpeculationPolicyFunc that
 // calls it, starts no attempt rather than all of them at once.
@@ -98,8 +99,9 @@ type Speculation struct {
 	// routing.AttemptStart.Routing does: its keyspace, table, token,
 	// statement kind and consistency.
 	Routing routing.Info
-	// AttemptsStarted is the number of attempts started so far, speculative
-	// ones included.
+	// AttemptsStarted is the number of attempts of the page started so
+	// far, speculative ones included: every page of a request starts its
+	// count again, as Attempt.AttemptsStarted does.
 	AttemptsStarted int
 	// Elapsed is the time since the page's first attempt started.
 	Elapsed time.Duration

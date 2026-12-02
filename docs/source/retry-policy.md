@@ -7,19 +7,25 @@ session with `config.ConfigBuilder.WithDefaults`, and read it back with
 (`Err`), its 1-based number (`Attempt`), idempotence (`Idempotent`: the
 statement's or the session's default, `config.ConfigBuilder.WithDefaultIdempotence`,
 or `execopt.Options.Idempotent` when set), its
-`Consistency`, its `StatementKind` (`cql.ConditionalStatement` when it or a
-batch member is conditional), the kind of batch it sends (`Batch`, unset for a
-single statement), `ExecutionStatus`, which reports whether the attempt
-may have changed data (see [Errors](errors.md)), the `HostID` and,
+`Consistency`, the request's `Routing`: its `Keyspace` and `Table`, when
+known, its token and its `StatementKind` (`cql.ConditionalStatement` when it
+or a batch member is conditional), read as `a.Routing.Keyspace`,
+`a.Routing.Table` and `a.Routing.StatementKind`, the kind of batch it sends
+(`Batch`, unset for a single statement), the `HostID` and,
 on a shard-aware host, the `ShardID` it went to, the connection's `Address` and `AddrPort`, the host's
 `Datacenter` and `Rack`, its `Started` time, and the `RequestID`, `SessionID`
 and `Page`: these are the fields of the observer's `routing.AttemptStart`,
-which `retry.Attempt` embeds. It also carries the statement's `Keyspace` and `Table`, `Elapsed`, the time
+which `retry.Attempt` embeds. It also carries `Elapsed`, the time
 since the page's first attempt started, `Speculative`, which reports that the
 failed attempt was a speculative one, `InFlight`, the page's other
 attempts still pending, and `AttemptsStarted`, the page's attempts started so far plus
 retries scheduled with a `Delay`, which the driver always sets; `StartedCount()`
 reads it, or `Attempt`+`InFlight` in an `Attempt` a test builds without it.
+Its methods classify `Err`: `ExecutionStatus()` is
+`cqlerr.ExecutionStatusOf(a.Err)`, which reports whether the attempt may
+have changed data (see [Errors](errors.md)), and `Kind()` is
+`cqlerr.KindOf(a.Err)`. They read the error, so an `Attempt` a test builds
+is classified as the driver's is.
 `Attempt`, `AttemptsStarted` and `Safe.MaxAttempts`
 count speculative attempts with the others. A `retry.Decision` selects
 `retry.Stop` (the zero value), `retry.Same` (the same host) or `retry.Next`
@@ -32,13 +38,17 @@ decision the driver cannot carry out, an unknown `Action`, an invalid
 `errors.As` still find why the attempt failed.
 
 The driver itself enforces the replay rule. After an attempt that may have
-executed (its `ExecutionStatus` is not `cqlerr.NotExecuted`), it carries out
+executed (its `ExecutionStatus()` is not `cqlerr.NotExecuted`), it carries out
 `Same` or `Next` only for a request that is idempotent and an ordinary
 statement (`Attempt.Idempotent`, and `StatementKind` is
 `cql.OrdinaryStatement`); for any other request it treats the decision as
 `Stop` and returns the attempt's error, so a custom policy cannot replay a
-write that may have applied by mistake. A policy that knows a replay is safe
-anyway, such as a read that timed out, sets `Decision.Replay`:
+write that may have applied by mistake. `Attempt.ReplaySafe()` reports
+whether the driver carries out `Same` or `Next` without `Replay`, so a
+policy's tests can assert the rule, and an `observe.Hooks.Retry` hook
+receives both the decision the policy requested and the one the driver
+applied, which is `Stop` where it refused the replay. A policy that knows a
+replay is safe anyway, such as a read that timed out, sets `Decision.Replay`:
 
 ```go
 policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
@@ -128,7 +138,7 @@ coordinator:
 ```go
 policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
 	d := retry.Safe{MaxAttempts: 5}.Decide(a)
-	if d.Action != retry.Stop && cqlerr.KindOf(a.Err) == cqlerr.KindOverloaded {
+	if d.Action != retry.Stop && a.Kind() == cqlerr.KindOverloaded {
 		d.Delay = 100 * time.Millisecond
 	}
 	return d
@@ -141,8 +151,8 @@ a transient error, and an attempt that did not execute or an idempotent
 request that is not a possible lightweight transaction.
 `cqlerr.Retryable(a.Err)` cannot, since `Attempt.Err` holds no
 `ExecutionError` and so no idempotence: it reports any attempt that may have
-executed as not retryable, an idempotent write timeout included. `cqlerr.KindOf` and the attempt's
-`ExecutionStatus` refine the choice. `Attempt.Routing`, from the embedded
+executed as not retryable, an idempotent write timeout included. The
+attempt's `Kind()` and `ExecutionStatus()` refine the choice. `Attempt.Routing`, from the embedded
 `routing.AttemptStart`, describes the request: its keyspace, table, token
 and statement kind. `Routing.StatementKind` of a SERIAL or LOCAL_SERIAL
 read is `OrdinaryStatement`.

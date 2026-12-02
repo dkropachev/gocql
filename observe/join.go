@@ -39,7 +39,7 @@ func Join(hooks ...Hooks) Hooks {
 	var attemptEnds []func(context.Context, routing.AttemptEvent)
 	var prepares []func(context.Context, PrepareStart) context.Context
 	var prepareEnds []func(context.Context, PrepareEvent)
-	var retries []func(context.Context, retry.Attempt, retry.Decision)
+	var retries []func(context.Context, retry.Attempt, retry.Decision, retry.Decision)
 	for _, h := range hooks {
 		if h.Request != nil {
 			requests = append(requests, h.Request)
@@ -72,10 +72,10 @@ func Join(hooks ...Hooks) Hooks {
 	case 1:
 		joined.Retry = retries[0]
 	default:
-		joined.Retry = func(ctx context.Context, attempt retry.Attempt, decision retry.Decision) {
+		joined.Retry = func(ctx context.Context, attempt retry.Attempt, requested, applied retry.Decision) {
 			var p hookPanic
 			for _, r := range retries {
-				callRetry(&p, r, ctx, attempt, decision)
+				callRetry(&p, r, ctx, attempt, requested, applied)
 			}
 			p.raise()
 		}
@@ -169,7 +169,7 @@ func callEnd[E any](p *hookPanic, h func(context.Context, E), ctx context.Contex
 	h(ctx, event)
 }
 
-func callRetry(p *hookPanic, h func(context.Context, retry.Attempt, retry.Decision), ctx context.Context, attempt retry.Attempt, decision retry.Decision) {
+func callRetry(p *hookPanic, h func(context.Context, retry.Attempt, retry.Decision, retry.Decision), ctx context.Context, attempt retry.Attempt, requested, applied retry.Decision) {
 	defer p.catch()
-	h(ctx, attempt, decision)
+	h(ctx, attempt, requested, applied)
 }

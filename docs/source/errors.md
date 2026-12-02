@@ -190,7 +190,9 @@ with a `*cql.ValidationError` that wraps the attempt's error the same way.
 `failure.StatementKind` is the request's statement kind as the driver
 resolved it; a SERIAL or LOCAL_SERIAL read is `OrdinaryStatement`, though
 the driver routes it as it routes an LWT. `cqlerr.ConditionalUnknown(err)`
-reports a conditional request whose status is not `NotExecuted`: an LWT
+reports a possible conditional request (its `StatementKind` is not
+`OrdinaryStatement`, as `cqlerr.Retryable` treats the zero
+`UnknownStatement`) whose status is not `NotExecuted`: an LWT
 that may have applied, whatever ended it, the server's CAS timeout, the
 driver's timeout, a lost connection or the caller's cancellation. To tell
 which, look for the server's report in every attempt with
@@ -306,8 +308,8 @@ if connect, ok := errors.AsType[*cqlerr.ConnectError](err); ok {
 
 An invalid configuration fails `config.ConfigBuilder.Build`,
 `Session.CompileOptions` or `Prepare` with a `*cql.ValidationError` whose
-`Field` names the setter or option, so one `errors.As` for
-`*cql.ValidationError` covers every configuration error. A setting the
+`Field` names the setter or option: `errors.As` for `*cql.ValidationError`
+covers the argument mistakes those calls catch. A setting the
 session's dialect cannot honor, such as `WithClientRoutes` on Cassandra,
 wraps a `*cqlerr.UnsupportedSettingError` that says why, which also
 matches `errors.ErrUnsupported`:
@@ -317,6 +319,24 @@ if _, err := config.New(config.CassandraV4, "10.0.0.1").WithClientRoutes(config.
 	if invalid, ok := errors.AsType[*cql.ValidationError](err); ok {
 		log.Printf("fix %s: %v (dialect: %t)", invalid.Field, err, errors.Is(err, errors.ErrUnsupported))
 	}
+}
+```
+
+A setting the server or the network cannot honor is found only once
+`Connect` reaches a host: compression the server does not advertise
+(`WithCompression`), `Metadata.ServerTimeout` or a schema `Metadata.Mode` the
+server cannot serve (`WithMetadata`), a socket control or source address the
+dialer cannot apply (`WithSocket`, `WithDialer`), or a Unix socket contact
+point asked to reach another node. That host's cause in `ConnectError.Hosts`
+is then a bare `*cqlerr.UnsupportedSettingError`, with no
+`*cql.ValidationError` around it. `errors.Is(err, errors.ErrUnsupported)`,
+or `errors.As` for `*cqlerr.UnsupportedSettingError`, whose `Setting` names
+the setter to change, covers an unsupported setting wherever it is found:
+`Build`, an execution's options and `Connect`.
+
+```go
+if unsupported, ok := errors.AsType[*cqlerr.UnsupportedSettingError](err); ok {
+	log.Printf("change %s: %s", unsupported.Setting, unsupported.Reason)
 }
 ```
 

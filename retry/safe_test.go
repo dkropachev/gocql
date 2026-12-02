@@ -23,7 +23,7 @@ import (
 // status the driver derives.
 func attempt(err error, sent bool, idempotent bool) retry.Attempt {
 	err = runtimeerrors.NewQueryError(runtimeerrors.QueryErrorState{InternalErr: err, InternalPotentiallyExecuted: sent})
-	return retry.Attempt{Err: err, Attempt: 1, Idempotent: idempotent, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}, ExecutionStatus: cqlerr.ExecutionStatusOf(err)}
+	return retry.Attempt{Err: err, Attempt: 1, Idempotent: idempotent, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}}
 }
 
 // TestSafe pins retry.Safe's decision for every class of failure, for
@@ -96,7 +96,7 @@ func TestSafe(t *testing.T) {
 				a := attempt(tc.err, tc.sent, idempotent)
 				got := (retry.Safe{}).Decide(a)
 				if got.Action != want || got.Delay != 0 || got.Consistency.Set {
-					t.Errorf("idempotent=%t status=%v: %+v, want %v", idempotent, a.ExecutionStatus, got, want)
+					t.Errorf("idempotent=%t status=%v: %+v, want %v", idempotent, a.ExecutionStatus(), got, want)
 				}
 				// Safe asks for a replay only for a read timeout, which
 				// changed nothing.
@@ -116,21 +116,23 @@ func TestSafe(t *testing.T) {
 	}
 
 	// A non-idempotent attempt is replayed after a failure only when its
-	// status proves nothing was applied: the status, not the error, decides.
+	// status proves nothing was applied: the status the error reports, not
+	// the error's type, decides.
 	t.Run("StatusDecides", func(t *testing.T) {
-		for _, status := range []cqlerr.ExecutionStatus{cqlerr.MaybeExecuted, cqlerr.PartiallyExecuted, cqlerr.NotExecuted} {
-			got := (retry.Safe{}).Decide(retry.Attempt{Err: cqlerr.ErrConnectionClosed, Attempt: 1, ExecutionStatus: status})
-			want := retry.Stop
-			if status == cqlerr.NotExecuted {
-				want = retry.Next
+		for _, sent := range []bool{true, false} {
+			err := runtimeerrors.NewQueryError(runtimeerrors.QueryErrorState{InternalErr: cqlerr.ErrConnectionClosed, InternalPotentiallyExecuted: sent})
+			got := (retry.Safe{}).Decide(retry.Attempt{Err: err, Attempt: 1})
+			want := retry.Next
+			if sent {
+				want = retry.Stop
 			}
 			if got.Action != want {
-				t.Errorf("status %v: %v, want %v", status, got.Action, want)
+				t.Errorf("sent %t (%v): %v, want %v", sent, cqlerr.ExecutionStatusOf(err), got.Action, want)
 			}
 		}
-		// The zero Attempt is the safe assumption: maybe executed.
+		// A bare connection error proves nothing: maybe executed.
 		if got := (retry.Safe{}).Decide(retry.Attempt{Err: cqlerr.ErrConnectionClosed, Attempt: 1}); got.Action != retry.Stop {
-			t.Errorf("zero status replayed: %v", got.Action)
+			t.Errorf("unproven status replayed: %v", got.Action)
 		}
 	})
 
@@ -146,12 +148,12 @@ func TestSafe(t *testing.T) {
 			{cqlerr.CodeOverloaded, retry.Next},
 			{cqlerr.CodeBootstrapping, retry.Next},
 		} {
-			a := retry.Attempt{Err: fmt.Errorf("wrapped: %w", codeError{tc.code}), Attempt: 1, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}, ExecutionStatus: cqlerr.NotExecuted}
+			a := retry.Attempt{Err: fmt.Errorf("wrapped: %w", codeError{tc.code}), Attempt: 1, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}}
 			if got := (retry.Safe{}).Decide(a); got.Action != tc.want {
 				t.Errorf("%v: %v, want %v", tc.code, got.Action, tc.want)
 			}
 		}
-		a := retry.Attempt{Err: codeError{cqlerr.CodeServer}, Attempt: 1, Idempotent: true, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}, ExecutionStatus: cqlerr.MaybeExecuted}
+		a := retry.Attempt{Err: codeError{cqlerr.CodeServer}, Attempt: 1, Idempotent: true, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}}
 		if got := (retry.Safe{}).Decide(a); got.Action != retry.Next {
 			t.Errorf("idempotent server error: %v, want next", got.Action)
 		}
@@ -184,8 +186,8 @@ func TestSafe(t *testing.T) {
 			for _, kind := range []cql.StatementKind{cql.ConditionalStatement, cql.UnknownStatement} {
 				a := attempt(tc.err, tc.sent, true)
 				a.Routing.StatementKind = kind
-				if tc.sent && a.ExecutionStatus != cqlerr.MaybeExecuted && tc.want == retry.Stop {
-					t.Fatalf("%s: status %v, want maybe executed", tc.name, a.ExecutionStatus)
+				if tc.sent && a.ExecutionStatus() != cqlerr.MaybeExecuted && tc.want == retry.Stop {
+					t.Fatalf("%s: status %v, want maybe executed", tc.name, a.ExecutionStatus())
 				}
 				if got := (retry.Safe{}).Decide(a); got.Action != tc.want {
 					t.Errorf("%s %v: %v, want %v", tc.name, kind, got.Action, tc.want)
@@ -250,7 +252,7 @@ func TestSafe(t *testing.T) {
 		} {
 			a := attempt(tc.err, true, tc.idempotent)
 			if got := p.Decide(a); got.Action != tc.want || got.Replay || got.Delay != 0 {
-				t.Errorf("%s (%v): %+v, want %v", tc.name, a.ExecutionStatus, got, tc.want)
+				t.Errorf("%s (%v): %+v, want %v", tc.name, a.ExecutionStatus(), got, tc.want)
 			}
 			if got := (retry.Safe{}).Decide(a); got.Action != retry.Stop {
 				t.Errorf("%s without RetryRateLimited: %v", tc.name, got.Action)
@@ -263,7 +265,7 @@ func TestSafe(t *testing.T) {
 	})
 	t.Run("MaxAttempts", func(t *testing.T) {
 		for _, tc := range []struct{ max, number int }{{0, 3}, {-1, 3}, {1, 1}, {5, 5}} {
-			a := retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: tc.number - 1, ExecutionStatus: cqlerr.NotExecuted}
+			a := retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: tc.number - 1}
 			if a.Attempt > 0 {
 				if got := (retry.Safe{MaxAttempts: tc.max}).Decide(a); got.Action != retry.Next {
 					t.Errorf("max %d: attempt %d stopped", tc.max, a.Attempt)
@@ -293,7 +295,7 @@ func TestSafe(t *testing.T) {
 			// A retry scheduled with a delay counts.
 			{"ScheduledRetry", 1, 0, 2, retry.Stop},
 		} {
-			a := retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: tc.number, InFlight: tc.inFlight, AttemptsStarted: tc.started, ExecutionStatus: cqlerr.NotExecuted}
+			a := retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: tc.number, InFlight: tc.inFlight, AttemptsStarted: tc.started}
 			if got := (retry.Safe{MaxAttempts: 2}).Decide(a); got.Action != tc.want {
 				t.Errorf("%s: %v, want %v", tc.name, got.Action, tc.want)
 			}

@@ -95,20 +95,22 @@ type Hooks struct {
 	// Prepare.
 	PrepareEnd func(ctx context.Context, event PrepareEvent)
 	// Retry is called after each failed attempt once the driver decided
-	// what to do next, with the attempt as the retry policy saw it, and the
-	// decision the driver carries out: the policy's, or Stop where the
-	// driver refused to replay an attempt that may have executed (see
-	// retry.Decision.Replay), or where the execution has no policy. A
-	// decision the driver cannot carry out, which fails the request with a
-	// cql.ValidationError, is passed as the policy returned it. The driver
-	// calls it before it waits a decision's Delay.
+	// what to do next, with the attempt as the retry policy saw it, the
+	// decision the policy requested, and the decision the driver carries
+	// out. They differ where the driver refused to replay an attempt that
+	// may have executed (attempt.ReplaySafe is false and requested.Replay
+	// unset): applied is then Stop while requested is Same or Next. Without
+	// a policy both are Stop. A decision the driver cannot carry out, which
+	// fails the request with a cql.ValidationError, is passed as the policy
+	// returned it in both. The driver calls it before it waits applied's
+	// Delay.
 	//
 	// It gets two contexts. ctx is the context Request returned, or the
 	// caller's context without a Request hook: read the request's span from
 	// it, as Attempt does. attempt.Context is the execution's context, the
 	// caller's bounded by the execution's timeout, as the retry policy sees
 	// it: read the request's deadline and cancellation from it.
-	Retry func(ctx context.Context, attempt retry.Attempt, decision retry.Decision)
+	Retry func(ctx context.Context, attempt retry.Attempt, requested, applied retry.Decision)
 }
 
 // IsZero reports whether h has no hook.
