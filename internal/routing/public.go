@@ -64,14 +64,23 @@ func PlanFor(p routing.Policy, info routing.Info, m *metadata.Snapshot) routing.
 // then, as routePlan does, p is validated against m, unless info pins a
 // host, and its plan is Pick's route followed by Fallback's without it.
 func PlanRoutes(p routing.Policy, info routing.Info, m *metadata.Snapshot) ([]metadata.Route, error) {
-	engine, s := EngineOf(p), SnapshotOf(m)
+	return EnginePlanRoutes(EngineOf(p), info, SnapshotOf(m))
+}
+
+// EnginePlanRoutes is PlanRoutes for the engine policy engine over s. A
+// nil engine, a session's profile without a policy, routes only a request
+// that pins a host.
+func EnginePlanRoutes(engine RoutingPolicy, info routing.Info, s *MetadataSnapshot) ([]metadata.Route, error) {
 	if err := OptionsError(engine); err != nil {
 		return nil, err
 	}
 	var plan QueryPlan
-	if info.Target.Set {
+	switch {
+	case info.Target.Set:
 		plan = PinnedPlan(info, s, new(InternalLazyRoutingPlan))
-	} else {
+	case engine == nil:
+		return nil, nil
+	default:
 		if err := engine.Validate(s); err != nil {
 			return nil, err
 		}
@@ -203,20 +212,38 @@ func OptionsError(p RoutingPolicy) error {
 
 var policyConfigError = link.Get[func(routing.Policy) error](link.PolicyConfigError)
 
-var publicPolicyLocality = link.Get[func(routing.Policy) (string, string)](link.PolicyLocality)
+var publicPolicyOptions = link.Get[func(routing.Policy) (routing.Options, bool)](link.PolicyOptions)
+
+// PolicyOptions returns the options of the routing.NewPolicy the engine
+// policy p is, or that an application's policy wraps through
+// routing.Forward, FilterHosts, Prefer or Concat's first policy, and false
+// for any other policy.
+func PolicyOptions(p RoutingPolicy) (routing.Options, bool) {
+	switch v := p.(type) {
+	case *InternalRoutingPolicy:
+		return v.InternalOptions, true
+	case *applicationPolicy:
+		return publicPolicyOptions(v.p)
+	}
+	return routing.Options{}, false
+}
 
 // PolicyLocality returns the local datacenter and rack the engine policy p
 // names: the Options.Datacenter and Options.Rack of the routing.NewPolicy it
 // is, or that an application's policy wraps through routing.Forward,
 // FilterHosts, Prefer or Concat's first policy; empty for any other policy.
 func PolicyLocality(p RoutingPolicy) (datacenter, rack string) {
-	switch v := p.(type) {
-	case *InternalRoutingPolicy:
-		return v.InternalOptions.Datacenter, v.InternalOptions.Rack
-	case *applicationPolicy:
-		return publicPolicyLocality(v.p)
-	}
-	return "", ""
+	o, _ := PolicyOptions(p)
+	return o.Datacenter, o.Rack
+}
+
+// FallbackNeverApplies reports whether p, the session's default policy, is
+// or wraps a routing.NewPolicy with Remote.Fallback RemoteNonLocal while
+// consistency, the session's default, is LOCAL_*: no request at the default
+// consistency then falls back to another datacenter.
+func FallbackNeverApplies(p RoutingPolicy, consistency cql.Consistency) bool {
+	o, ok := PolicyOptions(p)
+	return ok && o.Remote.Fallback == routing.RemoteNonLocal && localConsistency(consistency)
 }
 
 // builtinOptionsError returns the options error of p, the session's
@@ -349,15 +376,7 @@ func (v *publicReplicaPlan) Next() (metadata.Route, bool) {
 func UsesHost(p RoutingPolicy, m *metadata.Snapshot, h metadata.HostSnapshot) bool {
 	switch v := p.(type) {
 	case *InternalRoutingPolicy:
-		o := &v.InternalOptions
-		if o.Remote.Allow {
-			return true
-		}
-		dc := o.Datacenter
-		if dc == "" {
-			dc, _ = m.Locality()
-		}
-		return dc == "" || h.Datacenter == dc
+		return v.InternalOptions.Remote.Fallback != routing.RemoteNone || localHost(&v.InternalOptions, m, h)
 	case *singleTargetRouting:
 		return h.HostID == v.target.HostID
 	case *applicationPolicy:
@@ -366,4 +385,27 @@ func UsesHost(p RoutingPolicy, m *metadata.Snapshot, h metadata.HostSnapshot) bo
 		}
 	}
 	return true
+}
+
+// PoolsHost reports whether the session opens a pool to h, a host of m, up
+// front for its default policy p at its default consistency: as UsesHost,
+// except that a NewPolicy given as is with Remote.Fallback RemoteNonLocal at
+// a LOCAL_* consistency, from which no request falls back, pools only its
+// local datacenter. A request that falls back opens its remote host's pool
+// on demand.
+func PoolsHost(p RoutingPolicy, consistency cql.Consistency, m *metadata.Snapshot, h metadata.HostSnapshot) bool {
+	if v, ok := p.(*InternalRoutingPolicy); ok && v.InternalOptions.Remote.Fallback == routing.RemoteNonLocal && localConsistency(consistency) {
+		return localHost(&v.InternalOptions, m, h)
+	}
+	return UsesHost(p, m, h)
+}
+
+// localHost reports whether h is in the local datacenter of a policy of
+// options o, its own or m's, or whether every datacenter is local.
+func localHost(o *routing.Options, m *metadata.Snapshot, h metadata.HostSnapshot) bool {
+	dc := o.Datacenter
+	if dc == "" {
+		dc, _ = m.Locality()
+	}
+	return dc == "" || h.Datacenter == dc
 }

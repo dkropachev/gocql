@@ -78,7 +78,7 @@ func BenchmarkRouting(b *testing.B) {
 						routing.SnapshotData(m).InternalKeyspaces["ks"].Replication.Consistency = cql.Some(metadata.ConsistencyGlobal)
 					}
 					if kind == "latency" {
-						options.Latency.Enabled = true
+						options.Latency.Set = true
 					}
 					if kind == "pinned" {
 						info.Target = cql.Some(metadata.Target{HostID: routing.SnapshotData(m).InternalHosts[0].HostID})

@@ -52,7 +52,7 @@ func (s *Core) routable(host *implEndpoint.HostInfo) bool {
 		m = implRouting.NewMetadataSnapshot(implRouting.SnapshotState{InternalHostIndex: index})
 	}
 	h, _, _ := snapshotV2HostTokens(s, host)
-	return implRouting.UsesHost(profile.Routing, m.Public(), h)
+	return implRouting.PoolsHost(profile.Routing, profile.Consistency, m.Public(), h)
 }
 
 func (s *Core) isDemanded(id cql.UUID) bool {

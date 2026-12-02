@@ -475,43 +475,43 @@ func (c combined) Learn(e AttemptEvent) {
 	}
 }
 
-// localityChecker is implemented by the policies that can name the local
-// datacenter and rack of the built-in policy they are or wrap: *Builtin (and
-// so a struct that embeds one), Forward (and so a struct that embeds it),
-// FilterHosts, Prefer and Concat, which follows its first policy.
-type localityChecker interface {
-	policyLocality() (datacenter, rack string)
+// optionsChecker is implemented by the policies that can name the Options
+// of the built-in policy they are or wrap: *Builtin (and so a struct that
+// embeds one), Forward (and so a struct that embeds it), FilterHosts, Prefer
+// and Concat, which follows its first policy.
+type optionsChecker interface {
+	policyOptions() (Options, bool)
 }
 
-// policyLocality returns the Options.Datacenter and Options.Rack of the
-// NewPolicy that p is, or wraps through Forward, FilterHosts, Prefer or the
-// first policy of Concat, at any depth; empty for any other policy.
-func policyLocality(p Policy) (datacenter, rack string) {
-	if c, ok := p.(localityChecker); ok {
-		return c.policyLocality()
+// policyOptions returns the Options of the NewPolicy that p is, or wraps
+// through Forward, FilterHosts, Prefer or the first policy of Concat, at
+// any depth, and false for any other policy.
+func policyOptions(p Policy) (Options, bool) {
+	if c, ok := p.(optionsChecker); ok {
+		return c.policyOptions()
 	}
-	return "", ""
+	return Options{}, false
 }
 
-func (b *Builtin) policyLocality() (datacenter, rack string) {
+func (b *Builtin) policyOptions() (Options, bool) {
 	if b == nil || b.single {
-		return "", ""
+		return Options{}, false
 	}
-	return b.options.Datacenter, b.options.Rack
+	return b.options, true
 }
 
-func (f Forward) policyLocality() (datacenter, rack string) { return policyLocality(f.Policy) }
+func (f Forward) policyOptions() (Options, bool) { return policyOptions(f.Policy) }
 
-func (c combined) policyLocality() (datacenter, rack string) {
+func (c combined) policyOptions() (Options, bool) {
 	if len(c.policies) == 0 {
-		return "", ""
+		return Options{}, false
 	}
-	return policyLocality(c.policies[0])
+	return policyOptions(c.policies[0])
 }
 
 func init() {
 	link.Set(link.PolicyConfigError, policyError)
-	link.Set(link.PolicyLocality, policyLocality)
+	link.Set(link.PolicyOptions, policyOptions)
 }
 
 var (
@@ -527,11 +527,11 @@ var (
 	_ Validator    = (*filterHostsPolicy)(nil)
 	_ Learner      = (*filterHostsPolicy)(nil)
 
-	_ localityChecker = Forward{}
-	_ localityChecker = (*Builtin)(nil)
-	_ localityChecker = (*filterHostsPolicy)(nil)
-	_ localityChecker = (*preferPolicy)(nil)
-	_ localityChecker = (*concatPolicy)(nil)
+	_ optionsChecker = Forward{}
+	_ optionsChecker = (*Builtin)(nil)
+	_ optionsChecker = (*filterHostsPolicy)(nil)
+	_ optionsChecker = (*preferPolicy)(nil)
+	_ optionsChecker = (*concatPolicy)(nil)
 
 	_ configChecker = Forward{}
 	_ configChecker = (*Builtin)(nil)

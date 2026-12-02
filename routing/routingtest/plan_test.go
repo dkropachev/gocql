@@ -145,7 +145,7 @@ func TestPartitionKeyAndPartitioners(t *testing.T) {
 	c.Keyspaces["ks"].Tables["t"] = &metadata.Table{Keyspace: "ks", Name: "t", Columns: map[string]*metadata.Column{"id": id}, PartitionKey: []*metadata.Column{id}}
 	c.Keyspaces["ks"].Tables["c"] = &metadata.Table{Keyspace: "ks", Name: "c", Columns: map[string]*metadata.Column{"a": a, "b": b}, PartitionKey: []*metadata.Column{a, b}}
 	c.Keyspaces["ks"].Tables["custom"] = &metadata.Table{Keyspace: "ks", Name: "custom", Columns: map[string]*metadata.Column{"id": id}, PartitionKey: []*metadata.Column{id}, Options: metadata.TableOptions{Partitioner: "example.Fixed"}}
-	fixed := routing.TokenPartitionerFunc(func(k routing.PartitionKey) (int64, error) { return k.Len(), nil })
+	fixed := routing.TokenPartitionerFunc(func(k routing.PartitionKey) (int64, error) { return int64(k.Len()), nil })
 	c.Partitioners = map[string]routing.TokenPartitioner{"example.Fixed": fixed}
 	m := mustSnapshot(t, c)
 

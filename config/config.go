@@ -469,8 +469,9 @@ func (b *Builder) WithDiscovery(on bool) *Builder {
 // WithLocalDatacenter sets the session's local datacenter. Every built-in
 // routing policy whose routing.Options name no datacenter of their own, the
 // session's default and any an execution sets alike, prefers replicas there
-// and, unless routing.RemoteOptions.Allow is set, routes only there. Connect
-// fails when the cluster has no eligible host in dc.
+// and, unless routing.RemoteOptions.Fallback lets a request fall back,
+// routes only there. Connect fails when the cluster has no eligible host in
+// dc.
 //
 // Set the session's locality here rather than in the default policy's
 // routing.Options. A default policy (WithDefaults) whose own

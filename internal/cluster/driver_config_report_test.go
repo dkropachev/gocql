@@ -324,12 +324,12 @@ func TestDriverConfigReport(t *testing.T) {
 			},
 			{
 				name:   "token-aware, shuffled, remote allowed",
-				policy: builtin(publicRouting.Options{Remote: publicRouting.RemoteOptions{Allow: true}, NoLeaderAware: true}),
+				policy: builtin(publicRouting.Options{Remote: publicRouting.RemoteOptions{Fallback: publicRouting.RemoteNonLocal}, NoLeaderAware: true}),
 				want:   queryLoadBalancingReport{Policy: tokenAware("shuffle", true)},
 			},
 			{
 				name:   "latency-aware",
-				policy: builtin(publicRouting.Options{Latency: publicRouting.LatencyOptions{Enabled: true}, FixedReplicaOrder: true, NoLeaderAware: true}),
+				policy: builtin(publicRouting.Options{Latency: cql.Some(publicRouting.LatencyOptions{}), FixedReplicaOrder: true, NoLeaderAware: true}),
 				want:   queryLoadBalancingReport{Policy: latency},
 			},
 			{

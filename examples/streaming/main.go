@@ -24,8 +24,6 @@ import (
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/endpoint"
 	"github.com/scylladb/gocql/v2/execopt"
-	"github.com/scylladb/gocql/v2/metadata"
-	"github.com/scylladb/gocql/v2/routing"
 )
 
 // record maps a row of the example table by column name; StreamRowOf
@@ -185,15 +183,11 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	if err != nil {
 		return err
 	}
-	// Routing reports where the statement would go without running it, and
-	// routing.PlanFor lists the routes the session's policy would try for
-	// it: the stream is pinned to the first. A statement that binds its
-	// partition key gets a token, so the first route is one of its replicas.
-	info, err := prepared.Routing(cql.NoParams)
-	if err != nil {
-		return err
-	}
-	routes, err := routing.PlanFor(s.Defaults().RoutingPolicy, info, s.Metadata())
+	// Plan lists the routes the statement would try without running it,
+	// under the policy it would use: the stream is pinned to the first,
+	// its host and shard. A statement that binds its partition key gets a
+	// token, so the first route is one of its replicas.
+	routes, err := prepared.Plan(cql.NoParams)
 	if err != nil {
 		return err
 	}
@@ -201,7 +195,7 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 		return fmt.Errorf("no route for %s", table)
 	}
 	// Worker fails with the error of options With could not compile.
-	pinned := execopt.Options{PageSize: 2, Target: cql.Some(metadata.Target{HostID: routes[0].HostID()})}
+	pinned := execopt.Options{PageSize: 2, Target: cql.Some(routes[0].Target())}
 	var streamOptions execopt.StreamOptions
 	if incremental {
 		// The zero IncrementalLimits takes the default receive limits.

@@ -28,6 +28,13 @@ var remoteHostID = cql.MustParseUUID("1b2c3d4e-5f60-4718-8a9b-0c1d2e3f4a5b")
 // routing policy built from options.
 func twoDatacenters(t *testing.T, options routing.Options) (*session.Session, *fakeNode, *fakeNode) {
 	t.Helper()
+	return twoDatacentersAt(t, options, cql.ConsistencyLocalQuorum)
+}
+
+// twoDatacentersAt is twoDatacenters with consistency as the default
+// profile's consistency.
+func twoDatacentersAt(t *testing.T, options routing.Options, consistency cql.Consistency) (*session.Session, *fakeNode, *fakeNode) {
+	t.Helper()
 	local := newFakeNodeOn(t, net.IPv4(127, 0, 0, 1), nodeHostID, "dc1", 1, nil)
 	remote := newFakeNodeOn(t, net.IPv4(127, 0, 0, 2), remoteHostID, "dc2", 1, nil)
 	s := connect(t, local, func(c *settings.Config) {
@@ -39,6 +46,7 @@ func twoDatacenters(t *testing.T, options routing.Options) (*session.Session, *f
 			t.Fatal(err)
 		}
 		profile.Routing = policy
+		profile.Consistency = consistency
 		c.DefaultProfile = &profile
 	})
 	waitFor(t, 10*time.Second, func() string {
@@ -64,13 +72,33 @@ func TestRoutableOnlyPools(t *testing.T) {
 	})
 
 	t.Run("RemoteAllowed", func(t *testing.T) {
-		_, _, remote := twoDatacenters(t, routing.Options{Remote: routing.RemoteOptions{Allow: true}})
+		_, _, remote := twoDatacenters(t, routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteAll}})
 		waitFor(t, 10*time.Second, func() string {
 			if len(remote.poolConns()) == 0 {
-				return "the dc2 node has no pool connection with Remote.Allow"
+				return "the dc2 node has no pool connection with RemoteAll"
 			}
 			return ""
 		})
+	})
+
+	t.Run("RemoteNonLocalAtQuorum", func(t *testing.T) {
+		_, _, remote := twoDatacentersAt(t, routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}}, cql.ConsistencyQuorum)
+		waitFor(t, 10*time.Second, func() string {
+			if len(remote.poolConns()) == 0 {
+				return "the dc2 node has no pool connection with RemoteNonLocal at QUORUM"
+			}
+			return ""
+		})
+	})
+
+	t.Run("RemoteNonLocalAtLocalQuorum", func(t *testing.T) {
+		// No request at the default LOCAL_QUORUM falls back, so no pool
+		// opens up front.
+		_, _, remote := twoDatacenters(t, routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}})
+		time.Sleep(200 * time.Millisecond)
+		if conns := remote.poolConns(); len(conns) != 0 {
+			t.Fatalf("the dc2 node has %d pool connections; RemoteNonLocal at LOCAL_QUORUM never falls back", len(conns))
+		}
 	})
 
 	for _, tc := range []struct {
@@ -135,7 +163,7 @@ func TestFilterHostsPoolsByAddress(t *testing.T) {
 		c.ContactPoints = []string{local.contact(), remote.contact()}
 		c.LocalDatacenter = "dc1"
 		profile := *c.DefaultProfile
-		profile.Routing = implRouting.EngineOf(routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), keep))
+		profile.Routing = implRouting.EngineOf(routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}}), keep))
 		c.DefaultProfile = &profile
 	})
 	waitFor(t, 10*time.Second, func() string {
@@ -173,7 +201,7 @@ func TestRoutableHostSelector(t *testing.T) {
 		{"SessionLocal", routing.NewPolicy(routing.Options{}), "dc1", true, false},
 		{"NoLocal", routing.NewPolicy(routing.Options{}), "", true, true},
 		{"OwnDatacenter", routing.NewPolicy(routing.Options{Datacenter: "dc2"}), "dc1", false, true},
-		{"RemoteAllowed", routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), "dc1", true, true},
+		{"RemoteAllowed", routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}}), "dc1", true, true},
 		{"SingleTarget", routing.SingleTarget(metadata.Target{HostID: dc2.HostID}), "dc1", false, true},
 		{"FilterHosts", routing.FilterHosts(routing.NewPolicy(routing.Options{}), func(*metadata.Snapshot, metadata.HostSnapshot) bool { return true }), "dc1", true, false},
 		{"Concat", routing.Concat(routing.NewPolicy(routing.Options{}), routing.SingleTarget(metadata.Target{HostID: dc2.HostID})), "dc1", true, true},
@@ -204,4 +232,37 @@ func TestRoutableHostSelector(t *testing.T) {
 			}
 		})
 	}
+	t.Run("PoolsHost", func(t *testing.T) {
+		m, err := routingtest.NewSnapshot(routingtest.Cluster{Hosts: []metadata.HostSnapshot{dc1, dc2}, LocalDatacenter: "dc1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		nonLocal := implRouting.EngineOf(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}}))
+		all := implRouting.EngineOf(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteAll}}))
+		for _, tc := range []struct {
+			policy      implRouting.RoutingPolicy
+			consistency cql.Consistency
+			want        bool
+		}{
+			{nonLocal, cql.ConsistencyLocalQuorum, false},
+			{nonLocal, cql.ConsistencyLocalOne, false},
+			{nonLocal, cql.ConsistencyQuorum, true},
+			{all, cql.ConsistencyLocalQuorum, true},
+		} {
+			if got := implRouting.PoolsHost(tc.policy, tc.consistency, m, dc2); got != tc.want {
+				t.Errorf("PoolsHost(%v) of the dc2 host = %v, want %v", tc.consistency, got, tc.want)
+			}
+			if !implRouting.PoolsHost(tc.policy, tc.consistency, m, dc1) {
+				t.Errorf("PoolsHost(%v) of the dc1 host = false", tc.consistency)
+			}
+			// Connect warns exactly when the fallback never applies.
+			if got := implRouting.FallbackNeverApplies(tc.policy, tc.consistency); got != !tc.want {
+				t.Errorf("FallbackNeverApplies(%v) = %v, want %v", tc.consistency, got, !tc.want)
+			}
+		}
+		wrapped := implRouting.EngineOf(routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}}), func(*metadata.Snapshot, metadata.HostSnapshot) bool { return true }))
+		if !implRouting.FallbackNeverApplies(wrapped, cql.ConsistencyLocalQuorum) {
+			t.Error("FallbackNeverApplies of a wrapped RemoteNonLocal policy at LOCAL_QUORUM = false")
+		}
+	})
 }

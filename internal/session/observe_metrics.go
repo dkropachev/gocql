@@ -39,7 +39,27 @@ func (rt *InternalSessionRuntime) countAttempt(request *InternalExecutionRequest
 		if miss {
 			c.OffShardAttempts.Add(1)
 		}
+		if request.routing.Token.Set && !request.onReplica(conn) {
+			c.NonReplicaAttempts.Add(1)
+		}
 	}
+}
+
+// onReplica reports whether conn's host is a replica of request's token in
+// the session's current metadata, as routing.AttemptStart.Replica reports
+// it: false for a request without a token, keyspace or table, or whose
+// placement the metadata does not know.
+func (r *InternalExecutionRequest) onReplica(conn *transport.Conn) bool {
+	if r == nil || conn == nil || !r.routing.Token.Set || r.routing.Keyspace == "" || r.routing.Table == "" {
+		return false
+	}
+	l := r.InternalLogical
+	if l == nil || l.rt == nil {
+		return false
+	}
+	m := l.rt.Core.Metadata()
+	tablet := lookupRequestTablet(m, r)
+	return m.IsReplica(&tablet, r.routing, conn.InternalHostID())
 }
 
 // countTabletHint counts a tablet routing hint a response of request on

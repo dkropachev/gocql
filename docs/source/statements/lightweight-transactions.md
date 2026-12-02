@@ -39,8 +39,8 @@ conditional statement: its `StatementKind` stays `cql.OrdinaryStatement` in
 conditional statement, so a custom routing policy checks
 `info.Conditional()`, which reports both. A conditional request whose serial
 consistency (`routing.Info.SerialConsistency`) is LOCAL_SERIAL, the default,
-stays in the local datacenter under `Remote.Allow`, unless
-`Remote.ForLocalConsistency` is set. `Exec` rejects any statement that
+stays in the local datacenter under `Remote.Fallback` `routing.RemoteNonLocal`,
+and falls back only under `routing.RemoteAll`. `Exec` rejects any statement that
 returns rows before it is sent: a prepared one whose prepare metadata has
 result columns, or an unprepared one whose first word is SELECT, at any
 consistency. To run a SERIAL read only to complete the Paxos rounds in

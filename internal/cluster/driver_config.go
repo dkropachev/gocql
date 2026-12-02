@@ -20,6 +20,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/internal/transport"
 	"github.com/scylladb/gocql/v2/retry"
+	publicRouting "github.com/scylladb/gocql/v2/routing"
 )
 
 // InternalDriverConfigStartupKey is the STARTUP option carrying the JSON
@@ -854,8 +855,8 @@ func buildTypedLoadBalancingReport(policy routing.RoutingPolicy, config settings
 	if !options.FixedReplicaOrder {
 		distribution = "shuffle"
 	}
-	report := InternalLoadBalancingTokenAwareReport{Type: "token-aware", LoadDistribution: distribution, FallbackToNonPreferredNodes: options.Remote.Allow}
-	if options.Latency.Enabled {
+	report := InternalLoadBalancingTokenAwareReport{Type: "token-aware", LoadDistribution: distribution, FallbackToNonPreferredNodes: options.Remote.Fallback != publicRouting.RemoteNone}
+	if options.Latency.Set {
 		report.AdaptiveOrdering = &adaptiveOrderingReport{Signals: []string{"latency"}}
 	}
 	result.Policy = report

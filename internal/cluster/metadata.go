@@ -170,6 +170,9 @@ func (s *Core) initV2Peripheral(config settings.Config) error {
 			if err := usesNoHost(policy, m); err != nil {
 				return err
 			}
+			if c := config.DefaultProfile.Consistency; routing.FallbackNeverApplies(policy, c) {
+				s.logger().Warn("the default routing policy's Remote.Fallback is RemoteNonLocal, which applies to no request at the default consistency; use RemoteAll or a non-LOCAL_* consistency for datacenter failover", "consistency", c.String())
+			}
 		}
 	}
 	if config.Metadata.PeriodicRefresh > 0 {

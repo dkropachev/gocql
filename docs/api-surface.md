@@ -188,8 +188,10 @@ page state. Explicit paging is the pages column only.
   takes. `Prepared.Routing` reports
   where an execution with the given values and options would go. It lives on
   `Prepared`, which every reusable form starts from, and takes the shared
-  form's options, so reading a route needs no worker;
-  `PreparedStream.Routing` does the same for a streaming statement.
+  form's options, so reading a route needs no worker, and `Prepared.Plan`
+  returns the routes it would try under the policy the execution would use;
+  `PreparedStream.Routing` and `PreparedStream.Plan` do the same for a
+  streaming statement.
 - Batches follow the batch rules below, not the grid.
 
 ## Batches

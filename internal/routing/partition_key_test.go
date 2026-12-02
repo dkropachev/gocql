@@ -75,7 +75,7 @@ func TestPartitionKey(t *testing.T) {
 			t.Fatal(output.Bytes())
 		}
 		var written bytes.Buffer
-		if n, err := key.WriteTo(&written); err != nil || n != key.Len() || !bytes.Equal(written.Bytes(), output.Bytes()) {
+		if n, err := key.WriteTo(&written); err != nil || n != int64(key.Len()) || !bytes.Equal(written.Bytes(), output.Bytes()) {
 			t.Fatalf("WriteTo = %d, %v, wrote %v, want %v", n, err, written.Bytes(), output.Bytes())
 		}
 		var invalid *cql.ValidationError

@@ -890,6 +890,7 @@ func (p *Prepared[P, R]) RunFrom(context.Context, P, cql.PageState, ...execopt.C
 func (p *Prepared[P, R]) ReadPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) ([]R, cql.PageState, Result, error) // up to n owned rows across short pages
 func (p *Prepared[P, R]) Pages(context.Context, P, cql.PageState, ...execopt.CompiledOptions) iter.Seq2[Page[R], error] // RunPage loop with prefetch
 func (p *Prepared[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error)
+func (p *Prepared[P, R]) Plan(P, ...execopt.CompiledOptions) ([]metadata.Route, error) // routing.PlanFor of Routing under the call's, view's or session's policy
 func (p *Prepared[P, R]) With(execopt.Options) *Prepared[P, R] // a view with its own defaults, compiled on p's session (error via Err), sharing the preparation and pool; call options are laid over them field by field
 func (p *Prepared[P, R]) Err() error // the cql.ValidationError every call of a view whose defaults cannot run fails with, or nil
 
@@ -1244,6 +1245,7 @@ func (p *PreparedStream[P, R]) Worker(...execopt.StreamOptions) (*StreamWorker[P
 func (p *PreparedStream[P, R]) With(execopt.Options) *PreparedStream[P, R] // a view whose workers use these overrides, compiled on p's session (error via Err)
 func (p *PreparedStream[P, R]) Err() error // the cql.ValidationError Worker of a view fails with, or nil
 func (p *PreparedStream[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error) // as Prepared.Routing, over the view's defaults
+func (p *PreparedStream[P, R]) Plan(P, ...execopt.CompiledOptions) ([]metadata.Route, error) // as Prepared.Plan
 func (w *StreamWorker[P, R]) Run(context.Context, P) (*RowStream[R], error)
 func (w *StreamWorker[P, R]) Close() error // returns nil
 func (w *StreamWorker[P, R]) Wait(context.Context) error
@@ -1754,6 +1756,7 @@ type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe
     Started time.Time
     Speculative bool
     ShardMiss bool // sent to another shard of the host than the one it was routed to
+    Replica bool   // the host is a replica of the request's token; false without a token (cqlerr.AttemptFailure mirrors it)
 }
 
 // package observe
@@ -1901,32 +1904,36 @@ cql.ValidationError naming WithLocalDatacenter and the datacenters.
 type Options struct { // the zero Options is the default policy
     Datacenter, Rack string // empty, or the session's datacenter without a Rack: the session's local datacenter and rack; a Rack alone is in the session's datacenter
     Remote RemoteOptions // zero: requests stay in the local datacenter
-    Latency LatencyOptions
+    Latency cql.Option[LatencyOptions] // set: latency-aware routing, cql.Some(LatencyOptions{}) for the defaults; unset: off
     NoTokenAware bool
     FixedReplicaOrder bool
     NoLeaderAware bool
 }
 type RemoteOptions struct {
-    Allow bool
-    MaxHostsPerDC int        // per remote datacenter, in a plan, not in the pools; 0: every host; requires Allow
-    ForLocalConsistency bool // LOCAL_* requests, and conditional ones at LOCAL_SERIAL, may go remote too; default: they stay local; requires Allow
+    MaxHostsPerDC int       // per remote datacenter, in a plan, not in the pools; 0: every host; requires a Fallback
+    Fallback RemoteFallback // which requests may go remote
 }
-type LatencyOptions struct { // other tuning stays at the driver's defaults; ExclusionThreshold and RetryPeriod require Enabled
-    Enabled bool
+type RemoteFallback uint8 // String: "RemoteNone", ...
+const (
+    RemoteNone RemoteFallback = iota // zero: every request stays local
+    RemoteNonLocal                   // requests not at LOCAL_*, nor conditional at LOCAL_SERIAL; none at the LOCAL_QUORUM default (Connect warns)
+    RemoteAll                        // every request, LOCAL_* included
+)
+type LatencyOptions struct { // other tuning stays at the driver's defaults; zero fields take defaults
     ExclusionThreshold float64
     RetryPeriod time.Duration
 }
 func NewPolicy(Options) *Builtin // Builtin implements Policy, Validator and Learner
 // Invalid Options fail Builder.Build, Session.CompileOptions and Validate
 // with a cql.ValidationError of Field "Options.Remote.MaxHostsPerDC",
-// "Options.Remote.Allow" (MaxHostsPerDC or ForLocalConsistency without Allow) or
-// "Options.Latency.<field>" ("Options.Latency.Enabled": a field without Enabled),
+// "Options.Remote.Fallback" (MaxHostsPerDC with RemoteNone, or an undefined value) or
+// "Options.Latency.<field>",
 // also when a combinator or a Forward wraps the policy; a local datacenter or rack without eligible hosts
 // fails Validate with Field "Options.Datacenter"/"Options.Rack" when the policy
 // names it, else "WithLocalDatacenter"/"WithLocalRack".
 func SingleTarget(metadata.Target) *Builtin
 type PartitionKey struct { /* logical canonical encoded component stream */ }
-func (k PartitionKey) Len() int64
+func (k PartitionKey) Len() int
 func (k PartitionKey) ForEach(func(cql.Bytes) error) error
 func (k PartitionKey) WriteTo(io.Writer) (int64, error) // io.WriterTo, for a hash.Hash
 type TokenPartitioner interface { Token(PartitionKey) (int64, error) }
@@ -1936,7 +1943,7 @@ func CDCPartitioner() TokenPartitioner
 
 // package routing/routingtest
 type Cluster struct {
-    Keyspaces map[string]*metadata.Keyspace
+    Keyspaces map[string]*metadata.Keyspace // a TokenRanges key adds a vnode keyspace, a Tablets key its table and a tablet keyspace, when missing
     Tables []Table // added without columns; Keyspaces is not modified
     TokenRanges map[string][]metadata.TokenRange // of each replica, Host.HostID and ShardID are read
     Tablets map[Table][]metadata.TokenRange
@@ -2181,6 +2188,7 @@ func (r Route) Datacenter() string                  // and Rack, from the latest
 func (r Route) ShardID() cql.Option[uint32]         // unset: any connection of the host
 func (r Route) ShardOf(token int64) cql.Option[uint32]
 func (r Route) WithShardID(shard cql.Option[uint32]) Route
+func (r Route) String() string                      // "<host ID>/shard3 (dc1/r1)", "<host ID> (dc1/r1)", "<none>"
 // Schema types: Keyspace, Table, TableOptions, Column, ColumnKind
 // (ColumnKindPartitionKey, ...), ColumnOrder (ASC, DESC), Index, IndexKind,
 // IndexTargetKind, View, Type, Function, Aggregate, ConsistencyMode
@@ -2238,6 +2246,7 @@ type Host struct {
     Prepares, Reprepares, PrepareErrors uint64 // the host's PREPAREs, as Snapshot counts them
     Orphans uint64 // streams the host's connections orphaned
     OffShardAttempts uint64 // attempts with routing.AttemptStart.ShardMiss
+    NonReplicaAttempts uint64 // attempts with a token and without routing.AttemptStart.Replica
     TabletHints uint64 // responses with a tablet routing hint
     Connections, InFlight int
     ShardAwarePort bool // the pool dials the shard-aware port; false during the NAT fallback

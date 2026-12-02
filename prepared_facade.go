@@ -10,6 +10,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -302,8 +303,8 @@ func (p *Prepared[P, R]) Worker() (*Worker[P, R], error) {
 // options would be routed, without executing it: the keyspace, table, token
 // and statement kind, and the consistency, serial consistency, host and shard the options
 // resolve to. Pass the token to metadata.Snapshot.Replicas for the candidate
-// replicas, or the routing.Info to routing.PlanFor with the policy for the
-// routes, in order, that the session would try; the policy may shuffle or
+// replicas; Plan returns the routes, in order, that the session would try,
+// under the policy the execution would use. The policy may shuffle or
 // learn, so neither says which replica serves the execution. Routing takes no pooled
 // query and is safe for concurrent use. At most one execopt.CompiledOptions may
 // be passed. Options an execution would reject before sending, such as
@@ -317,9 +318,28 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 	return p.internal().Routing(value, o)
 }
 
+// Plan returns the routes, in order, that an execution of the statement
+// with value and options would try, without executing it: routing.PlanFor
+// of what Routing reports, under the routing policy the execution would
+// use, the options' execopt.Options.Routing, else the view's defaults', else
+// the session's, over the session's current metadata.Snapshot. A request
+// that options pin to a host (execopt.Options.Target) follows that host
+// alone. The policy may shuffle replicas or learn latencies, so the routes
+// can differ from one call, and from one execution, to the next. Pass
+// routes[0].Target() to execopt.Options.Target to pin an execution to the
+// first route, shard included. It fails as Routing does, and with the
+// policy's validation error, as the execution would.
+func (p *Prepared[P, R]) Plan(value P, options ...execopt.CompiledOptions) ([]metadata.Route, error) {
+	o, ok := oneOption(options)
+	if !ok {
+		return nil, tooManyOptions()
+	}
+	return p.internal().Plan(value, o)
+}
+
 // With returns a view of p whose calls use defaults in place of the session
 // defaults: Exec, Apply, One, Each, All, Run, RunFrom, RunPage, ReadPage,
-// Pages and Routing, and Worker. With compiles defaults on p's session, as
+// Pages, Routing and Plan, and Worker. With compiles defaults on p's session, as
 // Session.CompileOptions does, once, where the view is made; code that
 // holds only a Prepared can thus make a view, and a compile error is the
 // view's Err. Options passed to a call are laid over defaults field by field,

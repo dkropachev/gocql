@@ -128,6 +128,17 @@ func (r Route) Target() Target {
 	return Target{HostID: r.HostID(), ShardID: r.ShardID()}
 }
 
+// String describes the route for logs: its Target, as Target.String
+// formats it, then its host's datacenter and rack, as in
+// "<host ID>/shard3 (dc1/r1)", or "<host ID> (dc1/r1)" for a route to any
+// shard of the host. The zero Route is "<none>".
+func (r Route) String() string {
+	if r.host == nil {
+		return "<none>"
+	}
+	return r.Target().String() + " (" + r.Datacenter() + "/" + r.Rack() + ")"
+}
+
 func shardOption(shard int32) cql.Option[uint32] {
 	if shard < 0 {
 		return cql.Option[uint32]{}

@@ -272,7 +272,7 @@ func TestFilterHosts(t *testing.T) {
 	}
 	// The built-in policy's Pick goes to a replica; one keep rejects sends
 	// the request to Fallback, which skips it too.
-	builtin := routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), notHost3)
+	builtin := routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}}), notHost3)
 	for range 20 {
 		if r, ok := builtin.Pick(info, m); ok && r.HostID()[15] == 3 {
 			t.Fatal("Pick routed to a host keep rejects")
@@ -445,15 +445,15 @@ func TestLocalDatacenter(t *testing.T) {
 			t.Fatalf("local rack r2: %v", got)
 		}
 		// Request's default LOCAL_QUORUM keeps the request local.
-		if got := planHosts(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), local); len(got) != 2 || got[0] > 2 || got[1] > 2 {
+		if got := planHosts(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}}), local); len(got) != 2 || got[0] > 2 || got[1] > 2 {
 			t.Fatalf("local datacenter a, remote allowed, LOCAL_QUORUM: %v", got)
 		}
-		if got := planHosts(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true, ForLocalConsistency: true}}), local); len(got) != 4 || got[0] > 2 || got[1] > 2 {
+		if got := planHosts(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteAll}}), local); len(got) != 4 || got[0] > 2 || got[1] > 2 {
 			t.Fatalf("local datacenter a, remote allowed for local consistency: %v", got)
 		}
 		quorum := info
 		quorum.Consistency = cql.ConsistencyQuorum
-		if got := planHostsFor(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), local, quorum); len(got) != 4 || got[0] > 2 || got[1] > 2 {
+		if got := planHostsFor(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}}), local, quorum); len(got) != 4 || got[0] > 2 || got[1] > 2 {
 			t.Fatalf("local datacenter a, remote allowed, QUORUM: %v", got)
 		}
 		// A conditional request at QUORUM runs Paxos at its LOCAL_SERIAL
@@ -461,11 +461,11 @@ func TestLocalDatacenter(t *testing.T) {
 		// own datacenter.
 		lwt := quorum
 		lwt.StatementKind = cql.ConditionalStatement
-		if got := planHostsFor(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), local, lwt); len(got) != 2 || got[0] > 2 || got[1] > 2 {
+		if got := planHostsFor(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}}), local, lwt); len(got) != 2 || got[0] > 2 || got[1] > 2 {
 			t.Fatalf("local datacenter a, remote allowed, LWT at LOCAL_SERIAL: %v", got)
 		}
 		lwt.SerialConsistency = cql.ConsistencySerial
-		if got := planHostsFor(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), local, lwt); len(got) != 4 {
+		if got := planHostsFor(t, newPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}}), local, lwt); len(got) != 4 {
 			t.Fatalf("local datacenter a, remote allowed, LWT at SERIAL: %v", got)
 		}
 		// The session's datacenter named as the policy's own keeps the
@@ -718,16 +718,8 @@ func TestNewSnapshotValidates(t *testing.T) {
 			tabletKeyspace(c)
 			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "t"}: {{Start: 0, End: 10}, {Start: 5, End: 20}}}
 		}},
-		"tablets of no table": {"Cluster.Tablets", func(c *routingtest.Cluster) {
-			tabletKeyspace(c)
-			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "missing"}: {{Start: 0, End: 10}}}
-		}},
 		"tablets of a vnode keyspace": {"Cluster.Tablets", func(c *routingtest.Cluster) {
 			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "t"}: {{Start: 0, End: 10}}}
-		}},
-		"tablets of a keyspace only Tables holds": {"Cluster.Tablets", func(c *routingtest.Cluster) {
-			c.Tables = []routingtest.Table{{Keyspace: "other", Name: "t"}}
-			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "other", Name: "t"}: {{Start: 0, End: 10}}}
 		}},
 	} {
 		c := cluster()
@@ -739,13 +731,42 @@ func TestNewSnapshotValidates(t *testing.T) {
 	}
 }
 
+// TestNewSnapshotImpliedKeyspaces checks that a TokenRanges key implies a
+// vnode keyspace and a Tablets key its table and tablet keyspace, so that
+// their placement routes without Keyspaces or Tables.
+func TestNewSnapshotImpliedKeyspaces(t *testing.T) {
+	c := cluster()
+	c.Keyspaces = nil
+	c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "tks", Name: "t"}: {{Start: 0, End: 100, Replicas: []metadata.Replica{{Host: c.Hosts[1], ShardID: cql.Some[uint32](2)}}}}}
+	m := mustSnapshot(t, c)
+	if routes := slices.Collect(routing.ReplicaRoutes(info, m)); len(routes) != 4 {
+		t.Fatalf("vnode ReplicaRoutes = %v, want the ring's 4 replicas", routes)
+	}
+	if ks, ok := m.Keyspace("tks"); !ok || !ks.Replication.TabletBased || ks.Tables["t"] == nil {
+		t.Fatalf("tablet keyspace = %+v, want a TabletBased keyspace with table t", ks)
+	}
+	routes := slices.Collect(routing.ReplicaRoutes(routingtest.Request("tks", "t", 42), m))
+	if len(routes) != 1 || routes[0].HostID() != c.Hosts[1].HostID {
+		t.Fatalf("tablet ReplicaRoutes = %v, want host 2", routes)
+	}
+	if got, want := routes[0].String(), c.Hosts[1].HostID.String()+"/shard2 (a/r2)"; got != want {
+		t.Fatalf("Route.String = %q, want %q", got, want)
+	}
+	if got, want := routes[0].WithShardID(cql.Option[uint32]{}).String(), c.Hosts[1].HostID.String()+" (a/r2)"; got != want {
+		t.Fatalf("any-shard Route.String = %q, want %q", got, want)
+	}
+	if got := (metadata.Route{}).String(); got != "<none>" {
+		t.Fatalf("zero Route.String = %q", got)
+	}
+}
+
 // TestCombinedPolicies checks FilterHosts, Prefer and Concat, and that they
 // forward Validate and Learn.
 func TestCombinedPolicies(t *testing.T) {
 	c := cluster()
 	c.LocalDatacenter = "a"
 	m := mustSnapshot(t, c)
-	builtin := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true, ForLocalConsistency: true}})
+	builtin := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteAll}})
 	notOne := func(r metadata.Route) bool { return r.HostID()[15] != 1 }
 	notHostOne := func(_ *metadata.Snapshot, h metadata.HostSnapshot) bool { return h.HostID[15] != 1 }
 	for range 20 {
@@ -980,7 +1001,7 @@ func TestHostPlanRotates(t *testing.T) {
 // combinator instead of panicking in Pick.
 func TestCombinedNilArguments(t *testing.T) {
 	m := mustSnapshot(t, cluster())
-	builtin := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}})
+	builtin := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}})
 	badOptions := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: -1}})
 	keep := func(*metadata.Snapshot, metadata.HostSnapshot) bool { return true }
 	for _, test := range []struct {
@@ -1058,7 +1079,7 @@ func TestFilterHostsRejectingEveryHost(t *testing.T) {
 		t.Fatalf("PlanFor of a FilterHosts rejecting every local host = %v, %v; want a FilterHosts ValidationError", routes, err)
 	}
 	// With remote hosts allowed, keep leaves the other datacenter's.
-	remote := routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), notLocal)
+	remote := routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}}), notLocal)
 	for range 2 { // the second call takes the cached result
 		if err := remote.(routing.Validator).Validate(m); err != nil {
 			t.Fatalf("Validate of a FilterHosts keeping remote hosts: %v", err)
@@ -1134,7 +1155,7 @@ func (f forwarded) Pick(_ routing.Info, m *metadata.Snapshot) (metadata.Route, b
 // then the wrapped policy's Fallback.
 func TestForward(t *testing.T) {
 	m := mustSnapshot(t, cluster())
-	builtin := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}})
+	builtin := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}})
 	learned := 0
 	learner := &learnerPolicy{Builtin: builtin, learn: func() { learned++ }}
 	notHostOne := func(_ *metadata.Snapshot, h metadata.HostSnapshot) bool { return h.HostID[15] != 1 }

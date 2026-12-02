@@ -39,11 +39,16 @@ import (
 //
 // The zero Cluster has no hosts and no schema.
 type Cluster struct {
-	// Keyspaces holds the schema by keyspace name. Replicas and routing find
-	// only the tables and views listed here and in Tables.
+	// Keyspaces holds the schema by keyspace name. A keyspace that
+	// TokenRanges or Tablets names and Keyspaces lacks is added without
+	// tables: a vnode keyspace for TokenRanges, a
+	// Replication.TabletBased one for Tablets. A vnode keyspace's
+	// replicas, and so routing by a token, need only its TokenRanges, for
+	// any table name; a tablet table's need its Tablets.
 	Keyspaces map[string]*metadata.Keyspace
-	// Tables lists tables to add to Keyspaces without columns, enough for
-	// routing by a token; a missing keyspace is added too. A table Keyspaces
+	// Tables lists tables to add to Keyspaces without columns, for
+	// metadata.Snapshot.Table and the token of a key; a missing keyspace is
+	// added too, a vnode one unless Tablets names it. A table Keyspaces
 	// already holds is kept as it is, and Keyspaces itself is not modified.
 	Tables []Table
 	// TokenRanges holds the token ranges of each keyspace with their
@@ -60,7 +65,8 @@ type Cluster struct {
 	TokenRanges map[string][]metadata.TokenRange
 	// Tablets holds the tablets of each tablet table with their replicas. A
 	// table listed here is placed by its tablets alone: a token outside them
-	// has no replicas. Its keyspace must be in Keyspaces with
+	// has no replicas. The table and its keyspace, Replication.TabletBased,
+	// are added when Keyspaces lacks them; a keyspace in Keyspaces must have
 	// Replication.TabletBased set, as a session learns tablets only of a
 	// tablet keyspace.
 	Tablets map[Table][]metadata.TokenRange
@@ -119,9 +125,8 @@ type Table struct {
 // two token ranges of a keyspace with one End, a token range whose Start is
 // not the End of the range before it in token order, ranges that do not
 // cover the ring in either form Cluster.TokenRanges takes, a tablet that is empty or
-// overlaps another tablet of its table, a tablet of a table that neither
-// Keyspaces nor Tables holds or whose keyspace in Keyspaces is not
-// Replication.TabletBased, or an empty name or nil partitioner in
+// overlaps another tablet of its table, a tablet whose keyspace in Keyspaces
+// is not Replication.TabletBased, or an empty name or nil partitioner in
 // Partitioners.
 func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 	if err := c.validate(); err != nil {
@@ -150,11 +155,25 @@ func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 	if state.InternalKeyspaces == nil {
 		state.InternalKeyspaces = make(map[string]*metadata.Keyspace)
 	}
-	for _, t := range c.Tables {
+	// The keyspaces TokenRanges and Tablets imply, and the tables of
+	// Tablets, so that their placement routes.
+	tables := slices.Clone(c.Tables)
+	for t := range c.Tablets {
+		if state.InternalKeyspaces[t.Keyspace] == nil {
+			state.InternalKeyspaces[t.Keyspace] = &metadata.Keyspace{Name: t.Keyspace, Replication: metadata.Replication{TabletBased: true}}
+		}
+		tables = append(tables, t)
+	}
+	for ks := range c.TokenRanges {
+		if state.InternalKeyspaces[ks] == nil {
+			state.InternalKeyspaces[ks] = &metadata.Keyspace{Name: ks}
+		}
+	}
+	for _, t := range tables {
 		ks := state.InternalKeyspaces[t.Keyspace]
 		if ks == nil {
 			ks = &metadata.Keyspace{Name: t.Keyspace}
-		} else if ks.Tables[t.Name] != nil {
+		} else if ks.Tables[t.Name] != nil || ks.Views[t.Name] != nil {
 			continue
 		} else {
 			// The caller's keyspace is shared; add the table to a copy.
@@ -236,10 +255,7 @@ func (c *Cluster) validate() error {
 		}
 	}
 	for t, ranges := range c.Tablets {
-		if !c.holds(t) {
-			return invalid("Tablets", "tablets of %s.%s: no such table in Keyspaces or Tables", t.Keyspace, t.Name)
-		}
-		if ks := c.Keyspaces[t.Keyspace]; ks == nil || !ks.Replication.TabletBased {
+		if ks := c.Keyspaces[t.Keyspace]; ks != nil && !ks.Replication.TabletBased {
 			return invalid("Tablets", "tablets of %s.%s: keyspace %s is not TabletBased in Keyspaces", t.Keyspace, t.Name, t.Keyspace)
 		}
 		for i, r := range sorted(ranges) {
@@ -287,22 +303,12 @@ func wrappedTail(first, last metadata.TokenRange) bool {
 	return first.Start == math.MinInt64 && last.End == math.MaxInt64 && slices.EqualFunc(first.Replicas, last.Replicas, func(a, b metadata.Replica) bool { return a.Target() == b.Target() })
 }
 
-// holds reports whether c's Keyspaces or Tables hold table t, or a view of
-// that name.
-func (c *Cluster) holds(t Table) bool {
-	if slices.Contains(c.Tables, t) {
-		return true
-	}
-	ks := c.Keyspaces[t.Keyspace]
-	return ks != nil && (ks.Tables[t.Name] != nil || ks.Views[t.Name] != nil)
-}
-
 // Request returns the routing.Info of an ordinary, not conditional, request
 // for the partition of token in keyspace's table, at a session's default
 // consistency levels: StatementKind is cql.OrdinaryStatement, so a built-in
 // policy routes it with its usual plan, Consistency is
 // cql.ConsistencyLocalQuorum, which keeps it in the local datacenter unless
-// routing.RemoteOptions.ForLocalConsistency is set, and SerialConsistency is
+// routing.RemoteOptions.Fallback is routing.RemoteAll, and SerialConsistency is
 // cql.ConsistencyLocalSerial. Change them to test other levels.
 func Request(keyspace, table string, token int64) routing.Info {
 	return routing.Info{Keyspace: keyspace, Table: table, Token: cql.Some(token), Consistency: cql.ConsistencyLocalQuorum, SerialConsistency: cql.ConsistencyLocalSerial, StatementKind: cql.OrdinaryStatement}
