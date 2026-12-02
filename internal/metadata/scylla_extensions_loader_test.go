@@ -13,6 +13,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/model"
 	"github.com/scylladb/gocql/v2/internal/wire"
+	"github.com/scylladb/gocql/v2/metadata"
 )
 
 // schemaRowsSource answers one system_schema query with fixed rows of
@@ -91,11 +92,17 @@ func TestLoaderReadsDurationsAndExtensions(t *testing.T) {
 			col("tables", "id", cql.UUIDType),
 			col("tables", "table_name", cql.TextType),
 			col("tables", "extensions", extType),
+			col("tables", "flags", cql.MustParseDataType("set<text>")),
+			col("tables", "bloom_filter_fp_chance", cql.DoubleType),
+			col("tables", "min_index_interval", cql.IntType),
 		}, columns...),
 		rows: [][][]byte{append([][]byte{
 			mustCell(t, cql.UUIDType, cql.UUIDCodec, id),
 			mustCell(t, cql.TextType, cql.StringCodec, "t"),
 			ext(map[string][]byte{"tombstone_gc": tombstone, "paxos_grace_seconds": le32(3600)}),
+			mustCell(t, cql.MustParseDataType("set<text>"), cql.SetEncoder[string](cql.StringCodec), []string{"compound", "counter", "unknown"}),
+			mustCell(t, cql.DoubleType, cql.Float64Codec, 0.01),
+			nil,
 		}, cells...)},
 	}
 	got, err := InternalGetV2TableMetadata(context.Background(), tables, "ks", "")
@@ -106,7 +113,14 @@ func TestLoaderReadsDurationsAndExtensions(t *testing.T) {
 		t.Fatalf("%d tables, want 1", len(got))
 	}
 	o := got[0].Options
-	if o.GCGrace != 864000*time.Second || o.MemtableFlushPeriod != 1500*time.Millisecond || o.DefaultTTL != 90*time.Second {
+	if got[0].Flags != metadata.TableCompound|metadata.TableCounter {
+		t.Errorf("flags %v, want compound|counter", got[0].Flags)
+	}
+	// A value sets an option; a NULL or a missing column leaves it unset.
+	if o.BloomFilterFPChance != cql.Some(0.01) || o.MinIndexInterval.Set || o.CRCCheckChance.Set {
+		t.Errorf("options: BloomFilterFPChance %v, MinIndexInterval %v, CRCCheckChance %v", o.BloomFilterFPChance, o.MinIndexInterval, o.CRCCheckChance)
+	}
+	if o.GCGrace != cql.Some(864000*time.Second) || o.MemtableFlushPeriod != 1500*time.Millisecond || o.DefaultTTL != 90*time.Second {
 		t.Errorf("durations: GCGrace %v, MemtableFlushPeriod %v, DefaultTTL %v", o.GCGrace, o.MemtableFlushPeriod, o.DefaultTTL)
 	}
 	if o.TombstoneGC["mode"] != "repair" || o.PaxosGrace != (cql.Option[time.Duration]{Value: time.Hour, Set: true}) {
@@ -143,7 +157,7 @@ func TestLoaderReadsDurationsAndExtensions(t *testing.T) {
 		t.Fatalf("%d views, want 1", len(gotViews))
 	}
 	v := gotViews[0]
-	if v.SynchronousUpdates != cql.Some(true) || v.Options.TombstoneGC["mode"] != "repair" || v.Options.GCGrace != 864000*time.Second {
+	if v.SynchronousUpdates != cql.Some(true) || v.Options.TombstoneGC["mode"] != "repair" || v.Options.GCGrace != cql.Some(864000*time.Second) {
 		t.Errorf("view: SynchronousUpdates %v, TombstoneGC %v, GCGrace %v", v.SynchronousUpdates, v.Options.TombstoneGC, v.Options.GCGrace)
 	}
 }

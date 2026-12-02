@@ -176,7 +176,7 @@ words it otherwise matches only its code.
 `cqlerr.ErrPlacementUnknown` is the third lookup error: `metadata.Snapshot`'s
 `Replicas` and `PartitionReplicas` wrap it for a token of a tablet table whose
 tablet the snapshot does not hold yet. The table exists and a later snapshot,
-or `Session.LoadPlacement`, can answer, so `KindOf` reports the transient
+or `Session.RefreshPlacement`, can answer, so `KindOf` reports the transient
 `KindUnavailable`, where `ErrNoKeyspace` and `ErrNoTable` are `KindInvalid`.
 
 ## Attempts

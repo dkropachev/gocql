@@ -421,8 +421,11 @@ func (s *Session) RefreshMetadata(ctx context.Context) (*metadata.Snapshot, erro
 // queries themselves use the configured metadata timeout.
 //
 // A keyspace the server does not hold is removed from the metadata and
-// reported as an error that wraps cqlerr.ErrNoKeyspace, and so is an empty
-// name, as a cql.ValidationError. A schema that fails to load keeps the
+// reported as an error that wraps cqlerr.ErrNoKeyspace, and so, as a
+// cql.ValidationError, are an empty name and one with a character no
+// keyspace name has, anything but ASCII letters, digits and underscores,
+// as event.Filter.Keyspace checks: a quoted CQL identifier, with its
+// quotes, is not a keyspace name, and metadata.Name converts it. A schema that fails to load keeps the
 // keyspace's previous schema and is a *cqlerr.PartialRefreshError naming
 // it. RefreshSchema also returns ctx's error, cqlerr.ErrClosed once the
 // session closes, and cqlerr.ErrNoControl when the session has no control
@@ -430,7 +433,7 @@ func (s *Session) RefreshMetadata(ctx context.Context) (*metadata.Snapshot, erro
 //
 // Before it returns, it delivers to subscribers a Schema event of the
 // keyspace when it changed its schema in the published snapshot: an
-// event.ChangeDropped of event.ObjectKeyspace when it removed the keyspace,
+// event.ChangeDropped of metadata.ObjectKeyspace when it removed the keyspace,
 // so a drop no server event reported reaches them, as Subscribe describes.
 //
 // It returns the session's snapshot once the refresh ended, as Metadata
@@ -440,21 +443,21 @@ func (s *Session) RefreshSchema(ctx context.Context, keyspace string) (*metadata
 	return s.Metadata(), err
 }
 
-// LoadPlacement reads the tablets of keyspace.table, a table or materialized
+// RefreshPlacement reads the tablets of keyspace.table, a table or materialized
 // view, from ScyllaDB's system.tablets and publishes them as the table's
 // placement, replacing the tablets the session learned from the responses
 // to its requests, and returns the snapshot that holds them. The session
 // otherwise learns a tablet only once a request reaches a replica that does
 // not own it, so a snapshot's Replicas, PartitionReplicas and TokenRanges
 // fail with cqlerr.ErrPlacementUnknown, or report incomplete ranges, for a
-// tablet no request has reached; call LoadPlacement before such a lookup.
+// tablet no request has reached; call RefreshPlacement before such a lookup.
 // Tablets move afterwards, and the session follows them from responses as
 // usual.
 //
 // It reads every tablet of the table in one query over the control
 // connection, bounded by ctx and the metadata request timeout. A keyspace
 // that does not use tablets, which includes every keyspace on Cassandra, is
-// placed by the snapshot's token ring already: LoadPlacement then returns
+// placed by the snapshot's token ring already: RefreshPlacement then returns
 // the current snapshot without a query. A keyspace the snapshot does not
 // hold is a cql.ValidationError that wraps cqlerr.ErrNoKeyspace, and a
 // table of a tablet keyspace it does not hold, as under
@@ -462,15 +465,15 @@ func (s *Session) RefreshSchema(ctx context.Context, keyspace string) (*metadata
 // keys a table's tablets by its schema. It returns cqlerr.ErrClosed once
 // the session closes, and the latest snapshot beside any error but a closed
 // session's.
-func (s *Session) LoadPlacement(ctx context.Context, keyspace, table string) (*metadata.Snapshot, error) {
-	m, err := s.internal().LoadPlacement(ctx, keyspace, table)
+func (s *Session) RefreshPlacement(ctx context.Context, keyspace, table string) (*metadata.Snapshot, error) {
+	m, err := s.internal().RefreshPlacement(ctx, keyspace, table)
 	return m.Public(), err
 }
 
 // WaitMetadata returns the first snapshot pred accepts: the current one, or
 // one the session publishes later. It calls pred on the current snapshot,
 // then again on the current snapshot after every publication, whatever
-// changed it: an event, RefreshSchema, RefreshMetadata, LoadPlacement or a
+// changed it: an event, RefreshSchema, RefreshMetadata, RefreshPlacement or a
 // tablet learned from a response. It takes the publication signal before
 // each check, so no publication falls between the check and the wait.
 // Publications that follow each other quickly may wake it once: pred sees
@@ -543,7 +546,7 @@ func (s *Session) WaitMetadata(ctx context.Context, pred func(*metadata.Snapshot
 // RefreshSchema and RefreshMetadata deliver a Schema event of each keyspace
 // whose schema their publication changed, since no server event may report
 // what they found: event.ChangeDropped or event.ChangeCreated of
-// event.ObjectKeyspace for a keyspace dropped or added, and
+// metadata.ObjectKeyspace for a keyspace dropped or added, and
 // event.ChangeSchemaRefreshed for one changed; metadata.Diff finds what
 // changed in it. Every ring refresh, periodic, after a control reconnect or
 // RefreshMetadata's, delivers a Topology event of each host it found added

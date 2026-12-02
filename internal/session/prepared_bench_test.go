@@ -40,6 +40,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/logging"
 	"github.com/scylladb/gocql/v2/internal/model"
 	"github.com/scylladb/gocql/v2/internal/transport"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -81,7 +82,7 @@ func BenchmarkPrepared(b *testing.B) {
 									return
 								default:
 								}
-								s.InvalidatePreparedSchema(event.Event{Keyspace: "other", Object: "unrelated", ObjectKind: event.ObjectTable})
+								s.InvalidatePreparedSchema(event.Event{Keyspace: "other", Object: "unrelated", ObjectKind: metadata.ObjectTable})
 								p := s.Peripheral()
 								current := s.Metadata()
 								info := routing.Info{Keyspace: "ks", Table: "table"}

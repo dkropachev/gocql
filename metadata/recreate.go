@@ -394,13 +394,24 @@ var tableCQLTemplate = template.Must(template.New("table").
 	Parse(`
 CREATE TABLE {{ ident .KeyspaceName }}.{{ ident .Tm.Name }} (
     {{ tableColumnToCQL .Tm }}
-) WITH {{ tablePropertiesToCQL .Tm.ClusteringColumns .Tm.Options }};
+) WITH {{ if .Compact }}COMPACT STORAGE
+    AND {{ end }}{{ tablePropertiesToCQL .Tm.ClusteringColumns .Tm.Options }};
 `))
 
 func (ks *Keyspace) tableToCQL(w io.Writer, kn string, tm *Table) error {
+	// A super column family and a static compact table (compact storage
+	// without clustering columns) keep columns of their own layout in the
+	// schema, which no CREATE TABLE statement recreates.
+	if tm.Flags.Has(TableSuper) {
+		return fmt.Errorf("metadata: ToCQL of the super column family %s.%s is not supported", kn, tm.Name)
+	}
+	if tm.Flags.compact() && !tm.Flags.Has(TableDense) {
+		return fmt.Errorf("metadata: ToCQL of the static compact storage table %s.%s is not supported", kn, tm.Name)
+	}
 	if err := tableCQLTemplate.Execute(w, map[string]any{
 		"Tm":           tm,
 		"KeyspaceName": kn,
+		"Compact":      tm.Flags.compact(),
 	}); err != nil {
 		return err
 	}
@@ -781,20 +792,44 @@ func (h toCQLHelpers) cqlMapLiteral(m map[string]string) string {
 // it. Rewriting every double quote to a single one, which is what this used to
 // do to re-quote JSON, let a comment of `x" AND gc_grace_seconds = 0 AND
 // comment = "y` leave here as three properties instead of one.
+//
+// An option whose zero value is not the server default is written only when
+// it is set, and empty strings and maps are left out, so that a hand-built
+// table leaves what it does not state to the server instead of setting
+// gc_grace_seconds = 0 or an empty compaction.
 func (h toCQLHelpers) tableOptionsToCQL(ops TableOptions) []string {
 	opts := map[string]string{
-		"bloom_filter_fp_chance":      fmt.Sprint(ops.BloomFilterFPChance),
 		"comment":                     h.escapeString(ops.Comment),
-		"crc_check_chance":            fmt.Sprint(ops.CRCCheckChance),
 		"default_time_to_live":        strconv.FormatInt(int64(ops.DefaultTTL/time.Second), 10),
-		"gc_grace_seconds":            strconv.FormatInt(int64(ops.GCGrace/time.Second), 10),
-		"max_index_interval":          fmt.Sprint(ops.MaxIndexInterval),
 		"memtable_flush_period_in_ms": strconv.FormatInt(ops.MemtableFlushPeriod.Milliseconds(), 10),
-		"min_index_interval":          fmt.Sprint(ops.MinIndexInterval),
-		"speculative_retry":           h.escapeString(ops.SpeculativeRetry),
-		"caching":                     h.cqlMapLiteral(ops.Caching),
-		"compaction":                  h.cqlMapLiteral(ops.Compaction),
-		"compression":                 h.cqlMapLiteral(ops.Compression),
+	}
+	if v, ok := ops.BloomFilterFPChance.Get(); ok {
+		opts["bloom_filter_fp_chance"] = fmt.Sprint(v)
+	}
+	if v, ok := ops.CRCCheckChance.Get(); ok {
+		opts["crc_check_chance"] = fmt.Sprint(v)
+	}
+	if v, ok := ops.GCGrace.Get(); ok {
+		opts["gc_grace_seconds"] = strconv.FormatInt(int64(v/time.Second), 10)
+	}
+	if v, ok := ops.MaxIndexInterval.Get(); ok {
+		opts["max_index_interval"] = strconv.Itoa(v)
+	}
+	if v, ok := ops.MinIndexInterval.Get(); ok {
+		opts["min_index_interval"] = strconv.Itoa(v)
+	}
+	if ops.SpeculativeRetry != "" {
+		opts["speculative_retry"] = h.escapeString(ops.SpeculativeRetry)
+	}
+	if len(ops.Caching) > 0 {
+		opts["caching"] = h.cqlMapLiteral(ops.Caching)
+	}
+	if len(ops.Compaction) > 0 {
+		opts["compaction"] = h.cqlMapLiteral(ops.Compaction)
+	}
+	// An empty Compression map is ScyllaDB's spelling of no compression.
+	if ops.Compression != nil {
+		opts["compression"] = h.cqlMapLiteral(ops.Compression)
 	}
 
 	// An unset CDC map means the table has no CDC options, not an empty set.
@@ -873,6 +908,11 @@ func (h toCQLHelpers) tableColumnToCQL(tm *Table) string {
 
 	var columns []string
 	for _, cm := range tm.OrderedColumns {
+		// A dense table without a value column of its own keeps a hidden
+		// one of the empty type, which COMPACT STORAGE adds back.
+		if tm.Flags.compact() && cm.Type == "empty" {
+			continue
+		}
 		column := fmt.Sprintf("%s %s", h.ident(cm.Name), cm.Type)
 		if cm.Kind == ColumnKindStatic {
 			column += " static"

@@ -95,10 +95,10 @@ func TestDiff(t *testing.T) {
 	if got := metadata.Diff(nil, nil, metadata.DiffOptions{}); got != nil {
 		t.Fatalf("Diff(nil, nil) = %+v", got)
 	}
-	if got := metadata.Diff(nil, a, metadata.DiffOptions{}); !reflect.DeepEqual(got, []metadata.SchemaDiff{{Object: metadata.ObjectKeyspace, Name: "app", Op: metadata.DiffCreated}}) {
+	if got := metadata.Diff(nil, a, metadata.DiffOptions{}); !reflect.DeepEqual(got, []metadata.SchemaDiff{{ObjectKind: metadata.ObjectKeyspace, Object: "app", Op: metadata.DiffCreated}}) {
 		t.Fatalf("Diff(nil, a) = %+v", got)
 	}
-	if got := metadata.Diff(a, nil, metadata.DiffOptions{}); !reflect.DeepEqual(got, []metadata.SchemaDiff{{Object: metadata.ObjectKeyspace, Name: "app", Op: metadata.DiffDropped}}) {
+	if got := metadata.Diff(a, nil, metadata.DiffOptions{}); !reflect.DeepEqual(got, []metadata.SchemaDiff{{ObjectKind: metadata.ObjectKeyspace, Object: "app", Op: metadata.DiffDropped}}) {
 		t.Fatalf("Diff(a, nil) = %+v", got)
 	}
 
@@ -106,7 +106,7 @@ func TestDiff(t *testing.T) {
 	if got := metadata.Diff(a, staging, metadata.DiffOptions{IgnoreKeyspaceName: true}); got != nil {
 		t.Fatalf("Diff ignoring the keyspace name = %+v", got)
 	}
-	if got := metadata.Diff(a, staging, metadata.DiffOptions{}); !reflect.DeepEqual(got, []metadata.SchemaDiff{{Object: metadata.ObjectKeyspace, Name: "staging", Op: metadata.DiffChanged, Fields: []string{"Name"}}}) {
+	if got := metadata.Diff(a, staging, metadata.DiffOptions{}); !reflect.DeepEqual(got, []metadata.SchemaDiff{{ObjectKind: metadata.ObjectKeyspace, Object: "staging", Op: metadata.DiffChanged, Fields: []string{"Name"}}}) {
 		t.Fatalf("Diff of keyspaces of other names = %+v", got)
 	}
 
@@ -127,14 +127,14 @@ func TestDiff(t *testing.T) {
 	b.Functions = map[string]*metadata.Function{"add": {Keyspace: "app", Name: "add", ArgumentTypes: []string{"int", "int"}, ReturnType: "bigint", Language: "lua", Body: "return a+b"}}
 	b.Aggregates["total(int)"].InitCond = "0"
 	want := []metadata.SchemaDiff{
-		{Object: metadata.ObjectKeyspace, Name: "app", Op: metadata.DiffChanged, Fields: []string{"Replication", "DurableWrites"}},
-		{Object: metadata.ObjectType, Name: "addr", Op: metadata.DiffChanged, Fields: []string{"FieldTypes"}},
-		{Object: metadata.ObjectTable, Name: "events", Op: metadata.DiffChanged, Fields: []string{"Columns[body]", "Columns[extra]", "OrderedColumns", "Options", "Extensions"}},
-		{Object: metadata.ObjectTable, Name: "new", Op: metadata.DiffCreated},
-		{Object: metadata.ObjectView, Name: "mv", Op: metadata.DiffDropped},
-		{Object: metadata.ObjectIndex, Name: "by_body", Op: metadata.DiffChanged, Fields: []string{"Target"}},
-		{Object: metadata.ObjectFunction, Name: "add(int,int)", Op: metadata.DiffChanged, Fields: []string{"ReturnType"}},
-		{Object: metadata.ObjectAggregate, Name: "total(int)", Op: metadata.DiffChanged, Fields: []string{"InitCond"}},
+		{ObjectKind: metadata.ObjectKeyspace, Object: "app", Op: metadata.DiffChanged, Fields: []string{"Replication", "DurableWrites"}},
+		{ObjectKind: metadata.ObjectType, Object: "addr", Op: metadata.DiffChanged, Fields: []string{"FieldTypes"}},
+		{ObjectKind: metadata.ObjectTable, Object: "events", Op: metadata.DiffChanged, Fields: []string{"Columns[body]", "Columns[extra]", "OrderedColumns", "Options", "Extensions"}},
+		{ObjectKind: metadata.ObjectTable, Object: "new", Op: metadata.DiffCreated},
+		{ObjectKind: metadata.ObjectView, Object: "mv", Op: metadata.DiffDropped},
+		{ObjectKind: metadata.ObjectIndex, Object: "by_body", Op: metadata.DiffChanged, Fields: []string{"Target"}},
+		{ObjectKind: metadata.ObjectFunction, Object: "add(int,int)", Op: metadata.DiffChanged, Fields: []string{"ReturnType"}},
+		{ObjectKind: metadata.ObjectAggregate, Object: "total(int)", Op: metadata.DiffChanged, Fields: []string{"InitCond"}},
 	}
 	if got := metadata.Diff(a, b, metadata.DiffOptions{}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Diff =\n%+v\nwant\n%+v", got, want)

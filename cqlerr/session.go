@@ -65,7 +65,7 @@ var (
 // snapshot does not hold. The session learns a table's tablets from the
 // responses to its requests, so a token no request has reached yet, or
 // whose tablet the session forgot, has no known replicas; a later snapshot
-// may have them. gocql.Session.LoadPlacement reads every tablet of a table
+// may have them. gocql.Session.RefreshPlacement reads every tablet of a table
 // from the cluster and returns a snapshot that holds them. Unlike
 // ErrNoKeyspace and ErrNoTable, the table exists and asking again can
 // succeed, so KindOf reports KindUnavailable, which is transient: the

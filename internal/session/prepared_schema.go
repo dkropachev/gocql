@@ -26,6 +26,7 @@ import (
 	"github.com/scylladb/gocql/v2/event"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/schemafence"
+	"github.com/scylladb/gocql/v2/metadata"
 )
 
 func (rt *InternalSessionRuntime) InternalSchemaTracker() *schemafence.InternalPreparedSchemaTracker {
@@ -81,9 +82,9 @@ func (s *InternalPreparedState) queueMetadataConflict() error {
 	}
 	s.conflictEpoch.Store(epoch)
 	s.conflictRefresh.Store(true)
-	target := event.ObjectTable
+	target := metadata.ObjectTable
 	if s.InternalInfo.Table == "" {
-		target = event.ObjectKeyspace
+		target = metadata.ObjectKeyspace
 	}
 	s.InternalSession.InvalidatePreparedSchema(event.Event{Keyspace: s.InternalInfo.Keyspace, Object: s.InternalInfo.Table, ObjectKind: target})
 	s.InternalSession.MarkV2SchemaStale(s.InternalInfo.Keyspace, false)

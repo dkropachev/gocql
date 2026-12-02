@@ -261,8 +261,10 @@ type Table struct {
 	// OrderedColumns lists the columns: the partition key, then the
 	// clustering columns, then the others.
 	OrderedColumns []*Column
-	// Flags holds the table's flags, such as "compound".
-	Flags []string
+	// Flags holds the table's flags. The loader sets TableCompound on every
+	// table created without COMPACT STORAGE; the zero Flags, as a table
+	// built by hand leaves it, is such a table too. See TableFlags.
+	Flags TableFlags
 	// Options holds the table's options.
 	Options TableOptions
 	// ID is the table's UUID.
@@ -273,15 +275,78 @@ type Table struct {
 	Version cql.UUID
 }
 
+// TableFlags is the set of flags the server reports for a table in
+// system_schema.tables. The zero TableFlags is the empty set, which ToCQL
+// reads as a table created without COMPACT STORAGE.
+//
+// A table has compact storage when it is dense, or when it has flags but
+// is not compound. Table.ToCQL writes WITH COMPACT STORAGE for a dense
+// table, and returns an error for a super column family and for a compact
+// table that is not dense, whose schema columns no CREATE TABLE statement
+// recreates. A static compact table without counters reports no flags at
+// all, so it loads as the zero TableFlags and ToCQL cannot tell it apart.
+type TableFlags uint8
+
+const (
+	// TableCompound is the "compound" flag: the table has a composite
+	// clustering key layout, as every table created without COMPACT
+	// STORAGE has.
+	TableCompound TableFlags = 1 << iota
+	// TableDense is the "dense" flag: the table has COMPACT STORAGE and
+	// clustering columns.
+	TableDense
+	// TableSuper is the "super" flag: the table is a Thrift super column
+	// family.
+	TableSuper
+	// TableCounter is the "counter" flag: the table holds counter columns.
+	TableCounter
+)
+
+// tableFlagNames are the server spellings of the flags, in bit order.
+var tableFlagNames = [...]string{"compound", "dense", "super", "counter"}
+
+// Has reports whether f holds every flag in flag.
+func (f TableFlags) Has(flag TableFlags) bool { return f&flag == flag }
+
+// String returns the server spellings of the flags joined with "|", such
+// as "compound|counter", "none" for the empty set, and the remaining
+// unknown bits in hexadecimal.
+func (f TableFlags) String() string {
+	if f == 0 {
+		return "none"
+	}
+	var names []string
+	for i, n := range tableFlagNames {
+		if bit := TableFlags(1) << i; f&bit != 0 {
+			names = append(names, n)
+			f &^= bit
+		}
+	}
+	if f != 0 {
+		names = append(names, fmt.Sprintf("%#x", uint8(f)))
+	}
+	return strings.Join(names, "|")
+}
+
+// compact reports whether the flags describe a table with COMPACT STORAGE.
+func (f TableFlags) compact() bool {
+	return f.Has(TableDense) || (f != 0 && !f.Has(TableCompound))
+}
+
 // TableOptions are the options a table was created with.
 //
 // The driver fills it; its zero value is empty.
 type TableOptions struct {
-	// Caching holds the caching options.
+	// Caching holds the caching options; ToCQL leaves them out when the
+	// map is empty, for the server default.
 	Caching map[string]string
-	// Compaction holds the compaction options, the class included.
+	// Compaction holds the compaction options, the class included; ToCQL
+	// leaves them out when the map is empty, for the server default.
 	Compaction map[string]string
-	// Compression holds the compression options.
+	// Compression holds the compression options. ToCQL leaves them out when
+	// the map is nil, for the server default, and writes an empty non-nil
+	// map as compression = {}, which ScyllaDB reads as no compression and
+	// stores that way; the loader always sets the map.
 	Compression map[string]string
 	// CDC holds ScyllaDB's change data capture options; it is empty on
 	// Cassandra.
@@ -303,7 +368,7 @@ type TableOptions struct {
 	// extension it cannot read stays only in Table.Extensions.
 	Other map[string]string
 	// SpeculativeRetry is the server-side speculative retry setting, such as
-	// "99.0PERCENTILE".
+	// "99.0PERCENTILE"; ToCQL leaves it out when it is empty.
 	SpeculativeRetry string
 	// Comment is the table's comment.
 	Comment string
@@ -315,32 +380,39 @@ type TableOptions struct {
 	// schema does not state it, as on Cassandra. ToCQL writes it in whole
 	// seconds.
 	PaxosGrace cql.Option[time.Duration]
-	// GCGrace is how long tombstones are kept, the gc_grace_seconds option.
-	// ToCQL writes it in whole seconds.
-	GCGrace time.Duration
+	// GCGrace is how long tombstones are kept, the gc_grace_seconds option,
+	// and is unset to leave the server default (ten days). ToCQL writes it
+	// in whole seconds, and nothing when it is unset: zero is a valid
+	// setting that keeps no tombstones, not the default.
+	GCGrace cql.Option[time.Duration]
+	// MaxIndexInterval is the maximum gap between partition index samples,
+	// and is unset to leave the server default (2048).
+	MaxIndexInterval cql.Option[int]
+	// MinIndexInterval is the minimum gap between partition index samples,
+	// and is unset to leave the server default (128).
+	MinIndexInterval cql.Option[int]
+	// ReadRepairChance is the read repair probability, and is unset on
+	// servers that no longer have the option. ToCQL does not write it.
+	ReadRepairChance cql.Option[float64]
+	// BloomFilterFPChance is the bloom filter's false positive probability,
+	// and is unset to leave the server default, which depends on the
+	// compaction strategy.
+	BloomFilterFPChance cql.Option[float64]
+	// DCLocalReadRepairChance is the datacenter-local read repair
+	// probability, and is unset on servers that no longer have the option.
+	// ToCQL does not write it.
+	DCLocalReadRepairChance cql.Option[float64]
+	// CRCCheckChance is the probability of checking checksums of compressed
+	// data on read, and is unset to leave the server default (1.0).
+	CRCCheckChance cql.Option[float64]
 	// MemtableFlushPeriod is the forced memtable flush period, the
-	// memtable_flush_period_in_ms option; zero disables it. ToCQL writes it
-	// in whole milliseconds.
+	// memtable_flush_period_in_ms option; zero, the server default, disables
+	// it. ToCQL writes it in whole milliseconds.
 	MemtableFlushPeriod time.Duration
 	// DefaultTTL is the default time to live of written data, the
-	// default_time_to_live option; zero means none. ToCQL writes it in whole
-	// seconds.
+	// default_time_to_live option; zero, the server default, means none.
+	// ToCQL writes it in whole seconds.
 	DefaultTTL time.Duration
-	// MaxIndexInterval is the maximum gap between partition index samples.
-	MaxIndexInterval int
-	// MinIndexInterval is the minimum gap between partition index samples.
-	MinIndexInterval int
-	// ReadRepairChance is the read repair probability, on servers that still
-	// have the option.
-	ReadRepairChance float64
-	// BloomFilterFPChance is the bloom filter's false positive probability.
-	BloomFilterFPChance float64
-	// DCLocalReadRepairChance is the datacenter-local read repair
-	// probability, on servers that still have the option.
-	DCLocalReadRepairChance float64
-	// CRCCheckChance is the probability of checking checksums of compressed
-	// data on read.
-	CRCCheckChance float64
 	// InMemory reports ScyllaDB's in_memory option; it is false on
 	// Cassandra.
 	InMemory bool
@@ -348,8 +420,9 @@ type TableOptions struct {
 
 // Equal reports whether t and other hold equal options. Options hold no
 // identity, so the options of the same table on two clusters are Equal. A
-// nil map equals an empty one, except TombstoneGC and PerPartitionRateLimit,
-// where nil means the schema does not state the options.
+// nil map equals an empty one, except Compression, TombstoneGC and
+// PerPartitionRateLimit, where nil means the options are not stated. An
+// unset Option differs from every set one, the zero included.
 func (t TableOptions) Equal(other TableOptions) bool {
 	return t.sameOptions(&other)
 }
@@ -371,7 +444,7 @@ func (t *TableOptions) sameOptions(other *TableOptions) bool {
 		t.PaxosGrace == other.PaxosGrace &&
 		compareStringMaps(t.Caching, other.Caching) &&
 		compareStringMaps(t.Compaction, other.Compaction) &&
-		compareStringMaps(t.Compression, other.Compression) &&
+		maps.Equal(t.Compression, other.Compression) && (t.Compression == nil) == (other.Compression == nil) &&
 		compareStringMaps(t.CDC, other.CDC) &&
 		maps.Equal(t.TombstoneGC, other.TombstoneGC) && (t.TombstoneGC == nil) == (other.TombstoneGC == nil) &&
 		maps.Equal(t.PerPartitionRateLimit, other.PerPartitionRateLimit) && (t.PerPartitionRateLimit == nil) == (other.PerPartitionRateLimit == nil) &&
@@ -447,6 +520,15 @@ type Column struct {
 // columns are equal, and nil never equals non-nil.
 func (c *Column) Equal(other *Column) bool {
 	return c.sameColumn(other, true)
+}
+
+// SameSchema reports whether c and other describe the same column, as
+// Equal does, but for Column.Keyspace, the name of the keyspace that holds
+// the column's table, which it ignores, so that a column matches the same
+// column of a table in a keyspace of another name. Two nil columns are the
+// same, and nil never matches non-nil.
+func (c *Column) SameSchema(other *Column) bool {
+	return c.sameColumn(other, false)
 }
 
 // sameColumn compares c and other as Equal does, leaving out their
@@ -661,7 +743,7 @@ func (t *Table) sameSchema(other *Table, keyspace bool) bool {
 		compareColumnsMap(t.Columns, other.Columns, keyspace) &&
 		compareColumnSlices(t.OrderedColumns, other.OrderedColumns, keyspace) &&
 		t.Options.sameOptions(&other.Options) &&
-		slices.Equal(t.Flags, other.Flags) &&
+		t.Flags == other.Flags &&
 		maps.EqualFunc(t.Extensions, other.Extensions, bytes.Equal)
 }
 

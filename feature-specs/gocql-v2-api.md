@@ -2095,11 +2095,10 @@ type Filter struct { Keyspace string; Kinds []Kind; Capacity int } // Kinds may 
 type Event struct {
     Kind Kind
     Generation uint64
-    Address netip.AddrPort
-    HostID cql.UUID // Topology, Status, Pool and Control; REMOVED_NODE from the previous snapshot; the correlation key
-    Datacenter, Rack string // Topology, Status and Pool: from the snapshot that knew the host, REMOVED_NODE included
+    cql.Node // Topology, Status, Pool and Control: the node as the snapshot holds it (HostID, connect Address/AddrPort, Datacenter, Rack); REMOVED_NODE from the previous snapshot; HostID is the correlation key
+    ServerAddress netip.AddrPort // Topology and Status: the address the server reported, HostSnapshot.RPCAddress
     Change Change // typed string: ChangeNewNode, ChangeUp, ChangeCreated, ChangePoolUp and ChangePoolDown (Pool), ChangeRoutesUpdated (ClientRoute), ChangeSchemaComplete, ChangeSchemaRefreshed (a refresh changed the keyspace), ChangeTopologyComplete, ...
-    ObjectKind ObjectKind // typed string: ObjectKeyspace, ObjectTable, ObjectView, ...
+    ObjectKind metadata.ObjectKind // metadata.ObjectKeyspace, ObjectTable, ObjectView, ...; never ObjectIndex
     Keyspace, Object string // Object: a table, view, type, function or aggregate, by internal name
     ArgumentTypes []string  // function/aggregate argument types
     RouteConnectionIDs []string // ClientRoute
@@ -2127,7 +2126,7 @@ func (s *Subscription) Close()
 type Snapshot struct { /* immutable */ }
 func (m *Snapshot) Hosts() []HostSnapshot // sorted by HostID text
 func (m *Snapshot) Host(cql.UUID) (HostSnapshot, bool)
-func (m *Snapshot) HostByAddr(netip.AddrPort) (HostSnapshot, bool) // Address, RPCAddress, then BroadcastAddress; port zero matches the IP alone
+func (m *Snapshot) HostByAddr(netip.AddrPort) (HostSnapshot, bool) // AddrPort, RPCAddress, then BroadcastAddress; port zero matches the IP alone
 func (m *Snapshot) HostTokens(cql.UUID) ([]int64, bool) // sorted vnode tokens
 func (m *Snapshot) KeyspaceNames() []string // sorted names
 func (m *Snapshot) TableNames(keyspace string) []string // sorted names, no views
@@ -2143,7 +2142,7 @@ func (m *Snapshot) Coverage(keyspace string) Coverage // CoverageNone, CoverageR
 func (m *Snapshot) ParseType(keyspace, schemaType string) (cql.DataType, error) // any schema type of keyspace, UDTs resolved, without copying it
 func (m *Snapshot) FunctionsNamed(keyspace, name string) []*Function
 func (m *Snapshot) AggregatesNamed(keyspace, name string) []*Aggregate
-func Diff(a, b *Keyspace, opts DiffOptions) []SchemaDiff // DiffOptions{IgnoreKeyspaceName, IgnoreOptions, IgnoreExtensions}; SchemaDiff{Name, Object, Op, Fields}
+func Diff(a, b *Keyspace, opts DiffOptions) []SchemaDiff // DiffOptions{IgnoreKeyspaceName, IgnoreOptions, IgnoreExtensions}; SchemaDiff{ObjectKind, Object, Op, Fields}, Event's spelling
 func (m *Snapshot) FunctionBySignature(keyspace, sig string) (*Function, bool) // sig as FunctionSignatures lists it
 func (m *Snapshot) AggregateBySignature(keyspace, sig string) (*Aggregate, bool)
 func Signature(name string, argTypes ...string) string // "merge(map<text,int>,int)", the key of a function or aggregate
@@ -2198,11 +2197,20 @@ func (r Route) WithShardID(shard cql.Option[uint32]) Route
 // View, Index, Type, Function, Aggregate, Column and TableOptions have Equal, which
 // compares IDs and schema versions (Table.Version, View.Version: ScyllaDB's,
 // zero on Cassandra) and compares CQL type text ignoring spaces outside quoted
-// names; TableOptions hold no identity. Keyspace, Table, View and Index have
-// SameSchema, which ignores IDs, versions and the containing keyspace's name. HostSnapshot.SchemaVersion is
+// names; TableOptions hold no identity. Keyspace, Table, View, Index, Type,
+// Function, Aggregate and Column have SameSchema, which ignores IDs, versions
+// and the containing keyspace's name. HostSnapshot.SchemaVersion is
 // read with the topology and goes stale after DDL; AwaitSchemaAgreement returns
-// the agreed version. TableOptions.GCGrace, MemtableFlushPeriod, DefaultTTL
-// and PaxosGrace are time.Duration; TombstoneGC, PerPartitionRateLimit and
+// the agreed version. TableOptions.MemtableFlushPeriod and DefaultTTL are
+// time.Duration; the options whose zero is not the server default are
+// cql.Option, set by the loader and left out of ToCQL when unset:
+// GCGrace and PaxosGrace (Option[time.Duration]), Min/MaxIndexInterval,
+// BloomFilterFPChance, CRCCheckChance and the read repair chances. ToCQL
+// also leaves out an empty SpeculativeRetry, Caching or Compaction and a nil
+// Compression. Table.Flags is a TableFlags bit set (TableCompound,
+// TableDense, TableSuper, TableCounter; Has, String); ToCQL writes WITH
+// COMPACT STORAGE for a dense table and rejects a super or static compact
+// one. TombstoneGC, PerPartitionRateLimit and
 // Other (CQL literal text) hold ScyllaDB's extension options, and
 // View.SynchronousUpdates its synchronous_updates.
 // Keyspace.ToCQL builds statements from the metadata; Keyspace.ServerCQL is
@@ -2244,11 +2252,11 @@ type Series struct {
 
 // package routing
 type HostSnapshot struct {
-    Address netip.AddrPort
-    Datacenter, Rack string
+    cql.Node // HostID, Address (host:port or Unix socket path), AddrPort, Datacenter, Rack; the address the driver connects to
+    RPCAddress netip.AddrPort // as the server reports it, before translation
+    BroadcastAddress netip.Addr
     Shards uint32
     ShardingIgnoreMSB uint8
-    HostID cql.UUID
     Enabled, Connected, Up bool
 }
 type TokenRange struct { Start, End int64; Replicas []Replica } // (Start, End], Start < End: never wraps

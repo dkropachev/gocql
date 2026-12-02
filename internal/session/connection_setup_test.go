@@ -93,7 +93,7 @@ func TestConnectionSetup(t *testing.T) {
 			config.DialHost = func(ctx context.Context, target endpoint2.DialTarget) (net.Conn, error) {
 				host := target.Host
 				calls.Add(1)
-				if host.Datacenter != "dc" || host.Address != netip.MustParseAddrPort("127.0.0.1:9042") {
+				if host.Datacenter != "dc" || host.AddrPort != netip.MustParseAddrPort("127.0.0.1:9042") || host.Address != "127.0.0.1:9042" {
 					t.Fatalf("host snapshot %+v", host)
 				}
 				return client, nil
@@ -527,7 +527,7 @@ func TestConnectionSetup(t *testing.T) {
 			targetSeen := false
 			config.Dialer = endpoint2.DialerFunc(func(ctx context.Context, target endpoint2.DialTarget) (net.Conn, error) {
 				targetSeen = true
-				if target.Network != "unix" || target.DialAddress != config.ContactPoints[0][5:] || target.Host.Address.IsValid() || target.LocalAddress.IsValid() || target.ShardID.Set {
+				if target.Network != "unix" || target.DialAddress != config.ContactPoints[0][5:] || target.Host.AddrPort.IsValid() || target.Host.Address != target.DialAddress || target.LocalAddress.IsValid() || target.ShardID.Set {
 					t.Fatal("Unix target leaked TCP placeholder", target)
 				}
 				a, b := net.Pipe()

@@ -195,10 +195,7 @@ func (p *InternalPolicyConnPool) AppendHostMetrics(dst []metrics.Host, hosts []m
 		p.InternalMu.RLock()
 	}
 	for _, h := range hosts {
-		dst = append(dst, metrics.Host{HostID: h.HostID, AddrPort: h.Address, Datacenter: h.Datacenter, Rack: h.Rack, Up: h.Up, Enabled: h.Enabled})
-		if h.Address.IsValid() {
-			dst[len(dst)-1].Address = h.Address.String()
-		}
+		dst = append(dst, metrics.Host{Node: h.Node, Up: h.Up, Enabled: h.Enabled})
 		var pool *InternalHostConnPool
 		var c *HostCounters
 		if p != nil {

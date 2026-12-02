@@ -57,7 +57,7 @@ table and view options (`IgnoreOptions`) and raw extensions
 before, _ := session.Metadata().Keyspace("app") // kept from before the change
 after, _ := session.Metadata().Keyspace("app")
 for _, d := range metadata.Diff(before, after, metadata.DiffOptions{IgnoreOptions: true}) {
-	fmt.Println(d.Op, d.Object, d.Name, d.Fields) // CHANGED TABLE events [Columns[body]]
+	fmt.Println(d.Op, d.ObjectKind, d.Object, d.Fields) // CHANGED TABLE events [Columns[body]]
 }
 ```
 
@@ -195,7 +195,7 @@ m, err := session.WaitMetadata(ctx, func(m *metadata.Snapshot) bool {
 })
 ```
 
-Every publication wakes it, whether an event, a refresh, `LoadPlacement`
+Every publication wakes it, whether an event, a refresh, `RefreshPlacement`
 or a tablet learned from a response published it. Publications that follow
 each other quickly may wake it once; the predicate sees the latest
 snapshot.
@@ -238,7 +238,7 @@ fails to reload keeps its previous metadata and is reported as a
 
 A refresh that changes a keyspace's schema in the published snapshot
 delivers a Schema event of the keyspace, so subscribers see changes no
-server event reported: `event.ChangeDropped` with `event.ObjectKeyspace`
+server event reported: `event.ChangeDropped` with `metadata.ObjectKeyspace`
 for a keyspace the refresh found dropped, `event.ChangeCreated` for one it
 found new, and `event.ChangeSchemaRefreshed`, which names no object, for
 one whose schema it found changed; `metadata.Diff` of the keyspace before

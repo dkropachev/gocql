@@ -189,7 +189,7 @@ func TestMetadata(t *testing.T) {
 
 			select {
 			case ev := <-sub.Events():
-				if ev.Kind != event.KindControl || ev.Change != "RECONNECTED" || ev.HostID.IsZero() || !ev.Address.IsValid() {
+				if ev.Kind != event.KindControl || ev.Change != "RECONNECTED" || ev.HostID.IsZero() || !ev.AddrPort.IsValid() {
 					t.Fatalf("unexpected reconnect event: %+v", ev)
 				}
 			case <-time.After(30 * time.Second):

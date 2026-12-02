@@ -242,13 +242,13 @@ func (s *Session) RefreshSchema(ctx context.Context, keyspace string) error {
 	return s.core.RefreshSchema(ctx, keyspace)
 }
 
-// LoadPlacement reads and publishes the tablets of keyspace.table and
+// RefreshPlacement reads and publishes the tablets of keyspace.table and
 // returns the snapshot that holds them.
-func (s *Session) LoadPlacement(ctx context.Context, keyspace, table string) (*routing.MetadataSnapshot, error) {
+func (s *Session) RefreshPlacement(ctx context.Context, keyspace, table string) (*routing.MetadataSnapshot, error) {
 	if s.Core() == nil {
 		return nil, errZeroSession()
 	}
-	return s.core.LoadPlacement(ctx, keyspace, table)
+	return s.core.RefreshPlacement(ctx, keyspace, table)
 }
 
 // MetadataSignal returns a channel closed at the next metadata publication

@@ -129,7 +129,7 @@ func TestFilterHostsPoolsByAddress(t *testing.T) {
 		mu.Lock()
 		judged = append(judged, h)
 		mu.Unlock()
-		return h.Address.Addr() == want
+		return h.AddrPort.Addr() == want
 	}
 	connect(t, local, func(c *settings.Config) {
 		c.ContactPoints = []string{local.contact(), remote.contact()}
@@ -152,7 +152,7 @@ func TestFilterHostsPoolsByAddress(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	for _, h := range judged {
-		if !h.Address.IsValid() || !h.RPCAddress.IsValid() {
+		if !h.AddrPort.IsValid() || h.Address == "" || !h.RPCAddress.IsValid() {
 			t.Fatalf("keep judged a host without its addresses: %+v", h)
 		}
 	}

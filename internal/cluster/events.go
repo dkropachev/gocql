@@ -502,13 +502,13 @@ func (s *Core) publishPoolChange(change event.Change, host *implEndpoint.HostInf
 // runs after the metadata publication of the change, so the event's
 // generation shows it.
 func (s *Core) publishPoolEvent(change event.Change, host *implEndpoint.HostInfo) {
+	// The snapshot fills the node as metadata.HostSnapshot has it, the
+	// socket path of a Unix socket host included.
+	snapshot, _ := snapshotV2Host(s, host)
 	s.PublishV2LocalEvent(event.Event{
 		Kind:       event.KindPool,
 		Change:     change,
-		Address:    eventV2Address(host.ConnectAddress(), host.Port()),
-		HostID:     implEndpoint.InternalHostInfoHostUUID(host),
-		Datacenter: host.DataCenter(),
-		Rack:       host.Rack(),
+		Node:       snapshot.Node,
 		Generation: s.Metadata().Generation(),
 	})
 }

@@ -16,11 +16,11 @@ import (
 	"github.com/scylladb/gocql/v2/cqlerr"
 )
 
-// TestLoadPlacement checks that Session.LoadPlacement loads every tablet of
+// TestRefreshPlacement checks that Session.RefreshPlacement loads every tablet of
 // a table no request has reached, so its TokenRanges cover the ring and
 // Replicas answers for every token, and that it returns the snapshot as it
 // is for a vnode keyspace and fails for a table the snapshot does not hold.
-func TestLoadPlacement(t *testing.T) {
+func TestRefreshPlacement(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	session := createV2Session(t)
@@ -46,7 +46,7 @@ func TestLoadPlacement(t *testing.T) {
 		t.Skipf("keyspace %q does not use tablets", keyspace)
 	}
 
-	snapshot, err := session.LoadPlacement(ctx, keyspace, table)
+	snapshot, err := session.RefreshPlacement(ctx, keyspace, table)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,11 +54,11 @@ func TestLoadPlacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("LoadPlacement loaded %d tablets", len(ranges))
+	t.Logf("RefreshPlacement loaded %d tablets", len(ranges))
 	// The server may merge tablets below min_tablet_count, so the count
 	// is not pinned: the ranges must cover the ring.
 	if !complete || len(ranges) == 0 {
-		t.Fatalf("TokenRanges after LoadPlacement: %d ranges, complete %v; want complete", len(ranges), complete)
+		t.Fatalf("TokenRanges after RefreshPlacement: %d ranges, complete %v; want complete", len(ranges), complete)
 	}
 	next := int64(math.MinInt64)
 	for _, r := range ranges {
@@ -82,20 +82,20 @@ func TestLoadPlacement(t *testing.T) {
 		t.Fatalf("the ranges end at %d, want the ring's end", next)
 	}
 	if session.Metadata().Generation() < snapshot.Generation() {
-		t.Fatalf("LoadPlacement returned generation %d, beyond the session's %d", snapshot.Generation(), session.Metadata().Generation())
+		t.Fatalf("RefreshPlacement returned generation %d, beyond the session's %d", snapshot.Generation(), session.Metadata().Generation())
 	}
 
 	// A vnode keyspace is placed by the token ring already.
 	before := session.Metadata()
-	if got, err := session.LoadPlacement(ctx, "system", "local"); err != nil || got == nil {
-		t.Fatalf("LoadPlacement of a vnode keyspace = %v, %v; want the current snapshot", got, err)
+	if got, err := session.RefreshPlacement(ctx, "system", "local"); err != nil || got == nil {
+		t.Fatalf("RefreshPlacement of a vnode keyspace = %v, %v; want the current snapshot", got, err)
 	} else if got.Generation() < before.Generation() {
-		t.Fatalf("LoadPlacement of a vnode keyspace returned an older snapshot")
+		t.Fatalf("RefreshPlacement of a vnode keyspace returned an older snapshot")
 	}
-	if _, err := session.LoadPlacement(ctx, keyspace, "no_such_table"); !errors.Is(err, cqlerr.ErrNoTable) {
-		t.Fatalf("LoadPlacement of a missing table: %v, want ErrNoTable", err)
+	if _, err := session.RefreshPlacement(ctx, keyspace, "no_such_table"); !errors.Is(err, cqlerr.ErrNoTable) {
+		t.Fatalf("RefreshPlacement of a missing table: %v, want ErrNoTable", err)
 	}
-	if _, err := session.LoadPlacement(ctx, "no_such_keyspace", table); !errors.Is(err, cqlerr.ErrNoKeyspace) {
-		t.Fatalf("LoadPlacement of a missing keyspace: %v, want ErrNoKeyspace", err)
+	if _, err := session.RefreshPlacement(ctx, "no_such_keyspace", table); !errors.Is(err, cqlerr.ErrNoKeyspace) {
+		t.Fatalf("RefreshPlacement of a missing keyspace: %v, want ErrNoKeyspace", err)
 	}
 }

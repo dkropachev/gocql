@@ -32,6 +32,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/schemafence"
 	"github.com/scylladb/gocql/v2/internal/transport"
 	"github.com/scylladb/gocql/v2/internal/wire"
+	"github.com/scylladb/gocql/v2/metadata"
 )
 
 func TestResultPlanCache(t *testing.T) {
@@ -73,7 +74,7 @@ func TestResultPlanCache(t *testing.T) {
 			_, hp := preparedState(t, s, columns)
 			var calls atomic.Int32
 			decoder := countingDecoder{calls: &calls, hook: func() {
-				s.InvalidatePreparedSchema(event.Event{Keyspace: "ks", ObjectKind: event.ObjectTable, Object: "tbl"})
+				s.InvalidatePreparedSchema(event.Event{Keyspace: "ks", ObjectKind: metadata.ObjectTable, Object: "tbl"})
 			}}
 			cache := &InternalResultPlanCache[cql.Bytes]{}
 			response := &transport.InternalResponsePage{InternalMetadata: hp.InternalResult, ResponseData: implModel.ResponseData{Columns: columns}}

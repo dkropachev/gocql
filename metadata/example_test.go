@@ -8,7 +8,6 @@ import (
 	"log"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/metadata"
@@ -19,6 +18,8 @@ import (
 // session. SameSchema ignores the table IDs and schema versions, which
 // differ between clusters, and compares the structure; Table.SameSchema
 // finds the tables that differ, and ToCQL prints what the expected one is.
+// ToCQL leaves the options a hand-built table does not set, such as
+// gc_grace_seconds, to the server's defaults.
 func ExampleKeyspace_SameSchema() {
 	table := func(id byte, columns ...string) *metadata.Table {
 		t := &metadata.Table{Keyspace: "app", Name: "events", ID: cql.UUID{id}, Version: cql.UUID{id}, Columns: map[string]*metadata.Column{}}
@@ -59,13 +60,18 @@ func ExampleKeyspace_SameSchema() {
 			log.Fatal(err)
 		}
 		fmt.Println("differs:", name)
-		fmt.Println(strings.SplitN(stmt, "\n", 2)[0])
+		fmt.Println(stmt)
 	}
 	// Output:
 	// same schema: true equal: false
 	// same schema: false
 	// differs: events
 	// CREATE TABLE app.events (
+	//     id int PRIMARY KEY,
+	//     body text
+	// ) WITH comment = ''
+	//     AND default_time_to_live = 0
+	//     AND memtable_flush_period_in_ms = 0;
 }
 
 // A subscriber that receives event.ChangeSchemaRefreshed finds what changed
@@ -84,7 +90,7 @@ func ExampleDiff() {
 		},
 	}
 	for _, d := range metadata.Diff(before, after, metadata.DiffOptions{}) {
-		fmt.Println(d.Op, d.Object, d.Name, d.Fields)
+		fmt.Println(d.Op, d.ObjectKind, d.Object, d.Fields)
 	}
 	// Options changed by an operator are no schema change to this check.
 	fmt.Println(len(metadata.Diff(before, after, metadata.DiffOptions{IgnoreOptions: true})))

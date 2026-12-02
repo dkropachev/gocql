@@ -202,7 +202,7 @@ func TestWorkCountsPerf(t *testing.T) {
 			cols := cql.NewColumns(cql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "v", Type: cql.BlobType})
 			hp := testHostPrepared(t, s, cols)
 			for i := 0; i < 1000; i++ {
-				(*implSession.Session)(s).Core().InvalidatePreparedSchema(event.Event{Keyspace: "unrelated", Object: fmt.Sprint(i), ObjectKind: event.ObjectTable})
+				(*implSession.Session)(s).Core().InvalidatePreparedSchema(event.Event{Keyspace: "unrelated", Object: fmt.Sprint(i), ObjectKind: metadata.ObjectTable})
 			}
 			if !hp.InternalEpoch.InternalCurrent() {
 				t.Fatal("unrelated invalidation")

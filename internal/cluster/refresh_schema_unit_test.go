@@ -6,12 +6,14 @@ package cluster
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/event"
 	implMetadata "github.com/scylladb/gocql/v2/internal/metadata"
+	"github.com/scylladb/gocql/v2/metadata"
 )
 
 // TestRefreshSchema checks the single-keyspace refresh Session.RefreshSchema
@@ -65,7 +67,7 @@ func TestRefreshSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 		err = s.RefreshSchema(context.Background(), "ks2")
-		if got := drain(sub); len(got) != 1 || got[0].Change != event.ChangeDropped || got[0].ObjectKind != event.ObjectKeyspace || got[0].Keyspace != "ks2" {
+		if got := drain(sub); len(got) != 1 || got[0].Change != event.ChangeDropped || got[0].ObjectKind != metadata.ObjectKeyspace || got[0].Keyspace != "ks2" {
 			t.Errorf("events %v, want one DROPPED KEYSPACE ks2", got)
 		}
 		if !errors.Is(err, cqlerr.ErrNoKeyspace) || errors.Is(err, implMetadata.InternalErrKeyspaceDoesNotExist) {
@@ -86,6 +88,12 @@ func TestRefreshSchema(t *testing.T) {
 		err := s.RefreshSchema(context.Background(), "")
 		if !errors.As(err, new(*cql.ValidationError)) || !errors.Is(err, cqlerr.ErrNoKeyspace) {
 			t.Errorf("empty keyspace: %v, want a ValidationError wrapping ErrNoKeyspace", err)
+		}
+		// A quoted CQL identifier is no keyspace name: the error points to
+		// metadata.Name, as event.Filter.Keyspace's does.
+		err = s.RefreshSchema(context.Background(), `"MyApp"`)
+		if !errors.As(err, new(*cql.ValidationError)) || !errors.Is(err, cqlerr.ErrNoKeyspace) || !strings.Contains(err.Error(), "metadata.Name") {
+			t.Errorf("quoted keyspace: %v, want a ValidationError wrapping ErrNoKeyspace that names metadata.Name", err)
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()

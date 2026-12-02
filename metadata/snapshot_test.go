@@ -491,9 +491,9 @@ func TestColumnType(t *testing.T) {
 func TestHostByAddrPort(t *testing.T) {
 	a, b, c := cql.UUID{15: 1}, cql.UUID{15: 2}, cql.UUID{15: 3}
 	m, err := routingtest.NewSnapshot(routingtest.Cluster{Hosts: []metadata.HostSnapshot{
-		{HostID: a, Address: netip.MustParseAddrPort("10.0.0.1:9042"), RPCAddress: netip.MustParseAddrPort("10.0.1.1:9042"), BroadcastAddress: netip.MustParseAddr("10.0.2.1")},
-		{HostID: b, Address: netip.MustParseAddrPort("10.0.0.1:19042"), RPCAddress: netip.MustParseAddrPort("10.0.1.2:9142")},
-		{HostID: c, Address: netip.MustParseAddrPort("[::ffff:10.0.0.3]:9042")},
+		{HostID: a, AddrPort: netip.MustParseAddrPort("10.0.0.1:9042"), RPCAddress: netip.MustParseAddrPort("10.0.1.1:9042"), BroadcastAddress: netip.MustParseAddr("10.0.2.1")},
+		{HostID: b, AddrPort: netip.MustParseAddrPort("10.0.0.1:19042"), RPCAddress: netip.MustParseAddrPort("10.0.1.2:9142")},
+		{HostID: c, AddrPort: netip.MustParseAddrPort("[::ffff:10.0.0.3]:9042")},
 	}})
 	if err != nil {
 		t.Fatal(err)

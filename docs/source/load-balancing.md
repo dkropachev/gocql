@@ -420,7 +420,7 @@ Each stage of a request has its own answer:
   `Replica.Target()` pins a request to one of them. A token of a tablet table whose tablet the
   session has not learned yet is `cqlerr.ErrPlacementUnknown`, of
   `KindUnavailable`, since asking again later can succeed;
-  `session.LoadPlacement(ctx, keyspace, table)` reads every tablet of the
+  `session.RefreshPlacement(ctx, keyspace, table)` reads every tablet of the
   table from `system.tablets` and returns a snapshot that holds them.
   `Snapshot.TokenRanges`, `Snapshot.Hosts` and `Snapshot.HostTokens` describe the ring;
   `TokenRanges` also reports whether its ranges are complete, which a tablet

@@ -529,7 +529,7 @@ func snapshotV2HostTokens(s *Core, h *implEndpoint.HostInfo) (metadata.HostSnaps
 	if s != nil {
 		if cfg, ok := s.v2PoolConfig(); ok {
 			if path, _ := connectivity.UnixContact(*cfg); path != "" {
-				out.Address = netip.AddrPort{}
+				out.Address, out.AddrPort = path, netip.AddrPort{}
 			}
 		}
 	}
@@ -596,6 +596,9 @@ func (s *Core) RefreshSchema(ctx context.Context, keyspace string) error {
 	}
 	if keyspace == "" {
 		return &cql.ValidationError{Field: "keyspace", Err: fmt.Errorf("empty keyspace name: %w", cqlerr.ErrNoKeyspace)}
+	}
+	if !settings.IsKeyspaceName(keyspace) {
+		return &cql.ValidationError{Field: "keyspace", Err: fmt.Errorf("%q is not a keyspace name: RefreshSchema takes the internal name, as metadata.Name returns it: %w", keyspace, cqlerr.ErrNoKeyspace)}
 	}
 	if err := ctx.Err(); err != nil {
 		return err

@@ -9,12 +9,13 @@ import (
 	"slices"
 )
 
-// ObjectKind is the kind of schema object a SchemaDiff concerns. Its values
-// are those of event.ObjectKind, so event.ObjectKind(d.Object) names the
-// object as a Schema event does, but for ObjectIndex, which no event names:
-// the server reports an index change as a change of its table. The zero
-// ObjectKind is empty. Later releases may add values, so a switch over them
-// needs a default case.
+// ObjectKind is the kind of schema object a SchemaDiff concerns, or that
+// the Schema event of event.Event.ObjectKind changed. Its values are the
+// server's names, as a SCHEMA_CHANGE event carries them, but for ObjectView,
+// which the driver names when it knows the table is a view, and ObjectIndex,
+// which only a SchemaDiff names: the server reports an index change as a
+// change of its table. The zero ObjectKind is empty. Later releases may add
+// values, so a switch over them needs a default case.
 type ObjectKind string
 
 // The kinds of schema objects.
@@ -68,12 +69,12 @@ type DiffOptions struct {
 //
 // Diff fills it; its zero value names no object.
 type SchemaDiff struct {
-	// Name names the object: the keyspace's name for ObjectKeyspace, the
-	// object's name for a table, view, index or type, and its Signature for
-	// a function or aggregate.
-	Name string
-	// Object is the kind of object.
-	Object ObjectKind
+	// ObjectKind is the kind of object, as event.Event.ObjectKind names it.
+	ObjectKind ObjectKind
+	// Object names the object, as event.Event.Object does: the keyspace's
+	// name for ObjectKeyspace, the object's name for a table, view, index
+	// or type, and its Signature for a function or aggregate.
+	Object string
 	// Op is what happened to it.
 	Op DiffOp
 	// Fields names what differs of a DiffChanged object, by the Go field
@@ -94,7 +95,7 @@ type SchemaDiff struct {
 // Keyspace fields. opts leaves out more.
 //
 // The keyspace itself comes first, when it differs, then the types, tables,
-// views, indexes, functions and aggregates, each sorted by Name. A nil a
+// views, indexes, functions and aggregates, each sorted by Object. A nil a
 // gives one DiffCreated of b's keyspace, and a nil b one DiffDropped of a's;
 // two nil keyspaces, and two the comparison finds the same, give nil.
 //
@@ -106,9 +107,9 @@ func Diff(a, b *Keyspace, opts DiffOptions) []SchemaDiff {
 	case a == nil && b == nil:
 		return nil
 	case a == nil:
-		return []SchemaDiff{{Object: ObjectKeyspace, Name: b.Name, Op: DiffCreated}}
+		return []SchemaDiff{{ObjectKind: ObjectKeyspace, Object: b.Name, Op: DiffCreated}}
 	case b == nil:
-		return []SchemaDiff{{Object: ObjectKeyspace, Name: a.Name, Op: DiffDropped}}
+		return []SchemaDiff{{ObjectKind: ObjectKeyspace, Object: a.Name, Op: DiffDropped}}
 	}
 	var out []SchemaDiff
 	var fields []string
@@ -122,7 +123,7 @@ func Diff(a, b *Keyspace, opts DiffOptions) []SchemaDiff {
 		fields = append(fields, "DurableWrites")
 	}
 	if fields != nil {
-		out = append(out, SchemaDiff{Object: ObjectKeyspace, Name: b.Name, Op: DiffChanged, Fields: fields})
+		out = append(out, SchemaDiff{ObjectKind: ObjectKeyspace, Object: b.Name, Op: DiffChanged, Fields: fields})
 	}
 	out = diffMaps(out, ObjectType, a.Types, b.Types, diffType)
 	out = diffMaps(out, ObjectTable, a.Tables, b.Tables, func(x, y *Table) []string { return diffTable(x, y, opts) })
@@ -161,16 +162,16 @@ func diffMaps[T any](out []SchemaDiff, kind ObjectKind, a, b map[string]*T, fiel
 		y, inB := b[name]
 		switch {
 		case !inB:
-			out = append(out, SchemaDiff{Object: kind, Name: name, Op: DiffDropped})
+			out = append(out, SchemaDiff{ObjectKind: kind, Object: name, Op: DiffDropped})
 		case !inA:
-			out = append(out, SchemaDiff{Object: kind, Name: name, Op: DiffCreated})
+			out = append(out, SchemaDiff{ObjectKind: kind, Object: name, Op: DiffCreated})
 		case x == nil || y == nil:
 			if x != y {
-				out = append(out, SchemaDiff{Object: kind, Name: name, Op: DiffChanged, Fields: []string{"nil"}})
+				out = append(out, SchemaDiff{ObjectKind: kind, Object: name, Op: DiffChanged, Fields: []string{"nil"}})
 			}
 		default:
 			if fields := fieldsOf(x, y); fields != nil {
-				out = append(out, SchemaDiff{Object: kind, Name: name, Op: DiffChanged, Fields: fields})
+				out = append(out, SchemaDiff{ObjectKind: kind, Object: name, Op: DiffChanged, Fields: fields})
 			}
 		}
 	}
@@ -209,7 +210,7 @@ func (f *fieldDiff) columns(a, b map[string]*Column, aPK, bPK, aCK, bCK, aAll, b
 func diffTable(a, b *Table, opts DiffOptions) []string {
 	var f fieldDiff
 	f.columns(a.Columns, b.Columns, a.PartitionKey, b.PartitionKey, a.ClusteringColumns, b.ClusteringColumns, a.OrderedColumns, b.OrderedColumns)
-	f.add("Flags", slices.Equal(a.Flags, b.Flags))
+	f.add("Flags", a.Flags == b.Flags)
 	f.add("Options", opts.IgnoreOptions || a.Options.sameOptions(&b.Options))
 	f.add("Extensions", opts.IgnoreExtensions || maps.EqualFunc(a.Extensions, b.Extensions, bytes.Equal))
 	return f
