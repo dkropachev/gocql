@@ -4,7 +4,6 @@
 package cql
 
 import (
-	"fmt"
 	"go/token"
 	"reflect"
 	"sync"
@@ -84,7 +83,7 @@ func (s *streamDeriver) streamTag(typ reflect.Type, tag structmap.FieldTag) (str
 		return tag.Stream, nil
 	}
 	if token.IsIdentifier(tag.Codec) && !builtinTag(tag.Codec) && !s.named[tag.Codec] {
-		return "", fmt.Errorf("codec %q is not a built-in codec", tag.Codec)
+		return "", typeValidation("tag", "codec %q is not a built-in codec", tag.Codec)
 	}
 	if tag.Stream != "" {
 		return tag.Stream, nil
@@ -95,7 +94,7 @@ func (s *streamDeriver) streamTag(typ reflect.Type, tag structmap.FieldTag) (str
 	if _, ok := s.options[typ]; ok {
 		return "", nil
 	}
-	return "", fmt.Errorf("codec %q has no stream decoder, and StreamRowOf does not ignore it; add a `stream=` tag naming the field's stream decoder, or pass cql.WithStreamDecoder for %s", tag.Codec, typ)
+	return "", typeValidation("tag", "codec %q has no stream decoder, and StreamRowOf does not ignore it; add a `stream=` tag naming the field's stream decoder, or pass cql.WithStreamDecoder for %s", tag.Codec, typ)
 }
 
 // checkStreamTag fails for a `stream=` tag that is a bare name but not a
@@ -107,7 +106,7 @@ func checkStreamTag(tag structmap.FieldTag) error {
 	if tag.Stream == "" || !token.IsIdentifier(tag.Stream) || streamNames()[tag.Stream] {
 		return nil
 	}
-	return fmt.Errorf("stream %q is not a built-in stream decoder; a `stream=` tag names one without its Stream prefix, as stream=TextBytes names cql.StreamTextBytes", tag.Stream)
+	return typeValidation("tag", "stream %q is not a built-in stream decoder; a `stream=` tag names one without its Stream prefix, as stream=TextBytes names cql.StreamTextBytes", tag.Stream)
 }
 
 func (s *streamDeriver) resolve(typ reflect.Type, stream string) (func(string, uintptr) StreamOutputField[erasedBase], error) {

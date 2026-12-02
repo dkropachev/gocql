@@ -198,9 +198,9 @@ func (Address) CQLFields() cql.StructFields[Address] {
 
 // CQLCodec returns the codec that maps Address as a UDT, matched by field
 // names, which struct mappings use for fields of type Address, *Address, []Address
-// and map values of Address. Pass
+// and map values of Address. Generate it with -udt=Address=keyspace.name, or pass
 // cql.WithCodec(cql.UDTCodec(cql.ParamsOf[Address](), cql.RowOf[Address](), cql.UDTName(keyspace, name)))
-// to a mapping to check the UDT's name too.
+// to a mapping, to check the UDT's name too.
 func (Address) CQLCodec() cql.Codec[Address] { return cqlgenUDTAddress() }
 
 var _ cql.CodecProvider[Address] = Address{}

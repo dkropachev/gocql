@@ -46,6 +46,42 @@ if err != nil { return err }
 fmt.Println(found, name)
 ```
 
+Structs map by column name: `cql.ParamsOf` binds a struct's fields and
+`cql.RowOf` decodes a row into one, each field to the column its `cql` tag
+names, or its name in snake_case. They reflect the struct once, when the
+mapping is built; `cmd/cqlgen` generates the same mapping as source, which
+they then use instead:
+
+```go
+//go:generate go run github.com/scylladb/gocql/v2/cmd/cqlgen -type=User
+
+type User struct {
+    ID    cql.UUID `cql:"id"`
+    Name  string   `cql:"name"`
+    Email string   `cql:"email,notnull"`
+    Tags  []string // the column tags
+}
+
+insert, err := session.Prepare(ctx, cql.Write(
+    "INSERT INTO app.users (id, name, email, tags) VALUES (?, ?, ?, ?)",
+    cql.ParamsOf[User]()))
+if err != nil { return err }
+if _, err := insert.Exec(ctx, User{ID: id, Name: "Ada", Email: "ada@example.com"}); err != nil {
+    return err
+}
+
+byID, err := session.Prepare(ctx, cql.Select(
+    "SELECT id, name, email, tags FROM app.users WHERE id = ?",
+    cql.OneParamOf[cql.UUID](), cql.RowOf[User]()))
+if err != nil { return err }
+var user User
+found, _, err := byID.One(ctx, id, &user)
+```
+
+`cql.CheckMapping` reports a mapping's tag or field type errors without a
+cluster, and `cql.EncodeParams` and `cql.DecodeRow` run a mapping over
+`cql.Value`s, for a unit test.
+
 `Exec` handles statements with no result columns. Read rows with `One` for a
 single row and `Each` to visit every row: both leave nothing to close. `Exec`
 and `Each` return `(Result, error)` and `One` returns `(bool, Result, error)`;
@@ -56,7 +92,7 @@ warnings, trace IDs or custom payload. A nil `Params` or
 canonical string/JSON/text formatting and timestamp extraction. Use
 `cql.TimeUUIDFromUUID` or `cql.ParseTimeUUID` for checked external input.
 `cql.StringCodec` decodes text into an owned `string`; `cql.TextViewCodec` decodes
-a `cql.Text` view of the response without copying. `Params`/`Row` compose typed struct mappings, while `cql.DynamicRows` and
+a `cql.Text` view of the response without copying. `cql.Params` and `cql.Row` build a mapping from explicit fields, while `cql.DynamicRows` and
 `cql.DynamicParams` support metadata-driven applications. Custom codecs compile
 against immutable `DataType`/`Columns` metadata; execution does not infer codecs
 from arbitrary Go values; `cql.ScalarCodec` and `cql.TextMarshalerCodec` build a

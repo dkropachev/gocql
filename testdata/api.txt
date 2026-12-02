@@ -290,6 +290,7 @@ package cql
 	func cql.BigIntValue(n int64) cql.Value
 	func cql.BinaryMarshalerCodec[T any, PT interface{*T; encoding.BinaryMarshaler; encoding.BinaryUnmarshaler}]() cql.Codec[T]
 	func cql.Bind[T any](v T) cql.BindValue[T]
+	func cql.BindDecoder[T any](base cql.Decoder[T]) cql.Decoder[cql.BindValue[T]]
 	func cql.BindEncoder[T any](base cql.Encoder[T]) cql.Encoder[cql.BindValue[T]]
 	func cql.BindNull[T any]() cql.BindValue[T]
 	func cql.BindUnset[T any]() cql.BindValue[T]
@@ -478,6 +479,7 @@ package cql
 		cql.EmptyParams method (T) Compile(columns cql.Columns) (cql.CompiledParams[cql.EmptyParams], error)
 	type cql.EmptyRow struct
 	func cql.EmptyValue(t cql.DataType) cql.Value
+	func cql.EncodeParams[P any](enc cql.ParamEncoder[P], markers cql.Columns, v P) ([]cql.ValueField, error)
 	type cql.Encoder[T any] interface
 		cql.Encoder method CheckType(cql.DataType) error
 		cql.Encoder method Encode(*cql.ValueWriter, T) error

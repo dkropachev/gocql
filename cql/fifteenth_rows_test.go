@@ -79,7 +79,7 @@ func (fifteenthMissing) CQLFields() StructFields[fifteenthMissing] {
 	}
 }
 
-// fifteenthBind has a parameter-only field, which Columns omits.
+// fifteenthBind has a BindValue field, which Columns decodes with BindDecoder.
 type fifteenthBind struct {
 	A int32
 	B BindValue[int32]
@@ -91,7 +91,10 @@ func (fifteenthBind) CQLFields() StructFields[fifteenthBind] {
 			Param("a", Int32Codec, func(v fifteenthBind) int32 { return v.A }),
 			Param("b", BindEncoder(Int32Codec), func(v fifteenthBind) BindValue[int32] { return v.B }),
 		},
-		Columns: []OutputField[fifteenthBind]{Column("a", Int32Codec, func(v *fifteenthBind) *int32 { return &v.A })},
+		Columns: []OutputField[fifteenthBind]{
+			Column("a", Int32Codec, func(v *fifteenthBind) *int32 { return &v.A }),
+			Column("b", BindDecoder(Int32Codec), func(v *fifteenthBind) *BindValue[int32] { return &v.B }),
+		},
 	}
 }
 
@@ -209,8 +212,8 @@ func TestOneColumnOfNull(t *testing.T) {
 	if err := CheckMapping(OneColumnOf[string](UDTName("ks", "t"))); err == nil {
 		t.Fatal("OneColumnOf[string](UDTName) accepted")
 	}
-	if err := CheckMapping(OneColumnOf[BindValue[int32]]()); err == nil {
-		t.Fatal("OneColumnOf of a parameter-only type accepted")
+	if err := CheckMapping(OneColumnOf[BindValue[int32]]()); err != nil {
+		t.Fatalf("OneColumnOf of a BindValue: %v", err)
 	}
 }
 
@@ -279,7 +282,7 @@ func TestMappingErrorsNameGoField(t *testing.T) {
 	if !errors.As(err, &cerr) || cerr.GoField != "" {
 		t.Fatalf("explicit: %v", err)
 	}
-	if got := (&CodecError{Err: ErrNull, Column: "c", Index: 2, Stage: CodecStageDecode, GoField: "main.T.C"}).Error(); got != "gocql: decode column 2 (c), field main.T.C: "+ErrNull.Error() {
+	if got := (&CodecError{Err: ErrNull, Column: "c", Index: 2, Stage: CodecStageDecode, GoField: "main.T.C"}).Error(); got != "gocql: decode column 2 (c), field main.T.C: value is null" {
 		t.Fatalf("Error = %q", got)
 	}
 }

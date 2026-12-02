@@ -39,7 +39,8 @@ func builtinFieldTypes() []structmap.BuiltinFieldType {
 // ignore it:
 //
 //   - WithCodec and WithNamedCodec: ParamsOf, RowOf and CodecOf.
-//   - WithEncoder and NilAsUnset: ParamsOf.
+//   - WithEncoder: ParamsOf and OneParamOf.
+//   - NilAsUnset: ParamsOf.
 //   - WithDecoder: RowOf and CodecOf.
 //   - ReuseBuffers: RowOf.
 //   - NullAsError: RowOf, StreamRowOf and CodecOf.
@@ -71,9 +72,15 @@ const (
 	targetRows
 	targetStream
 	targetUDTValue // UDTCodec, UDTEncoder, UDTDecoder and StreamUDT
-	targetValue    // CodecOf, OneParamOf and OneColumnOf
+	targetCodecOf
+	targetOneParam  // OneParamOf
+	targetOneColumn // OneColumnOf
+
+	// targetValue is CodecOf, OneParamOf and OneColumnOf.
+	targetValue = targetCodecOf | targetOneParam | targetOneColumn
 )
 
+// String names the constructor a target is, for an option it rejects.
 func (t structTarget) String() string {
 	switch t {
 	case targetParams:
@@ -84,6 +91,10 @@ func (t structTarget) String() string {
 		return "StreamRowOf"
 	case targetUDTValue:
 		return "UDTCodec, UDTEncoder, UDTDecoder or StreamUDT"
+	case targetOneParam:
+		return "OneParamOf"
+	case targetOneColumn:
+		return "OneColumnOf"
 	default:
 		return "CodecOf"
 	}
@@ -265,7 +276,7 @@ func (f erasedColumn[R]) directRowOp() (rowOp[R], bool) {
 // address as the erasedBase address the field expects.
 func erasedStreamColumn[R any](field StreamOutputField[erasedBase]) StreamOutputField[R] {
 	inner := field.streamDeclaration()
-	return &streamOutputField[R]{loc: inner.loc,
+	return &streamOutputField[R]{loc: inner.loc, decoder: inner.decoder,
 		resetMissing: *(*func(*R))(unsafe.Pointer(&inner.resetMissing)),
 		compile: func(typ DataType) (streamFieldPlan[R], error) {
 			plan, err := inner.compile(typ)
@@ -316,7 +327,7 @@ func (o codecOption[V]) option() (string, structTarget) {
 	case o.dec != nil:
 		return o.name, targetRows | targetValue
 	}
-	return o.name, targetParams
+	return o.name, targetParams | targetOneParam
 }
 
 func (o codecOption[V]) apply(c *structOptionSet) {
@@ -334,7 +345,7 @@ func (o codecOption[V]) apply(c *structOptionSet) {
 
 // WithCodec maps the struct's fields of type V with codec, and V wherever a
 // field's type is derived from it: []V and [N]V (a list, set or vector), *V,
-// Nullable[V], BindValue[V] (a parameter only), Pair members, map keys and
+// Nullable[V], BindValue[V], Pair members, map keys and
 // values, and nested forms such as [][]V or map[string][]V. Use it for a type
 // with no built-in codec and no CQLCodec method, such as a UDT from another
 // package, or to replace V's default. V is inferred from codec, as in
@@ -391,7 +402,7 @@ func WithNamedCodec[V any](name string, codec Codec[V]) StructOption {
 
 // WithEncoder maps the parameter fields whose type is V, or derived from V,
 // with encoder, for a type that is only ever bound, as WithCodec does for
-// both directions. Only ParamsOf applies it.
+// both directions. ParamsOf and OneParamOf apply it.
 func WithEncoder[V any](encoder Encoder[V]) StructOption {
 	return codecOption[V]{enc: encoder, name: "WithEncoder"}
 }
@@ -596,19 +607,13 @@ func goFieldNames(n int, index map[string]int, goNames map[string]string) []stri
 
 // checkGeneratedNames fails when a generated mapping's names differ from
 // those reflection gives P's fields, by their tags or in snake_case: a name
-// with no field, a field with no name, except in Columns and StreamColumns
-// for a field that only binds parameters, such as a BindValue, or a field
-// given twice. Such a mapping is stale, generated before a tag or a field
-// changed.
+// with no field, a field with no name, or a field given twice. Such a
+// mapping is stale, generated before a tag or a field changed.
 func checkGeneratedNames[P any](fields StructFields[P]) error {
 	t := reflect.TypeFor[P]()
 	reflected := map[string]bool{}
-	paramOnly := map[string]bool{}
 	if err := eachStructField(t, func(sf reflect.StructField, tag structmap.FieldTag) error {
 		reflected[tag.Column] = true
-		if bindValueType(sf.Type) {
-			paramOnly[tag.Column] = true
-		}
 		return nil
 	}); err != nil {
 		return err
@@ -616,7 +621,7 @@ func checkGeneratedNames[P any](fields StructFields[P]) error {
 	stale := func(format string, args ...any) error {
 		return typeValidation("CQLFields", "CQLFields of %s does not match its fields' tags: %s; rerun cqlgen", t, fmt.Sprintf(format, args...))
 	}
-	check := func(list string, n int, loc func(int) (fieldLocation, bool), skip map[string]bool) error {
+	check := func(list string, n int, loc func(int) (fieldLocation, bool)) error {
 		seen := map[string]bool{}
 		for i := range n {
 			l, ok := loc(i)
@@ -632,7 +637,7 @@ func checkGeneratedNames[P any](fields StructFields[P]) error {
 			seen[l.name] = true
 		}
 		for name := range reflected {
-			if !seen[name] && !skip[name] {
+			if !seen[name] {
 				return stale("%s has no %q", list, name)
 			}
 		}
@@ -644,7 +649,7 @@ func checkGeneratedNames[P any](fields StructFields[P]) error {
 				return fieldLocation{}, false
 			}
 			return fields.Params[i].location(), true
-		}, nil); err != nil {
+		}); err != nil {
 			return err
 		}
 	}
@@ -654,7 +659,7 @@ func checkGeneratedNames[P any](fields StructFields[P]) error {
 				return fieldLocation{}, false
 			}
 			return fields.Columns[i].location(), true
-		}, paramOnly); err != nil {
+		}); err != nil {
 			return err
 		}
 	}
@@ -664,17 +669,11 @@ func checkGeneratedNames[P any](fields StructFields[P]) error {
 				return fieldLocation{}, false
 			}
 			return fields.StreamColumns[i].streamDeclaration().loc, true
-		}, paramOnly); err != nil {
+		}); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// bindValueType reports whether t is a BindValue, which only binds
-// parameters.
-func bindValueType(t reflect.Type) bool {
-	return t.Kind() == reflect.Struct && t.PkgPath() == reflect.TypeFor[BindValue[int]]().PkgPath() && strings.HasPrefix(t.Name(), "BindValue[")
 }
 
 // derivesFrom reports whether a field of type t is derived from a type that
@@ -760,7 +759,7 @@ func reflectParams[P any](config structConfig[P]) (ParamEncoder[P], error) {
 	for i, f := range fields {
 		param, err := nilUnsetParam(f.entry.param(f.tag.Column, f.sf.Offset), f.sf, f.tag, config.nilUnset)
 		if err != nil {
-			return nil, fmt.Errorf("gocql: struct mapping of %s: field %s: %w", reflect.TypeFor[P](), f.sf.Name, err)
+			return nil, structFieldError(reflect.TypeFor[P](), f.sf.Name, "tag", err)
 		}
 		params[i] = typedParam[P]{InputField: param, goType: f.sf.Type}
 		goFields[i] = f.sf.Name
@@ -779,7 +778,7 @@ func reflectRow[R any](config structConfig[R]) (rowCodec[R], error) {
 	for i, f := range fields {
 		goFields[i] = f.sf.Name
 		if f.entry.column == nil {
-			return rowCodec[R]{}, fmt.Errorf("gocql: struct mapping of %s: field %s: type %s only binds parameters", reflect.TypeFor[R](), f.sf.Name, f.sf.Type)
+			return rowCodec[R]{}, structFieldError(reflect.TypeFor[R](), f.sf.Name, "type", fmt.Errorf("type %s only binds parameters", f.sf.Type))
 		}
 		columns[i] = f.entry.column(f.tag.Column, f.sf.Offset)
 		if nullAsZero(f.tag, config.nullError) {
@@ -884,7 +883,7 @@ func nilUnsetParam[P any](field InputField[P], sf reflect.StructField, tag struc
 	case reflect.Pointer, reflect.Map, reflect.Slice:
 	default:
 		if tag.NilUnset {
-			return nil, fmt.Errorf("nilunset on a field of type %s, which cannot be nil", sf.Type)
+			return nil, typeValidation("tag", "nilunset on a field of type %s, which cannot be nil", sf.Type)
 		}
 		return field, nil
 	}
@@ -1232,8 +1231,10 @@ func Types(opts ...StructOption) StructOption {
 
 // eachStructField calls fn for each mapped field of struct t, in order. The
 // fields of a struct embedded by value are mapped as if declared in t, with
-// their offset from t and a dotted Name; see ResolveFieldConflicts.
+// their offset from t and a dotted Name; see ResolveFieldConflicts. A field
+// it cannot map, or an error of fn, is a structFieldError.
 func eachStructField(t reflect.Type, fn func(reflect.StructField, structmap.FieldTag) error) error {
+	root := t
 	var fields []reflect.StructField
 	var candidates []structmap.FieldCandidate
 	var tags []structmap.FieldTag
@@ -1243,9 +1244,14 @@ func eachStructField(t reflect.Type, fn func(reflect.StructField, structmap.Fiel
 			sf := t.Field(i)
 			path := prefix + sf.Name
 			if sf.Anonymous {
-				embed, err := structmap.EmbeddedField(sf.Name, sf.Tag, sf.Type.Kind() == reflect.Pointer, sf.Type.Kind() == reflect.Struct)
+				pointer := sf.Type.Kind() == reflect.Pointer
+				embed, err := structmap.EmbeddedField(sf.Name, sf.Tag, pointer, sf.Type.Kind() == reflect.Struct)
 				if err != nil {
-					return nestedErr(err, "struct mapping of %s", t)
+					problem := "tag"
+					if pointer {
+						problem = "type"
+					}
+					return structFieldError(root, path, problem, err)
 				}
 				if embed == structmap.EmbedSkip {
 					continue
@@ -1259,7 +1265,7 @@ func eachStructField(t reflect.Type, fn func(reflect.StructField, structmap.Fiel
 			}
 			tag, ok, err := structmap.ParseFieldTag(sf.Name, sf.IsExported(), sf.Tag)
 			if err != nil {
-				return nestedErr(err, "struct mapping of %s", t)
+				return structFieldError(root, path, "tag", err)
 			}
 			if !ok {
 				continue
@@ -1276,14 +1282,41 @@ func eachStructField(t reflect.Type, fn func(reflect.StructField, structmap.Fiel
 	}
 	keep, err := structmap.ResolveFieldConflicts(candidates)
 	if err != nil {
-		return nestedErr(err, "struct mapping of %s", t)
+		var conflict *structmap.ConflictError
+		path := ""
+		if errors.As(err, &conflict) {
+			path = conflict.Second
+		}
+		return structFieldError(t, path, "tag", err)
 	}
 	for _, i := range keep {
 		if err := fn(fields[i], tags[i]); err != nil {
-			return nestedErr(err, "struct mapping of %s: field %s", t, fields[i].Name)
+			return structFieldError(t, fields[i].Name, "type", err)
 		}
 	}
 	return nil
+}
+
+// structFieldError is the failure to map field path of struct t, such as a
+// bad tag or a type without a codec: a CodecError of CodecStageCompile with
+// Index -1 that names the field in GoField, whose Err is a ValidationError
+// with Field problem, "tag" or "type", unless err holds one already. The
+// CodecError of a nested struct's field, such as a UDT field's, is returned
+// as it is: it names the innermost field that failed.
+func structFieldError(t reflect.Type, path, problem string, err error) error {
+	var nested *CodecError
+	if errors.As(err, &nested) && nested.Index < 0 && nested.Column == "" && nested.Stage == CodecStageCompile && nested.GoField != "" {
+		return nested
+	}
+	var invalid *ValidationError
+	if !errors.As(err, &invalid) {
+		err = &ValidationError{Field: problem, Err: err}
+	}
+	goField := t.String()
+	if path != "" {
+		goField += "." + path
+	}
+	return &CodecError{Stage: CodecStageCompile, Index: -1, GoField: goField, Err: err}
 }
 
 // resolveStreamField picks a streamed field's decoder: a built-in named by
@@ -1308,7 +1341,7 @@ func resolveStreamField[E interface {
 		if entry, ok := options[typ]; ok {
 			return entry, nil
 		}
-		return zero, fmt.Errorf("stream %q is not a built-in stream decoder for %s; a `stream=` tag names a decoder without its Stream prefix, as stream=TextBytes names cql.StreamTextBytes, or pass cql.WithStreamDecoder for %s", codec, typ, typ)
+		return zero, typeValidation("tag", "stream %q is not a built-in stream decoder for %s; a `stream=` tag names a decoder without its Stream prefix, as stream=TextBytes names cql.StreamTextBytes, or pass cql.WithStreamDecoder for %s", codec, typ, typ)
 	}
 	if entry, ok := options[typ]; ok {
 		return entry, nil

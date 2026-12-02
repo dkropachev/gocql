@@ -58,6 +58,7 @@ var documentedValidationFields = []string{
 	"dialect",
 	"options",
 	"ref",
+	"tag",
 	"type",
 }
 

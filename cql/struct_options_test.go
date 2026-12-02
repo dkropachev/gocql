@@ -102,7 +102,7 @@ func TestBindValueFields(t *testing.T) {
 	if _, err := ParamsOf[bindRow]().Compile(columns); err == nil || !strings.Contains(err.Error(), "maps a UDT or a tuple") {
 		t.Fatalf("ParamsOf without a codec for the point: %v", err)
 	}
-	if err := mappingErr(RowOf[bindRow](WithCodec(Codec[structPoint](pointCodec{})))); err == nil || !strings.Contains(err.Error(), "only binds parameters") {
+	if err := mappingErr(RowOf[bindRow](WithCodec(Codec[structPoint](pointCodec{})))); err != nil {
 		t.Fatalf("RowOf of a BindValue field: %v", err)
 	}
 }

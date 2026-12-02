@@ -181,25 +181,42 @@ type CodecError struct {
 	// DynamicRow.At reports the position in the DynamicRow, which is the
 	// right-hand part of the row when it is decoded by PairRows. It is -1,
 	// with Column empty, for a failure of the whole row or parameter set,
-	// such as a ConvertRows or ConvertParams mapping.
+	// such as a ConvertRows or ConvertParams mapping, and for a struct
+	// mapping's field that does not map whatever the columns, such as one
+	// with a bad tag or a type without a codec: then Stage is
+	// CodecStageCompile, GoField names the field and Err holds a
+	// ValidationError whose Field is "tag" or "type", or the option's name.
 	Index int
 }
 
-// Error names the stage, the column's index and name, or the row or
-// parameters for an Index of -1, the member's path, the Go field and the
-// failure.
+// Error names the stage, the column's index and name, or for an Index of -1
+// the Go field, or else the row or parameters, the member's path, the Go
+// field and the failure, whose own "gocql: " prefix it drops.
 func (e *CodecError) Error() string {
+	cause := nestedErrorText(e.Err)
 	if e.Index < 0 && e.Column == "" {
+		if e.GoField != "" {
+			return fmt.Sprintf("gocql: %s field %s%s: %s", e.Stage, e.GoField, e.Path, cause)
+		}
 		what := "row"
 		if e.Stage == CodecStageEncode {
 			what = "parameters"
 		}
-		return fmt.Sprintf("gocql: %s %s%s: %v", e.Stage, what, e.Path, e.Err)
+		return fmt.Sprintf("gocql: %s %s%s: %s", e.Stage, what, e.Path, cause)
 	}
 	if e.GoField != "" {
-		return fmt.Sprintf("gocql: %s column %d (%s)%s, field %s: %v", e.Stage, e.Index, e.Column, e.Path, e.GoField, e.Err)
+		return fmt.Sprintf("gocql: %s column %d (%s)%s, field %s: %s", e.Stage, e.Index, e.Column, e.Path, e.GoField, cause)
 	}
-	return fmt.Sprintf("gocql: %s column %d (%s)%s: %v", e.Stage, e.Index, e.Column, e.Path, e.Err)
+	return fmt.Sprintf("gocql: %s column %d (%s)%s: %s", e.Stage, e.Index, e.Column, e.Path, cause)
+}
+
+// nestedErrorText returns err's message without its "gocql: " prefix, for
+// an enclosing message that starts with its own, or "<nil>".
+func nestedErrorText(err error) string {
+	if err == nil {
+		return "<nil>"
+	}
+	return strings.TrimPrefix(err.Error(), "gocql: ")
 }
 
 // withGoField returns err naming goField, the Go field of a struct mapping,

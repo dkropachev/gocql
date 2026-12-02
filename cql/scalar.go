@@ -998,6 +998,64 @@ func BindEncoder[T any](base Encoder[T]) Encoder[BindValue[T]] {
 	return bindEncoder[T]{base: base}
 }
 
+// BindDecoder wraps base to decode a value as Bind(v) and NULL as
+// BindNull, so a struct whose BindValue fields ParamsOf binds reads back
+// through RowOf; a cell is never UNSET, so only a field whose column is not
+// selected stays UNSET, BindValue's zero value.
+func BindDecoder[T any](base Decoder[T]) Decoder[BindValue[T]] {
+	return bindDecoder[T]{inner: nullableDecoder[T]{base: base}}
+}
+
+// bindDecoder decodes a BindValue as the Nullable its inner decoder
+// decodes.
+type bindDecoder[T any] struct{ inner Decoder[Nullable[T]] }
+
+func bindOf[T any](n Nullable[T]) BindValue[T] {
+	if n.Valid {
+		return Bind(n.Value)
+	}
+	return BindNull[T]()
+}
+
+func nullableOf[T any](b BindValue[T]) Nullable[T] {
+	return Nullable[T]{Value: b.value, Valid: b.state == bindPresent}
+}
+
+func (c bindDecoder[T]) CheckType(t DataType) error { return c.inner.CheckType(t) }
+func (c bindDecoder[T]) Decode(r ValueReader) (BindValue[T], error) {
+	n, err := c.inner.Decode(r)
+	if err != nil {
+		return BindValue[T]{}, err
+	}
+	return bindOf(n), nil
+}
+func (c bindDecoder[T]) Clone(v BindValue[T]) BindValue[T] {
+	if v.state != bindPresent {
+		return BindValue[T]{state: v.state}
+	}
+	return bindOf(c.inner.Clone(nullableOf(v)))
+}
+
+// DecodeNull returns BindNull.
+func (c bindDecoder[T]) DecodeNull(DataType) (BindValue[T], error) { return BindNull[T](), nil }
+
+func (c bindDecoder[T]) compileValueDecoder(t DataType) (Decoder[BindValue[T]], error) {
+	inner, err := compileValueDecoder(c.inner, t)
+	if err != nil {
+		return nil, err
+	}
+	c.inner = inner
+	return c, nil
+}
+
+func (c bindDecoder[T]) detachValue(dst *BindValue[T]) {
+	if dst.state == bindPresent {
+		n := nullableOf(*dst)
+		detachValue(c.inner, &n)
+		*dst = bindOf(n)
+	}
+}
+
 type bindEncoder[T any] struct {
 	base Encoder[T]
 	typ  DataType

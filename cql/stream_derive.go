@@ -393,15 +393,19 @@ func (p streamDerivedPointerPlan) DecodeInto(r *StreamValueReader, dst *erasedBa
 }
 
 // streamDerivedNullable decodes a Nullable[E], NULL as invalid, as
-// StreamNullable does.
+// StreamNullable does, or a BindValue[E], NULL as BindNull. Both hold the
+// value first and a one-byte state at valid: 0 when reset (invalid, or
+// UNSET), 1 for a value (Valid, or bindPresent) and null for NULL.
 type streamDerivedNullable struct {
 	elem  StreamDecoder[erasedBase]
-	valid uintptr // the offset of Valid
+	valid uintptr // the offset of Valid, or of BindValue's state
+	null  uint8   // the state of NULL: 0 for Nullable, bindNull for BindValue
 }
 type streamDerivedNullablePlan struct {
 	plan  CompiledStreamValue[erasedBase]
 	ctyp  DataType
 	valid uintptr
+	null  uint8
 }
 
 func (c streamDerivedNullable) Compile(t DataType) (CompiledStreamValue[erasedBase], error) {
@@ -409,19 +413,29 @@ func (c streamDerivedNullable) Compile(t DataType) (CompiledStreamValue[erasedBa
 	if err != nil {
 		return nil, err
 	}
-	return streamDerivedNullablePlan{valid: c.valid, ctyp: t, plan: p}, nil
+	plan := streamDerivedNullablePlan{valid: c.valid, null: c.null, ctyp: t, plan: p}
+	if c.null != 0 {
+		return streamDerivedBindPlan{plan}, nil
+	}
+	return plan, nil
 }
+
+// streamDerivedBindPlan is the plan of a BindValue, which decodes NULL as
+// BindNull rather than reset, so a struct mapping passes NULL to it.
+type streamDerivedBindPlan struct{ streamDerivedNullablePlan }
+
+func (streamDerivedBindPlan) decodesNull() {}
 func (c streamDerivedNullable) Reset(dst *erasedBase) {
 	if dst != nil {
 		// Value is Nullable's first field, at the value's address.
 		c.elem.Reset(dst)
-		*(*bool)(unsafe.Add(unsafe.Pointer(dst), c.valid)) = false
+		*(*uint8)(unsafe.Add(unsafe.Pointer(dst), c.valid)) = 0
 	}
 }
 func (p streamDerivedNullablePlan) Reset(dst *erasedBase) {
 	if dst != nil {
 		p.plan.Reset(dst)
-		*(*bool)(unsafe.Add(unsafe.Pointer(dst), p.valid)) = false
+		*(*uint8)(unsafe.Add(unsafe.Pointer(dst), p.valid)) = 0
 	}
 }
 func (p streamDerivedNullablePlan) DecodeInto(r *StreamValueReader, dst *erasedBase) error {
@@ -436,12 +450,13 @@ func (p streamDerivedNullablePlan) DecodeInto(r *StreamValueReader, dst *erasedB
 	}
 	p.Reset(dst)
 	if r.state == CellNull {
+		*(*uint8)(unsafe.Add(unsafe.Pointer(dst), p.valid)) = p.null
 		return r.RequireEnd()
 	}
 	if err := p.plan.DecodeInto(r, dst); err != nil {
 		return err
 	}
-	*(*bool)(unsafe.Add(unsafe.Pointer(dst), p.valid)) = true
+	*(*uint8)(unsafe.Add(unsafe.Pointer(dst), p.valid)) = 1
 	return nil
 }
 
@@ -588,6 +603,14 @@ func (s *streamDeriver) value(field, typ reflect.Type, kind Kind, leaf *streamLe
 			return nil, err
 		}
 		return streamDerivedNullable{valid: valid.Offset, elem: elem}, nil
+	case genericOf(typ, bindName) && field == typ:
+		// A BindValue reads back as RowOf reads it: a value as Bind(v),
+		// NULL as BindNull, and a column not selected as UNSET.
+		elem, err := s.value(field, typ.Field(0).Type, anySequence, leaf)
+		if err != nil {
+			return nil, err
+		}
+		return streamDerivedNullable{valid: typ.Field(1).Offset, null: uint8(bindNull), elem: elem}, nil
 	}
 	switch typ.Kind() {
 	case reflect.Array:

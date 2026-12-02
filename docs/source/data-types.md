@@ -249,7 +249,8 @@ a `codec=` tag without one as the tag of the same decoder, and `RowOf` and
 reflection rejects it rather than ignore it, unless
 `cql.WithNamedCodec("geo.PointCodec", geo.PointCodec)` names it, which then
 applies to the leaves of type `V` it maps, as a built-in tag does. A `BindValue[V]` field binds a `V`, NULL or UNSET;
-it only binds parameters, so `RowOf` rejects it, and it is only ever a
+`RowOf` and `StreamRowOf` read it back, a value as `Bind(v)` and NULL as
+`BindNull` (`cql.BindDecoder`), a column not selected staying UNSET, and it is only ever a
 field's own type. `cql.Bind(v)`, `cql.BindNull[T]()` and `cql.BindUnset[T]()`
 build one and `Get` reads it; its zero value binds UNSET, so a struct of
 `BindValue` fields writes only the fields the application set. A nil
@@ -325,7 +326,9 @@ the method must not build its codec that way: a call that comes back to it
 fails with a `cql.ValidationError`. `go run
 github.com/scylladb/gocql/v2/cmd/cqlgen -udt=Address` generates a method
 returning `cql.UDTCodec(cql.ParamsOf[Address](), cql.RowOf[Address]())`
-over the generated mappings instead. `UDTName(keyspace, name)` names the UDT the codec expects, an
+over the generated mappings instead, and `-udt=Address=ks.address` (or
+`-udt=Address=address`, for any keyspace) adds `cql.UDTName("ks",
+"address")` to it. `UDTName(keyspace, name)` names the UDT the codec expects, an
 empty keyspace matching the UDT in any keyspace and an empty name a UDT of
 any name, and makes `CodecOf` reject a tuple column.
 `cql.IgnoreUnknownFields()` accepts UDT fields the struct lacks, and
@@ -349,7 +352,7 @@ generated/default codec, including a custom-expression default. Other generated 
 Each call constructs an independent mapping; options never mutate generated
 defaults. Each option applies to some constructors, and the others reject it
 with a `ValidationError`: `WithCodec` and `WithNamedCodec` apply to
-`ParamsOf`, `RowOf` and `CodecOf`; `WithEncoder` and `NilAsUnset` to
+`ParamsOf`, `RowOf` and `CodecOf`; `WithEncoder` to `ParamsOf` and `OneParamOf`, `NilAsUnset` to
 `ParamsOf`; `WithDecoder`, the decode-only counterpart of `WithEncoder`, to
 `RowOf` and `CodecOf`, which then fails for a type it could not encode, so
 `OneColumnOf` decodes it; `ReuseBuffers` to `RowOf`, keeping slice field storage between

@@ -26,8 +26,9 @@
 // stands for the tag of the same decoder, as in cql.StreamRowOf, such as
 // codec=SetCodec for stream=Set, and a struct with a field whose `codec=`
 // tag has no stream counterpart gets no streaming mapping, so
-// cql.StreamRowOf reports the field. Structs embedded by value are
-// flattened as reflection flattens them.
+// cql.StreamRowOf reports the field. cqlgen prints a warning on stderr for
+// each mapping it leaves to reflection that way. Structs embedded by value
+// are flattened as reflection flattens them.
 //
 // Usage, in the file that declares the struct:
 //
@@ -45,9 +46,12 @@
 // as a UDT only, with cql.UDTCodec over its generated mappings, built once,
 // so every struct mapping maps fields of Address, []Address, *Address and
 // map values of Address with it, where a struct with no CQLCodec method
-// maps a UDT or a tuple; the other types of the run use it too:
+// maps a UDT or a tuple; the other types of the run use it too. Without a
+// name the codec matches any UDT by its fields; -udt=Address=ks.address
+// makes it expect the UDT address of keyspace ks, and -udt=Address=address
+// a UDT named address in any keyspace (cql.UDTName):
 //
-//	//go:generate go run github.com/scylladb/gocql/v2/cmd/cqlgen -type=Customer -udt=Address
+//	//go:generate go run github.com/scylladb/gocql/v2/cmd/cqlgen -type=Customer -udt=Address=ks.address
 //
 // cqlgen type-checks the package against export data from go list, so the
 // package must compile.
@@ -63,7 +67,7 @@ import (
 
 func main() {
 	types := flag.String("type", "", "comma-separated struct type names")
-	udts := flag.String("udt", "", "comma-separated struct type names that also map as UDTs (a CQLCodec method)")
+	udts := flag.String("udt", "", "comma-separated struct type names that also map as UDTs (a CQLCodec method), each as Type, Type=udt_name or Type=keyspace.udt_name")
 	output := flag.String("output", "", "output file name; default <file>_cql.go next to the first type")
 	flag.Parse()
 	if *types == "" && *udts == "" {

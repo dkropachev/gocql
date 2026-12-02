@@ -65,6 +65,56 @@ func DecodeRow[R any](dec RowDecoder[R], columns ...ValueField) (R, error) {
 	return row, nil
 }
 
+// EncodeParams encodes v with enc for a statement whose bind markers are
+// markers, as a statement binds it: it compiles enc against markers, which
+// reports what Prepare would, and encodes v through the same parameter
+// path, returning one ValueField per marker, named after it and in its
+// order, so that a test or an example can check a ParamEncoder, such as
+// ParamsOf, without a cluster. It is DecodeRow's counterpart: a NULL
+// parameter is a typed NULL Value, as NullValueOf(type) builds it, an
+// UNSET one is UnsetValue(), and a Value may share storage with v.
+func EncodeParams[P any](enc ParamEncoder[P], markers Columns, v P) ([]ValueField, error) {
+	if enc == nil {
+		return nil, typeValidation("encoder", "nil parameter encoder")
+	}
+	plan, err := enc.Compile(markers)
+	if err != nil {
+		return nil, err
+	}
+	if plan == nil {
+		return nil, typeValidation("encoder", "Compile returned a nil parameter plan")
+	}
+	builder := wire.NewBuilder(0)
+	w := newParamWriter(builder, markers, true)
+	if err := plan.Encode(w, v); err != nil {
+		return nil, err
+	}
+	if err := finishParamWriter(w); err != nil {
+		return nil, err
+	}
+	body, err := builder.Freeze()
+	if err != nil {
+		return nil, err
+	}
+	cursor := wire.NewCursor(body)
+	fields := make([]ValueField, markers.Len())
+	for i := range fields {
+		marker, _ := markers.At(i)
+		r, err := readFramedValue(cursor, marker.Type, wire.Ref{}, true, false)
+		if err != nil {
+			return nil, columnError(CodecStageEncode, i, marker.Name, err)
+		}
+		value := UnsetValue()
+		if r.State() != CellUnset {
+			if value, err = ValueCodec.Decode(r); err != nil {
+				return nil, columnError(CodecStageEncode, i, marker.Name, err)
+			}
+		}
+		fields[i] = ValueField{Name: marker.Name, Value: value}
+	}
+	return fields, nil
+}
+
 // CheckMapping reports the struct-level error of a mapping RowOf, ParamsOf
 // or StreamRowOf returned, such as a bad tag or a field type the mapping
 // cannot map, which otherwise surfaces when the mapping is compiled, at
@@ -79,17 +129,21 @@ func DecodeRow[R any](dec RowDecoder[R], columns ...ValueField) (R, error) {
 //		}
 //	}
 //
-// It looks inside the package's wrappers, CASRows, PairRows, PairParams,
-// ConvertRows and ConvertParams, and reports the error OneColumnOf or
-// OneParamOf deferred for a type it cannot map, and, given a codec CodecOf
-// returned, the error CodecOf deferred. A column-level mismatch,
-// such as a field whose type does not decode its column's, needs the
-// columns: compile the mapping, or use DecodeRow. CheckMapping returns nil
-// for a mapping built from explicit fields, such as Row or Params, for
-// a custom ParamEncoder, RowDecoder or StreamRowDecoder, whose errors only
-// its Compile knows, and for any other Encoder or Decoder, whose errors
-// only its CheckType knows, and a ValidationError for nil or a value that
-// has neither a Compile nor a CheckType method.
+// Given a Statement or StreamStatement, it checks its Params and Rows. It
+// looks inside the package's wrappers, CASRows, PairRows, PairParams,
+// ConvertRows and ConvertParams, the fields of Params, Row, RowWithReset,
+// StreamRow and StreamRowWithReset and the codecs of TupleCodec, UDTCodec,
+// TupleEncoder, UDTEncoder, TupleDecoder, UDTDecoder, StreamTuple and
+// StreamUDT, and reports the error OneColumnOf or OneParamOf deferred for
+// a type it cannot map, and, given a codec CodecOf returned, the error
+// CodecOf deferred, at any depth: a Column of a CodecOf that failed, or the
+// UDTCodec(ParamsOf[T](), RowOf[T]()) of a struct T that does not map,
+// fails it too. A column-level mismatch, such as a field whose type does
+// not decode its column's, needs the columns: compile the mapping, or use
+// DecodeRow. CheckMapping returns nil for a custom ParamEncoder,
+// RowDecoder, StreamRowDecoder, Encoder, Decoder or StreamDecoder, whose
+// errors only its Compile or CheckType knows, and a ValidationError for nil
+// or a value that has neither a Compile nor a CheckType method.
 func CheckMapping(m any) error {
 	if c, ok := m.(interface{ deferredErr() error }); ok {
 		return c.deferredErr()
@@ -132,8 +186,72 @@ func (c paramsCodec[P]) deferredErr() error {
 	}
 	return nil
 }
-func (c rowCodec[R]) deferredErr() error        { return c.err }
-func (c streamRowsCodec[R]) deferredErr() error { return c.err }
+func (c rowCodec[R]) deferredErr() error {
+	if c.err != nil {
+		return c.err
+	}
+	for _, f := range c.fields {
+		if err := checkNested(f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (c streamRowsCodec[R]) deferredErr() error {
+	if c.err != nil {
+		return c.err
+	}
+	for _, f := range c.fields {
+		if f == nil {
+			continue
+		}
+		if err := checkNested(f.decoder); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (f outputField[R, V]) deferredErr() error { return checkNested(f.codec) }
+func (f erasedColumn[R]) deferredErr() error   { return checkNested(f.inner) }
+func (f erasedParam[P]) deferredErr() error    { return checkNested(f.inner) }
+func (f nullZeroField[R]) deferredErr() error  { return checkNested(f.OutputField) }
+func (f nilUnsetField[P]) deferredErr() error  { return checkNested(f.InputField) }
+func (c recordEncoder[T]) deferredErr() error {
+	if c.optErr != nil {
+		return c.optErr
+	}
+	return checkNested(c.codec)
+}
+func (c recordDecoder[T]) deferredErr() error {
+	if c.optErr != nil {
+		return c.optErr
+	}
+	return checkNested(c.codec)
+}
+func (c recordCodec[T]) deferredErr() error {
+	if err := c.recordEncoder.deferredErr(); err != nil {
+		return err
+	}
+	return c.recordDecoder.deferredErr()
+}
+func (c streamRecordCodec[R]) deferredErr() error {
+	if c.optErr != nil {
+		return c.optErr
+	}
+	return checkNested(c.decoder)
+}
+func (s Statement[P, R]) deferredErr() error {
+	if err := checkNested(s.Params); err != nil {
+		return err
+	}
+	return checkNested(s.Rows)
+}
+func (s StreamStatement[P, R]) deferredErr() error {
+	if err := checkNested(s.Params); err != nil {
+		return err
+	}
+	return checkNested(s.Rows)
+}
 func (c singleColumnRows[T]) deferredErr() error {
 	return checkNested(c.decoder)
 }

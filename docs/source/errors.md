@@ -351,7 +351,13 @@ statement known not to be conditional. `cqlerr.ExecutionStatusOf` reports
 A row that does not decode fails with a `*cql.CodecError` naming the column;
 for a struct mapping its `GoField` also names the Go field, such as
 `main.User.Name`, and so does a column whose type the field cannot take,
-when the statement is prepared. A result column no field maps fails with
+when the statement is prepared. A struct field the mapping cannot map
+whatever the columns, such as one with a bad tag, a type without a codec or
+an embedded pointer, fails `Prepare`, and `cql.CheckMapping`, with a
+`*cql.CodecError` of `Stage` `cql.CodecStageCompile` and `Index` -1 whose
+`GoField` names the field and whose `Err` is a `*cql.ValidationError` with
+`Field` `"tag"` or `"type"`: `gocql: compile field main.User.Extra:
+invalid type: no codec for type chan int; ...`. A result column no field maps fails with
 `result column "x" has no field in main.User; add one or pass
 cql.IgnoreUnknownFields()`, and a bind marker no field maps with
 `bind marker "x" has no field in main.User`.

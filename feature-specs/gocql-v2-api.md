@@ -293,8 +293,9 @@ type CodecProvider[T any] interface { CQLCodec() Codec[T] }
 type StructOption /* opaque */
 func ParamsOf[P any](...StructOption) ParamEncoder[P] // errors at Compile
 func RowOf[R any](...StructOption) RowDecoder[R] // errors at Compile
-func CheckMapping(any) error // the struct-level error of a mapping, through the package's wrappers; nil for a custom one
+func CheckMapping(any) error // the struct-level error of a mapping or a Statement, through the package's wrappers and nested codecs; nil for a custom one
 func DecodeRow[R any](RowDecoder[R], ...ValueField) (R, error) // one row of Values, through the row path
+func EncodeParams[P any](ParamEncoder[P], Columns, P) ([]ValueField, error) // one Value per marker, through the parameter path
 func UDTCodec[T any](ParamEncoder[T], RowDecoder[T], ...StructOption) Codec[T]
 func PairCodec[A, B any](Codec[A], Codec[B]) Codec[Pair[A, B]] // tuple<a, b>
 func CodecOf[T any](...StructOption) Codec[T] // a field's derived codec; a struct maps a UDT or a tuple; errors at CheckType
@@ -389,6 +390,7 @@ func NullableCodec[T any](Codec[T]) Codec[Nullable[T]]
 func NullableEncoder[T any](Encoder[T]) Encoder[Nullable[T]]
 func NullableDecoder[T any](Decoder[T]) Decoder[Nullable[T]]
 func BindEncoder[T any](Encoder[T]) Encoder[BindValue[T]]
+func BindDecoder[T any](Decoder[T]) Decoder[BindValue[T]] // a value as Bind(v), NULL as BindNull
 type MaybeEmpty[T any] struct { Value T; Empty bool }
 func MaybeEmptyCodec[T any](Codec[T]) Codec[MaybeEmpty[T]]
 func MaybeEmptyEncoder[T any](Encoder[T]) Encoder[MaybeEmpty[T]]
@@ -2664,7 +2666,7 @@ Recognized built-in tags take precedence over type overrides; overrides replace
 untagged and custom-expression defaults of the matching Go type. Unaffected
 custom-expression defaults retain their generated implementations. Each mapping
 is independent and generated defaults are never mutated. Option scopes:
-WithCodec applies to ParamsOf, RowOf and CodecOf, WithEncoder to ParamsOf,
+WithCodec applies to ParamsOf, RowOf and CodecOf, WithEncoder to ParamsOf and OneParamOf,
 WithDecoder to RowOf and CodecOf,
 ReuseBuffers to RowOf, IgnoreUnknownFields to RowOf, cql.StreamRowOf and the
 UDT constructors, and cql.WithStreamDecoder to cql.StreamRowOf; the other

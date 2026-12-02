@@ -391,12 +391,12 @@ func deriveTagged(t reflect.Type, tag string, options map[reflect.Type]derived, 
 		nc, ok := named[tag]
 		if !ok {
 			// A Go expression, which only cmd/cqlgen evaluates.
-			return derived{}, fmt.Errorf("codec %q is not a built-in codec: reflection does not evaluate a Go expression; generate the struct's cql.FieldMapper with cmd/cqlgen, or name the codec with cql.WithNamedCodec(%q, codec)", tag, tag)
+			return derived{}, typeValidation("tag", "codec %q is not a built-in codec: reflection does not evaluate a Go expression; generate the struct's cql.FieldMapper with cmd/cqlgen, or name the codec with cql.WithNamedCodec(%q, codec)", tag, tag)
 		}
 		// The named codec maps its type wherever the field's type is
 		// derived from it, as WithCodec would for this field alone.
 		if !derivesFrom(t, map[reflect.Type]derived{nc.typ: nc.d}) {
-			return derived{}, fmt.Errorf("codec %q maps %s, from which field type %s is not derived", tag, nc.typ, t)
+			return derived{}, typeValidation("tag", "codec %q maps %s, from which field type %s is not derived", tag, nc.typ, t)
 		}
 		scoped := make(map[reflect.Type]derived, len(options)+1)
 		for k, v := range options {
@@ -411,7 +411,7 @@ func deriveTagged(t reflect.Type, tag string, options map[reflect.Type]derived, 
 		return derived{}, err
 	}
 	if tag != "" && !d.tagUsed {
-		return derived{}, fmt.Errorf("codec %q is not a built-in codec for %s", tag, t)
+		return derived{}, typeValidation("tag", "codec %q is not a built-in codec for %s", tag, t)
 	}
 	return out, nil
 }
@@ -596,7 +596,7 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 			if err != nil {
 				return derived{}, err
 			}
-			return derived{codec: bindR{elem: elem.codec, state: t.Field(1).Offset}, noEncode: elem.noEncode}, nil
+			return derived{codec: bindR{elem: elem.codec, typ: t, state: t.Field(1).Offset}, decodes: elem.decodes, noEncode: elem.noEncode}, nil
 		case genericOf(t, pairName):
 			a, err := d.derive(t.Field(0).Type, 0)
 			if err != nil {
@@ -1025,17 +1025,16 @@ func (c nullableR) detach(p unsafe.Pointer) {
 	}
 }
 
-// bindR codes a BindValue[T], whose value is at offset 0 and state at state;
-// it only encodes.
+// bindR codes a BindValue[T], whose value is at offset 0 and state at state.
+// It decodes a value as Bind(v) and NULL as BindNull, so a struct that
+// binds a BindValue field reads it back.
 type bindR struct {
 	elem  rcodec
+	typ   reflect.Type
 	state uintptr
 }
 
 func (c bindR) compile(t DataType, dir rdir) (rcodec, error) {
-	if dir&decDir != 0 {
-		return nil, typeValidation("codec", "BindValue only binds parameters")
-	}
 	elem, err := c.elem.compile(t, dir)
 	if err != nil {
 		return nil, err
@@ -1053,11 +1052,35 @@ func (c bindR) encode(w *ValueWriter, p unsafe.Pointer) error {
 		return w.Unset()
 	}
 }
-func (c bindR) decode(ValueReader, unsafe.Pointer) error {
-	return typeValidation("codec", "BindValue only binds parameters")
+func (c bindR) decode(r ValueReader, p unsafe.Pointer) error {
+	if r.err != nil {
+		return r.err
+	}
+	if r.State() == CellNull {
+		reflect.NewAt(c.typ, p).Elem().SetZero()
+		*(*bindState)(unsafe.Add(p, c.state)) = bindNull
+		return checkBytesAlive(r.Bytes())
+	}
+	if err := c.elem.decode(r, p); err != nil {
+		return err
+	}
+	*(*bindState)(unsafe.Add(p, c.state)) = bindPresent
+	return nil
 }
-func (c bindR) clone(dst, src unsafe.Pointer) {}
-func (c bindR) detach(unsafe.Pointer)         {}
+func (c bindR) clone(dst, src unsafe.Pointer) {
+	state := *(*bindState)(unsafe.Add(src, c.state))
+	if state != bindPresent {
+		reflect.NewAt(c.typ, dst).Elem().SetZero()
+	} else {
+		c.elem.clone(dst, src)
+	}
+	*(*bindState)(unsafe.Add(dst, c.state)) = state
+}
+func (c bindR) detach(p unsafe.Pointer) {
+	if *(*bindState)(unsafe.Add(p, c.state)) == bindPresent {
+		c.elem.detach(p)
+	}
+}
 
 // mapR codes a Go map, as MapCodec does.
 type mapR struct {
