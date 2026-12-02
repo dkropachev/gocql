@@ -26,11 +26,6 @@ type Series struct {
 	// Help describes the series in one sentence, for a metrics system's
 	// help text.
 	Help string
-	// Counter reports a cumulative counter, which only grows while the
-	// session lives; a series that is not one is a gauge, which reports
-	// the present, such as InFlight. A bool, such as Host.Up, is a gauge
-	// of 1 or 0.
-	Counter bool
 	// Label names the label that tells a labeled series' values apart,
 	// such as "kind" for "errors_by_kind", which yields one value for each
 	// kind cqlerr.Kinds yields, counted or not, so that each labeled series
@@ -43,6 +38,11 @@ type Series struct {
 	// series, such as "timeout", the cqlerr.Kind's String for
 	// "errors_by_kind", and "" for a series with one value.
 	LabelValue string
+	// Counter reports a cumulative counter, which only grows while the
+	// session lives; a series that is not one is a gauge, which reports
+	// the present, such as InFlight. A bool, such as Host.Up, is a gauge
+	// of 1 or 0.
+	Counter bool
 }
 
 // The series of a Snapshot, in the order All yields them.
