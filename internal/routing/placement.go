@@ -421,7 +421,7 @@ func newPlacementCacheEntry(m *MetadataSnapshot, keyspace, table string) *placem
 
 // routingRanges is InternalMetadataSnapshotLookupRanges for routing. A vnode
 // keyspace's token ring places every table of it, so a table whose schema the
-// snapshot does not hold, under metadata.ModeKeyspaces or before a schema
+// snapshot does not hold, under metadata.ModeReplication or before a schema
 // refresh, still routes by the keyspace's ring. A tablet keyspace's tables
 // need their own placement.
 func routingRanges(m *MetadataSnapshot, keyspace, table string) ([]Span, bool, error) {

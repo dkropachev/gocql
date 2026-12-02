@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"sync/atomic"
 
+	gocqlauth "github.com/scylladb/gocql/v2/auth"
 	"github.com/scylladb/gocql/v2/internal/connectivity"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
@@ -303,7 +304,7 @@ func (s *startupCoordinator) authenticateHandshake(ctx context.Context, authFram
 	}
 
 	if s.conn.auth == nil {
-		return fmt.Errorf("authentication required (using %q)", authFrame.Class)
+		return fmt.Errorf("%w (authenticator %q)", gocqlauth.ErrNoProvider, authFrame.Class)
 	}
 
 	resp, challenger, err := s.conn.auth.Challenge([]byte(authFrame.Class))

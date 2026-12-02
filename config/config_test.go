@@ -559,7 +559,7 @@ func TestConfigBuilder(t *testing.T) {
 		}
 		// Accepted: a server timeout below the client's.
 		mustBuildConfig(t, New(ScyllaV4, "h").WithMetadata(Metadata{Timeout: 10 * time.Second, ServerTimeout: cql.Some(9 * time.Second)}))
-		mustBuildConfig(t, New(ScyllaV4, "h").WithMetadata(Metadata{Mode: metadata.ModeKeyspaces, Keyspaces: []string{"ks"}}))
+		mustBuildConfig(t, New(ScyllaV4, "h").WithMetadata(Metadata{Mode: metadata.ModeReplication, Keyspaces: []string{"ks"}}))
 		// A zero Timeout is the default, 31s, not a rejected zero.
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithMetadata(Metadata{Mode: metadata.ModeNone})).settings; c.Metadata.RequestTimeout != 31*time.Second || c.Metadata.Mode != metadata.ModeNone {
 			t.Fatalf("metadata = %+v", c.Metadata)
@@ -611,6 +611,27 @@ func TestConfigBuilder(t *testing.T) {
 		}
 		if len(second.settings.Metadata.Keyspaces) != 2 || second.settings.Partitioners["X"] == nil {
 			t.Fatal("changes missing from the second Build")
+		}
+	})
+
+	// A session keyspace left out of a non-empty Metadata.Keyspaces is
+	// added, so its schema loads and its tables route.
+	t.Run("MetadataKeyspacesAddSessionKeyspace", func(t *testing.T) {
+		for _, tc := range []struct {
+			keyspace string
+			given    []string
+			want     []string
+		}{
+			{"app", []string{"audit"}, []string{"audit", "app"}},
+			{"app", []string{"app", "audit"}, []string{"app", "audit"}},
+			{"app", nil, nil},
+			{"", []string{"audit"}, []string{"audit"}},
+		} {
+			b := New(ScyllaV4, "h").WithKeyspace(tc.keyspace).WithMetadata(Metadata{Keyspaces: tc.given})
+			got := mustBuildConfig(t, b).settings.Metadata.Keyspaces
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("keyspace %q, Metadata.Keyspaces %v: built %v, want %v", tc.keyspace, tc.given, got, tc.want)
+			}
 		}
 	})
 
@@ -891,48 +912,52 @@ func TestConfigBuilder(t *testing.T) {
 			setter string
 			limit  string
 		}{
-			"MaxFrameBytesNegative":            {New(ScyllaV4, "h").WithLimits(Limits{MaxFrameBytes: -1}), "WithLimits", "MaxFrameBytes must be 0 (the default) or 1 to 2147483647 bytes"},
-			"MaxFrameBytesOver2GiB":            {New(ScyllaV4, "h").WithLimits(Limits{MaxFrameBytes: 1 << 31}), "WithLimits", "MaxFrameBytes must be 0 (the default) or 1 to 2147483647 bytes"},
-			"MaxDecompressedBytesNegative":     {New(ScyllaV4, "h").WithLimits(Limits{MaxDecompressedBytes: -1}), "WithLimits", "MaxDecompressedBytes must be 0 (the default) or 1 to 2147483647 bytes"},
-			"MaxDecompressedBytesOver2GiB":     {New(ScyllaV4, "h").WithLimits(Limits{MaxDecompressedBytes: 1 << 31}), "WithLimits", "MaxDecompressedBytes must be 0 (the default) or 1 to 2147483647 bytes"},
-			"MaxMetadataDepthNegative":         {New(ScyllaV4, "h").WithLimits(Limits{MaxMetadataDepth: -1}), "WithLimits", "MaxMetadataDepth must be 0 (the default) or 1 to 128"},
-			"MaxMetadataDepthOver128":          {New(ScyllaV4, "h").WithLimits(Limits{MaxMetadataDepth: 129}), "WithLimits", "MaxMetadataDepth must be 0 (the default) or 1 to 128"},
-			"MaxPagingStatesNegative":          {New(ScyllaV4, "h").WithLimits(Limits{MaxPagingStates: -1}), "WithLimits", "MaxPagingStates must not be negative"},
-			"MaxPagingStateBytesNegative":      {New(ScyllaV4, "h").WithLimits(Limits{MaxPagingStateBytes: -1}), "WithLimits", "MaxPagingStateBytes must not be negative"},
-			"DNSTimeoutNegative":               {New(ScyllaV4, "h").WithDNSTimeout(-time.Second), "WithDNSTimeout", "negative"},
-			"ConnectTimeoutNegative":           {New(ScyllaV4, "h").WithConnectTimeout(-time.Second), "WithConnectTimeout", "negative"},
-			"TCPKeepaliveNegative":             {New(ScyllaV4, "h").WithSocket(Socket{Keepalive: cql.Some(-time.Second)}), "WithSocket", "Socket.Keepalive must not be negative"},
-			"ReceiveBufferNegative":            {New(ScyllaV4, "h").WithSocket(Socket{ReceiveBuffer: -1}), "WithSocket", "Socket.ReceiveBuffer must not be negative"},
-			"SendBufferNegative":               {New(ScyllaV4, "h").WithSocket(Socket{SendBuffer: -1}), "WithSocket", "Socket.SendBuffer must not be negative"},
-			"LingerNegative":                   {New(ScyllaV4, "h").WithSocket(Socket{Linger: -time.Second}), "WithSocket", "Socket.Linger must be from 0 to"},
-			"ServerTimeoutNegative":            {New(ScyllaV4, "h").WithMetadata(Metadata{ServerTimeout: cql.Some(-time.Millisecond)}), "WithMetadata", "Metadata.ServerTimeout must not be negative"},
-			"MetadataRefreshNegative":          {New(ScyllaV4, "h").WithMetadata(Metadata{Refresh: cql.Some(-time.Second)}), "WithMetadata", "Metadata.Refresh"},
-			"MetadataTimeoutNegative":          {New(ScyllaV4, "h").WithMetadata(Metadata{Timeout: -time.Second}), "WithMetadata", "Metadata.Timeout"},
-			"MetadataModeUnknown":              {New(ScyllaV4, "h").WithMetadata(Metadata{Mode: metadata.Mode(9)}), "WithMetadata", "Metadata.Mode"},
-			"ContactPointsCommaSeparated":      {New(ScyllaV4, "h1,h2"), "New", "own argument"},
-			"ContactPointsCommaSeparatedLater": {New(ScyllaV4).WithContactPoints("h1,h2"), "WithContactPoints", "own argument"},
-			"ContactPointWithSpace":            {New(ScyllaV4).WithContactPoints("h1 "), "WithContactPoints", "whitespace"},
-			"PasswordWithNUL":                  {New(ScyllaV4, "h").WithAuth(auth.Password("user\x00", "pass")), "WithAuth", "NUL"},
-			"ProviderValidateError":            {New(ScyllaV4, "h").WithAuth(invalidProvider{}), "WithAuth", "no credentials"},
-			"ConnectionsPerShardNegative":      {New(ScyllaV4, "h").WithPool(PerShard{Connections: -1}), "WithPool", "PerShard.Connections"},
-			"ConnectionsPerHostNegative":       {New(ScyllaV4, "h").WithPool(PerHost{Connections: -1}), "WithPool", "PerHost.Connections"},
-			"MaxExcessPerShardNegative":        {New(ScyllaV4, "h").WithPool(PerShard{MaxExcess: cql.Some(-1)}), "WithPool", "PerShard.MaxExcess"},
-			"MaxRequestsPerConnectionNegative": {New(ScyllaV4, "h").WithLimits(Limits{MaxRequestsPerConnection: -1}), "WithLimits", "MaxRequestsPerConnection must be 0 (the default) or 1 to 32768"},
-			"MaxRequestsPerConnectionOver32Ki": {New(ScyllaV4, "h").WithLimits(Limits{MaxRequestsPerConnection: 32769}), "WithLimits", "MaxRequestsPerConnection must be 0 (the default) or 1 to 32768"},
-			"MaxOrphanedStreamsNegative":       {New(ScyllaV4, "h").WithLimits(Limits{MaxOrphanedStreams: -1}), "WithLimits", "MaxOrphanedStreams must not be negative"},
-			"PreparedCacheSizeNegative":        {New(ScyllaV4, "h").WithPreparedCacheSize(cql.Some(-1)), "WithPreparedCacheSize", "negative"},
-			"MetadataKeyspacesRepeated":        {New(ScyllaV4, "h").WithMetadata(Metadata{Keyspaces: []string{"ks", "ks"}}), "WithMetadata", "Metadata.Keyspaces holds an empty or repeated"},
-			"MetadataKeyspacesQuoted":          {New(ScyllaV4, "h").WithMetadata(Metadata{Keyspaces: []string{`"App"`}}), "WithMetadata", "is not a keyspace name"},
-			"SchemaChangePollNegative":         {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Poll: -time.Second}), "WithSchemaChange", "SchemaChange.Poll"},
-			"SchemaChangeTimeoutNegative":      {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Timeout: -time.Second}), "WithSchemaChange", "SchemaChange.Timeout"},
-			"StartupVersionWithoutName":        {New(ScyllaV4, "h").WithStartup(Startup{ApplicationVersion: "1"}), "WithStartup", "requires Startup.ApplicationName"},
-			"TLSConfigAndSource":               {New(ScyllaV4, "h").WithTLS(TLS{Config: &tls.Config{}, Source: staticTLS{config: &tls.Config{}}}), "WithTLS", "not both"},
-			"DefaultsPageSize":                 {New(ScyllaV4, "h").WithDefaults(execopt.Options{PageSize: -1}), "WithDefaults.PageSize", "must be 1 to"},
-			"DefaultsExecutionTimeout":         {New(ScyllaV4, "h").WithDefaults(execopt.Options{ExecutionTimeout: cql.Some(time.Duration(-1))}), "WithDefaults.ExecutionTimeout", "negative"},
-			"DefaultsPageTimeout":              {New(ScyllaV4, "h").WithDefaults(execopt.Options{PageTimeout: cql.Some(-time.Second)}), "WithDefaults.PageTimeout", "negative"},
-			"DefaultsPageSizeOverInt32":        {New(ScyllaV4, "h").WithDefaults(execopt.Options{PageSize: pageSizeOverInt32()}), "WithDefaults.PageSize", "got"},
-			"DefaultsConsistency":              {New(ScyllaV4, "h").WithDefaults(execopt.Options{Consistency: cql.Some(cql.Consistency(99))}), "WithDefaults.Consistency", "unknown"},
-			"DefaultsSerialConsistency":        {New(ScyllaV4, "h").WithDefaults(execopt.Options{SerialConsistency: cql.Some(cql.ConsistencyQuorum)}), "WithDefaults.SerialConsistency", "SERIAL"},
+			"MaxFrameBytesNegative":              {New(ScyllaV4, "h").WithLimits(Limits{MaxFrameBytes: -1}), "WithLimits", "MaxFrameBytes must be 0 (the default) or 1 to 2147483647 bytes"},
+			"MaxFrameBytesOver2GiB":              {New(ScyllaV4, "h").WithLimits(Limits{MaxFrameBytes: 1 << 31}), "WithLimits", "MaxFrameBytes must be 0 (the default) or 1 to 2147483647 bytes"},
+			"MaxDecompressedBytesNegative":       {New(ScyllaV4, "h").WithLimits(Limits{MaxDecompressedBytes: -1}), "WithLimits", "MaxDecompressedBytes must be 0 (the default) or 1 to 2147483647 bytes"},
+			"MaxDecompressedBytesOver2GiB":       {New(ScyllaV4, "h").WithLimits(Limits{MaxDecompressedBytes: 1 << 31}), "WithLimits", "MaxDecompressedBytes must be 0 (the default) or 1 to 2147483647 bytes"},
+			"MaxMetadataDepthNegative":           {New(ScyllaV4, "h").WithLimits(Limits{MaxMetadataDepth: -1}), "WithLimits", "MaxMetadataDepth must be 0 (the default) or 1 to 128"},
+			"MaxMetadataDepthOver128":            {New(ScyllaV4, "h").WithLimits(Limits{MaxMetadataDepth: 129}), "WithLimits", "MaxMetadataDepth must be 0 (the default) or 1 to 128"},
+			"MaxPagingStatesNegative":            {New(ScyllaV4, "h").WithLimits(Limits{MaxPagingStates: -1}), "WithLimits", "MaxPagingStates must not be negative"},
+			"MaxPagingStateBytesNegative":        {New(ScyllaV4, "h").WithLimits(Limits{MaxPagingStateBytes: -1}), "WithLimits", "MaxPagingStateBytes must not be negative"},
+			"DNSTimeoutNegative":                 {New(ScyllaV4, "h").WithDNSTimeout(-time.Second), "WithDNSTimeout", "negative"},
+			"ConnectTimeoutNegative":             {New(ScyllaV4, "h").WithConnectTimeout(-time.Second), "WithConnectTimeout", "negative"},
+			"TCPKeepaliveNegative":               {New(ScyllaV4, "h").WithSocket(Socket{Keepalive: cql.Some(-time.Second)}), "WithSocket", "Socket.Keepalive must not be negative"},
+			"ReceiveBufferNegative":              {New(ScyllaV4, "h").WithSocket(Socket{ReceiveBuffer: -1}), "WithSocket", "Socket.ReceiveBuffer must not be negative"},
+			"SendBufferNegative":                 {New(ScyllaV4, "h").WithSocket(Socket{SendBuffer: -1}), "WithSocket", "Socket.SendBuffer must not be negative"},
+			"LingerNegative":                     {New(ScyllaV4, "h").WithSocket(Socket{Linger: -time.Second}), "WithSocket", "Socket.Linger must be from 0 to"},
+			"ServerTimeoutNegative":              {New(ScyllaV4, "h").WithMetadata(Metadata{ServerTimeout: cql.Some(-time.Millisecond)}), "WithMetadata", "Metadata.ServerTimeout must not be negative"},
+			"MetadataRefreshNegative":            {New(ScyllaV4, "h").WithMetadata(Metadata{Refresh: cql.Some(-time.Second)}), "WithMetadata", "Metadata.Refresh"},
+			"MetadataTimeoutNegative":            {New(ScyllaV4, "h").WithMetadata(Metadata{Timeout: -time.Second}), "WithMetadata", "Metadata.Timeout"},
+			"MetadataModeUnknown":                {New(ScyllaV4, "h").WithMetadata(Metadata{Mode: metadata.Mode(9)}), "WithMetadata", "Metadata.Mode"},
+			"ContactPointsCommaSeparated":        {New(ScyllaV4, "h1,h2"), "New", "own argument"},
+			"ContactPointsCommaSeparatedLater":   {New(ScyllaV4).WithContactPoints("h1,h2"), "WithContactPoints", "own argument"},
+			"ContactPointWithSpace":              {New(ScyllaV4).WithContactPoints("h1 "), "WithContactPoints", "whitespace"},
+			"LocalDatacenterWithSpace":           {New(ScyllaV4, "h").WithLocalDatacenter(" dc1 "), "WithLocalDatacenter", "surrounding whitespace"},
+			"LocalRackWithSpace":                 {New(ScyllaV4, "h").WithLocalRack("r1\t"), "WithLocalRack", "surrounding whitespace"},
+			"SchemaChangePollOverTimeout":        {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Poll: time.Hour, Timeout: time.Second}), "WithSchemaChange", "longer than SchemaChange.Timeout"},
+			"SchemaChangeDefaultPollOverTimeout": {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Timeout: time.Millisecond}), "WithSchemaChange", "longer than SchemaChange.Timeout"},
+			"PasswordWithNUL":                    {New(ScyllaV4, "h").WithAuth(auth.Password("user\x00", "pass")), "WithAuth", "NUL"},
+			"ProviderValidateError":              {New(ScyllaV4, "h").WithAuth(invalidProvider{}), "WithAuth", "no credentials"},
+			"ConnectionsPerShardNegative":        {New(ScyllaV4, "h").WithPool(PerShard{Connections: -1}), "WithPool", "PerShard.Connections"},
+			"ConnectionsPerHostNegative":         {New(ScyllaV4, "h").WithPool(PerHost{Connections: -1}), "WithPool", "PerHost.Connections"},
+			"MaxExcessPerShardNegative":          {New(ScyllaV4, "h").WithPool(PerShard{MaxExcess: cql.Some(-1)}), "WithPool", "PerShard.MaxExcess"},
+			"MaxRequestsPerConnectionNegative":   {New(ScyllaV4, "h").WithLimits(Limits{MaxRequestsPerConnection: -1}), "WithLimits", "MaxRequestsPerConnection must be 0 (the default) or 1 to 32768"},
+			"MaxRequestsPerConnectionOver32Ki":   {New(ScyllaV4, "h").WithLimits(Limits{MaxRequestsPerConnection: 32769}), "WithLimits", "MaxRequestsPerConnection must be 0 (the default) or 1 to 32768"},
+			"MaxOrphanedStreamsNegative":         {New(ScyllaV4, "h").WithLimits(Limits{MaxOrphanedStreams: -1}), "WithLimits", "MaxOrphanedStreams must not be negative"},
+			"PreparedCacheSizeNegative":          {New(ScyllaV4, "h").WithPreparedCacheSize(cql.Some(-1)), "WithPreparedCacheSize", "negative"},
+			"MetadataKeyspacesRepeated":          {New(ScyllaV4, "h").WithMetadata(Metadata{Keyspaces: []string{"ks", "ks"}}), "WithMetadata", "Metadata.Keyspaces holds an empty or repeated"},
+			"MetadataKeyspacesQuoted":            {New(ScyllaV4, "h").WithMetadata(Metadata{Keyspaces: []string{`"App"`}}), "WithMetadata", "is not a keyspace name"},
+			"SchemaChangePollNegative":           {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Poll: -time.Second}), "WithSchemaChange", "SchemaChange.Poll"},
+			"SchemaChangeTimeoutNegative":        {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Timeout: -time.Second}), "WithSchemaChange", "SchemaChange.Timeout"},
+			"StartupVersionWithoutName":          {New(ScyllaV4, "h").WithStartup(Startup{ApplicationVersion: "1"}), "WithStartup", "requires Startup.ApplicationName"},
+			"TLSConfigAndSource":                 {New(ScyllaV4, "h").WithTLS(TLS{Config: &tls.Config{}, Source: staticTLS{config: &tls.Config{}}}), "WithTLS", "not both"},
+			"DefaultsPageSize":                   {New(ScyllaV4, "h").WithDefaults(execopt.Options{PageSize: -1}), "WithDefaults.PageSize", "must be 1 to"},
+			"DefaultsExecutionTimeout":           {New(ScyllaV4, "h").WithDefaults(execopt.Options{ExecutionTimeout: cql.Some(time.Duration(-1))}), "WithDefaults.ExecutionTimeout", "negative"},
+			"DefaultsPageTimeout":                {New(ScyllaV4, "h").WithDefaults(execopt.Options{PageTimeout: cql.Some(-time.Second)}), "WithDefaults.PageTimeout", "negative"},
+			"DefaultsPageSizeOverInt32":          {New(ScyllaV4, "h").WithDefaults(execopt.Options{PageSize: pageSizeOverInt32()}), "WithDefaults.PageSize", "got"},
+			"DefaultsConsistency":                {New(ScyllaV4, "h").WithDefaults(execopt.Options{Consistency: cql.Some(cql.Consistency(99))}), "WithDefaults.Consistency", "unknown"},
+			"DefaultsSerialConsistency":          {New(ScyllaV4, "h").WithDefaults(execopt.Options{SerialConsistency: cql.Some(cql.ConsistencyQuorum)}), "WithDefaults.SerialConsistency", "SERIAL"},
 		} {
 			t.Run(name, func(t *testing.T) {
 				_, err := tc.b.Build()

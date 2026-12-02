@@ -216,6 +216,14 @@ func (config Config) Validate() error {
 	if config.Keyspace != "" && !IsKeyspaceName(config.Keyspace) {
 		return cqltype.TypeValidation("WithKeyspace", "%q is not a keyspace name: it takes the internal name, as metadata.Name returns it", config.Keyspace)
 	}
+	for _, name := range []struct{ setter, value string }{
+		{"WithLocalDatacenter", config.LocalDatacenter},
+		{"WithLocalRack", config.LocalRack},
+	} {
+		if strings.TrimSpace(name.value) != name.value {
+			return cqltype.TypeValidation(name.setter, "%q has surrounding whitespace, which no datacenter or rack name the cluster reports has", name.value)
+		}
+	}
 	if config.Port == 0 {
 		return cqltype.TypeValidation("WithPort", "must be 1 to 65535")
 	}

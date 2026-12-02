@@ -12,7 +12,9 @@ var username, password string
 auth.Password(username, password, auth.PasswordAuthenticator, auth.ScyllaTransitionalAuthenticator)
 ```
 
-With no classes named, any server that asks gets the credentials. The
+With no classes named, any server that asks gets the credentials. Without
+`WithAuth`, a server that asks a connection to authenticate fails it with an
+error wrapping `auth.ErrNoProvider`, which `WithConnectRetry` does not retry. The
 constants `auth.PasswordAuthenticator`, `auth.ScyllaTransitionalAuthenticator`
 and `auth.ScyllaSaslauthdAuthenticator` name the classes that check a
 password.

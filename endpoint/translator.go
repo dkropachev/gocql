@@ -257,7 +257,8 @@ type Peer struct {
 	HostID cql.UUID
 	// Port is the node's CQL port. ShardAwarePort and ShardAwarePortTLS are
 	// the node's ScyllaDB shard-aware ports, zero when not advertised.
-	// Translate's PortKind says which one it is asked for; for PortTLS, the
-	// session's config.TLS.Port, the port is the port of Translate's addr.
+	// Translate's PortKind says which one it is asked for. PortTLS has no
+	// field here: its port is the session's config.TLS.Port, which
+	// Translate's addr carries.
 	Port, ShardAwarePort, ShardAwarePortTLS uint16
 }

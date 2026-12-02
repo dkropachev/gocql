@@ -50,7 +50,7 @@ func TestUnwrapRing(t *testing.T) {
 // placement clone keeps the filter.
 func TestSnapshotLoads(t *testing.T) {
 	t.Parallel()
-	all := NewMetadataSnapshot(SnapshotState{InternalMode: metadata.ModeKeyspaces})
+	all := NewMetadataSnapshot(SnapshotState{InternalMode: metadata.ModeReplication})
 	filtered := NewMetadataSnapshot(SnapshotState{InternalKeyspaceFilter: []string{"app"}})
 	none := NewMetadataSnapshot(SnapshotState{InternalMode: metadata.ModeNone, InternalKeyspaceFilter: []string{"app"}})
 	cases := []struct {

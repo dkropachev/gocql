@@ -146,6 +146,11 @@ func (b *ConfigBuilder) Build() (Config, error) {
 	if err := settings.Validate(); err != nil {
 		return Config{}, err
 	}
+	if ks := settings.Keyspace; ks != "" && len(settings.Metadata.Keyspaces) > 0 && !slices.Contains(settings.Metadata.Keyspaces, ks) {
+		// The session keyspace's schema and replication are loaded too,
+		// so its tables route to their replicas.
+		settings.Metadata.Keyspaces = append(settings.Metadata.Keyspaces, ks)
+	}
 	if err := settings.ProbeReconnect(); err != nil {
 		return Config{}, err
 	}
@@ -220,14 +225,17 @@ func (b *ConfigBuilder) WithContactPoints(contactPoints ...string) *ConfigBuilde
 // identifier. Build rejects a name no keyspace has, anything but ASCII
 // letters, digits and underscores, such as "My App" or a quoted identifier,
 // as it does in Metadata.Keyspaces, with a cql.ValidationError whose Field is
-// "WithKeyspace". Default none.
+// "WithKeyspace". When WithMetadata limits the schema to Metadata.Keyspaces,
+// Build adds this keyspace to them. Default none.
 func (b *ConfigBuilder) WithKeyspace(name string) *ConfigBuilder {
 	b.settings.Keyspace = name
 	return b
 }
 
 // WithAuth sets the authenticator. Build calls its Validate once when it
-// implements cql.Validator, as auth.Password does. Default none.
+// implements cql.Validator, as auth.Password does. Without it, a server that
+// asks a connection to authenticate fails it with an error wrapping
+// auth.ErrNoProvider, which WithConnectRetry does not retry. Default none.
 func (b *ConfigBuilder) WithAuth(provider auth.Provider) *ConfigBuilder {
 	b.settings.Auth = provider
 	return b
@@ -296,9 +304,13 @@ func (b *ConfigBuilder) WithLimits(limits Limits) *ConfigBuilder {
 //
 // The other connection settings still apply to a custom dialer. The dial
 // context carries the WithConnectTimeout deadline. The source address chosen
-// by Socket.LocalAddress or advanced shard awareness is in
-// endpoint.DialTarget.LocalAddress, and a connection from another source is
-// rejected. The other WithSocket options are set on the returned TCP
+// by Socket.LocalAddress, or the source port a shard-aware port dial picks
+// to reach a shard, is in endpoint.DialTarget.LocalAddress, and a connection
+// from another source is rejected. A dialer that cannot honor it, such as a
+// SOCKS, SSH or other tunnel, makes shard-aware port dials fail: the first
+// such failure logs a warning once, and the session stops dialing
+// shard-aware ports and uses the CQL port. To skip them from the start, set
+// WithPool(config.PerShard{ShardAwarePort: cql.Some(false)}). The other WithSocket options are set on the returned TCP
 // connection afterwards; a wrapper that hides the control of an option that
 // is set fails the connection with a cqlerr.UnsupportedSettingError. A custom dialer may wrap
 // endpoint.DefaultDialer.
@@ -438,7 +450,10 @@ func (b *ConfigBuilder) WithDiscovery(on bool) *ConfigBuilder {
 // contact points in more than one, Connect fails with a cql.ValidationError
 // whose Field is "WithLocalDatacenter" and whose message lists the
 // datacenters, since the default LOCAL_QUORUM consistency would be local to
-// whichever coordinator served a request. Default none: inferred.
+// whichever coordinator served a request. Build rejects a name with
+// surrounding whitespace, which no datacenter has, with a
+// cql.ValidationError whose Field is "WithLocalDatacenter". Default none:
+// inferred.
 func (b *ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder {
 	b.settings.LocalDatacenter = dc
 	return b
@@ -449,7 +464,9 @@ func (b *ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder {
 // WithLocalDatacenter, the rack is in the datacenter Connect infers. Connect
 // fails with a cql.ValidationError whose Field is "WithLocalRack" when the
 // local datacenter has no eligible host in rack, or when there is no local
-// datacenter. Default none: every rack of the local datacenter is local.
+// datacenter. Build rejects a name with surrounding whitespace, as
+// WithLocalDatacenter does. Default none: every rack of the local datacenter
+// is local.
 func (b *ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder {
 	b.settings.LocalRack = rack
 	return b
@@ -461,7 +478,11 @@ func (b *ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder {
 //
 //	b.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.HostID == id })
 //
-// Default all nodes.
+// keep sees a node's identity and locality, as its HostSnapshot fields
+// Address, RPCAddress, BroadcastAddress, HostID, Datacenter, Rack,
+// ReleaseVersion and Shards report them. Its state is not meaningful there:
+// Enabled is always true, Connected always false, and Up whatever it was
+// when the driver last saw the node. Default all nodes.
 func (b *ConfigBuilder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *ConfigBuilder {
 	b.settings.HostFilter = keep
 	return b
@@ -519,7 +540,8 @@ func (b *ConfigBuilder) WithReconnect(policy endpoint.ReconnectPolicy) *ConfigBu
 // did not resolve, or now resolves to other addresses, is looked up afresh,
 // and a round where none resolves is retried like one where none answers.
 // A failure no retry can fix ends Connect at once: rejected
-// credentials, or an authenticator class auth.Password does not allow
+// credentials, an authenticator class auth.Password does not allow, or a
+// server that asks for authentication without WithAuth
 // (cqlerr.KindUnauthorized), an invalid request or protocol
 // violation (cqlerr.KindInvalid, cqlerr.KindProtocol), a closed session
 // (cqlerr.KindClosed), a canceled or expired context (cqlerr.KindCanceled),
@@ -530,6 +552,14 @@ func (b *ConfigBuilder) WithReconnect(policy endpoint.ReconnectPolicy) *ConfigBu
 // A negative delay later gives up, as false does. nil, the default, tries
 // once; WithReconnect, which reopens the connections of a session that is
 // running, does not apply to Connect.
+//
+// Bound the retries with an attempt limit or a Connect deadline:
+//
+//	b.WithConnectRetry(endpoint.Backoff{Max: 10 * time.Second, MaxAttempts: 10})
+//
+// The zero endpoint.Backoff has no attempt limit, so with
+// context.Background a cluster that never answers keeps Connect waiting
+// forever.
 func (b *ConfigBuilder) WithConnectRetry(policy endpoint.ReconnectPolicy) *ConfigBuilder {
 	b.settings.ConnectRetry = policy
 	return b

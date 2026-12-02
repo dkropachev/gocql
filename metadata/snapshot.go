@@ -147,9 +147,9 @@ func (s *Snapshot) ClusterName() string {
 
 // Mode returns how much schema the snapshot holds: the session's
 // config.Metadata.Mode. Under ModeNone it holds no keyspace,
-// under ModeKeyspaces keyspaces without what is in them, and under ModeFull
+// under ModeReplication keyspaces without what is in them, and under ModeFull
 // keyspaces with their tables, views, types, functions, aggregates and
-// indexes. config.Metadata.Keyspaces limits ModeKeyspaces
+// indexes. config.Metadata.Keyspaces limits ModeReplication
 // and ModeFull to the keyspaces it names. The nil or zero Snapshot reports
 // ModeNone, since it holds no schema.
 func (s *Snapshot) Mode() Mode {
@@ -166,7 +166,7 @@ func (s *Snapshot) Mode() Mode {
 // the snapshot was taken. It is false for a keyspace the snapshot does not
 // hold, whether it does not exist or is outside
 // config.Metadata.Keyspaces, and for every keyspace under
-// ModeNone and ModeKeyspaces.
+// ModeNone and ModeReplication.
 func (s *Snapshot) SchemaLoaded(keyspace string) bool {
 	if s.empty() {
 		return false
@@ -300,7 +300,7 @@ func (s *Snapshot) Loads(keyspace string) bool {
 
 // Replication returns the replication of keyspace, without copying the
 // schema in it, and reports whether the snapshot holds the keyspace, which it
-// does under ModeKeyspaces and ModeFull.
+// does under ModeReplication and ModeFull.
 func (s *Snapshot) Replication(keyspace string) (Replication, bool) {
 	if s.empty() {
 		return Replication{}, false
@@ -411,7 +411,7 @@ func (s *Snapshot) Index(keyspace, name string) (*Index, bool) {
 // of a vnode keyspace. A keyspace the snapshot does not hold, because it does
 // not exist or is not loaded, is a cql.ValidationError that wraps
 // cqlerr.ErrNoKeyspace. A table it does not hold is placed by its
-// keyspace's token ring, as routing does under ModeKeyspaces, except in a
+// keyspace's token ring, as routing does under ModeReplication, except in a
 // tablet keyspace, whose tables have their own placement: there a table the
 // snapshot does not hold, or an empty table, is a cql.ValidationError that
 // wraps cqlerr.ErrNoTable. A token of a tablet table that no tablet the

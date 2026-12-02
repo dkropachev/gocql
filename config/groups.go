@@ -211,9 +211,9 @@ type Metadata struct {
 	// identifier. Build rejects an empty or repeated name, one with a
 	// character no keyspace name has, anything but ASCII letters, digits and
 	// underscores, such as a quoted identifier, and any name under
-	// metadata.ModeNone, which loads no schema. Connect
-	// logs a warning when the session keyspace (WithKeyspace) is not among
-	// them. Empty means all.
+	// metadata.ModeNone, which loads no schema. Build adds the session
+	// keyspace (ConfigBuilder.WithKeyspace) when it is not among them, so its
+	// tables route to their replicas. Empty means all.
 	Keyspaces []string
 	// IgnoreEvents stops listening for these server events:
 	// event.KindTopology, event.KindStatus, event.KindSchema or
@@ -333,7 +333,9 @@ type SchemaChange struct {
 	Hosts SchemaAgreementHosts
 	// Poll is how often the driver asks the nodes for their schema version
 	// while it waits for agreement, here and in
-	// gocql.Session.AwaitSchemaAgreement. Zero is 200ms.
+	// gocql.Session.AwaitSchemaAgreement. Zero is 200ms. Build rejects a
+	// Poll, set or default, longer than Timeout, set or default, under
+	// which the wait would ask only once.
 	Poll time.Duration
 	// Timeout bounds the wait for agreement. Zero is 60s.
 	Timeout time.Duration
@@ -373,6 +375,9 @@ func applySchemaChange(settings *implSettings.Config, s SchemaChange) error {
 	}
 	if s.Timeout > 0 {
 		options.AgreementTimeout = s.Timeout
+	}
+	if options.AgreementPoll > options.AgreementTimeout {
+		return invalid("SchemaChange.Poll, %v, is longer than SchemaChange.Timeout, %v, so agreement would be asked for only once", options.AgreementPoll, options.AgreementTimeout)
 	}
 	return nil
 }

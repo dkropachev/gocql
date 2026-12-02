@@ -164,21 +164,12 @@ func (s *Core) initV2Peripheral(config settings.Config) error {
 			}
 		}
 	}
-	if keyspaceExcluded(config) {
-		s.logger().Warn("the session keyspace is not among the metadata keyspaces, so its schema and replication are not loaded and its tables are not routed to their replicas; add it to config.Metadata.Keyspaces", "keyspace", config.Keyspace, "metadata_keyspaces", config.Metadata.Keyspaces)
-	}
 	if config.Metadata.PeriodicRefresh > 0 {
 		s.Peripheral().periodicOnce.Do(func() {
 			s.Peripheral().InternalStartWorker(func() { s.runV2PeriodicRefresh(config.Metadata) })
 		})
 	}
 	return nil
-}
-
-// keyspaceExcluded reports whether config names a session keyspace that its
-// metadata keyspaces leave out.
-func keyspaceExcluded(config settings.Config) bool {
-	return config.Keyspace != "" && len(config.Metadata.Keyspaces) > 0 && config.Metadata.Mode != metadata.ModeNone && !slices.Contains(config.Metadata.Keyspaces, config.Keyspace)
 }
 
 func (s *Core) ConfigureV2Peripheral(config settings.Config) {
@@ -947,7 +938,7 @@ func (s *Core) RefreshV2AllSchema(ctx context.Context) error {
 				}
 			}
 			var ks *metadata.Keyspace
-			if config.DefaultProfile != nil && config.Metadata.Mode == metadata.ModeKeyspaces {
+			if config.DefaultProfile != nil && config.Metadata.Mode == metadata.ModeReplication {
 				ks = base
 				ks.Tables = make(map[string]*metadata.Table)
 			} else {
@@ -1095,7 +1086,7 @@ func (s *Core) refreshV2KeyspaceAttempt(ctx context.Context, name string, attemp
 		return s.v2SchemaRefreshFailure(name, err)
 	}
 	var ks *metadata.Keyspace
-	if config.DefaultProfile != nil && config.Metadata.Mode == metadata.ModeKeyspaces {
+	if config.DefaultProfile != nil && config.Metadata.Mode == metadata.ModeReplication {
 		ks = base
 		ks.Tables = make(map[string]*metadata.Table)
 	} else {

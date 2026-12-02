@@ -24,7 +24,9 @@ type DialTarget struct {
 	// source port of the shard, and zero otherwise. When that port is taken,
 	// return an error that matches syscall.EADDRINUSE or
 	// cqlerr.ErrScyllaSourcePortAlreadyInUse, and the driver tries the next
-	// port of the shard.
+	// port of the shard. A connection from another source is rejected; when
+	// it answers a shard-aware port dial, the session warns once and dials
+	// only the regular port from then on.
 	LocalAddress netip.AddrPort
 	// Network and DialAddress are the network and the resolved address to
 	// dial, as for net.Dialer.DialContext: an IP host:port, or a Unix

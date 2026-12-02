@@ -402,6 +402,9 @@ func TestSession(t *testing.T) {
 			// An authenticator class auth.Password does not allow cannot
 			// change by retrying.
 			&cqlerr.ConnectError{Hosts: []cqlerr.HostFailure{{Err: fmt.Errorf("auth: %w", auth.ErrNotAllowed)}}}: false,
+			// A server asking for authentication from a session without
+			// WithAuth cannot change by retrying either.
+			&cqlerr.ConnectError{Hosts: []cqlerr.HostFailure{{Err: fmt.Errorf("auth: %w", auth.ErrNoProvider)}}}: false,
 		} {
 			if got := connectRetryable(err); got != want {
 				t.Errorf("connectRetryable(%v) = %v, want %v", err, got, want)

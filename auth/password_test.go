@@ -126,6 +126,22 @@ func TestNotAllowedEndsConnectRetry(t *testing.T) {
 	}
 }
 
+// TestNoProviderEndsConnectRetry checks that ErrNoProvider names WithAuth
+// and is classified KindUnauthorized, also inside a ConnectError, so
+// WithConnectRetry stops.
+func TestNoProviderEndsConnectRetry(t *testing.T) {
+	if msg := ErrNoProvider.Error(); !strings.Contains(msg, "WithAuth") {
+		t.Fatalf("ErrNoProvider = %q, want it to name WithAuth", msg)
+	}
+	if k := cqlerr.KindOf(ErrNoProvider); k != cqlerr.KindUnauthorized {
+		t.Fatalf("KindOf = %v, want KindUnauthorized", k)
+	}
+	connect := &cqlerr.ConnectError{Stage: "control", Hosts: []cqlerr.HostFailure{{Address: "h:9042", Err: fmt.Errorf("x: %w", ErrNoProvider)}}}
+	if k := cqlerr.KindOf(connect); k != cqlerr.KindUnauthorized {
+		t.Fatalf("KindOf(ConnectError) = %v, want KindUnauthorized", k)
+	}
+}
+
 // TestPasswordEmptyUsername checks that an empty username fails Password's
 // Validate and Start, and PasswordFunc's Start, with a WithAuth
 // cql.ValidationError that ends connect retries, so unset credentials never

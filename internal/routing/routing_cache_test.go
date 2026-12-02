@@ -77,7 +77,7 @@ func TestRoutingCacheInvalidatesOnSnapshotChange(t *testing.T) {
 	if got := replicaHosts(cachedReplicas(before, &c)); string(got) != "\x01\x02" {
 		t.Fatalf("earlier snapshot: replicas %v", got)
 	}
-	// A table missing from the snapshot, as under metadata.ModeKeyspaces,
+	// A table missing from the snapshot, as under metadata.ModeReplication,
 	// routes by its vnode keyspace's ring.
 	unloaded := vnodeCacheSnapshot(1, 2, 3)
 	SnapshotData(unloaded).InternalKeyspaces["ks"].Tables = nil

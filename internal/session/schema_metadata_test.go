@@ -94,7 +94,7 @@ func TestSchemaMetadata(t *testing.T) {
 				}
 			}
 			implCluster.SessionData(s).InternalUseSystemSchema = true
-			for _, mode := range []metadata.Mode{metadata.ModeNone, metadata.ModeKeyspaces, metadata.ModeFull} {
+			for _, mode := range []metadata.Mode{metadata.ModeNone, metadata.ModeReplication, metadata.ModeFull} {
 				config := settings.DefaultConfig("localhost")
 				config.Metadata.Mode = mode
 				config.Metadata.Keyspaces = []string{"ks1"}
@@ -116,7 +116,7 @@ func TestSchemaMetadata(t *testing.T) {
 						t.Fatal("filtered keyspace queried", q)
 					}
 				}
-				if mode == metadata.ModeKeyspaces {
+				if mode == metadata.ModeReplication {
 					ks, _ := s.Metadata().Keyspace("ks1")
 					if ks == nil || len(ks.Tables) != 0 {
 						t.Fatal("minimal metadata expanded schema")

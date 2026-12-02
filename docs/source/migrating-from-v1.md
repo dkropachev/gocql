@@ -129,7 +129,7 @@ defer session.Close()
 | `cluster.Events.DisableNodeStatusEvents`, `DisableTopologyEvents`, `DisableSchemaEvents` | `WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindStatus, event.KindTopology, event.KindSchema}})` |
 | `cluster.Consistency` with `SerialConsistency` 0 (no serial consistency) | no equivalent: every request carries a serial consistency, LOCAL_SERIAL unless the `SerialConsistency` of `WithDefaults` says SERIAL; statements that are not conditional ignore it |
 | `cluster.DisableDriverConfigReporting` | `WithConfigReport(false)` |
-| `cluster.InitialReconnectionPolicy` | `WithConnectRetry(endpoint.ReconnectPolicy)`; without it `Connect` tries once. It never retries rejected credentials, an authenticator class not allowed (`auth.ErrNotAllowed`), an invalid request or a `cqlerr.ServerMismatchError`; `endpoint.Backoff` is a ready-made policy |
+| `cluster.InitialReconnectionPolicy` | `WithConnectRetry(endpoint.ReconnectPolicy)`; without it `Connect` tries once. It never retries rejected credentials, an authenticator class not allowed (`auth.ErrNotAllowed`), a server asking for authentication without `WithAuth` (`auth.ErrNoProvider`), an invalid request or a `cqlerr.ServerMismatchError`; `endpoint.Backoff` is a ready-made policy, whose zero value has no attempt limit, so set `MaxAttempts` or a deadline on `Connect`'s context |
 | `cluster.ReconnectInterval` | no equivalent: a down node's pool is reopened under `WithReconnect` |
 | `cluster.WriteCoalesceWaitTime` | no equivalent: a connection's writer sends every request queued while it was busy in one write |
 | `cluster.IgnorePeerAddr` | no equivalent: use `WithAddressTranslator` to dial nodes elsewhere than they advertise |
