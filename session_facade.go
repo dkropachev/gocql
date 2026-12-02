@@ -64,6 +64,11 @@ func (s *Session) Keyspace() string {
 // cached preparation without sending a PREPARE, while the session's prepared
 // statement cache (config.ConfigBuilder.WithPreparedCacheSize, 1000
 // statements by default) holds it and no schema change has made it stale.
+// The cache spares only that round trip: each call still compiles the
+// statement's parameter and row mappings against the metadata and returns a
+// new handle with its own, empty pool of queries. Prepare a statement once,
+// at setup, and keep and share the handle rather than preparing it per
+// request.
 func (s *Session) Prepare[P, R any](ctx context.Context, statement cql.Statement[P, R]) (*Prepared[P, R], error) {
 	p, err := s.internal().Prepare(ctx, internalStatement(statement), implSession.PrepareOptions{})
 	return (*Prepared[P, R])(p), err
@@ -102,17 +107,17 @@ func (s *Session) CompileOptions(options execopt.Options) (execopt.CompiledOptio
 }
 
 // MustCompileOptions is CompileOptions that panics on error, for options
-// written from constants and compiled once at setup, such as the defaults
-// of a Prepared.With view:
+// written from constants and compiled once at setup, such as call options
+// shared by many executions:
 //
 //	quorum := session.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum)})
 //
 // Do not call it in a request path, or on options built from request input:
 // a value CompileOptions rejects would panic there. Call CompileOptions and
-// return its error instead, as for a Session.UnpreparedExec whose page size
-// a client chose:
+// return its error instead, as for a Session.UnpreparedExec whose
+// consistency a client chose:
 //
-//	options, err := session.CompileOptions(execopt.Options{PageSize: requested})
+//	options, err := session.CompileOptions(execopt.Options{Consistency: cql.Some(requested)})
 //	if err != nil {
 //		return err
 //	}
@@ -179,8 +184,10 @@ func (s *Session) UnpreparedCommand(ctx context.Context, statement string, optio
 // It reports whether a row exists, clearing dst if none exists. Borrowed fields
 // are detached before return; there is no worker or cursor to close. Parameters
 // are described by statement.BindMarkers, as for UnpreparedExec. With a nil
-// dst it only reports whether a row exists. On a conditional statement found
-// is always true, as for Prepared.One. At most one execopt.CompiledOptions may be
+// dst it only reports whether a row exists; on a conditional statement a nil
+// dst is rejected with a cql.ValidationError before anything is sent: use
+// UnpreparedApply. On a conditional statement found is always true, as for
+// Prepared.One. At most one execopt.CompiledOptions may be
 // passed; omitting it uses the session defaults.
 func (s *Session) UnpreparedOne[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
 	o, ok := oneOption(options)
@@ -318,9 +325,9 @@ func (s *Session) Metadata() *metadata.Snapshot { return s.internal().Metadata()
 // Defaults returns the session's execution defaults
 // (config.ConfigBuilder.WithDefaults), which every execution starts from,
 // with every field that can be a default set: Consistency,
-// SerialConsistency, ExecutionTimeout, PageTimeout, PageSize, Prefetch,
-// Retry, Routing and Speculation, and CQLTraceSampler when the session has
-// one. Idempotent is left unset: config.ConfigBuilder.WithDefaultIdempotence
+// SerialConsistency, ExecutionTimeout, PageTimeout, AttemptTimeout,
+// PageSize, Prefetch, Retry, RoutingPolicy and Speculation, and
+// CQLTraceSampler when the session has one. Idempotent is left unset: config.ConfigBuilder.WithDefaultIdempotence
 // chooses the session's. To change some settings for some executions, set
 // the matching execopt.Options fields; the settings they leave unset stay
 // the session's:

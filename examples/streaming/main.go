@@ -193,17 +193,15 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	if err != nil {
 		return err
 	}
-	routes, err := routing.PlanFor(s.Defaults().Routing, info, s.Metadata())
+	routes, err := routing.PlanFor(s.Defaults().RoutingPolicy, info, s.Metadata())
 	if err != nil {
 		return err
 	}
 	if len(routes) == 0 {
 		return fmt.Errorf("no route for %s", table)
 	}
-	pinned, err := s.CompileOptions(execopt.Options{PageSize: 2, Target: cql.Some(metadata.Target{HostID: routes[0].HostID()})})
-	if err != nil {
-		return err
-	}
+	// Worker fails with the error of options With could not compile.
+	pinned := execopt.Options{PageSize: 2, Target: cql.Some(metadata.Target{HostID: routes[0].HostID()})}
 	var streamOptions execopt.StreamOptions
 	if incremental {
 		// The zero IncrementalLimits takes the default receive limits.

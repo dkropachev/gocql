@@ -157,7 +157,7 @@ func TestPerformance(t *testing.T) {
 							run := func() error {
 								options := execopt.Options{PageSize: 128, Prefetch: cql.Some(false)}
 								if api == "stream" {
-									query, e := streamPrepared.With(bindOptions(s, options)).Worker(streamOptions(true))
+									query, e := streamPrepared.With(options).Worker(streamOptions(true))
 									if e != nil {
 										return e
 									}
@@ -423,7 +423,7 @@ func TestPerformance(t *testing.T) {
 							return nil
 						}
 						if api == "stream" {
-							query, e := streamPrepared.With(bindOptions(s, options)).Worker(streamOptions(true))
+							query, e := streamPrepared.With(options).Worker(streamOptions(true))
 							if e != nil {
 								return 0, 0, e
 							}

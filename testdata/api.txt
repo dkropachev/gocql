@@ -52,7 +52,7 @@ package gocql
 		gocql.Prepared method (*T) RunFrom(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) (gocql.Rows[R], error)
 		gocql.Prepared method (*T) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int, options ...execopt.CompiledOptions) (gocql.Page[R], error)
 		gocql.Prepared method (*T) Statement() cql.Statement[P, R]
-		gocql.Prepared method (*T) With(defaults execopt.CompiledOptions) *gocql.Prepared[P, R]
+		gocql.Prepared method (*T) With(defaults execopt.Options) *gocql.Prepared[P, R]
 		gocql.Prepared method (*T) Worker() (*gocql.Worker[P, R], error)
 	type gocql.PreparedInfo struct
 		gocql.PreparedInfo field Keyspace string
@@ -66,7 +66,7 @@ package gocql
 		gocql.PreparedStream method (*T) Info() gocql.PreparedInfo
 		gocql.PreparedStream method (*T) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error)
 		gocql.PreparedStream method (*T) Statement() cql.StreamStatement[P, R]
-		gocql.PreparedStream method (*T) With(defaults execopt.CompiledOptions) *gocql.PreparedStream[P, R]
+		gocql.PreparedStream method (*T) With(defaults execopt.Options) *gocql.PreparedStream[P, R]
 		gocql.PreparedStream method (*T) Worker(options ...execopt.StreamOptions) (*gocql.StreamWorker[P, R], error)
 	type gocql.RowStream[R any] struct
 		gocql.RowStream method (*T) All(dst *R) iter.Seq2[*R, error]
@@ -1542,7 +1542,7 @@ package execopt
 		execopt.Options field Target cql.Option[metadata.Target]
 		execopt.Options field Partition cql.Option[routing.Partition]
 		execopt.Options field Retry retry.Policy
-		execopt.Options field Routing routing.Policy
+		execopt.Options field RoutingPolicy routing.Policy
 		execopt.Options field Speculation retry.SpeculationPolicy
 		execopt.Options field Hooks observe.Hooks
 		execopt.Options field SessionHooks cql.Option[bool]

@@ -310,12 +310,12 @@ gains hooks as new fields) and recorded by the twentieth.
 
 ## Closing idle demand-opened pools
 
-A request that an `execopt.Options.Routing` sends to a host the default
+A request that an `execopt.Options.RoutingPolicy` sends to a host the default
 policy does not use, such as one in another datacenter, opens that host's
 pool, which then stays open for the session's life. Closing such a pool after
 it has been idle for a while would bound the cost of occasional remote
 routing. Deferred by the twentieth API review pass; the
-`execopt.Options.Routing` doc states the current behavior.
+`execopt.Options.RoutingPolicy` doc states the current behavior.
 
 ## StringFormCodec
 
@@ -371,3 +371,32 @@ twentieth API review pass.
 statements that return rows, such as `LIST ROLES` unprepared, are still sent
 and fail on their result columns with the same message. A wider first-word
 list would reject them up front. Deferred by the twentieth API review pass.
+
+## A batch-wide write timestamp
+
+v1's `batch.WithTimestamp(ts)` set one timestamp for every member of a
+batch. v2 has no counterpart: each member's CQL carries `USING TIMESTAMP ?`
+and its parameters type binds the value, which rewrites every member
+statement. The BATCH frame has one batch-wide timestamp, which the driver
+already fills from the session's timestamp generator. A
+`Batch.Timestamp cql.Option[time.Time]` field next to `Kind`, sent in
+microseconds and rejected for counter and conditional batches, would make
+it a property of the contents, as `Kind` is. It is a compatible addition;
+deferred by the twenty-first API review pass, which documented the
+per-member marker in the migration guide.
+
+## Combine several per-call CompiledOptions
+
+Every execution call takes `...execopt.CompiledOptions` and fails with a
+`cql.ValidationError` of `Field` "options" when given more than one, so a
+caller with orthogonal option sets, such as one that traces and one that
+reads at ONE, compiles each combination. A call could instead lay the
+values left to right, field by field, by the rule a `Prepared.With` view
+already applies to call options, and cache the result on the first value
+keyed by the rest, as views cache their layers. The error would become a
+result, an additive change in behaviour with no change to the API listing.
+Not done by the twenty-first API review pass: it costs a cache slot per
+combination on the hot path, and the eighth pass chose the variadic as an
+optional parameter. Demand for combining unrelated option sets per call,
+in the `Unprepared*` and `Batch` calls especially, where there is no view
+to hold one of them, would bring it back.

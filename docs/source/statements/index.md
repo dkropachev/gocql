@@ -2,7 +2,10 @@
 
 `Statement[P,R]` pairs CQL with `ParamEncoder[P]` and `RowDecoder[R]`. A nil
 `Params` or `Rows` means none for `cql.EmptyParams` or `cql.EmptyRow`. Prepare
-once and share immutable prepared handles. To execute a prepared statement
+once and share immutable prepared handles. Each `Prepare` call compiles the
+statement's codecs and returns a new handle with its own query pool; keep the
+handle and share it. The session's prepared cache only spares the PREPARE
+round trip for another handle of the same text and keyspace. To execute a prepared statement
 once from any goroutine, call `prepared.Exec(ctx, input)`,
 `prepared.One(ctx, input, &dst)`, `prepared.Each(ctx, input, &dst, fn)` or
 `prepared.All(ctx, input, &dst)`. `Exec` and `Each` return `(Result, error)`,
@@ -44,12 +47,12 @@ value out of range returns, rather than `session.MustCompileOptions`, which
 panics on it and suits constants compiled once at setup:
 
 <!-- snippet
-var requested int
+var requested cql.Consistency
 var insert cql.Statement[int32, cql.EmptyRow]
 var value int32
 -->
 ```go
-options, err := session.CompileOptions(execopt.Options{PageSize: requested})
+options, err := session.CompileOptions(execopt.Options{Consistency: cql.Some(requested)})
 if err != nil {
     return err // a cql.ValidationError naming the field
 }
@@ -169,8 +172,10 @@ For execution options:
 
 - Omit them to use the session defaults.
 - Compile recurring overrides once with `session.CompileOptions` and reuse the result.
-- Give a statement its own defaults with `prepared.With(compiled)`, which
-  returns a view of the statement whose calls use them; the view shares the
+- Give a statement its own defaults with `prepared.With(options)`, which
+  compiles the `execopt.Options` on the statement's session, once, and
+  returns a view of the statement whose calls use them; check the view's
+  `Err` where it is made. The view shares the
   preparation, and options passed to a call are laid over its defaults field
   by field: a view that speculates and a call that sets `CQLTrace` do both.
   The order, lowest first, is the session's defaults, the view's fields, then

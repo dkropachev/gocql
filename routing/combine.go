@@ -40,7 +40,7 @@ import (
 // does not count as eligible in any policy's Validate, while a host keep
 // rejects is only left out of this policy's routes and pools; the control
 // connection, discovery, schema agreement and other policies, such as an
-// execopt.Options.Routing, still use it.
+// execopt.Options.RoutingPolicy, still use it.
 // To drop routes by something other than their host, such as their shard,
 // for some requests only, filter a plan with FilterPlan.
 func FilterHosts(p Policy, keep func(m *metadata.Snapshot, h metadata.HostSnapshot) bool) Policy {

@@ -141,7 +141,7 @@ handles still open, and a handle dropped without Close releases its query once
 collected.
 
 `prepared.Worker()` creates a reusable `Worker` owned by one goroutine, with
-the statement's options or, through `prepared.With(options).Worker()`, others;
+the session's default options or, through `prepared.With(options).Worker()`, others;
 any number of workers can share one preparation. It resolves its options once and
 skips the one-shot calls' pool hand-off, which saves about 2 to 4 percent of
 client CPU at high concurrency. It has the statement's `Exec`, `Apply`, `One`,
@@ -220,7 +220,7 @@ off, such as a stall timeout.
 TLS with a `config.TLS` holding a `crypto/tls` config, authentication with
 `auth.Password`, `auth.PasswordFunc` for rotating credentials, or an
 `auth.Provider`, and
-routing/retry/speculation through the `Routing`, `Retry` and `Speculation`
+routing/retry/speculation through the `RoutingPolicy`, `Retry` and `Speculation`
 fields of `execopt.Options`: for the whole session with `WithDefaults`, which
 `Session.Defaults` reads back, and per execution.
 Per-execution settings are written as plain `execopt.Options` values (package

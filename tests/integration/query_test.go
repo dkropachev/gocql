@@ -710,7 +710,7 @@ func TestQuery(t *testing.T) {
 		}
 		decoder := cql.RowWithReset(func(*record) {}, cql.Column("c", cql.Int32Codec, func(r *record) *int32 { return &r.C }), cql.Column("p", cql.ByteSliceCodec, func(r *record) *[]byte { return &r.P }))
 		read := codecTestMust(session.Prepare(ctx, cql.Statement[int32, record]{CQL: "SELECT c,p FROM " + table + " WHERE k=?", Params: cql.OneParam(cql.Int32Codec), Rows: decoder}))
-		q := codecTestMust(read.With(bindOptions(session, execopt.Options{PageSize: 2, Prefetch: cql.Some(false)})).Worker())
+		q := codecTestMust(read.With(execopt.Options{PageSize: 2, Prefetch: cql.Some(false)}).Worker())
 		defer q.Close()
 		var previous gocql.Rows[record]
 		for range 2 {
@@ -767,7 +767,7 @@ func TestQuery(t *testing.T) {
 			t.Fatal("explicit paging count", pageRows)
 		}
 		t.Log("query reuse, stale cursors, owned destinations and explicit paging passed")
-		unpaged := codecTestMust(read.With(bindOptions(session, execopt.Options{PageSize: cql.Unpaged, Prefetch: cql.Some(false)})).Worker())
+		unpaged := codecTestMust(read.With(execopt.Options{PageSize: cql.Unpaged, Prefetch: cql.Some(false)}).Worker())
 		defer unpaged.Close()
 		page := codecTestMust(unpaged.RunPage(ctx, int32(1), cql.PageState{}, 0))
 		n := 0
@@ -781,7 +781,7 @@ func TestQuery(t *testing.T) {
 		for _, incremental := range []bool{false, true} {
 			streamDecoder := cql.StreamRowWithReset(func(*record) {}, cql.StreamColumn("c", cql.StreamInt32, func(r *record) *int32 { return &r.C }), cql.StreamColumn("p", cql.StreamByteSlice, func(r *record) *[]byte { return &r.P }))
 			readStream := codecTestMust(session.PrepareStream(ctx, cql.StreamStatement[int32, record]{CQL: "SELECT c,p FROM " + table + " WHERE k=?", Params: cql.OneParam(cql.Int32Codec), Rows: streamDecoder}))
-			streamQuery := codecTestMust(readStream.With(bindOptions(session, execopt.Options{PageSize: 2})).Worker(streamOptions(incremental)))
+			streamQuery := codecTestMust(readStream.With(execopt.Options{PageSize: 2}).Worker(streamOptions(incremental)))
 			cursor, err := streamQuery.Run(ctx, int32(1))
 			if incremental && *flagProto < 5 && fixtureCompressed() {
 				if _, ok := errors.AsType[*cqlerr.StreamCapabilityError](err); !ok {

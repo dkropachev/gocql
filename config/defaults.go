@@ -122,8 +122,8 @@ func defaultsProfile(o execopt.Options) (implSettings.Profile, error) {
 	if o.Retry != nil {
 		p.Retry = o.Retry
 	}
-	if o.Routing != nil {
-		p.Routing = implRouting.EngineOf(o.Routing)
+	if o.RoutingPolicy != nil {
+		p.Routing = implRouting.EngineOf(o.RoutingPolicy)
 	}
 	switch o.Speculation.(type) {
 	case nil:
@@ -151,7 +151,7 @@ func defaultsOf(p *implSettings.Profile) execopt.Options {
 		PageSize:          int(p.PageSize),
 		Prefetch:          cql.Some(p.Prefetch != 0),
 		Retry:             p.Retry,
-		Routing:           implRouting.PublicPolicy(p.Routing),
+		RoutingPolicy:     implRouting.PublicPolicy(p.Routing),
 		Speculation:       p.Speculation,
 		CQLTraceSampler:   p.CQLTraceSampler,
 	}

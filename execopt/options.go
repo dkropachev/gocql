@@ -10,7 +10,7 @@
 // (config.ConfigBuilder.WithDefaults, laid over the driver's defaults by
 // this rule), and each Options field that is set overrides the matching
 // default: a cql.Option whose Set
-// is true, a non-nil Retry, Speculation, Routing or CQLTraceSampler, a
+// is true, a non-nil Retry, Speculation, RoutingPolicy or CQLTraceSampler, a
 // non-empty CustomPayload, and a non-zero PageSize. A field left
 // unset keeps the session's value, so options never reset a setting they do
 // not name. Idempotent, when set, overrides the statement's
@@ -61,14 +61,15 @@ import (
 // Options overrides execution settings. Its zero value uses session defaults.
 // Session.CompileOptions validates and freezes Options into CompiledOptions
 // once; compile recurring overrides once and pass them to concurrent calls,
-// or give them to a statement with Prepared.With. Use context deadlines for
+// or give them to a statement with Prepared.With, which compiles them on the
+// statement's session. Use context deadlines for
 // request time limits without rebuilding options.
 //
 // A value Session.CompileOptions rejects fails with a cql.ValidationError
 // whose Field is the Go name of the field: "Consistency",
 // "SerialConsistency", "ExecutionTimeout", "PageTimeout", "AttemptTimeout",
 // "PageSize", "Now",
-// "Target", "Partition.Table" or "CustomPayload". Routing and Speculation fail with their
+// "Target", "Partition.Table" or "CustomPayload". RoutingPolicy and Speculation fail with their
 // policy's own cql.ValidationError, such as that of a routing.NewPolicy
 // option or of a retry.FixedSpeculation whose After is not positive.
 type Options struct { //nolint:govet // field order is the reading order of the API spec, not memory layout
@@ -198,7 +199,7 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// unless the session's defaults choose another; nil keeps it. Use
 	// retry.NeverRetry{} to disable retries.
 	Retry retry.Policy
-	// Routing replaces the default routing policy for the execution; nil
+	// RoutingPolicy replaces the default routing policy for the execution; nil
 	// keeps it. The driver's default is routing.NewPolicy(routing.Options{}),
 	// token-aware and preferring config.ConfigBuilder.WithLocalDatacenter.
 	// A routing.NewPolicy built with invalid options fails
@@ -209,7 +210,7 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// each host it reaches and waits for it, and those pools then stay open
 	// for the session's life. A policy with latency-aware routing learns
 	// from the requests it routes, so compile it once and share it.
-	Routing routing.Policy
+	RoutingPolicy routing.Policy
 	// Speculation replaces the default speculation policy, none unless the
 	// session's defaults choose one; nil keeps it.
 	// Use retry.NoSpeculation{} to disable speculation. Set it on a
@@ -236,12 +237,12 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 
 // CompiledOptions is an immutable snapshot of execution overrides, made by
 // gocql.Session.CompileOptions; the session chooses its compiled form, which
-// may depend on its dialect and protocol. One-shot calls take it per call,
-// and Prepared.With and PreparedStream.With take it as the defaults of a view
-// and of its workers. Reuse it for recurring execution settings; the zero value uses session
-// defaults. Compiling validates overrides, copies payloads and precomputes
-// request settings. A non-zero CompiledOptions belongs to the session that
-// compiled it: a call, Prepared.With view or worker of another session given
+// may depend on its dialect and protocol. One-shot calls take it per call;
+// Prepared.With and PreparedStream.With take Options and compile them on
+// the statement's session. Reuse it for recurring execution settings; the
+// zero value uses session defaults. Compiling validates overrides, copies
+// payloads and precomputes request settings. A non-zero CompiledOptions
+// belongs to the session that compiled it: a call of another session given
 // it fails with a cql.ValidationError whose Field is "options", before
 // anything is sent; compile the Options again for each session, from Values
 // if need be. The zero value belongs to every session.
@@ -285,8 +286,8 @@ func (o CompiledOptions) Values() Options {
 // the size of the result. Streams never prefetch. A negative DiscardBytes
 // or MaxGrowBytes is rejected with a cql.ValidationError.
 //
-// Execution overrides come from the CompiledOptions of
-// gocql.PreparedStream.With, as for a prepared statement.
+// Execution overrides come from the Options of gocql.PreparedStream.With,
+// as for a prepared statement.
 type StreamOptions struct {
 	// Incremental, when set, decodes the response as it arrives on a
 	// reserved connection, within its limits, instead of buffering one
@@ -326,7 +327,7 @@ type IncrementalLimits struct {
 
 func publicOptions(o implSession.Options) Options {
 	v := Options{
-		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.PublicPolicy(o.Routing),
+		Retry: o.Retry, Speculation: o.Speculation, RoutingPolicy: implRouting.PublicPolicy(o.Routing),
 		CQLTraceSampler: o.CQLTraceSampler, Hooks: o.Hooks,
 		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout, AttemptTimeout: o.AttemptTimeout,
 		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, Target: o.Target, Partition: o.Partition,

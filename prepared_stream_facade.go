@@ -25,9 +25,8 @@ type PreparedStream[P, R any] implSession.PreparedStream[P, R]
 // reusing it. At most one execopt.StreamOptions may be passed; omitting it
 // buffers one page. Execution overrides are the defaults of a view made by
 // With, or else the session defaults. A view whose defaults With could not
-// lay over those of the view it was called on fails Worker with the error
-// Err returns: the cql.ValidationError compiling the combination would
-// return, whose Field is "options" for defaults another session compiled.
+// compile, or lay over those of the view it was called on, fails Worker
+// with the error Err returns.
 func (p *PreparedStream[P, R]) Worker(options ...execopt.StreamOptions) (*StreamWorker[P, R], error) {
 	var o execopt.StreamOptions
 	switch len(options) {
@@ -41,18 +40,22 @@ func (p *PreparedStream[P, R]) Worker(options ...execopt.StreamOptions) (*Stream
 	return (*StreamWorker[P, R])(q), err
 }
 
-// With returns a view of p whose workers use defaults instead of the session
-// defaults, as Prepared.With does. The view shares p's preparation; making
-// one costs one small allocation, and neither needs closing. With on a view
-// lays defaults over the view's own field by field, as a call's options are
-// laid over a Prepared view's; for a clean replacement, call With on the
+// With returns a view of p whose workers and Routing use defaults instead
+// of the session defaults, as Prepared.With does. With compiles defaults on
+// p's session, as Session.CompileOptions does; a compile error is the
+// view's Err. The view shares p's preparation; making one costs compiling
+// defaults and one small allocation, and neither needs closing. With on a
+// view lays defaults over the view's own field by field, as a call's options
+// are laid over a Prepared view's; for a clean replacement, call With on the
 // PreparedStream that Session.PrepareStream returned.
-func (p *PreparedStream[P, R]) With(defaults execopt.CompiledOptions) *PreparedStream[P, R] {
-	return (*PreparedStream[P, R])((*implSession.PreparedStream[P, R])(p).With(implSession.CompiledOptions(defaults)))
+func (p *PreparedStream[P, R]) With(defaults execopt.Options) *PreparedStream[P, R] {
+	o, err := internalOptions(defaults)
+	return (*PreparedStream[P, R])((*implSession.PreparedStream[P, R])(p).WithValues(o, err))
 }
 
-// Err returns why With could not lay the defaults of a view over those of the
-// view it was called on, the cql.ValidationError Worker fails with, or nil.
+// Err returns why With could not compile the defaults of a view or lay them
+// over those of the view it was called on, the error Worker fails with, or
+// nil.
 // A view whose Err is set keeps it in every view made from it by With. A
 // PreparedStream that Session.PrepareStream returned has no error.
 func (p *PreparedStream[P, R]) Err() error {
@@ -67,9 +70,10 @@ func (p *PreparedStream[P, R]) Err() error {
 // token to metadata.Snapshot.Replicas, or the routing.Info to
 // routing.PlanFor, to pick a replica for execopt.Options.Target. Routing
 // takes no pooled query and is safe for concurrent use. At most one
-// execopt.CompiledOptions may be passed. A view whose Err is set, and
-// options another session compiled, return that cql.ValidationError as it
-// is; a closed session returns cqlerr.ErrClosed.
+// execopt.CompiledOptions may be passed. A view whose Err is set returns
+// that error, and options another session compiled their
+// cql.ValidationError, as they are; a closed session returns
+// cqlerr.ErrClosed.
 func (p *PreparedStream[P, R]) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error) {
 	o, ok := oneOption(options)
 	if !ok {

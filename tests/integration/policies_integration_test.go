@@ -129,7 +129,7 @@ func testIfPolicyInitializedProperly(t *testing.T, cluster config.Config, keyspa
 		{Datacenter: hosts[0].Datacenter, Rack: hosts[0].Rack, FixedReplicaOrder: true, NoLeaderAware: true},
 	} {
 		policy := routing.NewPolicy(options)
-		rows, err := prepared.Run(ctx, key, bindOptions(session, execopt.Options{Routing: policy, Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}}))
+		rows, err := prepared.Run(ctx, key, bindOptions(session, execopt.Options{RoutingPolicy: policy, Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}}))
 		if err != nil {
 			t.Fatal(err)
 		}

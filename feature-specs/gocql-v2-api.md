@@ -890,7 +890,7 @@ func (p *Prepared[P, R]) RunFrom(context.Context, P, cql.PageState, ...execopt.C
 func (p *Prepared[P, R]) ReadPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) ([]R, cql.PageState, Result, error) // up to n owned rows across short pages
 func (p *Prepared[P, R]) Pages(context.Context, P, cql.PageState, ...execopt.CompiledOptions) iter.Seq2[Page[R], error] // RunPage loop with prefetch
 func (p *Prepared[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error)
-func (p *Prepared[P, R]) With(execopt.CompiledOptions) *Prepared[P, R] // a view with its own defaults, sharing the preparation and pool; call options are laid over them field by field
+func (p *Prepared[P, R]) With(execopt.Options) *Prepared[P, R] // a view with its own defaults, compiled on p's session (error via Err), sharing the preparation and pool; call options are laid over them field by field
 func (p *Prepared[P, R]) Err() error // the cql.ValidationError every call of a view whose defaults cannot run fails with, or nil
 
 // Worker-owned reusable executions.
@@ -1241,7 +1241,7 @@ func (p *PreparedStream[P, R]) Columns() cql.Columns // the result metadata last
 func (p *PreparedStream[P, R]) Statement() cql.StreamStatement[P, R] // a copy of the statement prepared
 func (p *PreparedStream[P, R]) Info() PreparedInfo
 func (p *PreparedStream[P, R]) Worker(...execopt.StreamOptions) (*StreamWorker[P, R], error) // at most one StreamOptions
-func (p *PreparedStream[P, R]) With(execopt.CompiledOptions) *PreparedStream[P, R] // a view whose workers use these overrides
+func (p *PreparedStream[P, R]) With(execopt.Options) *PreparedStream[P, R] // a view whose workers use these overrides, compiled on p's session (error via Err)
 func (p *PreparedStream[P, R]) Err() error // the cql.ValidationError Worker of a view fails with, or nil
 func (p *PreparedStream[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error) // as Prepared.Routing, over the view's defaults
 func (w *StreamWorker[P, R]) Run(context.Context, P) (*RowStream[R], error)
@@ -1549,7 +1549,7 @@ type Options struct {
     CustomPayload []cql.PayloadEntry
     Target cql.Option[metadata.Target]            // pins host and shard; laid over a view as a unit
     Retry retry.Policy                            // nil inherits; retry.NeverRetry{} disables
-    Routing routing.Policy                        // nil inherits; invalid routing.NewPolicy options fail compiling
+    RoutingPolicy routing.Policy                  // nil inherits; invalid routing.NewPolicy options fail compiling
     CQLTraceSampler func(context.Context, routing.Info) bool // ctx: the caller's; nil inherits; a set CQLTrace wins
     Speculation retry.SpeculationPolicy           // nil inherits; retry.NoSpeculation{} disables
     Hooks observe.Hooks                        // joined after the session's hooks
@@ -1564,7 +1564,7 @@ func (*ConfigBuilder) WithDefaultIdempotence(bool) *ConfigBuilder  // true: ever
 func (Config) Defaults() execopt.Options                          // every field that can be a default set; the zero Config's are the driver's
 // Fields that can be defaults: Consistency, SerialConsistency,
 // ExecutionTimeout, PageTimeout, PageSize (1 to cql.Unpaged; Prefetch is
-// ignored when unpaged), Prefetch, Retry, Routing, Speculation,
+// ignored when unpaged), Prefetch, Retry, RoutingPolicy, Speculation,
 // CQLTraceSampler. Now, Target, Idempotent, CQLTrace, CustomPayload, Hooks
 // and SessionHooks fail Build with Field "WithDefaults.<field>". Every
 // request carries a serial consistency, LOCAL_SERIAL by default.
@@ -2342,7 +2342,7 @@ zero (`WithErrorStatementText(0)`), and one that is on by default takes a
 off (`WithPreparedCacheSize(cql.Some(0))`, `WithLogRateLimit(config.Off())`),
 so no setting has a separate `No*` twin. A
 nil provider or policy restores the driver's default in every setter
-(`WithReconnect(nil)`, `WithDialer(nil)`), and a nil `Retry` or `Routing` of
+(`WithReconnect(nil)`, `WithDialer(nil)`), and a nil `Retry` or `RoutingPolicy` of
 `WithDefaults` keeps the default, as the zero `TLS` restores plaintext; "off" is an explicit
 value (`retry.NeverRetry{}`, a reconnect policy that declines,
 `WithTimestampGenerator(config.ServerTimestamps)`, which sends no client

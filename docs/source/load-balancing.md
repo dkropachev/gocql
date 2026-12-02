@@ -1,10 +1,10 @@
 # Routing
 
-Set `execopt.Options.Routing` to a typed `routing.Policy`, in the session's
+Set `execopt.Options.RoutingPolicy` to a typed `routing.Policy`, in the session's
 execution defaults (`config.ConfigBuilder.WithDefaults`), or in the options
 of some executions to route them by another policy while their other
 settings stay the session's. The default is token-aware and
-leader-aware with shuffled replicas, and a nil `Routing` keeps it.
+leader-aware with shuffled replicas, and a nil `RoutingPolicy` keeps it.
 `routing.NewPolicy(routing.Options{...})` configures
 datacenter/rack preference, remote fallback, latency ordering, and turns off
 token awareness (`NoTokenAware`), replica shuffling (`FixedReplicaOrder`) or
@@ -40,7 +40,7 @@ Set the locality there rather than in the default policy's
 `routing.NewPolicy` given as is or wrapped in `routing.Forward`,
 `FilterHosts`, `Prefer` or as `Concat`'s first policy, differs from
 `WithLocalDatacenter` or `WithLocalRack` fails `Build` with a
-`*cql.ValidationError` whose `Field` is `WithDefaults.Routing`. Without
+`*cql.ValidationError` whose `Field` is `WithDefaults.RoutingPolicy`. Without
 `WithLocalDatacenter`, such a policy's `Datacenter`, and its `Rack` unless
 `WithLocalRack` sets one, becomes the session's locality, which per-call
 policies and `Snapshot.Locality` see. Without either, whatever the shape
@@ -86,7 +86,7 @@ that uses none of the cluster's hosts, such as one naming a datacenter the
 cluster lacks or a `FilterHosts` whose `keep` rejects every host the policy
 it wraps uses, fails `Connect` with its validation error; a policy that
 validates but uses no host fails it too, with `Field`
-`WithDefaults.Routing`.
+`WithDefaults.RoutingPolicy`.
 
 The host filter (`config.ConfigBuilder.WithHostFilter`) and `FilterHosts`
 differ in reach. A host the host filter rejects gets no connection at all:
@@ -94,10 +94,10 @@ not for requests, not for the control connection, and not for schema
 agreement, and no policy's `Validate` counts it as eligible. A host a
 `FilterHosts` rejects is only left out of that policy's routes and pools;
 the control connection, discovery, schema agreement and other policies,
-such as a per-call `execopt.Options.Routing`, still use it.
+such as a per-call `execopt.Options.RoutingPolicy`, still use it.
 
 A request routed to a host that has no pool still runs: an
-`execopt.Options.Routing` policy or an `execopt.Options.Target` that sends it
+`execopt.Options.RoutingPolicy` policy or an `execopt.Options.Target` that sends it
 to another datacenter opens that host's pool, which the session then keeps
 and reconnects like any other. While the pool opens, the request goes on to
 the next route of its plan; when no route has a connection, it waits for the

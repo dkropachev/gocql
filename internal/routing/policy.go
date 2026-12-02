@@ -234,7 +234,7 @@ var validateRackLookup func()
 
 func (p *InternalRoutingPolicy) Validate(m *MetadataSnapshot) error {
 	if m == nil {
-		return cqltype.TypeValidation("Routing", "missing metadata")
+		return cqltype.TypeValidation("RoutingPolicy", "missing metadata")
 	}
 	// The index a snapshot publishes is never changed, so the last index
 	// that passed passes again. A miss validates the index in hand.

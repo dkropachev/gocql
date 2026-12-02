@@ -61,17 +61,15 @@ var speculation retry.SpeculationPolicy
 var lookups, reports *gocql.Prepared[int32, string]
 -->
 ```go
-speculative, err := session.CompileOptions(execopt.Options{Speculation: speculation})
-if err != nil {
-	return err
+lookups = lookups.With(execopt.Options{Speculation: speculation}) // every execution of lookups speculates
+if err := lookups.Err(); err != nil {
+	return err // the statement cannot speculate, or the options are invalid
 }
-lookups = lookups.With(speculative) // every execution of lookups speculates
 
-quiet, err := session.CompileOptions(execopt.Options{Speculation: retry.NoSpeculation{}})
-if err != nil {
+reports = reports.With(execopt.Options{Speculation: retry.NoSpeculation{}}) // executions of reports never speculate
+if err := reports.Err(); err != nil {
 	return err
 }
-reports = reports.With(quiet) // executions of reports never speculate
 ```
 
 To decide per call without extra options, have the policy read a value the
