@@ -441,7 +441,11 @@ type InternalHostConnPool struct {
 	// returns: cqlerr.ErrConnectionClosed when the host's pool closed, as
 	// on the host's removal, so that the request can move to another host,
 	// and cqlerr.ErrClosed when the session closed. Guarded by InternalMu.
-	closeErr     error
+	closeErr error
+	// lastFillErr is the error the last fill stopped with, nil when it
+	// filled the pool: the Err of the reconnect policy's next call.
+	// Guarded by InternalMu.
+	lastFillErr  error
 	InternalHost *implEndpoint.HostInfo
 	// InternalCounters counts the attempts sent on the pool's connections
 	// and the connections it opens, for Session.HostMetrics. The policy
@@ -457,11 +461,7 @@ type InternalHostConnPool struct {
 	InternalSize         int
 	generation           uint64
 	reconnectAttempt     int
-	// lastFillErr is the error the last fill stopped with, nil when it
-	// filled the pool: the Err of the reconnect policy's next call.
-	// Guarded by InternalMu.
-	lastFillErr error
-	legacy      atomic.Bool // the installed picker is not typed
+	legacy               atomic.Bool // the installed picker is not typed
 	// protection for connPicker, closed, filling, failedShards and
 	// shardConvicted
 	InternalMu                            sync.RWMutex

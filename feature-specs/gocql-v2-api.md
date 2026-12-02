@@ -2662,9 +2662,9 @@ type Provider interface {
     Start(ctx context.Context, info StartInfo) (Exchange, cql.Nullable[[]byte], error)
 }
 type StartInfo struct { // what the driver tells a provider about one connection
-    Target        endpoint.DialTarget  // host, dialed endpoint (DNS name), port kind, shard
-    Authenticator string               // the server's authenticator class
     TLS           *tls.ConnectionState // nil on a plaintext connection
+    Authenticator string               // the server's authenticator class
+    Target        endpoint.DialTarget  // host, dialed endpoint (DNS name), port kind, shard
     Downgraded    bool                 // fell back to plaintext under config.TLS.Fallback
 }
 type Exchange interface {

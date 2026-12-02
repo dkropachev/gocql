@@ -57,17 +57,17 @@ type Provider interface {
 // Its zero value names no authenticator class and no target, on a plaintext
 // connection that did not fall back from TLS.
 type StartInfo struct {
+	// TLS is the connection's TLS state after its handshake, or nil on a
+	// plaintext connection. It is the driver's copy: do not change it.
+	TLS *tls.ConnectionState
+	// Authenticator is the authenticator class the server named, such as
+	// PasswordAuthenticator.
+	Authenticator string
 	// Target is the connection's dial target, as the session's dialer
 	// received it: the host, the endpoint dialed, whose host is the DNS
 	// name the address translator returned, such as a Kerberos provider
 	// builds its service principal from, the port kind and the shard.
 	Target endpoint.DialTarget
-	// Authenticator is the authenticator class the server named, such as
-	// PasswordAuthenticator.
-	Authenticator string
-	// TLS is the connection's TLS state after its handshake, or nil on a
-	// plaintext connection. It is the driver's copy: do not change it.
-	TLS *tls.ConnectionState
 	// Downgraded is set when the session has TLS configured with
 	// config.TLS.Fallback and this connection fell back to plaintext
 	// because the node did not answer TLS, so TLS is nil. Credentials sent
