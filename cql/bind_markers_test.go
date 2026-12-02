@@ -96,8 +96,10 @@ func TestInferBindMarkers(t *testing.T) {
 		// Every Go type of the built-in codec table defaults to a CQL type
 		// its codec accepts.
 		for _, l := range leafTypes() {
-			if l.Type == reflect.TypeFor[Value]() {
-				// A Value carries its own type.
+			if l.Type == reflect.TypeFor[Value]() || !l.Default {
+				// A Value carries its own type; an alternative codec, such
+				// as TextBytesCodec, maps another CQL type than the
+				// default.
 				continue
 			}
 			typ, ok := defaultType(l.Type)

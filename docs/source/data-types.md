@@ -327,8 +327,12 @@ struct maps a UDT or a tuple, whichever the column is; see below. A
 `codec=` tag naming a leaf codec, such as `codec=IntCodec`, applies to the
 leaves it maps. A `stream=` tag names a stream decoder without its `Stream`
 prefix, such as `stream=Addr` or `stream=TextBytes`; `cql.StreamRowOf` reads
-a `codec=` tag without one as the tag of the same decoder, and `RowOf` and
-`ParamsOf` reject a `stream=` name no decoder has. Any other
+a `codec=` tag without one as the tag of the same decoder, or decodes the
+field whole with that codec through `cql.StreamDecoderOf` where there is no
+such decoder, and `RowOf` and `ParamsOf` read a `stream=` tag without a
+`codec=` one as the codec of the same name where one maps the field, such
+as `stream=TextBytes` as `codec=TextBytesCodec`, which maps a `[]byte` to
+text, and reject a `stream=` name no decoder has. Any other
 `codec=` tag is a Go expression, such as `codec=geo.PointCodec`, which
 `cmd/cqlgen` evaluates into the struct's generated `cql.FieldMapper`;
 reflection rejects it rather than ignore it, unless
@@ -441,11 +445,15 @@ generated/default codec, including a custom-expression default. Other generated 
 Each call constructs an independent mapping; options never mutate generated
 defaults. Each option applies to some constructors, and the others reject it
 with a `ValidationError`: `WithCodec` and `WithNamedCodec` apply to
-`ParamsOf`, `RowOf` and `CodecOf`; `WithEncoder` to `ParamsOf` and `OneParamOf`, `NilAsUnset` to
+`ParamsOf`, `RowOf`, `CodecOf` and `cql.StreamRowOf`, which decodes the
+type through `cql.StreamDecoderOf`; `WithEncoder` to `ParamsOf` and `OneParamOf`, `NilAsUnset` to
 `ParamsOf`; `WithDecoder`, the decode-only counterpart of `WithEncoder`, to
-`RowOf` and `CodecOf`, which then fails for a type it could not encode, so
-`OneColumnOf` decodes it; `ReuseBuffers` to `RowOf`, keeping slice field storage between
-rows (`cql.StreamRowOf` always reuses that storage); `NullAsError` to
+`RowOf`, `cql.StreamRowOf` and `CodecOf`, which then fails for a type it could not encode, so
+`OneColumnOf` decodes it; `ReuseBuffers` to `RowOf`, keeping the storage of
+the struct's own slice fields between rows, but not of slices nested in a
+pointer, map, `Nullable` or UDT field (`cql.StreamRowOf` always reuses
+slice storage); `IgnoreColumns(names...)` to `RowOf` and `cql.StreamRowOf`,
+which skip the named columns when no field maps them; `NullAsError` to
 `RowOf`, `cql.StreamRowOf` and `CodecOf`;
 `IgnoreUnknownFields` to `RowOf`, `cql.StreamRowOf`, `CodecOf` and the UDT
 encoder and decoders, which otherwise require a field for every result

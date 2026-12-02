@@ -285,7 +285,7 @@ type T struct {
 				"is not a built-in for string": "type T struct{ A string `cql:\"a,codec=Int32Codec\"` }",
 				"no codec for type Defined":    "import \"github.com/scylladb/gocql/v2/cql\"\ntype Defined cql.Duration\ntype T struct{ A Defined }",
 				"embedded pointer field E":     "type E struct{ A int32 }\ntype T struct{ *E }",
-				"only the tag":                 "type E struct{ A int32 }\ntype T struct{ E `cql:\"e\"` }",
+				"un-embed it":                  "type E struct{ A int32 }\ntype T struct{ E `cql:\"e\"` }",
 				"tagged unexported field":      "type T struct{ a int32 `cql:\"a\"` }",
 				"both map column \"a\"":        "type E struct{ A int32 }\ntype F struct{ A int32 }\ntype T struct{ E; F }",
 				"both map column":              "type T struct{ A int32; B int32 `cql:\"a\"` }",

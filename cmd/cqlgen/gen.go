@@ -523,7 +523,15 @@ func (g *generator) structFields(s structType) (_ []genField, buffered, stream b
 		if v.Pkg() == g.pkg {
 			file = g.fileOf(v.Pos())
 		}
-		enc, dec, convert, ok, err := g.bufferedCodec(file, v.Type(), ft.Codec)
+		enc, dec, convert, ok, err := "", "", conversion{}, false, error(nil)
+		if codec, alt := structmap.CodecTagOfStream(ft.Stream, g.names); alt && ft.Codec == "" {
+			// Without a `codec=` tag, stream=X stands for codec=XCodec
+			// where that codec maps the field, as reflection reads it.
+			enc, dec, convert, ok, err = g.bufferedCodec(file, v.Type(), codec)
+		}
+		if !ok || err != nil {
+			enc, dec, convert, ok, err = g.bufferedCodec(file, v.Type(), ft.Codec)
+		}
 		if err != nil {
 			return nil, false, false, fmt.Errorf("%s: %w", where, err)
 		}

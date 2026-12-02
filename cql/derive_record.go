@@ -25,6 +25,7 @@ var cqlPkgPath = reflect.TypeFor[Value]().PkgPath()
 type recordMember struct {
 	codec   rcodec
 	name    string // the field's column name, matched against a UDT field
+	goField string // the Go field, such as "main.Address.Zip", for errors
 	offset  uintptr
 	notNull bool // the field's notnull tag
 }
@@ -67,13 +68,21 @@ func (d *deriver) record(t reflect.Type) (derived, bool, error) {
 		if err := checkStreamTag(tag); err != nil {
 			return err
 		}
-		m, err := deriveTagged(sf.Type, tag.Codec, d.options, d.named, d.records, d.depth, d.ignoreUnknown)
+		var m derived
+		var err error
+		if codec, ok := structmap.CodecTagOfStream(tag.Stream, leafNames()); ok && tag.Codec == "" {
+			// As deriveFieldTag reads a field's `stream=` tag.
+			m, err = deriveTagged(sf.Type, codec, d.options, d.named, d.records, d.depth, d.ignoreUnknown)
+		}
+		if m.codec == nil || err != nil {
+			m, err = deriveTagged(sf.Type, tag.Codec, d.options, d.named, d.records, d.depth, d.ignoreUnknown)
+		}
 		if err != nil {
 			return err
 		}
 		decodes = decodes && m.decodes
 		noEncode = noEncode || m.noEncode
-		s.members = append(s.members, recordMember{codec: m.codec, name: tag.Column, offset: sf.Offset, notNull: tag.NotNull})
+		s.members = append(s.members, recordMember{codec: m.codec, name: tag.Column, offset: sf.Offset, notNull: tag.NotNull, goField: t.String() + "." + sf.Name})
 		return nil
 	})
 	if err != nil || len(s.members) == 0 {
@@ -101,7 +110,9 @@ func (s *recordShape) compile(t DataType, dir rdir) (rcodec, error) {
 		for i, m := range s.members {
 			locations[i] = fieldLocation{name: m.name, index: i}
 		}
-		if mapping, err = udtFieldMapping(columns, locations, s.opts.udt); err != nil {
+		options := s.opts.udt
+		options.label = udtLabel(t)
+		if mapping, err = udtFieldMapping(columns, locations, options, func(i int) string { return s.members[i].goField }); err != nil {
 			return nil, err
 		}
 	} else {

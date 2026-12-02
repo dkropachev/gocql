@@ -181,8 +181,10 @@ func TestWithDecoder(t *testing.T) {
 	if err := mappingErr(ParamsOf[reading](WithDecoder(celsiusDecoder))); err == nil || !strings.Contains(err.Error(), "WithDecoder") {
 		t.Fatalf("ParamsOf accepted WithDecoder alone: %v", err)
 	}
-	if err := mappingErr(StreamRowOf[reading](WithDecoder(celsiusDecoder))); err == nil || !strings.Contains(err.Error(), "WithDecoder") {
-		t.Fatalf("StreamRowOf accepted WithDecoder alone: %v", err)
+	// StreamRowOf decodes V with WithDecoder's decoder through
+	// StreamDecoderOf.
+	if err := mappingErr(StreamRowOf[reading](WithDecoder(celsiusDecoder))); err != nil {
+		t.Fatalf("StreamRowOf with WithDecoder alone: %v", err)
 	}
 	var verr *ValidationError
 	if err := mappingErr(RowOf[reading](WithDecoder[seventeenthCelsius](nil))); !errors.As(err, &verr) {

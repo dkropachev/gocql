@@ -20,9 +20,10 @@ func (secs) CQLCodec() Codec[secs] {
 		func(ms int64) (secs, error) { return secs(ms / 1000), nil })
 }
 
-// TestStreamRowOfCQLCodec checks that StreamRowOf does not decode a field
-// whose type has a CQLCodec method as its underlying type: it needs a
-// stream decoder, given by WithStreamDecoder.
+// TestStreamRowOfCQLCodec checks that StreamRowOf decodes a field whose
+// type has a CQLCodec method with that codec, through StreamDecoderOf, not
+// as its underlying type, also inside a derived type, and that
+// WithStreamDecoder replaces it.
 func TestStreamRowOfCQLCodec(t *testing.T) {
 	type row struct{ TTL secs }
 	columns := NewColumns(ColumnSpec{Name: "ttl", Type: BigIntType})
@@ -30,14 +31,17 @@ func TestStreamRowOfCQLCodec(t *testing.T) {
 	if got := decodeTestRow(t, columns, RowOf[row](), chain); got.TTL != 5 {
 		t.Fatalf("RowOf: %d", got.TTL)
 	}
-	for _, v := range []any{
-		func() error { return mappingErr(StreamRowOf[row]()) },
-		func() error { return mappingErr(StreamRowOf[struct{ TTL []secs }]()) },
-		func() error { return mappingErr(StreamRowOf[struct{ TTL Nullable[secs] }]()) },
+	var buffered row
+	streamDecodeRow(t, columns, StreamRowOf[row](), chainBytes(t, chain), &buffered)
+	if buffered.TTL != 5 {
+		t.Fatalf("StreamRowOf with the CQLCodec method: %d", buffered.TTL)
+	}
+	for name, err := range map[string]error{
+		"slice":    mappingErr(StreamRowOf[struct{ TTL []secs }]()),
+		"nullable": mappingErr(StreamRowOf[struct{ TTL Nullable[secs] }]()),
 	} {
-		err := v.(func() error)()
-		if err == nil || !strings.Contains(err.Error(), "CQLCodec") || !strings.Contains(err.Error(), "WithStreamDecoder") {
-			t.Fatalf("StreamRowOf mapped a CQLCodec type: %v", err)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
 	}
 	stream := StreamDecoder[secs](streamSecs{})

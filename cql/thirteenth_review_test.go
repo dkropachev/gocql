@@ -496,12 +496,13 @@ func TestWithNamedCodec(t *testing.T) {
 	if !reflect.DeepEqual(got, value) {
 		t.Fatalf("round trip: %+v", got)
 	}
-	// A Types group carries it to every mapping, and StreamRowOf ignores it there.
+	// A Types group carries it to every mapping; StreamRowOf decodes the
+	// tagged fields with it through StreamDecoderOf.
 	group := Types(named)
 	if err := mappingErr(RowOf[row](group)); err != nil {
 		t.Fatal(err)
 	}
-	if err := mappingErr(StreamRowOf[struct{ N int32 }](named)); err == nil || !strings.Contains(err.Error(), "WithNamedCodec") {
+	if err := mappingErr(StreamRowOf[struct{ N int32 }](named)); err != nil {
 		t.Fatalf("StreamRowOf with WithNamedCodec alone: %v", err)
 	}
 	for name, opt := range map[string]StructOption{

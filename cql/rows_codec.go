@@ -300,15 +300,29 @@ func Params[P any](fields ...InputField[P]) ParamEncoder[P] {
 // With optional, a field without a column is skipped instead of rejected, so
 // one struct mapping serves statements that use a subset of its fields; every
 // column still needs a field.
-func mapFields(columns Columns, locations []fieldLocation, repeatedNames, optional bool, owner string) ([]int, error) {
-	return mapColumnFields(columns, locations, repeatedNames, optional, false, owner, true)
+func mapFields(columns Columns, locations []fieldLocation, repeatedNames, optional bool, owner string, problems *mappingProblems) ([]int, error) {
+	return mapColumnFields(columns, locations, columnPolicy{repeatedNames: repeatedNames, optional: optional, owner: owner, markers: true}, problems)
+}
+
+// columnPolicy is how mapColumnFields maps columns to fields.
+type columnPolicy struct {
+	// ignore holds the columns IgnoreColumns skips.
+	ignore map[string]bool
+	// owner names the struct of a struct mapping, for the error of a
+	// column, or with markers a bind marker, that no field maps.
+	owner string
+	// skip names the field that skips a column in an explicit mapping, for
+	// the error of a column no field maps: cql.IgnoreColumn, or
+	// cql.StreamIgnoreColumn for a streamed row.
+	skip                                    string
+	repeatedNames, optional, extra, markers bool
 }
 
 // mapColumnFields is shared by buffered and streaming row/record compilation.
-// Missing application fields and extra database columns are independent policies.
-// owner names the struct of a struct mapping, for the error of a column, or
-// with markers a bind marker, that no field maps.
-func mapColumnFields(columns Columns, locations []fieldLocation, repeatedNames, optional, extra bool, owner string, markers bool) ([]int, error) {
+// Missing application fields and extra database columns are independent
+// policies. A column no field maps, or that two fields map, is a problem it
+// adds to problems, and goes on; the error it returns ends the compile.
+func mapColumnFields(columns Columns, locations []fieldLocation, policy columnPolicy, problems *mappingProblems) ([]int, error) {
 	perfNameMap()
 	ordered := make([]int, columns.Len())
 	for i := range ordered {
@@ -325,33 +339,48 @@ func mapColumnFields(columns Columns, locations []fieldLocation, repeatedNames, 
 			if !match {
 				continue
 			}
+			matches++
 			if ordered[j] != -1 {
-				return nil, columnError(CodecStageCompile, j, column.Name, errors.New("multiple accessors for the column"))
+				if err := problems.add(columnError(CodecStageCompile, j, column.Name, errors.New("multiple accessors for the column"))); err != nil {
+					return nil, err
+				}
+				continue
 			}
 			ordered[j] = i
-			matches++
 		}
 		if matches == 0 {
-			if optional {
+			if policy.optional {
 				continue
 			}
 			return nil, typeValidation("field", "field %q at index %d has no database column", location.name, location.index)
 		}
-		if matches > 1 && !repeatedNames {
+		if matches > 1 && !policy.repeatedNames {
 			return nil, typeValidation("field", "duplicate result name %q requires positional mapping", location.name)
 		}
 	}
 	for i, field := range ordered {
-		if field < 0 && !extra {
-			column, _ := columns.At(i)
-			switch {
-			case owner == "":
-				return nil, columnError(CodecStageCompile, i, column.Name, errors.New("no accessor for the column"))
-			case markers:
-				return nil, columnError(CodecStageCompile, i, column.Name, fmt.Errorf("bind marker %q has no field in %s%s", column.Name, owner, caseHint(column.Name, locations)))
-			default:
-				return nil, columnError(CodecStageCompile, i, column.Name, fmt.Errorf("result column %q has no field in %s%s; add one or pass cql.IgnoreUnknownFields()", column.Name, owner, caseHint(column.Name, locations)))
+		if field >= 0 || policy.extra {
+			continue
+		}
+		column, _ := columns.At(i)
+		if policy.ignore[column.Name] {
+			continue
+		}
+		var err error
+		switch {
+		case policy.owner == "":
+			skip := policy.skip
+			if skip == "" {
+				skip = "cql.IgnoreColumn"
 			}
+			err = fmt.Errorf("no accessor for the column; map it with a field, or skip it with %s(%q)", skip, column.Name)
+		case policy.markers:
+			err = fmt.Errorf("bind marker %q has no field in %s%s", column.Name, policy.owner, caseHint(column.Name, locations))
+		default:
+			err = fmt.Errorf("result column %q has no field in %s%s; add one, or pass cql.IgnoreColumns(%q) or cql.IgnoreUnknownFields()", column.Name, policy.owner, caseHint(column.Name, locations), column.Name)
+		}
+		if err := problems.add(columnError(CodecStageCompile, i, column.Name, err)); err != nil {
+			return nil, err
 		}
 	}
 	return ordered, nil
@@ -404,8 +433,9 @@ func (c paramsCodec[P]) repeatedMarkers(markers Columns) error {
 	if c.info.byPosition {
 		return nil
 	}
-	mapping, err := mapFields(markers, locations, true, c.optional, c.info.name)
-	if err != nil {
+	var problems mappingProblems
+	mapping, err := mapFields(markers, locations, true, c.optional, c.info.name, &problems)
+	if err != nil || len(problems) != 0 {
 		return nil
 	}
 	return checkRepeatedMarkers(markers, mapping, c.fields)
@@ -429,7 +459,8 @@ func (c paramsCodec[P]) Compile(columns Columns) (CompiledParams[P], error) {
 		}
 		locations, optional = positionalLocations(len(locations)), false
 	}
-	mapping, err := mapFields(columns, locations, true, optional, c.info.name)
+	var problems mappingProblems
+	mapping, err := mapFields(columns, locations, true, optional, c.info.name, &problems)
 	if err != nil {
 		return nil, err
 	}
@@ -438,15 +469,24 @@ func (c paramsCodec[P]) Compile(columns Columns) (CompiledParams[P], error) {
 		plan.goFields = make([]string, len(mapping))
 	}
 	for index, field := range mapping {
+		if field < 0 {
+			continue // a problem already
+		}
 		column, _ := columns.At(index)
 		if plan.goFields != nil {
 			plan.goFields[index] = c.info.goField(field)
 		}
 		compiled, err := c.fields[field].compile(column.Type)
 		if err != nil {
-			return nil, withGoField(columnError(CodecStageCompile, index, column.Name, err), c.info.goField(field))
+			if err := problems.add(withGoField(columnError(CodecStageCompile, index, column.Name, err), c.info.goField(field))); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		plan.ordered[index] = compiled
+	}
+	if err := problems.err(); err != nil {
+		return nil, err
 	}
 	plan.ops = paramOps(plan.ordered)
 	return plan, nil
@@ -555,6 +595,7 @@ func (f ignoredField[R]) clone(dst, source *R)                     {}
 type rowCodec[R any] struct {
 	err      error // a struct mapping that failed to build (RowOf)
 	reset    func(*R)
+	ignore   map[string]bool // columns without a field that are skipped (IgnoreColumns)
 	fields   []OutputField[R]
 	info     structInfo // the struct of RowOf
 	optional bool       // fields without a column are skipped (struct mappings)
@@ -640,7 +681,8 @@ func (c rowCodec[R]) compile(columns Columns, optional, extra bool) (CompiledRow
 		}
 		locations, optional, extra = positionalLocations(len(locations)), false, false
 	}
-	mapping, err := mapColumnFields(columns, locations, false, optional, extra, c.info.name, false)
+	var problems mappingProblems
+	mapping, err := mapColumnFields(columns, locations, columnPolicy{optional: optional, extra: extra, owner: c.info.name, ignore: c.ignore}, &problems)
 	if err != nil {
 		return nil, err
 	}
@@ -659,9 +701,15 @@ func (c rowCodec[R]) compile(columns Columns, optional, extra bool) (CompiledRow
 		}
 		compiled, err := c.fields[field].compile(column.Type)
 		if err != nil {
-			return nil, withGoField(columnError(CodecStageCompile, index, column.Name, err), c.info.goField(field))
+			if err := problems.add(withGoField(columnError(CodecStageCompile, index, column.Name, err), c.info.goField(field))); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		plan.ordered[index] = compiled
+	}
+	if err := problems.err(); err != nil {
+		return nil, err
 	}
 	plan.ops = rowOps(plan.ordered)
 	return plan, nil
@@ -735,7 +783,7 @@ type singleColumnPlan[T any] struct {
 
 func (c singleColumnRows[T]) Compile(columns Columns) (CompiledRow[T], error) {
 	if columns.Len() != 1 {
-		return nil, typeValidation("columns", "single column decoder expected 1 column, got %d", columns.Len())
+		return nil, oneColumnShapeError("OneColumnOf or OneColumn", columns)
 	}
 	column, _ := columns.At(0)
 	decoder, err := compileValueDecoder(c.decoder, column.Type)
@@ -1218,4 +1266,22 @@ func compileParams[P any](encoder ParamEncoder[P], columns Columns) (CompiledPar
 		err = typeValidation("encoder", "Compile returned a nil parameter plan")
 	}
 	return plan, err
+}
+
+// oneColumnShapeError is the error of a one-column decoder, what, compiled for
+// columns, which are not one column: it names them, up to a few.
+func oneColumnShapeError(what string, columns Columns) error {
+	names := make([]string, 0, min(columns.Len(), 8))
+	for i, c := range columnSlice(columns) {
+		if i == 8 {
+			names = append(names, "...")
+			break
+		}
+		names = append(names, c.Name)
+	}
+	hint := "; select only the column it decodes, or decode the row with RowOf or a struct when the statement selects several, as SELECT * does"
+	if columns.Len() == 0 {
+		hint = "; the statement selects no column"
+	}
+	return typeValidation("columns", "%s decodes exactly one column, the result has %d (%s)%s", what, columns.Len(), strings.Join(names, ", "), hint)
 }

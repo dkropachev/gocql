@@ -180,15 +180,22 @@ N elements, an array of bytes a blob of its length and any `[16]byte` a
 uuid or a timeuuid too, `map[K]V` decodes a map and
 `map[K]struct{}` a set, as `cql.StreamMap` does, and a struct inside a slice
 or a map decodes a UDT or a tuple, so `map[string][]Address` needs no
-option. `cql.Varint`, `*big.Int`, `cql.Text`, `cql.Bytes` and `cql.Pair`
-fields have no stream decoder: the error names the field type to use
-instead, a `[]byte` tagged `stream=VarintBytes`, a `string`, a `[]byte` or a
-struct of two fields. A type with no decoder at any depth otherwise fails
-with an error naming the `cql.StreamDecoder` to pass to
-`cql.WithStreamDecoder`, which also applies inside a derived type. A UDT
-struct with a `CQLCodec` method, as `cqlgen -udt` generates, needs one:
+option. A field type that has a buffered codec but no stream decoder,
+such as `cql.Varint`, `*big.Int`, `cql.Text`, `cql.Bytes`, `cql.Pair`,
+`cql.Value`, a type with `MarshalText`/`UnmarshalText` methods or a
+`CQLCodec` method, including a UDT struct `cqlgen -udt` generates, decodes
+whole with that codec through `cql.StreamDecoderOf`: the cell is read into a
+scratch buffer, decoded and cloned, so each value allocates as `RowOf`'s
+does. `cql.WithCodec`, `cql.WithNamedCodec` and `cql.WithDecoder`, alone or
+in a `cql.Types` group, apply the same way, and `cql.WithStreamDecoder` for
+the same type wins. `cql.StreamDecoderOf(codec)` also turns a custom
+buffered codec into a stream decoder, so a custom scalar is written once.
+For a hot scan, prefer a field type with a reusing decoder, such as a
+`[]byte` tagged `stream=VarintBytes` for a varint, or for a UDT
 `cql.WithStreamDecoder(cql.StreamUDT(cql.StreamRowOf[Address](),
-cql.UDTName("", "address")))`. The
+cql.UDTName("", "address")))`. A type with no codec at any depth fails with
+an error naming the `cql.StreamDecoder` to pass to `cql.WithStreamDecoder`.
+The
 integer and float decoders widen as the buffered codecs do: `cql.StreamInt64`
 also decodes int, smallint and tinyint.
 Preparation validates the streaming decoder against available result metadata;

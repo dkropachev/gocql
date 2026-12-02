@@ -198,7 +198,7 @@ func TestStructMappingRules(t *testing.T) {
 		for name, err := range map[string]error{
 			"tagged unexported field": func() error { return cql.MappingErrForTest(cql.RowOf[tagUnexported]()) }(),
 			"embedded pointer":        func() error { return cql.MappingErrForTest(cql.ParamsOf[embeddedPointer]()) }(),
-			"only the tag":            func() error { return cql.MappingErrForTest(cql.RowOf[embeddedTagged]()) }(),
+			"un-embed it":             func() error { return cql.MappingErrForTest(cql.RowOf[embeddedTagged]()) }(),
 			"both map column":         func() error { return cql.MappingErrForTest(cql.ParamsOf[sameDepth]()) }(),
 			"unknown cql tag option":  func() error { return cql.MappingErrForTest(cql.RowOf[unknownOption]()) }(),
 			"no codec for type":       func() error { return cql.MappingErrForTest(cql.ParamsOf[noCodec]()) }(),

@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"math/big"
 	"strings"
 	"testing"
 
@@ -231,25 +230,8 @@ func TestStreamRowOfCommonTypes(t *testing.T) {
 		t.Fatalf("an array of the wrong length: %v", err)
 	}
 
-	type varint struct{ V Varint }
-	type bigInt struct{ V *big.Int }
-	type text struct{ V Text }
-	type blob struct{ V Bytes }
-	type pair struct{ V Pair[int32, string] }
-	for name, c := range map[string]struct {
-		err  error
-		hint string
-	}{
-		"Varint":   {mappingErr(StreamRowOf[varint]()), "stream=VarintBytes"},
-		"*big.Int": {mappingErr(StreamRowOf[bigInt]()), "stream=VarintBytes"},
-		"Text":     {mappingErr(StreamRowOf[text]()), "string field"},
-		"Bytes":    {mappingErr(StreamRowOf[blob]()), "[]byte field"},
-		"Pair":     {mappingErr(StreamRowOf[pair]()), "struct of two fields"},
-	} {
-		if c.err == nil || !strings.Contains(c.err.Error(), c.hint) || strings.Contains(c.err.Error(), "StreamDecoder[") {
-			t.Errorf("%s: %v", name, c.err)
-		}
-	}
+	// Varint, *big.Int, Text, Bytes and Pair decode through
+	// StreamDecoderOf (TestStreamDecoderOfFallback).
 }
 
 // TestStreamInt checks StreamInt, which decodes bigint and counter, and
@@ -297,15 +279,19 @@ func TestStreamCQLCodecUDT(t *testing.T) {
 		Home   sixteenthAddress
 		Others map[string][]sixteenthAddress
 	}
-	err := mappingErr(StreamRowOf[row]())
-	want := `cql.WithStreamDecoder(cql.StreamUDT(cql.StreamRowOf[sixteenthAddress](), cql.UDTName("", "sixteenth_address")))`
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("error %v does not contain %s", err, want)
-	}
 	udt := UDTType("ks", "sixteenth_address", ColumnSpec{Name: "street", Type: TextType}, ColumnSpec{Name: "zip", Type: IntType})
 	cols := NewColumns(ColumnSpec{Name: "home", Type: udt}, ColumnSpec{Name: "others", Type: MapType(TextType, ListType(udt))})
 	in := row{Home: sixteenthAddress{Street: "Main", Zip: 1}, Others: map[string][]sixteenthAddress{"w": {{Street: "Side", Zip: 2}}}}
 	data := chainBytes(t, encodeTestParams(t, cols, ParamsOf[row](), in))
+	// Without an option the CQLCodec method decodes it, through
+	// StreamDecoderOf.
+	var buffered row
+	if err := streamDecodeGrowing(t, cols, StreamRowOf[row](), data, &buffered); err != nil {
+		t.Fatal(err)
+	}
+	if buffered.Home != in.Home || len(buffered.Others["w"]) != 1 || buffered.Others["w"][0] != in.Others["w"][0] {
+		t.Fatalf("decoded %+v", buffered)
+	}
 	var got row
 	stream := WithStreamDecoder(StreamUDT(StreamRowOf[sixteenthAddress](), UDTName("", "sixteenth_address")))
 	if err := streamDecodeGrowing(t, cols, StreamRowOf[row](stream), data, &got); err != nil {

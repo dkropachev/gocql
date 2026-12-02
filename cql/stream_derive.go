@@ -6,13 +6,10 @@ package cql
 import (
 	"fmt"
 	"math"
-	"math/big"
 	"reflect"
 	"slices"
 	"strings"
 	"unsafe"
-
-	"github.com/scylladb/gocql/v2/internal/structmap"
 )
 
 // StreamRowOf derives a field's stream decoder from its Go type
@@ -461,87 +458,36 @@ func (p streamDerivedNullablePlan) DecodeInto(r *StreamValueReader, dst *erasedB
 }
 
 // streamDecoderError is the error of a field type no stream decoder is
-// derived for: it names the type that needs one, inside the field's, and
-// the field type that decodes its column instead where there is one.
-func streamDecoderError(field, typ reflect.Type) error {
+// derived for, nor a buffered codec (see StreamDecoderOf): it names the type
+// that needs one, inside the field's, and why the buffered derivation
+// failed, derr.
+func streamDecoderError(field, typ reflect.Type, derr error) error {
 	in := ""
 	if field != typ {
 		in = ", in " + field.String()
 	}
-	if hint := streamTypeHint(typ); hint != "" {
-		return fmt.Errorf("StreamRowOf has no stream decoder for type %s%s; %s", typ, in, hint)
-	}
-	if field == typ {
-		return fmt.Errorf("StreamRowOf has no stream decoder for type %s; pass cql.WithStreamDecoder with a cql.StreamDecoder[%s]", typ, typ)
-	}
-	return fmt.Errorf("StreamRowOf has no stream decoder for type %s%s; pass cql.WithStreamDecoder with a cql.StreamDecoder[%s], or one of the whole field's type", typ, in, typ)
-}
-
-// streamTypeHint names the field type StreamRowOf decodes the column of a
-// type RowOf maps, but StreamRowOf does not, into.
-func streamTypeHint(typ reflect.Type) string {
-	switch {
-	case typ == reflect.TypeFor[Varint]() || typ == reflect.TypeFor[*big.Int]() || typ == reflect.TypeFor[big.Int]():
-		return "decode varint into a []byte field tagged `stream=VarintBytes`, the big-endian two's-complement integer"
-	case typ == reflect.TypeFor[Text]():
-		return "decode text and ascii into a string field, or a []byte field tagged `stream=TextBytes`"
-	case typ == reflect.TypeFor[Bytes]():
-		return "decode blob into a []byte field, which reuses its storage across rows"
-	case genericOf(typ, pairName):
-		return "decode a two-member tuple into a struct of two fields, which StreamRowOf maps as a tuple"
-	}
-	return ""
-}
-
-// streamCQLCodecError is the error of a field type that has, or is
-// derived from a type that has, a CQLCodec method: that codec decodes
-// whole values, not streams. For a struct, the documented UDT idiom, it
-// spells the stream decoder that decodes the UDT by the struct's fields.
-func streamCQLCodecError(field reflect.Type) error {
-	typ := cqlCodecHolder(field)
-	if typ == nil {
-		typ = field
-	}
-	name := typ.Name()
-	if name == "" {
-		name = typ.String()
-	}
-	if typ.Kind() == reflect.Struct {
-		return fmt.Errorf("type %s has a CQLCodec method, whose codec decodes whole values, not streams; decode it as a UDT with cql.WithStreamDecoder(cql.StreamUDT(cql.StreamRowOf[%s](), cql.UDTName(\"\", %q))), or pass cql.WithStreamDecoder with another cql.StreamDecoder[%s]", typ, name, structmap.SnakeCase(name), name)
-	}
-	return fmt.Errorf("type %s has a CQLCodec method, whose codec decodes whole values, not streams; pass cql.WithStreamDecoder with a cql.StreamDecoder[%s]", typ, name)
-}
-
-// cqlCodecHolder returns t, or the type t is derived from, that has a
-// CQLCodec method, as hasCQLCodec finds it, or nil.
-func cqlCodecHolder(t reflect.Type) reflect.Type {
-	if ownCQLCodec(t) {
-		return t
-	}
-	switch t.Kind() {
-	case reflect.Slice, reflect.Array, reflect.Pointer:
-		return cqlCodecHolder(t.Elem())
-	case reflect.Map:
-		if h := cqlCodecHolder(t.Key()); h != nil {
-			return h
-		}
-		return cqlCodecHolder(t.Elem())
-	case reflect.Struct:
-		if derivedForm(t) {
-			for i := range t.NumField() {
-				if h := cqlCodecHolder(t.Field(i).Type); h != nil {
-					return h
-				}
-			}
-		}
-	}
-	return nil
+	return fmt.Errorf("StreamRowOf has no stream decoder for type %s%s, nor a codec to decode it with cql.StreamDecoderOf: %v; or pass cql.WithStreamDecoder with a cql.StreamDecoder[%s]", typ, in, nestedErrorText(derr), typ)
 }
 
 // ownCQLCodec reports whether t itself has a CQLCodec method.
 func ownCQLCodec(t reflect.Type) bool {
 	_, ok := reflect.PointerTo(t).MethodByName("CQLCodec")
 	return ok
+}
+
+// buffered returns the decoder of a value of type typ that reads it whole
+// and decodes it with the buffered codec RowOf derives for typ with the
+// `codec=` tag tag (see StreamDecoderOf), applying the mapping's codec
+// options.
+func (s *streamDeriver) buffered(typ reflect.Type, tag string) (StreamDecoder[erasedBase], error) {
+	d, err := deriveField(typ, tag, s.codecs, s.namedCodecs, s.ignoreUnknown)
+	if err != nil {
+		return nil, err
+	}
+	if !d.decodes {
+		return nil, fmt.Errorf("type %s only binds parameters", typ)
+	}
+	return streamBufferedOf(d.codec, typ), nil
 }
 
 // streamLeaf is a field's `stream=` tag naming a leaf decoder, which
@@ -554,16 +500,19 @@ type streamLeaf struct {
 
 // value derives the decoder of a value of type typ, part of a field of
 // type field, from its parts: the built-in decoder leaf names, an
-// option's (WithStreamDecoder, at any depth) or the built-in default
-// decoder of typ itself, else a slice, array, map, pointer, Nullable or
-// struct of its parts. kind picks the sequence kind of an outermost slice
-// or array: anySequence, or the kind a `stream=List`, `stream=Set` or
+// option's (WithStreamDecoder, at any depth), a codec option's
+// (WithCodec or WithDecoder, through StreamDecoderOf), or the built-in
+// default decoder of typ itself, else a slice, array, map, pointer,
+// Nullable or struct of its parts, else typ's buffered codec through
+// StreamDecoderOf. kind picks the sequence kind of an outermost slice or
+// array: anySequence, or the kind a `stream=List`, `stream=Set` or
 // `stream=Vector` tag names. A type with, or derived from one with, a
-// CQLCodec method takes no built-in decoder by its layout.
+// CQLCodec method, or derived from a type a codec option maps, takes no
+// built-in decoder by its layout.
 func (s *streamDeriver) value(field, typ reflect.Type, kind Kind, leaf *streamLeaf) (StreamDecoder[erasedBase], error) {
 	if kind == anySequence {
 		entries := builtinsFor(s.builtins, typ)
-		if hasCQLCodec(typ) {
+		if hasCQLCodec(typ) || s.codecDerived(typ) {
 			entries = nil
 		}
 		if leaf.name != "" {
@@ -577,6 +526,9 @@ func (s *streamDeriver) value(field, typ reflect.Type, kind Kind, leaf *streamLe
 		if e, ok := s.options[typ]; ok && e.value != nil {
 			return e.value, nil
 		}
+		if d, ok := s.codecs[typ]; ok && d.decodes {
+			return streamBufferedOf(d.codec, typ), nil
+		}
 		for _, e := range entries {
 			// With a leaf tag a composite built-in, such as []string's
 			// StreamSlice(StreamString), gives way to the derivation, which
@@ -585,9 +537,11 @@ func (s *streamDeriver) value(field, typ reflect.Type, kind Kind, leaf *streamLe
 				return e.value, nil
 			}
 		}
-	}
-	if ownCQLCodec(typ) {
-		return nil, streamCQLCodecError(typ)
+		if ownCQLCodec(typ) || len(builtinsFor(s.builtins, typ)) == 0 && len(leafCandidates(typ)) != 0 {
+			// A type with a CQLCodec method, or a built-in buffered leaf
+			// without a stream decoder, such as Varint or *big.Int.
+			return s.buffered(typ, "")
+		}
 	}
 	switch {
 	case recordStruct(typ):
@@ -659,5 +613,27 @@ func (s *streamDeriver) value(field, typ reflect.Type, kind Kind, leaf *streamLe
 		}
 		return streamDerivedMap{typ: typ, key: key, value: value}, nil
 	}
-	return nil, streamDecoderError(field, typ)
+	if kind != anySequence {
+		return nil, streamDecoderError(field, typ, fmt.Errorf("codec %s needs a slice or array, not %s", sequenceName(kind), typ))
+	}
+	// No stream decoder by its parts: a Pair, or a type with marshaling
+	// methods, decodes whole with its buffered codec.
+	dec, err := s.buffered(typ, "")
+	if err != nil {
+		return nil, streamDecoderError(field, typ, err)
+	}
+	return dec, nil
+}
+
+// codecDerived reports whether a value of type typ is derived from a type
+// a codec option (WithCodec or WithDecoder) maps, and no stream decoder
+// option (WithStreamDecoder) maps typ itself.
+func (s *streamDeriver) codecDerived(typ reflect.Type) bool {
+	if len(s.codecs) == 0 {
+		return false
+	}
+	if _, ok := s.options[typ]; ok {
+		return false
+	}
+	return derivesFrom(typ, s.codecs)
 }

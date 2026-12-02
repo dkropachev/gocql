@@ -361,9 +361,12 @@ an embedded pointer, fails `Prepare`, and `cql.CheckMapping`, with a
 `GoField` names the field and whose `Err` is a `*cql.ValidationError` with
 `Field` `"tag"` or `"type"`: `gocql: compile field main.User.Extra:
 invalid type: no codec for type chan int; ...`. A result column no field maps fails with
-`result column "x" has no field in main.User; add one or pass
-cql.IgnoreUnknownFields()`, and a bind marker no field maps with
-`bind marker "x" has no field in main.User`.
+`result column "x" has no field in main.User; add one, or pass
+cql.IgnoreColumns("x") or cql.IgnoreUnknownFields()`, and a bind marker no field maps with
+`bind marker "x" has no field in main.User`. A mapping with several such
+problems reports them all at once: a `*cql.MappingError` whose `Problems`
+holds each `*cql.CodecError`, which `errors.As` with a `*cql.CodecError`
+finds the first of; a single problem is the `*cql.CodecError` itself.
 NULL in a column whose destination cannot hold it, such as `OneColumn(cql.Int64Codec)`,
 `OneColumnOf[int64](cql.NullAsError())`
 or an `int64` struct field under `cql.NullAsError()` or a `notnull` tag,

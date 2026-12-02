@@ -98,18 +98,20 @@
 //	a struct, by column name                  RowOf (ExampleRowOf)
 //	a struct, by column position              RowOf with ByPosition (ExampleByPosition)
 //	one column's value                        OneColumnOf (ExampleOneColumnOf)
-//	columns known only at run time            DynamicRows (ExampleDynamicRows)
+//	columns known only at run time            DynamicRows (ExampleDynamicRows), or MapRows
 //	full control, or a repeated column name   Row with Column and ColumnAt (ExampleRow)
 //	two decoders side by side                 PairRows (ExamplePairRows)
 //	a row checked or computed from another    ConvertRows (ExampleConvertRows)
-//	rows into reused storage, zero-copy       StreamRowOf with Session.PrepareStream
+//	rows into reused storage                  StreamRowOf with Session.PrepareStream
 //	a conditional write's outcome             CASRows, or Apply for applied alone
 //
 // RowOf, ParamsOf and StreamRowOf never fail: a struct they cannot map, an
 // option they do not apply, or a `codec=` tag they cannot resolve makes the
 // mapping fail when it is compiled, at Prepare, with an error naming the
 // field, as OneColumnOf defers its errors; a CodecError of a struct
-// mapping names the Go field in GoField. CheckMapping reports such an
+// mapping names the Go field in GoField. A mapping with several problems,
+// such as two columns without a field and a field of the wrong type,
+// reports them all at once in a MappingError, which wraps each CodecError. CheckMapping reports such an
 // error without columns, for an init function or a unit test, and DecodeRow
 // decodes one row of Values with any RowDecoder, as a result row decodes,
 // for a test or an example without a cluster, as DecodeStreamRow does with
@@ -142,12 +144,15 @@
 // field the UDT lacks is a mismatch to opt in to. A struct mapped as a
 // tuple matches by position, and both options leave it strict. The
 // explicit Row and RowWithReset are strict both ways, and IgnoreColumn
-// skips a column.
+// skips a column; IgnoreColumns skips named columns in RowOf and
+// StreamRowOf.
 //
-// A []byte field decodes a blob only: RowOf and StreamRowOf reject a text
-// or ascii column for it, where v1 scanned either into []byte. Use a
-// string field, or cql.Text for a borrowed view; StreamRowOf takes
-// `cql:"name,stream=TextBytes"` on a []byte field.
+// A []byte field decodes a blob by default: RowOf and StreamRowOf reject a
+// text or ascii column for it, where v1 scanned either into []byte. Use a
+// string field, cql.Text for a borrowed view, or tag the []byte field
+// `cql:"name,stream=TextBytes"`, which RowOf reads as
+// `codec=TextBytesCodec`: without a `codec=` tag, a `stream=` tag naming a
+// leaf decoder X stands for the codec XCodec where there is one.
 //
 // # Dynamic values
 //
@@ -178,9 +183,10 @@
 // contracts differ: StreamRowOf reads a field's `stream=` tag, and without
 // one reads its `codec=` tag as the tag of the same decoder, such as
 // `codec=SetCodec` as `stream=Set` and `codec=StringCodec` as
-// `stream=String`, and rejects any other `codec=` tag rather than ignore
-// it. RowOf and ParamsOf check that a `stream=` tag naming a decoder names
-// a built-in one.
+// `stream=String`, and decodes a field with any other `codec=` tag, a
+// built-in one or one WithNamedCodec gives, whole with that codec through
+// StreamDecoderOf. RowOf and ParamsOf check that a `stream=` tag naming a
+// decoder names a built-in one.
 //
 // A StreamStatement pairs CQL and a ParamEncoder with a StreamRowDecoder;
 // StreamSelect (a SELECT, Idempotent) or NewStreamStatement builds one and
@@ -193,9 +199,14 @@
 // StreamTimeDuration and StreamDecimal allocate each value instead, for
 // fields an application keeps, so one row struct serves both RowOf and
 // StreamRowOf for the common field types; StreamMap allocates a map only
-// for a nil destination and otherwise clears and refills it. Varint,
-// *big.Int, Text, Bytes and Pair fields have no stream decoder: StreamRowOf
-// names the field type to use instead.
+// for a nil destination and otherwise clears and refills it. A field type
+// with a buffered codec but no stream decoder, such as Varint, *big.Int,
+// Pair, Value, a type with a CQLCodec method or marshaling methods, or one
+// WithCodec maps, decodes whole through StreamDecoderOf, which allocates
+// each value. So StreamRowOf reads into reused storage with no per-row
+// allocation for fixed-size fields and []byte fields, such as a text
+// column into a []byte tagged `stream=TextBytes`; it is not zero-copy, as
+// it copies each value out of the response.
 //
 // StreamList, StreamSet, StreamVector and StreamMapEntries decode into the same Go
 // containers as ListCodec, SetCodec, VectorCodec and MapEntriesCodec, with streaming

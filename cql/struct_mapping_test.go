@@ -316,7 +316,7 @@ func TestStructMapping(t *testing.T) {
 			type tagged struct {
 				EmbeddedOwner `cql:"owner"`
 			}
-			if err := mappingErr(RowOf[tagged]()); err == nil || !strings.Contains(err.Error(), "only the tag") {
+			if err := mappingErr(RowOf[tagged]()); err == nil || !strings.Contains(err.Error(), "un-embed it") {
 				t.Fatalf("tagged embedded field: %v", err)
 			}
 		})
