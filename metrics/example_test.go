@@ -6,6 +6,7 @@ package metrics_test
 import (
 	"context"
 	"log"
+	"sync"
 
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
@@ -26,8 +27,12 @@ type emit func(name string, counter bool, value float64, labels ...string)
 // Prometheus collector does when the registry is scraped. The counters only
 // grow, so they map onto Prometheus counters as they are; the fields that
 // report the present, such as InFlight and Connections, are gauges.
+//
+// A registry may call Collect from several goroutines at once, so the
+// slice Collect reuses between collections is guarded by mu.
 type collector struct {
 	session *gocql.Session
+	mu      sync.Mutex
 	hosts   []metrics.Host
 }
 
@@ -38,16 +43,21 @@ func (c *collector) Collect(send emit) {
 	send("cql_attempts_total", true, float64(m.Attempts))
 	send("cql_retries_total", true, float64(m.Retries))
 	send("cql_speculations_total", true, float64(m.Speculations))
-	for _, kind := range []cqlerr.Kind{cqlerr.KindTimeout, cqlerr.KindUnavailable, cqlerr.KindOverloaded, cqlerr.KindCanceled} {
+	// Every kind, so that each series exists from the first scrape.
+	for kind := range cqlerr.Kinds() {
 		send("cql_errors_total", true, float64(m.ErrorsOf(kind)), kind.String())
 	}
 	send("cql_in_flight", false, float64(m.InFlight))
 	send("cql_connections", false, float64(m.Connections))
-	// Reuse the slice between collections.
+	// Reuse the slice between collections, one collection at a time.
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.hosts = c.session.HostMetrics(c.hosts[:0])
 	for _, h := range c.hosts {
 		send("cql_host_attempts_total", true, float64(h.Attempts), h.Address, h.Datacenter)
 		send("cql_host_errors_total", true, float64(h.Errors), h.Address, h.Datacenter)
+		send("cql_host_reprepares_total", true, float64(h.Reprepares), h.Address, h.Datacenter)
+		send("cql_host_orphans_total", true, float64(h.Orphans), h.Address, h.Datacenter)
 		send("cql_host_connections", false, float64(h.Connections), h.Address, h.Datacenter)
 	}
 }

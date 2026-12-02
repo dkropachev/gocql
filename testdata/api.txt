@@ -1128,6 +1128,7 @@ package cqlerr
 	const cqlerr.KindUnauthorized cqlerr.Kind = 6
 	const cqlerr.KindUnavailable cqlerr.Kind = 2
 	const cqlerr.KindUnknown cqlerr.Kind = 0
+	func cqlerr.Kinds() iter.Seq[cqlerr.Kind]
 	const cqlerr.MaybeExecuted cqlerr.ExecutionStatus = 0
 	func cqlerr.NewExecutionError(err error, status cqlerr.ExecutionStatus, attempts ...cqlerr.AttemptFailure) *cqlerr.ExecutionError
 	func cqlerr.NewOtherServerError(code cqlerr.ErrorCode, message string) *cqlerr.OtherServerError
@@ -1299,9 +1300,9 @@ package cqltrace
 	func cqltrace.Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRef) (cqltrace.Info, error)
 	func cqltrace.FetchAll(ctx context.Context, s *gocql.Session, refs []cql.CQLTraceRef) ([]cqltrace.Info, error)
 	type cqltrace.Fetcher struct
-		cqltrace.Fetcher field MaxWait time.Duration
-		cqltrace.Fetcher field Poll time.Duration
-		cqltrace.Fetcher field Settle time.Duration
+		cqltrace.Fetcher field MaxWait cql.Option[time.Duration]
+		cqltrace.Fetcher field Poll cql.Option[time.Duration]
+		cqltrace.Fetcher field Settle cql.Option[time.Duration]
 		cqltrace.Fetcher field Consistency cql.Option[cql.Consistency]
 		cqltrace.Fetcher method (T) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRef) (cqltrace.Info, error)
 		cqltrace.Fetcher method (T) FetchAll(ctx context.Context, s *gocql.Session, refs []cql.CQLTraceRef) ([]cqltrace.Info, error)
@@ -1749,6 +1750,10 @@ package metrics
 		metrics.Host field Timeouts uint64
 		metrics.Host field ConnectAttempts uint64
 		metrics.Host field ConnectErrors uint64
+		metrics.Host field Prepares uint64
+		metrics.Host field Reprepares uint64
+		metrics.Host field PrepareErrors uint64
+		metrics.Host field Orphans uint64
 		metrics.Host field Connections int
 		metrics.Host field InFlight int
 		metrics.Host field Shards int
@@ -1811,6 +1816,7 @@ package observe
 		observe.PrepareEvent field Reprepare bool
 		observe.PrepareEvent field Latency time.Duration
 		observe.PrepareEvent field Kind cqlerr.Kind
+		observe.PrepareEvent method (T) Outcome() string
 	type observe.PrepareStart struct
 		observe.PrepareStart field Started time.Time
 		observe.PrepareStart field Statement string
@@ -1844,6 +1850,7 @@ package observe
 		observe.RequestEvent field Waited time.Duration
 		observe.RequestEvent field Pages int
 		observe.RequestEvent field Kind cqlerr.Kind
+		observe.RequestEvent method (T) Outcome() string
 	type observe.RequestStart struct
 		observe.RequestStart field Started time.Time
 		observe.RequestStart field Statement string
@@ -1956,6 +1963,7 @@ package routing
 		routing.AttemptEvent field ExecutionStatus cqlerr.ExecutionStatus
 		routing.AttemptEvent field Kind cqlerr.Kind
 		routing.AttemptEvent method (T) CQLTrace() (cql.CQLTraceRef, bool)
+		routing.AttemptEvent method (T) Outcome() string
 	type routing.AttemptStart struct
 		routing.AttemptStart field Started time.Time
 		routing.AttemptStart field Address string

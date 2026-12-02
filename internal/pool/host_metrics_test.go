@@ -40,12 +40,19 @@ func TestHostMetricsSurvivePool(t *testing.T) {
 	hp.InternalCounters.Attempts.Add(3)
 	hp.InternalCounters.Errors.Add(1)
 	hp.InternalCounters.ConnectAttempts.Add(2)
+	hp.InternalCounters.Prepares.Add(4)
+	hp.InternalCounters.Reprepares.Add(2)
+	hp.InternalCounters.PrepareErrors.Add(1)
+	// The pool's connections count the streams they orphan through it.
+	var owner transport.ConnErrorHandler = hp
+	owner.(interface{ InternalCountOrphan() }).InternalCountOrphan()
+	(&InternalHostConnPool{}).InternalCountOrphan() // a pool without counters counts nothing
 
 	// The host goes down: its pool is dropped.
 	p.InternalRemoveHost(id)
 	snapshot.Up = false
 	got := p.AppendHostMetrics(nil, []metadata.HostSnapshot{snapshot})
-	want := metrics.Host{HostID: id, Address: "127.0.0.7:9042", AddrPort: snapshot.Address, Datacenter: "dc1", Rack: "r1", Enabled: true, Attempts: 3, Errors: 1, ConnectAttempts: 2}
+	want := metrics.Host{HostID: id, Address: "127.0.0.7:9042", AddrPort: snapshot.Address, Datacenter: "dc1", Rack: "r1", Enabled: true, Attempts: 3, Errors: 1, ConnectAttempts: 2, Prepares: 4, Reprepares: 2, PrepareErrors: 1, Orphans: 1}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("down host = %+v, want %+v", got, want)
 	}

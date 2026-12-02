@@ -1691,6 +1691,7 @@ type AttemptEvent struct {
     Kind cqlerr.Kind // cqlerr.KindOf(Err); KindUnknown when Err is nil
 }
 func (AttemptEvent) CQLTrace() (cql.CQLTraceRef, bool) // the reference cqltrace.Fetch takes; false without CQLTraceID
+func (AttemptEvent) Outcome() string // "ok" when Err is nil, else Kind.String(); a metrics label
 type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe imports routing
     Routing Info // the attempt's request
     RequestID uint64
@@ -1755,6 +1756,7 @@ type RequestEvent struct { // what ran is in the RequestStart
     Waited time.Duration // sum of each page's send-to-response time, the failed page to the end; no row reading
     Pages int // per-request counts are int; metrics' cumulative counters uint64
 }
+func (RequestEvent) Outcome() string // "ok" when Err is nil, else Kind.String(); PrepareEvent has it too
 // Join calls every argument's start hooks in order, field by field, and the
 // end hooks in reverse order, each with the context the last start hook
 // returned; the joined functions are built once and allocate nothing per
@@ -2000,9 +2002,9 @@ type Event struct {
 func (i Info) Nodes() []netip.Addr
 func (i Info) String() string
 type Fetcher struct {
-    Poll time.Duration          // 0: 100ms
-    Settle time.Duration        // 0: 200ms; <0: return once ready
-    MaxWait time.Duration       // 0: 10s; <0: only ctx bounds the wait; past it: ErrNotReady
+    Poll cql.Option[time.Duration]    // unset: 100ms; must be positive
+    Settle cql.Option[time.Duration]  // unset: 200ms; config.Off(): return once ready
+    MaxWait cql.Option[time.Duration] // unset: 10s; config.Off(): only ctx bounds the wait; past it: ErrNotReady
     Consistency cql.Option[cql.Consistency] // unset: One
 }
 // Fetch reads from ref.HostID, then from any replica once a read there fails;
@@ -2159,6 +2161,8 @@ type Host struct {
     Datacenter, Rack string
     AddrPort netip.AddrPort
     Attempts, Errors, Canceled, Timeouts uint64 // per-pool atomic counters, per attempt; Errors includes Canceled (speculation losers, caller cancellations)
+    Prepares, Reprepares, PrepareErrors uint64 // the host's PREPAREs, as Snapshot counts them
+    Orphans uint64 // streams the host's connections orphaned
     Connections, InFlight int
 }
 

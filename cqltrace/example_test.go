@@ -75,7 +75,7 @@ func ExampleFetchAll() {
 	defer cancel()
 	infos, err := cqltrace.FetchAll(ctx, session, result.CQLTraces())
 	if err != nil {
-		log.Print(err) // the sessions that could not be read hold only their ID
+		log.Print(err) // the sessions that could not be read hold only their Ref
 	}
 	for _, info := range infos {
 		fmt.Print(info)

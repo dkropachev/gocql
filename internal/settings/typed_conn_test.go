@@ -221,6 +221,10 @@ func TestTypedConn(t *testing.T) {
 			c, server := typedTestConn(t, 4, nil)
 			orphans := new(atomic.Uint64)
 			c.InternalCfg.InternalOrphans = orphans
+			// The connection's owner, a host pool in a session, counts the
+			// orphan for its host too.
+			host := &orphanCountingOwner{ConnErrorHandler: c.InternalErrorHandler}
+			c.InternalErrorHandler = host
 			go c.InternalServe(c.InternalCtx)
 			ctx, cancel := context.WithCancel(context.Background())
 			out := make(chan error, 1)
@@ -236,8 +240,8 @@ func TestTypedConn(t *testing.T) {
 			if c.InternalStreams.InUse() != 1 {
 				t.Fatal("cancel reused stream before orphan arrived")
 			}
-			if got := orphans.Load(); got != 1 {
-				t.Fatalf("orphans = %d, want 1", got)
+			if got, perHost := orphans.Load(), host.orphans.Load(); got != 1 || perHost != 1 {
+				t.Fatalf("orphans = %d, the host's %d; want 1, 1", got, perHost)
 			}
 			if _, err := server.Write(typedTestResponse(t, 4, stream, typedTestRowsBody([]byte("orphan")))); err != nil {
 				t.Fatal(err)
@@ -592,3 +596,12 @@ func TestTypedConn(t *testing.T) {
 		})
 	})
 }
+
+// orphanCountingOwner is a connection owner that counts the streams the
+// connection orphans, as a host pool does for its host.
+type orphanCountingOwner struct {
+	transport.ConnErrorHandler
+	orphans atomic.Uint64
+}
+
+func (o *orphanCountingOwner) InternalCountOrphan() { o.orphans.Add(1) }

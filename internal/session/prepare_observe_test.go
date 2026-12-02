@@ -13,6 +13,7 @@ import (
 	"github.com/scylladb/gocql/v2/cqlerr"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	"github.com/scylladb/gocql/v2/internal/model"
+	"github.com/scylladb/gocql/v2/internal/pool"
 	"github.com/scylladb/gocql/v2/observe"
 )
 
@@ -28,6 +29,12 @@ func TestPrepareObserved(t *testing.T) {
 	host.InternalDataCenter = "dc1"
 	host.InternalRack = "r1"
 	rt := InternalRuntimeFor(s)
+	// The connection belongs to a host pool, whose counters Session.HostMetrics
+	// reports; the original owner is restored before the session closes.
+	counters := new(pool.HostCounters)
+	owner := conns[0].InternalErrorHandler
+	conns[0].InternalErrorHandler = &pool.InternalHostConnPool{InternalCounters: counters}
+	defer func() { conns[0].InternalErrorHandler = owner }()
 	var mu sync.Mutex
 	var starts []observe.PrepareStart
 	var events []observe.PrepareEvent
@@ -89,6 +96,11 @@ func TestPrepareObserved(t *testing.T) {
 	m := rt.metricsSnapshot()
 	if m.Prepares != 3 || m.Reprepares != 1 || m.PrepareErrors != 1 {
 		t.Fatalf("Prepares, Reprepares, PrepareErrors = %d, %d, %d; want 3, 1, 1", m.Prepares, m.Reprepares, m.PrepareErrors)
+	}
+	// The host's counters count the same PREPAREs, as Session.HostMetrics
+	// reports them.
+	if p, r, e := counters.Prepares.Load(), counters.Reprepares.Load(), counters.PrepareErrors.Load(); p != 3 || r != 1 || e != 1 {
+		t.Fatalf("host Prepares, Reprepares, PrepareErrors = %d, %d, %d; want 3, 1, 1", p, r, e)
 	}
 	if m.Requests != 0 || m.Attempts != 0 {
 		t.Fatalf("PREPAREs counted as requests or attempts: %+v", m)

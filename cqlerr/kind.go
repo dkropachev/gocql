@@ -3,7 +3,10 @@
 
 package cqlerr
 
-import "fmt"
+import (
+	"fmt"
+	"iter"
+)
 
 // Kind groups errors by what a caller can do about them. Server errors and the
 // driver's error types report theirs with a Kind method; KindOf classifies any
@@ -59,6 +62,23 @@ const (
 	// KindServer: the server failed while executing the request.
 	KindServer
 )
+
+// lastKind is the last Kind this release defines.
+const lastKind = KindServer
+
+// Kinds returns every Kind this release defines, KindUnknown first, in
+// value order, such as for exporting a counter per kind of
+// metrics.Snapshot.ErrorsByKind, a zero one included. Later releases may
+// add kinds, which Kinds then yields too.
+func Kinds() iter.Seq[Kind] {
+	return func(yield func(Kind) bool) {
+		for k := KindUnknown; k <= lastKind; k++ {
+			if !yield(k) {
+				return
+			}
+		}
+	}
+}
 
 // String returns the kind name, or Kind(n) for a value it does not define.
 func (k Kind) String() string {

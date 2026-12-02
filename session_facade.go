@@ -321,7 +321,10 @@ func (s *Session) Metrics() metrics.Snapshot { return s.internal().Metrics() }
 // session has a pool for but has not identified yet, such as a contact
 // point, to dst and returns the extended slice, as append does, so that a
 // caller polling it can reuse one slice: hosts =
-// session.HostMetrics(hosts[:0]). A host that is down, or that the host
+// session.HostMetrics(hosts[:0]). A reused slice belongs to one goroutine
+// at a time: a caller that polls from several, such as a metrics collector
+// a registry calls concurrently, guards it with a lock or appends to a
+// slice of its own each time. A host that is down, or that the host
 // filter rejects, is listed too, with no connections: its Up and Enabled
 // say which. Each Host is read from counters the session keeps per host,
 // without stopping requests; reading the connections and requests in flight

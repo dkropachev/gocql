@@ -65,11 +65,8 @@ func Example_prometheus() {
 	var retriesOf func(action string) interface{ Inc() }            // retries.WithLabelValues
 	hooks := observe.Hooks{
 		RequestEnd: func(_ context.Context, e observe.RequestEvent) {
-			outcome := "ok"
-			if e.Err != nil {
-				outcome = e.Kind.String()
-			}
-			histogramFor(outcome).Observe(e.Waited.Seconds())
+			// "ok", or the error's kind.
+			histogramFor(e.Outcome()).Observe(e.Waited.Seconds())
 		},
 		AttemptEnd: func(_ context.Context, e routing.AttemptEvent) {
 			attemptsOn(e.Address, e.Datacenter).Inc()

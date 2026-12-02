@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 )
 
 type failingWriter struct{}
@@ -40,5 +41,23 @@ func TestBoundValues(t *testing.T) {
 	}
 	if err := v.Format(failingWriter{}, nil); !errors.Is(err, errWrite) {
 		t.Fatalf("Format to a failing writer: %v", err)
+	}
+}
+
+// TestOutcome checks that RequestEvent and PrepareEvent name a success "ok"
+// and an error its kind, an unclassified one included.
+func TestOutcome(t *testing.T) {
+	odd := errors.New("odd")
+	for _, tc := range []struct {
+		err  error
+		kind cqlerr.Kind
+		want string
+	}{{nil, cqlerr.KindUnknown, "ok"}, {odd, cqlerr.KindUnknown, "unknown"}, {odd, cqlerr.KindOverloaded, "overloaded"}} {
+		if got := (RequestEvent{Err: tc.err, Kind: tc.kind}).Outcome(); got != tc.want {
+			t.Errorf("RequestEvent{%v, %v}.Outcome() = %q, want %q", tc.err, tc.kind, got, tc.want)
+		}
+		if got := (PrepareEvent{Err: tc.err, Kind: tc.kind}).Outcome(); got != tc.want {
+			t.Errorf("PrepareEvent{%v, %v}.Outcome() = %q, want %q", tc.err, tc.kind, got, tc.want)
+		}
 	}
 }
