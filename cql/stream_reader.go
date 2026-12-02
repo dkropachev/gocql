@@ -121,6 +121,9 @@ type streamDecodeState struct {
 	values       []*StreamValueReader
 	rows         []*StreamRowReader
 	discard      []byte
+	// buffered is the scratch StreamDecoderOf reads a cell into, kept
+	// across rows.
+	buffered     []byte
 	discardBytes int
 	// growBytes is how many bytes a row may allocate beyond its
 	// destinations' capacity (execopt.StreamOptions.MaxGrowBytes), and grown how many the

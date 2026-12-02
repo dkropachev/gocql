@@ -35,6 +35,11 @@ type builtinField struct {
 // leaves the nested ones.
 func derivedShapes(e structmap.BuiltinFieldType) (buffered, bound []builtinField) {
 	t, c := e.TypeSrc, e.EncoderSrc
+	if !e.Default {
+		// An alternative codec of its type, such as TextBytesCodec, which
+		// its tag selects, and applies to the leaves.
+		return []builtinField{{t, e.Names[0], c}, {"[]" + t, e.Names[0], "cql.SliceCodec(" + c + ")"}}, nil
+	}
 	buffered = []builtinField{
 		{t, "", c},
 		{"cql.Nullable[" + t + "]", "", "cql.NullableDecoder(" + c + ")"},

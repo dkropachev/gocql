@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -235,6 +236,70 @@ func withGoField(err error, goField string) error {
 
 // Unwrap returns Err.
 func (e *CodecError) Unwrap() error { return e.Err }
+
+// MappingError reports every problem one build or compile of a mapping
+// found, rather than the first: each result column or bind marker no field
+// maps, each field whose type does not decode its column's, and each field
+// a struct mapping cannot map, such as one with a bad tag, in column order
+// after the fields that fail whatever the columns. A mapping with a single problem returns that *CodecError itself.
+// errors.As with a *CodecError finds the first problem, and errors.Is
+// matches any.
+//
+// The zero MappingError holds no problem; the driver never returns one.
+type MappingError struct {
+	// Problems holds each problem, at least two.
+	Problems []*CodecError
+}
+
+// Error counts the problems and lists each, without its "gocql: " prefix.
+func (e *MappingError) Error() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "gocql: %d mapping problems", len(e.Problems))
+	for i, p := range e.Problems {
+		fmt.Fprintf(&b, "; (%d) %s", i+1, nestedErrorText(p))
+	}
+	return b.String()
+}
+
+// Unwrap returns the problems.
+func (e *MappingError) Unwrap() []error {
+	out := make([]error, len(e.Problems))
+	for i, p := range e.Problems {
+		out[i] = p
+	}
+	return out
+}
+
+// mappingProblems collects the problems of one build or compile of a
+// mapping (see MappingError).
+type mappingProblems []*CodecError
+
+// add records err, a *CodecError or a *MappingError, and returns nil; it
+// returns any other error, which ends the compile, as it is.
+func (p *mappingProblems) add(err error) error {
+	switch e := err.(type) { //nolint:errorlint // only the problems themselves are collected
+	case *CodecError:
+		*p = append(*p, e)
+		return nil
+	case *MappingError:
+		*p = append(*p, e.Problems...)
+		return nil
+	}
+	return err
+}
+
+// err returns nil, the one problem, or a MappingError of them all.
+func (p mappingProblems) err() error {
+	switch len(p) {
+	case 0:
+		return nil
+	case 1:
+		return p[0]
+	}
+	problems := append([]*CodecError(nil), p...)
+	slices.SortStableFunc(problems, func(a, b *CodecError) int { return a.Index - b.Index })
+	return &MappingError{Problems: problems}
+}
 
 // ProtocolError reports that a peer violated the CQL protocol: a frame the
 // driver cannot accept, or data that does not decode.

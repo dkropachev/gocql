@@ -503,6 +503,7 @@ package cql
 	func cql.FloatValue(n float32) cql.Value
 	var cql.IPCodec cql.Codec[net.IP]
 	func cql.IgnoreColumn[R any](name string) cql.OutputField[R]
+	func cql.IgnoreColumns(names ...string) cql.StructOption
 	func cql.IgnoreUnknownFields() cql.StructOption
 	var cql.InetType cql.DataType
 	func cql.InetValue(a net/netip.Addr) cql.Value
@@ -556,8 +557,13 @@ package cql
 	func cql.MapEntriesCodec[K, V any](key cql.Codec[K], value cql.Codec[V]) cql.Codec[[]cql.Entry[K, V]]
 	func cql.MapEntriesDecoder[K, V any](key cql.Decoder[K], value cql.Decoder[V]) cql.Decoder[[]cql.Entry[K, V]]
 	func cql.MapEntriesEncoder[K, V any](key cql.Encoder[K], value cql.Encoder[V]) cql.Encoder[[]cql.Entry[K, V]]
+	var cql.MapRows cql.RowDecoder[map[string]any]
 	func cql.MapType(key cql.DataType, value cql.DataType) cql.DataType
 	func cql.MapValue(key cql.DataType, value cql.DataType, entries ...cql.ValueEntry) cql.Value
+	type cql.MappingError struct
+		cql.MappingError field Problems []*cql.CodecError
+		cql.MappingError method (*T) Error() string
+		cql.MappingError method (*T) Unwrap() []error
 	func cql.MaxTimeUUID(t time.Time) cql.TimeUUID
 	type cql.MaybeEmpty[T any] struct
 		cql.MaybeEmpty field Value T
@@ -746,6 +752,7 @@ package cql
 	type cql.StreamDecoder[T any] interface
 		cql.StreamDecoder method Compile(cql.DataType) (cql.CompiledStreamValue[T], error)
 		cql.StreamDecoder method Reset(*T)
+	func cql.StreamDecoderOf[V any](decoder cql.Decoder[V]) cql.StreamDecoder[V]
 	var cql.StreamDuration cql.StreamDecoder[cql.Duration]
 	var cql.StreamEncoded cql.StreamDecoder[cql.StreamCell]
 	var cql.StreamFloat32 cql.StreamDecoder[float32]
@@ -824,6 +831,7 @@ package cql
 		cql.Text method (T) Equal(s string) (bool, error)
 		cql.Text method (T) Format(f fmt.State, verb rune)
 		cql.Text method (T) Len() int
+	var cql.TextBytesCodec cql.Codec[[]byte]
 	func cql.TextMarshalerCodec[T any, PT interface{*T; encoding.TextMarshaler; encoding.TextUnmarshaler}]() cql.Codec[T]
 	var cql.TextType cql.DataType
 	func cql.TextValue(s string) cql.Value

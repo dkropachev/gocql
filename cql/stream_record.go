@@ -4,6 +4,7 @@
 package cql
 
 import (
+	"fmt"
 	"go/token"
 	"reflect"
 	"sync"
@@ -19,8 +20,13 @@ type streamDeriver struct {
 	records map[reflect.Type]bool // the structs being derived
 	// named holds the `codec=` names WithNamedCodec gives in a Types
 	// group, which StreamRowOf accepts beside a `stream=` tag.
-	named    map[string]bool
-	builtins []erasedStreamBuiltin
+	named map[string]bool
+	// codecs and namedCodecs hold the buffered codecs WithCodec,
+	// WithDecoder and WithNamedCodec give, which StreamRowOf decodes
+	// through StreamDecoderOf.
+	codecs      map[reflect.Type]derived
+	namedCodecs namedCodecs
+	builtins    []erasedStreamBuiltin
 	// ignoreUnknown makes the structs decoded as a UDT skip UDT fields no
 	// struct field maps, at any depth: StreamRowOf's IgnoreUnknownFields.
 	ignoreUnknown bool
@@ -28,9 +34,10 @@ type streamDeriver struct {
 
 func (b erasedStreamBuiltin) meta() structmap.BuiltinFieldType { return b.BuiltinFieldType }
 
-func newStreamDeriver(options map[reflect.Type]erasedStreamEntry, named map[string]bool, ignoreUnknown bool) *streamDeriver {
-	s := &streamDeriver{builtins: erasedStreamBuiltins(), options: map[reflect.Type]erasedStreamBuiltin{}, records: map[reflect.Type]bool{}, named: named, ignoreUnknown: ignoreUnknown}
-	for typ, e := range options {
+func newStreamDeriver[R any](config structConfig[R]) *streamDeriver {
+	s := &streamDeriver{builtins: erasedStreamBuiltins(), options: map[reflect.Type]erasedStreamBuiltin{}, records: map[reflect.Type]bool{},
+		named: config.tagNames, codecs: config.codecs, namedCodecs: config.named, ignoreUnknown: config.udt.allowExtra}
+	for typ, e := range config.erasedStreams {
 		s.options[typ] = erasedStreamBuiltin{erasedStreamEntry: e}
 	}
 	return s
@@ -56,11 +63,21 @@ var streamNames = sync.OnceValue(func() map[string]bool {
 // whole values, not streams. The field resets for a NULL its decoder
 // rejects unless its tag has notnull or nullError is set (NullAsError).
 func (s *streamDeriver) field(typ reflect.Type, tag structmap.FieldTag, nullError bool) (func(string, uintptr) StreamOutputField[erasedBase], error) {
-	stream, err := s.streamTag(typ, tag)
+	stream, codec, err := s.streamTag(typ, tag)
 	if err != nil {
 		return nil, err
 	}
-	column, err := s.resolve(typ, stream)
+	var column func(string, uintptr) StreamOutputField[erasedBase]
+	if codec != "" {
+		var dec StreamDecoder[erasedBase]
+		if dec, err = s.buffered(typ, codec); err == nil {
+			column = erasedStreamColumnAt(dec)
+		} else {
+			err = fmt.Errorf("%w; for StreamRowOf, or add a `stream=` tag naming the field's stream decoder, or pass cql.WithStreamDecoder for %s", err, typ)
+		}
+	} else {
+		column, err = s.resolve(typ, stream)
+	}
 	if err != nil || !nullAsZero(tag, nullError) {
 		return column, err
 	}
@@ -72,29 +89,30 @@ func (s *streamDeriver) field(typ reflect.Type, tag structmap.FieldTag, nullErro
 // streamTag returns the `stream=` tag a field of type typ is resolved
 // with. Without one, its `codec=` tag stands for one: ListCodec, SetCodec
 // and VectorCodec for List, Set and Vector, and a leaf codec XCodec for the
-// stream decoder StreamX. Any other `codec=` tag fails unless an option
-// (WithStreamDecoder) maps typ, as does a name that is neither a built-in
-// codec nor given by WithNamedCodec in a Types group.
-func (s *streamDeriver) streamTag(typ reflect.Type, tag structmap.FieldTag) (string, error) {
+// stream decoder StreamX. Any other `codec=` tag, unless an option
+// (WithStreamDecoder) maps typ, is returned as codec: the field decodes
+// with that buffered codec through StreamDecoderOf, which fails for a name
+// that is neither a built-in codec nor given by WithNamedCodec.
+func (s *streamDeriver) streamTag(typ reflect.Type, tag structmap.FieldTag) (stream, codec string, err error) {
 	if err := checkStreamTag(tag); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if tag.Codec == "" {
-		return tag.Stream, nil
+		return tag.Stream, "", nil
 	}
 	if token.IsIdentifier(tag.Codec) && !builtinTag(tag.Codec) && !s.named[tag.Codec] {
-		return "", typeValidation("tag", "codec %q is not a built-in codec", tag.Codec)
+		return "", "", typeValidation("tag", "codec %q is not a built-in codec", tag.Codec)
 	}
 	if tag.Stream != "" {
-		return tag.Stream, nil
+		return tag.Stream, "", nil
 	}
 	if stream, ok := structmap.StreamTagOfCodec(tag.Codec, streamNames()); ok {
-		return stream, nil
+		return stream, "", nil
 	}
 	if _, ok := s.options[typ]; ok {
-		return "", nil
+		return "", "", nil
 	}
-	return "", typeValidation("tag", "codec %q has no stream decoder, and StreamRowOf does not ignore it; add a `stream=` tag naming the field's stream decoder, or pass cql.WithStreamDecoder for %s", tag.Codec, typ)
+	return "", tag.Codec, nil
 }
 
 // checkStreamTag fails for a `stream=` tag that is a bare name but not a
@@ -111,7 +129,7 @@ func checkStreamTag(tag structmap.FieldTag) error {
 
 func (s *streamDeriver) resolve(typ reflect.Type, stream string) (func(string, uintptr) StreamOutputField[erasedBase], error) {
 	if _, ok := s.options[typ]; !ok && stream == "" {
-		if hasCQLCodec(typ) {
+		if hasCQLCodec(typ) || s.codecDerived(typ) {
 			// A type with a CQLCodec method does not map as its layout:
 			// derive it, which takes an option at any depth and otherwise
 			// names the type with the method.
@@ -178,7 +196,7 @@ func (s *streamDeriver) record(t reflect.Type) (func(string, uintptr) StreamOutp
 // the inner one when it is compiled, which follows the finite column type.
 func (s *streamDeriver) recordValue(t reflect.Type) (StreamDecoder[erasedBase], bool, error) {
 	if s.records[t] {
-		return &streamLazyRecord{typ: t, options: s.options, named: s.named, ignoreUnknown: s.ignoreUnknown}, true, nil
+		return &streamLazyRecord{typ: t, options: s.options, named: s.named, codecs: s.codecs, namedCodecs: s.namedCodecs, ignoreUnknown: s.ignoreUnknown}, true, nil
 	}
 	s.records[t] = true
 	defer delete(s.records, t)
@@ -211,17 +229,20 @@ type streamLazyRecord struct {
 	err           error
 	options       map[reflect.Type]erasedStreamBuiltin
 	named         map[string]bool
+	codecs        map[reflect.Type]derived
+	namedCodecs   namedCodecs
 	ignoreUnknown bool
 	once          sync.Once
 }
 
 func (c *streamLazyRecord) decoder() (StreamDecoder[erasedBase], error) {
 	c.once.Do(func() {
-		s := &streamDeriver{builtins: erasedStreamBuiltins(), options: c.options, records: map[reflect.Type]bool{}, named: c.named, ignoreUnknown: c.ignoreUnknown}
+		s := &streamDeriver{builtins: erasedStreamBuiltins(), options: c.options, records: map[reflect.Type]bool{}, named: c.named,
+			codecs: c.codecs, namedCodecs: c.namedCodecs, ignoreUnknown: c.ignoreUnknown}
 		var ok bool
 		c.dec, ok, c.err = s.recordValue(c.typ)
 		if c.err == nil && !ok {
-			c.err = streamDecoderError(c.typ, c.typ)
+			c.err = streamDecoderError(c.typ, c.typ, fmt.Errorf("struct %s has no mapped field", c.typ))
 		}
 	})
 	return c.dec, c.err

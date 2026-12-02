@@ -136,6 +136,24 @@ func StreamTagOfCodec(codec string, streamNames map[string]bool) (stream string,
 	return name, true
 }
 
+// CodecTagOfStream returns the `codec=` tag ParamsOf and RowOf read a
+// field's `stream=` tag as when the field has no `codec=` tag: a leaf stream
+// decoder X stands for the codec XCodec, when codecNames has XCodec, as
+// stream=TextBytes stands for codec=TextBytesCodec. ok is false for any
+// other stream tag, List, Set and Vector included, which do not change a
+// buffered mapping.
+func CodecTagOfStream(stream string, codecNames map[string]bool) (codec string, ok bool) {
+	switch stream {
+	case "", "List", "Set", "Vector":
+		return "", false
+	}
+	codec = stream + "Codec"
+	if !codecNames[codec] {
+		return "", false
+	}
+	return codec, true
+}
+
 // SelectBuiltin picks among the built-in entries for one Go type: the one
 // named codec, or the default when codec is empty.
 func SelectBuiltin(candidates []BuiltinFieldType, codec string) (int, bool) {
@@ -175,7 +193,7 @@ func EmbeddedField(name string, tag reflect.StructTag, pointer, isStruct bool) (
 	case !isStruct:
 		return EmbedField, nil
 	case tagged:
-		return 0, fmt.Errorf("embedded field %s: only the tag `cql:\"-\"` is allowed", name)
+		return 0, fmt.Errorf("embedded struct %s is tagged `cql:%q`, but an embedded struct's fields map as the outer struct's, so the tag names no column; to map it as one UDT or tuple column, un-embed it as a named field (%s %s `cql:%q`), or tag it `cql:\"-\"` to skip it", name, value, name, name, value)
 	}
 	return EmbedFlatten, nil
 }

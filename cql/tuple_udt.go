@@ -4,6 +4,8 @@
 package cql
 
 import (
+	"fmt"
+
 	"github.com/scylladb/gocql/v2/internal/syncx"
 	"github.com/scylladb/gocql/v2/internal/wire"
 )
@@ -12,9 +14,12 @@ import (
 // UDTName, IgnoreUnknownFields and AllowMissingFields.
 type udtOptions struct {
 	keyspace, name string
-	named          bool // UDTName was given
-	allowExtra     bool // UDT fields that no struct field maps
-	allowMissing   bool // struct fields the UDT does not have
+	// label names the UDT being compiled, as keyspace.name, for errors; it
+	// is not an option.
+	label        string
+	named        bool // UDTName was given
+	allowExtra   bool // UDT fields that no struct field maps
+	allowMissing bool // struct fields the UDT does not have
 }
 
 // udtOptionsOf applies opts for UDTCodec, UDTEncoder, UDTDecoder or
@@ -85,7 +90,9 @@ func (c recordEncoder[T]) compileValueEncoder(typ DataType) (Encoder[T], error) 
 	}
 	var plan CompiledParams[T]
 	if c.kind == KindUDT {
-		plan, err = compileUDTParamEncoder(c.codec, columns, c.options)
+		options := c.options
+		options.label = udtLabel(typ)
+		plan, err = compileUDTParamEncoder(c.codec, columns, options)
 	} else {
 		plan, err = compileParams(c.codec, columns)
 	}
@@ -174,7 +181,9 @@ func (c recordDecoder[T]) compileValueDecoder(typ DataType) (Decoder[T], error) 
 	}
 	var plan CompiledRow[T]
 	if c.kind == KindUDT {
-		plan, err = compileUDTRowDecoder(c.codec, columns, c.options)
+		options := c.options
+		options.label = udtLabel(typ)
+		plan, err = compileUDTRowDecoder(c.codec, columns, options)
 	} else {
 		plan, err = compileRow(c.codec, columns)
 	}
@@ -262,8 +271,9 @@ func validateRecordBody(r ValueReader, columns Columns) error {
 }
 
 // udtFieldMapping resolves source fields once while distinguishing missing
-// application fields from unmatched database fields.
-func udtFieldMapping(columns Columns, locations []fieldLocation, options udtOptions) ([]int, error) {
+// application fields from unmatched database fields. goField names the Go
+// field of a location, or returns "".
+func udtFieldMapping(columns Columns, locations []fieldLocation, options udtOptions, goField func(int) string) ([]int, error) {
 	mapping := make([]int, columns.Len())
 	for i := range mapping {
 		mapping[i] = -1
@@ -285,7 +295,7 @@ func udtFieldMapping(columns Columns, locations []fieldLocation, options udtOpti
 		}
 		if !found {
 			if !options.allowMissing {
-				return nil, typeValidation("field", "application field %q at index %d is absent from UDT", location.name, location.index)
+				return nil, typeValidation("field", "%s", absentUDTField(options.label, location.name, goField(field)))
 			}
 			continue
 		}
@@ -333,7 +343,7 @@ func compileUDTParams[T any](codec paramsCodec[T], columns Columns, options udtO
 		}
 		locations[i] = field.location()
 	}
-	mapping, err := udtFieldMapping(columns, locations, options)
+	mapping, err := udtFieldMapping(columns, locations, options, codec.info.goField)
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +373,7 @@ func compileUDTRows[T any](codec rowCodec[T], columns Columns, options udtOption
 		}
 		locations[i] = field.location()
 	}
-	mapping, err := udtFieldMapping(columns, locations, options)
+	mapping, err := udtFieldMapping(columns, locations, options, codec.info.goField)
 	if err != nil {
 		return nil, err
 	}
@@ -540,4 +550,30 @@ func (c recordCodec[T]) CheckType(typ DataType) error {
 		return err
 	}
 	return c.recordDecoder.CheckType(typ)
+}
+
+// absentUDTField is the error of struct field name, Go field goField if
+// known, that UDT udt, keyspace.name if known, does not have.
+func absentUDTField(udt, name, goField string) string {
+	what := "the UDT"
+	if udt != "" {
+		what = "UDT " + udt
+	}
+	field := fmt.Sprintf("field %q", name)
+	if goField != "" {
+		field = fmt.Sprintf("Go field %s (%q)", goField, name)
+	}
+	return fmt.Sprintf("%s has no %s; add it to the UDT with ALTER TYPE ADD, or pass cql.AllowMissingFields() to leave it zero", what, field)
+}
+
+// udtLabel names UDT t as keyspace.name, or "".
+func udtLabel(t DataType) string {
+	ks, name, ok := t.UDTName()
+	if !ok {
+		return ""
+	}
+	if ks == "" {
+		return name
+	}
+	return ks + "." + name
 }

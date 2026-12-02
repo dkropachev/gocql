@@ -254,37 +254,38 @@ func (c paramsCodec[P]) deferredErr() error {
 	if c.err != nil {
 		return c.err
 	}
-	for _, f := range c.fields {
-		if err := checkNested(f); err != nil {
-			return err
-		}
-	}
-	return nil
+	return checkEach(len(c.fields), func(i int) any { return c.fields[i] })
 }
 func (c rowCodec[R]) deferredErr() error {
 	if c.err != nil {
 		return c.err
 	}
-	for _, f := range c.fields {
-		if err := checkNested(f); err != nil {
-			return err
-		}
-	}
-	return nil
+	return checkEach(len(c.fields), func(i int) any { return c.fields[i] })
 }
 func (c streamRowsCodec[R]) deferredErr() error {
 	if c.err != nil {
 		return c.err
 	}
-	for _, f := range c.fields {
-		if f == nil {
-			continue
+	return checkEach(len(c.fields), func(i int) any {
+		if c.fields[i] == nil {
+			return nil
 		}
-		if err := checkNested(f.decoder); err != nil {
-			return err
+		return c.fields[i].decoder
+	})
+}
+
+// checkEach is checkNested of n fields, reporting every one that fails
+// (see MappingError) or the first error that is not a CodecError.
+func checkEach(n int, field func(int) any) error {
+	var problems mappingProblems
+	for i := range n {
+		if err := checkNested(field(i)); err != nil {
+			if err := problems.add(err); err != nil {
+				return err
+			}
 		}
 	}
-	return nil
+	return problems.err()
 }
 func (f outputField[R, V]) deferredErr() error { return checkNested(f.codec) }
 func (f erasedColumn[R]) deferredErr() error   { return checkNested(f.inner) }

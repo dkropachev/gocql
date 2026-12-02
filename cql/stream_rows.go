@@ -128,6 +128,7 @@ func StreamIgnoreColumn[R any](name string) StreamOutputField[R] {
 type streamRowsCodec[R any] struct {
 	err    error // a struct mapping that failed to build (StreamRowOf)
 	reset  func(*R)
+	ignore map[string]bool // columns without a field that are skipped (IgnoreColumns)
 	fields []*streamOutputField[R]
 	info   structInfo // the struct of StreamRowOf
 	// structMapping maps like buffered struct rows: every column needs a
@@ -199,7 +200,14 @@ func (c streamRowsCodec[R]) compile(columns Columns, strict bool, options udtOpt
 		locations, extra, missing = positionalLocations(len(locations)), false, false
 	}
 	// Only a UDT's fields decode NULL as zero (nullZero).
-	mapping, err := streamFieldMapping(columns, locations, extra, missing, owner, strict && nullZero)
+	var problems mappingProblems
+	var mapping []int
+	var err error
+	if strict && nullZero {
+		mapping, err = udtFieldMapping(columns, locations, udtOptions{allowExtra: extra, allowMissing: missing, label: options.label}, c.info.goField)
+	} else {
+		mapping, err = mapColumnFields(columns, locations, columnPolicy{optional: missing, extra: extra, owner: owner, ignore: c.ignore, skip: "cql.StreamIgnoreColumn"}, &problems)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -220,13 +228,19 @@ func (c streamRowsCodec[R]) compile(columns Columns, strict bool, options udtOpt
 		}
 		compiled, err := c.fields[field].compile(columnSlice(columns)[index].Type)
 		if err != nil {
-			return nil, withGoField(columnError(CodecStageStreamCompile, index, columnSlice(columns)[index].Name, err), c.info.goField(field))
+			if err := problems.add(withGoField(columnError(CodecStageStreamCompile, index, columnSlice(columns)[index].Name, err), c.info.goField(field))); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		if nullZero {
 			compiled = nullZeroPlan(compiled)
 		}
 		plan.ordered[index] = compiled
 		plan.resets[field] = compiled.reset
+	}
+	if err := problems.err(); err != nil {
+		return nil, err
 	}
 	return plan, nil
 }
@@ -275,7 +289,7 @@ func StreamOneColumn[T any](decoder StreamDecoder[T]) StreamRowDecoder[T] {
 }
 func (c streamOneColumn[T]) Compile(columns Columns) (CompiledStreamRow[T], error) {
 	if columns.Len() != 1 {
-		return nil, typeValidation("stream row", "expected one column, got %d", columns.Len())
+		return nil, oneColumnShapeError("StreamOneColumn", columns)
 	}
 	if c.decoder == nil {
 		return nil, typeValidation("stream codec", "nil decoder")
@@ -351,6 +365,9 @@ func (c streamRecordCodec[R]) Compile(t DataType) (CompiledStreamValue[R], error
 		}
 	}
 	var plan CompiledStreamRow[R]
+	if c.kind == KindUDT {
+		c.options.label = udtLabel(t)
+	}
 	if builtin, ok := c.decoder.(streamRowsCodec[R]); ok {
 		plan, err = builtin.compile(columns, true, c.options, c.kind == KindUDT)
 	} else if single, ok := c.decoder.(streamOneColumn[R]); ok {
@@ -396,24 +413,6 @@ func (p streamRecordPlan[R]) DecodeInto(r *StreamValueReader, dst *R) error {
 		return r.fail(err)
 	}
 	return r.RequireEnd()
-}
-
-// streamFieldMapping maps columns to the fields at locations. With udt, the
-// columns are a UDT's fields, and one no field maps fails as UDTDecoder's
-// does, naming IgnoreUnknownFields, unless extra.
-func streamFieldMapping(columns Columns, locations []fieldLocation, extra, missing bool, owner string, udt bool) ([]int, error) {
-	mapping, err := mapColumnFields(columns, locations, false, missing, extra || udt, owner, false)
-	if err != nil {
-		return nil, typeValidation("stream field", "%v", err)
-	}
-	if udt && !extra {
-		for index, field := range mapping {
-			if field < 0 {
-				return nil, typeValidation("stream field", "no accessor for UDT field %q; add a struct field for it or pass cql.IgnoreUnknownFields()", columnSlice(columns)[index].Name)
-			}
-		}
-	}
-	return mapping, nil
 }
 
 func (c streamRowsCodec[R]) Reset(dst *R) {

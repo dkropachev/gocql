@@ -246,7 +246,7 @@ func TestGeneratedNamesChecked(t *testing.T) {
 // struct and its Go field.
 func TestMappingErrorsNameGoField(t *testing.T) {
 	_, err := RowOf[fifteenthUser]().Compile(fifteenthColumns(t, "id", BigIntType, "name", TextType, "extra", IntType))
-	if err == nil || !strings.Contains(err.Error(), `result column "extra" has no field in cql.fifteenthUser; add one or pass cql.IgnoreUnknownFields()`) {
+	if err == nil || !strings.Contains(err.Error(), `result column "extra" has no field in cql.fifteenthUser; add one, or pass cql.IgnoreColumns("extra") or cql.IgnoreUnknownFields()`) {
 		t.Fatalf("unmatched column: %v", err)
 	}
 	_, err = StreamRowOf[fifteenthUser]().Compile(fifteenthColumns(t, "id", BigIntType, "extra", IntType))

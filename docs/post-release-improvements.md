@@ -214,15 +214,16 @@ the port, at the cost of a second place a mapping's name comes from, which
 reflection and cmd/cqlgen would both need. Deferred as a compatible addition;
 reconsider if users report the retagging as a blocker.
 
-## Marshaling methods in StreamRowOf and cmd/cqlgen
+## Marshaling methods in cmd/cqlgen
 
 `RowOf`, `ParamsOf` and `CodecOf` map a field type with no other codec
 through its `MarshalText`/`UnmarshalText` or `MarshalBinary`/
-`UnmarshalBinary` methods, chosen by the column's kind. `StreamRowOf` has
-no such stream decoder, and cmd/cqlgen leaves such a field to a `codec=`
-tag, since neither `TextMarshalerCodec` nor `BinaryMarshalerCodec` alone
-picks the kind at compile time. A stream decoder and a codec that choose by
-kind would close the gap. Deferred as compatible additions.
+`UnmarshalBinary` methods, chosen by the column's kind, and since the
+twentieth pass `StreamRowOf` does so through `cql.StreamDecoderOf`.
+cmd/cqlgen still leaves such a field to a `codec=` tag, since neither
+`TextMarshalerCodec` nor `BinaryMarshalerCodec` alone picks the kind at
+compile time. A codec that chooses by kind would close the gap. Deferred as
+a compatible addition.
 
 ## Compiled plans for custom codecs
 
@@ -336,3 +337,22 @@ uuid, timeuuid and inet through the value's canonical text. A
 included. Deferred by the twentieth API review pass as a compatible
 addition: a field of the column's own type, or a text-marshaling type,
 covers the common cases.
+
+## StreamDecoderOf in cmd/cqlgen
+
+`cmd/cqlgen` emits no `StreamColumns` for a struct with a field that has a
+buffered codec but no stream decoder, such as a `Varint` or a `cqlgen -udt`
+struct, so `cql.StreamRowOf` reflects it and applies `cql.StreamDecoderOf`
+there. It could instead emit `cql.StreamDecoderOf(<the buffered decoder>)`
+for such a field and keep the generated stream mapping. Deferred by the
+twentieth API review pass: the generated output changes for every such
+struct, and reflection already decodes them.
+
+## A growth budget for StreamDecoderOf
+
+`cql.StreamDecoderOf` reads a cell into a scratch buffer the stream keeps,
+outside `execopt.StreamOptions.MaxGrowBytes`, as `StreamString` allocates
+its value outside it: a row with `MaxGrowBytes` of zero must still decode
+its string and varint fields. A separate bound on per-value allocation, for
+both, would let an application cap a hostile row. Deferred by the
+twentieth API review pass.

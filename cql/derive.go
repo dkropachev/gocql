@@ -155,8 +155,16 @@ func leaf[V any](c Codec[V], typeSrc, name string) leafType {
 	}
 }
 
+// alternative returns l as a codec a `codec=` tag selects for its type,
+// which is not the type's default.
+func alternative(l leafType) leafType {
+	l.Default = false
+	return l
+}
+
 // leafTypes is the built-in codec table: the Go types a struct mapping maps
-// without configuration, each by one codec, which a `codec=` tag names. A
+// without configuration, each by its default codec, which a `codec=` tag
+// names, or by an alternative codec a tag names. A
 // named type maps like the predeclared type it is defined from, and slices,
 // arrays, pointers, maps, Nullable, BindValue and Pair are derived from it.
 var leafTypes = sync.OnceValue(func() []leafType {
@@ -172,6 +180,7 @@ var leafTypes = sync.OnceValue(func() []leafType {
 		leaf(StringCodec, "string", "StringCodec"),
 		leaf(TextViewCodec, "cql.Text", "TextViewCodec"),
 		leaf(ByteSliceCodec, "[]byte", "ByteSliceCodec"),
+		alternative(leaf(TextBytesCodec, "[]byte", "TextBytesCodec")),
 		leaf(BytesViewCodec, "cql.Bytes", "BytesViewCodec"),
 		leaf(UUIDCodec, "cql.UUID", "UUIDCodec"),
 		leaf(TimeUUIDCodec, "cql.TimeUUID", "TimeUUIDCodec"),
@@ -639,6 +648,9 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 	}
 	if genericOf(t, optionName) {
 		return derived{}, fmt.Errorf("no codec for type %s: cql.Option is a settings type, not a column type; use a pointer or cql.Nullable for a nullable column", t)
+	}
+	if t.Kind() == reflect.Interface {
+		return derived{}, fmt.Errorf("no codec for type %s: an interface does not say which CQL type to read; use a cql.Value field for a column of any type, or decode the row with cql.DynamicRows (DynamicRow.Map) or cql.MapRows for a map[string]any", t)
 	}
 	return derived{}, fmt.Errorf("no codec for type %s; give it a CQLCodec method or MarshalText and UnmarshalText methods, pass cql.WithCodec, or use a supported type", t)
 }

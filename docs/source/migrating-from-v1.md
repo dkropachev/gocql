@@ -194,7 +194,7 @@ if !found {
 | `query.Exec()` | `prepared.Exec(ctx, params)`; `session.UnpreparedExec(ctx, statement, params)` for one-off text, or `session.UnpreparedCommand(ctx, text)` for text without bind markers such as DDL |
 | `query.Scan(&a, &b)` | `prepared.One(ctx, params, &row)`; `found` is false instead of `gocql.ErrNotFound` |
 | `iter := query.Iter(); for iter.Scan(&a) {...}; iter.Close()` | `prepared.Each(ctx, params, &dst, fn)`, `for row, err := range prepared.All(ctx, params, &dst)`, or `rows, err := prepared.Run(ctx, params)` with `rows.NextInto(&row)`, `rows.Err()` and `rows.Close()` |
-| `iter.MapScan(m)`, `iter.SliceMap()` | rows decoded with `cql.DynamicRows`; `row.Map()` returns a `map[string]any` of owned Go values, as `MapScan` filled one, `row.All()` iterates over the columns, and `row.Get(name)` returns a `cql.Value` |
+| `iter.MapScan(m)`, `iter.SliceMap()` | rows decoded with `cql.MapRows`, a `map[string]any` of owned Go values per row, as `MapScan` filled one, so `gocql.Collect(prepared.All(ctx, params, nil))` gives `SliceMap`'s result; or with `cql.DynamicRows`, whose `row.Map()` returns the same map, `row.All()` iterates over the columns, and `row.Get(name)` returns a `cql.Value` |
 | `query.WithContext(ctx)` | `ctx` is the first argument |
 | `query.Consistency(c)` | `execopt.Options{Consistency: cql.Some(c)}` |
 | `query.SerialConsistency(gocql.LocalSerial)` | `execopt.Options{SerialConsistency: cql.Some(cql.ConsistencyLocalSerial)}` |
@@ -258,7 +258,8 @@ column named in one word (`createdat`).
 | a `time.Duration` field | a CQL duration (`cql.TimeDurationCodec`), where v1 wrote a bigint; map a bigint column to an `int64` field. A time column maps the time since midnight, as in v1 |
 | a `net.IP` field | the same: an inet column (`cql.IPCodec`), nil for NULL |
 | a `[]byte` field | the same: nil binds NULL and `[]byte{}` an empty blob (`cql.ByteSliceCodec`); NULL decodes to nil |
-| a `[]byte` field for a text or ascii column | a `string` field, or `cql.Text` for a borrowed view: `RowOf` and `cql.StreamRowOf` map `[]byte` to a blob only and reject a text column at Prepare, where v1 scanned text into `[]byte`; in `cql.StreamRowOf`, tag the field `cql:"name,stream=TextBytes"` to keep `[]byte` |
+| a `[]byte` field for a text or ascii column | tag the field `cql:"name,stream=TextBytes"` (or `codec=TextBytesCodec`): `RowOf` and `cql.StreamRowOf` map an untagged `[]byte` to a blob only and reject a text column at Prepare, where v1 scanned text into `[]byte`. A `string` field, or `cql.Text` for a borrowed view, also works |
+| a field of type `any` (`interface{}`) | a `cql.Value` field for a column of any type, or decode the row with `cql.MapRows` or `cql.DynamicRows` |
 | a `cql.Option[T]` field | not a column type: use `*T` or `cql.Nullable[T]` |
 | a `*T` field for a nullable column | the same: nil is NULL (`cql.PointerCodec`); `cql.Nullable[T]` also works |
 | a `[]T` or `map[K]V` field for a collection | the same; the column's kind picks the codec. A nil slice or map binds NULL, as v1 did, and `[]T{}` an empty collection; NULL decodes to nil |
@@ -277,7 +278,7 @@ column named in one word (`createdat`).
 | `WHERE ck > ? AND ck < ?` bound from one struct | named markers, `WHERE ck > :low AND ck < :high`: the server names both `?` markers `ck`, and `cql.ParamsOf` rejects binding one field to both |
 | a tuple scanned into a struct | the same: a struct field maps a tuple by field position |
 | one option list for the INSERT, SELECT and streamed mappings of a struct | `cql.Types(cql.WithCodec(...), cql.WithStreamDecoder(...))`, which each mapping applies as far as it uses it |
-| `SELECT *` into a struct missing a column | `cql.RowOf[T](cql.IgnoreUnknownFields())`; without it every result column needs a field |
+| `SELECT *` into a struct missing a column | `cql.RowOf[T](cql.IgnoreColumns("big_blob"))` to skip named columns, or `cql.IgnoreUnknownFields()` to skip every column without a field; without either every result column needs a field |
 
 `cql.Params(cql.Param(...))` and `cql.Row(cql.Column(...))` map fields
 explicitly. See [data types](data-types.md).
