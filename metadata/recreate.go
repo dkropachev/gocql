@@ -127,11 +127,11 @@ func (v *View) ToCQL() (string, error) {
 // ToCQL returns the CREATE INDEX statement that recreates the index, built
 // from the metadata as Keyspace.ToCQL builds it. A custom index
 // (IndexKindCustom) is an error: Keyspace.ToCQL leaves it out.
-func (ix *Index) ToCQL() (string, error) {
-	if ix != nil && ix.Kind == IndexKindCustom {
-		return "", fmt.Errorf("metadata: ToCQL of the custom index %s.%s is not supported", ix.Keyspace, ix.Name)
+func (i *Index) ToCQL() (string, error) {
+	if i != nil && i.Kind == IndexKindCustom {
+		return "", fmt.Errorf("metadata: ToCQL of the custom index %s.%s is not supported", i.Keyspace, i.Name)
 	}
-	return objectCQL("index", ix == nil, func(w io.Writer) error { return keyspaceMetadataIndexToCQL(nil, w, ix) })
+	return objectCQL("index", i == nil, func(w io.Writer) error { return keyspaceMetadataIndexToCQL(nil, w, i) })
 }
 
 // ToCQL returns the CREATE TYPE statement that recreates the user-defined

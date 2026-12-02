@@ -61,7 +61,11 @@ type InternalV2PeripheralState struct {
 	// session delivered marked Incomplete, whose refresh failed; the schema
 	// retry that next publishes the whole schema delivers a
 	// ChangeSchemaComplete for each. incompleteMu guards it.
-	incompleteKeyspaces           map[string]bool
+	incompleteKeyspaces map[string]bool
+	// topology holds the hosts the session reported to subscribers, so
+	// that each ring refresh delivers a Topology event of each host it
+	// added or removed, once.
+	topology                      topologyReport
 	InternalPreparedRefreshScopes map[string]uint64
 	InternalFeedback              map[InternalV2TabletFeedbackKey]InternalV2PendingTabletFeedback
 	feedbackWake                  chan struct{}

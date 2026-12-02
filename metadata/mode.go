@@ -46,3 +46,41 @@ func (m Mode) String() string {
 		return fmt.Sprintf("Mode(%d)", uint8(m))
 	}
 }
+
+// Coverage is how much of a keyspace a session loads, as Snapshot.Coverage
+// reports it, whether or not the keyspace exists. The zero Coverage is
+// CoverageNone. Later releases may add values, so a switch over them needs
+// a default case.
+type Coverage uint8
+
+// The coverages.
+const (
+	// CoverageNone loads nothing of the keyspace: the session runs under
+	// ModeNone, or config.Metadata.Keyspaces leaves the keyspace out. No
+	// lookup tells whether the keyspace or anything in it exists.
+	CoverageNone Coverage = iota
+	// CoverageReplication loads the keyspace's options, under ModeReplication:
+	// Snapshot.Replication reports whether it exists, and no lookup tells
+	// whether an object in it exists.
+	CoverageReplication
+	// CoverageFull loads the keyspace with everything in it, under
+	// ModeFull: Snapshot.Replication reports whether the keyspace exists,
+	// and a lookup of an object in a keyspace that exists reports whether
+	// the object does.
+	CoverageFull
+)
+
+// String returns "none", "replication" or "full", or Coverage(n) for a value
+// it does not define.
+func (c Coverage) String() string {
+	switch c {
+	case CoverageNone:
+		return "none"
+	case CoverageReplication:
+		return "replication"
+	case CoverageFull:
+		return "full"
+	default:
+		return fmt.Sprintf("Coverage(%d)", uint8(c))
+	}
+}

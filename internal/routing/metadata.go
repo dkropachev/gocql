@@ -90,24 +90,25 @@ func (m *MetadataSnapshot) Mode() metadata.Mode {
 	return SnapshotData(m).InternalMode
 }
 
-// SchemaLoaded reports whether the snapshot holds the schema in keyspace:
-// the mode is ModeFull and the snapshot holds the keyspace.
-func (m *MetadataSnapshot) SchemaLoaded(keyspace string) bool {
-	if m == nil || SnapshotData(m).InternalMode != metadata.ModeFull {
-		return false
-	}
-	_, ok := SnapshotData(m).InternalKeyspaces[keyspace]
-	return ok
-}
-
-// Loads reports whether the session loads keyspace: the mode is not
-// ModeNone and the keyspace filter, when set, names it.
-func (m *MetadataSnapshot) Loads(keyspace string) bool {
-	if m == nil || SnapshotData(m).InternalMode == metadata.ModeNone {
-		return false
+// Coverage reports how much of keyspace the session loads: nothing under
+// ModeNone or for a keyspace the keyspace filter leaves out, the keyspace
+// alone under ModeReplication, and all of it under ModeFull.
+func (m *MetadataSnapshot) Coverage(keyspace string) metadata.Coverage {
+	if m == nil {
+		return metadata.CoverageNone
 	}
 	filter := SnapshotData(m).InternalKeyspaceFilter
-	return len(filter) == 0 || slices.Contains(filter, keyspace)
+	if len(filter) != 0 && !slices.Contains(filter, keyspace) {
+		return metadata.CoverageNone
+	}
+	switch SnapshotData(m).InternalMode {
+	case metadata.ModeFull:
+		return metadata.CoverageFull
+	case metadata.ModeReplication:
+		return metadata.CoverageReplication
+	default:
+		return metadata.CoverageNone
+	}
 }
 
 // ViewNames returns the names of the materialized views of keyspace, sorted.
@@ -283,6 +284,32 @@ func (m *MetadataSnapshot) Aggregate(keyspace, name string, args ...string) (*me
 		return nil, false
 	}
 	return implMetadata.InternalCloneV2Aggregate(a), true
+}
+
+// FunctionsNamed returns copies of the overloads of the user-defined
+// function keyspace.name, sorted by signature.
+func (m *MetadataSnapshot) FunctionsNamed(keyspace, name string) []*metadata.Function {
+	if m == nil {
+		return nil
+	}
+	out := SnapshotData(m).InternalKeyspaces[keyspace].FunctionsNamed(name)
+	for i, f := range out {
+		out[i] = implMetadata.InternalCloneV2Function(f)
+	}
+	return out
+}
+
+// AggregatesNamed returns copies of the overloads of the user-defined
+// aggregate keyspace.name, sorted by signature.
+func (m *MetadataSnapshot) AggregatesNamed(keyspace, name string) []*metadata.Aggregate {
+	if m == nil {
+		return nil
+	}
+	out := SnapshotData(m).InternalKeyspaces[keyspace].AggregatesNamed(name)
+	for i, a := range out {
+		out[i] = implMetadata.InternalCloneV2Aggregate(a)
+	}
+	return out
 }
 
 // FunctionBySignature returns a copy of the user-defined function of
@@ -530,6 +557,20 @@ func (m *MetadataSnapshot) ColumnType(keyspace, table, column string) (cql.DataT
 		return cql.DataType{}, fmt.Errorf("column %q: %w", column, err)
 	}
 	return typ, nil
+}
+
+// ParseType returns the DataType of schemaType, a CQL type as the schema of
+// keyspace spells it, with the keyspace's user types, without copying the
+// keyspace.
+func (m *MetadataSnapshot) ParseType(keyspace, schemaType string) (cql.DataType, error) {
+	if m == nil {
+		return cql.DataType{}, cqlerr.ErrNoKeyspace
+	}
+	ks := SnapshotData(m).InternalKeyspaces[keyspace]
+	if ks == nil {
+		return cql.DataType{}, keyspaceNotLoaded(keyspace)
+	}
+	return implMetadata.InternalSchemaDataType(ks, schemaType)
 }
 
 // TokenRanges returns the token ranges of keyspace.table with their

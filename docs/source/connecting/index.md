@@ -167,7 +167,10 @@ reads, err := session.CompileOptions(execopt.Options{
 Every execution calls the hooks `WithHooks` chose unless its
 `execopt.Options.SessionHooks` is `cql.Some(false)`.
 `Metadata.IgnoreEvents` lists the server
-events the session does not listen for; empty listens for all.
+events the session does not listen for; empty listens for all. Refreshes
+still deliver the Topology, Schema and ClientRoute events of what they
+find, so `Session.Subscribe` rejects only `event.KindStatus` once it is
+ignored.
 
 `WithContactPoints` replaces the contact points. Slice arguments are copied,
 and `Build` snapshots the finished configuration. `Build` reports an invalid

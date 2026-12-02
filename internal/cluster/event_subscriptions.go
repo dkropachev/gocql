@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"sync"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
@@ -165,7 +166,7 @@ func (s *Core) Subscribe(filter event.Filter) (*Subscription, error) {
 		if kind == event.KindUnknown || kind > event.KindOverflow {
 			return nil, cqltype.TypeValidation("event filter", "unknown event kind")
 		}
-		if s.ignoresEvents(kind) {
+		if s.receivesNoEvents(kind) {
 			return nil, cqltype.TypeValidation("event filter", "Kinds holds %v, which config.Metadata.IgnoreEvents turned off, so the session receives no such event", kind)
 		}
 	}
@@ -193,21 +194,13 @@ func (s *Core) Subscribe(filter event.Filter) (*Subscription, error) {
 	return sub, nil
 }
 
-// ignoresEvents reports whether config.Metadata.IgnoreEvents turned off the
-// server events of kind, so that the session does not listen for them.
-func (s *Core) ignoresEvents(kind event.Kind) bool {
-	events := &s.privateStorage.InternalCfg.Events
-	switch kind {
-	case event.KindTopology:
-		return events.DisableTopologyEvents
-	case event.KindStatus:
-		return events.DisableNodeStatusEvents
-	case event.KindSchema:
-		return events.DisableSchemaEvents
-	case event.KindClientRoute:
-		return s.privateStorage.InternalCfg.privateStorage.InternalDisableClientRouteEvents
-	}
-	return false
+// receivesNoEvents reports whether the session delivers no event of kind:
+// config.Metadata.IgnoreEvents turned off its server events, and the driver
+// raises none of its own. The driver raises Topology events from ring
+// refreshes, Schema events from schema refreshes and ClientRoute events from
+// client route reloads, so only Status events depend on the server alone.
+func (s *Core) receivesNoEvents(kind event.Kind) bool {
+	return kind == event.KindStatus && s.privateStorage.InternalCfg.Events.DisableNodeStatusEvents
 }
 
 func (s *Core) CloseV2Peripheral() {
@@ -259,9 +252,149 @@ func (s *Core) emitV2EventAfter(source oldevents.Event, prev *routing.MetadataSn
 // emitV2NodeEvent delivers a topology or status event, taking a host ID the
 // current snapshot no longer has, such as a removed node's, from prev. An
 // incomplete event is a topology event whose ring refresh failed: it is
-// marked Incomplete.
-func (s *Core) emitV2NodeEvent(source oldevents.Event, prev *routing.MetadataSnapshot, incomplete bool) {
+// marked Incomplete. A NEW_NODE or REMOVED_NODE event whose change a ring
+// refresh after since, a topologySequence, already delivered is dropped.
+func (s *Core) emitV2NodeEvent(source oldevents.Event, prev *routing.MetadataSnapshot, incomplete bool, since uint64) {
+	if v, ok := source.(*oldevents.TopologyChangeEvent); ok && !s.noteServerTopology(v, prev, since) {
+		return
+	}
 	s.publishV2EventMode(source, false, true, prev, incomplete)
+}
+
+// topologyReport holds the hosts the session reported to subscribers: those
+// of the snapshot of the last ring refresh, and of the server's topology
+// events since.
+type topologyReport struct {
+	// hosts holds each host reported by its ID; nil until the first ring
+	// refresh, which takes the snapshot before it as what subscribers know.
+	hosts map[cql.UUID]reportedHost
+	// seq numbers the ring refreshes that compared hosts.
+	seq uint64
+	// mu guards hosts and seq, and orders the events of the refreshes.
+	mu sync.Mutex
+}
+
+// reportedHost is a host as subscribers last heard of it.
+type reportedHost struct {
+	host metadata.HostSnapshot
+	// seq is the topologyReport.seq of the report.
+	seq uint64
+	// removed reports a host reported removed.
+	removed bool
+}
+
+// keepRemovedHosts is how many ring refreshes a removed host is kept for,
+// so that the server's REMOVED_NODE event of it, which follows the refresh,
+// is not delivered again.
+const keepRemovedHosts = 16
+
+// topologySequence returns the number of the latest ring refresh that
+// compared hosts.
+func (s *Core) topologySequence() uint64 {
+	p := s.Peripheral()
+	if p == nil {
+		return 0
+	}
+	p.topology.mu.Lock()
+	defer p.topology.mu.Unlock()
+	return p.topology.seq
+}
+
+// publishV2TopologyEvents delivers a Topology event of each host the current
+// snapshot holds and subscribers have not heard of (ChangeNewNode), and of
+// each they heard of that it no longer holds (ChangeRemovedNode). A ring
+// refresh calls it, prev being the snapshot before the refresh, so that a
+// change no server event reported, or whose event was lost or turned off,
+// reaches subscribers. The first call takes prev as what they know.
+func (s *Core) publishV2TopologyEvents(prev *routing.MetadataSnapshot) {
+	p := s.Peripheral()
+	next := s.Metadata()
+	if p == nil || next == nil {
+		return
+	}
+	r := &p.topology
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.hosts == nil {
+		r.hosts = make(map[cql.UUID]reportedHost)
+		if prev != nil {
+			for _, h := range routing.SnapshotData(prev).InternalHosts {
+				if h.HostID != (cql.UUID{}) {
+					r.hosts[h.HostID] = reportedHost{host: h}
+				}
+			}
+		}
+	}
+	r.seq++
+	current := make(map[cql.UUID]bool, len(routing.SnapshotData(next).InternalHosts))
+	generation := next.Generation()
+	var out []event.Event
+	for _, h := range routing.SnapshotData(next).InternalHosts {
+		if h.HostID == (cql.UUID{}) {
+			continue
+		}
+		current[h.HostID] = true
+		known, ok := r.hosts[h.HostID]
+		if ok && !known.removed {
+			r.hosts[h.HostID] = reportedHost{host: h, seq: known.seq}
+			continue
+		}
+		r.hosts[h.HostID] = reportedHost{host: h, seq: r.seq}
+		out = append(out, topologyEvent(event.ChangeNewNode, h, generation))
+	}
+	for _, id := range slices.SortedFunc(maps.Keys(r.hosts), func(a, b cql.UUID) int { return slices.Compare(a[:], b[:]) }) {
+		known := r.hosts[id]
+		switch {
+		case current[id]:
+		case known.removed:
+			if r.seq-known.seq > keepRemovedHosts {
+				delete(r.hosts, id)
+			}
+		default:
+			r.hosts[id] = reportedHost{host: known.host, seq: r.seq, removed: true}
+			out = append(out, topologyEvent(event.ChangeRemovedNode, known.host, generation))
+		}
+	}
+	for _, e := range out {
+		s.PublishV2LocalEvent(e)
+	}
+}
+
+// topologyEvent is the Topology event of change of host.
+func topologyEvent(change event.Change, host metadata.HostSnapshot, generation uint64) event.Event {
+	return event.Event{Kind: event.KindTopology, Change: change, Address: host.RPCAddress, HostID: host.HostID, Datacenter: host.Datacenter, Rack: host.Rack, Generation: generation}
+}
+
+// noteServerTopology records the host of a server NEW_NODE or REMOVED_NODE
+// event as reported, and reports false, so that the event is dropped, when a
+// ring refresh after since, a topologySequence, already delivered the same
+// change of the host.
+func (s *Core) noteServerTopology(v *oldevents.TopologyChangeEvent, prev *routing.MetadataSnapshot, since uint64) bool {
+	change := event.Change(v.Change)
+	if change != event.ChangeNewNode && change != event.ChangeRemovedNode {
+		return true
+	}
+	snapshots := []*routing.MetadataSnapshot{s.Metadata(), prev}
+	if change == event.ChangeRemovedNode {
+		snapshots[0], snapshots[1] = prev, snapshots[0]
+	}
+	host, ok := eventHost(eventV2Address(v.Host, v.Port), snapshots...)
+	p := s.Peripheral()
+	if !ok || host.HostID == (cql.UUID{}) || p == nil {
+		return true
+	}
+	r := &p.topology
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.hosts == nil {
+		return true
+	}
+	removed := change == event.ChangeRemovedNode
+	if known, ok := r.hosts[host.HostID]; ok && known.seq > since && known.removed == removed {
+		return false
+	}
+	r.hosts[host.HostID] = reportedHost{host: host, seq: r.seq, removed: removed}
+	return true
 }
 
 func (s *Core) publishV2EventMode(source oldevents.Event, invalidate, deliver bool, prev *routing.MetadataSnapshot, incomplete bool) {

@@ -38,6 +38,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/endpoint"
+	"github.com/scylladb/gocql/v2/event"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	"github.com/scylladb/gocql/v2/internal/events"
@@ -413,18 +414,30 @@ func (c *InternalControlConn) InternalReconnect() error {
 		return err
 	}
 
-	err = c.InternalSession.RefreshRingNow()
+	// Server events sent while the control connection was down are lost:
+	// once the metadata is reloaded, subscribers are told to reread it.
+	s := c.InternalSession
+	prev := s.Metadata()
+	defer func() {
+		s.PublishV2LocalEvent(event.Event{Kind: event.KindOverflow, Generation: s.Metadata().Generation(), Change: event.ChangeControlResync})
+	}()
+	err = s.RefreshRingNow()
 	if err != nil {
-		c.InternalSession.logger().Warn("control connection: ring refresh failed", logging.Err(err))
+		// The ring refresh delivered the Topology events of what it found;
+		// a failed one is retried, as after lost server events.
+		s.logger().Warn("control connection: ring refresh failed; retrying", logging.Err(err))
+		s.debounceRingRefresh()
 	}
 
-	if c.InternalSession.privateStorage.InternalMetadataDescriber == nil {
+	if s.privateStorage.InternalMetadataDescriber == nil {
 		return err
 	}
-	err = c.InternalSession.privateStorage.InternalMetadataDescriber.refreshAllSchema()
+	err = s.privateStorage.InternalMetadataDescriber.refreshAllSchema()
 	if err != nil {
-		c.InternalSession.logger().Warn("control connection: schema refresh failed", logging.Err(err))
+		s.logger().Warn("control connection: schema refresh failed; retrying", logging.Err(err))
+		s.scheduleV2SchemaRetry()
 	}
+	s.publishV2RefreshEvents(prev, "")
 	return nil
 }
 

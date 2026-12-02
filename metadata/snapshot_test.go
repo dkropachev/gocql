@@ -50,8 +50,14 @@ func TestEmptySnapshot(t *testing.T) {
 		if _, ok := s.Aggregate("ks", "a"); ok {
 			t.Errorf("%s: Aggregate found an aggregate", name)
 		}
-		if s.Loads("ks") {
-			t.Errorf("%s: Loads reports a keyspace", name)
+		if s.Coverage("ks") != metadata.CoverageNone {
+			t.Errorf("%s: Coverage reports a keyspace", name)
+		}
+		if s.FunctionsNamed("ks", "f") != nil || s.AggregatesNamed("ks", "a") != nil {
+			t.Errorf("%s: FunctionsNamed or AggregatesNamed found an overload", name)
+		}
+		if _, err := s.ParseType("ks", "int"); err == nil {
+			t.Errorf("%s: ParseType succeeded", name)
 		}
 		if _, ok := s.FunctionBySignature("ks", "f()"); ok {
 			t.Errorf("%s: FunctionBySignature found a function", name)
@@ -213,6 +219,25 @@ func TestSnapshotFunctionAggregate(t *testing.T) {
 	if _, ok := s.Aggregate("ks", "add", "int", "int"); ok {
 		t.Error("Aggregate found a function")
 	}
+	overloads := s.FunctionsNamed("ks", "add")
+	if len(overloads) != 2 || overloads[0].Signature() != "add()" || overloads[1].Signature() != "add(int,int)" {
+		t.Fatalf("FunctionsNamed(ks, add) = %+v; want add() and add(int,int)", overloads)
+	}
+	overloads[1].ArgumentTypes[0] = "changed"
+	if again := s.FunctionsNamed("ks", "add"); again[1].ArgumentTypes[0] != "int" {
+		t.Error("FunctionsNamed returned the snapshot's function, not a copy")
+	}
+	aggregates := s.AggregatesNamed("ks", "total")
+	if len(aggregates) != 1 || aggregates[0].Signature() != "total(int)" {
+		t.Fatalf("AggregatesNamed(ks, total) = %+v", aggregates)
+	}
+	aggregates[0].ArgumentTypes[0] = "changed"
+	if again := s.AggregatesNamed("ks", "total"); again[0].ArgumentTypes[0] != "int" {
+		t.Error("AggregatesNamed returned the snapshot's aggregate, not a copy")
+	}
+	if s.FunctionsNamed("ks", "total") != nil || s.AggregatesNamed("ks", "add") != nil || s.FunctionsNamed("other", "add") != nil {
+		t.Error("FunctionsNamed or AggregatesNamed found an overload of another name, kind or keyspace")
+	}
 	// The key of a collection argument has no spaces; a lookup with the
 	// server's spacing finds it.
 	ks := &metadata.Keyspace{Functions: map[string]*metadata.Function{"count(map<text,int>,tuple<int,text>)": add}}
@@ -265,7 +290,7 @@ func TestSnapshotBySignature(t *testing.T) {
 }
 
 // TestSnapshotTableObjects checks ViewNames, TableViews and TableIndexes,
-// that they copy what they return, and Mode and SchemaLoaded.
+// that they copy what they return, and Mode and Coverage.
 func TestSnapshotTableObjects(t *testing.T) {
 	backing := &metadata.View{Name: "ix_index", BaseTable: "t"}
 	s, err := routingtest.NewSnapshot(routingtest.Cluster{
@@ -313,11 +338,11 @@ func TestSnapshotTableObjects(t *testing.T) {
 	if s.TableViews("ks", "none") != nil || s.TableIndexes("none", "t") != nil {
 		t.Error("lookups of an absent table found objects")
 	}
-	if s.Mode() != metadata.ModeFull || !s.SchemaLoaded("ks") || s.SchemaLoaded("none") {
-		t.Errorf("Mode %v, SchemaLoaded(ks) %v, SchemaLoaded(none) %v", s.Mode(), s.SchemaLoaded("ks"), s.SchemaLoaded("none"))
+	if s.Mode() != metadata.ModeFull || s.Coverage("ks") != metadata.CoverageFull || s.Coverage("none") != metadata.CoverageFull {
+		t.Errorf("Mode %v, Coverage(ks) %v, Coverage(none) %v", s.Mode(), s.Coverage("ks"), s.Coverage("none"))
 	}
 	var empty *metadata.Snapshot
-	if empty.Mode() != metadata.ModeNone || empty.SchemaLoaded("ks") || empty.ViewNames("ks") != nil || empty.TableViews("ks", "t") != nil || empty.TableIndexes("ks", "t") != nil {
+	if empty.Mode() != metadata.ModeNone || empty.Coverage("ks") != metadata.CoverageNone || empty.ViewNames("ks") != nil || empty.TableViews("ks", "t") != nil || empty.TableIndexes("ks", "t") != nil {
 		t.Error("an empty snapshot reports schema")
 	}
 }
@@ -435,6 +460,17 @@ func TestColumnType(t *testing.T) {
 	}
 	if _, err := m.ColumnType("other", "t", "m"); !errors.Is(err, cqlerr.ErrNoKeyspace) {
 		t.Errorf("missing keyspace: %v", err)
+	}
+	// ParseType resolves a type that is not a column's, such as a UDT
+	// field's or a function argument's, without copying the keyspace.
+	if got, err := m.ParseType("ks", "frozen<addr>"); err != nil || !got.Equal(addr) {
+		t.Errorf("Snapshot.ParseType(frozen<addr>) = %v, %v; want %v", got, err, addr)
+	}
+	if _, err := m.ParseType("other", "int"); !errors.Is(err, cqlerr.ErrNoKeyspace) {
+		t.Errorf("Snapshot.ParseType of a missing keyspace: %v", err)
+	}
+	if _, err := m.ParseType("ks", "frozen<missing>"); err == nil {
+		t.Error("Snapshot.ParseType of a missing UDT succeeded")
 	}
 	var empty *metadata.Snapshot
 	if _, err := empty.ColumnType("ks", "t", "m"); err == nil {

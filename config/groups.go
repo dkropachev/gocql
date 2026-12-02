@@ -217,7 +217,14 @@ type Metadata struct {
 	Keyspaces []string
 	// IgnoreEvents stops listening for these server events:
 	// event.KindTopology, event.KindStatus, event.KindSchema or
-	// event.KindClientRoute. Empty listens for all.
+	// event.KindClientRoute. Empty listens for all. The session then no
+	// longer acts on them: a status change waits for the session's own
+	// connections to notice it, and a topology or schema change for the
+	// next periodic refresh (Refresh) or a RefreshMetadata or RefreshSchema
+	// call. Those refreshes still deliver the Topology, Schema and
+	// ClientRoute events of what they find, so gocql.Session.Subscribe
+	// still takes those kinds; it rejects only event.KindStatus once it is
+	// ignored, since the driver raises no Status event of its own.
 	IgnoreEvents []event.Kind
 	// Refresh reloads metadata at this interval. A set zero (Off) turns periodic
 	// reloads off; events and schema agreement still refresh it. Unset is

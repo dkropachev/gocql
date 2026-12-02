@@ -26,8 +26,12 @@ import (
 // to its internal name.
 //
 // A schema lookup that reports false cannot by itself tell an object that
-// does not exist from one the snapshot does not load: Mode and
-// SchemaLoaded tell them apart.
+// does not exist from one the snapshot does not load: Coverage tells them
+// apart. Under CoverageFull, a keyspace whose Replication reports true holds
+// every object of the keyspace, so a lookup that reports false means the
+// object did not exist when the snapshot was taken, and a Replication that
+// reports false means the keyspace did not. Under CoverageReplication only
+// Replication answers, and under CoverageNone nothing does.
 type Snapshot struct{ src snapshotSource }
 
 // snapshotSource is the session's snapshot behind a Snapshot.
@@ -39,8 +43,7 @@ type snapshotSource interface {
 	HostTokens(id cql.UUID) ([]int64, bool)
 	ClusterName() string
 	Mode() Mode
-	SchemaLoaded(keyspace string) bool
-	Loads(keyspace string) bool
+	Coverage(keyspace string) Coverage
 	KeyspaceNames() []string
 	TableNames(keyspace string) []string
 	ViewNames(keyspace string) []string
@@ -58,11 +61,14 @@ type snapshotSource interface {
 	Type(keyspace, name string) (*Type, bool)
 	Function(keyspace, name string, args ...string) (*Function, bool)
 	Aggregate(keyspace, name string, args ...string) (*Aggregate, bool)
+	FunctionsNamed(keyspace, name string) []*Function
+	AggregatesNamed(keyspace, name string) []*Aggregate
 	FunctionBySignature(keyspace, signature string) (*Function, bool)
 	AggregateBySignature(keyspace, signature string) (*Aggregate, bool)
 	Replicas(keyspace, table string, token int64) ([]Replica, error)
 	Token(keyspace, table string, key ...cql.Value) (int64, error)
 	ColumnType(keyspace, table, column string) (cql.DataType, error)
+	ParseType(keyspace, schemaType string) (cql.DataType, error)
 	TokenRanges(keyspace, table string) ([]TokenRange, bool, error)
 	Locality() (datacenter, rack string)
 }
@@ -159,19 +165,31 @@ func (s *Snapshot) Mode() Mode {
 	return s.src.Mode()
 }
 
-// SchemaLoaded reports whether the snapshot holds the schema in keyspace:
-// its tables, views, types, functions, aggregates and indexes. It is true
-// when Mode is ModeFull and the snapshot holds the keyspace, so that a lookup
-// of an object in it that reports false means the object did not exist when
-// the snapshot was taken. It is false for a keyspace the snapshot does not
-// hold, whether it does not exist or is outside
-// config.Metadata.Keyspaces, and for every keyspace under
-// ModeNone and ModeReplication.
-func (s *Snapshot) SchemaLoaded(keyspace string) bool {
+// Coverage reports how much of keyspace the session loads, whether or not
+// the keyspace exists: CoverageNone under ModeNone and for a keyspace
+// config.Metadata.Keyspaces leaves out, CoverageReplication under
+// ModeReplication, and CoverageFull under ModeFull. Replication reports
+// whether the keyspace exists, under CoverageReplication and CoverageFull:
+//
+//	switch m.Coverage(ks) {
+//	case metadata.CoverageNone:
+//		// not loaded: ask the server
+//	default:
+//		if _, ok := m.Replication(ks); !ok {
+//			// no such keyspace
+//		} else if t, ok := m.Table(ks, name); ok {
+//			// use t
+//		} else if m.Coverage(ks) == metadata.CoverageFull {
+//			// no such table
+//		}
+//	}
+//
+// A nil or zero Snapshot covers nothing.
+func (s *Snapshot) Coverage(keyspace string) Coverage {
 	if s.empty() {
-		return false
+		return CoverageNone
 	}
-	return s.src.SchemaLoaded(keyspace)
+	return s.src.Coverage(keyspace)
 }
 
 // KeyspaceNames returns the names of the keyspaces whose schema the snapshot
@@ -218,13 +236,34 @@ func (s *Snapshot) TypeNames(keyspace string) []string {
 // keyspace that the snapshot holds, sorted, as Keyspace.Functions keys them,
 // such as "add(int,int)", without copying the functions, and nil for a
 // keyspace the snapshot does not hold. A function has overloads, so its name
-// alone does not identify it; Keyspace.FunctionsNamed lists the overloads of
-// one name.
+// alone does not identify it; FunctionsNamed returns the overloads of one
+// name.
 func (s *Snapshot) FunctionSignatures(keyspace string) []string {
 	if s.empty() {
 		return nil
 	}
 	return s.src.FunctionSignatures(keyspace)
+}
+
+// FunctionsNamed returns the overloads of the user-defined function
+// keyspace.name, sorted by signature, as far as Mode loads them, copying
+// only them, as Keyspace.FunctionsNamed returns them, and nil when there
+// are none.
+func (s *Snapshot) FunctionsNamed(keyspace, name string) []*Function {
+	if s.empty() {
+		return nil
+	}
+	return s.src.FunctionsNamed(keyspace, name)
+}
+
+// AggregatesNamed returns the overloads of the user-defined aggregate
+// keyspace.name, sorted by signature, as far as Mode loads them, copying
+// only them, and nil when there are none.
+func (s *Snapshot) AggregatesNamed(keyspace, name string) []*Aggregate {
+	if s.empty() {
+		return nil
+	}
+	return s.src.AggregatesNamed(keyspace, name)
 }
 
 // AggregateSignatures returns the signatures of the user-defined aggregates
@@ -252,7 +291,7 @@ func (s *Snapshot) IndexNames(keyspace string) []string {
 // TableIndexes returns the secondary indexes of keyspace.table, sorted by
 // name, copying only them: each with its BackingView, as Index returns it.
 // It returns nil for a table without indexes or that the snapshot does not
-// hold; SchemaLoaded tells which.
+// hold; Coverage tells which.
 func (s *Snapshot) TableIndexes(keyspace, table string) []*Index {
 	if s.empty() {
 		return nil
@@ -264,7 +303,7 @@ func (s *Snapshot) TableIndexes(keyspace, table string) []*Index {
 // keyspace.table, sorted by name, copying only them, as View returns each.
 // It lists no view that backs a secondary index, which TableIndexes returns
 // with its index, and returns nil for a table without views or that the
-// snapshot does not hold; SchemaLoaded tells which.
+// snapshot does not hold; Coverage tells which.
 func (s *Snapshot) TableViews(keyspace, table string) []*View {
 	if s.empty() {
 		return nil
@@ -276,26 +315,12 @@ func (s *Snapshot) TableViews(keyspace, table string) []*View {
 // It copies the whole keyspace; Table copies one table, and Replication only
 // the keyspace's replication. It reports false under ModeNone, for a
 // keyspace outside config.Metadata.Keyspaces, and for one that does not
-// exist. Loads tells the first two, a keyspace the session does not load,
-// from the third, one it loads that does not exist; SchemaLoaded does not,
-// since it is false for all three.
+// exist. Coverage tells the first two, CoverageNone, from the third.
 func (s *Snapshot) Keyspace(name string) (*Keyspace, bool) {
 	if s.empty() {
 		return nil, false
 	}
 	return s.src.Keyspace(name)
-}
-
-// Loads reports whether the session loads keyspace, whether or not it
-// exists: Mode is not ModeNone and config.Metadata.Keyspaces, when the
-// session sets it, names the keyspace. When Keyspace reports false, Loads
-// tells a keyspace that does not exist (true) from one the session does not
-// load (false). A nil or zero Snapshot loads nothing.
-func (s *Snapshot) Loads(keyspace string) bool {
-	if s.empty() {
-		return false
-	}
-	return s.src.Loads(keyspace)
 }
 
 // Replication returns the replication of keyspace, without copying the
@@ -309,9 +334,9 @@ func (s *Snapshot) Replication(keyspace string) (Replication, bool) {
 }
 
 // Table returns the schema of keyspace.name, a table (not a materialized
-// view), as far as Mode loads it. When it reports false, SchemaLoaded(keyspace)
-// tells a table that does not exist (true) from one whose keyspace's schema
-// the snapshot does not hold (false).
+// view), as far as Mode loads it. When it reports false, Coverage tells a
+// table that does not exist from one the snapshot does not load, as the
+// Snapshot doc describes.
 func (s *Snapshot) Table(keyspace, name string) (*Table, bool) {
 	if s.empty() {
 		return nil, false
@@ -321,8 +346,8 @@ func (s *Snapshot) Table(keyspace, name string) (*Table, bool) {
 
 // View returns the schema of the materialized view keyspace.name, as far as
 // Mode loads it. A view that backs a secondary index is not a View; see
-// Keyspace.Indexes. When it reports false, SchemaLoaded(keyspace) tells a
-// view that does not exist (true) from one not loaded (false).
+// Keyspace.Indexes. When it reports false, Coverage(keyspace) tells a
+// view that does not exist from one not loaded.
 func (s *Snapshot) View(keyspace, name string) (*View, bool) {
 	if s.empty() {
 		return nil, false
@@ -331,8 +356,8 @@ func (s *Snapshot) View(keyspace, name string) (*View, bool) {
 }
 
 // Type returns the user-defined type keyspace.name, as far as Mode loads it.
-// When it reports false, SchemaLoaded(keyspace) tells a type that does not
-// exist (true) from one not loaded (false).
+// When it reports false, Coverage(keyspace) tells a type that does not
+// exist from one not loaded.
 func (s *Snapshot) Type(keyspace, name string) (*Type, bool) {
 	if s.empty() {
 		return nil, false
@@ -343,8 +368,8 @@ func (s *Snapshot) Type(keyspace, name string) (*Type, bool) {
 // Function returns the user-defined function keyspace.name(args), as far as
 // Mode loads it, without copying the rest of the keyspace. args are the
 // argument types as the server writes them, as Keyspace.Function takes
-// them. When it reports false, SchemaLoaded(keyspace) tells a function that
-// does not exist (true) from one not loaded (false).
+// them. When it reports false, Coverage(keyspace) tells a function that
+// does not exist from one not loaded.
 func (s *Snapshot) Function(keyspace, name string, args ...string) (*Function, bool) {
 	if s.empty() {
 		return nil, false
@@ -354,8 +379,8 @@ func (s *Snapshot) Function(keyspace, name string, args ...string) (*Function, b
 
 // Aggregate returns the user-defined aggregate keyspace.name(args), as far
 // as Mode loads it, without copying the rest of the keyspace; args are as
-// Function takes them. When it reports false, SchemaLoaded(keyspace) tells
-// an aggregate that does not exist (true) from one not loaded (false).
+// Function takes them. When it reports false, Coverage(keyspace) tells
+// an aggregate that does not exist from one not loaded.
 func (s *Snapshot) Aggregate(keyspace, name string, args ...string) (*Aggregate, bool) {
 	if s.empty() {
 		return nil, false
@@ -369,8 +394,8 @@ func (s *Snapshot) Aggregate(keyspace, name string, args ...string) (*Aggregate,
 // copying the rest of the keyspace. sig is matched as it is, so a type
 // spaced otherwise, as in "map<text, int>", finds nothing: build it with
 // Signature, which removes those spaces, as from a function Schema event's
-// Object and ArgumentTypes. When it reports false, SchemaLoaded(keyspace)
-// tells a function that does not exist (true) from one not loaded (false).
+// Object and ArgumentTypes. When it reports false, Coverage(keyspace)
+// tells a function that does not exist from one not loaded.
 func (s *Snapshot) FunctionBySignature(keyspace, sig string) (*Function, bool) {
 	if s.empty() {
 		return nil, false
@@ -391,8 +416,8 @@ func (s *Snapshot) AggregateBySignature(keyspace, sig string) (*Aggregate, bool)
 // Index returns the secondary index keyspace.name, as far as Mode loads it,
 // without copying the rest of the keyspace. Index.Table names the table it
 // indexes; Keyspace.Indexes holds every index of a keyspace, and TableIndexes
-// those of a table. When it reports false, SchemaLoaded(keyspace) tells an
-// index that does not exist (true) from one not loaded (false).
+// those of a table. When it reports false, Coverage(keyspace) tells an
+// index that does not exist from one not loaded.
 func (s *Snapshot) Index(keyspace, name string) (*Index, bool) {
 	if s.empty() {
 		return nil, false
@@ -464,6 +489,20 @@ func (s *Snapshot) ColumnType(keyspace, table, column string) (cql.DataType, err
 		return cql.DataType{}, errNoSnapshot
 	}
 	return s.src.ColumnType(keyspace, table, column)
+}
+
+// ParseType returns the cql.DataType of schemaType, a CQL type as the
+// schema of keyspace spells it, such as a field type of a Type, an argument
+// or return type of a Function or Aggregate, or a Column.Type, parsed as
+// Keyspace.ParseType parses it, user-defined types of keyspace resolved,
+// without copying the keyspace. A keyspace the snapshot does not hold is a
+// cql.ValidationError that wraps cqlerr.ErrNoKeyspace, and a type
+// Keyspace.ParseType rejects is a cql.ValidationError.
+func (s *Snapshot) ParseType(keyspace, schemaType string) (cql.DataType, error) {
+	if s.empty() {
+		return cql.DataType{}, errNoSnapshot
+	}
+	return s.src.ParseType(keyspace, schemaType)
 }
 
 // TokenRanges returns the token ranges of keyspace.table with their

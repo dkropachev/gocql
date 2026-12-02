@@ -22,7 +22,7 @@ func (ks *Keyspace) Equal(other *Keyspace) bool {
 	if ks == nil || other == nil {
 		return ks == other
 	}
-	return ks.sameOptions(other, true) &&
+	return ks.Name == other.Name && ks.sameOptions(other, true) &&
 		maps.EqualFunc(ks.Tables, other.Tables, (*Table).Equal) &&
 		maps.EqualFunc(ks.Views, other.Views, (*View).Equal) &&
 		maps.EqualFunc(ks.Indexes, other.Indexes, (*Index).Equal)
@@ -30,9 +30,12 @@ func (ks *Keyspace) Equal(other *Keyspace) bool {
 
 // SameSchema reports whether ks and other describe the same keyspace schema:
 // as Equal, but tables, views and the views backing indexes are compared
-// with SameSchema, which ignores their IDs and schema versions. It tells
-// whether a keyspace matches an expected schema, such as one on another
-// cluster. Replication.Consistency is compared only when both keyspaces set
+// with SameSchema, which ignores their IDs and schema versions, and no
+// object's Keyspace field is compared: each names the keyspace that holds
+// it, whose own Name SameSchema compares. It tells whether a keyspace
+// matches an expected schema, such as one on another cluster; Diff lists
+// what differs, and compares keyspaces of other names with
+// DiffOptions.IgnoreKeyspaceName. Replication.Consistency is compared only when both keyspaces set
 // it: a session reads it only when its connections negotiate the extension
 // that reports it, so a keyspace loaded without it matches one loaded with
 // it. Equal compares it always. Two nil keyspaces are the same, and nil
@@ -41,26 +44,24 @@ func (ks *Keyspace) SameSchema(other *Keyspace) bool {
 	if ks == nil || other == nil {
 		return ks == other
 	}
-	return ks.sameOptions(other, false) &&
+	return ks.Name == other.Name && ks.sameOptions(other, false) &&
 		maps.EqualFunc(ks.Tables, other.Tables, (*Table).SameSchema) &&
 		maps.EqualFunc(ks.Views, other.Views, (*View).SameSchema) &&
 		maps.EqualFunc(ks.Indexes, other.Indexes, (*Index).SameSchema)
 }
 
-// sameOptions compares what Equal and SameSchema compare alike: the name,
-// replication and options, and the types, functions and aggregates. With
-// strict unset, Replication.Consistency counts only when both set it.
+// sameOptions compares what Equal and SameSchema compare alike, but the
+// name: the replication and options, and the types, functions and
+// aggregates. With strict set, as for Equal, Replication.Consistency
+// counts always, and so do the objects' Keyspace fields; unset, as for
+// SameSchema, Consistency counts only when both set it, and no Keyspace
+// field counts.
 func (ks *Keyspace) sameOptions(other *Keyspace, strict bool) bool {
-	return ks.Name == other.Name &&
-		ks.Replication.Class == other.Replication.Class &&
-		compareStringMaps(ks.Replication.Options, other.Replication.Options) &&
-		ks.Replication.InitialTablets == other.Replication.InitialTablets &&
-		ks.Replication.TabletBased == other.Replication.TabletBased &&
-		(ks.Replication.Consistency == other.Replication.Consistency || !strict && (!ks.Replication.Consistency.Set || !other.Replication.Consistency.Set)) &&
+	return ks.Replication.sameReplication(other.Replication, strict) &&
 		ks.DurableWrites == other.DurableWrites &&
-		maps.EqualFunc(ks.Types, other.Types, (*Type).Equal) &&
-		sameBySignature(ks.Functions, other.Functions, (*Function).Signature, (*Function).Equal) &&
-		sameBySignature(ks.Aggregates, other.Aggregates, (*Aggregate).Signature, (*Aggregate).Equal)
+		maps.EqualFunc(ks.Types, other.Types, func(a, b *Type) bool { return a.sameType(b, strict) }) &&
+		sameBySignature(ks.Functions, other.Functions, (*Function).Signature, func(a, b *Function) bool { return a.sameFunction(b, strict) }) &&
+		sameBySignature(ks.Aggregates, other.Aggregates, (*Aggregate).Signature, func(a, b *Aggregate) bool { return a.sameAggregate(b, strict) })
 }
 
 // sameBySignature reports whether the function or aggregate maps a and b
@@ -102,27 +103,34 @@ func (v *View) Equal(other *View) bool {
 	return v.ID == other.ID &&
 		v.BaseTableID == other.BaseTableID &&
 		v.Version == other.Version &&
-		v.sameSchema(other)
+		v.sameSchema(other, true)
 }
 
 // SameSchema reports whether v and other describe the same materialized
-// view structure: as Equal, ignoring the ID, BaseTableID and
-// Version. Two nil views are the same, and nil never matches non-nil.
+// view structure: as Equal, ignoring the ID, BaseTableID and Version, and
+// the name of the keyspace that holds the view, in View.Keyspace and
+// Column.Keyspace, as Table.SameSchema does. Two nil views are the same,
+// and nil never matches non-nil.
 func (v *View) SameSchema(other *View) bool {
 	if v == nil || other == nil {
 		return v == other
 	}
-	return v.sameSchema(other)
+	return v.sameSchema(other, false)
 }
 
-func (v *View) sameSchema(other *View) bool {
-	return v.Keyspace == other.Keyspace &&
+// sameSchema compares the structure of v and other, and with keyspace set
+// the names of their keyspaces too.
+func (v *View) sameSchema(other *View, keyspace bool) bool {
+	return (!keyspace || v.Keyspace == other.Keyspace) &&
 		v.Name == other.Name &&
 		v.BaseTable == other.BaseTable &&
 		v.WhereClause == other.WhereClause &&
 		v.IncludeAllColumns == other.IncludeAllColumns &&
 		v.SynchronousUpdates == other.SynchronousUpdates &&
-		columnsEqual(v.Columns, other.Columns, v.PartitionKey, other.PartitionKey, v.ClusteringColumns, other.ClusteringColumns, v.OrderedColumns, other.OrderedColumns) &&
+		compareColumnsMap(v.Columns, other.Columns, keyspace) &&
+		compareColumnSlices(v.PartitionKey, other.PartitionKey, keyspace) &&
+		compareColumnSlices(v.ClusteringColumns, other.ClusteringColumns, keyspace) &&
+		compareColumnSlices(v.OrderedColumns, other.OrderedColumns, keyspace) &&
 		v.Options.sameOptions(&other.Options) &&
 		maps.EqualFunc(v.Extensions, other.Extensions, bytes.Equal)
 }
@@ -134,24 +142,27 @@ func (i *Index) Equal(other *Index) bool {
 	if i == nil || other == nil {
 		return i == other
 	}
-	return i.sameIndex(other) && i.BackingView.Equal(other.BackingView)
+	return i.sameIndex(other, true) && i.BackingView.Equal(other.BackingView)
 }
 
 // SameSchema reports whether i and other describe the same secondary index
 // structure: as Equal, but their backing views are compared with
 // View.SameSchema, which ignores their IDs and schema versions, as
-// Keyspace.SameSchema compares indexes. Two nil indexes are the same, and
-// nil never matches non-nil.
+// Keyspace.SameSchema compares indexes, and Index.Keyspace, the name of the
+// keyspace that holds the index, is not compared. Two nil indexes are the
+// same, and nil never matches non-nil.
 func (i *Index) SameSchema(other *Index) bool {
 	if i == nil || other == nil {
 		return i == other
 	}
-	return i.sameIndex(other) && i.BackingView.SameSchema(other.BackingView)
+	return i.sameIndex(other, false) && i.BackingView.SameSchema(other.BackingView)
 }
 
-func (i *Index) sameIndex(other *Index) bool {
+// sameIndex compares i and other but their backing views, and with
+// keyspace set the names of their keyspaces too.
+func (i *Index) sameIndex(other *Index, keyspace bool) bool {
 	return i.Name == other.Name &&
-		i.Keyspace == other.Keyspace &&
+		(!keyspace || i.Keyspace == other.Keyspace) &&
 		i.Table == other.Table &&
 		i.Kind == other.Kind &&
 		i.Target == other.Target &&
@@ -164,10 +175,16 @@ func (i *Index) sameIndex(other *Index) bool {
 // a column's type, ignoring spaces outside quoted names. Two nil types are equal, and nil never equals
 // non-nil.
 func (t *Type) Equal(other *Type) bool {
+	return t.sameType(other, true)
+}
+
+// sameType compares t and other as Equal does, leaving out their keyspaces'
+// names unless keyspace is set.
+func (t *Type) sameType(other *Type, keyspace bool) bool {
 	if t == nil || other == nil {
 		return t == other
 	}
-	return t.Keyspace == other.Keyspace &&
+	return (!keyspace || t.Keyspace == other.Keyspace) &&
 		t.Name == other.Name &&
 		slices.Equal(t.FieldNames, other.FieldNames) &&
 		sameTypes(t.FieldTypes, other.FieldTypes)
@@ -179,10 +196,16 @@ func (t *Type) Equal(other *Type) bool {
 // quoted names. Two nil
 // functions are equal, and nil never equals non-nil.
 func (f *Function) Equal(other *Function) bool {
+	return f.sameFunction(other, true)
+}
+
+// sameFunction compares f and other as Equal does, leaving out their
+// keyspaces' names unless keyspace is set.
+func (f *Function) sameFunction(other *Function, keyspace bool) bool {
 	if f == nil || other == nil {
 		return f == other
 	}
-	return f.Keyspace == other.Keyspace &&
+	return (!keyspace || f.Keyspace == other.Keyspace) &&
 		f.Name == other.Name &&
 		f.Body == other.Body &&
 		f.Language == other.Language &&
@@ -199,24 +222,21 @@ func (f *Function) Equal(other *Function) bool {
 // ignoring spaces outside quoted names. Two nil aggregates are equal, and nil never equals
 // non-nil.
 func (a *Aggregate) Equal(other *Aggregate) bool {
+	return a.sameAggregate(other, true)
+}
+
+// sameAggregate compares a and other as Equal does, leaving out their
+// keyspaces' names, theirs and their functions', unless keyspace is set.
+func (a *Aggregate) sameAggregate(other *Aggregate, keyspace bool) bool {
 	if a == nil || other == nil {
 		return a == other
 	}
-	return a.Keyspace == other.Keyspace &&
+	return (!keyspace || a.Keyspace == other.Keyspace) &&
 		a.Name == other.Name &&
 		a.InitCond == other.InitCond &&
 		sameType(a.ReturnType, other.ReturnType) &&
 		sameType(a.StateType, other.StateType) &&
 		sameTypes(a.ArgumentTypes, other.ArgumentTypes) &&
-		a.FinalFunc.Set == other.FinalFunc.Set && a.FinalFunc.Value.Equal(&other.FinalFunc.Value) &&
-		a.StateFunc.Set == other.StateFunc.Set && a.StateFunc.Value.Equal(&other.StateFunc.Value)
-}
-
-// columnsEqual compares the columns of two views: the map and the
-// three lists.
-func columnsEqual(a, b map[string]*Column, aPK, bPK, aCK, bCK, aAll, bAll []*Column) bool {
-	return maps.EqualFunc(a, b, (*Column).Equal) &&
-		slices.EqualFunc(aPK, bPK, (*Column).Equal) &&
-		slices.EqualFunc(aCK, bCK, (*Column).Equal) &&
-		slices.EqualFunc(aAll, bAll, (*Column).Equal)
+		a.FinalFunc.Set == other.FinalFunc.Set && a.FinalFunc.Value.sameFunction(&other.FinalFunc.Value, keyspace) &&
+		a.StateFunc.Set == other.StateFunc.Set && a.StateFunc.Value.sameFunction(&other.StateFunc.Value, keyspace)
 }

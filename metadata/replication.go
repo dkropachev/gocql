@@ -42,6 +42,24 @@ type Replication struct {
 	TabletBased bool
 }
 
+// Equal reports whether r and other are the same replication: class,
+// options, Consistency, InitialTablets and TabletBased. A nil Options
+// equals an empty one.
+func (r Replication) Equal(other Replication) bool {
+	return r.sameReplication(other, true)
+}
+
+// sameReplication compares r and other as Equal does; with strict unset,
+// as Keyspace.SameSchema compares them, Consistency counts only when both
+// set it.
+func (r Replication) sameReplication(other Replication, strict bool) bool {
+	return r.Class == other.Class &&
+		compareStringMaps(r.Options, other.Options) &&
+		r.InitialTablets == other.InitialTablets &&
+		r.TabletBased == other.TabletBased &&
+		(r.Consistency == other.Consistency || !strict && (!r.Consistency.Set || !other.Consistency.Set))
+}
+
 // Factor returns the number of replicas the keyspace keeps in datacenter dc,
 // and reports whether the strategy and its options state it:
 //

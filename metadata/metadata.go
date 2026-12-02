@@ -13,8 +13,10 @@
 // caller may modify the result; listings such as TableNames and
 // FunctionSignatures return names without copying the objects. Lookups take
 // the server's internal names, which Name converts a CQL identifier to.
-// Loads tells whether the session loads a keyspace at all, and SchemaLoaded
-// whether a snapshot holds its schema.
+// Coverage tells how much of a keyspace the session loads, so that a
+// lookup that reports false tells an object that does not exist from one
+// the snapshot does not load. Diff lists what differs between two
+// keyspaces.
 //
 // Placement: Snapshot.Replicas returns the replicas of a token, and
 // Snapshot.TokenRanges the token ranges of a keyspace's token ring or a

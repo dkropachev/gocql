@@ -202,14 +202,14 @@ func TestTokenRangesMatchReplicas(t *testing.T) {
 // and loads: unset is ModeFull, ModeReplication drops what is in a keyspace,
 // and ModeNone every keyspace and placement.
 func TestClusterMode(t *testing.T) {
-	if m := mustSnapshot(t, cluster()); m.Mode() != metadata.ModeFull || !m.SchemaLoaded("ks") {
-		t.Fatalf("unset Mode: %v, loaded %v", m.Mode(), m.SchemaLoaded("ks"))
+	if m := mustSnapshot(t, cluster()); m.Mode() != metadata.ModeFull || m.Coverage("ks") != metadata.CoverageFull {
+		t.Fatalf("unset Mode: %v, coverage %v", m.Mode(), m.Coverage("ks"))
 	}
 	c := cluster()
 	c.Mode = metadata.ModeReplication
 	c.Tables = []routingtest.Table{{Keyspace: "other", Name: "x"}}
 	m := mustSnapshot(t, c)
-	if _, ok := m.Table("ks", "t"); ok || m.SchemaLoaded("ks") {
+	if _, ok := m.Table("ks", "t"); ok || m.Coverage("ks") != metadata.CoverageReplication {
 		t.Fatal("ModeReplication holds a table")
 	}
 	if _, ok := m.Replication("ks"); !ok {

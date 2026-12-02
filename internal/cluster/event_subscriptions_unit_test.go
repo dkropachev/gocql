@@ -219,22 +219,24 @@ func TestOverflowEventQueuesWithRoom(t *testing.T) {
 	}
 }
 
-// TestSubscribeRejectsIgnoredKinds checks that a filter naming a kind
-// config.Metadata.IgnoreEvents turned off is a validation error naming
-// IgnoreEvents, while the kinds still received subscribe.
+// TestSubscribeRejectsIgnoredKinds checks that a filter naming Status, whose
+// events config.Metadata.IgnoreEvents turned off, is a validation error
+// naming IgnoreEvents, while the kinds the driver raises itself, Topology,
+// Schema and ClientRoute, subscribe whether or not their server events are
+// turned off.
 func TestSubscribeRejectsIgnoredKinds(t *testing.T) {
 	s := new(Core)
 	defer s.CloseV2Peripheral()
 	s.privateStorage.InternalCfg.Events.DisableNodeStatusEvents = true
+	s.privateStorage.InternalCfg.Events.DisableTopologyEvents = true
+	s.privateStorage.InternalCfg.Events.DisableSchemaEvents = true
 	s.privateStorage.InternalCfg.privateStorage.InternalDisableClientRouteEvents = true
-	for _, kind := range []event.Kind{event.KindStatus, event.KindClientRoute} {
-		_, err := s.Subscribe(event.Filter{Kinds: []event.Kind{event.KindSchema, kind}})
-		var v *cql.ValidationError
-		if !errors.As(err, &v) || !strings.Contains(err.Error(), "IgnoreEvents") {
-			t.Errorf("%v: Subscribe error %v, want a ValidationError naming IgnoreEvents", kind, err)
-		}
+	_, err := s.Subscribe(event.Filter{Kinds: []event.Kind{event.KindSchema, event.KindStatus}})
+	var v *cql.ValidationError
+	if !errors.As(err, &v) || !strings.Contains(err.Error(), "IgnoreEvents") {
+		t.Errorf("Status: Subscribe error %v, want a ValidationError naming IgnoreEvents", err)
 	}
-	sub, err := s.Subscribe(event.Filter{Kinds: []event.Kind{event.KindSchema, event.KindTopology, event.KindPool}})
+	sub, err := s.Subscribe(event.Filter{Kinds: []event.Kind{event.KindSchema, event.KindTopology, event.KindClientRoute, event.KindPool}})
 	if err != nil {
 		t.Fatal(err)
 	}

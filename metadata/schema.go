@@ -347,13 +347,11 @@ type TableOptions struct {
 }
 
 // Equal reports whether t and other hold equal options. Options hold no
-// identity, so the options of the same table on two clusters are Equal. Two
-// nil options are equal, and nil never equals non-nil.
-func (t *TableOptions) Equal(other *TableOptions) bool {
-	if t == nil || other == nil {
-		return t == other // Both must be nil to be equal
-	}
-	return t.sameOptions(other)
+// identity, so the options of the same table on two clusters are Equal. A
+// nil map equals an empty one, except TombstoneGC and PerPartitionRateLimit,
+// where nil means the schema does not state the options.
+func (t TableOptions) Equal(other TableOptions) bool {
+	return t.sameOptions(&other)
 }
 
 func (t *TableOptions) sameOptions(other *TableOptions) bool {
@@ -448,11 +446,16 @@ type Column struct {
 // Equal reports whether c and other describe the same column. Two nil
 // columns are equal, and nil never equals non-nil.
 func (c *Column) Equal(other *Column) bool {
+	return c.sameColumn(other, true)
+}
+
+// sameColumn compares c and other as Equal does, leaving out their
+// keyspaces' names unless keyspace is set.
+func (c *Column) sameColumn(other *Column, keyspace bool) bool {
 	if c == nil || other == nil {
 		return c == other
 	}
-
-	return c.Keyspace == other.Keyspace &&
+	return (!keyspace || c.Keyspace == other.Keyspace) &&
 		c.Table == other.Table &&
 		c.Name == other.Name &&
 		c.Kind == other.Kind &&
@@ -632,58 +635,44 @@ func (t *Table) Equal(other *Table) bool {
 	if t == nil || other == nil {
 		return t == other
 	}
-	return t.ID == other.ID && t.Version == other.Version && t.sameSchema(other)
+	return t.ID == other.ID && t.Version == other.Version && t.sameSchema(other, true)
 }
 
 // SameSchema reports whether t and other describe the same table structure:
-// keyspace, name, columns, options, flags and extensions. Unlike Equal, it
-// ignores the ID and Version, which differ between clusters and when
-// a table is created again, so it tells whether a table matches an expected
-// schema. Two nil tables are the same, and nil never matches non-nil.
+// name, columns, options, flags and extensions. Unlike Equal, it ignores the
+// ID and Version, which differ between clusters and when a table is created
+// again, and the name of the keyspace that holds the table, in Table.Keyspace
+// and Column.Keyspace, so it tells whether a table matches an expected
+// schema, such as the same table in a keyspace of another name. Diff lists
+// what differs. Two nil tables are the same, and nil never matches non-nil.
 func (t *Table) SameSchema(other *Table) bool {
 	if t == nil || other == nil {
 		return t == other
 	}
-	return t.sameSchema(other)
+	return t.sameSchema(other, false)
 }
 
-func (t *Table) sameSchema(other *Table) bool {
-	return t.Keyspace == other.Keyspace && t.Name == other.Name &&
-		len(t.PartitionKey) == len(other.PartitionKey) && compareColumnSlices(t.PartitionKey, other.PartitionKey) &&
-		len(t.ClusteringColumns) == len(other.ClusteringColumns) && compareColumnSlices(t.ClusteringColumns, other.ClusteringColumns) &&
-		len(t.Columns) == len(other.Columns) && compareColumnsMap(t.Columns, other.Columns) &&
-		len(t.OrderedColumns) == len(other.OrderedColumns) && compareColumnSlices(t.OrderedColumns, other.OrderedColumns) &&
+// sameSchema compares the structure of t and other, and with keyspace set
+// the names of their keyspaces too.
+func (t *Table) sameSchema(other *Table, keyspace bool) bool {
+	return (!keyspace || t.Keyspace == other.Keyspace) && t.Name == other.Name &&
+		compareColumnSlices(t.PartitionKey, other.PartitionKey, keyspace) &&
+		compareColumnSlices(t.ClusteringColumns, other.ClusteringColumns, keyspace) &&
+		compareColumnsMap(t.Columns, other.Columns, keyspace) &&
+		compareColumnSlices(t.OrderedColumns, other.OrderedColumns, keyspace) &&
 		t.Options.sameOptions(&other.Options) &&
-		len(t.Flags) == len(other.Flags) && compareStringSlices(t.Flags, other.Flags) &&
+		slices.Equal(t.Flags, other.Flags) &&
 		maps.EqualFunc(t.Extensions, other.Extensions, bytes.Equal)
 }
 
-func compareColumnSlices(a, b []*Column) bool {
-	for i := range a {
-		if !a[i].Equal(b[i]) {
-			return false
-		}
-	}
-	return true
+// compareColumnSlices compares two column lists with sameColumn.
+func compareColumnSlices(a, b []*Column, keyspace bool) bool {
+	return slices.EqualFunc(a, b, func(x, y *Column) bool { return x.sameColumn(y, keyspace) })
 }
 
-func compareColumnsMap(a, b map[string]*Column) bool {
-	for k, v := range a {
-		otherValue, exists := b[k]
-		if !exists || !v.Equal(otherValue) {
-			return false
-		}
-	}
-	return true
-}
-
-func compareStringSlices(a, b []string) bool {
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
+// compareColumnsMap compares two column maps with sameColumn.
+func compareColumnsMap(a, b map[string]*Column, keyspace bool) bool {
+	return maps.EqualFunc(a, b, func(x, y *Column) bool { return x.sameColumn(y, keyspace) })
 }
 
 func compareStringMaps(a, b map[string]string) bool {

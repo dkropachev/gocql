@@ -392,7 +392,7 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `KeyspaceMetadata.Views` or `Indexes` filtered by base table | `session.Metadata().TableViews(ks, table)` and `TableIndexes(ks, table)`, which copy only those |
 | `KeyspaceMetadata.StrategyClass`, `StrategyOptions` | `metadata.Keyspace.Replication`, a `metadata.Replication`: `Class`, `Options`, `TabletBased` and `InitialTablets` |
 | `KeyspaceMetadata.StrategyOptions` to read a replication factor | `metadata.Keyspace.Replication.Factor(dc)`, or `session.Metadata().Replication(ks).Factor(dc)`, which does not copy the keyspace's schema |
-| a missing table, telling "dropped" from "not loaded" | `session.Metadata().SchemaLoaded(ks)`: true when a failed `Table` lookup means the table does not exist; `Mode()` is the metadata mode |
+| a missing table, telling "dropped" from "not loaded" | `session.Metadata().Coverage(ks)`: under `metadata.CoverageFull`, a failed `Table` lookup in a keyspace `Replication(ks)` finds means the table does not exist; `Mode()` is the metadata mode |
 | `session.KeyspaceMetadata` with a quoted name such as `"MyTable"` | lookups take the internal name, `MyTable`; `metadata.Name(cqlIdent)` converts a CQL identifier, and `metadata.Ident(name)` turns an internal name back into one, quoted only when it must be |
 | `gocql.ColumnPartitionKey`, `ColumnClusteringKey`, `ColumnRegular`, `ColumnCompact`, `ColumnStatic` | `metadata.ColumnKindPartitionKey`, `ColumnKindClusteringKey`, `ColumnKindRegular`, `ColumnKindCompact`, `ColumnKindStatic` |
 | `HostInfo.HostID()` | `metadata.HostSnapshot.HostID` |
@@ -404,7 +404,7 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `IndexMetadata.KeyspaceName`, `TableName` | `metadata.Index.Keyspace`, `Table` |
 | `IndexMetadata.Options["target"]` | `metadata.Index.Target`, the indexed column, and `TargetKind` (column, keys, values, entries, full); `Options` still holds the server's text |
 | `IndexMetadata.Columns`, `PartitionKey`, `ClusteringColumns`, `OrderedColumns` | `metadata.Index.BackingView`, ScyllaDB's view that stores the index; nil on Cassandra |
-| `TableMetadata.Equals` and the other metadata `Equals` methods | `Equal`, which compares IDs and schema versions too; `Table`, `View`, `Index` and `Keyspace` have `SameSchema` to compare the structure alone |
+| `TableMetadata.Equals` and the other metadata `Equals` methods | `Equal`, which compares IDs and schema versions too; `Table`, `View`, `Index` and `Keyspace` have `SameSchema` to compare the structure alone, and `metadata.Diff` lists what differs |
 | `TableMetadataOptions.GcGraceSeconds`, `MemtableFlushPeriodInMs`, `DefaultTimeToLive` | `metadata.TableOptions.GCGrace`, `MemtableFlushPeriod`, `DefaultTTL`, each a `time.Duration` |
 | `TableMetadataOptions.DcLocalReadRepairChance`, `BloomFilterFpChance`, `CrcCheckChance` | `metadata.TableOptions.DCLocalReadRepairChance`, `BloomFilterFPChance`, `CRCCheckChance` |
 | ScyllaDB table extensions (`tombstone_gc`, `paxos_grace_seconds`, `per_partition_rate_limit`, `scylla_encryption_options`) read from raw bytes | `metadata.TableOptions.TombstoneGC`, `PaxosGrace`, `PerPartitionRateLimit`, and `Other` (CQL literal text); a view's `synchronous_updates` is `metadata.View.SynchronousUpdates`; `ToCQL` writes them all |
