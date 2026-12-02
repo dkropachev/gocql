@@ -457,7 +457,11 @@ type InternalHostConnPool struct {
 	InternalSize         int
 	generation           uint64
 	reconnectAttempt     int
-	legacy               atomic.Bool // the installed picker is not typed
+	// lastFillErr is the error the last fill stopped with, nil when it
+	// filled the pool: the Err of the reconnect policy's next call.
+	// Guarded by InternalMu.
+	lastFillErr error
+	legacy      atomic.Bool // the installed picker is not typed
 	// protection for connPicker, closed, filling, failedShards and
 	// shardConvicted
 	InternalMu                            sync.RWMutex
@@ -766,6 +770,7 @@ func (pool *InternalHostConnPool) fillingStopped(err error) {
 	pool.InternalMu.Lock()
 	count, missing := pool.InternalConnPicker.Size()
 	if !pool.InternalClosed {
+		pool.lastFillErr = err
 		pool.emptyErr = nil
 		if count == 0 {
 			pool.emptyErr = err

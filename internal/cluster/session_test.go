@@ -378,8 +378,13 @@ func TestSession(t *testing.T) {
 		cfg := InternalNewClusterSettings("127.0.0.1")
 		cfg.Port = 1 // refused, so an attempt fails fast
 		cfg.Logger = logging.Nop()
-		cfg.ConnectRetry = endpoint2.ReconnectFunc(func(attempt int) (time.Duration, bool) {
+		cfg.ConnectRetry = endpoint2.ReconnectFunc(func(r endpoint2.Reconnect) (time.Duration, bool) {
+			attempt := r.Attempt
 			asked = append(asked, attempt)
+			// The policy sees each round's error, and no host.
+			if r.Source != endpoint2.ReconnectConnect || !hasType[*cqlerr.ConnectError](r.Err) || r.Host.Address.IsValid() {
+				t.Errorf("Delay(%+v), want ReconnectConnect with the round's ConnectError and no host", r)
+			}
 			return 0, attempt < 3
 		})
 		s, err := connectSettings(*cfg)
@@ -423,7 +428,8 @@ func TestSession(t *testing.T) {
 		cfg.Port = 1 // refused, so a dial fails fast
 		cfg.Logger = logging.Nop()
 		cfg.DNSResolver = resolver
-		cfg.ConnectRetry = endpoint2.ReconnectFunc(func(attempt int) (time.Duration, bool) {
+		cfg.ConnectRetry = endpoint2.ReconnectFunc(func(r endpoint2.Reconnect) (time.Duration, bool) {
+			attempt := r.Attempt
 			asked = append(asked, attempt)
 			return 0, attempt < 3
 		})

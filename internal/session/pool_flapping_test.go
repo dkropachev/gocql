@@ -25,7 +25,9 @@ import (
 // constantReconnect retries every delay, forever.
 type constantReconnect time.Duration
 
-func (d constantReconnect) Delay(int) (time.Duration, bool) { return time.Duration(d), true }
+func (d constantReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) {
+	return time.Duration(d), true
+}
 
 // dialFailure marks the error of one failed dial, so a conviction event can
 // be traced back to the dial it reports.

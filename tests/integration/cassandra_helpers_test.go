@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/scylladb/gocql/v2/endpoint"
 	"strings"
 	"sync"
 	"testing"
@@ -374,4 +375,4 @@ func (cassandraVarintInt64) Clone(v int64) int64 { return v }
 
 type cassandraReconnect struct{}
 
-func (cassandraReconnect) Delay(attempt int) (time.Duration, bool) { return time.Second, true }
+func (cassandraReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) { return time.Second, true }

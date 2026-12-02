@@ -306,7 +306,7 @@ func (cassandraVarintInt64) Clone(v int64) int64 { return v }
 
 type cassandraReconnect struct{}
 
-func (cassandraReconnect) Delay(attempt int) (time.Duration, bool) { return time.Second, true }
+func (cassandraReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) { return time.Second, true }
 
 type FullName struct {
 	FirstName string
@@ -325,7 +325,7 @@ func (d unixSocketDialer) DialContext(ctx context.Context, target endpoint.DialT
 
 type unixSocketNoReconnect struct{}
 
-func (unixSocketNoReconnect) Delay(int) (time.Duration, bool) { return 0, false }
+func (unixSocketNoReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) { return 0, false }
 
 type framer = protocol.Framer
 
@@ -1111,7 +1111,7 @@ func (p *testConviction) Reset(e endpoint.ConvictionEvent) {
 
 type noReconnect struct{}
 
-func (noReconnect) Delay(int) (time.Duration, bool) { return 0, false }
+func (noReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) { return 0, false }
 
 var ScyllaGetSourcePort = retiredScyllaGetSourcePort
 

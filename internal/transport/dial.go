@@ -113,6 +113,7 @@ func Dial(ctx context.Context, host *implEndpoint.HostInfo, cfg *ConnConfig, err
 		InternalOpeningSharderEpoch: DialedHostData(dialedHost).InternalSharderEpoch,
 		InternalOpeningDeadline:     openingDeadline,
 		InternalValidateTarget:      DialedHostData(dialedHost).InternalValidateTarget,
+		authStart:                   DialedHostData(dialedHost).InternalAuthStart,
 		InternalAddr:                dialedHost.Conn.RemoteAddr().String(),
 		InternalAddrPort:            remoteAddrPort(dialedHost.Conn.RemoteAddr()),
 		InternalErrorHandler:        errorHandler,

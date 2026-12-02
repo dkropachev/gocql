@@ -812,7 +812,7 @@ func TestConfigBuilder(t *testing.T) {
 			}
 		}
 		s = mustBuildConfig(t, New(ScyllaV4, "h").WithConnectRetry(endpoint.Backoff{MaxAttempts: 3}).
-			WithReconnect(endpoint.ReconnectFunc(func(int) (time.Duration, bool) { return time.Second, true })).
+			WithReconnect(endpoint.ReconnectFunc(func(endpoint.Reconnect) (time.Duration, bool) { return time.Second, true })).
 			WithDialer(secretDialer{token: "t"}).WithResolver(net.DefaultResolver).WithHostFilter(func(metadata.HostSnapshot) bool { return true }).
 			WithSocket(Socket{LocalAddress: netip.MustParseAddr("10.0.0.1"), Nagle: cql.Some(true), Keepalive: cql.Some(15 * time.Second), ResetOnClose: true, ReceiveBuffer: 1024, SendBuffer: 2048})).String()
 		for _, want := range []string{"connect retry=Backoff{Min:1s Max:32s MaxAttempts:3 jitter} reconnect=endpoint.ReconnectFunc",
@@ -923,7 +923,7 @@ func TestConfigBuilder(t *testing.T) {
 		if c.Linger != cql.Some(2*time.Second) || c.Metadata.ServerTimeout != cql.Some(2*time.Millisecond) {
 			t.Errorf("Socket.Linger 1.5s, Metadata.ServerTimeout 1.5ms = %v, %v; want 2s and 2ms", c.Linger, c.Metadata.ServerTimeout)
 		}
-		retryPolicy := endpoint.ReconnectFunc(func(int) (time.Duration, bool) { return 0, false })
+		retryPolicy := endpoint.ReconnectFunc(func(endpoint.Reconnect) (time.Duration, bool) { return 0, false })
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithConnectRetry(retryPolicy)).settings; c.ConnectRetry == nil {
 			t.Error("WithConnectRetry did not reach the settings")
 		}
@@ -1227,7 +1227,7 @@ type countingReconnect struct {
 	again bool
 }
 
-func (p *countingReconnect) Delay(int) (time.Duration, bool) {
+func (p *countingReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) {
 	p.calls++
 	return p.delay, p.again
 }
@@ -1236,7 +1236,7 @@ func (p *countingReconnect) Delay(int) (time.Duration, bool) {
 // reconnection off.
 type declineReconnect struct{}
 
-func (declineReconnect) Delay(int) (time.Duration, bool) { return 0, false }
+func (declineReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) { return 0, false }
 
 type fixedSpeculation struct{ delay time.Duration }
 
@@ -1281,7 +1281,8 @@ func TestConfigBuilderClone(t *testing.T) {
 // probes it once.
 func TestReconnectFunc(t *testing.T) {
 	var calls []int
-	policy := endpoint.ReconnectFunc(func(attempt int) (time.Duration, bool) {
+	policy := endpoint.ReconnectFunc(func(r endpoint.Reconnect) (time.Duration, bool) {
+		attempt := r.Attempt
 		calls = append(calls, attempt)
 		return time.Duration(attempt) * time.Second, true
 	})
@@ -1289,8 +1290,25 @@ func TestReconnectFunc(t *testing.T) {
 	if !slices.Equal(calls, []int{1}) || c.ReconnectFirst != (implSettings.ReconnectProbe{Delay: time.Second, Again: true, Set: true}) {
 		t.Fatalf("calls %v, probe %+v; want one call for attempt 1", calls, c.ReconnectFirst)
 	}
-	if d, ok := c.Reconnect.Delay(3); d != 3*time.Second || !ok {
+	if d, ok := c.Reconnect.Delay(endpoint.Reconnect{Attempt: 3}); d != 3*time.Second || !ok {
 		t.Fatalf("Delay(3) = %v, %v", d, ok)
+	}
+	// Build's probes name the setter whose policy they ask, with no host
+	// and no error.
+	var probes []endpoint.Reconnect
+	probe := endpoint.ReconnectFunc(func(r endpoint.Reconnect) (time.Duration, bool) {
+		probes = append(probes, r)
+		return time.Second, true
+	})
+	mustBuildConfig(t, New(ScyllaV4, "h").WithReconnect(probe).WithConnectRetry(probe))
+	want := []endpoint.Reconnect{{Attempt: 1, Source: endpoint.ReconnectHost}, {Attempt: 1, Source: endpoint.ReconnectConnect}}
+	if !slices.Equal(probes, want) {
+		t.Fatalf("probes %+v, want %+v", probes, want)
+	}
+	for s, name := range map[endpoint.ReconnectSource]string{endpoint.ReconnectHost: "host", endpoint.ReconnectConnect: "connect", 9: "ReconnectSource(9)"} {
+		if s.String() != name {
+			t.Errorf("%d.String() = %q, want %q", uint8(s), s.String(), name)
+		}
 	}
 }
 

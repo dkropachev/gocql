@@ -63,7 +63,12 @@ type TLS struct {
 	// falling back at all. Plaintext connections opened earlier stay until
 	// they close. An attacker on the network can still downgrade a node
 	// that has not yet answered TLS, so turn it off once the rollout is
-	// done. False: a TLS session never dials in plaintext.
+	// done. Everything a downgraded connection sends travels in cleartext,
+	// statements and their values included; credentials too, from a custom
+	// auth.Provider that sends them on such a connection, which
+	// auth.StartInfo.Downgraded marks. auth.Password and auth.PasswordFunc
+	// refuse it, so with them a node still on plaintext stays unreachable
+	// until it answers TLS. False: a TLS session never dials in plaintext.
 	Fallback bool
 }
 

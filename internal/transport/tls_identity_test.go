@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/scylladb/gocql/v2/auth"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/endpoint"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
@@ -258,6 +259,38 @@ func TestTLSFallback(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 		if n := node.accepted.Load() - before; n != 1 {
 			t.Fatalf("%d connections, want only the TLS one", n)
+		}
+	})
+	// The auth.StartInfo a dial records names the target and the TLS state,
+	// and marks a plaintext fallback as downgraded, which auth.Password
+	// refuses.
+	t.Run("AuthStartInfo", func(t *testing.T) {
+		node := newIdentityNode(t, cert)
+		host := tlsTestHost(t, node.listener.Addr(), "")
+		d := identityDialer(clientTLS, func(c *settings.Config) { c.TLSFallback = true })
+		dial := func() *auth.StartInfo {
+			t.Helper()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			dialed, err := d.DialHost(ctx, host)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { dialed.Conn.Close() })
+			return transport.DialedHostData(dialed).InternalAuthStart
+		}
+		node.tls.Store(false)
+		info := dial()
+		if info == nil || !info.Downgraded || info.TLS != nil || info.Target.Kind != endpoint.PortCQL || info.Target.Host.HostID != (cql.UUID{15: 1}) {
+			t.Fatalf("fallback start info = %+v, want a downgraded plaintext CQL-port target", info)
+		}
+		info.Authenticator = auth.PasswordAuthenticator
+		if _, _, err := auth.Password("user", "pass").Start(context.Background(), *info); !errors.Is(err, auth.ErrNotAllowed) {
+			t.Fatalf("Password on a downgraded connection = %v, want ErrNotAllowed", err)
+		}
+		node.tls.Store(true)
+		if info = dial(); info == nil || info.Downgraded || info.TLS == nil || !info.TLS.HandshakeComplete || info.Target.Endpoint.Port == 0 {
+			t.Fatalf("TLS start info = %+v, want the handshake state and the endpoint", info)
 		}
 	})
 	t.Run("SessionWide", func(t *testing.T) {

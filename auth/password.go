@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/scylladb/gocql/v2/cql"
-	"github.com/scylladb/gocql/v2/metadata"
 )
 
 type passwordAuth struct {
@@ -35,6 +34,11 @@ type passwordAuth struct {
 // cql.Validator method. When allowed
 // is not empty, a server that names a class outside it fails the connection
 // with an error wrapping ErrNotAllowed.
+//
+// A connection that config.TLS.Fallback let fall back to plaintext
+// (StartInfo.Downgraded) also fails with an error wrapping ErrNotAllowed,
+// before the credentials are sent: they would travel in cleartext to a node
+// the session expected to reach through TLS.
 func Password(username, password string, allowed ...string) Provider {
 	return passwordAuth{username: username, password: password, allowed: slices.Clone(allowed)}
 }
@@ -61,8 +65,10 @@ func (p passwordAuth) Validate() error {
 	return validPlain(p.username, p.password, "auth.Password")
 }
 
-func (p passwordAuth) Start(ctx context.Context, _ metadata.HostSnapshot, authenticator string) (Exchange, cql.Nullable[[]byte], error) {
-	return startPlain(ctx, authenticator, p.allowed, "auth.Password", p.username, p.password)
+// Start sends the credentials, unless the server's authenticator class is
+// not allowed or the connection fell back from TLS to plaintext.
+func (p passwordAuth) Start(ctx context.Context, info StartInfo) (Exchange, cql.Nullable[[]byte], error) {
+	return startPlain(ctx, info, p.allowed, "auth.Password", p.username, p.password)
 }
 
 type passwordFuncAuth struct {
@@ -79,8 +85,9 @@ type passwordFuncAuth struct {
 // already open keep the credentials they authenticated with. An error from
 // get fails the connection, wrapped; an empty username, or credentials that
 // contain NUL, fail it with a cql.ValidationError, which also ends
-// config.ConfigBuilder.WithConnectRetry's retries. allowed works as for
-// Password. Build rejects a nil get, and an empty or blank allowed class.
+// config.ConfigBuilder.WithConnectRetry's retries. allowed, and a connection
+// that fell back from TLS to plaintext, work as for Password, and get is not
+// called for a connection they refuse. Build rejects a nil get, and an empty or blank allowed class.
 //
 // A session opens about one connection per shard of every node at once, at
 // Connect and whenever many connections reconnect, so get should not fetch
@@ -128,11 +135,14 @@ func (p passwordFuncAuth) Validate() error {
 	return validAllowed(p.allowed, "auth.PasswordFunc")
 }
 
-func (p passwordFuncAuth) Start(ctx context.Context, _ metadata.HostSnapshot, authenticator string) (Exchange, cql.Nullable[[]byte], error) {
+// Start fetches the credentials and sends them, unless the server's
+// authenticator class is not allowed or the connection fell back from TLS to
+// plaintext.
+func (p passwordFuncAuth) Start(ctx context.Context, info StartInfo) (Exchange, cql.Nullable[[]byte], error) {
 	if err := ctx.Err(); err != nil {
 		return nil, cql.Nullable[[]byte]{}, err
 	}
-	if err := checkAllowed(authenticator, p.allowed, "auth.PasswordFunc"); err != nil {
+	if err := checkAllowed(info, p.allowed, "auth.PasswordFunc"); err != nil {
 		return nil, cql.Nullable[[]byte]{}, err
 	}
 	if err := p.Validate(); err != nil {
@@ -142,14 +152,18 @@ func (p passwordFuncAuth) Start(ctx context.Context, _ metadata.HostSnapshot, au
 	if err != nil {
 		return nil, cql.Nullable[[]byte]{}, fmt.Errorf("gocql: auth.PasswordFunc: %w", err)
 	}
-	return startPlain(ctx, authenticator, nil, "auth.PasswordFunc", username, password)
+	return startPlain(ctx, info, nil, "auth.PasswordFunc", username, password)
 }
 
-// checkAllowed fails with an error wrapping ErrNotAllowed when allowed names
-// classes and authenticator is not one of them.
-func checkAllowed(authenticator string, allowed []string, provider string) error {
-	if len(allowed) > 0 && !slices.Contains(allowed, authenticator) {
-		return fmt.Errorf("%w: the server's authenticator %q is not one %s allows, %q", ErrNotAllowed, authenticator, provider, allowed)
+// checkAllowed fails with an error wrapping ErrNotAllowed when the
+// connection fell back from TLS to plaintext, or when allowed names classes
+// and the server's authenticator is not one of them.
+func checkAllowed(info StartInfo, allowed []string, provider string) error {
+	if info.Downgraded {
+		return fmt.Errorf("%w: %s does not send credentials on a connection that fell back from TLS to plaintext (config.TLS.Fallback)", ErrNotAllowed, provider)
+	}
+	if len(allowed) > 0 && !slices.Contains(allowed, info.Authenticator) {
+		return fmt.Errorf("%w: the server's authenticator %q is not one %s allows, %q", ErrNotAllowed, info.Authenticator, provider, allowed)
 	}
 	return nil
 }
@@ -181,11 +195,11 @@ func validPlain(username, password, provider string) error {
 
 // startPlain checks the authenticator class and the credentials, and starts
 // a PLAIN exchange whose initial response carries them.
-func startPlain(ctx context.Context, authenticator string, allowed []string, provider, username, password string) (Exchange, cql.Nullable[[]byte], error) {
+func startPlain(ctx context.Context, info StartInfo, allowed []string, provider, username, password string) (Exchange, cql.Nullable[[]byte], error) {
 	if err := ctx.Err(); err != nil {
 		return nil, cql.Nullable[[]byte]{}, err
 	}
-	if err := checkAllowed(authenticator, allowed, provider); err != nil {
+	if err := checkAllowed(info, allowed, provider); err != nil {
 		return nil, cql.Nullable[[]byte]{}, err
 	}
 	if err := validPlain(username, password, provider); err != nil {

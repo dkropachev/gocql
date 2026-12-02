@@ -297,8 +297,7 @@ func (s *startupCoordinator) startup(ctx context.Context, startupCompleted *atom
 
 func (s *startupCoordinator) authenticateHandshake(ctx context.Context, authFrame *frm.AuthenticateFrame, startupCompleted *atomic.Bool) error {
 	if s.conn.InternalCfg != nil && s.conn.InternalCfg.TypedAuth != nil {
-		host, _ := implEndpoint.SnapshotHost(s.conn.InternalHost)
-		auth := InternalNewV2Authenticator(ctx, host, s.conn.InternalCfg.TypedAuth)
+		auth := InternalNewV2Authenticator(ctx, s.conn.authStartInfo(), s.conn.InternalCfg.TypedAuth)
 		s.conn.auth = auth
 		defer auth.Close()
 	}

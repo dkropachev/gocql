@@ -199,8 +199,13 @@ waiting `policy.Delay(n)` after the nth failed round, until `Delay` declines or
 `auth.Password` does not allow (`auth.ErrNotAllowed`), a server that asks for
 authentication from a session without `WithAuth` (`auth.ErrNoProvider`), an
 invalid request and a `cqlerr.ServerMismatchError` end it at once. `Build`
-asks the policy for `Delay(1)` once, rejects a negative delay, and the first
-retry waits that answer. Without it `Connect` tries once. The zero
+asks the policy once for attempt 1, rejects a negative delay, and the first
+retry waits that answer. The policy receives an `endpoint.Reconnect`: its
+`Attempt`, its `Err`, the failed round's error from attempt 2 on, so a
+policy can give up on one that will not pass, and `Source`
+`endpoint.ReconnectConnect`; under
+`WithReconnect` the `Source` is `endpoint.ReconnectHost` and `Host` is the
+node. Without it `Connect` tries once. The zero
 `endpoint.Backoff` has no attempt limit, so bound the retries with
 `MaxAttempts` or a deadline on `Connect`'s context:
 `WithConnectRetry(endpoint.Backoff{Max: 10 * time.Second, MaxAttempts: 10})`.

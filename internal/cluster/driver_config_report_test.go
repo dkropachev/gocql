@@ -44,7 +44,7 @@ func TestDriverConfigReport(t *testing.T) {
 			"ZeroBackoff":    {publicEndpoint.Backoff{}, reconnectionExponentialUnlimitedReport{Type: "exponential", BaseMs: 1000, MaxMs: 32000}},
 			"WithAttempts":   {&publicEndpoint.Backoff{Min: 100 * time.Millisecond, Max: 5 * time.Second, MaxAttempts: 4}, reconnectionExponentialReport{Type: "exponential", BaseMs: 100, MaxMs: 5000, MaxAttempts: 4}},
 			"MaxBelowMin":    {publicEndpoint.Backoff{Min: 2 * time.Second, Max: time.Second}, reconnectionExponentialUnlimitedReport{Type: "exponential", BaseMs: 2000, MaxMs: 2000}},
-			"CustomFunction": {publicEndpoint.ReconnectFunc(func(int) (time.Duration, bool) { return 0, false }), nil},
+			"CustomFunction": {publicEndpoint.ReconnectFunc(func(publicEndpoint.Reconnect) (time.Duration, bool) { return 0, false }), nil},
 		} {
 			t.Run(name, func(t *testing.T) {
 				got := buildTypedReconnectionReport(tc.policy)

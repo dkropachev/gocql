@@ -5,12 +5,13 @@ package transport
 
 import (
 	"context"
+	"crypto/tls"
 	"sync"
 
 	"github.com/scylladb/gocql/v2/auth"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
-	"github.com/scylladb/gocql/v2/metadata"
+	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 )
 
 // The bridge only adapts the handshake's state machine; no value marshaler is
@@ -19,13 +20,33 @@ type v2Authenticator struct {
 	ctx      context.Context
 	provider auth.Provider
 	exchange auth.Exchange
-	host     metadata.HostSnapshot
+	info     auth.StartInfo
 	once     sync.Once
 	started  bool
 }
 
-func InternalNewV2Authenticator(ctx context.Context, host metadata.HostSnapshot, provider auth.Provider) *v2Authenticator {
-	return &v2Authenticator{ctx: ctx, host: host, provider: provider}
+// InternalNewV2Authenticator bridges provider for one connection; info is
+// what Start receives, with Authenticator set from the server's request.
+func InternalNewV2Authenticator(ctx context.Context, info auth.StartInfo, provider auth.Provider) *v2Authenticator {
+	return &v2Authenticator{ctx: ctx, info: info, provider: provider}
+}
+
+// authStartInfo is what the connection's provider learns of it: the dial
+// target and TLS state the dialer recorded, or, from a legacy dialer, the
+// host and the TLS state of the connection itself.
+func (c *Conn) authStartInfo() auth.StartInfo {
+	if c.authStart != nil {
+		return *c.authStart
+	}
+	var info auth.StartInfo
+	info.Target.Host, _ = implEndpoint.SnapshotHost(c.InternalHost)
+	if r, ok := c.InternalR.(*InternalConnReader); ok {
+		if t, ok := r.InternalConn.(*tls.Conn); ok {
+			state := t.ConnectionState()
+			info.TLS = &state
+		}
+	}
+	return info
 }
 func (a *v2Authenticator) Challenge(req []byte) ([]byte, Authenticator, error) {
 	if err := a.ctx.Err(); err != nil {
@@ -35,7 +56,9 @@ func (a *v2Authenticator) Challenge(req []byte) ([]byte, Authenticator, error) {
 	var err error
 	if !a.started {
 		a.started = true
-		a.exchange, response, err = a.provider.Start(a.ctx, a.host, string(req))
+		info := a.info
+		info.Authenticator = string(req)
+		a.exchange, response, err = a.provider.Start(a.ctx, info)
 		if err == nil && a.exchange == nil {
 			err = cqltype.TypeValidation("authentication", "provider returned a nil exchange")
 		}

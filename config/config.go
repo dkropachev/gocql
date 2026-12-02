@@ -557,12 +557,14 @@ func (b *ConfigBuilder) WithClientRoutes(routes ...ClientRoute) *ConfigBuilder {
 
 // WithReconnect sets the delay between attempts to reopen a node's
 // connections; see endpoint.ReconnectPolicy for how the driver calls it.
-// Build calls Delay(1) once and rejects a negative delay, and calls the
-// policy's Validate once when it implements cql.Validator. A nil policy
-// restores the default. endpoint.ReconnectFunc adapts a function; to never
-// reconnect, pass one that declines:
+// The policy is asked with endpoint.ReconnectHost, the node and the
+// failure that led to the attempt. Build asks it once for attempt 1 and
+// rejects a negative delay, and calls the policy's Validate once when it
+// implements cql.Validator. A nil policy restores the default.
+// endpoint.ReconnectFunc adapts a function; to never reconnect, pass one
+// that declines:
 //
-//	endpoint.ReconnectFunc(func(int) (time.Duration, bool) { return 0, false })
+//	endpoint.ReconnectFunc(func(endpoint.Reconnect) (time.Duration, bool) { return 0, false })
 //
 // Default endpoint.Backoff{}: jittered backoff from 1s to 32s, without an
 // attempt limit.
@@ -576,9 +578,12 @@ func (b *ConfigBuilder) WithReconnect(policy endpoint.ReconnectPolicy) *ConfigBu
 
 // WithConnectRetry retries opening the session's first connection, the
 // control connection gocql.Connect opens to a contact point, when every
-// contact point failed: after the nth failed round, Connect waits
-// policy.Delay(n) and tries again, until Delay declines or Connect's context
-// ends. Each round resolves the contact points again, so a host name that
+// contact point failed: after the nth failed round, Connect waits the delay
+// policy.Delay returns for endpoint.Reconnect{Attempt: n, Err: the round's
+// error, Source: endpoint.ReconnectConnect} and tries again, until Delay
+// declines or Connect's context ends; a policy can give up on an error it
+// knows will not pass, such as a host name that does not exist. The first
+// retry waits the answer Build got, with no Err. Each round resolves the contact points again, so a host name that
 // did not resolve, or now resolves to other addresses, is looked up afresh,
 // and a round where none resolves is retried like one where none answers.
 // A failure no retry can fix ends Connect at once: rejected
@@ -588,8 +593,8 @@ func (b *ConfigBuilder) WithReconnect(policy endpoint.ReconnectPolicy) *ConfigBu
 // violation (cqlerr.KindInvalid, cqlerr.KindProtocol), a closed session
 // (cqlerr.KindClosed), a canceled or expired context (cqlerr.KindCanceled),
 // including an auth.Provider's own context.DeadlineExceeded, and a
-// cqlerr.ServerMismatchError. Build calls Delay(1) once, as for
-// WithReconnect, and rejects a negative delay with a cql.ValidationError
+// cqlerr.ServerMismatchError. Build asks the policy once for attempt 1, as
+// for WithReconnect, and rejects a negative delay with a cql.ValidationError
 // whose Field is "WithConnectRetry"; Connect's first retry waits that answer.
 // A negative delay later gives up, as false does. nil, the default, tries
 // once; WithReconnect, which reopens the connections of a session that is

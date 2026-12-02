@@ -525,14 +525,15 @@ func (config *Config) ProbeReconnect() error {
 		policy ReconnectPolicy
 		probe  *ReconnectProbe
 		setter string
+		source endpoint.ReconnectSource
 	}{
-		{config.Reconnect, &config.ReconnectFirst, "WithReconnect"},
-		{config.ConnectRetry, &config.ConnectRetryFirst, "WithConnectRetry"},
+		{config.Reconnect, &config.ReconnectFirst, "WithReconnect", endpoint.ReconnectHost},
+		{config.ConnectRetry, &config.ConnectRetryFirst, "WithConnectRetry", endpoint.ReconnectConnect},
 	} {
 		if p.policy == nil || p.probe.Set {
 			continue
 		}
-		delay, again := p.policy.Delay(1)
+		delay, again := p.policy.Delay(endpoint.Reconnect{Attempt: 1, Source: p.source})
 		if delay < 0 {
 			return cqltype.TypeValidation(p.setter, "Delay(1) returned a negative delay, %v", delay)
 		}

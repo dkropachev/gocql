@@ -54,7 +54,7 @@ func (reportRetry) Decide(retry.Attempt) retry.Decision { return retry.Decision{
 
 type reportReconnect struct{}
 
-func (reportReconnect) Delay(int) (time.Duration, bool) { return time.Second, true }
+func (reportReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) { return time.Second, true }
 
 // connectReport connects a session with the default settings, changed by
 // edit, to a fake server and returns the DRIVER_CONFIG its control connection

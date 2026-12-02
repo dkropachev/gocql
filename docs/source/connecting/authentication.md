@@ -19,7 +19,12 @@ constants `auth.PasswordAuthenticator`, `auth.ScyllaTransitionalAuthenticator`
 and `auth.ScyllaSaslauthdAuthenticator` name the classes that check a
 password.
 
-Custom `auth.Provider.Start` creates an `auth.Exchange` per connection; providers
+Custom `auth.Provider.Start` creates an `auth.Exchange` per connection. It
+receives an `auth.StartInfo`: the server's authenticator class, the dial
+target (the host, and the endpoint dialed, whose host is the DNS name the
+address translator returned, as a Kerberos provider needs), the connection's
+TLS state, nil on plaintext, and `Downgraded`, set when `config.TLS.Fallback`
+let the connection fall back to plaintext. Providers
 must support concurrent calls, and exchanges implement typed challenge and
 success handling with context cancellation. Authentication bytes use typed
 nullable values and are borrowed: a server message is valid only during the
@@ -28,4 +33,7 @@ unchanged until the exchange is called again. Configuration and logs should
 not expose credentials.
 
 Authentication is independent of encryption; configure TLS when the deployment
-requires encrypted credentials and transport.
+requires encrypted credentials and transport. `auth.Password` and
+`auth.PasswordFunc` refuse to send credentials on a connection that
+`config.TLS.Fallback` let fall back to plaintext: it fails with an error
+wrapping `auth.ErrNotAllowed`, which `WithConnectRetry` does not retry.

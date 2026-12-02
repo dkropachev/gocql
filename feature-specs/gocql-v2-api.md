@@ -2360,7 +2360,7 @@ reconnect and connect-retry policies, conviction policy and TLS source,
 with the setter as `Field` (`auth.Password` rejects credentials with NUL and
 a blank allowed class, `endpoint.MapTranslator` a value with a port), checks
 `WithKeyspace` like `Metadata.Keyspaces`, and asks the reconnect and
-connect-retry policies for `Delay(1)` once, rejecting a negative delay. A setting the server
+connect-retry policies once for attempt 1, rejecting a negative delay. A setting the server
 or the socket counts in whole units rounds up: `Socket.Linger` to seconds,
 `Metadata.ServerTimeout` to milliseconds. `WithPort` is also the port of discovered nodes whose metadata reports
 none. Without it, contact points that all name one port make that port the
@@ -2636,6 +2636,15 @@ type PortKind uint8 // PortCQL, PortTLS, PortShardAware, PortShardAwareTLS
 type Address struct { Host string; Port uint16 } // Host: an IP address or a DNS name
 func AddressOf(netip.AddrPort) Address
 func (Address) String() string
+type ReconnectPolicy interface { Delay(r Reconnect) (time.Duration, bool) }
+type ReconnectFunc func(r Reconnect) (time.Duration, bool)
+type Reconnect struct {
+    Err     error                 // the failure before this attempt; nil for a node's first and for Build's probe
+    Host    metadata.HostSnapshot // the node under ReconnectHost; zero under ReconnectConnect
+    Attempt int                   // 1-based
+    Source  ReconnectSource       // ReconnectHost (WithReconnect) or ReconnectConnect (WithConnectRetry)
+}
+type ReconnectSource uint8 // ReconnectHost, ReconnectConnect; String
 type Backoff struct { // a ReconnectPolicy; the zero Backoff is the default
     Min, Max    time.Duration // 0: 1s, 32s
     MaxAttempts int           // 0: unlimited
@@ -2649,14 +2658,20 @@ const (
     ScyllaSaslauthdAuthenticator    = "com.scylladb.auth.SaslauthdAuthenticator"
 )
 type Provider interface {
-    Start(ctx context.Context, host metadata.HostSnapshot, authenticator string) (Exchange, cql.Nullable[[]byte], error)
+    Start(ctx context.Context, info StartInfo) (Exchange, cql.Nullable[[]byte], error)
+}
+type StartInfo struct { // what the driver tells a provider about one connection
+    Target        endpoint.DialTarget  // host, dialed endpoint (DNS name), port kind, shard
+    Authenticator string               // the server's authenticator class
+    TLS           *tls.ConnectionState // nil on a plaintext connection
+    Downgraded    bool                 // fell back to plaintext under config.TLS.Fallback
 }
 type Exchange interface {
     Challenge(ctx context.Context, challenge cql.Nullable[[]byte]) (cql.Nullable[[]byte], error)
     Success(ctx context.Context, message cql.Nullable[[]byte]) error
     Close()
 }
-var ErrNotAllowed error // KindUnauthorized: the server's class is not allowed
+var ErrNotAllowed error // KindUnauthorized: the server's class is not allowed, or the connection fell back from TLS
 var ErrNoProvider error // KindUnauthorized: the server asks for authentication and WithAuth is not set
 func Password(username, password string, allowed ...string) Provider // none allowed: any authenticator class
 func PasswordFunc(get func(ctx context.Context) (user, password string, err error), allowed ...string) Provider // get per connection

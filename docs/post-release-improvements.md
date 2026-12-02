@@ -278,16 +278,6 @@ Two dynamic `Value`s cannot be compared without encoding both, as
 key. A `Value.Equal` comparing type, state and encoded bytes would expose
 it. Deferred by the nineteenth API review pass as a compatible addition.
 
-## A start info for auth providers
-
-`auth.Provider.Start` receives the host as a `metadata.HostSnapshot` and
-the authenticator class. A Kerberos (GSSAPI) provider needs the DNS name
-the connection dialed, the translated `endpoint.Address` host, to build the
-service principal, and nothing passes it. Replacing the arguments by an
-`auth.StartInfo` struct (host, dialed endpoint, authenticator class) would
-let fields be added later without breaking providers. Deferred by the
-twentieth API review pass, since no built-in provider needs it yet.
-
 ## AttemptTimeout for streams
 
 An incremental `PreparedStream` (`execopt.StreamOptions.Incremental`) page holds an exclusive

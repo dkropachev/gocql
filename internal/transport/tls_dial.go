@@ -36,6 +36,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/scylladb/gocql/v2/auth"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/endpoint"
 	"github.com/scylladb/gocql/v2/internal/connectivity"
@@ -454,13 +455,15 @@ func (d *InternalV2TLSHostDialer) dial(ctx context.Context, host *implEndpoint.H
 				return nil, &connectivity.UnsupportedSettingError{Setting: d.InternalConfig.ContactSetter, Reason: "a Unix socket contact point reaches only its local node, not another one"}
 			}
 		}
-		c, e := d.raw(ctx, endpoint.DialTarget{Host: snapshot, Network: "unix", DialAddress: path})
+		target := endpoint.DialTarget{Host: snapshot, Network: "unix", DialAddress: path}
+		c, e := d.raw(ctx, target)
 		if e != nil {
 			return nil, e
 		}
 		return func() *DialedHost {
 			opaqueStorageValue := new(DialedHost)
 			opaqueStorageValue.Conn = c
+			DialedHostData(opaqueStorageValue).InternalAuthStart = &auth.StartInfo{Target: target}
 			DialedHostData(opaqueStorageValue).InternalTargetEpoch = epoch
 			DialedHostData(opaqueStorageValue).InternalSharderEpoch = sharderEpoch
 			return opaqueStorageValue
@@ -485,7 +488,13 @@ func (d *InternalV2TLSHostDialer) dial(ctx context.Context, host *implEndpoint.H
 	if !fallback || ctx.Err() != nil || !notTLS(err, d.InternalConfig.TLSPort != 0) {
 		return nil, err
 	}
-	return d.dialWith(ctx, host, snapshot, shard, shards, nil, epoch, sharderEpoch)
+	if result, err = d.dialWith(ctx, host, snapshot, shard, shards, nil, epoch, sharderEpoch); err != nil {
+		return nil, err
+	}
+	// A provider must know the connection fell back, so it can refuse to
+	// send credentials in cleartext.
+	DialedHostData(result).InternalAuthStart.Downgraded = true
+	return result, nil
 }
 
 // dialWith dials host, through TLS when tlsConfig is not nil. It translates
@@ -612,6 +621,12 @@ func (d *InternalV2TLSHostDialer) dialWith(ctx context.Context, host *implEndpoi
 		return nil, explainTLSName(err)
 	}
 	DialedHostData(result).InternalShardTarget = selectedShard
+	start := &auth.StartInfo{Target: dialed}
+	if t, ok := result.Conn.(*tls.Conn); ok {
+		state := t.ConnectionState()
+		start.TLS = &state
+	}
+	DialedHostData(result).InternalAuthStart = start
 	DialedHostData(result).InternalTargetEpoch = epoch
 	DialedHostData(result).InternalSharderEpoch = sharderEpoch
 	DialedHostData(result).InternalValidateTarget = func(ctx context.Context) error {
