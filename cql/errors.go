@@ -120,6 +120,20 @@ func (e *ValidationError) Error() string {
 // Unwrap returns Err.
 func (e *ValidationError) Unwrap() error { return e.Err }
 
+// Validator is implemented by a value plugged into a configuration that can
+// tell it is wrong before it is used: an auth.Provider, endpoint.Translator,
+// endpoint.Dialer, endpoint.Resolver, endpoint.ReconnectPolicy,
+// endpoint.ConvictionPolicy or endpoint.TLSSource. config.ConfigBuilder.Build
+// calls Validate once on each such value it holds and fails with its error,
+// as a *ValidationError whose Field names the setter, such as "WithAuth" or
+// "WithAddressTranslator", unless the error is a *ValidationError already.
+// auth.Password, auth.PasswordFunc, endpoint.MapTranslator and
+// endpoint.MapAddrPortTranslator implement it.
+type Validator interface {
+	// Validate reports why the value cannot work, or nil.
+	Validate() error
+}
+
 // CodecStage is the step a CodecError failed in. Later releases may add
 // values, so a switch over them needs a default case.
 type CodecStage string

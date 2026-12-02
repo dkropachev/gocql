@@ -180,6 +180,15 @@ func dialTranslationFrom(ctx context.Context) *InternalDialTranslation {
 	return t
 }
 
+// InternalDialResolver returns the resolver of the dial ctx carries, which
+// resolves each name once per dial, or nil outside a dial.
+func InternalDialResolver(ctx context.Context) endpoint.Resolver {
+	if t := dialTranslationFrom(ctx); t != nil {
+		return t
+	}
+	return nil
+}
+
 // InternalDialEndpoint returns the address to dial for the kind endpoint of
 // host and, when the address translator named a DNS host for it, that name.
 // tlsPort is the session's TLS port, for PortTLS. A shard-aware kind the node

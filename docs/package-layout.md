@@ -212,7 +212,7 @@ documented methods.
   `Consistency`, `BatchKind`, value types (`UUID`, `TimeUUID`, `Duration`,
   `Date`, `Timestamp`, `Decimal`, `Varint`, `Bytes`, `Text`, `Nullable`,
   `Option`), `PageState`, `PayloadEntry`, `Result` and `CQLTraceRef`,
-  `ValidationError` and `CodecError`, codec interfaces and built-in codecs,
+  `ValidationError`, `Validator` and `CodecError`, codec interfaces and built-in codecs,
   the struct mapping (`ParamsOf`, `RowOf`), the dynamic values (`Value`,
   `DynamicRows`) and the streaming decoders (`StreamRowOf`,
   `StreamStatement`, ...). The codec implementations live here;
@@ -309,7 +309,7 @@ documented methods.
 
 ### `auth` (layer 1)
 
-- **Contains:** `Provider`, `Exchange`, `Validator`, `ErrNotAllowed`, and
+- **Contains:** `Provider`, `Exchange`, `ErrNotAllowed`, and
   built-in mechanisms that need only the standard library (`Password`,
   `PasswordFunc`).
 - **Future:** SASL mechanisms. AWS SigV4, Kerberos or LDAP live in `contrib/`

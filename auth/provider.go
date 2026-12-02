@@ -31,7 +31,9 @@ const (
 // Connections open concurrently, so Start must be safe for concurrent use.
 //
 // A Provider that can tell its settings are wrong before any connection may
-// implement Validator.
+// implement cql.Validator, which config.ConfigBuilder.Build calls once; an
+// error that is not a cql.ValidationError already is reported as one whose
+// Field is "WithAuth".
 type Provider interface {
 	// Start begins the exchange for a connection to host, whose server named
 	// its authenticator class in authenticator, and returns the exchange and
@@ -46,16 +48,6 @@ type Provider interface {
 	// with context.DeadlineExceeded is KindCanceled, so it ends the retries
 	// too. Any other error is retried as a connection failure.
 	Start(ctx context.Context, host metadata.HostSnapshot, authenticator string) (Exchange, cql.Nullable[[]byte], error)
-}
-
-// Validator is implemented by a Provider that can tell its settings are
-// wrong before any connection, such as credentials that cannot be sent.
-// config.ConfigBuilder.Build calls Validate once and fails with its error, as
-// a cql.ValidationError whose Field is "WithAuth" unless the error is a
-// cql.ValidationError already. Password implements it.
-type Validator interface {
-	// Validate reports why the provider cannot authenticate, or nil.
-	Validate() error
 }
 
 // ErrNotAllowed is wrapped by the error Password and PasswordFunc return when

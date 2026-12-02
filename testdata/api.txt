@@ -137,8 +137,6 @@ package auth
 		auth.Provider method Start(ctx context.Context, host metadata.HostSnapshot, authenticator string) (auth.Exchange, cql.Nullable[[]byte], error)
 	const auth.ScyllaSaslauthdAuthenticator untyped string = "com.scylladb.auth.SaslauthdAuthenticator"
 	const auth.ScyllaTransitionalAuthenticator untyped string = "com.scylladb.auth.TransitionalAuthenticator"
-	type auth.Validator interface
-		auth.Validator method Validate() error
 
 package config
 	const config.CassandraV4 config.Dialect = 2
@@ -255,11 +253,12 @@ package config
 	const config.SnappyCompression config.Compression = 2
 	type config.Socket struct
 		config.Socket field LocalAddress net/netip.Addr
-		config.Socket field Nagle cql.Option[bool]
 		config.Socket field Keepalive cql.Option[time.Duration]
-		config.Socket field Linger cql.Option[time.Duration]
+		config.Socket field Linger time.Duration
 		config.Socket field ReceiveBuffer int
 		config.Socket field SendBuffer int
+		config.Socket field Nagle cql.Option[bool]
+		config.Socket field ResetOnClose bool
 	type config.Startup struct
 		config.Startup field ApplicationName string
 		config.Startup field ApplicationVersion string
@@ -871,6 +870,8 @@ package cql
 		cql.ValidationError field Field string
 		cql.ValidationError method (*T) Error() string
 		cql.ValidationError method (*T) Unwrap() error
+	type cql.Validator interface
+		cql.Validator method Validate() error
 	type cql.Value struct
 		cql.Value method (T) Addr() (net/netip.Addr, error)
 		cql.Value method (T) Any() (#rv1 any, #rv2 error)
@@ -1377,6 +1378,7 @@ package endpoint
 	const endpoint.PortShardAware endpoint.PortKind = 3
 	const endpoint.PortShardAwareTLS endpoint.PortKind = 4
 	const endpoint.PortTLS endpoint.PortKind = 2
+	const endpoint.PortUnix endpoint.PortKind = 0
 	type endpoint.ReconnectFunc func(attempt int) (time.Duration, bool)
 		endpoint.ReconnectFunc method (T) Delay(attempt int) (time.Duration, bool)
 	type endpoint.ReconnectPolicy interface
@@ -1387,8 +1389,8 @@ package endpoint
 	type endpoint.Resolver interface
 		endpoint.Resolver method LookupNetIP(ctx context.Context, network string, host string) ([]net/netip.Addr, error)
 	type endpoint.SimpleConvictionPolicy struct
-		endpoint.SimpleConvictionPolicy method (T) AddFailure(ev endpoint.ConvictionEvent) bool
-		endpoint.SimpleConvictionPolicy method (T) Reset(endpoint.ConvictionEvent)
+		endpoint.SimpleConvictionPolicy method (T) AddFailure(event endpoint.ConvictionEvent) bool
+		endpoint.SimpleConvictionPolicy method (T) Reset(event endpoint.ConvictionEvent)
 	type endpoint.TLSIdentity struct
 		endpoint.TLSIdentity field Verify func(crypto/tls.ConnectionState) error
 		endpoint.TLSIdentity field ServerName string

@@ -176,10 +176,9 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("LocalDatacenter", func(t *testing.T) {
-		if _, err := New(ScyllaV4, "h").WithLocalRack("r1").Build(); err == nil {
-			t.Fatal("Build accepted a local rack without a datacenter")
-		} else if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithLocalRack" {
-			t.Fatalf("Build = %v, want a WithLocalRack ValidationError", err)
+		// A rack alone applies within the datacenter Connect infers.
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithLocalRack("r1")).settings; c.LocalDatacenter != "" || c.LocalRack != "r1" {
+			t.Fatalf("rack alone: locality %q/%q", c.LocalDatacenter, c.LocalRack)
 		}
 		cfg := mustBuildConfig(t, New(ScyllaV4, "h").WithLocalRack("r1").WithLocalDatacenter("dc1"))
 		if c := cfg.settings; c.LocalDatacenter != "dc1" || c.LocalRack != "r1" {
@@ -757,7 +756,8 @@ func TestConfigBuilder(t *testing.T) {
 			t.Errorf("String() = %q, want pool=PerHost{Connections:3}", s)
 		}
 		s = mustBuildConfig(t, New(ScyllaV4, "h")).String()
-		for _, want := range []string{"connect retry=none reconnect=Backoff{Min:0s Max:0s MaxAttempts:0 NoJitter:false}", "dialer=default resolver=default host filter=false"} {
+		for _, want := range []string{"connect retry=none reconnect=Backoff{Min:1s Max:32s jitter}", "dialer=default resolver=default host filter=false",
+			"read stall timeout=none write stall timeout=none", "execution timeout=none", "prepared cache=1000"} {
 			if !strings.Contains(s, want) || strings.Contains(s, "socket=") {
 				t.Errorf("String() = %q, want it to contain %q and no socket", s, want)
 			}
@@ -765,10 +765,22 @@ func TestConfigBuilder(t *testing.T) {
 		s = mustBuildConfig(t, New(ScyllaV4, "h").WithConnectRetry(endpoint.Backoff{MaxAttempts: 3}).
 			WithReconnect(endpoint.ReconnectFunc(func(int) (time.Duration, bool) { return time.Second, true })).
 			WithDialer(secretDialer{token: "t"}).WithResolver(net.DefaultResolver).WithHostFilter(func(metadata.HostSnapshot) bool { return true }).
-			WithSocket(Socket{LocalAddress: netip.MustParseAddr("10.0.0.1"), Nagle: cql.Some(true), Keepalive: cql.Some(15 * time.Second), Linger: cql.Some(time.Duration(0)), ReceiveBuffer: 1024, SendBuffer: 2048})).String()
-		for _, want := range []string{"connect retry=Backoff{Min:0s Max:0s MaxAttempts:3 NoJitter:false} reconnect=endpoint.ReconnectFunc",
+			WithSocket(Socket{LocalAddress: netip.MustParseAddr("10.0.0.1"), Nagle: cql.Some(true), Keepalive: cql.Some(15 * time.Second), ResetOnClose: true, ReceiveBuffer: 1024, SendBuffer: 2048})).String()
+		for _, want := range []string{"connect retry=Backoff{Min:1s Max:32s MaxAttempts:3 jitter} reconnect=endpoint.ReconnectFunc",
 			"dialer=config.secretDialer resolver=*net.Resolver host filter=true",
-			"socket=Socket{LocalAddress:10.0.0.1 Nagle:true Keepalive:15s Linger:0s ReceiveBuffer:1024 SendBuffer:2048}"} {
+			"socket=Socket{LocalAddress:10.0.0.1 Nagle:true Keepalive:15s ResetOnClose:true ReceiveBuffer:1024 SendBuffer:2048}"} {
+			if !strings.Contains(s, want) {
+				t.Errorf("String() = %q, want it to contain %q", s, want)
+			}
+		}
+		// Zeros that mean off print as such, and a Backoff prints the delays
+		// it waits.
+		s = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithPreparedCacheSize(cql.Some(0)).
+			WithReconnect(endpoint.Backoff{Min: 2 * time.Second, Max: time.Second, NoJitter: true}).
+			WithSocket(Socket{Keepalive: Off(), Linger: 1500 * time.Millisecond}).
+			WithReadStallTimeout(time.Second)).String()
+		for _, want := range []string{"heartbeat=off", "prepared cache=off", "reconnect=Backoff{Min:2s Max:2s no jitter}",
+			"socket=Socket{Keepalive:off Linger:2s}", "read stall timeout=1s write stall timeout=none"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("String() = %q, want it to contain %q", s, want)
 			}
@@ -820,7 +832,7 @@ func TestConfigBuilder(t *testing.T) {
 		addr := netip.MustParseAddr("192.0.2.7")
 		c := mustBuildConfig(t, New(ScyllaV4, "h").
 			WithLimits(Limits{MaxFrameBytes: 1 << 20, MaxDecompressedBytes: 2 << 20, MaxMetadataDepth: 32, MaxPagingStates: 100, MaxPagingStateBytes: 4096, MaxRequestsPerConnection: 128, MaxOrphanedStreams: 3}).
-			WithSocket(Socket{LocalAddress: addr, Keepalive: cql.Some(15 * time.Second), ReceiveBuffer: 1024, SendBuffer: 2048, Linger: cql.Some(2 * time.Second)}).
+			WithSocket(Socket{LocalAddress: addr, Keepalive: cql.Some(15 * time.Second), ReceiveBuffer: 1024, SendBuffer: 2048, Linger: 2 * time.Second}).
 			WithDNSTimeout(3*time.Second)).settings
 		for name, ok := range map[string]bool{
 			"WithLimits MaxFrameBytes":        c.Limits.MaxFrameBytes == 1<<20,
@@ -850,15 +862,15 @@ func TestConfigBuilder(t *testing.T) {
 		if c.Pool.MaxRequestsPerConnection != 32768 || c.Pool.MaxOrphanedStreams != 1024 {
 			t.Errorf("WithLimits with zero per-connection fields = %d, %d; want the defaults", c.Pool.MaxRequestsPerConnection, c.Pool.MaxOrphanedStreams)
 		}
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{Linger: cql.Some(time.Duration(0))})).settings; c.Linger != cql.Some(time.Duration(0)) {
-			t.Errorf("Socket.Linger zero = %+v, want a chosen zero linger", c.Linger)
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{ResetOnClose: true})).settings; c.Linger != cql.Some(time.Duration(0)) {
+			t.Errorf("Socket.ResetOnClose = %+v, want a chosen zero linger", c.Linger)
 		}
 		// Each WithSocket replaces the whole setting.
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{Keepalive: cql.Some(time.Second), ReceiveBuffer: 9}).WithSocket(Socket{})).settings; c.SocketKeepalive != 0 || c.ReceiveBuffer != 0 || c.ChosenSocketOptions != 0 {
 			t.Errorf("the zero Socket kept earlier choices: %+v", c)
 		}
 		// Units the server or the socket count in round up.
-		c = mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{Linger: cql.Some(1500 * time.Millisecond)}).WithMetadata(Metadata{ServerTimeout: cql.Some(1500 * time.Microsecond)})).settings
+		c = mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{Linger: 1500 * time.Millisecond}).WithMetadata(Metadata{ServerTimeout: cql.Some(1500 * time.Microsecond)})).settings
 		if c.Linger != cql.Some(2*time.Second) || c.Metadata.ServerTimeout != cql.Some(2*time.Millisecond) {
 			t.Errorf("Socket.Linger 1.5s, Metadata.ServerTimeout 1.5ms = %v, %v; want 2s and 2ms", c.Linger, c.Metadata.ServerTimeout)
 		}
@@ -892,7 +904,7 @@ func TestConfigBuilder(t *testing.T) {
 			"TCPKeepaliveNegative":             {New(ScyllaV4, "h").WithSocket(Socket{Keepalive: cql.Some(-time.Second)}), "WithSocket", "Socket.Keepalive must not be negative"},
 			"ReceiveBufferNegative":            {New(ScyllaV4, "h").WithSocket(Socket{ReceiveBuffer: -1}), "WithSocket", "Socket.ReceiveBuffer must not be negative"},
 			"SendBufferNegative":               {New(ScyllaV4, "h").WithSocket(Socket{SendBuffer: -1}), "WithSocket", "Socket.SendBuffer must not be negative"},
-			"LingerNegative":                   {New(ScyllaV4, "h").WithSocket(Socket{Linger: cql.Some(-time.Second)}), "WithSocket", "Socket.Linger must be from 0 to"},
+			"LingerNegative":                   {New(ScyllaV4, "h").WithSocket(Socket{Linger: -time.Second}), "WithSocket", "Socket.Linger must be from 0 to"},
 			"ServerTimeoutNegative":            {New(ScyllaV4, "h").WithMetadata(Metadata{ServerTimeout: cql.Some(-time.Millisecond)}), "WithMetadata", "Metadata.ServerTimeout must not be negative"},
 			"MetadataRefreshNegative":          {New(ScyllaV4, "h").WithMetadata(Metadata{Refresh: cql.Some(-time.Second)}), "WithMetadata", "Metadata.Refresh"},
 			"MetadataTimeoutNegative":          {New(ScyllaV4, "h").WithMetadata(Metadata{Timeout: -time.Second}), "WithMetadata", "Metadata.Timeout"},

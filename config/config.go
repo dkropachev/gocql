@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -127,13 +128,8 @@ func (b *ConfigBuilder) Build() (Config, error) {
 			settings.Metadata.InitialDiscovery = false
 		}
 	}
-	if v, ok := settings.Auth.(auth.Validator); ok {
-		if err := v.Validate(); err != nil {
-			if _, ok := errors.AsType[*cql.ValidationError](err); !ok {
-				err = &cql.ValidationError{Field: "WithAuth", Err: err}
-			}
-			return Config{}, err
-		}
+	if err := validatePlugins(&settings, b.tls.Source); err != nil {
+		return Config{}, err
 	}
 	for _, apply := range []func(*implSettings.Config) error{
 		func(s *implSettings.Config) error { return applyStartup(s, b.startup) },
@@ -155,6 +151,37 @@ func (b *ConfigBuilder) Build() (Config, error) {
 	}
 	resolved := settings.Snapshot()
 	return Config{settings: &resolved}, nil
+}
+
+// validatePlugins calls Validate on each plugged-in value that implements
+// cql.Validator, once, and returns its error as a cql.ValidationError whose
+// Field names the setter, unless it is one already.
+func validatePlugins(settings *implSettings.Config, tlsSource endpoint.TLSSource) error {
+	for _, plugin := range []struct {
+		value  any
+		setter string
+	}{
+		{settings.Auth, "WithAuth"},
+		{settings.AddressTranslator, "WithAddressTranslator"},
+		{settings.Dialer, "WithDialer"},
+		{settings.DNSResolver, "WithResolver"},
+		{settings.Reconnect, "WithReconnect"},
+		{settings.ConnectRetry, "WithConnectRetry"},
+		{settings.Conviction, "WithConviction"},
+		{tlsSource, "WithTLS"},
+	} {
+		v, ok := plugin.value.(cql.Validator)
+		if !ok {
+			continue
+		}
+		if err := v.Validate(); err != nil {
+			if _, ok := errors.AsType[*cql.ValidationError](err); !ok {
+				err = &cql.ValidationError{Field: plugin.setter, Err: err}
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 // WithPort sets the CQL port of contact points that name none and of
@@ -189,13 +216,18 @@ func (b *ConfigBuilder) WithContactPoints(contactPoints ...string) *ConfigBuilde
 // WithKeyspace sets the keyspace every connection uses. The name is exact
 // and case-sensitive, as stored in system_schema: the driver sends it quoted,
 // USE "<name>", so a keyspace created as MyApp without quotes, which the
-// server stores as myapp, is "myapp". Default none.
+// server stores as myapp, is "myapp"; metadata.Name converts a CQL
+// identifier. Build rejects a name no keyspace has, anything but ASCII
+// letters, digits and underscores, such as "My App" or a quoted identifier,
+// as it does in Metadata.Keyspaces, with a cql.ValidationError whose Field is
+// "WithKeyspace". Default none.
 func (b *ConfigBuilder) WithKeyspace(name string) *ConfigBuilder {
 	b.settings.Keyspace = name
 	return b
 }
 
-// WithAuth sets the authenticator. Default none.
+// WithAuth sets the authenticator. Build calls its Validate once when it
+// implements cql.Validator, as auth.Password does. Default none.
 func (b *ConfigBuilder) WithAuth(provider auth.Provider) *ConfigBuilder {
 	b.settings.Auth = provider
 	return b
@@ -258,7 +290,9 @@ func (b *ConfigBuilder) WithLimits(limits Limits) *ConfigBuilder {
 
 // WithDialer opens raw connections; TLS is applied afterward. Use
 // endpoint.DialerFunc to adapt a function. A nil dialer restores the default,
-// endpoint.DefaultDialer.
+// endpoint.DefaultDialer. Build calls its Validate once when it implements
+// cql.Validator, and fails with a cql.ValidationError whose Field is
+// "WithDialer".
 //
 // The other connection settings still apply to a custom dialer. The dial
 // context carries the WithConnectTimeout deadline. The source address chosen
@@ -276,7 +310,9 @@ func (b *ConfigBuilder) WithDialer(dialer endpoint.Dialer) *ConfigBuilder {
 // WithResolver resolves every host name the driver dials: contact point and
 // client route host names, and the DNS names an address translator returns
 // in an endpoint.Address. Each lookup is bounded by the DNS timeout through
-// its context, which the resolver must honour. Default net.DefaultResolver.
+// its context, which the resolver must honour. Build calls its Validate once
+// when it implements cql.Validator, and fails with a cql.ValidationError
+// whose Field is "WithResolver". Default net.DefaultResolver.
 func (b *ConfigBuilder) WithResolver(resolver endpoint.Resolver) *ConfigBuilder {
 	b.settings.DNSResolver = resolver
 	return b
@@ -408,11 +444,12 @@ func (b *ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder {
 	return b
 }
 
-// WithLocalRack sets the session's local rack within WithLocalDatacenter,
-// which the same built-in policies prefer within the local datacenter.
-// Connect fails when the datacenter has no eligible host in rack; Build
-// rejects a rack without a datacenter. Default none: every rack of the local
-// datacenter is local.
+// WithLocalRack sets the session's local rack within the local datacenter,
+// which the same built-in policies prefer within it. Without
+// WithLocalDatacenter, the rack is in the datacenter Connect infers. Connect
+// fails with a cql.ValidationError whose Field is "WithLocalRack" when the
+// local datacenter has no eligible host in rack, or when there is no local
+// datacenter. Default none: every rack of the local datacenter is local.
 func (b *ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder {
 	b.settings.LocalRack = rack
 	return b
@@ -434,7 +471,10 @@ func (b *ConfigBuilder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *C
 // asks it for the one endpoint it opens, with the node's endpoint.Peer and the
 // endpoint's endpoint.PortKind; see endpoint.Translator for errors. Build
 // rejects it together with WithClientRoutes, which translates addresses
-// itself. Default identity.
+// itself, and calls its Validate once when it implements cql.Validator, as
+// endpoint.MapTranslator and MapAddrPortTranslator do, failing with a
+// cql.ValidationError whose Field is "WithAddressTranslator". Default
+// identity.
 func (b *ConfigBuilder) WithAddressTranslator(translator endpoint.Translator) *ConfigBuilder {
 	b.settings.AddressTranslator = translator
 	return b
@@ -454,7 +494,8 @@ func (b *ConfigBuilder) WithClientRoutes(routes ...ClientRoute) *ConfigBuilder {
 
 // WithReconnect sets the delay between attempts to reopen a node's
 // connections; see endpoint.ReconnectPolicy for how the driver calls it.
-// Build calls Delay(1) once and rejects a negative delay. A nil policy
+// Build calls Delay(1) once and rejects a negative delay, and calls the
+// policy's Validate once when it implements cql.Validator. A nil policy
 // restores the default. endpoint.ReconnectFunc adapts a function; to never
 // reconnect, pass one that declines:
 //
@@ -483,9 +524,12 @@ func (b *ConfigBuilder) WithReconnect(policy endpoint.ReconnectPolicy) *ConfigBu
 // violation (cqlerr.KindInvalid, cqlerr.KindProtocol), a closed session
 // (cqlerr.KindClosed), a canceled or expired context (cqlerr.KindCanceled),
 // including an auth.Provider's own context.DeadlineExceeded, and a
-// cqlerr.ServerMismatchError. A negative delay gives up, as false does. nil, the
-// default, tries once; WithReconnect, which reopens the connections of a
-// session that is running, does not apply to Connect.
+// cqlerr.ServerMismatchError. Build calls Delay(1) once, as for
+// WithReconnect, and rejects a negative delay with a cql.ValidationError
+// whose Field is "WithConnectRetry"; Connect's first retry waits that answer.
+// A negative delay later gives up, as false does. nil, the default, tries
+// once; WithReconnect, which reopens the connections of a session that is
+// running, does not apply to Connect.
 func (b *ConfigBuilder) WithConnectRetry(policy endpoint.ReconnectPolicy) *ConfigBuilder {
 	b.settings.ConnectRetry = policy
 	return b
@@ -494,7 +538,9 @@ func (b *ConfigBuilder) WithConnectRetry(policy endpoint.ReconnectPolicy) *Confi
 // WithConviction decides when connection errors mark a node down. A nil
 // policy restores the default, endpoint.SimpleConvictionPolicy: a node is
 // down once opening its connections leaves it with none, or the control
-// connection fails to dial it.
+// connection fails to dial it. Build calls its Validate once when it
+// implements cql.Validator, and fails with a cql.ValidationError whose Field
+// is "WithConviction".
 func (b *ConfigBuilder) WithConviction(policy endpoint.ConvictionPolicy) *ConfigBuilder {
 	b.settings.Conviction = policy
 	return b
@@ -675,8 +721,13 @@ func (c Config) String() string {
 	fmt.Fprintf(&w, " local datacenter=%q local rack=%q", s.LocalDatacenter, s.LocalRack)
 	fmt.Fprintf(&w, " tls=%t tls port=%d tls fallback=%t auth=%t", s.TLS != nil, s.TLSPort, s.TLSFallback, s.Auth != nil)
 	fmt.Fprintf(&w, " address translator=%t client routes=%d", s.AddressTranslator != nil, clientRouteCount(s.ClientRoutes))
-	fmt.Fprintf(&w, " connect timeout=%v dns timeout=%v read stall timeout=%v write stall timeout=%v", s.ConnectTimeout, s.DNSTimeout, s.ReadTimeout, s.WriteTimeout)
-	fmt.Fprintf(&w, " heartbeat=%v/%v metadata timeout=%v", s.KeepaliveInterval, s.KeepaliveTimeout, s.Metadata.RequestTimeout)
+	fmt.Fprintf(&w, " connect timeout=%v dns timeout=%v read stall timeout=%s write stall timeout=%s", s.ConnectTimeout, s.DNSTimeout, durationOr(s.ReadTimeout, "none"), durationOr(s.WriteTimeout, "none"))
+	if s.KeepaliveInterval > 0 {
+		fmt.Fprintf(&w, " heartbeat=%v/%v", s.KeepaliveInterval, s.KeepaliveTimeout)
+	} else {
+		fmt.Fprintf(&w, " heartbeat=off")
+	}
+	fmt.Fprintf(&w, " metadata timeout=%v", s.Metadata.RequestTimeout)
 	fmt.Fprintf(&w, " connect retry=%s reconnect=%s", describeReconnect(s.ConnectRetry), describeReconnect(s.Reconnect))
 	fmt.Fprintf(&w, " dialer=%s resolver=%s host filter=%t", describeHook(s.Dialer, endpoint.DefaultDialer{}), describeHook(s.DNSResolver, nil), s.HostFilter != nil)
 	if socket := describeSocket(s); socket != "" {
@@ -690,23 +741,52 @@ func (c Config) String() string {
 		sa := p.AdvancedShardAwareness
 		fmt.Fprintf(&w, " pool=PerShard{Connections:%d MaxExcess:%d SourcePorts:%d-%d ShardAwarePort:%t}", p.ConnectionsPerShard, p.MaxExcessPerShard, sa.SourcePortStart, sa.SourcePortEnd, sa.Enabled)
 	}
-	fmt.Fprintf(&w, " discovery=%t metadata=%v prepared cache=%d", s.Metadata.InitialDiscovery, s.Metadata.Mode, s.PreparedCacheSize)
+	preparedCache := "off"
+	if s.PreparedCacheSize > 0 {
+		preparedCache = strconv.Itoa(s.PreparedCacheSize)
+	}
+	fmt.Fprintf(&w, " discovery=%t metadata=%v prepared cache=%s", s.Metadata.InitialDiscovery, s.Metadata.Mode, preparedCache)
 	if p := s.DefaultProfile; p != nil {
-		fmt.Fprintf(&w, " consistency=%v page timeout=%v execution timeout=%v page size=%d default idempotence=%t", p.Consistency, p.PageTimeout, p.ExecutionTimeout, p.PageSize, p.Idempotent)
+		fmt.Fprintf(&w, " consistency=%v page timeout=%s execution timeout=%s page size=%d default idempotence=%t", p.Consistency, durationOr(p.PageTimeout, "none"), durationOr(p.ExecutionTimeout, "none"), p.PageSize, p.Idempotent)
 	}
 	return w.String()
 }
 
 // describeReconnect prints a reconnect policy without calling its methods:
-// "none" for nil, an endpoint.Backoff's fields, or else its type.
+// "none" for nil, an endpoint.Backoff with the delays it waits, its zero
+// fields filled with their defaults, such as Backoff{Min:1s Max:32s jitter},
+// or else its type.
 func describeReconnect(p endpoint.ReconnectPolicy) string {
 	switch p := p.(type) {
 	case nil:
 		return "none"
 	case endpoint.Backoff:
-		return fmt.Sprintf("Backoff%+v", p)
+		lo, hi := p.Min, p.Max
+		if lo == 0 {
+			lo = implSettings.DefaultReconnectBase
+		}
+		if hi == 0 {
+			hi = implSettings.DefaultReconnectMax
+		}
+		out := fmt.Sprintf("Backoff{Min:%v Max:%v", lo, max(lo, hi))
+		if p.MaxAttempts > 0 {
+			out += fmt.Sprintf(" MaxAttempts:%d", p.MaxAttempts)
+		}
+		if p.NoJitter {
+			return out + " no jitter}"
+		}
+		return out + " jitter}"
 	}
 	return fmt.Sprintf("%T", p)
+}
+
+// durationOr prints d, or zero when d is zero, for a setting whose zero
+// means none or off.
+func durationOr(d time.Duration, zero string) string {
+	if d == 0 {
+		return zero
+	}
+	return d.String()
 }
 
 // describeHook prints a hook as "default" when it is nil or def, or else as
@@ -729,10 +809,12 @@ func describeSocket(s *implSettings.Config) string {
 		fields = append(fields, fmt.Sprintf("Nagle:%t", !s.NoDelay))
 	}
 	if s.ChosenSocketOptions&implSettings.SocketKeepalive != 0 {
-		fields = append(fields, fmt.Sprintf("Keepalive:%v", s.SocketKeepalive))
+		fields = append(fields, "Keepalive:"+durationOr(s.SocketKeepalive, "off"))
 	}
-	if s.Linger.Set {
+	if s.Linger.Set && s.Linger.Value > 0 {
 		fields = append(fields, fmt.Sprintf("Linger:%v", s.Linger.Value))
+	} else if s.Linger.Set {
+		fields = append(fields, "ResetOnClose:true")
 	}
 	if s.ReceiveBuffer != 0 {
 		fields = append(fields, fmt.Sprintf("ReceiveBuffer:%d", s.ReceiveBuffer))

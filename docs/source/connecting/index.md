@@ -85,8 +85,8 @@ the zero value is the default, and a field left zero or unset keeps its
 default. Where zero would be a value of its own, the field is a `cql.Option`:
 `Metadata{Refresh: config.Off()}` stops periodic metadata
 reloads, `Heartbeat{Interval: config.Off()}` sends no
-heartbeats (`config.Off()` is `cql.Some(time.Duration(0))`, a set zero; it
-does not fit `Socket.Linger`, whose set zero resets connections on close), `Metadata{Mode: metadata.ModeNone}` loads no schema, and
+heartbeats (`config.Off()` is `cql.Some(time.Duration(0))`, a set zero),
+`Socket{ResetOnClose: true}` resets connections on close, `Metadata{Mode: metadata.ModeNone}` loads no schema, and
 `Socket{Nagle: cql.Some(true)}` turns Nagle's algorithm on. A set `Socket`
 option is required of a custom dialer's connection, an unset one is applied
 best-effort. `SchemaChange.Wait` chooses what a schema change waits for before
@@ -194,7 +194,9 @@ none resolves, resolving the contact points again in each round and
 waiting `policy.Delay(n)` after the nth failed round, until `Delay` declines or
 `Connect`'s context ends; rejected credentials, an authenticator class
 `auth.Password` does not allow (`auth.ErrNotAllowed`), an invalid request and a
-`cqlerr.ServerMismatchError` end it at once. Without it `Connect` tries once.
+`cqlerr.ServerMismatchError` end it at once. `Build` asks the policy for
+`Delay(1)` once, rejects a negative delay, and the first retry waits that
+answer. Without it `Connect` tries once.
 `Socket.Linger` and `Metadata.ServerTimeout` round a fraction of their unit, a
 second and a millisecond, up.
 

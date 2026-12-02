@@ -2250,8 +2250,8 @@ is a value of its own is a `cql.Option` (`Heartbeat.Interval`, `Metadata.Refresh
 connection and an unset one applied best-effort). `config.Off()` is the set
 zero duration, `cql.Some(time.Duration(0))`, that turns off a heartbeat,
 periodic refresh, server timeout, TCP keepalive, the log rate limit or an
-`execopt.Options` timeout; it does not fit `Socket.Linger`, whose set zero resets connections
-on close. Cross rules are checked
+`execopt.Options` timeout; `Socket.ResetOnClose` sets a zero linger, which
+resets connections on close. Cross rules are checked
 within the one value, and the error's `Field` names the setter and its
 message the field. An on/off setting takes a bool (`WithDiscovery(false)`),
 a size or interval of a feature that is off by default turns it off at
@@ -2272,10 +2272,13 @@ error; a `cql.ValidationError`'s `Field` names the setter to fix and its
 message the limit. Correcting a setting clears the error on the next Build.
 Optional zero durations disable their budget. `Build` parses the contact
 points, rejecting one that holds a comma or whitespace (a list passed as one
-string; `Field` "New" or "WithContactPoints", whichever passed them), calls an auth provider's `Validate` when it implements
-`auth.Validator` (`auth.Password` rejects credentials with NUL; `Field`
-"WithAuth"), and asks the reconnect
-policy for `Delay(1)` once, rejecting a negative delay. A setting the server
+string; `Field` "New" or "WithContactPoints", whichever passed them), calls `Validate` on each plugged-in value that implements
+`cql.Validator`, the auth provider, address translator, dialer, resolver,
+reconnect and connect-retry policies, conviction policy and TLS source,
+with the setter as `Field` (`auth.Password` rejects credentials with NUL and
+a blank allowed class, `endpoint.MapTranslator` a value with a port), checks
+`WithKeyspace` like `Metadata.Keyspaces`, and asks the reconnect and
+connect-retry policies for `Delay(1)` once, rejecting a negative delay. A setting the server
 or the socket counts in whole units rounds up: `Socket.Linger` to seconds,
 `Metadata.ServerTimeout` to milliseconds. `WithPort` is also the port of discovered nodes whose metadata reports
 none. Without it, contact points that all name one port make that port the
@@ -2334,7 +2337,9 @@ type TLS struct { // set exactly one of Config and Source, or nothing
 type Socket struct { // a set option is required, an unset one best-effort
     LocalAddress              netip.Addr
     Nagle                     cql.Option[bool]          // unset: off
-    Keepalive, Linger         cql.Option[time.Duration] // unset: off, the OS's
+    Keepalive                 cql.Option[time.Duration] // unset: off
+    Linger                    time.Duration             // 0: the OS's
+    ResetOnClose              bool                      // SO_LINGER 0
     ReceiveBuffer, SendBuffer int                       // 0: the OS's
 }
 type Metadata struct {
@@ -2569,7 +2574,6 @@ type Exchange interface {
     Success(ctx context.Context, message cql.Nullable[[]byte]) error
     Close()
 }
-type Validator interface{ Validate() error } // called once by Build
 var ErrNotAllowed error // KindUnauthorized: the server's class is not allowed
 func Password(username, password string, allowed ...string) Provider // none allowed: any authenticator class
 func PasswordFunc(get func(ctx context.Context) (user, password string, err error), allowed ...string) Provider // get per connection

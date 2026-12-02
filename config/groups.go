@@ -114,9 +114,6 @@ func applyTLS(settings *implSettings.Config, t TLS) error {
 //	config.New(config.ScyllaV4, hosts).
 //		WithHeartbeat(config.Heartbeat{Interval: config.Off()}).
 //		WithMetadata(config.Metadata{Refresh: config.Off()})
-//
-// It does not fit Socket.Linger, where a set zero is not off but resets
-// connections on close; leave Linger unset to keep the OS's behavior.
 func Off() cql.Option[time.Duration] { return cql.Some(time.Duration(0)) }
 
 // Socket is the TCP socket options of every connection, as
@@ -131,19 +128,25 @@ type Socket struct {
 	// Addr means any. It requires TCP: endpoint.DefaultDialer fails a
 	// dial on another network with a cqlerr.UnsupportedSettingError.
 	LocalAddress netip.Addr
-	// Nagle turns Nagle's algorithm on or off; off sets TCP_NODELAY. Unset
-	// is off, best-effort.
-	Nagle cql.Option[bool]
 	// Keepalive enables TCP keepalive probes with its period; a set zero
 	// (Off) turns them off. Unset is off, best-effort.
 	Keepalive cql.Option[time.Duration]
-	// Linger sets SO_LINGER, which counts whole seconds: a fraction of a
-	// second rounds up, so 1500ms lingers for 2s. A set zero resets
-	// connections on close, so it is not Off. Unset keeps the OS's.
-	Linger cql.Option[time.Duration]
+	// Linger, when positive, sets SO_LINGER, so closing a connection waits
+	// up to that long for unsent data to go out. SO_LINGER counts whole
+	// seconds: a fraction of a second rounds up, so 1500ms lingers for 2s.
+	// Zero keeps the OS's setting. Build rejects a negative Linger, and one
+	// set together with ResetOnClose.
+	Linger time.Duration
 	// ReceiveBuffer and SendBuffer set SO_RCVBUF and SO_SNDBUF in bytes;
 	// zero keeps the OS's.
 	ReceiveBuffer, SendBuffer int
+	// Nagle turns Nagle's algorithm on or off; off sets TCP_NODELAY. Unset
+	// is off, best-effort.
+	Nagle cql.Option[bool]
+	// ResetOnClose sets SO_LINGER to zero, so closing a connection resets
+	// it, sending RST and dropping unsent data, instead of closing it
+	// normally. False keeps the OS's behavior, or Linger's.
+	ResetOnClose bool
 }
 
 // applySocket sets the socket settings from s. A cql.ValidationError names
@@ -155,11 +158,12 @@ func applySocket(settings *implSettings.Config, s Socket) error {
 	if s.Keepalive.Set && s.Keepalive.Value < 0 {
 		return invalid("Socket.Keepalive must not be negative, got %v", s.Keepalive.Value)
 	}
-	if s.Linger.Set {
-		s.Linger.Value = implSettings.CeilDuration(s.Linger.Value, time.Second)
-		if s.Linger.Value < 0 || s.Linger.Value/time.Second > math.MaxInt32 {
-			return invalid("Socket.Linger must be from 0 to %d seconds, got %v", math.MaxInt32, s.Linger.Value)
-		}
+	linger := implSettings.CeilDuration(s.Linger, time.Second)
+	switch {
+	case s.Linger < 0 || linger/time.Second > math.MaxInt32:
+		return invalid("Socket.Linger must be from 0 to %d seconds, got %v", math.MaxInt32, s.Linger)
+	case s.Linger > 0 && s.ResetOnClose:
+		return invalid("Socket.Linger and Socket.ResetOnClose both set SO_LINGER; set one")
 	}
 	if s.ReceiveBuffer < 0 {
 		return invalid("Socket.ReceiveBuffer must not be negative, got %d", s.ReceiveBuffer)
@@ -170,7 +174,12 @@ func applySocket(settings *implSettings.Config, s Socket) error {
 	settings.LocalAddress = s.LocalAddress
 	settings.NoDelay = !s.Nagle.Value
 	settings.SocketKeepalive = s.Keepalive.Value
-	settings.Linger = s.Linger
+	settings.Linger = cql.Option[time.Duration]{}
+	if s.Linger > 0 {
+		settings.Linger = cql.Some(linger)
+	} else if s.ResetOnClose {
+		settings.Linger = cql.Some(time.Duration(0))
+	}
 	settings.ReceiveBuffer, settings.SendBuffer = s.ReceiveBuffer, s.SendBuffer
 	settings.ChosenSocketOptions = 0
 	if s.Nagle.Set {

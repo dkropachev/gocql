@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"log/slog"
 
@@ -77,6 +78,9 @@ type Config struct {
 	// ReconnectFirst is Reconnect's Delay(1), which ProbeReconnect takes
 	// once so the reconnection loop does not ask again.
 	ReconnectFirst ReconnectProbe
+	// ConnectRetryFirst is ConnectRetry's Delay(1), which ProbeReconnect
+	// takes once so Connect's first retry does not ask again.
+	ConnectRetryFirst ReconnectProbe
 	// Protocol is the native protocol version, 4 or 5, and Server the
 	// database the session expects. Connect sets both from its dialect.
 	Protocol                                          int
@@ -209,8 +213,8 @@ func (config Config) Validate() error {
 			return err
 		}
 	}
-	if config.LocalRack != "" && config.LocalDatacenter == "" {
-		return cqltype.TypeValidation("WithLocalRack", "a rack requires WithLocalDatacenter")
+	if config.Keyspace != "" && !IsKeyspaceName(config.Keyspace) {
+		return cqltype.TypeValidation("WithKeyspace", "%q is not a keyspace name: it takes the internal name, as metadata.Name returns it", config.Keyspace)
 	}
 	if config.Port == 0 {
 		return cqltype.TypeValidation("WithPort", "must be 1 to 65535")
@@ -329,6 +333,15 @@ func (config Config) Validate() error {
 				return cqltype.TypeValidation("WithClientRoutes", "connection ID %q repeated", id)
 			}
 			ids[id] = true
+		}
+		for _, id := range routes.ConnectionIDs {
+			host, ok := routes.HostnameOverrides[id]
+			if !ok {
+				continue
+			}
+			if reason := clientRouteHostnameProblem(host); reason != "" {
+				return cqltype.TypeValidation("WithClientRoutes", "ClientRoute.Hostname %q of connection %q %s; the port comes from the route", host, id, reason)
+			}
 		}
 		for id, host := range routes.HostnameOverrides {
 			if !ids[id] || host == "" {
@@ -496,17 +509,27 @@ type ReconnectProbe struct {
 	Set bool
 }
 
-// ProbeReconnect asks Reconnect for its first delay, once: a later call
-// keeps the answer. A negative delay is a validation error.
+// ProbeReconnect asks Reconnect and ConnectRetry for their first delay,
+// once: a later call keeps the answers. A negative delay is a validation
+// error naming the setter.
 func (config *Config) ProbeReconnect() error {
-	if config.Reconnect == nil || config.ReconnectFirst.Set {
-		return nil
+	for _, p := range []struct {
+		policy ReconnectPolicy
+		probe  *ReconnectProbe
+		setter string
+	}{
+		{config.Reconnect, &config.ReconnectFirst, "WithReconnect"},
+		{config.ConnectRetry, &config.ConnectRetryFirst, "WithConnectRetry"},
+	} {
+		if p.policy == nil || p.probe.Set {
+			continue
+		}
+		delay, again := p.policy.Delay(1)
+		if delay < 0 {
+			return cqltype.TypeValidation(p.setter, "Delay(1) returned a negative delay, %v", delay)
+		}
+		*p.probe = ReconnectProbe{Delay: delay, Again: again, Set: true}
 	}
-	delay, again := config.Reconnect.Delay(1)
-	if delay < 0 {
-		return cqltype.TypeValidation("WithReconnect", "Delay(1) returned a negative delay, %v", delay)
-	}
-	config.ReconnectFirst = ReconnectProbe{Delay: delay, Again: again, Set: true}
 	return nil
 }
 
@@ -528,4 +551,24 @@ func IsDefaultReconnect(p ReconnectPolicy) bool {
 		b.Max = 0
 	}
 	return ok && b == DefaultReconnect()
+}
+
+// clientRouteHostnameProblem says why host is not a bare DNS name or IP
+// address a client route can dial on its own port, or returns "".
+func clientRouteHostnameProblem(host string) string {
+	if host == "" {
+		return ""
+	}
+	if _, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")); err == nil {
+		return ""
+	}
+	switch {
+	case strings.Contains(host, "://"):
+		return "is a URL, not a host name"
+	case strings.ContainsFunc(host, func(r rune) bool { return r == ',' || r == '/' || unicode.IsSpace(r) || unicode.IsControl(r) }):
+		return "holds whitespace, a comma or a slash; name one host"
+	case strings.Contains(host, ":"):
+		return "has a port"
+	}
+	return ""
 }

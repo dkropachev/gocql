@@ -243,6 +243,9 @@ func (p *InternalRoutingPolicy) Validate(m *MetadataSnapshot) error {
 		if p.InternalOptions.Rack != "" {
 			return cqltype.TypeValidation("Options.Rack", "requires a datacenter: the policy and the session name none")
 		}
+		if idx != nil && idx.local.rack != "" {
+			return cqltype.TypeValidation("WithLocalRack", "%q requires a local datacenter: none is set with WithLocalDatacenter and Connect inferred none", idx.local.rack)
+		}
 		return nil
 	}
 	if err := p.validateIndex(idx); err != nil {
