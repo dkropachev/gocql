@@ -110,14 +110,6 @@ the settle delay, so a traced request of N pages takes N times that. Reading
 them in parallel changes behaviour only. Deferred because it is speed, not
 correctness.
 
-## A next-page cursor
-
-A web API that pages hands its client the cursor of the next page, or none
-when the query is complete, which takes `if ps.More() { cursor =
-ps.Cursor() }`: `Cursor` of a complete state is a valid cursor that returns
-an empty page. A `PageState.NextCursor() string`, empty unless `More`, would
-spell it once. Deferred as a compatible addition.
-
 ## A derived single-column stream decoder
 
 `cql.OneColumnOf[T]` derives the decoder of a single column, but streaming
@@ -359,7 +351,7 @@ twentieth API review pass.
 
 ## Resuming from a worker or a stream
 
-`Prepared.RunFrom` resumes `Run`'s rows from a `Rows.State`. A `Worker`, a
+`Prepared.RunFrom` resumes `Run`'s rows from a `Rows.PageStart`. A `Worker`, a
 `StreamWorker` and `PreparedStream` have no such call, and a `RowStream`
 exposes no page state. A `Worker.RunFrom` and a stream counterpart would
 complete the set. Deferred by the twentieth API review pass as compatible

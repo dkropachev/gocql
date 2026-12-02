@@ -64,11 +64,17 @@ const (
 	ConsistencyEachQuorum Consistency = 0x07
 
 	// ConsistencySerial is the serial consistency of a conditional statement across all
-	// datacenters.
+	// datacenters. As the consistency of a SELECT, it reads with Paxos
+	// across all datacenters, seeing every committed conditional write and
+	// completing any Paxos round in progress on the partition. Run such a
+	// read with gocql's Prepared.One, with a nil dst to only complete those
+	// rounds: Prepared.Exec rejects a statement that returns rows.
 	ConsistencySerial Consistency = 0x08
 
 	// ConsistencyLocalSerial is the serial consistency of a conditional statement within
-	// the coordinator's datacenter.
+	// the coordinator's datacenter. As the consistency of a SELECT, it reads
+	// with Paxos within that datacenter, as ConsistencySerial does across
+	// all of them.
 	ConsistencyLocalSerial Consistency = 0x09
 
 	// ConsistencyLocalOne needs one replica in the coordinator's datacenter.

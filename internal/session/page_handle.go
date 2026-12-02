@@ -7,7 +7,24 @@ import (
 	"iter"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/internal/transport"
 )
+
+// InternalFailedPage returns the page a call that took state returns with
+// err: it has no rows, Err and Close return err, Info returns err's result,
+// and State returns state, so resuming from it fetches again the page the
+// call failed to read.
+func InternalFailedPage[R any](err error, state cql.PageState) *Page[R] {
+	response := new(transport.InternalResponsePage)
+	response.State = state
+	response.Result = InternalExecutionErrorResult(err)
+	page := new(Page[R])
+	page.privateStorage.response = response
+	page.privateStorage.err = err
+	page.privateStorage.closed = true
+	page.privateStorage.exhausted = true
+	return page
+}
 
 // PageHandle is the value form of a single Page that RunPage returns, as Rows
 // is the value form of a rows iterator. Copies share the page. RunPage

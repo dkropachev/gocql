@@ -5,6 +5,8 @@ package cql
 
 import (
 	"bytes"
+	"encoding"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,7 +48,7 @@ func TestPageStateFormat(t *testing.T) {
 }
 
 // TestPageStateLogValue checks that log/slog's text and JSON handlers log a
-// state's hidden form, not the MarshalText cursor that carries its token.
+// state's hidden form, not the Cursor that carries its token.
 func TestPageStateLogValue(t *testing.T) {
 	secret := pageStateFromToken([]byte("partition-key"))
 	cursor := secret.Cursor()
@@ -127,17 +129,13 @@ func TestPageState(t *testing.T) {
 			if err != nil || got.kind != state.kind || string(stateToken(got)) != string(stateToken(state)) {
 				t.Fatalf("%s: ParsePageState(%q) = %+v, %v", name, state.Cursor(), got, err)
 			}
-			text, _ := state.MarshalText()
-			if string(text) != state.Cursor() {
-				t.Fatalf("%s: Cursor %q differs from MarshalText %q", name, state.Cursor(), text)
-			}
 		}
 	})
 
-	// TestPageState/Marshal checks that the binary and text encodings round
-	// trip every state, the empty continuation included, and reject other
-	// input.
-	t.Run("Marshal", func(t *testing.T) {
+	// TestPageState/Binary checks that the binary form under Cursor and
+	// SealedCursor round trips every state, the empty continuation
+	// included, copying the token, and rejects other input.
+	t.Run("Binary", func(t *testing.T) {
 		states := map[string]PageState{
 			"start":    startPage(),
 			"empty":    pageStateFromToken(nil),
@@ -145,15 +143,12 @@ func TestPageState(t *testing.T) {
 			"complete": completePageState(),
 		}
 		for name, state := range states {
-			b, err := state.MarshalBinary()
+			b := state.appendBinary(nil)
+			got, err := parseBinary(b)
 			if err != nil {
 				t.Fatal(name, err)
 			}
-			var got PageState
-			if err := got.UnmarshalBinary(b); err != nil {
-				t.Fatal(name, err)
-			}
-			if got.More() != state.More() || got.Complete() != state.Complete() || string(stateToken(got)) != string(stateToken(state)) || (stateToken(got) == nil) != (stateToken(state) == nil) {
+			if !got.Equal(state) || (stateToken(got) == nil) != (stateToken(state) == nil) {
 				t.Errorf("%s: binary round trip gave %+v", name, got)
 			}
 			if len(b) > 1 {
@@ -162,89 +157,84 @@ func TestPageState(t *testing.T) {
 					t.Errorf("%s: decoded token aliases its input", name)
 				}
 			}
-			text, err := json.Marshal(state)
-			if err != nil {
-				t.Fatal(name, err)
-			}
-			got = PageState{}
-			if err := json.Unmarshal(text, &got); err != nil {
-				t.Fatal(name, err)
-			}
-			if got.More() != state.More() || got.Complete() != state.Complete() || string(stateToken(got)) != string(stateToken(state)) {
-				t.Errorf("%s: text round trip through %s gave %+v", name, text, got)
+		}
+		for name, b := range map[string][]byte{"start kind": {0}, "kind": {3}, "start token": {0, 1}, "complete token": {2, 1}} {
+			if _, err := parseBinary(b); !errors.As(err, new(*ValidationError)) {
+				t.Errorf("%s: parseBinary(%v) = %v, want a ValidationError", name, b, err)
 			}
 		}
-		for name, b := range map[string][]byte{"kind": {3}, "start token": {0, 1}, "complete token": {2, 1}} {
-			var got PageState
-			if err := got.UnmarshalBinary(b); !errors.As(err, new(*ValidationError)) {
-				t.Errorf("%s: UnmarshalBinary(%v) = %v, want a ValidationError", name, b, err)
+		for _, bad := range []string{"not base64!", "AA"} {
+			if _, err := ParsePageState(bad); !errors.As(err, new(*ValidationError)) {
+				t.Errorf("ParsePageState(%q) = %v, want a ValidationError", bad, err)
 			}
 		}
-		var got PageState
-		if err := got.UnmarshalText([]byte("not base64!")); !errors.As(err, new(*ValidationError)) {
-			t.Errorf("UnmarshalText of bad base64 = %v, want a ValidationError", err)
+		if got, err := ParsePageState(""); err != nil || !got.IsZero() {
+			t.Errorf(`ParsePageState("") = %+v, %v; want the start state`, got, err)
 		}
 	})
+}
 
-	// TestPageState/Parse checks that ParsePageState reads back every state
-	// MarshalText writes, empty text being the start, and rejects bad input.
-	t.Run("Parse", func(t *testing.T) {
-		for name, state := range map[string]PageState{
-			"start":    startPage(),
-			"empty":    pageStateFromToken(nil),
-			"token":    pageStateFromToken([]byte{0, 1, 2, 0xff}),
-			"complete": completePageState(),
-		} {
-			text, _ := state.MarshalText()
-			got, err := ParsePageState(string(text))
-			if err != nil {
-				t.Fatal(name, err)
-			}
-			if got.More() != state.More() || got.Complete() != state.Complete() || string(stateToken(got)) != string(stateToken(state)) {
-				t.Errorf("%s: ParsePageState(%q) = %+v", name, text, got)
-			}
-		}
-		if _, err := ParsePageState("not base64!"); !errors.As(err, new(*ValidationError)) {
-			t.Errorf("ParsePageState of bad base64 = %v, want a ValidationError", err)
-		}
-	})
+// TestPageStateNotTextMarshaler checks that a PageState is neither a text
+// nor a binary marshaler, so encoding/json, and any other encoder that
+// prefers those interfaces, cannot write its token by itself: a PageState
+// field marshals as an empty object.
+func TestPageStateNotTextMarshaler(t *testing.T) {
+	var state any = pageStateFromToken([]byte("partition-key"))
+	if _, ok := state.(encoding.TextMarshaler); ok {
+		t.Error("PageState is a TextMarshaler")
+	}
+	if _, ok := state.(encoding.BinaryMarshaler); ok {
+		t.Error("PageState is a BinaryMarshaler")
+	}
+	if _, ok := any(new(PageState)).(encoding.TextUnmarshaler); ok {
+		t.Error("*PageState is a TextUnmarshaler")
+	}
+	b, err := json.Marshal(struct{ Next PageState }{pageStateFromToken([]byte("partition-key"))})
+	if err != nil || bytes.Contains(b, []byte(base64.RawURLEncoding.EncodeToString([]byte("partition-key")))) || string(b) != `{"Next":{}}` {
+		t.Errorf("json.Marshal = %s, %v; want no token", b, err)
+	}
+}
 
-	// TestPageState/EmptyStart checks that the start state encodes as empty
-	// binary and text, that empty input decodes to it, whatever state the
-	// receiver held, and that the start state's pre-release encodings, a
-	// single zero byte and its text "AA", are rejected.
-	t.Run("EmptyStart", func(t *testing.T) {
-		if b, err := (PageState{}).MarshalBinary(); err != nil || b == nil || len(b) != 0 {
-			t.Fatalf("start MarshalBinary = %v, %v; want empty", b, err)
-		}
-		if text, err := (PageState{}).MarshalText(); err != nil || len(text) != 0 {
-			t.Fatalf("start MarshalText = %q, %v; want empty", text, err)
-		}
-		inputs := map[string]func(*PageState) error{
-			"binary nil":   func(p *PageState) error { return p.UnmarshalBinary(nil) },
-			"binary empty": func(p *PageState) error { return p.UnmarshalBinary([]byte{}) },
-			"text empty":   func(p *PageState) error { return p.UnmarshalText(nil) },
-		}
-		for name, decode := range inputs {
-			got := pageStateFromToken([]byte{1})
-			if err := decode(&got); err != nil {
-				t.Fatalf("%s: %v", name, err)
-			}
-			if got.More() || got.Complete() || stateToken(got) != nil {
-				t.Errorf("%s: decoded %+v, want the start state", name, got)
+// TestPageStateEqual checks that Equal compares the kind and the token.
+func TestPageStateEqual(t *testing.T) {
+	states := []PageState{startPage(), pageStateFromToken(nil), pageStateFromToken([]byte{1}), pageStateFromToken([]byte{2}), completePageState()}
+	for i, p := range states {
+		for j, q := range states {
+			if got := p.Equal(q); got != (i == j) {
+				t.Errorf("%v.Equal(%v) = %v", p, q, got)
 			}
 		}
-		for name, err := range map[string]error{
-			"binary zero": new(PageState).UnmarshalBinary([]byte{0}),
-			"text AA":     new(PageState).UnmarshalText([]byte("AA")),
-		} {
-			if !errors.As(err, new(*ValidationError)) {
-				t.Errorf("%s: %v, want a ValidationError", name, err)
-			}
+	}
+	if !pageStateFromToken([]byte{1, 2}).Equal(pageStateFromToken([]byte{1, 2})) {
+		t.Error("equal tokens in distinct slices compare unequal")
+	}
+}
+
+// TestPageStateNextCursor checks that NextCursor and NextSealedCursor are
+// the cursors of a state with more pages and empty for the start and
+// complete states, and that NextSealedCursor checks the key first.
+func TestPageStateNextCursor(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 16)
+	more := pageStateFromToken([]byte{1, 2})
+	if more.NextCursor() != more.Cursor() || more.NextCursor() == "" {
+		t.Errorf("NextCursor = %q, want %q", more.NextCursor(), more.Cursor())
+	}
+	if got := more.NextSealedCursor(key, []byte("u")); got != more.SealedCursor(key, []byte("u")) {
+		t.Errorf("NextSealedCursor = %q", got)
+	}
+	opened, err := OpenPageState(key, more.NextSealedCursor(key, []byte("u")), []byte("u"))
+	if err != nil || !opened.Equal(more) {
+		t.Errorf("OpenPageState(NextSealedCursor) = %v, %v", opened, err)
+	}
+	for _, done := range []PageState{startPage(), completePageState()} {
+		if done.NextCursor() != "" || done.NextSealedCursor(key) != "" {
+			t.Errorf("%v: NextCursor %q, NextSealedCursor %q; want empty", done, done.NextCursor(), done.NextSealedCursor(key))
 		}
-		var got PageState
-		if err := json.Unmarshal([]byte(`""`), &got); err != nil || got.More() || got.Complete() {
-			t.Errorf(`json "" = %+v, %v; want the start state`, got, err)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("NextSealedCursor accepted a short key")
 		}
-	})
+	}()
+	completePageState().NextSealedCursor([]byte("short"))
 }

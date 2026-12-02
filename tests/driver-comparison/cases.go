@@ -213,11 +213,9 @@ func (a *v2Adapter) Case(name string, id, n int) (op, error) {
 		return func(ctx context.Context, _ uint64) error {
 			c.check.reset(true, cursor.k, cursor.next)
 			want := cursor.expect()
-			state := cql.PageState{}
-			if len(cursor.state) > 0 {
-				if err := state.UnmarshalBinary(cursor.state); err != nil {
-					return err
-				}
+			state, err := cql.ParsePageState(string(cursor.state))
+			if err != nil {
+				return err
 			}
 			page, err := q.RunPage(ctx, cursor.k, state, 0)
 			if err != nil {
@@ -226,7 +224,7 @@ func (a *v2Adapter) Case(name string, id, n int) (op, error) {
 			err = c.drain(page, allRows)
 			var next []byte // empty once paging completes, as cursor.advance expects
 			if st := page.State(); st.More() {
-				next, _ = st.MarshalBinary()
+				next = []byte(st.Cursor())
 			}
 			if err = errors.Join(err, page.Err(), page.Close()); err != nil {
 				return err

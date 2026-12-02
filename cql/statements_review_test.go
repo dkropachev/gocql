@@ -4,7 +4,6 @@
 package cql
 
 import (
-	"encoding/json"
 	"reflect"
 	"testing"
 )
@@ -24,25 +23,13 @@ func TestPayloadEntryValue(t *testing.T) {
 	}
 }
 
-// TestPageStateIsZero checks that IsZero is true for the start state only,
-// and that json's omitzero honours it.
+// TestPageStateIsZero checks that IsZero is true for the start state only.
 func TestPageStateIsZero(t *testing.T) {
 	if !(PageState{}).IsZero() || !new(PageState).IsZero() {
 		t.Error("the start state is not zero")
 	}
 	if pageStateFromToken(nil).IsZero() || pageStateFromToken([]byte{1}).IsZero() || completePageState().IsZero() {
 		t.Error("a continuation or complete state is zero")
-	}
-	type page struct {
-		Next PageState `json:"next,omitzero"`
-	}
-	b, err := json.Marshal(page{Next: PageState{}})
-	if err != nil || string(b) != "{}" {
-		t.Errorf("start cursor: %s, %v", b, err)
-	}
-	b, err = json.Marshal(page{Next: completePageState()})
-	if err != nil || string(b) == "{}" {
-		t.Errorf("complete cursor: %s, %v", b, err)
 	}
 }
 

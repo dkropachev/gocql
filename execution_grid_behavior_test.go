@@ -827,6 +827,8 @@ func TestExecutionGridTooManyOptions(t *testing.T) {
 		"Prepared.Run":           gridErr2(p.Run(ctx, gridKey, c, c)),
 		"Prepared.RunPage":       gridErr2(p.RunPage(ctx, gridKey, cql.PageState{}, 0, c, c)),
 		"Prepared.RunFrom":       gridErr2(p.RunFrom(ctx, gridKey, cql.PageState{}, c, c)),
+		"Prepared.ReadPage":      gridErr4(p.ReadPage(ctx, gridKey, cql.PageState{}, 1, c, c)),
+		"Prepared.Pages":         gridFirstPageErr(p.Pages(ctx, gridKey, cql.PageState{}, c, c)),
 	} {
 		var validation *cql.ValidationError
 		if !errors.As(err, &validation) {
@@ -843,6 +845,19 @@ func TestExecutionGridTooManyOptions(t *testing.T) {
 
 // gridErr2 and gridErr3 keep the error of a call with two or three results.
 func gridErr2[A any](_ A, err error) error { return err }
+
+// gridErr4 keeps the error of a call with four results.
+func gridErr4[A, B, C any](_ A, _ B, _ C, err error) error { return err }
+
+// gridFirstPageErr returns the first error pages yields.
+func gridFirstPageErr[R any](pages iter.Seq2[Page[R], error]) error {
+	for _, err := range pages {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func gridErr3[A, B any](_ A, _ B, err error) error { return err }
 

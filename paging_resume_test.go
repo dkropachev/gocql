@@ -88,12 +88,13 @@ func TestPageStateResumesOnAnotherSession(t *testing.T) {
 
 // TestCompletePageStateChecks checks that RunPage with a complete state,
 // which sends nothing, still refuses a closed worker or session, a worker
-// with an open handle, and a nil or cancelled context.
+// with an open handle, and a nil or cancelled context, returning a failed page
+// whose State is the complete state it took.
 func TestCompletePageStateChecks(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	var done cql.PageState
-	if err := done.UnmarshalBinary([]byte{2}); err != nil || !done.Complete() {
+	done, err := cql.ParsePageState("Ag")
+	if err != nil || !done.Complete() {
 		t.Fatalf("complete state %+v, %v", done, err)
 	}
 	cancelled, cancelNow := context.WithCancel(ctx)
@@ -113,7 +114,7 @@ func TestCompletePageStateChecks(t *testing.T) {
 	defer w.Close()
 	check := func(name string, page Page[[]byte], err, want error) {
 		t.Helper()
-		if !errors.Is(err, want) || page != (Page[[]byte]{}) {
+		if !errors.Is(err, want) || page.Err() != err || !page.State().Complete() {
 			t.Errorf("%s: RunPage returned %v, %v; want %v", name, page, err, want)
 		}
 	}
@@ -123,10 +124,10 @@ func TestCompletePageStateChecks(t *testing.T) {
 	page, err = p.RunPage(cancelled, gridKey, done, 2)
 	check("Prepared, cancelled ctx", page, err, context.Canceled)
 	var nilCtx context.Context
-	if page, err = w.RunPage(nilCtx, gridKey, done, 2); err == nil || page != (Page[[]byte]{}) {
+	if page, err = w.RunPage(nilCtx, gridKey, done, 2); err == nil || page.Err() != err || !page.State().Complete() {
 		t.Errorf("Worker, nil ctx: RunPage returned %v, %v; want an error", page, err)
 	}
-	if page, err = p.RunPage(nilCtx, gridKey, done, 2); err == nil || page != (Page[[]byte]{}) {
+	if page, err = p.RunPage(nilCtx, gridKey, done, 2); err == nil || page.Err() != err || !page.State().Complete() {
 		t.Errorf("Prepared, nil ctx: RunPage returned %v, %v; want an error", page, err)
 	}
 
@@ -155,9 +156,9 @@ func TestCompletePageStateChecks(t *testing.T) {
 	check("Prepared, closed session", page, err, cqlerr.ErrClosed)
 }
 
-// TestRowsStateRunFrom checks that Rows.State names the page being read and
+// TestRowsStateRunFrom checks that Rows.PageStart names the page being read and
 // that Prepared.RunFrom resumes Run's rows from it, reading that page again:
-// a scan that checkpoints Rows.State skips no row. A sealed cursor carries
+// a scan that checkpoints Rows.PageStart skips no row. A sealed cursor carries
 // the state through an untrusted client.
 func TestRowsStateRunFrom(t *testing.T) {
 	f := newLifetimeFixture(t)
@@ -171,13 +172,13 @@ func TestRowsStateRunFrom(t *testing.T) {
 	for rows.NextInto(&row) {
 		got += string(row)
 		if string(row) == "c" {
-			checkpoint = rows.State()
-		} else if !rows.State().IsZero() {
-			t.Fatalf("State on the first page = %v, want start", rows.State())
+			checkpoint = rows.PageStart()
+		} else if !rows.PageStart().IsZero() {
+			t.Fatalf("State on the first page = %v, want start", rows.PageStart())
 		}
 	}
-	if err := rows.Close(); err != nil || got != "abc" || !checkpoint.More() || !rows.State().Complete() {
-		t.Fatalf("Run read %q, %v; checkpoint %v, final State %v", got, err, checkpoint, rows.State())
+	if err := rows.Close(); err != nil || got != "abc" || !checkpoint.More() || !rows.PageStart().Complete() {
+		t.Fatalf("Run read %q, %v; checkpoint %v, final State %v", got, err, checkpoint, rows.PageStart())
 	}
 	key := []byte("0123456789abcdef0123456789abcdef")
 	resume, err := cql.OpenPageState(key, checkpoint.SealedCursor(key, []byte(gridSelect().CQL)), []byte(gridSelect().CQL))
@@ -195,7 +196,7 @@ func TestRowsStateRunFrom(t *testing.T) {
 	if err := rows.Close(); err != nil || got != "c" {
 		t.Fatalf("RunFrom read %q, %v; want c", got, err)
 	}
-	if state := (Rows[[]byte]{}).State(); !state.Complete() {
-		t.Fatalf("zero Rows State = %v, want complete", state)
+	if state := (Rows[[]byte]{}).PageStart(); !state.Complete() {
+		t.Fatalf("zero Rows PageStart = %v, want complete", state)
 	}
 }

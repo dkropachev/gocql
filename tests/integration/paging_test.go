@@ -122,9 +122,7 @@ func TestPaging(t *testing.T) {
 							break
 						}
 						require.NotEqual(t, state, next)
-						cursor, err := next.MarshalText()
-						require.NoError(t, err)
-						state, err = cql.ParsePageState(string(cursor))
+						state, err = cql.ParsePageState(next.Cursor())
 						require.NoError(t, err)
 					}
 					validate(t, result)
@@ -197,9 +195,7 @@ func TestPaging(t *testing.T) {
 			if state.Complete() {
 				break
 			}
-			cursor, err := state.MarshalText()
-			require.NoError(t, err)
-			state, err = cql.ParsePageState(string(cursor))
+			state, err = cql.ParsePageState(state.Cursor())
 			require.NoError(t, err)
 		}
 		require.Equal(t, count, fetched)

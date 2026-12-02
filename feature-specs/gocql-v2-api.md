@@ -824,7 +824,7 @@ owns its type:
 | `config.New(dialect config.Dialect, contactPoints ...string) *config.ConfigBuilder` | starts a configuration for a dialect |
 | `config.NewTLSFileSource(*tls.Config, config.TLSFiles, time.Duration) (*config.TLSFileSource, error)` | a TLS configuration reloaded from files, checked at most once an interval |
 | `config.LoadTLSFiles(*tls.Config, config.TLSFiles) (*tls.Config, error)` | a TLS configuration loaded from files once, for `WithTLS` |
-| `cql.ParsePageState(string) (cql.PageState, error)` | a state from a `MarshalText` cursor, start and completion included; `PageState` fields are private |
+| `cql.ParsePageState(string) (cql.PageState, error)` | a state from a `PageState.Cursor` cursor, start and completion included; `PageState` fields are private |
 
 The zero `cql.PageState` is the start state; the root package exports
 `var StopIteration` (see below).
@@ -887,6 +887,8 @@ func (p *Prepared[P, R]) All(context.Context, P, *R, ...execopt.CompiledOptions)
 func (p *Prepared[P, R]) Run(context.Context, P, ...execopt.CompiledOptions) (Rows[R], error)                // holds a pooled query until closed
 func (p *Prepared[P, R]) RunPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) (Page[R], error) // 0..cql.Unpaged
 func (p *Prepared[P, R]) RunFrom(context.Context, P, cql.PageState, ...execopt.CompiledOptions) (Rows[R], error) // Run from a saved state, with prefetch
+func (p *Prepared[P, R]) ReadPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) ([]R, cql.PageState, Result, error) // up to n owned rows across short pages
+func (p *Prepared[P, R]) Pages(context.Context, P, cql.PageState, ...execopt.CompiledOptions) iter.Seq2[Page[R], error] // RunPage loop with prefetch
 func (p *Prepared[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error)
 func (p *Prepared[P, R]) With(execopt.CompiledOptions) *Prepared[P, R] // a view with its own defaults, sharing the preparation and pool; call options are laid over them field by field
 func (p *Prepared[P, R]) Err() error // the cql.ValidationError every call of a view whose defaults cannot run fails with, or nil
@@ -1057,7 +1059,7 @@ func (r Rows[R]) Close() error
 func (r Rows[R]) Retain() (*PageLease, error)
 func (r Rows[R]) CloneRow() (R, error)
 func (r Rows[R]) Result() Result
-func (r Rows[R]) State() cql.PageState // state at the start of the page being read; valid after an error
+func (r Rows[R]) PageStart() cql.PageState // state at the start of the page being read; valid after an error; a failed call's input state
 func (r Rows[R]) Columns() cql.Columns
 
 type Page[R any] struct { /* value handle: exactly one response page, never reused */ }
@@ -1067,7 +1069,7 @@ func (p Page[R]) Err() error
 func (p Page[R]) Close() error
 func (p Page[R]) Retain() (*PageLease, error)
 func (p Page[R]) CloneRow() (R, error)
-func (p Page[R]) State() cql.PageState // after the whole page, read or not
+func (p Page[R]) State() cql.PageState // after the whole page, read or not; a failed RunPage's input state
 func (p Page[R]) Remaining() int       // rows not yet read; kept after Close
 func (p Page[R]) Result() Result
 func (p Page[R]) Columns() cql.Columns
@@ -1077,17 +1079,19 @@ func (l *PageLease) Close() error // returns nil
 
 // package cql
 type PageState struct { /* start / more / complete, opaque owned token */ }
-func ParsePageState(string) (PageState, error) // decodes MarshalText; empty is the start
+func ParsePageState(string) (PageState, error) // decodes Cursor; empty is the start
+func (p PageState) Cursor() string // unpadded URL-safe base64: empty for the start; else kind byte, then a continuation's token
+func (p PageState) NextCursor() string // Cursor, or "" unless More
 func (p PageState) SealedCursor(key []byte, bind ...[]byte) string // HMAC-SHA256-sealed cursor
+func (p PageState) NextSealedCursor(key []byte, bind ...[]byte) string // SealedCursor, or "" unless More
 func OpenPageState(key []byte, cursor string, bind ...[]byte) (PageState, error) // verifies SealedCursor
 func (p PageState) More() bool
 func (p PageState) Complete() bool
-func (p PageState) MarshalBinary() ([]byte, error)  // empty for the start; else kind byte, then a continuation's token
-func (p *PageState) UnmarshalBinary([]byte) error
-func (p PageState) MarshalText() ([]byte, error)    // unpadded URL-safe base64 of the binary form
+func (p PageState) IsZero() bool
+func (p PageState) Equal(PageState) bool // kind and token
 func (p PageState) Format(fmt.State, rune)            // every verb prints start, complete or more(<n> bytes), never the token
-func (p PageState) LogValue() slog.Value              // the Format form, which log/slog prefers to MarshalText
-func (p *PageState) UnmarshalText([]byte) error
+func (p PageState) LogValue() slog.Value              // the Format form
+// No MarshalText/MarshalBinary: encoding/json cannot write the token by itself.
 
 // package cql
 type CASRow[R any] struct { Applied bool; Previous Option[R] }
@@ -1097,7 +1101,7 @@ var CASApplied RowDecoder[CASRow[EmptyRow]]           // CASDecoder[EmptyRow](ni
 
 NextInto is the row iterator; All on Rows, Page and CASBatchRows ranges over
 it, decoding into dst (a new R per row when dst is nil), and yields the
-handle's error once. The Marshal methods of PageState encode the whole state,
+handle's error once. Cursor and SealedCursor of PageState encode the whole state,
 start and completion included, so a cursor round-trips through text. Views it decodes into the destination
 remain valid until the **next** NextInto call or Close, whichever comes first. Retain pins the
 current physical page before advancing; its owner has stable identity independent
@@ -1193,14 +1197,16 @@ Retained history is bounded by config.Limits.MaxPagingStates (default
 65,536) and Limits.MaxPagingStateBytes (default 16 MiB), set by WithLimits;
 exhausting either returns terminal cqlerr.ErrPagingStateLimit before storing/fetching
 the next state. Both budgets must be positive. Manual RunPage keeps no
-cross-call history. RunPage returns an empty page and its continuation as-is.
+cross-call history. RunPage returns an empty page and its continuation as-is;
+ReadPage fills it, keeping a history across its fetches, and Pages keeps one
+across the pages it yields.
 PageState distinguishes an absent start token, present empty continuation, and
 completion. State remains available after page closure. The raw server token
 is not exported, because it alone cannot tell start from completion; the
-MarshalBinary/MarshalText forms and ParsePageState carry the whole state. The
+Cursor and SealedCursor forms and ParsePageState and OpenPageState carry the whole state. The
 zero PageState, cql.PageState{}, means start; use More/Complete to distinguish
 the others. A continuation with zero token bytes still has More()==true.
-PageState.Cursor() is the MarshalText form as a string; ParsePageState reads
+PageState.Cursor() is the unpadded URL-safe base64 form; ParsePageState reads
 it back, completion included. Passing a complete state to RunPage returns an
 empty page whose State is complete, before admission/I/O. The page size cql.Unpaged (math.MaxInt32) resolves to
 a request without a page size and rejects an explicit nonzero prefetch. Exec of a

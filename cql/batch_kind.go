@@ -76,3 +76,13 @@ func ParseBatchKind(s string) (BatchKind, error) {
 	err := kind.UnmarshalText([]byte(s))
 	return kind, err
 }
+
+// MustParseBatchKind is ParseBatchKind that panics on error, as
+// MustParseConsistency is for ParseConsistency.
+func MustParseBatchKind(s string) BatchKind {
+	kind, err := ParseBatchKind(s)
+	if err != nil {
+		panic(err)
+	}
+	return kind
+}

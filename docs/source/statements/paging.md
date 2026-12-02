@@ -67,14 +67,85 @@ as `execopt.Options{PageSize: cql.Unpaged}`, sends no page size, so the
 server returns the whole result in one response; `Prefetch` is then ignored,
 since there is no next page. Keep it for small results. Check iteration errors and close all delivered pages.
 
-`rows.State()` is the state at the start of the page `Rows` is reading, and
-stays valid after an error and after `Close`; `prepared.RunFrom(ctx,
-parameters, state)` returns `Rows` that start at that page and prefetch as
-`Run` does. A long scan that checkpoints `rows.State()` resumes after an
-error or a restart without skipping a row; the rows of the page it was
-reading are read again, so make their processing
-idempotent. Running the statement again from the start would read every row
-again.
+For a paginated endpoint, `prepared.ReadPage(ctx, parameters, state, n)`
+reads up to `n` rows in one call and returns them, owned, with the state
+after the last of them and the `Result`; there is nothing to close. ScyllaDB
+can return a page shorter than requested, or an empty one, while more rows
+remain; `ReadPage` fetches again for the rows still missing until it has `n`
+rows or the result is complete, so an endpoint asked for 50 items returns 50
+unless the result ends first. A failure returns the rows of the pages read
+in full before it, with the state that fetches the failed page again.
+
+<!-- snippet
+var prepared *gocql.Prepared[int32, string]
+var key []byte
+var cursorParam string // the request's cursor parameter
+var uid int32
+-->
+```go
+state, err := cql.OpenPageState(key, cursorParam, []byte(strconv.Itoa(int(uid))))
+if err != nil {
+	return err
+}
+items, next, _, err := prepared.ReadPage(ctx, uid, state, 50)
+if err != nil {
+	return err
+}
+cursor := next.NextSealedCursor(key, []byte(strconv.Itoa(int(uid)))) // "" once there is no next page
+_, _ = items, cursor
+```
+
+To work or checkpoint page by page, range over `prepared.Pages(ctx,
+parameters, state)`: each `Page` is closed when the loop body returns for it,
+and its `State()` resumes after it. Unlike a loop over `RunPage`, `Pages`
+prefetches as `Rows` do, requesting the next page while the body reads the
+current one, unless `Prefetch` is false. A failure is yielded once, with a
+page whose `State()` fetches the failed page again.
+
+`rows.PageStart()` is the state at the start of the page `Rows` is reading,
+the opposite end of the page from `page.State()`, and stays valid after an
+error and after `Close`; `prepared.RunFrom(ctx, parameters, state)` returns
+`Rows` that start at that page and prefetch as `Run` does. A long scan that
+checkpoints `rows.PageStart()` resumes after an error or a restart without
+skipping a row; the rows of the page it was reading are read again, so make
+their processing idempotent. `Run`, `RunFrom` and `RunPage` that fail return
+a handle whose `Err()` is the error and whose state is the one the call
+took, the start state for `Run`, so a loop that checkpoints the handle's
+state after a failed call resumes there rather than reading the scan as
+complete. To save a checkpoint once per page, compare `rows.PageStart()` with
+the last state saved using `Equal`. Running the statement again from the
+start would read every row again.
+
+<!-- snippet
+var prepared *gocql.Prepared[int32, string]
+var parameters int32
+var state cql.PageState
+func save(cql.PageState) {}
+func use(*string) {}
+-->
+```go
+for !state.Complete() {
+	rows, err := prepared.RunFrom(ctx, parameters, state)
+	if err == nil {
+		for row, rerr := range rows.All(nil) {
+			if rerr != nil {
+				err = rerr
+				break
+			}
+			use(row)
+			if !rows.PageStart().Equal(state) {
+				state = rows.PageStart()
+				save(state)
+			}
+		}
+	}
+	state = rows.PageStart() // after a failed RunFrom, the state it took
+	save(state)
+	if err != nil {
+		return err // or back off and loop again
+	}
+}
+```
 
 `Rows`, `Each` and `All` prefetch by default: while you read one page, the
 next is requested, so one page is in flight. `execopt.Options{Prefetch:
@@ -87,26 +158,29 @@ over the session's paging limits (`config.Limits`) with
 `cqlerr.ErrPagingStateLimit`.
 
 `page.State()` remains available after the page closes. A state distinguishes
-the initial page, a continuation, and completion. `cql.PageState` implements
-`encoding.BinaryMarshaler` and `encoding.TextMarshaler` and their
-unmarshalers, which encode the whole state, so a cursor survives a round trip
-through JSON or a URL; the text form is unpadded URL-safe base64. The start
-state encodes as empty, and empty input decodes to it, so a request without a
-cursor starts paging. Both carry
-the server token, so authenticate them as the `cql.PageState` doc describes
+the initial page, a continuation, and completion. `state.Cursor()` encodes
+the whole state as a string, unpadded URL-safe base64, which
+`cql.ParsePageState(cursor)` decodes; the start state encodes as empty, and
+empty input decodes to it, so a request without a cursor starts paging.
+`cql.PageState` has no `MarshalText` or `MarshalBinary`, so `encoding/json`
+never writes the token of a `PageState` field by itself: put the cursor you
+chose, sealed for a client, in a `string` field. The cursor carries the
+server token, so authenticate it as the `cql.PageState` doc describes
 before trusting one from a client: `state.SealedCursor(key, bind...)` returns
 a cursor signed with HMAC-SHA256 under a secret key of at least 16 bytes and
 over the `bind` values, such as the statement's CQL and the user the cursor
 was issued to, and `cql.OpenPageState(key, cursor, bind...)` verifies it,
 rejecting a forged or changed cursor, or one issued for other bind values,
 with a `cql.ValidationError`. Sealing authenticates the cursor but does not
-encrypt it. `state.Cursor()` returns the text form as
-a string and `cql.ParsePageState(cursor)` decodes it in one call. The raw server token is not exported: it cannot tell
+encrypt it. A complete state still has a cursor, which costs the client an
+empty round trip: `state.NextSealedCursor(key, bind...)` and
+`state.NextCursor()` return the cursor only when `More()` is true, and the
+empty string otherwise, which the client takes to mean the end. The raw
+server token is not exported: it cannot tell
 the start from completion, so a cursor built from it alone would restart a
 finished query. Use `More()` and `Complete()` to tell the states apart, and
 `IsZero()` to spot the start state, which is neither. A `cql.PageState` holds
-a slice, so `==` does not compile. A struct field tagged `json:",omitzero"`
-leaves a start cursor out. Printing a state, with any `fmt` verb or in a
+a slice, so `==` does not compile; `Equal` compares two states. Printing a state, with any `fmt` verb or in a
 logged struct, and logging one with `log/slog`, shows `start`, `complete` or
 `more(<n> bytes)`, never the token.
 A page can hold fewer rows than the page size, or none, while `More()` is

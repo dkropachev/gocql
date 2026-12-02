@@ -221,7 +221,10 @@ Driver handling: every many-rows path loops on `state.More()`, never on row
 count (`internal/session/each.go:118`, `internal/session/result.go:313`,
 `internal/session/row_stream.go:398`). Keep it that way. A loop that stops on
 an empty or short page drops rows on ScyllaDB. `RunPage` callers get the empty
-page as it is, and the user docs tell them to check `More()`.
+page as it is, and the user docs tell them to check `More()`; `Prepared.ReadPage`
+fetches again until it has the rows asked for or the result is complete
+(`internal/session/page_reads.go`), so an endpoint built on it hands out full
+pages on ScyllaDB too.
 
 ## Errors
 

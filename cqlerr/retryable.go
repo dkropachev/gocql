@@ -62,7 +62,7 @@ import (
 //
 // Safe to send again is not the same as safe to read again: running a read
 // that failed after it returned rows again from the start returns those
-// rows again. To resume a scan where it failed, keep the gocql Rows.State the
+// rows again. To resume a scan where it failed, keep the gocql Rows.PageStart the
 // error left and pass it to Prepared.RunFrom, which starts at the page that
 // was being read, as Page.State does for RunPage.
 func Retryable(err error) bool {

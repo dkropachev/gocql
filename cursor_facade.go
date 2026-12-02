@@ -31,8 +31,10 @@ func (l *PageLease) Close() error {
 // Rows iterates one execution across automatically fetched pages. Close it on
 // early termination and check Err after iteration. Borrowed fields expire on
 // advancement or Close unless Retain pins the page. A stale handle cannot affect
-// a later execution and reports cqlerr.ErrStaleRows. The zero Rows is empty.
-// Rows must not be used concurrently.
+// a later execution and reports cqlerr.ErrStaleRows. A call that fails
+// returns Rows with no rows whose Err and Close return its error and whose
+// PageStart is the state the call took. The zero Rows is empty, and its
+// PageStart is complete. Rows must not be used concurrently.
 type Rows[R any] implSession.Rows[R]
 
 // Retain keeps the current row's physical page alive until the lease closes.
@@ -86,16 +88,22 @@ func (r Rows[R]) CloneRow() (R, error) { return (implSession.Rows[R])(r).Clone()
 // fetched and the host that answered, as the one-shot calls return it.
 func (r Rows[R]) Result() cql.Result { return (implSession.Rows[R])(r).Info() }
 
-// State returns the paging state at the start of the page being read, which
-// Prepared.RunFrom or Prepared.RunPage resumes from. Rows prefetch whole
-// pages, so it is the state of the page a row came from, not of the row:
-// resuming from it reads again the rows of that page already returned, as
-// Page.State's whole-page rule describes. It is the start state while the
-// first page is read, or the state passed to RunFrom, and complete once
-// every row was read. It stays valid after an error and after Close, so a
-// scan that fails or stops can checkpoint it and resume where it was,
-// skipping no row. The zero Rows returns a complete state.
-func (r Rows[R]) State() cql.PageState { return (implSession.Rows[R])(r).State() }
+// PageStart returns the paging state at the start of the page being read,
+// which Prepared.RunFrom or Prepared.RunPage resumes from. Rows prefetch
+// whole pages, so it is the state of the page a row came from, not of the
+// row: resuming from it reads again the rows of that page already returned.
+// It is the opposite end of the page from Page.State, which resumes after
+// its page. It is the start state while the first page is read, or the state
+// passed to RunFrom, and complete once every row was read. It stays valid
+// after an error and after Close, so a scan that fails or stops can
+// checkpoint it and resume where it was, skipping no row. Rows that Run or
+// RunFrom returned with an error report that call's state, the start state
+// for Run, so a checkpoint taken after a failed call resumes there. The zero
+// Rows, which no call returns, reports a complete state.
+//
+// A scan that checkpoints once per page compares it with the state it saved
+// last, with cql.PageState.Equal.
+func (r Rows[R]) PageStart() cql.PageState { return (implSession.Rows[R])(r).PageStart() }
 
 // CASBatchRows are the rows of a conditional batch sent with
 // Batch.RunConditional. Each row reports whether the batch applied, and
@@ -178,7 +186,10 @@ func (r CASBatchRows[X]) Result() cql.Result { return (implSession.CASBatchRows[
 // returns a page of its own, which the driver never reuses, so a Page cannot
 // go stale. A Page must not be used concurrently.
 //
-// The zero Page has no rows, and its State is complete.
+// A RunPage that fails returns a Page with no rows whose Err and Close return
+// its error and whose State is the state the call took, so resuming from it
+// fetches the failed page again. The zero Page has no rows, and its State is
+// complete.
 type Page[R any] implSession.PageHandle[R]
 
 // Retain keeps the current row's physical page alive until the lease closes.
@@ -222,7 +233,8 @@ func (r Page[R]) Result() cql.Result { return (implSession.PageHandle[R])(r).Inf
 
 // State returns the paging state after the whole page, which remains
 // available after Close. Resuming from it starts at the next page, whether
-// or not every row of this one was read.
+// or not every row of this one was read: the opposite end of the page from
+// Rows.PageStart. A failed RunPage's page returns the state the call took.
 func (r Page[R]) State() cql.PageState {
 	return cql.PageState((implSession.PageHandle[R])(r).State())
 }
@@ -353,4 +365,22 @@ func Collect[R any](seq iter.Seq2[*R, error]) ([]R, error) {
 //go:noinline
 func collectSharedDestination() error {
 	return &cql.ValidationError{Field: "dst", Err: errors.New("Collect needs the All of a nil dst: rows decoded into one destination would alias each other")}
+}
+
+// rowsResult returns rows, or with err the failed Rows of a call that took
+// state: no rows, Err err and PageStart state.
+func rowsResult[R any](rows implSession.Rows[R], err error, state cql.PageState) (Rows[R], error) {
+	if err != nil {
+		return Rows[R](implSession.InternalFailedRows[R](err, state)), err
+	}
+	return Rows[R](rows), nil
+}
+
+// pageResult returns page's handle, or with err the failed Page of a call
+// that took state: no rows, Err err and State state.
+func pageResult[R any](page *implSession.Page[R], err error, state cql.PageState) (Page[R], error) {
+	if err != nil {
+		page = implSession.InternalFailedPage[R](err, state)
+	}
+	return Page[R](implSession.InternalPageHandle(page)), err
 }

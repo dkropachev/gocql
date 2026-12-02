@@ -50,7 +50,7 @@ var gridNonExecution = map[string][]string{
 	},
 	"Worker":   {"Apply", "Close", "Wait"},
 	"Batch":    {"Add", "AddUnprepared", "Len", "Reset", "Size"},
-	"Prepared": {"Apply", "BindMarkers", "Columns", "Err", "Info", "Routing", "RunFrom", "Statement", "With", "Worker"},
+	"Prepared": {"Apply", "BindMarkers", "Columns", "Err", "Info", "Pages", "ReadPage", "Routing", "RunFrom", "Statement", "With", "Worker"},
 }
 
 // gridExceptions are the execution methods outside the grid that
@@ -66,6 +66,9 @@ var gridExceptions = map[string]string{
 	"Session.UnpreparedApply": "options ...execopt.CompiledOptions",
 	// The shared many-rows shape started at a saved page state.
 	"Prepared.RunFrom": "options ...execopt.CompiledOptions",
+	// The shared pages shape filled across short pages, and iterated.
+	"Prepared.ReadPage": "options ...execopt.CompiledOptions",
+	"Prepared.Pages":    "options ...execopt.CompiledOptions",
 }
 
 // apiMethod matches a method line of testdata/api.txt, which TestPublicAPI

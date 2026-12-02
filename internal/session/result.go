@@ -482,7 +482,7 @@ func (r *rowsImpl[R]) Clone() (R, error) {
 }
 
 // State returns the paging state at the start of the page being read; see
-// Rows.State.
+// Rows.PageStart.
 func (r *rowsImpl[R]) State() cql.PageState {
 	if r == nil {
 		return cqltype.CompletePageState()
