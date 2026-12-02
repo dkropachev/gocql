@@ -35,9 +35,17 @@ rack of the session's local datacenter, and one whose `Datacenter` is the
 session's, without a `Rack`, keeps the session's rack. The default
 consistency, `LOCAL_QUORUM`, is local to the datacenter of the coordinator,
 so the session needs one on a cluster with more than one datacenter.
-Without it, and without a `Datacenter` in the default policy's
-`routing.Options`, Connect infers it: the datacenter all the contact points
-are in, or the cluster's only one, logged at Info. When the nodes the host
+Set the locality there rather than in the default policy's
+`routing.Options`. A default policy whose own `Datacenter` or `Rack`, as a
+`routing.NewPolicy` given as is or wrapped in `routing.Forward`,
+`FilterHosts`, `Prefer` or as `Concat`'s first policy, differs from
+`WithLocalDatacenter` or `WithLocalRack` fails `Build` with a
+`*cql.ValidationError` whose `Field` is `WithDefaults.Routing`. Without
+`WithLocalDatacenter`, such a policy's `Datacenter`, and its `Rack` unless
+`WithLocalRack` sets one, becomes the session's locality, which per-call
+policies and `Snapshot.Locality` see. Without either, whatever the shape
+of the default policy, Connect infers it: the datacenter all the contact
+points are in, or the cluster's only one, logged at Info. When the nodes the host
 filter accepts span several datacenters and the contact points do not name
 one, Connect fails with a `*cql.ValidationError` whose `Field` is
 `WithLocalDatacenter` and whose message lists the datacenters. Connect also
@@ -75,7 +83,18 @@ connection to the hosts of other datacenters. The session asks again when a
 host joins, comes up or changes datacenter. The host filter still decides
 first: a host it rejects gets no pool whatever the policy says. A policy
 that uses none of the cluster's hosts, such as one naming a datacenter the
-cluster lacks, fails `Connect` with its validation error.
+cluster lacks or a `FilterHosts` whose `keep` rejects every host the policy
+it wraps uses, fails `Connect` with its validation error; a policy that
+validates but uses no host fails it too, with `Field`
+`WithDefaults.Routing`.
+
+The host filter (`config.ConfigBuilder.WithHostFilter`) and `FilterHosts`
+differ in reach. A host the host filter rejects gets no connection at all:
+not for requests, not for the control connection, and not for schema
+agreement, and no policy's `Validate` counts it as eligible. A host a
+`FilterHosts` rejects is only left out of that policy's routes and pools;
+the control connection, discovery, schema agreement and other policies,
+such as a per-call `execopt.Options.Routing`, still use it.
 
 A request routed to a host that has no pool still runs: an
 `execopt.Options.Routing` policy or an `execopt.Options.Target` that sends it
@@ -177,9 +196,10 @@ token of each range of `Cluster.TokenRanges` whose first replica it is, so
 have no pool: `Route.Usable` reports the host's `Up && Connected` from the
 `Cluster`, and `routingtest.SetUsable(m, hostID, usable)` changes it later,
 as a pool does when a host goes down. `Cluster.Partitioners` registers token
-partitioners, as `WithPartitioner` does, and `routingtest.PartitionKey`
+partitioners, as `WithPartitioner` does, and `routing.NewPartitionKey`
 encodes a key, so a custom `routing.TokenPartitioner` can be tested on its
-own.
+own; `routingtest.PartitionKey` is the same, panicking instead of returning
+an error.
 
 A request pinned with `execopt.Options.Target` goes to that target without
 consulting the policy, so `Pick` and `Fallback` never see the `Target` of a
@@ -234,7 +254,11 @@ the policies they wrap: `routing.FilterHosts(p, keep)` routes only to the
 hosts `keep` accepts and opens pools only for them,
 `routing.Prefer(p, prefer)` tries the routes `prefer` accepts first, and
 `routing.Concat(p1, p2, ...)` tries each policy's routes in turn, skipping
-repeats. `Concat` validates when at least one of its policies does, since
+repeats. `FilterHosts` fails `Validate` when `keep` rejects every host the
+policy it wraps uses. `Prefer` costs little while `prefer` accepts most
+picks; a request whose pick it rejects builds the wrapped policy's whole
+plan and allocates to hold back the rejected routes, as a `PlanFunc` does
+for every request. `Concat` validates when at least one of its policies does, since
 its requests can then take that policy's routes, and fails with all their
 errors, joined, only when none does. A combinator given a nil policy or
 function, or wrapping a policy with a configuration error, such as a

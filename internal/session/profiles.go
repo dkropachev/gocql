@@ -41,6 +41,9 @@ type Options struct {
 	// Target pins the execution to a host, and to a shard of it when its
 	// ShardID is set.
 	Target cql.Option[metadata.Target]
+	// Partition routes the execution to a partition's replicas: it sets
+	// the keyspace, table and token of its routing.Info.
+	Partition cql.Option[routing2.Partition]
 	// SerialConsistency, when set, replaces the profile's serial
 	// consistency; it must be SERIAL or LOCAL_SERIAL.
 	SerialConsistency cql.Option[cql.Consistency]
@@ -154,6 +157,9 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 	}
 	if options.Target.Set && options.Target.Value.AnyShardFallback && !options.Target.Value.ShardID.Set {
 		return InternalResolvedOptions{}, cqltype.TypeValidation("Target", "AnyShardFallback requires a shard ID")
+	}
+	if options.Partition.Set && options.Partition.Value.Table == "" {
+		return InternalResolvedOptions{}, cqltype.TypeValidation("Partition.Table", "empty table name")
 	}
 	keys := make(map[string]bool, len(options.CustomPayload))
 	for _, entry := range options.CustomPayload {

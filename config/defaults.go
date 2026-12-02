@@ -34,7 +34,7 @@ import (
 // call.
 //
 // The fields that describe one execution rather than defaults, Now, Target,
-// Idempotent (WithDefaultIdempotence sets the session's), CQLTrace (choose a
+// Partition, Idempotent (WithDefaultIdempotence sets the session's), CQLTrace (choose a
 // CQLTraceSampler instead), CustomPayload, Hooks (WithHooks sets the
 // session's hooks) and SessionHooks, fail Build
 // with a cql.ValidationError whose Field names the field, such as
@@ -87,6 +87,7 @@ func defaultsProfile(o execopt.Options) (implSettings.Profile, error) {
 	}{
 		{"WithDefaults.Now", o.Now.Set},
 		{"WithDefaults.Target", o.Target.Set},
+		{"WithDefaults.Partition", o.Partition.Set},
 		{"WithDefaults.CQLTrace", o.CQLTrace.Set},
 		{"WithDefaults.CustomPayload", len(o.CustomPayload) != 0},
 		{"WithDefaults.Hooks", !o.Hooks.IsZero()},

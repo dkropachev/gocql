@@ -124,6 +124,9 @@ var builtinPolicy = link.Get[func(routing.Policy) (routing.Policy, bool)](link.B
 func init() {
 	link.Set(link.BuildPolicy, func(single bool, options routing.Options, target metadata.Target) routing.Policy {
 		if single {
+			if err := SingleTargetError(target); err != nil {
+				return publicPolicy{invalidPolicy{err}}
+			}
 			return publicPolicy{SingleTargetRouting(target)}
 		}
 		p, err := NewRoutingPolicy(options)
@@ -199,6 +202,22 @@ func OptionsError(p RoutingPolicy) error {
 }
 
 var policyConfigError = link.Get[func(routing.Policy) error](link.PolicyConfigError)
+
+var publicPolicyLocality = link.Get[func(routing.Policy) (string, string)](link.PolicyLocality)
+
+// PolicyLocality returns the local datacenter and rack the engine policy p
+// names: the Options.Datacenter and Options.Rack of the routing.NewPolicy it
+// is, or that an application's policy wraps through routing.Forward,
+// FilterHosts, Prefer or Concat's first policy; empty for any other policy.
+func PolicyLocality(p RoutingPolicy) (datacenter, rack string) {
+	switch v := p.(type) {
+	case *InternalRoutingPolicy:
+		return v.InternalOptions.Datacenter, v.InternalOptions.Rack
+	case *applicationPolicy:
+		return publicPolicyLocality(v.p)
+	}
+	return "", ""
+}
 
 // builtinOptionsError returns the options error of p, the session's
 // implementation of a routing.NewPolicy, and nil when its options are valid

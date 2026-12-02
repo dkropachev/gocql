@@ -160,6 +160,7 @@ func overlayOptions(base, over Options) Options {
 	overlayOption(&out.CQLTrace, over.CQLTrace)
 	overlayOption(&out.SessionHooks, over.SessionHooks)
 	overlayOption(&out.Target, over.Target)
+	overlayOption(&out.Partition, over.Partition)
 	return out
 }
 

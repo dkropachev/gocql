@@ -55,6 +55,23 @@ func (i Info) Conditional() bool {
 	return i.StatementKind != cql.OrdinaryStatement || i.Consistency.IsSerial()
 }
 
+// Partition names the partition a request reads or writes, for routing, as
+// execopt.Options.Partition sets it: the table and the token of the
+// partition key. It routes a statement the driver cannot route itself, such
+// as an unprepared statement or a batch of only unprepared members, to the
+// partition's replicas. metadata.Snapshot.Token computes Token from typed
+// key values and the table's loaded schema, and a TokenPartitioner from
+// NewPartitionKey's raw key bytes.
+//
+// The zero Partition names no table and is invalid as an option.
+type Partition struct {
+	// Keyspace and Table name the partition's table. An empty Keyspace is
+	// the statement's, or else the session's keyspace; Table must be set.
+	Keyspace, Table string
+	// Token is the token of the partition's key.
+	Token int64
+}
+
 // AttemptStart describes an attempt as it is sent to its target.
 //
 // The driver fills it; its zero value is empty.

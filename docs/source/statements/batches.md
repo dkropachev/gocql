@@ -32,7 +32,10 @@ parameters)` adds it without preparing it. Parameters are described by
 `Statement.BindMarkers`, as for `session.UnpreparedExec`, and are compiled on
 every call, so prepare a statement you add often. An unprepared member gives
 the batch no routing token: the batch routes by its first prepared member,
-and takes that member's keyspace and table for routing.
+and takes that member's keyspace and table for routing. A batch of only
+unprepared members routes to its partition's replicas when the call sets
+`execopt.Options.Partition`, the table and token of the partition, which
+also overrides the token of a prepared member.
 
 A batch is idempotent, for speculation and `retry.Safe`, when every member's
 statement sets `Statement.Idempotent`; a set `execopt.Options.Idempotent`

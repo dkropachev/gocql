@@ -336,7 +336,8 @@ func TestSingleTarget(t *testing.T) {
 		{"strict shard", shard(3, 1, true), nil, true, [][2]int{{3, 1}}},
 		{"shard out of range", shard(3, 9, false), nil, true, [][2]int{{3, -1}}},
 		{"strict shard out of range", shard(3, 9, true), nil, false, nil},
-		{"fallback without shard", metadata.Target{HostID: cql.UUID{15: 3}, AnyShardFallback: true}, nil, false, [][2]int{{3, -1}}},
+		// A configuration error routes nowhere, as for an invalid NewPolicy.
+		{"fallback without shard", metadata.Target{HostID: cql.UUID{15: 3}, AnyShardFallback: true}, nil, false, nil},
 		{"down host", shard(3, 1, true), func(h []metadata.HostSnapshot) { h[2].Up, h[2].Connected = false, false }, true, [][2]int{{3, 1}}},
 		{"filtered host", shard(3, 1, false), func(h []metadata.HostSnapshot) { h[2].Enabled = false }, false, nil},
 		{"unknown host", shard(9, 1, false), nil, false, nil},

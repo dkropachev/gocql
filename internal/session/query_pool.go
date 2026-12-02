@@ -415,6 +415,7 @@ func fillOptionRouting(info *routing2.Info, rt *InternalSessionRuntime, resolved
 	info.Consistency = resolved.InternalProfile.Consistency
 	info.SerialConsistency = resolved.InternalProfile.SerialConsistency.Value
 	info.Target = values.Target
+	applyPartition(info, values)
 	return nil
 }
 

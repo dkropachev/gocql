@@ -920,6 +920,7 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	request.routing.Consistency = resolved.InternalProfile.Consistency
 	request.routing.SerialConsistency = resolved.InternalProfile.SerialConsistency.Value
 	request.routing.Target = values.Target
+	applyPartition(&request.routing, values)
 	// SERIAL/LOCAL_SERIAL main consistency is a Paxos read. It is routed and
 	// retried like a conditional statement (strict replica order, no
 	// speculation, no client timestamp), but its result is ordinary rows, so
@@ -2190,10 +2191,25 @@ func hasCounterColumn(columns cql.Columns) bool {
 	return false
 }
 
+// applyPartition sets the keyspace, table and token of info from the
+// execution's Partition option, when set.
+func applyPartition(info *routing2.Info, values *Options) {
+	part, ok := values.Partition.Get()
+	if !ok {
+		return
+	}
+	if part.Keyspace != "" {
+		info.Keyspace = part.Keyspace
+	}
+	info.Table = part.Table
+	info.Token = cql.Some(part.Token)
+}
+
 // lookupRequestTablet finds the tablet of request's token in m, through its
-// prepared statement's placement cache when it has one.
+// prepared statement's placement cache when it has one and the execution
+// routes to the statement's own table, not a Partition option's.
 func lookupRequestTablet(m *routing.MetadataSnapshot, request *InternalExecutionRequest) routing.InternalTabletLookup {
-	if source, ok := request.InternalSource.(preparedSource); ok && source.state != nil {
+	if source, ok := request.InternalSource.(preparedSource); ok && source.state != nil && (request.options == nil || !request.options.InternalOptions.Partition.Set) {
 		return routing.InternalLookupTabletCached(m, request.routing, &source.state.tabletPlacement)
 	}
 	return routing.InternalLookupTablet(m, request.routing)

@@ -20,6 +20,7 @@ import (
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/retry"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 // TestPreparedRouting reads a statement's routing from the Prepared itself,
@@ -46,6 +47,17 @@ func TestPreparedRouting(t *testing.T) {
 	}
 	if info.Consistency != cql.ConsistencyLocalOne || info.Target != cql.Some(metadata.Target{HostID: host}) {
 		t.Fatalf("Routing with options = %+v, want LOCAL_ONE pinned to %s", info, host)
+	}
+	// A Partition gives the request its table and token.
+	part, err := f.s.CompileOptions(execopt.Options{Partition: cql.Some(routing.Partition{Table: "other", Token: 42})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := f.p.Routing(gridKey, part); err != nil || info.Keyspace != "ks" || info.Table != "other" || info.Token != cql.Some[int64](42) {
+		t.Fatalf("Routing with a Partition = %+v, %v; want ks.other at token 42", info, err)
+	}
+	if _, err := f.s.CompileOptions(execopt.Options{Partition: cql.Some(routing.Partition{Token: 42})}); !isValidationField(err, "Partition.Table") {
+		t.Fatalf("CompileOptions of a Partition without a table = %v, want a ValidationError of Partition.Table", err)
 	}
 	serial, err := f.s.CompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencySerial)})
 	if err != nil {

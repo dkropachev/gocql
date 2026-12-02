@@ -534,9 +534,12 @@ func (s *Snapshot) TokenRanges(keyspace, table string) (ranges []TokenRange, com
 	return s.src.TokenRanges(keyspace, table)
 }
 
-// Locality returns the session's local datacenter and rack, as
-// config.ConfigBuilder.WithLocalDatacenter and WithLocalRack set them, each
-// empty when unset. A policy that prefers or avoids the local datacenter
+// Locality returns the session's local datacenter and rack, each empty when
+// the session has none: as config.ConfigBuilder.WithLocalDatacenter and
+// WithLocalRack set them; else the routing.Options.Datacenter and Rack of
+// the session's default routing policy, a routing.NewPolicy given as is or
+// wrapped; else the datacenter Connect inferred from the contact points or
+// the cluster's only datacenter, with WithLocalRack's rack. A policy that prefers or avoids the local datacenter
 // or rack reads them here instead of being given them again, so the two
 // cannot drift apart; compare them with Route.Datacenter and Route.Rack.
 func (s *Snapshot) Locality() (datacenter, rack string) {

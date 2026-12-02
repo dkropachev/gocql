@@ -31,12 +31,20 @@ type Options struct {
 	// datacenter, and with it, when Rack is empty too, the session's local
 	// rack, as does a Datacenter equal to the session's; a Rack without a
 	// Datacenter is a rack of the session's local datacenter, and Validate
-	// fails when the session has none.
+	// fails when the session has none. Prefer
+	// config.ConfigBuilder.WithLocalDatacenter and WithLocalRack for the
+	// session's default policy: a default policy, as is or wrapped, whose
+	// Datacenter or Rack differs from them fails config.ConfigBuilder.Build,
+	// and without them its Datacenter and Rack become the session's
+	// locality, which per-call policies share.
 	Datacenter, Rack string
 	// Remote configures the fallback to hosts outside the local datacenter.
 	// The zero RemoteOptions keeps requests in the local datacenter.
 	Remote RemoteOptions
-	// Latency configures latency-aware routing.
+	// Latency configures latency-aware routing. A policy learns latencies
+	// from the attempts it routes, so build it once and share it, as the
+	// session's default or a compiled execopt.Options.Routing: one built
+	// per call starts from nothing each time and learns nothing.
 	Latency LatencyOptions
 	// NoTokenAware routes a request without regard to the replicas of its
 	// partition. It also turns leader-aware routing off.

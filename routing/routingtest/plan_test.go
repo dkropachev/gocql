@@ -157,6 +157,12 @@ func TestPartitionKeyAndPartitioners(t *testing.T) {
 	if got, err := routing.Murmur3Partitioner().Token(routingtest.PartitionKey(one)); err != nil || got != want {
 		t.Fatalf("Murmur3 token of PartitionKey(1) = %d, %v; snapshot token %d", got, err, want)
 	}
+	if k, err := routing.NewPartitionKey(one); err != nil || k.Len() != 4 {
+		t.Fatalf("NewPartitionKey(1) = %d bytes, %v", k.Len(), err)
+	}
+	if _, err := routing.NewPartitionKey(one, make([]byte, 65536)); !errors.As(err, new(*cql.ValidationError)) {
+		t.Fatalf("NewPartitionKey of an oversized composite component = %v, want a cql.ValidationError", err)
+	}
 	composite := routingtest.PartitionKey(one, []byte("x"))
 	var buf bytes.Buffer
 	if _, err := composite.WriteTo(&buf); err != nil || !bytes.Equal(buf.Bytes(), []byte{0, 4, 0, 0, 0, 1, 0, 0, 1, 'x', 0}) {

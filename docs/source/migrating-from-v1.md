@@ -210,6 +210,7 @@ if !found {
 | `query.Observer(o)` | `execopt.Options{Hooks: o}`, which v2 joins after the session's hooks; add `SessionHooks: cql.Some(false)` for v1's replacement |
 | `iter.Host()` | `Result.HostID`; `rows.Result().HostID` on an open `Rows` |
 | `query.GetRoutingKey()` | `prepared.Routing(params)`, whose `Token` is the partition's token |
+| `query.RoutingKey(key)` | `execopt.Options{Partition: cql.Some(routing.Partition{Keyspace: ks, Table: t, Token: token})}`, for an unprepared statement or a batch of unprepared members; compute `token` with `metadata.Snapshot.Token(ks, t, values...)`, or from raw key bytes with `routing.Murmur3Partitioner().Token` of the key `routing.NewPartitionKey` builds |
 | `query.Trace(tracer)` | `execopt.Options{CQLTrace: cql.Some(true)}`, then `cqltrace.Fetch`; see [tracing](tracing.md) |
 | a keyspace other than the session's | a qualified table name |
 | `query.Release()` | nothing to release; a reusable `prepared.Worker()` is closed with `Close` |

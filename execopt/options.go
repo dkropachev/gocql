@@ -68,7 +68,7 @@ import (
 // whose Field is the Go name of the field: "Consistency",
 // "SerialConsistency", "ExecutionTimeout", "PageTimeout", "AttemptTimeout",
 // "PageSize", "Now",
-// "Target" or "CustomPayload". Routing and Speculation fail with their
+// "Target", "Partition.Table" or "CustomPayload". Routing and Speculation fail with their
 // policy's own cql.ValidationError, such as that of a routing.NewPolicy
 // option or of a retry.FixedSpeculation whose After is not positive.
 type Options struct { //nolint:govet // field order is the reading order of the API spec, not memory layout
@@ -181,6 +181,19 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// over a
 	// view, a set Target replaces the view's whole.
 	Target cql.Option[metadata.Target]
+	// Partition, when set, routes the request to the replicas of its
+	// partition, as routing.Info.Keyspace, Table and Token describe it to
+	// the routing policy: it routes an unprepared statement or a batch of
+	// unprepared members, which the driver gives no token, and overrides the
+	// token the driver computes for a prepared statement or a batch. Its
+	// Keyspace, when empty, is the statement's, or else the session's. A
+	// Partition with an empty Table is rejected with a cql.ValidationError
+	// whose Field is "Partition.Table". It replaces v1's Query.RoutingKey:
+	// compute the token with metadata.Snapshot.Token, or with a
+	// routing.TokenPartitioner over routing.NewPartitionKey. Laid over a
+	// view, a set Partition replaces the view's whole. Target, when set,
+	// still pins the request.
+	Partition cql.Option[routing.Partition]
 	// Retry replaces the default retry policy, retry.Safe{MaxAttempts: 3}
 	// unless the session's defaults choose another; nil keeps it. Use
 	// retry.NeverRetry{} to disable retries.
@@ -190,7 +203,12 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// token-aware and preferring config.ConfigBuilder.WithLocalDatacenter.
 	// A routing.NewPolicy built with invalid options fails
 	// Session.CompileOptions with its error. Target, when set, still pins
-	// the request without consulting it.
+	// the request without consulting it. The session opens pools only for
+	// the hosts its default policy uses; a policy here that routes a
+	// request elsewhere, such as to another datacenter, opens the pool of
+	// each host it reaches and waits for it, and those pools then stay open
+	// for the session's life. A policy with latency-aware routing learns
+	// from the requests it routes, so compile it once and share it.
 	Routing routing.Policy
 	// Speculation replaces the default speculation policy, none unless the
 	// session's defaults choose one; nil keeps it.
@@ -311,7 +329,7 @@ func publicOptions(o implSession.Options) Options {
 		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.PublicPolicy(o.Routing),
 		CQLTraceSampler: o.CQLTraceSampler, Hooks: o.Hooks,
 		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout, AttemptTimeout: o.AttemptTimeout,
-		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, Target: o.Target,
+		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, Target: o.Target, Partition: o.Partition,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
 		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace, SessionHooks: o.SessionHooks,
 	}
