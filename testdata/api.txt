@@ -97,13 +97,13 @@ package gocql
 		gocql.Session method (*T) HostMetrics(dst []metrics.Host) []metrics.Host
 		gocql.Session method (*T) ID() cql.UUID
 		gocql.Session method (*T) Keyspace() string
-		gocql.Session method (*T) LoadPlacement(ctx context.Context, keyspace string, table string) (*metadata.Snapshot, error)
 		gocql.Session method (*T) Metadata() *metadata.Snapshot
 		gocql.Session method (*T) Metrics() metrics.Snapshot
 		gocql.Session method (*T) MustCompileOptions(options execopt.Options) execopt.CompiledOptions
 		gocql.Session method (*T) Prepare[P, R any](ctx context.Context, statement cql.Statement[P, R]) (*gocql.Prepared[P, R], error)
 		gocql.Session method (*T) PrepareStream[P, R any](ctx context.Context, statement cql.StreamStatement[P, R]) (*gocql.PreparedStream[P, R], error)
 		gocql.Session method (*T) RefreshMetadata(ctx context.Context) (*metadata.Snapshot, error)
+		gocql.Session method (*T) RefreshPlacement(ctx context.Context, keyspace string, table string) (*metadata.Snapshot, error)
 		gocql.Session method (*T) RefreshSchema(ctx context.Context, keyspace string) (*metadata.Snapshot, error)
 		gocql.Session method (*T) Subscribe(filter event.Filter) (*event.Subscription, error)
 		gocql.Session method (*T) UnpreparedAll[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) iter.Seq2[*R, error]
@@ -1496,18 +1496,21 @@ package event
 	const event.ChangeUp event.Change = "UP"
 	const event.ChangeUpdated event.Change = "UPDATED"
 	type event.Event struct
-		event.Event field Address net/netip.AddrPort
-		event.Event field Change event.Change
-		event.Event field ObjectKind event.ObjectKind
-		event.Event field Keyspace string
-		event.Event field Object string
+		event.Event field Node cql.Node
+		event.Event field HostID cql.UUID
+		event.Event field Address string
+		event.Event field AddrPort net/netip.AddrPort
 		event.Event field Datacenter string
 		event.Event field Rack string
+		event.Event field ServerAddress net/netip.AddrPort
+		event.Event field Change event.Change
+		event.Event field ObjectKind metadata.ObjectKind
+		event.Event field Keyspace string
+		event.Event field Object string
 		event.Event field ArgumentTypes []string
 		event.Event field RouteConnectionIDs []string
 		event.Event field RouteHostIDs []cql.UUID
 		event.Event field Generation uint64
-		event.Event field HostID cql.UUID
 		event.Event field Kind event.Kind
 		event.Event field Incomplete bool
 		event.Event method (T) String() string
@@ -1525,13 +1528,6 @@ package event
 	const event.KindStatus event.Kind = 2
 	const event.KindTopology event.Kind = 1
 	const event.KindUnknown event.Kind = 0
-	const event.ObjectAggregate event.ObjectKind = "AGGREGATE"
-	const event.ObjectFunction event.ObjectKind = "FUNCTION"
-	const event.ObjectKeyspace event.ObjectKind = "KEYSPACE"
-	type event.ObjectKind string
-	const event.ObjectTable event.ObjectKind = "TABLE"
-	const event.ObjectType event.ObjectKind = "TYPE"
-	const event.ObjectView event.ObjectKind = "VIEW"
 	type event.Subscription struct
 		event.Subscription method (*T) All(ctx context.Context) iter.Seq[event.Event]
 		event.Subscription method (*T) Close()
@@ -1581,6 +1577,7 @@ package metadata
 		metadata.Aggregate field FinalFunc cql.Option[metadata.Function]
 		metadata.Aggregate field StateFunc cql.Option[metadata.Function]
 		metadata.Aggregate method (*T) Equal(other *metadata.Aggregate) bool
+		metadata.Aggregate method (*T) SameSchema(other *metadata.Aggregate) bool
 		metadata.Aggregate method (*T) Signature() string
 		metadata.Aggregate method (*T) ToCQL() (string, error)
 	type metadata.Column struct
@@ -1591,6 +1588,7 @@ package metadata
 		metadata.Column field Kind metadata.ColumnKind
 		metadata.Column field ClusteringOrder metadata.ColumnOrder
 		metadata.Column method (*T) Equal(other *metadata.Column) bool
+		metadata.Column method (*T) SameSchema(other *metadata.Column) bool
 	type metadata.ColumnKind uint8
 		metadata.ColumnKind method (T) String() string
 	const metadata.ColumnKindClusteringKey metadata.ColumnKind = 2
@@ -1631,18 +1629,21 @@ package metadata
 		metadata.Function field ArgumentNames []string
 		metadata.Function field CalledOnNullInput bool
 		metadata.Function method (*T) Equal(other *metadata.Function) bool
+		metadata.Function method (*T) SameSchema(other *metadata.Function) bool
 		metadata.Function method (*T) Signature() string
 		metadata.Function method (*T) ToCQL() (string, error)
 	type metadata.HostSnapshot struct
-		metadata.HostSnapshot field Address net/netip.AddrPort
-		metadata.HostSnapshot field RPCAddress net/netip.AddrPort
-		metadata.HostSnapshot field BroadcastAddress net/netip.Addr
+		metadata.HostSnapshot field Node cql.Node
+		metadata.HostSnapshot field HostID cql.UUID
+		metadata.HostSnapshot field Address string
+		metadata.HostSnapshot field AddrPort net/netip.AddrPort
 		metadata.HostSnapshot field Datacenter string
 		metadata.HostSnapshot field Rack string
+		metadata.HostSnapshot field RPCAddress net/netip.AddrPort
+		metadata.HostSnapshot field BroadcastAddress net/netip.Addr
 		metadata.HostSnapshot field ReleaseVersion string
 		metadata.HostSnapshot field Shards uint32
 		metadata.HostSnapshot field ShardingIgnoreMSB uint8
-		metadata.HostSnapshot field HostID cql.UUID
 		metadata.HostSnapshot field SchemaVersion cql.UUID
 		metadata.HostSnapshot field Enabled bool
 		metadata.HostSnapshot field Connected bool
@@ -1728,8 +1729,8 @@ package metadata
 		metadata.Route method (T) Usable() bool
 		metadata.Route method (T) WithShardID(shard cql.Option[uint32]) metadata.Route
 	type metadata.SchemaDiff struct
-		metadata.SchemaDiff field Name string
-		metadata.SchemaDiff field Object metadata.ObjectKind
+		metadata.SchemaDiff field ObjectKind metadata.ObjectKind
+		metadata.SchemaDiff field Object string
 		metadata.SchemaDiff field Op metadata.DiffOp
 		metadata.SchemaDiff field Fields []string
 	func metadata.Signature(name string, argTypes ...string) string
@@ -1778,13 +1779,19 @@ package metadata
 		metadata.Table field PartitionKey []*metadata.Column
 		metadata.Table field ClusteringColumns []*metadata.Column
 		metadata.Table field OrderedColumns []*metadata.Column
-		metadata.Table field Flags []string
 		metadata.Table field Options metadata.TableOptions
 		metadata.Table field ID cql.UUID
 		metadata.Table field Version cql.UUID
+		metadata.Table field Flags metadata.TableFlags
 		metadata.Table method (*T) Equal(other *metadata.Table) bool
 		metadata.Table method (*T) SameSchema(other *metadata.Table) bool
 		metadata.Table method (*T) ToCQL() (string, error)
+	const metadata.TableCompound metadata.TableFlags = 1
+	const metadata.TableCounter metadata.TableFlags = 8
+	const metadata.TableDense metadata.TableFlags = 2
+	type metadata.TableFlags uint8
+		metadata.TableFlags method (T) Has(flag metadata.TableFlags) bool
+		metadata.TableFlags method (T) String() string
 	type metadata.TableOptions struct
 		metadata.TableOptions field Caching map[string]string
 		metadata.TableOptions field Compaction map[string]string
@@ -1797,17 +1804,18 @@ package metadata
 		metadata.TableOptions field Comment string
 		metadata.TableOptions field Partitioner string
 		metadata.TableOptions field PaxosGrace cql.Option[time.Duration]
-		metadata.TableOptions field GCGrace time.Duration
+		metadata.TableOptions field GCGrace cql.Option[time.Duration]
+		metadata.TableOptions field MaxIndexInterval cql.Option[int]
+		metadata.TableOptions field MinIndexInterval cql.Option[int]
+		metadata.TableOptions field ReadRepairChance cql.Option[float64]
+		metadata.TableOptions field BloomFilterFPChance cql.Option[float64]
+		metadata.TableOptions field DCLocalReadRepairChance cql.Option[float64]
+		metadata.TableOptions field CRCCheckChance cql.Option[float64]
 		metadata.TableOptions field MemtableFlushPeriod time.Duration
 		metadata.TableOptions field DefaultTTL time.Duration
-		metadata.TableOptions field MaxIndexInterval int
-		metadata.TableOptions field MinIndexInterval int
-		metadata.TableOptions field ReadRepairChance float64
-		metadata.TableOptions field BloomFilterFPChance float64
-		metadata.TableOptions field DCLocalReadRepairChance float64
-		metadata.TableOptions field CRCCheckChance float64
 		metadata.TableOptions field InMemory bool
 		metadata.TableOptions method (T) Equal(other metadata.TableOptions) bool
+	const metadata.TableSuper metadata.TableFlags = 4
 	type metadata.Target struct
 		metadata.Target field HostID cql.UUID
 		metadata.Target field ShardID cql.Option[uint32]
@@ -1824,6 +1832,7 @@ package metadata
 		metadata.Type field FieldNames []string
 		metadata.Type field FieldTypes []string
 		metadata.Type method (*T) Equal(other *metadata.Type) bool
+		metadata.Type method (*T) SameSchema(other *metadata.Type) bool
 		metadata.Type method (*T) ToCQL() (string, error)
 	type metadata.View struct
 		metadata.View field Columns map[string]*metadata.Column

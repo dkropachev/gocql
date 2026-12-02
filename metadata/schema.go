@@ -261,10 +261,6 @@ type Table struct {
 	// OrderedColumns lists the columns: the partition key, then the
 	// clustering columns, then the others.
 	OrderedColumns []*Column
-	// Flags holds the table's flags. The loader sets TableCompound on every
-	// table created without COMPACT STORAGE; the zero Flags, as a table
-	// built by hand leaves it, is such a table too. See TableFlags.
-	Flags TableFlags
 	// Options holds the table's options.
 	Options TableOptions
 	// ID is the table's UUID.
@@ -273,6 +269,10 @@ type Table struct {
 	// with every ALTER; it is the zero UUID on Cassandra. Equal compares it,
 	// SameSchema does not.
 	Version cql.UUID
+	// Flags holds the table's flags. The loader sets TableCompound on every
+	// table created without COMPACT STORAGE; the zero Flags, as a table
+	// built by hand leaves it, is such a table too. See TableFlags.
+	Flags TableFlags
 }
 
 // TableFlags is the set of flags the server reports for a table in
