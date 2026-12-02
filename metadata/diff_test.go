@@ -1,0 +1,155 @@
+// Copyright 2026 The Gocql Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license.
+
+package metadata_test
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/metadata"
+)
+
+// diffKeyspace builds a keyspace named name whose objects name it in their
+// Keyspace fields, as a loaded keyspace's do.
+func diffKeyspace(name string) *metadata.Keyspace {
+	id := &metadata.Column{Keyspace: name, Table: "events", Name: "id", Type: "int", Kind: metadata.ColumnKindPartitionKey}
+	body := &metadata.Column{Keyspace: name, Table: "events", Name: "body", Type: "text", Kind: metadata.ColumnKindRegular}
+	add := &metadata.Function{Keyspace: name, Name: "add", ArgumentTypes: []string{"int", "int"}, ReturnType: "int", Language: "lua", Body: "return a+b"}
+	return &metadata.Keyspace{
+		Name:          name,
+		DurableWrites: true,
+		Replication:   metadata.Replication{Class: "NetworkTopologyStrategy", Options: map[string]string{"dc1": "3"}},
+		Tables: map[string]*metadata.Table{"events": {
+			Keyspace: name, Name: "events", ID: cql.UUID{1},
+			Columns:      map[string]*metadata.Column{"id": id, "body": body},
+			PartitionKey: []*metadata.Column{id}, OrderedColumns: []*metadata.Column{id, body},
+			Options:    metadata.TableOptions{Comment: "c"},
+			Extensions: map[string][]byte{"x": {1}},
+		}},
+		Types:      map[string]*metadata.Type{"addr": {Keyspace: name, Name: "addr", FieldNames: []string{"zip"}, FieldTypes: []string{"int"}}},
+		Functions:  map[string]*metadata.Function{"add(int,int)": add},
+		Aggregates: map[string]*metadata.Aggregate{"total(int)": {Keyspace: name, Name: "total", ArgumentTypes: []string{"int"}, StateType: "int", StateFunc: cql.Some(*add)}},
+		Indexes:    map[string]*metadata.Index{"by_body": {Keyspace: name, Name: "by_body", Table: "events", Target: "body", Kind: metadata.IndexKindComposites}},
+		Views:      map[string]*metadata.View{"mv": {Keyspace: name, Name: "mv", BaseTable: "events", Columns: map[string]*metadata.Column{"id": {Keyspace: name, Table: "mv", Name: "id", Type: "int"}}}},
+	}
+}
+
+// TestSameSchemaIgnoresContainingKeyspace checks that SameSchema matches the
+// same objects in keyspaces of other names, which Equal tells apart, and
+// that Keyspace.SameSchema still compares the keyspace's own name.
+func TestSameSchemaIgnoresContainingKeyspace(t *testing.T) {
+	t.Parallel()
+	app, staging := diffKeyspace("app"), diffKeyspace("staging")
+	if !app.Tables["events"].SameSchema(staging.Tables["events"]) || app.Tables["events"].Equal(staging.Tables["events"]) {
+		t.Error("Table: SameSchema must ignore the keyspace name, Equal compare it")
+	}
+	if !app.Views["mv"].SameSchema(staging.Views["mv"]) || app.Views["mv"].Equal(staging.Views["mv"]) {
+		t.Error("View: SameSchema must ignore the keyspace name, Equal compare it")
+	}
+	if !app.Indexes["by_body"].SameSchema(staging.Indexes["by_body"]) || app.Indexes["by_body"].Equal(staging.Indexes["by_body"]) {
+		t.Error("Index: SameSchema must ignore the keyspace name, Equal compare it")
+	}
+	if app.SameSchema(staging) {
+		t.Error("Keyspace.SameSchema matched keyspaces of other names")
+	}
+	staging.Name = "app"
+	if !app.SameSchema(staging) || app.Equal(staging) {
+		t.Error("Keyspace: SameSchema must ignore the objects' Keyspace fields, Equal compare them")
+	}
+}
+
+// TestReplicationEqual checks Replication.Equal, which compares every field
+// and treats nil options as empty.
+func TestReplicationEqual(t *testing.T) {
+	t.Parallel()
+	r := metadata.Replication{Class: "SimpleStrategy", Options: map[string]string{"replication_factor": "3"}, InitialTablets: 4, TabletBased: true, Consistency: cql.Some(metadata.ConsistencyGlobal)}
+	if !r.Equal(r) || !(metadata.Replication{}).Equal(metadata.Replication{Options: map[string]string{}}) {
+		t.Fatal("Equal rejected equal replications")
+	}
+	for name, mutate := range map[string]func(*metadata.Replication){
+		"Class":          func(r *metadata.Replication) { r.Class = "x" },
+		"Options":        func(r *metadata.Replication) { r.Options = map[string]string{"replication_factor": "1"} },
+		"InitialTablets": func(r *metadata.Replication) { r.InitialTablets = 8 },
+		"TabletBased":    func(r *metadata.Replication) { r.TabletBased = false },
+		"Consistency":    func(r *metadata.Replication) { r.Consistency = cql.Option[metadata.ConsistencyMode]{} },
+	} {
+		other := r
+		mutate(&other)
+		if r.Equal(other) {
+			t.Errorf("Equal ignored %s", name)
+		}
+	}
+}
+
+// TestDiff checks that Diff reports created, dropped and changed objects in
+// order, with the fields that differ, and that its options leave out the
+// keyspace name, options and extensions.
+func TestDiff(t *testing.T) {
+	t.Parallel()
+	a := diffKeyspace("app")
+	if got := metadata.Diff(a, diffKeyspace("app"), metadata.DiffOptions{}); got != nil {
+		t.Fatalf("Diff of equal keyspaces = %+v", got)
+	}
+	if got := metadata.Diff(nil, nil, metadata.DiffOptions{}); got != nil {
+		t.Fatalf("Diff(nil, nil) = %+v", got)
+	}
+	if got := metadata.Diff(nil, a, metadata.DiffOptions{}); !reflect.DeepEqual(got, []metadata.SchemaDiff{{Object: metadata.ObjectKeyspace, Name: "app", Op: metadata.DiffCreated}}) {
+		t.Fatalf("Diff(nil, a) = %+v", got)
+	}
+	if got := metadata.Diff(a, nil, metadata.DiffOptions{}); !reflect.DeepEqual(got, []metadata.SchemaDiff{{Object: metadata.ObjectKeyspace, Name: "app", Op: metadata.DiffDropped}}) {
+		t.Fatalf("Diff(a, nil) = %+v", got)
+	}
+
+	staging := diffKeyspace("staging")
+	if got := metadata.Diff(a, staging, metadata.DiffOptions{IgnoreKeyspaceName: true}); got != nil {
+		t.Fatalf("Diff ignoring the keyspace name = %+v", got)
+	}
+	if got := metadata.Diff(a, staging, metadata.DiffOptions{}); !reflect.DeepEqual(got, []metadata.SchemaDiff{{Object: metadata.ObjectKeyspace, Name: "staging", Op: metadata.DiffChanged, Fields: []string{"Name"}}}) {
+		t.Fatalf("Diff of keyspaces of other names = %+v", got)
+	}
+
+	b := diffKeyspace("app")
+	b.Replication.Options = map[string]string{"dc1": "1"}
+	b.DurableWrites = false
+	events := b.Tables["events"]
+	events.ID = cql.UUID{9} // identity is not compared
+	events.Columns["body"] = &metadata.Column{Keyspace: "app", Table: "events", Name: "body", Type: "blob", Kind: metadata.ColumnKindRegular}
+	events.Columns["extra"] = &metadata.Column{Keyspace: "app", Table: "events", Name: "extra", Type: "int", Kind: metadata.ColumnKindRegular}
+	events.OrderedColumns = []*metadata.Column{events.PartitionKey[0], events.Columns["body"], events.Columns["extra"]}
+	events.Options.Comment = "d"
+	events.Extensions = nil
+	b.Types["addr"].FieldTypes = []string{"text"}
+	delete(b.Views, "mv")
+	b.Tables["new"] = &metadata.Table{Name: "new"}
+	b.Indexes["by_body"].Target = "id"
+	b.Functions = map[string]*metadata.Function{"add": {Keyspace: "app", Name: "add", ArgumentTypes: []string{"int", "int"}, ReturnType: "bigint", Language: "lua", Body: "return a+b"}}
+	b.Aggregates["total(int)"].InitCond = "0"
+	want := []metadata.SchemaDiff{
+		{Object: metadata.ObjectKeyspace, Name: "app", Op: metadata.DiffChanged, Fields: []string{"Replication", "DurableWrites"}},
+		{Object: metadata.ObjectType, Name: "addr", Op: metadata.DiffChanged, Fields: []string{"FieldTypes"}},
+		{Object: metadata.ObjectTable, Name: "events", Op: metadata.DiffChanged, Fields: []string{"Columns[body]", "Columns[extra]", "OrderedColumns", "Options", "Extensions"}},
+		{Object: metadata.ObjectTable, Name: "new", Op: metadata.DiffCreated},
+		{Object: metadata.ObjectView, Name: "mv", Op: metadata.DiffDropped},
+		{Object: metadata.ObjectIndex, Name: "by_body", Op: metadata.DiffChanged, Fields: []string{"Target"}},
+		{Object: metadata.ObjectFunction, Name: "add(int,int)", Op: metadata.DiffChanged, Fields: []string{"ReturnType"}},
+		{Object: metadata.ObjectAggregate, Name: "total(int)", Op: metadata.DiffChanged, Fields: []string{"InitCond"}},
+	}
+	if got := metadata.Diff(a, b, metadata.DiffOptions{}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Diff =\n%+v\nwant\n%+v", got, want)
+	}
+	want[2].Fields = []string{"Columns[body]", "Columns[extra]", "OrderedColumns"}
+	if got := metadata.Diff(a, b, metadata.DiffOptions{IgnoreOptions: true, IgnoreExtensions: true}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Diff ignoring options and extensions =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// TestTableOptionsEqualValue checks that TableOptions.Equal takes values.
+func TestTableOptionsEqualValue(t *testing.T) {
+	t.Parallel()
+	a := metadata.TableOptions{Comment: "c", Caching: map[string]string{}}
+	if !a.Equal(metadata.TableOptions{Comment: "c"}) || a.Equal(metadata.TableOptions{}) {
+		t.Error("TableOptions.Equal compared wrongly")
+	}
+}

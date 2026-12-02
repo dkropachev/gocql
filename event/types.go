@@ -22,7 +22,12 @@ const (
 	KindUnknown Kind = iota
 	// KindTopology reports a node joining or leaving the cluster, and, with
 	// ChangeTopologyComplete, that the topology Incomplete Topology events
-	// lacked is published.
+	// lacked is published. A ring refresh, periodic, after a control
+	// reconnect or gocql.Session.RefreshMetadata's, that adds or removes a
+	// host in the published snapshot delivers ChangeNewNode or
+	// ChangeRemovedNode of it too, so a change whose server event was lost,
+	// or that config.Metadata.IgnoreEvents turned off, still arrives; a
+	// change both report is delivered once.
 	KindTopology
 	// KindStatus reports a node going up or down, as the server reports it.
 	// The session acts on it, unless config.Metadata.IgnoreEvents takes status
@@ -44,7 +49,12 @@ const (
 	// new, and ChangeSchemaRefreshed for one whose schema it found changed.
 	KindSchema
 	// KindControl reports that the control connection reconnected to
-	// another host.
+	// another host. Server events sent while it was down are lost: once the
+	// session has reloaded the topology and the schema over the new
+	// connection, and delivered the Topology and Schema events of what that
+	// reload found, every subscription receives a KindOverflow event with
+	// ChangeControlResync, after which reading Session.Metadata again
+	// catches up.
 	KindControl
 	// KindClientRoute reports a change of the cluster's client routes.
 	KindClientRoute
@@ -57,7 +67,8 @@ const (
 	KindPool
 	// KindOverflow reports that events were lost: the subscription's queue
 	// overflowed (ChangeResync), the session dropped server events it could
-	// not process in time (ChangeControlResync), or it failed to publish a
+	// not process in time or the control connection reconnected
+	// (ChangeControlResync), or it failed to publish a
 	// metadata change (ChangePublicationResync). The subscription stays
 	// open; read Session.Metadata again to catch up. A Filter's Kinds do not
 	// name it: every subscription receives Overflow events.
@@ -96,9 +107,11 @@ func (k Kind) String() string {
 type Change string
 
 const (
-	// ChangeNewNode is a Topology event for a node that joined the cluster.
+	// ChangeNewNode is a Topology event for a node that joined the cluster,
+	// as the server reports it or a ring refresh finds it.
 	ChangeNewNode Change = "NEW_NODE"
-	// ChangeRemovedNode is a Topology event for a node that left the cluster.
+	// ChangeRemovedNode is a Topology event for a node that left the
+	// cluster, as the server reports it or a ring refresh finds it.
 	ChangeRemovedNode Change = "REMOVED_NODE"
 	// ChangeMovedNode is a Topology event for a node that moved its tokens.
 	ChangeMovedNode Change = "MOVED_NODE"
@@ -135,7 +148,8 @@ const (
 	// refresh, gocql.Session.RefreshSchema or RefreshMetadata, published a
 	// changed schema of Keyspace: a snapshot of its Generation or later
 	// holds it. It names no object, as ObjectKind and Object are empty:
-	// compare the keyspace with an earlier snapshot's to find what changed.
+	// metadata.Diff of the keyspace of an earlier snapshot and of a snapshot
+	// of the event's Generation or later lists what changed.
 	// The change may also have a server event of its own, delivered apart.
 	// A Filter.Keyspace selects it as it selects the keyspace's other Schema
 	// events.
@@ -154,9 +168,12 @@ const (
 	// whatever its Filter.
 	ChangeResync Change = "RESYNC"
 	// ChangeControlResync is an Overflow event sent, to every subscription,
-	// when the session dropped server events it could not process in time.
-	// The session then reloads the topology and the schema on its own, so a
-	// later snapshot catches up.
+	// when the session dropped server events it could not process in time,
+	// and after the control connection reconnected, since the server events
+	// sent while it was down are lost. For dropped events, the session then
+	// reloads the topology and the schema on its own, so a later snapshot
+	// catches up; after a reconnect it has reloaded them already, and
+	// retries a reload that failed.
 	ChangeControlResync Change = "CONTROL_RESYNC"
 	// ChangePublicationResync is an Overflow event sent, to every
 	// subscription, when the session fails to publish a metadata change, in
@@ -172,7 +189,12 @@ type ObjectKind string
 const (
 	// ObjectKeyspace is a keyspace change.
 	ObjectKeyspace ObjectKind = "KEYSPACE"
-	// ObjectTable is a table change.
+	// ObjectTable is a table change. It may also be a materialized view
+	// change: the server reports a view as a table, and the driver names it
+	// ObjectView only when a snapshot holds the view. A view change arrives
+	// as ObjectTable under metadata.ModeReplication or metadata.ModeNone, for a
+	// keyspace config.Metadata.Keyspaces leaves out, and in an Incomplete
+	// event whose snapshot does not hold the view yet.
 	ObjectTable ObjectKind = "TABLE"
 	// ObjectView is a materialized view change. The server reports a view as
 	// a table; the driver names it a view when the metadata snapshot of the

@@ -297,7 +297,14 @@ func (s *Session) Wait(ctx context.Context) error { return s.internal().Wait(ctx
 // Closed reports whether session shutdown has started.
 func (s *Session) Closed() bool { return s.internal().Closed() }
 
-// Metadata returns the current immutable cluster metadata snapshot.
+// Metadata returns the current cluster metadata snapshot. It never returns
+// nil from a connected session, also after Close, when it keeps returning
+// the last snapshot published; a zero Session returns nil, which, as a nil
+// *metadata.Snapshot, knows no cluster. It is cheap: it copies nothing,
+// returning the session's immutable snapshot, which the lookups then copy
+// from. Two calls may return different snapshots, since the session
+// publishes a new one for every change, so hold one snapshot for a group of
+// lookups that must agree, such as a table and its keyspace's replication.
 func (s *Session) Metadata() *metadata.Snapshot { return s.internal().Metadata().Public() }
 
 // Defaults returns the session's execution defaults
@@ -495,9 +502,11 @@ func (s *Session) WaitMetadata(ctx context.Context, pred func(*metadata.Snapshot
 // found the queue full; the subscription stays open, and reading
 // Session.Metadata again catches up.
 //
-// A filter whose Kinds name a kind config.Metadata.IgnoreEvents turned off
-// fails with a cql.ValidationError, since the session never receives such
-// an event, and so does one whose Kinds name KindOverflow, which every
+// A filter whose Kinds name event.KindStatus while
+// config.Metadata.IgnoreEvents turns status events off fails with a
+// cql.ValidationError, since the session never receives such an event; the
+// other kinds IgnoreEvents takes are still raised by the driver's own
+// refreshes. So does a filter whose Kinds name KindOverflow, which every
 // subscription receives, one whose Keyspace is set while its non-empty
 // Kinds leave out KindSchema, the only kind Keyspace narrows, and one whose
 // Capacity is negative or above 65536.
@@ -506,7 +515,16 @@ func (s *Session) WaitMetadata(ctx context.Context, pred func(*metadata.Snapshot
 // whose schema their publication changed, since no server event may report
 // what they found: event.ChangeDropped or event.ChangeCreated of
 // event.ObjectKeyspace for a keyspace dropped or added, and
-// event.ChangeSchemaRefreshed for one changed.
+// event.ChangeSchemaRefreshed for one changed; metadata.Diff finds what
+// changed in it. Every ring refresh, periodic, after a control reconnect or
+// RefreshMetadata's, delivers a Topology event of each host it found added
+// (event.ChangeNewNode) or removed (event.ChangeRemovedNode), so a change
+// whose server event was lost, or that IgnoreEvents turned off, reaches
+// subscribers too; a change a server event reported is delivered once. After
+// the control connection reconnects and reloads the metadata, every
+// subscription receives a KindOverflow event with
+// event.ChangeControlResync, since server events may have been lost while
+// it was down.
 //
 // The subscription's Events channel closes when the subscription is closed
 // and when the session shuts down; event.Subscription.Err then reports

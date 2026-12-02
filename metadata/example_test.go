@@ -67,3 +67,29 @@ func ExampleKeyspace_SameSchema() {
 	// differs: events
 	// CREATE TABLE app.events (
 }
+
+// A subscriber that receives event.ChangeSchemaRefreshed finds what changed
+// with Diff: the keyspace of the snapshot it last read against that of a
+// snapshot of the event's Generation or later.
+func ExampleDiff() {
+	before := &metadata.Keyspace{
+		Name:   "app",
+		Tables: map[string]*metadata.Table{"events": {Keyspace: "app", Name: "events", Options: metadata.TableOptions{Comment: "v1"}}},
+	}
+	after := &metadata.Keyspace{
+		Name: "app",
+		Tables: map[string]*metadata.Table{
+			"events": {Keyspace: "app", Name: "events", Options: metadata.TableOptions{Comment: "v2"}},
+			"audit":  {Keyspace: "app", Name: "audit"},
+		},
+	}
+	for _, d := range metadata.Diff(before, after, metadata.DiffOptions{}) {
+		fmt.Println(d.Op, d.Object, d.Name, d.Fields)
+	}
+	// Options changed by an operator are no schema change to this check.
+	fmt.Println(len(metadata.Diff(before, after, metadata.DiffOptions{IgnoreOptions: true})))
+	// Output:
+	// CREATED TABLE audit []
+	// CHANGED TABLE events [Options]
+	// 1
+}

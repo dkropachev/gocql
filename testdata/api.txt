@@ -1570,6 +1570,20 @@ package metadata
 	const metadata.ConsistencyEventual metadata.ConsistencyMode = "eventual"
 	const metadata.ConsistencyGlobal metadata.ConsistencyMode = "global"
 	type metadata.ConsistencyMode string
+	type metadata.Coverage uint8
+		metadata.Coverage method (T) String() string
+	const metadata.CoverageFull metadata.Coverage = 2
+	const metadata.CoverageNone metadata.Coverage = 0
+	const metadata.CoverageReplication metadata.Coverage = 1
+	func metadata.Diff(a *metadata.Keyspace, b *metadata.Keyspace, opts metadata.DiffOptions) []metadata.SchemaDiff
+	const metadata.DiffChanged metadata.DiffOp = "CHANGED"
+	const metadata.DiffCreated metadata.DiffOp = "CREATED"
+	const metadata.DiffDropped metadata.DiffOp = "DROPPED"
+	type metadata.DiffOp string
+	type metadata.DiffOptions struct
+		metadata.DiffOptions field IgnoreKeyspaceName bool
+		metadata.DiffOptions field IgnoreOptions bool
+		metadata.DiffOptions field IgnoreExtensions bool
 	type metadata.Function struct
 		metadata.Function field Keyspace string
 		metadata.Function field Name string
@@ -1646,6 +1660,14 @@ package metadata
 	const metadata.ModeNone metadata.Mode = 2
 	const metadata.ModeReplication metadata.Mode = 1
 	func metadata.Name(cqlIdent string) string
+	const metadata.ObjectAggregate metadata.ObjectKind = "AGGREGATE"
+	const metadata.ObjectFunction metadata.ObjectKind = "FUNCTION"
+	const metadata.ObjectIndex metadata.ObjectKind = "INDEX"
+	const metadata.ObjectKeyspace metadata.ObjectKind = "KEYSPACE"
+	type metadata.ObjectKind string
+	const metadata.ObjectTable metadata.ObjectKind = "TABLE"
+	const metadata.ObjectType metadata.ObjectKind = "TYPE"
+	const metadata.ObjectView metadata.ObjectKind = "VIEW"
 	type metadata.Replica struct
 		metadata.Replica field Host metadata.HostSnapshot
 		metadata.Replica field ShardID cql.Option[uint32]
@@ -1656,6 +1678,7 @@ package metadata
 		metadata.Replication field Consistency cql.Option[metadata.ConsistencyMode]
 		metadata.Replication field InitialTablets int
 		metadata.Replication field TabletBased bool
+		metadata.Replication method (T) Equal(other metadata.Replication) bool
 		metadata.Replication method (T) Factor(dc string) (int, bool)
 	type metadata.Route struct
 		metadata.Route method (T) Datacenter() string
@@ -1667,16 +1690,24 @@ package metadata
 		metadata.Route method (T) Target() metadata.Target
 		metadata.Route method (T) Usable() bool
 		metadata.Route method (T) WithShardID(shard cql.Option[uint32]) metadata.Route
+	type metadata.SchemaDiff struct
+		metadata.SchemaDiff field Name string
+		metadata.SchemaDiff field Object metadata.ObjectKind
+		metadata.SchemaDiff field Op metadata.DiffOp
+		metadata.SchemaDiff field Fields []string
 	func metadata.Signature(name string, argTypes ...string) string
 	type metadata.Snapshot struct
 		metadata.Snapshot method (*T) Aggregate(keyspace string, name string, args ...string) (*metadata.Aggregate, bool)
 		metadata.Snapshot method (*T) AggregateBySignature(keyspace string, sig string) (*metadata.Aggregate, bool)
 		metadata.Snapshot method (*T) AggregateSignatures(keyspace string) []string
+		metadata.Snapshot method (*T) AggregatesNamed(keyspace string, name string) []*metadata.Aggregate
 		metadata.Snapshot method (*T) ClusterName() string
 		metadata.Snapshot method (*T) ColumnType(keyspace string, table string, column string) (cql.DataType, error)
+		metadata.Snapshot method (*T) Coverage(keyspace string) metadata.Coverage
 		metadata.Snapshot method (*T) Function(keyspace string, name string, args ...string) (*metadata.Function, bool)
 		metadata.Snapshot method (*T) FunctionBySignature(keyspace string, sig string) (*metadata.Function, bool)
 		metadata.Snapshot method (*T) FunctionSignatures(keyspace string) []string
+		metadata.Snapshot method (*T) FunctionsNamed(keyspace string, name string) []*metadata.Function
 		metadata.Snapshot method (*T) Generation() uint64
 		metadata.Snapshot method (*T) Host(id cql.UUID) (metadata.HostSnapshot, bool)
 		metadata.Snapshot method (*T) HostByAddr(addr net/netip.AddrPort) (metadata.HostSnapshot, bool)
@@ -1686,13 +1717,12 @@ package metadata
 		metadata.Snapshot method (*T) IndexNames(keyspace string) []string
 		metadata.Snapshot method (*T) Keyspace(name string) (*metadata.Keyspace, bool)
 		metadata.Snapshot method (*T) KeyspaceNames() []string
-		metadata.Snapshot method (*T) Loads(keyspace string) bool
 		metadata.Snapshot method (*T) Locality() (datacenter string, rack string)
 		metadata.Snapshot method (*T) Mode() metadata.Mode
+		metadata.Snapshot method (*T) ParseType(keyspace string, schemaType string) (cql.DataType, error)
 		metadata.Snapshot method (*T) PartitionReplicas(keyspace string, table string, key ...cql.Value) ([]metadata.Replica, error)
 		metadata.Snapshot method (*T) Replicas(keyspace string, table string, token int64) ([]metadata.Replica, error)
 		metadata.Snapshot method (*T) Replication(keyspace string) (metadata.Replication, bool)
-		metadata.Snapshot method (*T) SchemaLoaded(keyspace string) bool
 		metadata.Snapshot method (*T) Table(keyspace string, name string) (*metadata.Table, bool)
 		metadata.Snapshot method (*T) TableIndexes(keyspace string, table string) []*metadata.Index
 		metadata.Snapshot method (*T) TableNames(keyspace string) []string
@@ -1740,7 +1770,7 @@ package metadata
 		metadata.TableOptions field DCLocalReadRepairChance float64
 		metadata.TableOptions field CRCCheckChance float64
 		metadata.TableOptions field InMemory bool
-		metadata.TableOptions method (*T) Equal(other *metadata.TableOptions) bool
+		metadata.TableOptions method (T) Equal(other metadata.TableOptions) bool
 	type metadata.Target struct
 		metadata.Target field HostID cql.UUID
 		metadata.Target field ShardID cql.Option[uint32]

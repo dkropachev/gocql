@@ -2121,8 +2121,11 @@ func (m *Snapshot) IndexNames(keyspace string) []string // sorted names
 func (m *Snapshot) TableIndexes(keyspace, table string) []*Index // sorted by name, copies only them
 func (m *Snapshot) TableViews(keyspace, table string) []*View // sorted by name, copies only them
 func (m *Snapshot) Mode() Mode
-func (m *Snapshot) SchemaLoaded(keyspace string) bool // ModeFull and the keyspace held: a failed lookup means absent
-func (m *Snapshot) Loads(keyspace string) bool // mode and config.Metadata.Keyspaces load it, held or not
+func (m *Snapshot) Coverage(keyspace string) Coverage // CoverageNone, CoverageReplication or CoverageFull: what the mode and config.Metadata.Keyspaces load, held or not
+func (m *Snapshot) ParseType(keyspace, schemaType string) (cql.DataType, error) // any schema type of keyspace, UDTs resolved, without copying it
+func (m *Snapshot) FunctionsNamed(keyspace, name string) []*Function
+func (m *Snapshot) AggregatesNamed(keyspace, name string) []*Aggregate
+func Diff(a, b *Keyspace, opts DiffOptions) []SchemaDiff // DiffOptions{IgnoreKeyspaceName, IgnoreOptions, IgnoreExtensions}; SchemaDiff{Name, Object, Op, Fields}
 func (m *Snapshot) FunctionBySignature(keyspace, sig string) (*Function, bool) // sig as FunctionSignatures lists it
 func (m *Snapshot) AggregateBySignature(keyspace, sig string) (*Aggregate, bool)
 func Signature(name string, argTypes ...string) string // "merge(map<text,int>,int)", the key of a function or aggregate
@@ -2178,7 +2181,7 @@ func (r Route) WithShardID(shard cql.Option[uint32]) Route
 // compares IDs and schema versions (Table.Version, View.Version: ScyllaDB's,
 // zero on Cassandra) and compares CQL type text ignoring spaces outside quoted
 // names; TableOptions hold no identity. Keyspace, Table, View and Index have
-// SameSchema, which ignores IDs and versions. HostSnapshot.SchemaVersion is
+// SameSchema, which ignores IDs, versions and the containing keyspace's name. HostSnapshot.SchemaVersion is
 // read with the topology and goes stale after DDL; AwaitSchemaAgreement returns
 // the agreed version. TableOptions.GCGrace, MemtableFlushPeriod, DefaultTTL
 // and PaxosGrace are time.Duration; TombstoneGC, PerPartitionRateLimit and

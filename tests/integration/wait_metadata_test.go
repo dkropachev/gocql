@@ -29,7 +29,7 @@ func TestWaitMetadata(t *testing.T) {
 
 	keyspace := ""
 	for _, name := range session.Metadata().KeyspaceNames() {
-		if session.Metadata().SchemaLoaded(name) && name != "system" {
+		if _, ok := session.Metadata().Replication(name); ok && session.Metadata().Coverage(name) == metadata.CoverageFull && name != "system" {
 			keyspace = name
 			break
 		}

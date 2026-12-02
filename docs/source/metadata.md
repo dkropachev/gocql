@@ -33,8 +33,9 @@ a keyspace.
 Functions and aggregates are overloaded, so they are keyed by signature, the
 name and the argument types without the spaces outside quoted names, such
 as `add(int,int)`. `Function(ks, name, argTypes...)` finds one overload,
-whatever the spaces in the types, `metadata.Keyspace.FunctionsNamed` lists
-them all, and `metadata.Function.Signature` and
+whatever the spaces in the types, `Snapshot.FunctionsNamed(ks, name)` and
+`metadata.Keyspace.FunctionsNamed` list them all (`AggregatesNamed` for
+aggregates), and `metadata.Function.Signature` and
 `metadata.Aggregate.Signature` return the key. `metadata.Signature(name,
 argTypes...)` builds one, as from a function Schema event's `Object` and
 `ArgumentTypes`, and `Snapshot.FunctionBySignature(ks, sig)` and
@@ -42,6 +43,27 @@ argTypes...)` builds one, as from a function Schema event's `Object` and
 `FunctionSignatures` lists, names. `metadata.Keyspace.Equal` and
 `SameSchema` match functions and aggregates by `Signature`, so a keyspace
 built by hand under other keys compares as the driver's would.
+
+`SameSchema` compares structure: it ignores table and view IDs and schema
+versions, and the `Keyspace` field of every object, which names the keyspace
+holding it, so the same table in keyspaces of other names matches.
+`metadata.Diff(a, b, metadata.DiffOptions{})` lists what differs between two
+keyspaces: each created, dropped or changed object, with the fields that
+changed. `DiffOptions` leaves out the keyspace name (`IgnoreKeyspaceName`),
+table and view options (`IgnoreOptions`) and raw extensions
+(`IgnoreExtensions`):
+
+```go
+before, _ := session.Metadata().Keyspace("app") // kept from before the change
+after, _ := session.Metadata().Keyspace("app")
+for _, d := range metadata.Diff(before, after, metadata.DiffOptions{IgnoreOptions: true}) {
+	fmt.Println(d.Op, d.Object, d.Name, d.Fields) // CHANGED TABLE events [Columns[body]]
+}
+```
+
+`Snapshot.ParseType(ks, schemaType)` parses any schema type of a keyspace,
+such as a field type of a user-defined type or a function argument type,
+without copying the keyspace.
 
 `Keyspace.ToCQL` and the `ToCQL` of each object build the statements that
 recreate it; on ScyllaDB, `Keyspace.ServerCQL` returns the server's own
@@ -79,12 +101,24 @@ and underscores, such as a quoted identifier.
 keyspaces; `Build` adds the session keyspace (`WithKeyspace`) to a non-empty
 list, so its tables still route to their replicas. A lookup that reports false therefore cannot by itself tell an
 object that does not exist from one the session does not load.
-`Snapshot.SchemaLoaded(ks)` is true when the snapshot holds the whole schema
-of the keyspace, so that a failed `Table` lookup in it means the table did
-not exist when the snapshot was taken; `Snapshot.Mode` returns the mode.
-`Snapshot.Loads(ks)` is true when the mode and `config.Metadata.Keyspaces`
-load the keyspace, so that a failed `Keyspace` lookup means it did not
-exist rather than that the session leaves it out.
+`Snapshot.Coverage(ks)` tells how much of a keyspace the session loads,
+whether or not it exists: `metadata.CoverageNone` under `ModeNone` or for a
+keyspace `config.Metadata.Keyspaces` leaves out, `metadata.CoverageReplication`
+under `ModeReplication`, and `metadata.CoverageFull` under `ModeFull`. Above
+`CoverageNone`, `Snapshot.Replication(ks)` reports whether the keyspace
+exists, and under `CoverageFull` a failed `Table` lookup in a keyspace that
+exists means the table did not exist when the snapshot was taken:
+
+```go
+m := session.Metadata()
+if m.Coverage("app") == metadata.CoverageFull {
+	if _, ok := m.Replication("app"); !ok {
+		// no such keyspace
+	} else if _, ok := m.Table("app", "events"); !ok {
+		// no such table
+	}
+}
+```
 
 ## Snapshot versus live state
 
@@ -142,7 +176,8 @@ and at most 65536. When the queue is full, the queued events are discarded
 and one `event.KindOverflow` event takes their place, with
 `event.ChangeResync`. The session also sends Overflow events of its own:
 `event.ChangeControlResync` when it dropped server events it could not
-process in time, and `event.ChangePublicationResync` when it failed to
+process in time and after the control connection reconnected, since server
+events sent while it was down are lost, and `event.ChangePublicationResync` when it failed to
 publish a metadata change. Every subscription receives Overflow events,
 whatever its filter. The subscription stays open; read `Session.Metadata`
 again to catch up.
@@ -206,5 +241,13 @@ delivers a Schema event of the keyspace, so subscribers see changes no
 server event reported: `event.ChangeDropped` with `event.ObjectKeyspace`
 for a keyspace the refresh found dropped, `event.ChangeCreated` for one it
 found new, and `event.ChangeSchemaRefreshed`, which names no object, for
-one whose schema it found changed. A server event of the same change may
-arrive as well.
+one whose schema it found changed; `metadata.Diff` of the keyspace before
+and after lists what changed. A server event of the same change may arrive
+as well.
+
+Every ring refresh, periodic, after a control reconnect or
+`RefreshMetadata`'s, delivers a Topology event of each host it found added
+(`event.ChangeNewNode`) or removed (`event.ChangeRemovedNode`), with the
+host's ID, datacenter and rack, so a node change whose server event was lost
+or turned off still arrives. A change that both a server event and a refresh
+report is delivered once.

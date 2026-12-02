@@ -163,7 +163,9 @@ func newSessionCommonWithRuntime(cfg InternalClusterSettings, typedConfig *implS
 	s.privateStorage.InternalNodeEvents.InternalResync = resync
 	s.privateStorage.InternalHostSource = &InternalRingDescriber{InternalCfg: &s.privateStorage.InternalCfg, InternalLogger: s.privateStorage.InternalLogger}
 	s.privateStorage.InternalRingRefresher = debounce.NewRefreshDebouncer(debounce.RingRefreshDebounceTime, func() error {
+		prev := s.Metadata()
 		err := s.refreshRing()
+		s.publishV2TopologyEvents(prev)
 		s.afterRingRefresh(err)
 		return err
 	})

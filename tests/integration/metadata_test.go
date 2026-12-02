@@ -195,6 +195,16 @@ func TestMetadata(t *testing.T) {
 			case <-time.After(30 * time.Second):
 				t.Fatal("timeout waiting for control reconnect event")
 			}
+			// Once the reconnect reloaded the metadata, every subscription
+			// is told that server events may have been lost.
+			select {
+			case ev := <-sub.Events():
+				if ev.Kind != event.KindOverflow || ev.Change != event.ChangeControlResync {
+					t.Fatalf("event after the reconnect: %+v, want a ChangeControlResync", ev)
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatal("timeout waiting for the control resync after a reconnect")
+			}
 		})
 		// WARNING: This test must NOT use t.Parallel(). It listens for schema events
 		// and concurrent DDL from parallel tests could cause spurious matches.

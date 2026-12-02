@@ -45,10 +45,10 @@ func TestUnwrapRing(t *testing.T) {
 	}
 }
 
-// TestSnapshotLoads checks that Loads follows the mode and the keyspace
-// filter, whether or not the snapshot holds the keyspace, and that the
-// placement clone keeps the filter.
-func TestSnapshotLoads(t *testing.T) {
+// TestSnapshotCoverage checks that Coverage follows the mode and the
+// keyspace filter, whether or not the snapshot holds the keyspace, and that
+// the placement clone keeps the filter.
+func TestSnapshotCoverage(t *testing.T) {
 	t.Parallel()
 	all := NewMetadataSnapshot(SnapshotState{InternalMode: metadata.ModeReplication})
 	filtered := NewMetadataSnapshot(SnapshotState{InternalKeyspaceFilter: []string{"app"}})
@@ -56,21 +56,22 @@ func TestSnapshotLoads(t *testing.T) {
 	cases := []struct {
 		m        *MetadataSnapshot
 		keyspace string
-		want     bool
+		want     metadata.Coverage
 	}{
-		{all, "anything", true},
-		{filtered, "app", true},
-		{filtered, "other", false},
-		{InternalClonePlacementSnapshot(filtered), "other", false},
-		{none, "app", false},
-		{nil, "app", false},
+		{all, "anything", metadata.CoverageReplication},
+		{filtered, "app", metadata.CoverageFull},
+		{filtered, "other", metadata.CoverageNone},
+		{InternalClonePlacementSnapshot(filtered), "other", metadata.CoverageNone},
+		{InternalClonePlacementSnapshot(filtered), "app", metadata.CoverageFull},
+		{none, "app", metadata.CoverageNone},
+		{nil, "app", metadata.CoverageNone},
 	}
 	for i, c := range cases {
-		if got := c.m.Loads(c.keyspace); got != c.want {
-			t.Errorf("case %d: Loads(%q) = %v, want %v", i, c.keyspace, got, c.want)
+		if got := c.m.Coverage(c.keyspace); got != c.want {
+			t.Errorf("case %d: Coverage(%q) = %v, want %v", i, c.keyspace, got, c.want)
 		}
-		if got := c.m.Public().Loads(c.keyspace); got != c.want {
-			t.Errorf("case %d: Snapshot.Loads(%q) = %v, want %v", i, c.keyspace, got, c.want)
+		if got := c.m.Public().Coverage(c.keyspace); got != c.want {
+			t.Errorf("case %d: Snapshot.Coverage(%q) = %v, want %v", i, c.keyspace, got, c.want)
 		}
 	}
 }

@@ -364,6 +364,9 @@ func (s *Core) HandleNodeEvent(frames []protocol.Frame) {
 	// The ring refresh drops a removed node; its event takes the node's ID
 	// from the snapshot before it.
 	prev := s.Metadata()
+	// The ring refresh delivers the Topology events of the hosts it added
+	// or removed; a server event of the same change is not delivered again.
+	since := s.topologySequence()
 	// A failed ring refresh leaves the topology events' changes out of the
 	// snapshot: they are delivered Incomplete, and a retried refresh that
 	// succeeds delivers a ChangeTopologyComplete.
@@ -411,7 +414,7 @@ func (s *Core) HandleNodeEvent(frames []protocol.Frame) {
 		if event := events.FrameToEvent(f); event != nil {
 			if !superseded {
 				_, topology := f.(*frm.TopologyChangeEventFrame)
-				s.emitV2NodeEvent(event, prev, topology && incompleteTopology)
+				s.emitV2NodeEvent(event, prev, topology && incompleteTopology, since)
 			}
 			if s.privateStorage.eventBus != nil {
 				s.privateStorage.eventBus.PublishEvent(event)

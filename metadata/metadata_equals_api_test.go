@@ -51,23 +51,6 @@ func TestMetadataEqualsAPI(t *testing.T) {
 	t.Run("NilHandling", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("TableMetadataOptions", func(t *testing.T) {
-			t.Parallel()
-
-			var nilOpts *metadata.TableOptions
-			populated := populatedTableMetadataOptions()
-
-			if !nilOpts.Equal(nil) {
-				t.Error("Equal() = false for two nils, want true")
-			}
-			if populated.Equal(nil) {
-				t.Error("Equal(nil) = true for a populated receiver")
-			}
-			if nilOpts.Equal(populated) {
-				t.Error("nil.Equal(populated) = true")
-			}
-		})
-
 		t.Run("ColumnMetadata", func(t *testing.T) {
 			t.Parallel()
 
@@ -301,12 +284,12 @@ func TestMetadataEqualsAPI(t *testing.T) {
 			t.Parallel()
 
 			want := populatedTableMetadataOptions()
-			if !want.Equal(populatedTableMetadataOptions()) {
+			if !want.Equal(*populatedTableMetadataOptions()) {
 				t.Fatal("Equal() = false for two identically populated values")
 			}
 
 			assertEveryFieldCompared(t, want, func(a, b any) bool {
-				return a.(*metadata.TableOptions).Equal(b.(*metadata.TableOptions))
+				return a.(*metadata.TableOptions).Equal(*b.(*metadata.TableOptions))
 			})
 		})
 		// Covers what the drift test cannot: it
@@ -356,7 +339,7 @@ func TestMetadataEqualsAPI(t *testing.T) {
 					b := populatedTableMetadataOptions()
 					tt.mutate(b)
 
-					if got := a.Equal(b); got != tt.want {
+					if got := a.Equal(*b); got != tt.want {
 						t.Errorf("Equal() = %v, want %v", got, tt.want)
 					}
 				})
