@@ -4,7 +4,6 @@
 package cql
 
 import (
-	"fmt"
 	"math"
 )
 
@@ -69,7 +68,7 @@ func (c goMapCodec[K, V]) compile(typ DataType) (goMapCodec[K, V], error) {
 		c.keyDecoder, err = compileValueDecoder(c.keyDec, kt)
 	}
 	if err != nil {
-		return c, fmt.Errorf("gocql: map key type: %w", err)
+		return c, nestedErr(err, "map key type")
 	}
 	if c.encodes {
 		c.valueEncoder, err = compileValueEncoder(c.valueEnc, vt)
@@ -78,7 +77,7 @@ func (c goMapCodec[K, V]) compile(typ DataType) (goMapCodec[K, V], error) {
 		c.valueDecoder, err = compileValueDecoder(c.valueDec, vt)
 	}
 	if err != nil {
-		return c, fmt.Errorf("gocql: map value type: %w", err)
+		return c, nestedErr(err, "map value type")
 	}
 	c.typ = typ
 	return c, nil
@@ -121,10 +120,10 @@ func (c goMapCodec[K, V]) Encode(w *ValueWriter, m map[K]V) error {
 	kt, vt, _ := c.typ.KeyValue()
 	for k, v := range m {
 		if err := writeCollectionElement(w, kt, c.keyEncoder, k); err != nil {
-			return fmt.Errorf("gocql: map key: %w", err)
+			return nestedErr(err, "map key")
 		}
 		if err := writeCollectionElement(w, vt, c.valueEncoder, v); err != nil {
-			return fmt.Errorf("gocql: map value: %w", err)
+			return nestedErr(err, "map value")
 		}
 	}
 	return nil
@@ -173,17 +172,20 @@ func (c goMapCodec[K, V]) DecodeInto(r ValueReader, dst *map[K]V) error {
 			err = decodeValueInto(c.keyDecoder, kr, &k)
 		}
 		if err != nil {
-			return fmt.Errorf("gocql: map key %d: %w", i, err)
+			clear(m)
+			return nestedErr(err, "map key %d", i)
 		}
 		vr, err := cursor.Child(vt)
 		if err == nil {
 			err = decodeValueInto(c.valueDecoder, vr, &v)
 		}
 		if err != nil {
-			return fmt.Errorf("gocql: map value %d: %w", i, err)
+			clear(m)
+			return nestedErr(err, "map value %d", i)
 		}
 		m[k] = v
 		if len(m) != i+1 {
+			clear(m)
 			return typeValidation("map", "key %d repeats an earlier key", i)
 		}
 	}

@@ -4,7 +4,6 @@
 package cql
 
 import (
-	"fmt"
 	"iter"
 	"math"
 	"math/bits"
@@ -216,7 +215,7 @@ func (c sequenceEncoder[T]) compileValueEncoder(typ DataType) (Encoder[[]T], err
 	}
 	encoder, err := compileValueEncoder(c.element, element)
 	if err != nil {
-		return nil, fmt.Errorf("gocql: element type: %w", err)
+		return nil, nestedErr(err, "element type")
 	}
 	c.typ, c.element, c.width, c.kind = typ, encoder, width, typ.Kind()
 	return c, nil
@@ -244,7 +243,7 @@ func (c sequenceEncoder[T]) Encode(w *ValueWriter, values []T) error {
 		}
 		for i, value := range values {
 			if err := writeVectorElement(w, element, c.width, c.element, value); err != nil {
-				return fmt.Errorf("gocql: vector element %d: %w", i, err)
+				return nestedErr(err, "vector element %d", i)
 			}
 		}
 		return nil
@@ -257,7 +256,7 @@ func (c sequenceEncoder[T]) Encode(w *ValueWriter, values []T) error {
 	}
 	for i, value := range values {
 		if err := writeCollectionElement(w, element, c.element, value); err != nil {
-			return fmt.Errorf("gocql: element %d: %w", i, err)
+			return nestedErr(err, "element %d", i)
 		}
 	}
 	return nil
@@ -313,7 +312,7 @@ func (c sequenceDecoder[T]) compileValueDecoder(typ DataType) (Decoder[[]T], err
 	}
 	decoder, err := compileValueDecoder(c.element, element)
 	if err != nil {
-		return nil, fmt.Errorf("gocql: element type: %w", err)
+		return nil, nestedErr(err, "element type")
 	}
 	c.typ, c.element, c.width, c.kind = typ, decoder, width, typ.Kind()
 	c.elementInto, _ = decoder.(valueIntoDecoder[T])
@@ -343,11 +342,11 @@ func (c mapEncoder[K, V]) compileValueEncoder(typ DataType) (Encoder[[]Entry[K, 
 	}
 	key, err := compileValueEncoder(c.key, kt)
 	if err != nil {
-		return nil, fmt.Errorf("gocql: map key type: %w", err)
+		return nil, nestedErr(err, "map key type")
 	}
 	value, err := compileValueEncoder(c.value, vt)
 	if err != nil {
-		return nil, fmt.Errorf("gocql: map value type: %w", err)
+		return nil, nestedErr(err, "map value type")
 	}
 	c.typ, c.key, c.value = typ, key, value
 	return c, nil
@@ -376,10 +375,10 @@ func (c mapEncoder[K, V]) Encode(w *ValueWriter, entries []Entry[K, V]) error {
 	kt, vt, _ := c.typ.KeyValue()
 	for i, entry := range entries {
 		if err := writeCollectionElement(w, kt, c.key, entry.Key); err != nil {
-			return fmt.Errorf("gocql: map key %d: %w", i, err)
+			return nestedErr(err, "map key %d", i)
 		}
 		if err := writeCollectionElement(w, vt, c.value, entry.Value); err != nil {
-			return fmt.Errorf("gocql: map value %d: %w", i, err)
+			return nestedErr(err, "map value %d", i)
 		}
 	}
 	return nil
@@ -411,11 +410,11 @@ func (c mapDecoder[K, V]) compileValueDecoder(typ DataType) (Decoder[[]Entry[K, 
 	}
 	key, err := compileValueDecoder(c.key, kt)
 	if err != nil {
-		return nil, fmt.Errorf("gocql: map key type: %w", err)
+		return nil, nestedErr(err, "map key type")
 	}
 	value, err := compileValueDecoder(c.value, vt)
 	if err != nil {
-		return nil, fmt.Errorf("gocql: map value type: %w", err)
+		return nil, nestedErr(err, "map value type")
 	}
 	c.typ, c.key, c.value = typ, key, value
 	c.keyInto, _ = key.(valueIntoDecoder[K])
@@ -483,7 +482,7 @@ func validateSequenceLayout(r ValueReader, kind Kind, element DataType, width in
 			}
 			for i := 0; i < count; i++ {
 				if _, err := readVectorElement(&cursor, element, 0); err != nil {
-					return Bytes{}, 0, 0, fmt.Errorf("gocql: vector element %d: %w", i, err)
+					return Bytes{}, 0, 0, nestedErr(err, "vector element %d", i)
 				}
 			}
 			if err := cursor.RequireEnd(); err != nil {
@@ -502,7 +501,7 @@ func validateSequenceLayout(r ValueReader, kind Kind, element DataType, width in
 	}
 	for i := 0; i < count; i++ {
 		if err := checkedCollectionChild(&cursor, element); err != nil {
-			return Bytes{}, 0, 0, fmt.Errorf("gocql: element %d: %w", i, err)
+			return Bytes{}, 0, 0, nestedErr(err, "element %d", i)
 		}
 	}
 	if err := cursor.RequireEnd(); err != nil {
@@ -529,10 +528,10 @@ func validateMapBody(r ValueReader) (Bytes, int, error) {
 	}
 	for i := 0; i < count; i++ {
 		if err := checkedCollectionChild(&cursor, key); err != nil {
-			return Bytes{}, 0, fmt.Errorf("gocql: map key %d: %w", i, err)
+			return Bytes{}, 0, nestedErr(err, "map key %d", i)
 		}
 		if err := checkedCollectionChild(&cursor, value); err != nil {
-			return Bytes{}, 0, fmt.Errorf("gocql: map value %d: %w", i, err)
+			return Bytes{}, 0, nestedErr(err, "map value %d", i)
 		}
 	}
 	if err := cursor.RequireEnd(); err != nil {

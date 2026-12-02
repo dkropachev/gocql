@@ -4,7 +4,6 @@
 package cql
 
 import (
-	"errors"
 	"math/big"
 )
 
@@ -14,7 +13,8 @@ func encodeVarint(w *ValueWriter, v Varint) error {
 		return w.Uint8(0)
 	}
 	// A Varint's string never changes, so the writer may borrow it.
-	return w.BorrowText(v.b)
+	_, err := w.WriteString(v.b)
+	return err
 }
 func decodeVarint(r ValueReader) (Varint, error) { return canonicalVarint(r.Bytes()) }
 
@@ -61,13 +61,13 @@ var VarintViewCodec Codec[Bytes] = scalarCodec[Bytes]{name: "VarintViewCodec", k
 			return err
 		}
 		if v.Len() == 0 {
-			return errors.New("gocql: varint requires at least one byte")
+			return invalidValue("varint requires at least one byte")
 		}
 		return w.borrowView(v)
 	},
 	decode: func(r ValueReader) (Bytes, error) {
 		if r.Bytes().Len() == 0 {
-			return Bytes{}, errors.New("gocql: varint requires at least one byte")
+			return Bytes{}, malformedValue("varint requires at least one byte")
 		}
 		return r.Bytes(), nil
 	},
@@ -133,7 +133,7 @@ var DecimalCodec Codec[Decimal] = scalarCodec[Decimal]{name: "DecimalCodec", kin
 	},
 	decode: func(r ValueReader) (Decimal, error) {
 		if r.Bytes().Len() < 5 {
-			return Decimal{}, errors.New("gocql: decimal requires a scale and nonempty varint")
+			return Decimal{}, malformedValue("decimal requires a scale and nonempty varint, got %d bytes", r.Bytes().Len())
 		}
 		c := r.cursorValue()
 		scale, err := c.Uint32()

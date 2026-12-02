@@ -150,7 +150,7 @@ func (w *ValueWriter) Null() error
 func (w *ValueWriter) Unset() error
 func (w *ValueWriter) Empty() error
 func (w *ValueWriter) BorrowBytes([]byte) error
-func (w *ValueWriter) BorrowText(string) error
+func (w *ValueWriter) WriteString(string) (int, error)
 func (w *ValueWriter) Uint8(uint8) error
 func (w *ValueWriter) Uint16(uint16) error
 func (w *ValueWriter) Uint32(uint32) error
@@ -391,6 +391,8 @@ func NullableDecoder[T any](Decoder[T]) Decoder[Nullable[T]]
 func BindEncoder[T any](Encoder[T]) Encoder[BindValue[T]]
 type MaybeEmpty[T any] struct { Value T; Empty bool }
 func MaybeEmptyCodec[T any](Codec[T]) Codec[MaybeEmpty[T]]
+func MaybeEmptyEncoder[T any](Encoder[T]) Encoder[MaybeEmpty[T]]
+func MaybeEmptyDecoder[T any](Decoder[T]) Decoder[MaybeEmpty[T]]
 
 type UUID [16]byte
 type Duration struct { Months, Days int32; Nanoseconds int64 }
@@ -445,8 +447,12 @@ func CustomType(class string) DataType
 func (t DataType) CustomClass() (string, bool)
 func ParseDate(string) (Date, error)
 func ParseTimeOfDay(string) (TimeOfDay, error)
-func ParseTimestamp(string) (Timestamp, error)
+func ParseTimestamp(string) (Timestamp, error) // ms since epoch or a date and time; truncates to the ms
 func ParseDuration(string) (Duration, error) // units, ISO 8601 and its alternative form
+func MustParseDate(string) Date
+func MustParseTimeOfDay(string) TimeOfDay
+func MustParseTimestamp(string) Timestamp
+func MustParseDuration(string) Duration
 func VarintFromBigInt(*big.Int) Varint
 func VarintFromInt64(int64) Varint
 func (v Varint) BigInt() *big.Int
@@ -455,6 +461,8 @@ func (v Varint) Sign() int
 func (v Varint) Compare(Varint) int
 func (d Decimal) Compare(Decimal) int     // by value: 1.0 and 1.00 compare equal
 func ParseDecimal(string) (Decimal, error) // "12.30", "-7", "1.23E+5"
+func MustParseDecimal(string) Decimal
+func MustParseVarint(string) Varint
 func (d Decimal) Rat() *big.Rat
 func VarintFromBytes([]byte) (Varint, error) // copies
 func (d Duration) TimeDuration() (time.Duration, error) // fails with months or days
@@ -542,8 +550,10 @@ descriptors are internal.
 ParseConsistency, ParseUUID, UUIDFromBytes, the TimeUUID constructors,
 ParseDate, ParseTimeOfDay, ParseTimestamp, ParseDuration, ParseVarint,
 ParseDecimal, VarintFromBytes and Duration.TimeDuration return a
-*ValidationError, whose text has one gocql: prefix; MustParseConsistency and
-MustParseUUID panic on invalid input. EncodeValue owns its output payloads; the
+*ValidationError, whose text has one gocql: prefix; MustParseConsistency,
+MustParseUUID, MustParseTimeUUID, MustParseDataType, MustParseDate,
+MustParseTimeOfDay, MustParseTimestamp, MustParseDuration, MustParseVarint and
+MustParseDecimal panic with that error on invalid input. EncodeValue owns its output payloads; the
 driver's own zero-copy encoding is internal.
 
 The wrapper roles are separate: Option is for inherited settings and for result values that may be unknown; Nullable is

@@ -5,7 +5,6 @@ package cql
 
 import (
 	"encoding"
-	"fmt"
 	"reflect"
 	"unsafe"
 )
@@ -83,13 +82,15 @@ func (c marshalerR) encode(w *ValueWriter, p unsafe.Pointer) error {
 	var err error
 	if c.text {
 		if b, err = v.(encoding.TextMarshaler).MarshalText(); err == nil {
-			err = validTextBytes(b, w.Type().Kind() == KindASCII)
+			if err = validTextBytes(b, w.Type().Kind() == KindASCII); err != nil {
+				return invalidText(err)
+			}
 		}
 	} else {
 		b, err = v.(encoding.BinaryMarshaler).MarshalBinary()
 	}
 	if err != nil {
-		return fmt.Errorf("gocql: %s: %w", c.typ, err)
+		return nestedErr(err, "%s", c.typ)
 	}
 	_, err = w.Write(b)
 	return err
@@ -113,14 +114,15 @@ func (c marshalerR) decode(r ValueReader, p unsafe.Pointer) error {
 	v.Elem().SetZero()
 	var err error
 	if c.text {
-		if err = validTextBytes(b, r.typ.Kind() == KindASCII); err == nil {
-			err = v.Interface().(encoding.TextUnmarshaler).UnmarshalText(b)
+		if err = validTextBytes(b, r.typ.Kind() == KindASCII); err != nil {
+			return malformedText(err)
 		}
+		err = v.Interface().(encoding.TextUnmarshaler).UnmarshalText(b)
 	} else {
 		err = v.Interface().(encoding.BinaryUnmarshaler).UnmarshalBinary(b)
 	}
 	if err != nil {
-		return fmt.Errorf("gocql: %s: %w", c.typ, err)
+		return nestedErr(err, "%s", c.typ)
 	}
 	return nil
 }

@@ -4,7 +4,6 @@
 package cql
 
 import (
-	"fmt"
 	"time"
 	"unsafe"
 )
@@ -169,7 +168,7 @@ func (p streamTimeDurationPlan) DecodeInto(r *StreamValueReader, dst *time.Durat
 		return err
 	}
 	if d.Months != 0 || d.Days != 0 {
-		return r.fail(fmt.Errorf("gocql: duration %s has months or days, which time.Duration cannot hold; decode it into cql.Duration", d))
+		return r.fail(invalidValue("duration %s has months or days, which time.Duration cannot hold; decode it into cql.Duration", d))
 	}
 	*dst = time.Duration(d.Nanoseconds)
 	return nil
@@ -343,10 +342,10 @@ func (p streamGoMapPlan[K, V]) DecodeInto(r *StreamValueReader, dst *map[K]V) er
 		p.entries.key.Reset(&k)
 		p.entries.value.Reset(&v)
 		if err := r.child(p.entries.keyType, p.entries.keyValidation, false, func(child *StreamValueReader) error { return p.entries.key.DecodeInto(child, &k) }); err != nil {
-			return fmt.Errorf("gocql: streaming map key %d: %w", i, err)
+			return nestedErr(err, "streaming map key %d", i)
 		}
 		if err := r.child(p.entries.valueType, p.entries.valueValidation, false, func(child *StreamValueReader) error { return p.entries.value.DecodeInto(child, &v) }); err != nil {
-			return fmt.Errorf("gocql: streaming map value %d: %w", i, err)
+			return nestedErr(err, "streaming map value %d", i)
 		}
 		m[k] = v
 		if len(m) != i+1 {

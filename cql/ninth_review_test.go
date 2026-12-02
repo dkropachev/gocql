@@ -207,8 +207,8 @@ func TestParseTimeValues(t *testing.T) {
 			t.Errorf("ParseTimestamp(%q) = %s, %v", in, v, err)
 		}
 	}
-	if _, err := ParseTimestamp("2026-01-02T15:04:05.0001Z"); err == nil {
-		t.Error("ParseTimestamp accepted a sub-millisecond fraction")
+	if v, err := ParseTimestamp("2026-01-02T15:04:05.0009Z"); err != nil || v.String() != "2026-01-02T15:04:05.000Z" {
+		t.Errorf("ParseTimestamp truncated a sub-millisecond fraction to %s, %v", v, err)
 	}
 	for in, want := range map[string]Duration{
 		"1y2mo3d4h5m6s7ms8us9ns": {Months: 14, Days: 3, Nanoseconds: 4*3600e9 + 5*60e9 + 6e9 + 7e6 + 8e3 + 9},

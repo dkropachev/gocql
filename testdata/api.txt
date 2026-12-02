@@ -555,11 +555,19 @@ package cql
 		cql.MaybeEmpty field Empty bool
 		cql.MaybeEmpty method (T) Format(f fmt.State, verb rune)
 	func cql.MaybeEmptyCodec[T any](base cql.Codec[T]) cql.Codec[cql.MaybeEmpty[T]]
+	func cql.MaybeEmptyDecoder[T any](base cql.Decoder[T]) cql.Decoder[cql.MaybeEmpty[T]]
+	func cql.MaybeEmptyEncoder[T any](base cql.Encoder[T]) cql.Encoder[cql.MaybeEmpty[T]]
 	func cql.MinTimeUUID(t time.Time) cql.TimeUUID
 	func cql.MustParseConsistency(s string) cql.Consistency
 	func cql.MustParseDataType(s string) cql.DataType
+	func cql.MustParseDate(s string) cql.Date
+	func cql.MustParseDecimal(s string) cql.Decimal
+	func cql.MustParseDuration(s string) cql.Duration
+	func cql.MustParseTimeOfDay(s string) cql.TimeOfDay
 	func cql.MustParseTimeUUID(input string) cql.TimeUUID
+	func cql.MustParseTimestamp(s string) cql.Timestamp
 	func cql.MustParseUUID(input string) cql.UUID
+	func cql.MustParseVarint(s string) cql.Varint
 	var cql.NamedDynamicParams cql.ParamEncoder[[]cql.ValueField]
 	func cql.NewColumns(columns ...cql.ColumnSpec) cql.Columns
 	func cql.NewStatement[P, R any](text string, params cql.ParamEncoder[P], rows cql.RowDecoder[R]) cql.Statement[P, R]
@@ -928,7 +936,6 @@ package cql
 		cql.ValueReader method (T) Type() cql.DataType
 	type cql.ValueWriter struct
 		cql.ValueWriter method (*T) BorrowBytes(b []byte) error
-		cql.ValueWriter method (*T) BorrowText(s string) error
 		cql.ValueWriter method (*T) Child(typ cql.DataType, encode func(*cql.ValueWriter) error) error
 		cql.ValueWriter method (*T) Empty() error
 		cql.ValueWriter method (*T) Null() error
@@ -939,6 +946,7 @@ package cql
 		cql.ValueWriter method (*T) Uint8(v uint8) error
 		cql.ValueWriter method (*T) Unset() error
 		cql.ValueWriter method (*T) Write(p []byte) (int, error)
+		cql.ValueWriter method (*T) WriteString(s string) (int, error)
 	const cql.VariantFuture untyped int = 7
 	const cql.VariantIETF untyped int = 2
 	const cql.VariantMicrosoft untyped int = 6

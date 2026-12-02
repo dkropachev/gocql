@@ -31,6 +31,10 @@ func ParseDate(s string) (Date, error) {
 	return d, nil
 }
 
+// MustParseDate is ParseDate that panics with its error, for package-level
+// variables and constants in tests.
+func MustParseDate(s string) Date { return must(ParseDate(s)) }
+
 func parseDateParts(s string) (year, month, day int, ok bool) {
 	sign := 1
 	rest := s
@@ -101,6 +105,10 @@ func ParseTimeOfDay(s string) (TimeOfDay, error) {
 	return TimeOfDay(n), nil
 }
 
+// MustParseTimeOfDay is ParseTimeOfDay that panics with its error, for
+// package-level variables and constants in tests.
+func MustParseTimeOfDay(s string) TimeOfDay { return must(ParseTimeOfDay(s)) }
+
 // timestampLayouts are the forms ParseTimestamp accepts, after a trailing Z
 // or zone offset is split off.
 var timestampLayouts = []string{
@@ -112,15 +120,21 @@ var timestampLayouts = []string{
 }
 
 // ParseTimestamp parses a timestamp in the forms CQL accepts as a literal:
-// a date, optionally followed by T or a space and HH:MM[:SS[.fff]], and
-// optionally by Z or a zone offset such as +0100 or +01:00. A timestamp
-// without a zone is UTC, as Timestamp.String prints one. A fraction finer
-// than a millisecond, which a timestamp cannot hold, is rejected rather than
-// truncated.
+// an optionally signed integer of milliseconds since the Unix epoch, such
+// as 1767323045123, or a date, optionally followed by T or a space and
+// HH:MM[:SS[.fffffffff]], and optionally by Z or a zone offset such as +0100
+// or +01:00. A timestamp without a zone is UTC, as Timestamp.String prints
+// one. A fraction finer than a millisecond, which a timestamp cannot hold,
+// is truncated toward the earlier millisecond, as TimestampFromTime
+// truncates, so the RFC 3339 text of a time.Time, as encoding/json writes
+// it, parses.
 // It fails with a ValidationError.
 func ParseTimestamp(s string) (Timestamp, error) {
 	bad := func(reason string) (Timestamp, error) {
 		return 0, typeValidation("timestamp", "%q: %s", s, reason)
+	}
+	if ms, ok := parseEpochMillis(s); ok {
+		return Timestamp(ms), nil
 	}
 	body, loc := s, time.UTC
 	if strings.HasSuffix(body, "Z") {
@@ -150,16 +164,34 @@ func ParseTimestamp(s string) (Timestamp, error) {
 		if err != nil {
 			continue
 		}
-		if t.Nanosecond()%int(time.Millisecond) != 0 {
-			return bad("finer than a millisecond")
-		}
 		ts, ok := timestampFromTime(t)
 		if !ok {
 			return 0, errTimestampRange
 		}
 		return ts, nil
 	}
-	return bad("want YYYY-MM-DD[(T| )HH:MM[:SS[.fff]]][Z|(+|-)HH[:]MM]")
+	return bad("want milliseconds since the epoch or YYYY-MM-DD[(T| )HH:MM[:SS[.fff]]][Z|(+|-)HH[:]MM]")
+}
+
+// MustParseTimestamp is ParseTimestamp that panics with its error, for
+// package-level variables and constants in tests.
+func MustParseTimestamp(s string) Timestamp { return must(ParseTimestamp(s)) }
+
+// parseEpochMillis parses s as an optionally signed base-10 int64, the
+// milliseconds-since-epoch form of a CQL timestamp literal. It reports false
+// for any other text, including an all-digit string out of the int64 range.
+func parseEpochMillis(s string) (int64, bool) {
+	digits := strings.TrimLeft(s, "+-")
+	if digits == "" || len(s)-len(digits) > 1 {
+		return 0, false
+	}
+	for i := 0; i < len(digits); i++ {
+		if digits[i] < '0' || digits[i] > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	return n, err == nil
 }
 
 // ParseDuration parses a CQL duration literal in any of the forms CQL
@@ -210,6 +242,10 @@ func ParseDuration(s string) (Duration, error) {
 	}
 	return Duration{Months: int32(months), Days: int32(days), Nanoseconds: nanos}, nil
 }
+
+// MustParseDuration is ParseDuration that panics with its error, for
+// package-level variables and constants in tests.
+func MustParseDuration(s string) Duration { return must(ParseDuration(s)) }
 
 var durationUnits = []struct {
 	name  string

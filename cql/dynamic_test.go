@@ -763,7 +763,7 @@ func TestDynamic(t *testing.T) {
 			if _, err := NullValue().Bool(); err == nil {
 				t.Fatal("null boolean accessor accepted")
 			}
-			// The constructors do not fail; an invalid payload fails when
+			// An invalid payload makes a failed Value, which fails when
 			// it is bound, and a text one also when it is read.
 			for name, v := range map[string]Value{
 				"non-ASCII":            ASCIIValue("é"),

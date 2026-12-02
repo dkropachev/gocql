@@ -776,7 +776,7 @@ func (c sequenceR) compile(t DataType, dir rdir) (rcodec, error) {
 	}
 	elem, err := c.elem.compile(element, dir)
 	if err != nil {
-		return nil, fmt.Errorf("gocql: element type: %w", err)
+		return nil, nestedErr(err, "element type")
 	}
 	c.elem, c.ctyp, c.etyp, c.width = elem, t, element, width
 	if dir&encDir != 0 {
@@ -813,7 +813,7 @@ func (c sequenceR) encode(w *ValueWriter, p unsafe.Pointer) error {
 		}
 		for i := range n {
 			if err := writeVectorElement(w, c.etyp, c.width, enc, unsafe.Add(data, uintptr(i)*c.esize)); err != nil {
-				return fmt.Errorf("gocql: vector element %d: %w", i, err)
+				return nestedErr(err, "vector element %d", i)
 			}
 		}
 		return nil
@@ -826,7 +826,7 @@ func (c sequenceR) encode(w *ValueWriter, p unsafe.Pointer) error {
 	}
 	for i := range n {
 		if err := writeCollectionElement(w, c.etyp, enc, unsafe.Add(data, uintptr(i)*c.esize)); err != nil {
-			return fmt.Errorf("gocql: element %d: %w", i, err)
+			return nestedErr(err, "element %d", i)
 		}
 	}
 	return nil
@@ -887,7 +887,7 @@ func (c sequenceR) decode(r ValueReader, p unsafe.Pointer) error {
 			err = c.elem.decode(child, unsafe.Add(data, uintptr(i)*c.esize))
 		}
 		if err != nil {
-			return fmt.Errorf("gocql: element %d: %w", i, err)
+			return nestedErr(err, "element %d", i)
 		}
 	}
 	return nil
@@ -1075,11 +1075,11 @@ func (c mapR) compile(t DataType, dir rdir) (rcodec, error) {
 	}
 	key, err := c.key.compile(kt, dir)
 	if err != nil {
-		return nil, fmt.Errorf("gocql: map key type: %w", err)
+		return nil, nestedErr(err, "map key type")
 	}
 	value, err := c.value.compile(vt, dir)
 	if err != nil {
-		return nil, fmt.Errorf("gocql: map value type: %w", err)
+		return nil, nestedErr(err, "map value type")
 	}
 	c.key, c.value, c.ctyp, c.ktyp, c.vtyp = key, value, t, kt, vt
 	if dir&encDir != 0 {
@@ -1107,10 +1107,10 @@ func (c mapR) encode(w *ValueWriter, p unsafe.Pointer) error {
 		k.SetIterKey(it)
 		v.SetIterValue(it)
 		if err := writeCollectionElement(w, c.ktyp, c.keyEnc, k.Addr().UnsafePointer()); err != nil {
-			return fmt.Errorf("gocql: map key: %w", err)
+			return nestedErr(err, "map key")
 		}
 		if err := writeCollectionElement(w, c.vtyp, c.valueEnc, v.Addr().UnsafePointer()); err != nil {
-			return fmt.Errorf("gocql: map value: %w", err)
+			return nestedErr(err, "map value")
 		}
 	}
 	return nil
@@ -1148,14 +1148,14 @@ func (c mapR) decode(r ValueReader, p unsafe.Pointer) error {
 			err = c.key.decode(kr, k.Addr().UnsafePointer())
 		}
 		if err != nil {
-			return fmt.Errorf("gocql: map key %d: %w", i, err)
+			return nestedErr(err, "map key %d", i)
 		}
 		vr, err := cursor.Child(c.vtyp)
 		if err == nil {
 			err = c.value.decode(vr, v.Addr().UnsafePointer())
 		}
 		if err != nil {
-			return fmt.Errorf("gocql: map value %d: %w", i, err)
+			return nestedErr(err, "map value %d", i)
 		}
 		m.SetMapIndex(k, v)
 		if m.Len() != i+1 {
@@ -1359,7 +1359,7 @@ func (c setMapR) compile(t DataType, dir rdir) (rcodec, error) {
 	}
 	key, err := c.key.compile(element, dir)
 	if err != nil {
-		return nil, fmt.Errorf("gocql: element type: %w", err)
+		return nil, nestedErr(err, "element type")
 	}
 	c.key, c.ctyp, c.etyp = key, t, element
 	if dir&encDir != 0 {
@@ -1385,7 +1385,7 @@ func (c setMapR) encode(w *ValueWriter, p unsafe.Pointer) error {
 	for it := m.MapRange(); it.Next(); {
 		k.SetIterKey(it)
 		if err := writeCollectionElement(w, c.etyp, c.keyEnc, k.Addr().UnsafePointer()); err != nil {
-			return fmt.Errorf("gocql: set element: %w", err)
+			return nestedErr(err, "set element")
 		}
 	}
 	return nil
@@ -1413,7 +1413,7 @@ func (c setMapR) decode(r ValueReader, p unsafe.Pointer) error {
 			err = c.key.decode(child, k.Addr().UnsafePointer())
 		}
 		if err != nil {
-			return fmt.Errorf("gocql: element %d: %w", i, err)
+			return nestedErr(err, "element %d", i)
 		}
 		m.SetMapIndex(k, present)
 		if m.Len() != i+1 {

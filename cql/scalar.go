@@ -262,9 +262,9 @@ func fixedCursor(r ValueReader, width int64) (c ValueCursor, err error) {
 //go:noinline
 func fixedWidthError(typ DataType, width, got int64) error {
 	if got == 0 && emptySupported(typ) {
-		return fmt.Errorf("gocql: %s requires %d bytes, got an empty value; decode it into a cql.MaybeEmpty", typ.Kind(), width)
+		return invalidValue("%s requires %d bytes, got an empty value; decode it into a cql.MaybeEmpty", typ.Kind(), width)
 	}
-	return fmt.Errorf("gocql: %s requires %d bytes, got %d", typ.Kind(), width, got)
+	return malformedValue("%s requires %d bytes, got %d", typ.Kind(), width, got)
 }
 
 type signedScalar interface {
@@ -335,7 +335,7 @@ func textColumn(r *RowReader, compiled bool) (Text, error) {
 		return Text{}, err
 	}
 	if err := validateText(v, ascii); err != nil {
-		return Text{}, err
+		return Text{}, malformedText(err)
 	}
 	return textView(v), nil
 }
@@ -364,7 +364,7 @@ func intFrom(base scalarCodec[int64], widen bool) scalarCodec[int] {
 				return 0, err
 			}
 			if int64(int(v)) != v {
-				return 0, fmt.Errorf("gocql: bigint %d overflows int", v)
+				return 0, invalidValue("bigint %d overflows int", v)
 			}
 			return int(v), nil
 		},
@@ -448,7 +448,7 @@ func integerFits(v int64, width int64) bool {
 
 //go:noinline
 func integerRangeError(v int64, kind Kind) error {
-	return fmt.Errorf("gocql: %d is out of range for %s", v, kind)
+	return invalidValue("%d is out of range for %s", v, kind)
 }
 
 // exactIntegerCodec maps only the integer kind of width bytes to T.
@@ -618,7 +618,7 @@ func decodeBool(r ValueReader) (bool, error) {
 		v = uint64(b)
 	}
 	if v > 1 {
-		return false, errors.New("gocql: boolean must be 0 or 1")
+		return false, malformedValue("boolean must be 0 or 1, got %d", v)
 	}
 	return v == 1, nil
 }
@@ -657,13 +657,13 @@ func decodeUUID(r ValueReader) (UUID, error) {
 // version 1 UUID.
 func encodeAnyUUID(w *ValueWriter, v UUID) error {
 	if w.Type().Kind() == KindTimeUUID && v.Version() != 1 {
-		return errors.New("gocql: timeuuid must have version 1")
+		return invalidValue("timeuuid must have version 1, got %d", v.Version())
 	}
 	return encodeUUID(w, v)
 }
 func encodeTimeUUID(w *ValueWriter, v TimeUUID) error {
 	if UUID(v).Version() != 1 {
-		return errors.New("gocql: timeuuid must have version 1")
+		return invalidValue("timeuuid must have version 1, got %d", UUID(v).Version())
 	}
 	return encodeUUID(w, UUID(v))
 }
@@ -673,13 +673,13 @@ func decodeTimeUUID(r ValueReader) (TimeUUID, error) {
 		return TimeUUID{}, e
 	}
 	if v.Version() != 1 {
-		return TimeUUID{}, errors.New("gocql: timeuuid must have version 1")
+		return TimeUUID{}, malformedValue("timeuuid must have version 1, got %d", v.Version())
 	}
 	return TimeUUID(v), nil
 }
 func encodeInet(w *ValueWriter, v netip.Addr) error {
 	if !v.IsValid() || v.Zone() != "" {
-		return errors.New("gocql: inet requires a valid address without a zone")
+		return invalidValue("inet requires a valid address without a zone")
 	}
 	if v.Is4() {
 		a := v.As4()
@@ -718,7 +718,7 @@ func decodeInet(r ValueReader) (netip.Addr, error) {
 		binary.BigEndian.PutUint64(a[8:], lo)
 		return netip.AddrFrom16(a), nil
 	default:
-		return netip.Addr{}, errors.New("gocql: inet requires 4 or 16 bytes")
+		return netip.Addr{}, malformedValue("inet requires 4 or 16 bytes, got %d", r.Bytes().Len())
 	}
 }
 
@@ -747,17 +747,24 @@ func (c stringCodec) Encode(w *ValueWriter, v string) error {
 	if w.Type().Kind() == KindASCII {
 		for i := 0; i < len(v); i++ {
 			if v[i] >= utf8.RuneSelf {
-				return errors.New("gocql: invalid ASCII")
+				return invalidText(errInvalidASCII)
 			}
 		}
 	} else if !utf8.ValidString(v) {
-		return errors.New("gocql: invalid UTF-8")
+		return invalidText(errInvalidUTF8)
 	}
-	return w.BorrowText(v)
+	_, err := w.WriteString(v)
+	return err
 }
 
 // Decode copies the text value into a new string.
 func (c stringCodec) Decode(r ValueReader) (string, error) {
+	if r.err == nil && r.state == CellNull {
+		if e := c.typeGuard(r.Type()); e != nil {
+			return "", e
+		}
+		return "", nullInto[string](requirePresent(r))
+	}
 	t, err := textCodec(c).Decode(r)
 	if err != nil {
 		return "", err
@@ -784,7 +791,7 @@ func (c textCodec) Encode(w *ValueWriter, v Text) error {
 		return e
 	}
 	if e := validateText(v.Bytes(), w.Type().Kind() == KindASCII); e != nil {
-		return e
+		return invalidText(e)
 	}
 	return w.borrowView(v.Bytes())
 }
@@ -796,7 +803,7 @@ func (c textCodec) Decode(r ValueReader) (Text, error) {
 		return Text{}, nullInto[Text](e)
 	}
 	if e := validateText(r.Bytes(), r.Type().Kind() == KindASCII); e != nil {
-		return Text{}, e
+		return Text{}, malformedText(e)
 	}
 	return textView(r.Bytes()), nil
 }
@@ -817,13 +824,13 @@ func (v *textValidation) write(b []byte) error {
 	for _, c := range b {
 		if v.ascii {
 			if c >= utf8.RuneSelf {
-				return errors.New("gocql: invalid ASCII")
+				return errInvalidASCII
 			}
 			continue
 		}
 		if v.remaining > 0 {
 			if c < v.low || c > v.high {
-				return errors.New("gocql: invalid UTF-8")
+				return errInvalidUTF8
 			}
 			v.remaining--
 			v.low, v.high = 0x80, 0xbf
@@ -850,14 +857,14 @@ func (v *textValidation) write(b []byte) error {
 				v.high = 0x8f
 			}
 		default:
-			return errors.New("gocql: invalid UTF-8")
+			return errInvalidUTF8
 		}
 	}
 	return nil
 }
 func (v *textValidation) finish() error {
 	if v.remaining != 0 {
-		return errors.New("gocql: truncated UTF-8")
+		return errTruncatedUTF8
 	}
 	return nil
 }
@@ -868,13 +875,13 @@ func validateText(b Bytes, ascii bool) error {
 	if data, ok := bytesChain(b).Contiguous(); ok {
 		if !ascii {
 			if !utf8.Valid(data) {
-				return errors.New("gocql: invalid UTF-8")
+				return errInvalidUTF8
 			}
 			return nil
 		}
 		for _, c := range data {
 			if c >= utf8.RuneSelf {
-				return errors.New("gocql: invalid ASCII")
+				return errInvalidASCII
 			}
 		}
 		return nil
@@ -1026,14 +1033,36 @@ func (c bindEncoder[T]) Encode(w *ValueWriter, v BindValue[T]) error {
 
 // MaybeEmptyCodec adds the explicit empty-cell state to base; it does not add NULL support.
 func MaybeEmptyCodec[T any](base Codec[T]) Codec[MaybeEmpty[T]] {
-	return emptyCodec[T]{base: base}
+	return emptyCodec[T]{emptyEncoder[T]{base: base}, emptyDecoder[T]{base: base}}
+}
+
+// MaybeEmptyEncoder adds the explicit empty-cell state to base, an encoder
+// alone: it writes an empty cell for a MaybeEmpty with Empty set and base's
+// encoding of Value otherwise, as MaybeEmptyCodec does.
+func MaybeEmptyEncoder[T any](base Encoder[T]) Encoder[MaybeEmpty[T]] {
+	return emptyEncoder[T]{base: base}
+}
+
+// MaybeEmptyDecoder adds the explicit empty-cell state to base, a decoder
+// alone: it reads an empty cell as a MaybeEmpty with Empty set and any
+// other cell with base, as MaybeEmptyCodec does.
+func MaybeEmptyDecoder[T any](base Decoder[T]) Decoder[MaybeEmpty[T]] {
+	return emptyDecoder[T]{base: base}
+}
+
+type emptyEncoder[T any] struct {
+	base Encoder[T]
+	typ  DataType
+}
+
+type emptyDecoder[T any] struct {
+	base Decoder[T]
+	typ  DataType
 }
 
 type emptyCodec[T any] struct {
-	base    Codec[T]
-	encoder Encoder[T]
-	decoder Decoder[T]
-	typ     DataType
+	emptyEncoder[T]
+	emptyDecoder[T]
 }
 
 func emptySupported(t DataType) bool {
@@ -1043,39 +1072,50 @@ func emptySupported(t DataType) bool {
 	}
 	return false
 }
-func (c emptyCodec[T]) CheckType(t DataType) error {
+
+// checkEmptyType is the CheckType of an empty wrapper of base, compiled for
+// typ when typ is valid.
+func checkEmptyType(typ DataType, base interface{ CheckType(DataType) error }, nilBase bool, t DataType) error {
 	perfCheckType()
 
-	if descriptorOf(c.typ) != nil {
-		if c.typ.Equal(t) {
+	if descriptorOf(typ) != nil {
+		if typ.Equal(t) {
 			return nil
 		}
 		return typeValidation("type", "compiled wrapper metadata changed")
 	}
-	if c.base == nil {
-		return errors.New("gocql: nil empty codec")
+	if nilBase {
+		return typeValidation("codec", "nil empty codec")
 	}
-	if e := c.base.CheckType(t); e != nil {
+	if e := base.CheckType(t); e != nil {
 		return e
 	}
 	if !emptySupported(t) {
-		return fmt.Errorf("gocql: %s does not support Empty", t.Kind())
+		return typeValidation("type", "%s does not support Empty", t.Kind())
 	}
 	return nil
 }
-func (c emptyCodec[T]) Encode(w *ValueWriter, v MaybeEmpty[T]) error {
+
+func (c emptyEncoder[T]) CheckType(t DataType) error {
+	return checkEmptyType(c.typ, c.base, c.base == nil, t)
+}
+
+func (c emptyDecoder[T]) CheckType(t DataType) error {
+	return checkEmptyType(c.typ, c.base, c.base == nil, t)
+}
+
+func (c emptyCodec[T]) CheckType(t DataType) error { return c.emptyEncoder.CheckType(t) }
+
+func (c emptyEncoder[T]) Encode(w *ValueWriter, v MaybeEmpty[T]) error {
 	if e := c.typeGuard(w.Type()); e != nil {
 		return e
 	}
 	if v.Empty {
 		return w.emptyValue()
 	}
-	if c.encoder != nil {
-		return c.encoder.Encode(w, v.Value)
-	}
 	return c.base.Encode(w, v.Value)
 }
-func (c emptyCodec[T]) Decode(r ValueReader) (MaybeEmpty[T], error) {
+func (c emptyDecoder[T]) Decode(r ValueReader) (MaybeEmpty[T], error) {
 	if e := c.typeGuard(r.Type()); e != nil {
 		return MaybeEmpty[T]{}, e
 	}
@@ -1088,17 +1128,13 @@ func (c emptyCodec[T]) Decode(r ValueReader) (MaybeEmpty[T], error) {
 		}
 		return MaybeEmpty[T]{Empty: true}, nil
 	}
-	decoder := c.decoder
-	if decoder == nil {
-		decoder = c.base
-	}
-	v, e := decodeCell(decoder, r)
+	v, e := decodeCell(c.base, r)
 	if e != nil {
 		return MaybeEmpty[T]{}, e
 	}
 	return MaybeEmpty[T]{Value: v}, nil
 }
-func (c emptyCodec[T]) Clone(v MaybeEmpty[T]) MaybeEmpty[T] {
+func (c emptyDecoder[T]) Clone(v MaybeEmpty[T]) MaybeEmpty[T] {
 	if !v.Empty {
 		v.Value = c.base.Clone(v.Value)
 		return v
@@ -1150,7 +1186,7 @@ func (c bindEncoder[T]) compileValueEncoder(t DataType) (Encoder[BindValue[T]], 
 	c.base, c.typ = base, t
 	return c, nil
 }
-func (c emptyCodec[T]) compileValueEncoder(t DataType) (Encoder[MaybeEmpty[T]], error) {
+func (c emptyEncoder[T]) compileValueEncoder(t DataType) (Encoder[MaybeEmpty[T]], error) {
 	if err := c.CheckType(t); err != nil {
 		return nil, err
 	}
@@ -1158,10 +1194,10 @@ func (c emptyCodec[T]) compileValueEncoder(t DataType) (Encoder[MaybeEmpty[T]], 
 	if err != nil {
 		return nil, err
 	}
-	c.encoder, c.typ = base, t
+	c.base, c.typ = base, t
 	return c, nil
 }
-func (c emptyCodec[T]) compileValueDecoder(t DataType) (Decoder[MaybeEmpty[T]], error) {
+func (c emptyDecoder[T]) compileValueDecoder(t DataType) (Decoder[MaybeEmpty[T]], error) {
 	if err := c.CheckType(t); err != nil {
 		return nil, err
 	}
@@ -1169,10 +1205,10 @@ func (c emptyCodec[T]) compileValueDecoder(t DataType) (Decoder[MaybeEmpty[T]], 
 	if err != nil {
 		return nil, err
 	}
-	c.decoder, c.typ = base, t
+	c.base, c.typ = base, t
 	return c, nil
 }
-func (c emptyCodec[T]) DecodeInto(r ValueReader, dst *MaybeEmpty[T]) error {
+func (c emptyDecoder[T]) DecodeInto(r ValueReader, dst *MaybeEmpty[T]) error {
 	if dst == nil {
 		return typeValidation("destination", "nil empty destination")
 	}
@@ -1190,11 +1226,7 @@ func (c emptyCodec[T]) DecodeInto(r ValueReader, dst *MaybeEmpty[T]) error {
 		dst.Empty = true
 		return nil
 	}
-	decoder := c.decoder
-	if decoder == nil {
-		decoder = c.base
-	}
-	return decodeValueInto(decoder, r, &dst.Value)
+	return decodeValueInto(c.base, r, &dst.Value)
 }
 
 // Compiled scalar codecs retain constant metadata safety guards while moving
@@ -1259,7 +1291,7 @@ func narrowFloat(k Kind) (scalarCodec[float64], bool) {
 	return scalarCodec[float64]{kind: KindFloat,
 		encode: func(w *ValueWriter, v float64) error {
 			if !math.IsInf(v, 0) && !math.IsNaN(v) && math.Abs(v) > math.MaxFloat32 {
-				return fmt.Errorf("gocql: %g is out of range for float", v)
+				return invalidValue("%g is out of range for float", v)
 			}
 			return base.encode(w, float32(v))
 		},
@@ -1333,7 +1365,17 @@ func (c bindEncoder[T]) typeGuard(t DataType) error {
 	return nil
 }
 
-func (c emptyCodec[T]) typeGuard(t DataType) error {
+func (c emptyEncoder[T]) typeGuard(t DataType) error {
+	if descriptorOf(c.typ) == nil {
+		return c.CheckType(t)
+	}
+	if !c.typ.Equal(t) {
+		return typeValidation("type", "compiled wrapper metadata changed")
+	}
+	return nil
+}
+
+func (c emptyDecoder[T]) typeGuard(t DataType) error {
 	if descriptorOf(c.typ) == nil {
 		return c.CheckType(t)
 	}

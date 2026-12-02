@@ -269,3 +269,18 @@ A `Translator` tells a contact point that has not been discovered yet by its
 zero `Peer.HostID`, as `ExampleAddress` does. A `Peer.ContactPoint` field
 would name the case outright. Deferred as a compatible addition; the zero
 host ID already carries the information.
+
+## UDTType with any keyspace
+
+`UDTName("", name)` matches a UDT of that name in any keyspace, but
+`UDTType("", name)` has no such meaning, so a dynamic UDT value built
+before the keyspace is known cannot bind. Letting an empty keyspace in
+`UDTType` match any keyspace, as `UDTName` does, would make the two agree.
+Deferred by the nineteenth API review pass as a compatible addition.
+
+## Value.Equal
+
+Two dynamic `Value`s cannot be compared without encoding both, as
+`SetValue` and `MapValue` now do internally to reject a repeated element or
+key. A `Value.Equal` comparing type, state and encoded bytes would expose
+it. Deferred by the nineteenth API review pass as a compatible addition.

@@ -1245,7 +1245,7 @@ func eachStructField(t reflect.Type, fn func(reflect.StructField, structmap.Fiel
 			if sf.Anonymous {
 				embed, err := structmap.EmbeddedField(sf.Name, sf.Tag, sf.Type.Kind() == reflect.Pointer, sf.Type.Kind() == reflect.Struct)
 				if err != nil {
-					return fmt.Errorf("gocql: struct mapping of %s: %w", t, err)
+					return nestedErr(err, "struct mapping of %s", t)
 				}
 				if embed == structmap.EmbedSkip {
 					continue
@@ -1259,7 +1259,7 @@ func eachStructField(t reflect.Type, fn func(reflect.StructField, structmap.Fiel
 			}
 			tag, ok, err := structmap.ParseFieldTag(sf.Name, sf.IsExported(), sf.Tag)
 			if err != nil {
-				return fmt.Errorf("gocql: struct mapping of %s: %w", t, err)
+				return nestedErr(err, "struct mapping of %s", t)
 			}
 			if !ok {
 				continue
@@ -1276,11 +1276,11 @@ func eachStructField(t reflect.Type, fn func(reflect.StructField, structmap.Fiel
 	}
 	keep, err := structmap.ResolveFieldConflicts(candidates)
 	if err != nil {
-		return fmt.Errorf("gocql: struct mapping of %s: %w", t, err)
+		return nestedErr(err, "struct mapping of %s", t)
 	}
 	for _, i := range keep {
 		if err := fn(fields[i], tags[i]); err != nil {
-			return fmt.Errorf("gocql: struct mapping of %s: field %s: %w", t, fields[i].Name, err)
+			return nestedErr(err, "struct mapping of %s: field %s", t, fields[i].Name)
 		}
 	}
 	return nil

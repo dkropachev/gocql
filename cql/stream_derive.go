@@ -200,7 +200,7 @@ func (p streamDerivedSlicePlan) DecodeInto(r *StreamValueReader, dst *erasedBase
 			err = r.child(p.ctElem, p.validation, false, decode)
 		}
 		if err != nil {
-			return fmt.Errorf("gocql: streaming element %d: %w", i, err)
+			return nestedErr(err, "streaming element %d", i)
 		}
 	}
 	return r.RequireEnd()
@@ -323,12 +323,12 @@ func (p streamDerivedMapPlan) DecodeInto(r *StreamValueReader, dst *erasedBase) 
 	for i := range count {
 		k.SetZero()
 		if err := r.child(p.keyType, p.keyValidation, false, func(child *StreamValueReader) error { return p.key.DecodeInto(child, kp) }); err != nil {
-			return fmt.Errorf("gocql: streaming map key %d: %w", i, err)
+			return nestedErr(err, "streaming map key %d", i)
 		}
 		if !p.set {
 			v.SetZero()
 			if err := r.child(p.valueType, p.valueValidation, false, func(child *StreamValueReader) error { return p.value.DecodeInto(child, vp) }); err != nil {
-				return fmt.Errorf("gocql: streaming map value %d: %w", i, err)
+				return nestedErr(err, "streaming map value %d", i)
 			}
 		}
 		m.SetMapIndex(k, v)

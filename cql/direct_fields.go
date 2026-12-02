@@ -4,7 +4,6 @@
 package cql
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"unicode/utf8"
@@ -321,11 +320,11 @@ func (op *paramOp[P]) encodeDirect(w *ParamWriter, value P) error {
 		if column.Type.Kind() == KindASCII {
 			for i := 0; i < len(s); i++ {
 				if s[i] >= utf8.RuneSelf {
-					return columnError(CodecStageEncode, w.index, column.Name, errors.New("gocql: invalid ASCII"))
+					return columnError(CodecStageEncode, w.index, column.Name, invalidText(errInvalidASCII))
 				}
 			}
 		} else if !utf8.ValidString(s) {
-			return columnError(CodecStageEncode, w.index, column.Name, errors.New("gocql: invalid UTF-8"))
+			return columnError(CodecStageEncode, w.index, column.Name, invalidText(errInvalidUTF8))
 		}
 		if err := op.writeBody(w, nil, s); err != nil {
 			return err
@@ -339,7 +338,7 @@ func (op *paramOp[P]) encodeDirect(w *ParamWriter, value P) error {
 }
 
 // writeBody writes a present cell holding b, or s when b is nil, borrowing
-// or copying it as ValueWriter.BorrowBytes and BorrowText do.
+// or copying it as ValueWriter.BorrowBytes and WriteString do.
 func (op *paramOp[P]) writeBody(w *ParamWriter, b []byte, s string) error {
 	n := len(b)
 	if op.kind == directString {

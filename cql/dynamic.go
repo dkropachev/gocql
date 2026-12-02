@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/scylladb/gocql/v2/internal/wire"
 )
@@ -29,13 +30,13 @@ import (
 // CQL literal. Clone detaches a decoded value from its
 // page.
 //
-// The constructors do not return an error: an invalid scalar payload, such
-// as a TextValue that is not UTF-8 or an InetValue with a zone, fails when
-// the value is bound, and a value a constructor cannot build, such as a
-// TimestampValue out of range or a ListValue with an element of another
-// type, has the invalid DataType that holds the reason, which Err, binding
-// it, every accessor and ValueAs return. The zero Value has no type: binding
-// it, or reading it with an accessor, fails with a ValidationError.
+// The constructors do not return an error: a value a constructor cannot
+// build, such as a TextValue that is not UTF-8, an InetValue with a zone, a
+// TimestampValue out of range, a ListValue with an element of another type
+// or a MapValue with a repeated key, has the invalid DataType that holds
+// the reason, a ValidationError, which Err, binding it, every accessor and
+// ValueAs return. The zero Value has no type: binding it, or reading it
+// with an accessor, fails with a ValidationError.
 type Value struct {
 	inet        netip.Addr
 	typ         DataType
@@ -168,20 +169,35 @@ func DoubleValue(n float64) Value {
 	return v
 }
 
-// TextValue constructs a dynamic CQL text value. Invalid UTF-8 fails when the
-// value is bound or read with Text.
+// TextValue constructs a dynamic CQL text value. Invalid UTF-8 makes a
+// failed Value, whose Err returns a ValidationError, as for
+// TimestampValue.
 func TextValue(s string) Value {
-	v := dynamicScalar(KindText)
-	c, _ := wire.NewChain(wire.BorrowString(s))
-	v.bytes = bytesView(c, wire.Ref{})
-	return v
+	if !utf8.ValidString(s) {
+		return failedValue(invalidText(errInvalidUTF8))
+	}
+	return textValue(KindText, s)
 }
 
-// ASCIIValue constructs a dynamic CQL ascii value. A non-ASCII byte fails when
-// the value is bound or read with Text.
+// ASCIIValue constructs a dynamic CQL ascii value. A byte outside ASCII
+// makes a failed Value, whose Err returns a ValidationError, as for
+// TimestampValue.
 func ASCIIValue(s string) Value {
-	v := TextValue(s)
-	v.typ = scalarTypes[KindASCII]
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return failedValue(invalidText(errInvalidASCII))
+		}
+	}
+	return textValue(KindASCII, s)
+}
+
+// textValue is the Value of kind, text or ascii, of s, which was checked for
+// that kind.
+func textValue(kind Kind, s string) Value {
+	v := dynamicScalar(kind)
+	c, _ := wire.NewChain(wire.BorrowString(s))
+	v.bytes = bytesView(c, wire.Ref{})
+	v.encoded = true
 	return v
 }
 
@@ -196,16 +212,24 @@ func BlobValue(b []byte) Value {
 func UUIDValue(u UUID) Value { v := dynamicScalar(KindUUID); v.uuid = u; return v }
 
 // TimeUUIDValue constructs a dynamic CQL timeuuid value. A UUID that is not
-// version 1 fails when the value is bound.
+// version 1, the zero TimeUUID included, makes a failed Value, whose Err
+// returns a ValidationError, as for TimestampValue.
 func TimeUUIDValue(u TimeUUID) Value {
+	if version := UUID(u).Version(); version != 1 {
+		return failedValue(invalidValue("timeuuid must have version 1, got %d", version))
+	}
 	v := dynamicScalar(KindTimeUUID)
 	v.uuid = UUID(u)
 	return v
 }
 
-// InetValue constructs a dynamic CQL inet value. An invalid address, or one
-// with a zone, fails when the value is bound.
+// InetValue constructs a dynamic CQL inet value. An invalid address, the
+// zero netip.Addr included, or one with a zone makes a failed Value, whose
+// Err returns a ValidationError, as for TimestampValue.
 func InetValue(a netip.Addr) Value {
+	if !a.IsValid() || a.Zone() != "" {
+		return failedValue(invalidValue("inet requires a valid address without a zone"))
+	}
 	v := dynamicScalar(KindInet)
 	v.inet = a
 	return v
@@ -217,8 +241,12 @@ func InetValue(a netip.Addr) Value {
 func DateValue(n Date) Value { v := dynamicScalar(KindDate); v.bits = uint64(n); return v }
 
 // TimeOfDayValue constructs a dynamic CQL time value, which Value.TimeOfDay
-// returns. A time outside one day fails when the value is bound.
+// returns. A time outside one day makes a failed Value, whose Err returns a
+// ValidationError, as for TimestampValue.
 func TimeOfDayValue(n TimeOfDay) Value {
+	if int64(n) < 0 || int64(n) >= nanosecondsPerDay {
+		return failedValue(invalidValue("time %d is outside one day", int64(n)))
+	}
 	v := dynamicScalar(KindTime)
 	v.bits = uint64(n)
 	return v
@@ -249,9 +277,13 @@ func TimestampValue(t time.Time) Value {
 // return.
 func failedValue(err error) Value { return Value{typ: failedType(err)} }
 
-// DurationValue constructs a dynamic CQL duration value. Components with mixed
-// signs fail when the value is bound.
+// DurationValue constructs a dynamic CQL duration value. Components with
+// mixed signs, which the server rejects, make a failed Value, whose Err
+// returns a ValidationError, as for TimestampValue.
 func DurationValue(d Duration) Value {
+	if !durationSignsValid(d) {
+		return failedValue(invalidValue("duration components %d, %d and %d have mixed signs", d.Months, d.Days, d.Nanoseconds))
+	}
 	v := dynamicScalar(KindDuration)
 	v.duration = d
 	return v
@@ -312,8 +344,9 @@ func kindList(kinds []Kind) string {
 }
 
 // Err returns the reason a constructor could not build v, such as a
-// ListValue with an element of another type or a TimestampValue out of
-// range, which binding v and every accessor also return. It is nil for a
+// TextValue that is not UTF-8, a ListValue with an element of another type,
+// a MapValue with a repeated key or a TimestampValue out of range, which
+// binding v and every accessor also return. It is nil for a
 // valid value, NullValue and UnsetValue, and an error for the zero Value,
 // which has no type.
 func (v Value) Err() error {
@@ -356,7 +389,7 @@ func (v Value) TextView() (Text, error) {
 	}
 	if !v.encoded {
 		if err := validateText(v.bytes, v.typ.Kind() == KindASCII); err != nil {
-			return Text{}, &ValidationError{Field: "value", Err: err}
+			return Text{}, invalidText(err)
 		}
 	}
 	return textView(v.bytes), nil
@@ -770,7 +803,7 @@ func dynamicAggregateChecked(t DataType, kind Kind, values []Value) (Value, erro
 			typ = columnSlice(descriptorOf(t).Fields)[i].Type
 		}
 		if err := checkDynamicValue(typ, v, true); err != nil {
-			return Value{}, fmt.Errorf("dynamic element %d: %w", i, err)
+			return Value{}, nestedErr(err, "dynamic element %d", i)
 		}
 		if (kind == KindList || kind == KindSet) && v.state == CellNull {
 			return Value{}, typeValidation("element", "collection element %d cannot be null", i)
@@ -804,10 +837,13 @@ func ListValue(element DataType, values ...Value) Value {
 }
 
 // SetValue constructs a dynamic set of element values, validating each
-// against element. The value keeps a slice passed as values..., so it and
-// borrowed values must remain unchanged until captured; Clone detaches them.
+// against element. An element that repeats an earlier one, compared as the
+// bytes each encodes to as element, makes a failed Value, whose Err returns
+// a ValidationError: a Go map cannot decode such a set. The value keeps a
+// slice passed as values..., so it and borrowed values must remain
+// unchanged until captured; Clone detaches them.
 func SetValue(element DataType, values ...Value) Value {
-	return builtValue(dynamicAggregate(SetType(element), KindSet, values))
+	return uniqueMembers(builtValue(dynamicAggregate(SetType(element), KindSet, values)))
 }
 
 // TupleValue constructs a dynamic tuple value of type t, validating each
@@ -829,15 +865,77 @@ func VectorValue(element DataType, values ...Value) Value {
 }
 
 // MapValue constructs a dynamic map of key and value types, validating each
-// entry against them. The value keeps a slice passed as entries..., so it
-// and borrowed values must remain unchanged until captured; Clone detaches
-// them.
+// entry against them. A key that repeats an earlier one, compared as the
+// bytes each encodes to as key, makes a failed Value, whose Err returns a
+// ValidationError: a Go map cannot decode such a map. The value keeps a
+// slice passed as entries..., so it and borrowed values must remain
+// unchanged until captured; Clone detaches them.
 func MapValue(key, value DataType, entries ...ValueEntry) Value {
 	t := MapType(key, value)
 	if err := ValueCodec.CheckType(t); err != nil {
 		return failedValue(err)
 	}
-	return builtValue(mapValueChecked(t, entries))
+	return uniqueMembers(builtValue(mapValueChecked(t, entries)))
+}
+
+// uniqueMembers returns v, a set or map Value, or the failed Value of its
+// first repeated element or key.
+func uniqueMembers(v Value) Value {
+	if v.Err() != nil || v.count < 2 {
+		return v
+	}
+	encoded, err := encodeValueBorrowed(v.typ, ValueCodec, v)
+	if err != nil {
+		return failedValue(err)
+	}
+	if err := repeatedMember(v.typ, encoded.body); err != nil {
+		return failedValue(err)
+	}
+	return v
+}
+
+// repeatedMember returns the ValidationError of the first element of the
+// encoded set body, or key of the encoded map body, of type t that repeats
+// an earlier one, compared as encoded bytes. It returns nil for any other
+// type, and for a body it cannot read, which fails where it is decoded.
+func repeatedMember(t DataType, body Bytes) error {
+	kind := t.Kind()
+	if kind != KindSet && kind != KindMap {
+		return nil
+	}
+	c := dynamicCursor(body)
+	n, err := c.Uint32()
+	if err != nil || n < 2 || n > math.MaxInt32 {
+		return nil
+	}
+	member := descriptorOf(t).Element
+	if kind == KindMap {
+		member = descriptorOf(t).Key
+	}
+	seen := make(map[string]int, min(n, 1024))
+	for i := range int(n) {
+		r, err := c.Child(member)
+		if err != nil {
+			return nil
+		}
+		key, err := r.Bytes().Copy()
+		if err != nil {
+			return err
+		}
+		if j, ok := seen[string(key)]; ok {
+			if kind == KindMap {
+				return typeValidation("element", "map key %d repeats key %d", i, j)
+			}
+			return typeValidation("element", "set element %d repeats element %d", i, j)
+		}
+		seen[string(key)] = i
+		if kind == KindMap {
+			if _, err := c.Child(descriptorOf(t).Element); err != nil {
+				return nil
+			}
+		}
+	}
+	return nil
 }
 
 // builtValue returns v, or the failed Value of err.
@@ -857,10 +955,10 @@ func mapValueChecked(t DataType, entries []ValueEntry) (Value, error) {
 			return Value{}, typeValidation("element", "map entry %d cannot contain null", i)
 		}
 		if err := checkDynamicValue(descriptorOf(t).Key, e.Key, true); err != nil {
-			return Value{}, fmt.Errorf("dynamic map key %d: %w", i, err)
+			return Value{}, nestedErr(err, "dynamic map key %d", i)
 		}
 		if err := checkDynamicValue(descriptorOf(t).Element, e.Value, true); err != nil {
-			return Value{}, fmt.Errorf("dynamic map value %d: %w", i, err)
+			return Value{}, nestedErr(err, "dynamic map value %d", i)
 		}
 	}
 	return Value{typ: t, entries: entries, count: len(entries)}, nil
@@ -948,7 +1046,7 @@ func encodeDynamicChecked(w *ValueWriter, v Value) error {
 			return Float64Codec.Encode(w, f)
 		case want == KindText || want == KindASCII:
 			if err := validateText(v.bytes, want == KindASCII); err != nil {
-				return err
+				return invalidText(err)
 			}
 			return w.borrowView(v.bytes)
 		case want == KindUUID || want == KindTimeUUID:
@@ -976,7 +1074,7 @@ func encodeDynamicChecked(w *ValueWriter, v Value) error {
 		// written without validating it again.
 		if !v.encoded {
 			if err := validateText(v.bytes, v.typ.Kind() == KindASCII); err != nil {
-				return err
+				return invalidText(err)
 			}
 		}
 		return w.borrowView(v.bytes)

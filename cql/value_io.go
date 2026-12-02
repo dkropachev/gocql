@@ -148,16 +148,28 @@ func (w *ValueWriter) BorrowBytes(b []byte) error {
 	return w.fail(w.builder.Borrow(wire.Borrow(b)))
 }
 
-// BorrowText appends s to the cell's body without copying it, unless the
-// writer copies borrowed input, as ValueOf's does.
-func (w *ValueWriter) BorrowText(s string) error {
+// WriteString appends s to the cell's body and returns len(s), making
+// ValueWriter an io.StringWriter. A string is immutable, so the body refers
+// to s without copying it, unless the writer copies borrowed input, as
+// ValueOf's does. It does not check s: a text codec checks UTF-8 or ASCII
+// before writing.
+func (w *ValueWriter) WriteString(s string) (int, error) {
 	if err := w.payload(); err != nil {
-		return err
+		return 0, err
 	}
+	if s == "" {
+		return 0, nil
+	}
+	var err error
 	if w.ownBorrowed {
-		return w.fail(w.builder.Borrow(wire.Borrow([]byte(s))))
+		err = w.builder.Borrow(wire.Borrow([]byte(s)))
+	} else {
+		err = w.builder.Borrow(wire.BorrowString(s))
 	}
-	return w.fail(w.builder.Borrow(wire.BorrowString(s)))
+	if err := w.fail(err); err != nil {
+		return 0, err
+	}
+	return len(s), nil
 }
 func (w *ValueWriter) borrowView(b Bytes) error {
 	if err := w.payload(); err != nil {

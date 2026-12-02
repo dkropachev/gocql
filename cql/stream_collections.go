@@ -16,10 +16,6 @@
 
 package cql
 
-import (
-	"fmt"
-)
-
 type streamSequenceCodec[T any] struct {
 	element StreamDecoder[T]
 	kind    Kind
@@ -135,7 +131,7 @@ func (p streamSequencePlan[T]) DecodeInto(r *StreamValueReader, dst *[]T) error 
 			err = r.child(p.element, p.validation, false, decode)
 		}
 		if err != nil {
-			return fmt.Errorf("gocql: streaming element %d: %w", i, err)
+			return nestedErr(err, "streaming element %d", i)
 		}
 	}
 	return r.RequireEnd()
@@ -220,10 +216,10 @@ func (p streamMapPlan[K, V]) DecodeInto(r *StreamValueReader, dst *[]Entry[K, V]
 		p.key.Reset(&entry.Key)
 		p.value.Reset(&entry.Value)
 		if err := r.child(p.keyType, p.keyValidation, false, func(child *StreamValueReader) error { return p.key.DecodeInto(child, &entry.Key) }); err != nil {
-			return fmt.Errorf("gocql: streaming map key %d: %w", i, err)
+			return nestedErr(err, "streaming map key %d", i)
 		}
 		if err := r.child(p.valueType, p.valueValidation, false, func(child *StreamValueReader) error { return p.value.DecodeInto(child, &entry.Value) }); err != nil {
-			return fmt.Errorf("gocql: streaming map value %d: %w", i, err)
+			return nestedErr(err, "streaming map value %d", i)
 		}
 	}
 	return r.RequireEnd()

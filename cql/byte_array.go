@@ -4,7 +4,6 @@
 package cql
 
 import (
-	"fmt"
 	"reflect"
 	"unsafe"
 )
@@ -84,7 +83,7 @@ func (c byteArrayR) decode(r ValueReader, p unsafe.Pointer) error {
 	}
 	b := r.Bytes()
 	if b.Len() != c.typ.Len() {
-		return fmt.Errorf("gocql: %s requires a blob of %d bytes, got %d", c.typ, c.typ.Len(), b.Len())
+		return invalidValue("%s requires a blob of %d bytes, got %d", c.typ, c.typ.Len(), b.Len())
 	}
 	_, err := b.CopyTo(bytesAt(p, c.typ.Len()))
 	return err
