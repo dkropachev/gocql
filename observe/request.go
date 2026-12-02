@@ -9,7 +9,6 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
-	"github.com/scylladb/gocql/v2/retry"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -30,6 +29,14 @@ import (
 // returned, or the one the start hook was given when it is nil, returns nil
 // or panics.
 //
+// A start hook that skips a request, attempt or PREPARE, such as a tracing
+// hook that samples, and returns the context it was given hands its end
+// hook that context, which carries whatever the caller put in it: a span
+// the end hook reads with trace.SpanFromContext is then the caller's own,
+// such as its HTTP request's, and ending it ends the application's span.
+// Keep what a start hook starts under a private context key as well, and
+// end only what the end hook finds under it, as Example_openTelemetry does.
+//
 // The functions are shared between executions and must be safe for
 // concurrent use. The driver calls Request on the caller's goroutine, and
 // RequestEnd on the goroutine that ends the request, which may be another
@@ -45,7 +52,10 @@ import (
 //
 // A panic in a hook neither reaches the caller nor stops the request: the
 // driver recovers it and logs it at error level with the request's context,
-// the one Request returned or the caller's without a Request hook. The
+// the one Request returned or the caller's without a Request hook (the
+// caller's for a CQL trace sampler, which runs before Request), and a
+// message of the hook's own, such as "Attempt hook panicked", so that the
+// log rate limit keeps one hook's panics from hiding another's. The
 // record's attributes are hook, the hook that panicked ("Request",
 // "RequestEnd", "Attempt", "AttemptEnd", "Prepare", "PrepareEnd" or
 // "Retry"; an execution's CQL trace sampler and a routing policy's Learn
@@ -97,22 +107,17 @@ type Hooks struct {
 	// Retry is called after each failed attempt once the driver decided
 	// what to do next, with the attempt as the retry policy saw it, the
 	// decision the policy requested, and the decision the driver carries
-	// out. They differ where the driver refused to replay an attempt that
-	// may have executed (attempt.ReplaySafe is false and requested.Replay
-	// unset): applied is then Stop while requested is Same or Next. They
-	// also differ where requested is Next and the query plan has no host
-	// left: applied is then Stop, and the request fails with the attempt's
-	// error. Without a policy both are Stop. A decision the driver cannot carry out, which
-	// fails the request with a cql.ValidationError, is passed as the policy
-	// returned it in both. The driver calls it before it waits applied's
-	// Delay.
+	// out: see RetryEvent. Where the policy requested Next and the query
+	// plan has no host left, Applied is Stop and the request fails with the
+	// attempt's error. The driver calls it before it waits
+	// RetryEvent.Applied's Delay.
 	//
 	// It gets two contexts. ctx is the context Request returned, or the
 	// caller's context without a Request hook: read the request's span from
-	// it, as Attempt does. attempt.Context is the execution's context, the
-	// caller's bounded by the execution's timeout, as the retry policy sees
-	// it: read the request's deadline and cancellation from it.
-	Retry func(ctx context.Context, attempt retry.Attempt, requested, applied retry.Decision)
+	// it, as Attempt does. RetryEvent.Context is the execution's context,
+	// the caller's bounded by the execution's timeout, as the retry policy
+	// sees it: read the request's deadline and cancellation from it.
+	Retry func(ctx context.Context, event RetryEvent)
 }
 
 // IsZero reports whether h has no hook.

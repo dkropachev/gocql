@@ -162,8 +162,8 @@ func (r Result) CustomPayloadValue(key string) ([]byte, bool) {
 }
 
 // LogValue implements slog.LogValuer, so a log handler records a Result as
-// a group of its address, host_id, attempts, attempt_latency and
-// fetched_rows; datacenter, rack, achieved_consistency and
+// a group of its host (Address), host_id, attempts, attempt_latency and
+// fetched_rows; dc (Datacenter), rack, achieved_consistency and
 // speculation_skipped only when set;
 // and warnings and trace_ids, the IDs of CQLTraces, only when present. The
 // custom payload, which may carry application data, is left out; log
@@ -171,14 +171,14 @@ func (r Result) CustomPayloadValue(key string) ([]byte, bool) {
 func (r Result) LogValue() slog.Value {
 	attrs := make([]slog.Attr, 0, 11)
 	attrs = append(attrs,
-		slog.String("address", r.Address),
+		slog.String("host", r.Address),
 		slog.String("host_id", r.HostID.String()),
 		slog.Int("attempts", r.Attempts),
 		slog.Duration("attempt_latency", r.AttemptLatency),
 		slog.Int64("fetched_rows", r.FetchedRows),
 	)
 	if r.Datacenter != "" {
-		attrs = append(attrs, slog.String("datacenter", r.Datacenter))
+		attrs = append(attrs, slog.String("dc", r.Datacenter))
 	}
 	if r.Rack != "" {
 		attrs = append(attrs, slog.String("rack", r.Rack))

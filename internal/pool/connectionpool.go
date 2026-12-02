@@ -240,6 +240,8 @@ func (p *InternalPolicyConnPool) AppendHostMetrics(dst []metrics.Host, hosts []m
 			h.Reprepares = c.Reprepares.Load()
 			h.PrepareErrors = c.PrepareErrors.Load()
 			h.Orphans = c.Orphans.Load()
+			h.OffShardAttempts = c.OffShardAttempts.Load()
+			h.TabletHints = c.TabletHints.Load()
 		}
 		if pool == nil {
 			continue
@@ -251,6 +253,7 @@ func (p *InternalPolicyConnPool) AppendHostMetrics(dst []metrics.Host, hosts []m
 		h.Connections = pool.Size()
 		h.InFlight = pool.InFlight()
 		h.Shards = pool.shards()
+		h.ShardAwarePort = pool.shardAwarePort()
 	}
 	return dst
 }
@@ -264,6 +267,28 @@ func (pool *InternalHostConnPool) shards() int {
 		return 0
 	}
 	return max(1, pool.InternalConnPicker.GetShardCount())
+}
+
+// shardAwarePortPicker is a picker that may open connections through a
+// host's shard-aware port.
+type shardAwarePortPicker interface {
+	// usesShardAwarePort reports whether the picker would now ask for a
+	// shard of its own on a new connection: the session allows it, the
+	// host has several shards, and no fallback to the regular port after a
+	// connection landed on the wrong shard is active.
+	usesShardAwarePort() bool
+}
+
+// shardAwarePort reports whether the pool opens its connections through the
+// host's shard-aware port, as metrics.Host.ShardAwarePort reports it.
+func (pool *InternalHostConnPool) shardAwarePort() bool {
+	if pool.InternalHost == nil || pool.InternalHost.ScyllaShardAwarePort() == 0 && pool.InternalHost.ScyllaShardAwarePortTLS() == 0 {
+		return false
+	}
+	pool.InternalMu.RLock()
+	picker, ok := pool.InternalConnPicker.(shardAwarePortPicker)
+	pool.InternalMu.RUnlock()
+	return ok && picker.usesShardAwarePort()
 }
 
 func (p *InternalPolicyConnPool) InternalGetPool(host *implEndpoint.HostInfo) (pool *InternalHostConnPool, ok bool) {
@@ -378,6 +403,7 @@ type HostCounters struct {
 	ConnectAttempts, ConnectErrors       atomic.Uint64
 	Prepares, Reprepares, PrepareErrors  atomic.Uint64
 	Orphans                              atomic.Uint64
+	OffShardAttempts, TabletHints        atomic.Uint64
 }
 
 // InternalCountOrphan counts a stream one of the pool's connections

@@ -601,3 +601,10 @@ func ConditionalRoute(info routing.Info) bool {
 func PinnedShard(info routing.Info) bool {
 	return info.Target.Value.ShardID.Set && !info.Target.Value.AnyShardFallback
 }
+
+// usesShardAwarePort reports whether NextShard would now ask for a shard.
+func (p *InternalTypedConnPicker) usesShardAwarePort() bool {
+	p.InternalMu.RLock()
+	defer p.InternalMu.RUnlock()
+	return !p.closed && p.options.ConnectionsPerHost <= 0 && p.options.AdvancedShardAwareness.Enabled && p.InternalNrShards > 1 && !time.Now().Before(p.fallbackUntil)
+}

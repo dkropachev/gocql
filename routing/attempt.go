@@ -92,6 +92,16 @@ type AttemptStart struct {
 	Consistency cql.Consistency
 	// Speculative reports a speculative attempt.
 	Speculative bool
+	// ShardMiss reports that the attempt was sent on a connection to
+	// another shard of its host than the one the driver routed it to: the
+	// shard that owns the request's token, or its tablet replica's shard,
+	// or the shard a Target names. The host's connection to that shard was
+	// missing or had no free stream, so the attempt went to another shard,
+	// which forwards it to the owner at some cost. ShardID is then the
+	// shard the attempt went to. An attempt with no shard to go to, such
+	// as one without a token or to a host that is not shard-aware, never
+	// misses. metrics.Host.OffShardAttempts counts them per host.
+	ShardMiss bool
 }
 
 // AttemptEvent describes how an attempt ended: the AttemptStart the attempt
@@ -124,6 +134,13 @@ type AttemptEvent struct {
 	// for. Outcome tells a success from an error the driver does not
 	// classify.
 	Kind cqlerr.Kind
+	// TabletHint reports that the attempt's response carried a tablet
+	// routing hint: the host was not a replica of the request's tablet, or
+	// the driver's tablet map did not know the tablet, and the response
+	// named the tablet's replicas, which the driver records so that later
+	// requests go to them. Only a prepared statement on a table that uses
+	// tablets gets one. metrics.Host.TabletHints counts them per host.
+	TabletHint bool
 }
 
 // Outcome names how the attempt ended, for a metrics label: "ok" when Err

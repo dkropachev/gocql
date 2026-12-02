@@ -24,7 +24,7 @@ func TestOptionPrecedence(t *testing.T) {
 	sessionRouting := goroutineRouting{settings.DefaultConfig("localhost").DefaultProfile.Routing}
 	session.Routing = sessionRouting
 	sessionSampled := false
-	session.CQLTraceSampler = func(routing2.Info) bool { sessionSampled = true; return false }
+	session.CQLTraceSampler = func(context.Context, routing2.Info) bool { sessionSampled = true; return false }
 
 	r, err := resolveOptionValues(&session, Options{})
 	if err != nil || r.InternalProfile.Consistency != cql.ConsistencyOne || r.InternalProfile.PageTimeout != 5*time.Second {
@@ -50,7 +50,7 @@ func TestOptionPrecedence(t *testing.T) {
 	ownSampled := false
 	r, err = resolveOptionValues(&session, Options{
 		Routing:         &ownRouting,
-		CQLTraceSampler: func(routing2.Info) bool { ownSampled = true; return true },
+		CQLTraceSampler: func(context.Context, routing2.Info) bool { ownSampled = true; return true },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestOptionPrecedence(t *testing.T) {
 	if r.InternalProfile.Routing != &ownRouting {
 		t.Errorf("Options.Routing did not replace the session's: %v", r.InternalProfile.Routing)
 	}
-	if !r.InternalProfile.CQLTraceSampler(routing2.Info{}) || !ownSampled || sessionSampled {
+	if !r.InternalProfile.CQLTraceSampler(context.Background(), routing2.Info{}) || !ownSampled || sessionSampled {
 		t.Error("Options.CQLTraceSampler did not replace the session's")
 	}
 	if r.InternalProfile.Consistency != cql.ConsistencyOne {

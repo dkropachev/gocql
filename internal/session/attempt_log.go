@@ -47,13 +47,15 @@ func statusSeverity(s cqlerr.ExecutionStatus) int {
 	}
 }
 
-// fail records a failed attempt of request; speculative reports a speculative attempt, and latency how long it ran.
+// fail records a failed attempt of request; miss reports that conn is to
+// another shard than the attempt was routed to, speculative a speculative
+// attempt, and latency how long it ran.
 // request may be nil in tests. It stays out of line so the request loops
 // keep their happy-path frame small.
 //
 //go:noinline
-func (l *attemptLog) fail(err error, request *InternalExecutionRequest, conn *transport.Conn, number int, consistency cql.Consistency, trace cql.Option[cql.UUID], speculative bool, latency time.Duration) {
-	l.record(AttemptFailure{Err: err, Attempt: number, Consistency: consistency, ExecutionStatus: cqlerr.ExecutionStatusOf(err), CQLTraceID: trace, Speculative: speculative, Latency: latency}, request, conn)
+func (l *attemptLog) fail(err error, request *InternalExecutionRequest, conn *transport.Conn, miss bool, number int, consistency cql.Consistency, trace cql.Option[cql.UUID], speculative bool, latency time.Duration) {
+	l.record(AttemptFailure{Err: err, Attempt: number, Consistency: consistency, ExecutionStatus: cqlerr.ExecutionStatusOf(err), CQLTraceID: trace, Speculative: speculative, ShardMiss: miss, Latency: latency}, request, conn)
 }
 
 // partialBatchError returns err, the error of an attempt of request, so
@@ -154,6 +156,7 @@ type inflightAttempt struct {
 	number      int
 	consistency cql.Consistency
 	speculative bool
+	miss        bool
 }
 
 // removeInflight drops attempt number from attempts.
@@ -170,5 +173,5 @@ func removeInflight(attempts []inflightAttempt, number int) []inflightAttempt {
 // for because err, the execution's context error, ended it. The attempt may
 // have been sent, so it may have been applied.
 func (l *attemptLog) abandon(err error, request *InternalExecutionRequest, a inflightAttempt) {
-	l.record(AttemptFailure{Err: err, Attempt: a.number, Consistency: a.consistency, ExecutionStatus: cqlerr.MaybeExecuted, Speculative: a.speculative, Latency: time.Since(a.started)}, request, a.conn)
+	l.record(AttemptFailure{Err: err, Attempt: a.number, Consistency: a.consistency, ExecutionStatus: cqlerr.MaybeExecuted, Speculative: a.speculative, ShardMiss: a.miss, Latency: time.Since(a.started)}, request, a.conn)
 }

@@ -46,8 +46,9 @@ statement (`Attempt.Idempotent`, and `StatementKind` is
 write that may have applied by mistake. `Attempt.ReplaySafe()` reports
 whether the driver carries out `Same` or `Next` without `Replay`, so a
 policy's tests can assert the rule, and an `observe.Hooks.Retry` hook
-receives both the decision the policy requested and the one the driver
-applied, which is `Stop` where it refused the replay. A policy that knows a
+receives an `observe.RetryEvent` with both the decision the policy requested,
+`Requested`, and the one the driver
+applied, `Applied`, which is `Stop` where it refused the replay. A policy that knows a
 replay is safe anyway, such as a read that timed out, sets `Decision.Replay`:
 
 ```go

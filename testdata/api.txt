@@ -1031,6 +1031,7 @@ package cqlerr
 		cqlerr.AttemptFailure field CQLTraceID cql.Option[cql.UUID]
 		cqlerr.AttemptFailure field ExecutionStatus cqlerr.ExecutionStatus
 		cqlerr.AttemptFailure field Speculative bool
+		cqlerr.AttemptFailure field ShardMiss bool
 		cqlerr.AttemptFailure field Latency time.Duration
 		cqlerr.AttemptFailure method (T) CQLTrace() (cql.CQLTraceRef, bool)
 		cqlerr.AttemptFailure method (T) String() string
@@ -1519,7 +1520,7 @@ package execopt
 		execopt.Options field Idempotent cql.Option[bool]
 		execopt.Options field Now cql.Option[time.Time]
 		execopt.Options field CQLTrace cql.Option[bool]
-		execopt.Options field CQLTraceSampler func(routing.Info) bool
+		execopt.Options field CQLTraceSampler func(context.Context, routing.Info) bool
 		execopt.Options field CustomPayload []cql.PayloadEntry
 		execopt.Options field Target cql.Option[metadata.Target]
 		execopt.Options field Retry retry.Policy
@@ -1795,11 +1796,21 @@ package metrics
 		metrics.Host field Reprepares uint64
 		metrics.Host field PrepareErrors uint64
 		metrics.Host field Orphans uint64
+		metrics.Host field OffShardAttempts uint64
+		metrics.Host field TabletHints uint64
 		metrics.Host field Connections int
 		metrics.Host field InFlight int
 		metrics.Host field Shards int
 		metrics.Host field Up bool
 		metrics.Host field Enabled bool
+		metrics.Host field ShardAwarePort bool
+		metrics.Host method (T) All() iter.Seq2[metrics.Series, float64]
+	type metrics.Series struct
+		metrics.Series field Name string
+		metrics.Series field Help string
+		metrics.Series field Counter bool
+		metrics.Series field ByKind bool
+		metrics.Series field Kind cqlerr.Kind
 	type metrics.Snapshot struct
 		metrics.Snapshot field ErrorsByKind map[cqlerr.Kind]uint64
 		metrics.Snapshot field Requests uint64
@@ -1819,6 +1830,7 @@ package metrics
 		metrics.Snapshot field LatencyP50 time.Duration
 		metrics.Snapshot field LatencyP95 time.Duration
 		metrics.Snapshot field LatencyP99 time.Duration
+		metrics.Snapshot method (T) All() iter.Seq2[metrics.Series, float64]
 		metrics.Snapshot method (T) ErrorsOf(kind cqlerr.Kind) uint64
 
 package observe
@@ -1836,7 +1848,7 @@ package observe
 		observe.Hooks field AttemptEnd func(ctx context.Context, event routing.AttemptEvent)
 		observe.Hooks field Prepare func(ctx context.Context, start observe.PrepareStart) context.Context
 		observe.Hooks field PrepareEnd func(ctx context.Context, event observe.PrepareEvent)
-		observe.Hooks field Retry func(ctx context.Context, attempt retry.Attempt, requested retry.Decision, applied retry.Decision)
+		observe.Hooks field Retry func(ctx context.Context, event observe.RetryEvent)
 		observe.Hooks method (T) IsZero() bool
 	func observe.Join(hooks ...observe.Hooks) observe.Hooks
 	type observe.PrepareEvent struct
@@ -1907,6 +1919,38 @@ package observe
 		observe.RequestStart field Prepared bool
 		observe.RequestStart field Idempotent bool
 		observe.RequestStart field Batch cql.Option[cql.BatchKind]
+	type observe.RetryEvent struct
+		observe.RetryEvent field Attempt retry.Attempt
+		observe.RetryEvent field Context context.Context
+		observe.RetryEvent field Err error
+		observe.RetryEvent field AttemptStart routing.AttemptStart
+		observe.RetryEvent field Started time.Time
+		observe.RetryEvent field Node cql.Node
+		observe.RetryEvent field AddrPort net/netip.AddrPort
+		observe.RetryEvent field Address string
+		observe.RetryEvent field Datacenter string
+		observe.RetryEvent field Rack string
+		observe.RetryEvent field HostID cql.UUID
+		observe.RetryEvent field Routing routing.Info
+		observe.RetryEvent field ShardID cql.Option[uint32]
+		observe.RetryEvent field RequestID uint64
+		observe.RetryEvent field SessionID cql.UUID
+		observe.RetryEvent field Page int
+		observe.RetryEvent field Consistency cql.Consistency
+		observe.RetryEvent field Speculative bool
+		observe.RetryEvent field ShardMiss bool
+		observe.RetryEvent field InFlight int
+		observe.RetryEvent field AttemptsStarted int
+		observe.RetryEvent field Idempotent bool
+		observe.RetryEvent field Batch cql.Option[cql.BatchKind]
+		observe.RetryEvent field Elapsed time.Duration
+		observe.RetryEvent field Requested retry.Decision
+		observe.RetryEvent field Applied retry.Decision
+		observe.RetryEvent method (T) ExecutionStatus() cqlerr.ExecutionStatus
+		observe.RetryEvent method (T) Kind() cqlerr.Kind
+		observe.RetryEvent method (T) ReplaySafe() bool
+		observe.RetryEvent method (T) Retryable() bool
+		observe.RetryEvent method (T) StartedCount() int
 
 package retry
 	type retry.Action uint8
@@ -1930,6 +1974,7 @@ package retry
 		retry.Attempt field Attempt int
 		retry.Attempt field Consistency cql.Consistency
 		retry.Attempt field Speculative bool
+		retry.Attempt field ShardMiss bool
 		retry.Attempt field InFlight int
 		retry.Attempt field AttemptsStarted int
 		retry.Attempt field Idempotent bool
@@ -2003,10 +2048,12 @@ package routing
 		routing.AttemptEvent field Attempt int
 		routing.AttemptEvent field Consistency cql.Consistency
 		routing.AttemptEvent field Speculative bool
+		routing.AttemptEvent field ShardMiss bool
 		routing.AttemptEvent field Latency time.Duration
 		routing.AttemptEvent field CQLTraceID cql.Option[cql.UUID]
 		routing.AttemptEvent field ExecutionStatus cqlerr.ExecutionStatus
 		routing.AttemptEvent field Kind cqlerr.Kind
+		routing.AttemptEvent field TabletHint bool
 		routing.AttemptEvent method (T) CQLTrace() (cql.CQLTraceRef, bool)
 		routing.AttemptEvent method (T) Outcome() string
 	type routing.AttemptStart struct
@@ -2025,6 +2072,7 @@ package routing
 		routing.AttemptStart field Attempt int
 		routing.AttemptStart field Consistency cql.Consistency
 		routing.AttemptStart field Speculative bool
+		routing.AttemptStart field ShardMiss bool
 	type routing.Builtin struct
 		routing.Builtin method (*T) Fallback(info routing.Info, m *metadata.Snapshot) routing.Plan
 		routing.Builtin method (*T) Learn(e routing.AttemptEvent)

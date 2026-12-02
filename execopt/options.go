@@ -46,6 +46,7 @@
 package execopt
 
 import (
+	"context"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -153,11 +154,14 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// CQLTraceSampler is a function the driver asks, once per request as it
 	// is admitted, whether to record a server-side CQL trace session of the
 	// request's attempts, so that a sample of traffic can be traced. It
-	// receives the request's routing.Info, must be safe for concurrent use
-	// and fast, and replaces the default sampler for the execution; nil
-	// keeps it, and the driver's default has none. A set CQLTrace still
-	// wins over it. Tracing writes to system_traces, so sample sparingly.
-	CQLTraceSampler func(routing.Info) bool
+	// receives the caller's context, before any observe.Hooks.Request hook
+	// ran, so it can trace the requests whose incoming client-side span is
+	// sampled, and the request's routing.Info. It must be safe for
+	// concurrent use and fast, and replaces the default sampler for the
+	// execution; nil keeps it, and the driver's default has none. A set
+	// CQLTrace still wins over it. Tracing writes to system_traces, so
+	// sample sparingly.
+	CQLTraceSampler func(context.Context, routing.Info) bool
 	// CustomPayload is the custom payload sent with every request of the
 	// execution. Compiling copies the entries and their values, so the
 	// caller may change or reuse the slice afterwards.

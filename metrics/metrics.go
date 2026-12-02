@@ -150,6 +150,22 @@ type Host struct {
 	// the host may still answer them, as Snapshot.Orphans counts them
 	// session-wide. The control connection's are not counted here.
 	Orphans uint64
+	// OffShardAttempts counts the attempts sent on a connection to another
+	// shard of the host than the one the request was routed to, the shard
+	// that owns its token or tablet replica, or the one a Target names: the
+	// host's connection to that shard was missing or busy, and the attempt
+	// went to another shard of the host, as routing.AttemptStart.ShardMiss
+	// reports it. Attempts with no shard to route to, such as those without
+	// a token, are not counted. A rising count against Attempts means
+	// shard-aware routing is not working for the host.
+	OffShardAttempts uint64
+	// TabletHints counts the responses from the host that carried a tablet
+	// routing hint: the host was not a replica of the request's tablet, or
+	// the driver's tablet map did not know it, and the driver learned the
+	// tablet's replicas from the response, as routing.AttemptEvent.TabletHint
+	// reports it. A steady count means tablet-aware routing keeps missing,
+	// such as while tablets migrate.
+	TabletHints uint64
 	// Connections is the number of connections the host's pool holds, and
 	// InFlight the requests in flight on them. Both are zero for a host
 	// without a pool, such as one that is down.
@@ -164,4 +180,13 @@ type Host struct {
 	// the session's host filter accepts it, as metadata.HostSnapshot
 	// reports them.
 	Up, Enabled bool
+	// ShardAwarePort reports that the host's pool opens its connections
+	// through the host's shard-aware port, which lets it pick each
+	// connection's shard. It is false for a host that advertises no such
+	// port, when the session does not use it, and for five minutes after a
+	// connection through it landed on another shard than the one asked
+	// for, as when a NAT or an address translator rewrites source ports:
+	// the pool then falls back to the regular port, and reaches the
+	// shards it lacks by chance.
+	ShardAwarePort bool
 }

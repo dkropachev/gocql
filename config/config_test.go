@@ -1351,8 +1351,8 @@ func pageSizeOverInt32() int {
 
 func TestDefaultsCQLTraceSampler(t *testing.T) {
 	sampled := false
-	d := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(execopt.Options{CQLTraceSampler: func(routing.Info) bool { sampled = true; return true }})).Defaults()
-	if d.CQLTraceSampler == nil || !d.CQLTraceSampler(routing.Info{}) || !sampled {
+	d := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(execopt.Options{CQLTraceSampler: func(context.Context, routing.Info) bool { sampled = true; return true }})).Defaults()
+	if d.CQLTraceSampler == nil || !d.CQLTraceSampler(context.Background(), routing.Info{}) || !sampled {
 		t.Fatal("WithDefaults did not set the sampler")
 	}
 	if mustBuildConfig(t, New(ScyllaV4, "h")).Defaults().CQLTraceSampler != nil {

@@ -42,10 +42,10 @@ func TestNextWithoutRouteStops(t *testing.T) {
 			}
 			var mu sync.Mutex
 			var requested, applied []retry.Action
-			hooks := observe.Hooks{Retry: func(_ context.Context, _ retry.Attempt, r, a retry.Decision) {
+			hooks := observe.Hooks{Retry: func(_ context.Context, e observe.RetryEvent) {
 				mu.Lock()
 				defer mu.Unlock()
-				requested, applied = append(requested, r.Action), append(applied, a.Action)
+				requested, applied = append(requested, e.Requested.Action), append(applied, e.Applied.Action)
 			}}
 			options := withProfile(Options{Hooks: hooks}, new(profile))
 			bound := runtimeQuery(t)

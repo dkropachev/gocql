@@ -385,10 +385,15 @@ func TestCQLTraceSampler(t *testing.T) {
 	go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
 	b := runtimeQuery(t)
 	defer b.Close()
+	type callerKey struct{}
+	caller := context.WithValue(context.Background(), callerKey{}, "caller")
 	var asked []routing2.Info
 	sample := true
 	profile := settings.InternalDefaultProfile()
-	profile.CQLTraceSampler = func(info routing2.Info) bool {
+	profile.CQLTraceSampler = func(ctx context.Context, info routing2.Info) bool {
+		if ctx.Value(callerKey{}) != "caller" {
+			t.Error("the sampler did not get the caller's context")
+		}
 		asked = append(asked, info)
 		return sample
 	}
@@ -402,7 +407,7 @@ func TestCQLTraceSampler(t *testing.T) {
 		withProfile(Options{Hooks: hooks}, &profile),
 		withProfile(Options{Hooks: hooks, CQLTrace: cql.Some(true)}, &profile),
 	} {
-		if _, err := Exec(context.Background(), s, b, testOptions(options)); err != nil {
+		if _, err := Exec(caller, s, b, testOptions(options)); err != nil {
 			t.Fatal(err)
 		}
 		sample = false

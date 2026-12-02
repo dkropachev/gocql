@@ -10,7 +10,6 @@ import (
 
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
-	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/metrics"
 )
 
@@ -24,9 +23,12 @@ import (
 type emit func(name string, counter bool, value float64, labels ...string)
 
 // collector reads a session's counters each time it is collected, as a
-// Prometheus collector does when the registry is scraped. The counters only
-// grow, so they map onto Prometheus counters as they are; the fields that
-// report the present, such as InFlight and Connections, are gauges.
+// Prometheus collector does when the registry is scraped. It names no
+// counter itself: Snapshot.All and Host.All yield each one with its
+// Series, so the collector exports the counters a later release adds
+// without a change. The counters only grow, so they map onto Prometheus
+// counters as they are; the series that report the present, such as
+// in_flight and connections, are gauges.
 //
 // A registry may call Collect from several goroutines at once, so the
 // slice Collect reuses between collections is guarded by mu.
@@ -36,29 +38,31 @@ type collector struct {
 	hosts   []metrics.Host
 }
 
-func (c *collector) Collect(send emit) {
-	m := c.session.Metrics()
-	send("cql_requests_total", true, float64(m.Requests))
-	send("cql_pages_total", true, float64(m.Pages))
-	send("cql_attempts_total", true, float64(m.Attempts))
-	send("cql_retries_total", true, float64(m.Retries))
-	send("cql_speculations_total", true, float64(m.Speculations))
-	// Every kind, so that each series exists from the first scrape.
-	for kind := range cqlerr.Kinds() {
-		send("cql_errors_total", true, float64(m.ErrorsOf(kind)), kind.String())
+// name is the Prometheus name of series, prefixed with prefix.
+func name(prefix string, series metrics.Series) string {
+	if series.Counter {
+		return prefix + series.Name + "_total"
 	}
-	send("cql_in_flight", false, float64(m.InFlight))
-	send("cql_connections", false, float64(m.Connections))
+	return prefix + series.Name
+}
+
+func (c *collector) Collect(send emit) {
+	for series, value := range c.session.Metrics().All() {
+		if series.ByKind {
+			// Every kind, so that each series exists from the first scrape.
+			send(name("cql_", series), series.Counter, value, series.Kind.String())
+			continue
+		}
+		send(name("cql_", series), series.Counter, value)
+	}
 	// Reuse the slice between collections, one collection at a time.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.hosts = c.session.HostMetrics(c.hosts[:0])
 	for _, h := range c.hosts {
-		send("cql_host_attempts_total", true, float64(h.Attempts), h.Address, h.Datacenter)
-		send("cql_host_errors_total", true, float64(h.Errors), h.Address, h.Datacenter)
-		send("cql_host_reprepares_total", true, float64(h.Reprepares), h.Address, h.Datacenter)
-		send("cql_host_orphans_total", true, float64(h.Orphans), h.Address, h.Datacenter)
-		send("cql_host_connections", false, float64(h.Connections), h.Address, h.Datacenter)
+		for series, value := range h.All() {
+			send(name("cql_host_", series), series.Counter, value, h.Address, h.Datacenter)
+		}
 	}
 }
 

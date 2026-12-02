@@ -4,6 +4,7 @@
 package session
 
 import (
+	"context"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -27,7 +28,7 @@ type Options struct {
 	Routing routing.RoutingPolicy
 	// CQLTraceSampler replaces the profile's CQL trace sampler; nil keeps
 	// it.
-	CQLTraceSampler                               func(routing2.Info) bool
+	CQLTraceSampler                               func(context.Context, routing2.Info) bool
 	privateStorage                                OptionsStorage
 	CustomPayload                                 []cql.PayloadEntry
 	ExecutionTimeout, PageTimeout, AttemptTimeout cql.Option[time.Duration]

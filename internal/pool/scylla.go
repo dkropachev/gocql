@@ -408,3 +408,16 @@ func (p *InternalScyllaConnPicker) NextShard() (shardID, nrShards int) {
 }
 
 const scyllaShardAwarePortFallbackDuration time.Duration = 5 * time.Minute
+
+// usesShardAwarePort reports whether NextShard would now ask for a shard.
+func (p *InternalScyllaConnPicker) usesShardAwarePort() bool {
+	if p.InternalShardAwarePortDisabled {
+		return false
+	}
+	if until := p.InternalDisableShardAwarePortUntil.Load(); until != nil && time.Now().Before(*until) {
+		return false
+	}
+	p.InternalMu.RLock()
+	defer p.InternalMu.RUnlock()
+	return p.InternalNrShards > 1
+}

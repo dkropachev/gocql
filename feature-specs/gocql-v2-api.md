@@ -1538,7 +1538,7 @@ type Options struct {
     Target cql.Option[metadata.Target]            // pins host and shard; laid over a view as a unit
     Retry retry.Policy                            // nil inherits; retry.NeverRetry{} disables
     Routing routing.Policy                        // nil inherits; invalid routing.NewPolicy options fail compiling
-    CQLTraceSampler func(routing.Info) bool       // nil inherits; a set CQLTrace wins
+    CQLTraceSampler func(context.Context, routing.Info) bool // ctx: the caller's; nil inherits; a set CQLTrace wins
     Speculation retry.SpeculationPolicy           // nil inherits; retry.NoSpeculation{} disables
     Hooks observe.Hooks                        // joined after the session's hooks
     SessionHooks cql.Option[bool]              // Some(false) leaves the session's observer out
@@ -1724,6 +1724,7 @@ type AttemptEvent struct {
     ExecutionStatus cqlerr.ExecutionStatus // Executed when Err is nil
     CQLTraceID cql.Option[cql.UUID]
     Kind cqlerr.Kind // cqlerr.KindOf(Err); KindUnknown when Err is nil
+    TabletHint bool // the response carried a tablet routing hint
 }
 func (AttemptEvent) CQLTrace() (cql.CQLTraceRef, bool) // the reference cqltrace.Fetch takes; false without CQLTraceID
 func (AttemptEvent) Outcome() string // "ok" when Err is nil, else Kind.String(); a metrics label
@@ -1738,6 +1739,7 @@ type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe
     Consistency cql.Consistency
     Started time.Time
     Speculative bool
+    ShardMiss bool // sent to another shard of the host than the one it was routed to
 }
 
 // package observe
@@ -1762,7 +1764,7 @@ type Hooks struct { // a nil hook is skipped; later hooks are new fields
     AttemptEnd func(context.Context, routing.AttemptEvent)
     Prepare    func(context.Context, PrepareStart) context.Context
     PrepareEnd func(context.Context, PrepareEvent)
-    Retry      func(ctx context.Context, attempt retry.Attempt, requested, applied retry.Decision) // ctx: Request's; attempt.Context: the execution's; applied is Stop where the driver refused requested's replay
+    Retry      func(ctx context.Context, event RetryEvent) // ctx: Request's; event.Context: the execution's; Applied is Stop where the driver refused Requested's replay
 }
 func (Hooks) IsZero() bool
 type RequestStart struct {
@@ -1790,10 +1792,16 @@ type RequestEvent struct { // what ran is in the RequestStart
     Pages int // per-request counts are int; metrics' cumulative counters uint64
 }
 func (RequestEvent) Outcome() string // "ok" when Err is nil, else Kind.String(); PrepareEvent has it too
+type RetryEvent struct {
+    retry.Attempt // the failed attempt, as the policy saw it
+    Requested, Applied retry.Decision // Applied is Stop where the driver refused Requested's replay
+}
 // Join calls every argument's start hooks in order, field by field, and the
-// end hooks in reverse order, each with the context the last start hook
-// returned; the joined functions are built once and allocate nothing per
-// call. A pool
+// end hooks in reverse order; each argument's end hooks get the context its
+// own start hook returned, and its Attempt, Prepare and Retry the context its
+// own Request returned, so two OpenTelemetry hook sets each end their own
+// spans. The joined functions are built once; a joined start hook of two or
+// more arguments allocates one context per call. A pool
 // connecting or a host marked down is an event.KindPool event, not a hook.
 func Join(hooks ...Hooks) Hooks
 ```
@@ -2194,12 +2202,23 @@ type Snapshot struct {
     LatencyP50, LatencyP95, LatencyP99 time.Duration // of successful pages, send to response
 }
 func (Snapshot) ErrorsOf(cqlerr.Kind) uint64
+func (Snapshot) All() iter.Seq2[Series, float64] // every counter but Canceled, Timeouts and the percentiles; errors_by_kind once per cqlerr.Kinds()
 type Host struct {
     cql.Node // the host and the address the session connects to
     Attempts, Errors, Canceled, Timeouts uint64 // per-pool atomic counters, per attempt; Errors includes Canceled (speculation losers, caller cancellations)
     Prepares, Reprepares, PrepareErrors uint64 // the host's PREPAREs, as Snapshot counts them
     Orphans uint64 // streams the host's connections orphaned
+    OffShardAttempts uint64 // attempts with routing.AttemptStart.ShardMiss
+    TabletHints uint64 // responses with a tablet routing hint
     Connections, InFlight int
+    ShardAwarePort bool // the pool dials the shard-aware port; false during the NAT fallback
+}
+func (Host) All() iter.Seq2[Series, float64] // every numeric and bool field but Node
+type Series struct {
+    Name, Help string // "requests", "off_shard_attempts": no prefix, no unit suffix
+    Counter bool // else a gauge
+    ByKind bool // errors_by_kind: one value per Kind, labeled Kind.String()
+    Kind cqlerr.Kind
 }
 
 // package routing

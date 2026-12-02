@@ -152,7 +152,7 @@ func TestErrorsDoNotLeakBoundValues(t *testing.T) {
 					if strings.Contains(text, redactionSecret) {
 						t.Errorf("error leaks the bound value: %s", text)
 					}
-					if logged := logs.String(); !strings.Contains(logged, "observer panicked") {
+					if logged := logs.String(); !strings.Contains(logged, "hook panicked") {
 						t.Errorf("nothing logged the failure: %q", logged)
 					} else if strings.Contains(logged, redactionSecret) || logs.Contains(redactionSecret) {
 						t.Errorf("a log record leaks the bound value: %s", logged)

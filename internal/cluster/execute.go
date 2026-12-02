@@ -29,30 +29,48 @@ func (s *Core) TypedGeneration() uint64 {
 // first of plan's routes that has one, or, without a plan, of the request's
 // pinned host, or of any host.
 func (s *Core) SelectTypedConn(ctx context.Context, routing routing.Info, plan implRouting.QueryPlan) (*transport.Conn, error) {
+	conn, _, err := s.SelectTypedConnShard(ctx, routing, plan)
+	return conn, err
+}
+
+// SelectTypedConnShard is SelectTypedConn, and also reports whether the
+// connection is to another shard of its host than the one the request was
+// routed to, as routing.AttemptStart.ShardMiss reports it.
+func (s *Core) SelectTypedConnShard(ctx context.Context, routing routing.Info, plan implRouting.QueryPlan) (*transport.Conn, bool, error) {
 	if err := transport.ContextError(ctx); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if s.Closed() {
-		return nil, cqlerr.ErrClosed
+		return nil, false, cqlerr.ErrClosed
 	}
 	if s.privateStorage.InternalPool == nil || s.privateStorage.InternalHostSource == nil {
-		return nil, s.noConnection(ctx)
+		return nil, false, s.noConnection(ctx)
 	}
 	if plan != nil {
 		// demanded holds the routes whose host had no pool because the
 		// default profile's policy does not use it; their pools are opening.
 		var demanded [4]implRouting.Route
 		n := 0
+		// wanted is the shard the last route with one named on host: a
+		// built-in plan follows a route to a shard with a route to any
+		// shard of the same host.
+		var host cql.UUID
+		wanted := implRouting.AnyShard
 		for {
 			r, ok := plan.Next()
 			if !ok {
 				if n > 0 {
 					return s.awaitDemanded(ctx, demanded[:n], routing)
 				}
-				return nil, s.noConnection(ctx)
+				return nil, false, s.noConnection(ctx)
+			}
+			if shard := r.InternalShard(); shard >= 0 {
+				host, wanted = r.HostID(), shard
+			} else if r.HostID() != host {
+				wanted = implRouting.AnyShard
 			}
 			if conn := sessionPickRoute(s, r, routing); conn != nil {
-				return conn, nil
+				return conn, ShardMissed(conn, wanted), nil
 			}
 			if n < len(demanded) && s.demandHost(r) {
 				demanded[n] = r
@@ -67,25 +85,35 @@ func (s *Core) SelectTypedConn(ctx context.Context, routing routing.Info, plan i
 		}
 		r := implRouting.InternalNewRoute(s.privateStorage.InternalPool.InternalRoute(routing.Target.Value.HostID), shard)
 		if conn := sessionPickRoute(s, r, routing); conn != nil {
-			return conn, nil
+			return conn, ShardMissed(conn, shard), nil
 		}
 		if s.demandHost(r) {
 			return s.awaitDemanded(ctx, []implRouting.Route{r}, routing)
 		}
-		return nil, s.noConnection(ctx)
+		return nil, false, s.noConnection(ctx)
 	}
 	hosts := s.privateStorage.InternalHostSource.InternalHostsView()
 	if len(hosts) == 0 {
-		return nil, s.noConnection(ctx)
+		return nil, false, s.noConnection(ctx)
 	}
 	start := int(s.privateStorage.nextTypedHost.Add(1) % uint64(len(hosts)))
 	for i := 0; i < len(hosts); i++ {
 		r := implRouting.InternalNewRoute(s.privateStorage.InternalPool.InternalRoute(implEndpoint.InternalHostInfoHostUUID(hosts[(start+i)%len(hosts)])), implRouting.AnyShard)
 		if conn := sessionPickRoute(s, r, routing); conn != nil {
-			return conn, nil
+			return conn, false, nil
 		}
 	}
-	return nil, s.noConnection(ctx)
+	return nil, false, s.noConnection(ctx)
+}
+
+// ShardMissed reports whether conn is to another shard of its host than
+// shard, the one a request was routed to, AnyShard for none. A host that is
+// not shard-aware has no shards to miss.
+func ShardMissed(conn *transport.Conn, shard int32) bool {
+	if shard < 0 || implEndpoint.ScyllaHostFeaturesData(&conn.InternalScyllaSupported.ScyllaHostFeatures).InternalNrShards <= 0 {
+		return false
+	}
+	return int32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard) != shard
 }
 
 // noConnection is the error for a request that found no connection. Close
@@ -150,11 +178,38 @@ func (s *Core) ObserveSafely(ctx context.Context, hook string, requestID uint64,
 					args = append(args, logging.KeyRequestID, requestID)
 				}
 				args = append(args, logging.KeyPanic, v, logging.KeyStack, string(stack))
-				s.logger().ErrorContext(ctx, "observer panicked", args...)
+				s.logger().ErrorContext(ctx, hookPanicMessage(hook), args...)
 			}()
 		}
 	}()
 	fn()
+}
+
+// hookPanicMessage is the message of the record ObserveSafely logs for a
+// panic in hook: one per hook, so that the logger's rate limit, which keys
+// on the message, keeps one hook's panics from hiding another's.
+func hookPanicMessage(hook string) string {
+	switch hook {
+	case HookRequest:
+		return "Request hook panicked"
+	case HookRequestEnd:
+		return "RequestEnd hook panicked"
+	case HookAttempt:
+		return "Attempt hook panicked"
+	case HookAttemptEnd:
+		return "AttemptEnd hook panicked"
+	case HookPrepare:
+		return "Prepare hook panicked"
+	case HookPrepareEnd:
+		return "PrepareEnd hook panicked"
+	case HookRetry:
+		return "Retry hook panicked"
+	case HookLearn:
+		return "Learn hook panicked"
+	case HookCQLTraceSampler:
+		return "CQLTraceSampler hook panicked"
+	}
+	return "hook panicked"
 }
 
 // The hook names ObserveSafely logs: the observe.Hooks member, or the
@@ -248,15 +303,18 @@ func pickTypedPoolLocked(s *Core, pool *implPool.InternalHostConnPool, target me
 	return picker.InternalLeastBusyConn()
 }
 
-func (s *Core) ApplyTypedFeedbackStamped(ctx context.Context, response *transport.InternalResponsePage, routing routing.Info, stamp implRouting.InternalTabletFeedbackStamp, features transport.InternalFramerConfig) {
+// ApplyTypedFeedbackStamped records the tablet routing hint response, from
+// host, carries for the request requestID, and reports whether it carried
+// one, accepted or rejected.
+func (s *Core) ApplyTypedFeedbackStamped(ctx context.Context, response *transport.InternalResponsePage, routing routing.Info, stamp implRouting.InternalTabletFeedbackStamp, features transport.InternalFramerConfig, requestID uint64, host string) bool {
 	if response == nil || routing.Keyspace == "" || routing.Table == "" || s.privateStorage.InternalMetadataDescriber == nil {
-		return
+		return false
 	}
-	key := "tablets-routing-v1"
+	key := TabletHintKeyV1
 	if features.InternalTabletsRoutingV2 {
-		key = "tablets-routing-v2"
+		key = TabletHintKeyV2
 	} else if !features.InternalTabletsRoutingV1 {
-		return
+		return false
 	}
 	for _, entry := range response.Payload() {
 		if entry.Key != key || entry.Value == nil {
@@ -265,11 +323,22 @@ func (s *Core) ApplyTypedFeedbackStamped(ctx context.Context, response *transpor
 		hint, err := transport.InternalParseTypedTabletPayload(cql.BorrowBytes(entry.Value), routing.Keyspace, routing.Table, features.InternalTabletsRoutingV2)
 		if err != nil {
 			if s.privateStorage.InternalLogger != nil {
-				s.logger().WarnContext(ctx, "tablet hint rejected", logging.KeyKeyspace, routing.Keyspace, logging.KeyTable, routing.Table, logging.Err(err))
+				args := []any{logging.KeyHost, host, logging.KeyKeyspace, routing.Keyspace, logging.KeyTable, routing.Table, logging.Err(err)}
+				if requestID != 0 {
+					args = append(args, logging.KeyRequestID, requestID)
+				}
+				s.logger().WarnContext(ctx, "tablet hint rejected", args...)
 			}
-			return
+			return true
 		}
 		s.QueueTabletFeedback(hint, stamp)
-		return
+		return true
 	}
+	return false
 }
+
+// The custom payload keys of a tablet routing hint, by protocol extension.
+const (
+	TabletHintKeyV1 = "tablets-routing-v1"
+	TabletHintKeyV2 = "tablets-routing-v2"
+)

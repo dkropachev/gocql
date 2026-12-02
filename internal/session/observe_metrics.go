@@ -27,15 +27,44 @@ import (
 func (l *logicalExecution) tracked() bool { return l == nil || !l.lifetime.untracked }
 
 // countAttempt counts an attempt request sends on conn, in the session's
-// metrics and its host's.
-func (rt *InternalSessionRuntime) countAttempt(request *InternalExecutionRequest, conn *transport.Conn) {
+// metrics and its host's; miss reports that conn is to another shard than
+// the one the request was routed to.
+func (rt *InternalSessionRuntime) countAttempt(request *InternalExecutionRequest, conn *transport.Conn, miss bool) {
 	if !request.InternalLogical.tracked() {
 		return
 	}
 	rt.attempts.Add(1)
 	if c := pool.CountersOf(conn); c != nil {
 		c.Attempts.Add(1)
+		if miss {
+			c.OffShardAttempts.Add(1)
+		}
 	}
+}
+
+// countTabletHint counts a tablet routing hint a response of request on
+// conn carried, in its host's metrics.
+func (rt *InternalSessionRuntime) countTabletHint(request *InternalExecutionRequest, conn *transport.Conn) {
+	if !request.InternalLogical.tracked() {
+		return
+	}
+	if c := pool.CountersOf(conn); c != nil {
+		c.TabletHints.Add(1)
+	}
+}
+
+// responseTabletHint reports whether response carried a tablet routing
+// hint, as routing.AttemptEvent.TabletHint reports it.
+func responseTabletHint(response *transport.InternalResponsePage) bool {
+	if response == nil || response.Extras == nil {
+		return false
+	}
+	for _, entry := range response.Payload() {
+		if entry.Key == implCluster.TabletHintKeyV1 || entry.Key == implCluster.TabletHintKeyV2 {
+			return true
+		}
+	}
+	return false
 }
 
 // countAttemptEnd counts a failed attempt of request on conn in its host's
@@ -130,11 +159,11 @@ func (rt *InternalSessionRuntime) recordPage(request *InternalExecutionRequest, 
 }
 
 // sampleCQLTrace asks the profile's sampler whether to trace the request
-// info describes, on l's log context, so that a panic in it is logged and
-// leaves the request untraced.
-func sampleCQLTrace(rt *InternalSessionRuntime, l *logicalExecution, sample func(routing2.Info) bool, info routing2.Info) bool {
+// info describes, with the caller's context ctx, on which a panic in it is
+// logged, leaving the request untraced.
+func sampleCQLTrace(ctx context.Context, rt *InternalSessionRuntime, l *logicalExecution, sample func(context.Context, routing2.Info) bool, info routing2.Info) bool {
 	traced := false
-	rt.ObserveSafely(l.logContext(), implCluster.HookCQLTraceSampler, l.requestID(), func() { traced = sample(info) })
+	rt.ObserveSafely(ctx, implCluster.HookCQLTraceSampler, l.requestID(), func() { traced = sample(ctx, info) })
 	return traced
 }
 
