@@ -150,7 +150,7 @@ func TestPreparedPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := routing.PlanFor(f.s.Defaults().Routing, info, f.s.Metadata())
+	want, err := routing.PlanFor(f.s.Defaults().RoutingPolicy, info, f.s.Metadata())
 	if err != nil || len(want) == 0 {
 		t.Fatalf("PlanFor = %v, %v; want routes", want, err)
 	}
@@ -179,8 +179,8 @@ func TestPreparedPlan(t *testing.T) {
 		}
 	}
 	// A view's policy, and over it the call's, decide the routes.
-	none := f.s.MustCompileOptions(execopt.Options{Routing: routing.PlanFunc(func(routing.Info, *metadata.Snapshot) routing.Plan { return routing.PlanOf() })})
-	builtin := f.s.MustCompileOptions(execopt.Options{Routing: routing.NewPolicy(routing.Options{})})
+	none := execopt.Options{RoutingPolicy: routing.PlanFunc(func(routing.Info, *metadata.Snapshot) routing.Plan { return routing.PlanOf() })}
+	builtin := f.s.MustCompileOptions(execopt.Options{RoutingPolicy: routing.NewPolicy(routing.Options{})})
 	if got, err := f.p.With(none).Plan(gridKey); err != nil || len(got) != 0 {
 		t.Errorf("Plan of a view routing nowhere = %v, %v; want no routes", got, err)
 	}

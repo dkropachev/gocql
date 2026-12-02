@@ -356,7 +356,7 @@ failover at the default consistency, use `RemoteAll`:
 ```go
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
 	WithLocalDatacenter("dc1").
-	WithDefaults(execopt.Options{Routing: routing.NewPolicy(routing.Options{
+	WithDefaults(execopt.Options{RoutingPolicy: routing.NewPolicy(routing.Options{
 		Remote: routing.RemoteOptions{Fallback: routing.RemoteAll},
 	})}).
 	Build()

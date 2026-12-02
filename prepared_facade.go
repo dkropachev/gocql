@@ -321,7 +321,7 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 // Plan returns the routes, in order, that an execution of the statement
 // with value and options would try, without executing it: routing.PlanFor
 // of what Routing reports, under the routing policy the execution would
-// use, the options' execopt.Options.Routing, else the view's defaults', else
+// use, the options' execopt.Options.RoutingPolicy, else the view's defaults', else
 // the session's, over the session's current metadata.Snapshot. A request
 // that options pin to a host (execopt.Options.Target) follows that host
 // alone. The policy may shuffle replicas or learn latencies, so the routes
