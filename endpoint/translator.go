@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"strings"
+	"unicode"
 
 	"github.com/scylladb/gocql/v2/cql"
 )
@@ -56,9 +58,12 @@ func (fn TranslatorFunc) Translate(ctx context.Context, peer Peer, addr netip.Ad
 // shard-aware, moves to the mapped host. Each value is an IP address, such
 // as "10.0.0.10", or a DNS name, such as "node1.db.example.com"; a name is
 // resolved on every dial and, as for any Address, is the name a TLS
-// connection to the node sends and verifies in place of its IP address. An
-// IP addrs does not map is dialed unchanged, and one mapped to "" fails its
-// dials. IPv4-mapped IPv6 keys and values are taken as IPv4. The map is
+// connection to the node sends and verifies in place of its IP address. A
+// value names no port, which stays the node's: config.ConfigBuilder.Build
+// rejects an empty value and one with a port, such as "10.0.0.10:9043",
+// through the translator's Validate, a cql.Validator method; use
+// MapAddrPortTranslator to change ports. An IP addrs does not map is dialed
+// unchanged. IPv4-mapped IPv6 keys and values are taken as IPv4. The map is
 // copied, so later changes to addrs do not reach the translator.
 func MapTranslator(addrs map[netip.Addr]string) Translator {
 	m := make(map[netip.Addr]string, len(addrs))
@@ -73,6 +78,34 @@ func MapTranslator(addrs map[netip.Addr]string) Translator {
 
 // mapTranslator is the Translator MapTranslator returns.
 type mapTranslator map[netip.Addr]string
+
+// Validate rejects an empty host and a host with a port.
+func (m mapTranslator) Validate() error {
+	for from, to := range m {
+		if reason := mappedHostProblem(to); reason != "" {
+			return fmt.Errorf("endpoint: MapTranslator maps %v to %q, %s; the port is the node's, so map to a bare host name or IP address, or use MapAddrPortTranslator", from, to, reason)
+		}
+	}
+	return nil
+}
+
+// mappedHostProblem says why host cannot be an Address's host, or returns
+// "".
+func mappedHostProblem(host string) string {
+	if host == "" {
+		return "an empty host"
+	}
+	if _, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")); err == nil {
+		return ""
+	}
+	if strings.ContainsFunc(host, func(r rune) bool { return r == '/' || r == ',' || unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return "which is not a host name"
+	}
+	if strings.Contains(host, ":") {
+		return "a host with a port"
+	}
+	return ""
+}
 
 // Translate dials the mapped host of addr with addr's port, or addr when it
 // is not mapped.
@@ -95,9 +128,11 @@ func (m mapTranslator) Translate(_ context.Context, _ Peer, addr netip.AddrPort,
 // addrs does not map is dialed unchanged. A shard-aware endpoint left
 // unmapped that cannot be reached costs each connection a failed dial
 // before it falls back to the CQL port; map it too, or turn the
-// shard-aware port off with config.PerShard's ShardAwarePort. IPv4-mapped
-// IPv6 keys are taken as IPv4. The map is copied, so later changes to addrs
-// do not reach the translator.
+// shard-aware port off with config.PerShard's ShardAwarePort.
+// config.ConfigBuilder.Build rejects a value with an empty host, a host with
+// a port, or port 0 through the translator's Validate, a cql.Validator
+// method. IPv4-mapped IPv6 keys are taken as IPv4. The map is copied, so
+// later changes to addrs do not reach the translator.
 func MapAddrPortTranslator(addrs map[netip.AddrPort]Address) Translator {
 	m := make(map[netip.AddrPort]Address, len(addrs))
 	for from, to := range addrs {
@@ -109,6 +144,20 @@ func MapAddrPortTranslator(addrs map[netip.AddrPort]Address) Translator {
 // addrPortTranslator is the Translator MapAddrPortTranslator returns.
 type addrPortTranslator map[netip.AddrPort]Address
 
+// Validate rejects an Address with an empty host, a host with a port, or
+// port 0.
+func (m addrPortTranslator) Validate() error {
+	for from, to := range m {
+		if reason := mappedHostProblem(to.Host); reason != "" {
+			return fmt.Errorf("endpoint: MapAddrPortTranslator maps %v to %v, %s; set the port in Address.Port", from, to, reason)
+		}
+		if to.Port == 0 {
+			return fmt.Errorf("endpoint: MapAddrPortTranslator maps %v to %v, with port 0; set Address.Port", from, to)
+		}
+	}
+	return nil
+}
+
 // Translate dials the Address mapped for addr, or addr when it is not mapped.
 func (m addrPortTranslator) Translate(_ context.Context, _ Peer, addr netip.AddrPort, _ PortKind) (Address, error) {
 	if to, ok := m[netip.AddrPortFrom(addr.Addr().Unmap(), addr.Port())]; ok {
@@ -117,13 +166,17 @@ func (m addrPortTranslator) Translate(_ context.Context, _ Peer, addr netip.Addr
 	return AddressOf(addr), nil
 }
 
-// PortKind is which of a node's endpoints a Translator is asked for.
+// PortKind is which of a node's endpoints a Translator is asked for, or a
+// DialTarget dials. The zero PortKind is PortUnix.
 type PortKind uint8
 
 const (
+	// PortUnix is a Unix socket contact point, which has no port and is
+	// never translated: the Kind of its DialTarget.
+	PortUnix PortKind = 0
 	// PortCQL is the node's CQL port, Peer.Port, dialed in plaintext or,
 	// without config.TLS.Port, over TLS.
-	PortCQL PortKind = iota + 1
+	PortCQL PortKind = iota
 	// PortTLS is the session's TLS port, config.TLS.Port: Translate's addr
 	// carries it.
 	PortTLS
@@ -135,9 +188,12 @@ const (
 	PortShardAwareTLS
 )
 
-// String returns the kind's name, such as "cql" or "shard-aware-tls".
+// String returns the kind's name, such as "cql", "shard-aware-tls" or
+// "unix".
 func (k PortKind) String() string {
 	switch k {
+	case PortUnix:
+		return "unix"
 	case PortCQL:
 		return "cql"
 	case PortTLS:

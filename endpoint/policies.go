@@ -29,8 +29,9 @@ type ReconnectPolicy interface {
 	// always returns false turns reconnection off.
 	//
 	// config.ConfigBuilder.WithConnectRetry uses a policy for Connect instead:
-	// attempt counts its failed rounds of contact points, and Build does not
-	// call it.
+	// attempt counts its failed rounds of contact points. Build calls that
+	// policy's Delay(1) once too, rejects a negative delay, and Connect's
+	// first retry uses that answer.
 	Delay(attempt int) (time.Duration, bool)
 }
 
@@ -57,7 +58,8 @@ func (f ReconnectFunc) Delay(attempt int) (time.Duration, bool) { return f(attem
 // a zero Max is 32s and jitter is on unless NoJitter, so setting only
 // MaxAttempts keeps the rest of the default. A Max below Min waits Min every
 // time. A negative Min is a
-// negative delay, which gives up, and which WithReconnect's Build rejects.
+// negative delay, which gives up, and which Build rejects under
+// WithReconnect and WithConnectRetry alike.
 type Backoff struct {
 	// Min is the delay before the first attempt. Zero is 1s.
 	Min time.Duration

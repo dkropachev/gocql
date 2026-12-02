@@ -272,7 +272,10 @@ type ClientRoutesHandler struct {
 }
 
 // Translate implements AddressTranslator.
-// It resolves DNS on every call rather than caching resolved addresses.
+// It resolves DNS on every call rather than caching resolved addresses, to
+// pick the first route whose host resolves, and returns that route's host
+// unresolved: a DNS name is then resolved by the dial, through the same
+// per-dial lookup, and is the name a TLS connection sends and verifies.
 // If the user provided a ConnectionAddr for the route's connectionID,
 // that address is used instead of the one from the system.client_routes table.
 func (p *ClientRoutesHandler) Translate(ctx context.Context, peer endpoint2.Peer, addr netip.AddrPort, _ endpoint2.PortKind) (endpoint2.Address, error) {
@@ -283,12 +286,15 @@ func (p *ClientRoutesHandler) Translate(ctx context.Context, peer endpoint2.Peer
 
 	var causes []error
 	for _, route := range p.OrderedRoutes(hostID) {
-		endpoints, err := p.resolveRoute(ctx, route)
+		endpoints, name, err := p.resolveRoute(ctx, route)
 		if err != nil {
 			causes = append(causes, err)
 			continue
 		}
 		if p.BindRoute(route) {
+			if name != "" {
+				return endpoint2.Address{Host: name, Port: route.InternalPort}, nil
+			}
 			return endpoint2.AddressOf(endpoints[0]), nil
 		}
 	}

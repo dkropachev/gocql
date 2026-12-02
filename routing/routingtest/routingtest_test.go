@@ -497,6 +497,10 @@ func TestLocalityValidationFields(t *testing.T) {
 	badDC := mustSnapshot(t, c)
 	c.LocalDatacenter = ""
 	none := mustSnapshot(t, c)
+	// A session rack without a datacenter, as WithLocalRack alone leaves
+	// it when Connect infers none.
+	c.LocalRack = "r1"
+	rackOnly := mustSnapshot(t, c)
 	for _, test := range []struct {
 		name    string
 		options routing.Options
@@ -509,6 +513,7 @@ func TestLocalityValidationFields(t *testing.T) {
 		{"session rack through own datacenter", routing.Options{Datacenter: "a"}, badRack, "WithLocalRack"},
 		{"own rack", routing.Options{Datacenter: "b", Rack: "r9"}, badRack, "Options.Rack"},
 		{"rack without datacenter", routing.Options{Rack: "r1"}, none, "Options.Rack"},
+		{"session rack without datacenter", routing.Options{}, rackOnly, "WithLocalRack"},
 		{"no snapshot", routing.Options{}, nil, "Routing"},
 	} {
 		err := routing.NewPolicy(test.options).Validate(test.m)

@@ -127,6 +127,23 @@ func TestInferLocalDatacenter(t *testing.T) {
 			t.Fatalf("inferLocalDatacenter = %v, local datacenter %q; want dc2", err, localDC(s))
 		}
 	})
+	// WithLocalRack alone leaves the datacenter to infer, and the rack
+	// applies inside it.
+	t.Run("RackWithoutDatacenter", func(t *testing.T) {
+		c := settings.DefaultConfig("h")
+		c.LocalRack = "r1"
+		s := core(c)
+		if err := s.inferLocalDatacenter([]*implEndpoint.HostInfo{host("10.0.1.1", "", 0)}, nil, twoDCs); err != nil || localDC(s) != "dc2" {
+			t.Fatalf("inferLocalDatacenter = %v, local datacenter %q; want dc2", err, localDC(s))
+		}
+		p := s.Peripheral()
+		p.InternalMu.RLock()
+		rack := p.InternalConfig.LocalRack
+		p.InternalMu.RUnlock()
+		if rack != "r1" {
+			t.Fatalf("local rack %q, want r1", rack)
+		}
+	})
 	t.Run("Configured", func(t *testing.T) {
 		c := settings.DefaultConfig("h")
 		c.LocalDatacenter = "dc2"

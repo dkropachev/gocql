@@ -37,8 +37,11 @@ are in, or the cluster's only one, logged at Info. When the nodes the host
 filter accepts span several datacenters and the contact points do not name
 one, Connect fails with a `*cql.ValidationError` whose `Field` is
 `WithLocalDatacenter` and whose message lists the datacenters. Connect also
-fails when the local datacenter, or rack, has no eligible host; `Build`
-rejects a rack without a datacenter.
+fails when the local datacenter, or rack, has no eligible host.
+`WithLocalRack` without `WithLocalDatacenter` names a rack within the
+datacenter Connect infers; Connect fails with a `Field` of `WithLocalRack`
+when that datacenter has no eligible host in the rack, or when there is no
+datacenter to infer.
 
 ```go
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1").

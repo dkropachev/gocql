@@ -29,8 +29,10 @@ type passwordAuth struct {
 // they reach only servers that are expected to check them; no allowed class
 // sends them to any server that asks, as v1's PasswordAuthenticator did with
 // no AllowedAuthenticators. Classes are compared exactly. An empty
-// username, or credentials that contain NUL, cannot be sent, and
-// config.ConfigBuilder.Build rejects them through Validate. When allowed
+// username, or credentials that contain NUL, cannot be sent, and an empty or
+// blank allowed class, such as an unset environment variable, matches no
+// server: config.ConfigBuilder.Build rejects them through Validate, a
+// cql.Validator method. When allowed
 // is not empty, a server that names a class outside it fails the connection
 // with an error wrapping ErrNotAllowed.
 func Password(username, password string, allowed ...string) Provider {
@@ -49,10 +51,13 @@ func (p passwordAuth) GoString() string { return p.String() }
 // LogValue is String, for log/slog.
 func (p passwordAuth) LogValue() slog.Value { return slog.StringValue(p.String()) }
 
-// Validate rejects an empty username, and a username or password that
-// contains NUL, which the PLAIN response cannot carry, with a
-// cql.ValidationError for "WithAuth".
+// Validate rejects an empty username, a username or password that contains
+// NUL, which the PLAIN response cannot carry, and an empty or blank allowed
+// class, which no server names, with a cql.ValidationError for "WithAuth".
 func (p passwordAuth) Validate() error {
+	if err := validAllowed(p.allowed, "auth.Password"); err != nil {
+		return err
+	}
 	return validPlain(p.username, p.password, "auth.Password")
 }
 
@@ -75,7 +80,7 @@ type passwordFuncAuth struct {
 // get fails the connection, wrapped; an empty username, or credentials that
 // contain NUL, fail it with a cql.ValidationError, which also ends
 // config.ConfigBuilder.WithConnectRetry's retries. allowed works as for
-// Password. Build rejects a nil get.
+// Password. Build rejects a nil get, and an empty or blank allowed class.
 //
 // A session opens about one connection per shard of every node at once, at
 // Connect and whenever many connections reconnect, so get should not fetch
@@ -114,12 +119,13 @@ func (p passwordFuncAuth) GoString() string { return p.String() }
 // LogValue is String, for log/slog.
 func (p passwordFuncAuth) LogValue() slog.Value { return slog.StringValue(p.String()) }
 
-// Validate rejects a nil function with a cql.ValidationError for "WithAuth".
+// Validate rejects a nil function, and an empty or blank allowed class,
+// which no server names, with a cql.ValidationError for "WithAuth".
 func (p passwordFuncAuth) Validate() error {
 	if p.credentials == nil {
 		return &cql.ValidationError{Field: "WithAuth", Err: errors.New("auth.PasswordFunc has a nil function")}
 	}
-	return nil
+	return validAllowed(p.allowed, "auth.PasswordFunc")
 }
 
 func (p passwordFuncAuth) Start(ctx context.Context, _ metadata.HostSnapshot, authenticator string) (Exchange, cql.Nullable[[]byte], error) {
@@ -144,6 +150,18 @@ func (p passwordFuncAuth) Start(ctx context.Context, _ metadata.HostSnapshot, au
 func checkAllowed(authenticator string, allowed []string, provider string) error {
 	if len(allowed) > 0 && !slices.Contains(allowed, authenticator) {
 		return fmt.Errorf("%w: the server's authenticator %q is not one %s allows, %q", ErrNotAllowed, authenticator, provider, allowed)
+	}
+	return nil
+}
+
+// validAllowed rejects an empty or blank allowed class: no server names
+// one, so every connection would fail with ErrNotAllowed. It is most often an
+// unset environment variable passed as the class.
+func validAllowed(allowed []string, provider string) error {
+	for _, class := range allowed {
+		if strings.TrimSpace(class) == "" {
+			return &cql.ValidationError{Field: "WithAuth", Err: fmt.Errorf("%s allows the authenticator class %q, which no server names, so every connection would fail; pass no class to allow any, or the class name, such as auth.PasswordAuthenticator", provider, class)}
+		}
 	}
 	return nil
 }

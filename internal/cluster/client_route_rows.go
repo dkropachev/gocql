@@ -180,17 +180,34 @@ func (p *ClientRoutesHandler) BindRoute(route InternalClientRoute) bool {
 	p.privateStorage.InternalRouteCache.routes[route.InternalHostID] = entry
 	return true
 }
-func (p *ClientRoutesHandler) resolveRoute(ctx context.Context, route InternalClientRoute) ([]netip.AddrPort, error) {
+
+// resolveRoute resolves route's host, the user's ConnectionAddr for its
+// connection when set, and returns its usable addresses with the route's
+// port, and the host when it is a DNS name rather than an IP address: the
+// name a TLS connection over the route sends and verifies. Within a dial,
+// the lookup goes through the dial's resolver, so the dial reuses it.
+func (p *ClientRoutesHandler) resolveRoute(ctx context.Context, route InternalClientRoute) ([]netip.AddrPort, string, error) {
 	if route.InternalPort == 0 {
-		return nil, cqltype.TypeValidation("client route", "missing required port")
+		return nil, "", cqltype.TypeValidation("client route", "missing required port")
 	}
 	name := route.InternalAddress
 	if override := p.privateStorage.addrOverrides[route.InternalConnectionID]; override != "" {
 		name = override
 	}
-	addrs, err := p.privateStorage.resolver.LookupNetIP(ctx, "ip", name)
+	name = strings.TrimSuffix(strings.TrimPrefix(name, "["), "]")
+	if ip, err := netip.ParseAddr(name); err == nil {
+		if ip = ip.Unmap(); ip.IsUnspecified() {
+			return nil, "", fmt.Errorf("no addresses for route %s/%s (%s)", route.InternalHostID, route.InternalConnectionID, name)
+		}
+		return []netip.AddrPort{netip.AddrPortFrom(ip, route.InternalPort)}, "", ctx.Err()
+	}
+	resolver := p.privateStorage.resolver
+	if r := implEndpoint.InternalDialResolver(ctx); r != nil {
+		resolver = r
+	}
+	addrs, err := resolver.LookupNetIP(ctx, "ip", name)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var out []netip.AddrPort
 	for _, a := range addrs {
@@ -199,9 +216,9 @@ func (p *ClientRoutesHandler) resolveRoute(ctx context.Context, route InternalCl
 		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("no addresses for route %s/%s (%s)", route.InternalHostID, route.InternalConnectionID, name)
+		return nil, "", fmt.Errorf("no addresses for route %s/%s (%s)", route.InternalHostID, route.InternalConnectionID, name)
 	}
-	return out, ctx.Err()
+	return out, name, ctx.Err()
 }
 
 // Route read publication compares both the connection scope and exact pair
@@ -473,7 +490,7 @@ func (s *Core) dialV2Routes(ctx context.Context, host *implEndpoint.HostInfo, cf
 	var causes []error
 	epochs := p.captureHostRouteEpochs(host.HostID())
 	for _, route := range p.OrderedRoutes(host.HostID()) {
-		endpoints, err := p.resolveRoute(ctx, route)
+		endpoints, name, err := p.resolveRoute(ctx, route)
 		if err != nil {
 			causes = append(causes, err)
 			continue
@@ -485,7 +502,7 @@ func (s *Core) dialV2Routes(ctx context.Context, host *implEndpoint.HostInfo, cf
 			if !p.routeMatches(route, epochs) {
 				return nil, connectivity.Superseded("route generation", "route changed while opening")
 			}
-			implEndpoint.InternalHostInfoSetTranslatedConnectionInfo(host, implEndpoint.InternalTranslatedAddresses{CQL: endpoint})
+			implEndpoint.InternalHostInfoSetTranslatedConnectionInfo(host, implEndpoint.InternalTranslatedAddresses{CQL: endpoint, TLSName: name})
 			conn, err := sessionDialWithoutObserver(s, ctx, host, cfg, handler, 0, 0)
 			if err != nil {
 				causes = append(causes, err)

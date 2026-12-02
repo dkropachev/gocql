@@ -73,11 +73,12 @@ func InternalConnectCluster(ctx context.Context, config implSettings.Config, ini
 	}
 	legacy.ReconnectionPolicy = &pool.NoReconnectionPolicy{}
 	legacy.ConnectRetry = config.ConnectRetry
-	// config.Build asked the policy for its first delay; settings made
+	// config.Build asked the policies for their first delay; settings made
 	// without it are asked here, once.
 	if err := config.ProbeReconnect(); err != nil {
 		return nil, err
 	}
+	legacy.ConnectRetryFirst = config.ConnectRetryFirst
 	legacy.DriverName = config.Identity.DriverName
 	legacy.DriverVersion = config.Identity.DriverVersion
 	legacy.ApplicationInfo = transport.NewStaticApplicationInfo(config.Identity.ApplicationName, config.Identity.ApplicationVersion, config.Identity.ClientID)

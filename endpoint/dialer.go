@@ -41,7 +41,8 @@ type DialTarget struct {
 	// unset otherwise.
 	ShardID cql.Option[uint32]
 	// Kind is which of the node's endpoints is dialed: PortCQL, PortTLS,
-	// PortShardAware or PortShardAwareTLS. It is zero for a Unix socket.
+	// PortShardAware or PortShardAwareTLS, or PortUnix, the zero PortKind,
+	// for a Unix socket.
 	Kind PortKind
 }
 

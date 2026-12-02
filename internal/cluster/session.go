@@ -328,7 +328,13 @@ func (s *Core) connectControlRetrying(policy endpoint2.ReconnectPolicy) ([]*impl
 		if !connectRetryable(err) {
 			return nil, err
 		}
-		delay, again := policy.Delay(attempt)
+		var delay time.Duration
+		var again bool
+		if first := s.privateStorage.InternalCfg.ConnectRetryFirst; attempt == 1 && first.Set {
+			delay, again = first.Delay, first.Again
+		} else {
+			delay, again = policy.Delay(attempt)
+		}
 		if !again || delay < 0 {
 			return nil, err
 		}

@@ -11,9 +11,9 @@ package endpoint
 type SimpleConvictionPolicy struct{}
 
 // AddFailure returns true unless the event concerns a single shard.
-func (SimpleConvictionPolicy) AddFailure(ev ConvictionEvent) bool {
-	return !ev.ShardID.Set
+func (SimpleConvictionPolicy) AddFailure(event ConvictionEvent) bool {
+	return !event.ShardID.Set
 }
 
 // Reset does nothing: the policy keeps no state.
-func (SimpleConvictionPolicy) Reset(ConvictionEvent) {}
+func (SimpleConvictionPolicy) Reset(event ConvictionEvent) {}

@@ -68,14 +68,14 @@ func TestPasswordExchange(t *testing.T) {
 	if _, _, err := Password("us\x00er", "pass").Start(ctx, metadata.HostSnapshot{}, ""); err == nil {
 		t.Fatal("Start accepted credentials containing NUL")
 	}
-	validator, ok := Password("user", "pa\x00ss").(Validator)
+	validator, ok := Password("user", "pa\x00ss").(cql.Validator)
 	if !ok {
 		t.Fatal("Password has no Validate method")
 	}
 	if v, ok := errors.AsType[*cql.ValidationError](validator.Validate()); !ok || v.Field != "WithAuth" {
 		t.Fatalf("Validate = %v, want a WithAuth ValidationError", validator.Validate())
 	}
-	if err := Password("user", "pass").(Validator).Validate(); err != nil {
+	if err := Password("user", "pass").(cql.Validator).Validate(); err != nil {
 		t.Fatalf("Validate of valid credentials = %v", err)
 	}
 }
@@ -132,7 +132,7 @@ func TestNotAllowedEndsConnectRetry(t *testing.T) {
 // reach a server that would let them in as anonymous.
 func TestPasswordEmptyUsername(t *testing.T) {
 	ctx := context.Background()
-	if v, ok := errors.AsType[*cql.ValidationError](Password("", "pass").(Validator).Validate()); !ok || v.Field != "WithAuth" {
+	if v, ok := errors.AsType[*cql.ValidationError](Password("", "pass").(cql.Validator).Validate()); !ok || v.Field != "WithAuth" {
 		t.Fatalf("Validate of an empty username = %v, want a WithAuth ValidationError", v)
 	}
 	for name, p := range map[string]Provider{
@@ -147,7 +147,7 @@ func TestPasswordEmptyUsername(t *testing.T) {
 			t.Fatalf("%s: KindOf = %v, want KindInvalid", name, k)
 		}
 	}
-	if err := PasswordFunc(func(context.Context) (string, string, error) { return "", "", nil }).(Validator).Validate(); err != nil {
+	if err := PasswordFunc(func(context.Context) (string, string, error) { return "", "", nil }).(cql.Validator).Validate(); err != nil {
 		t.Fatalf("PasswordFunc.Validate = %v, want nil: the username is known only per connection", err)
 	}
 }
@@ -184,13 +184,13 @@ func TestPasswordFunc(t *testing.T) {
 	if _, _, err := PasswordFunc(func(context.Context) (string, string, error) { return "u\x00", "p", nil }).Start(ctx, metadata.HostSnapshot{}, ""); err == nil {
 		t.Fatal("Start accepted credentials containing NUL")
 	}
-	if v, ok := PasswordFunc(nil).(Validator); !ok || v.Validate() == nil {
+	if v, ok := PasswordFunc(nil).(cql.Validator); !ok || v.Validate() == nil {
 		t.Fatal("PasswordFunc(nil) passed validation")
 	}
 	if _, _, err := PasswordFunc(nil).Start(ctx, metadata.HostSnapshot{}, ""); err == nil {
 		t.Fatal("PasswordFunc(nil).Start succeeded")
 	}
-	if err := p.(Validator).Validate(); err != nil {
+	if err := p.(cql.Validator).Validate(); err != nil {
 		t.Fatalf("Validate = %v", err)
 	}
 }
@@ -215,5 +215,32 @@ func TestPasswordFuncPrinting(t *testing.T) {
 	}
 	if called {
 		t.Fatal("printing called the credentials function")
+	}
+}
+
+// TestPasswordRejectsBlankAllowedClass checks that Password and PasswordFunc
+// reject an empty or blank allowed class, such as an unset environment
+// variable, which no server names, in Validate with Field "WithAuth".
+func TestPasswordRejectsBlankAllowedClass(t *testing.T) {
+	get := func(context.Context) (string, string, error) { return "user", "pass", nil }
+	for name, p := range map[string]Provider{
+		"Password empty":     Password("user", "pass", ""),
+		"Password blank":     Password("user", "pass", PasswordAuthenticator, "  "),
+		"PasswordFunc empty": PasswordFunc(get, ""),
+		"PasswordFunc blank": PasswordFunc(get, "\t"),
+	} {
+		err := p.(cql.Validator).Validate()
+		if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithAuth" || !strings.Contains(err.Error(), "no server names") {
+			t.Errorf("%s: Validate = %v, want a WithAuth ValidationError naming the blank class", name, err)
+		}
+	}
+	for name, p := range map[string]Provider{
+		"Password none":      Password("user", "pass"),
+		"Password class":     Password("user", "pass", PasswordAuthenticator),
+		"PasswordFunc class": PasswordFunc(get, ScyllaTransitionalAuthenticator),
+	} {
+		if err := p.(cql.Validator).Validate(); err != nil {
+			t.Errorf("%s: Validate = %v, want nil", name, err)
+		}
 	}
 }

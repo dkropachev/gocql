@@ -6,8 +6,42 @@ package endpoint
 import (
 	"context"
 	"net/netip"
+	"strings"
 	"testing"
+
+	"github.com/scylladb/gocql/v2/cql"
 )
+
+// TestMapTranslatorsValidate checks that the map translators' Validate, a
+// cql.Validator method config.ConfigBuilder.Build calls, rejects values
+// that cannot be dialed and accepts bare hosts.
+func TestMapTranslatorsValidate(t *testing.T) {
+	ip := netip.MustParseAddr("192.0.2.1")
+	ap := netip.MustParseAddrPort("192.0.2.1:9042")
+	for name, test := range map[string]struct {
+		tr   Translator
+		want string
+	}{
+		"host with port":    {MapTranslator(map[netip.Addr]string{ip: "10.0.0.10:9043"}), "a host with a port"},
+		"empty host":        {MapTranslator(map[netip.Addr]string{ip: ""}), "an empty host"},
+		"not a host":        {MapTranslator(map[netip.Addr]string{ip: "a/b"}), "not a host name"},
+		"ok IP":             {MapTranslator(map[netip.Addr]string{ip: "::ffff:10.0.0.1"}), ""},
+		"ok name":           {MapTranslator(map[netip.Addr]string{ip: "node1.example.com"}), ""},
+		"Address port 0":    {MapAddrPortTranslator(map[netip.AddrPort]Address{ap: {Host: "lb"}}), "port 0"},
+		"Address no host":   {MapAddrPortTranslator(map[netip.AddrPort]Address{ap: {Port: 1}}), "an empty host"},
+		"Address host:port": {MapAddrPortTranslator(map[netip.AddrPort]Address{ap: {Host: "lb:1", Port: 1}}), "a host with a port"},
+		"ok Address":        {MapAddrPortTranslator(map[netip.AddrPort]Address{ap: {Host: "lb", Port: 19042}}), ""},
+		"ok Address IPv6":   {MapAddrPortTranslator(map[netip.AddrPort]Address{ap: {Host: "[fd00::1]", Port: 19042}}), ""},
+	} {
+		err := test.tr.(cql.Validator).Validate()
+		switch {
+		case test.want == "" && err != nil:
+			t.Errorf("%s: Validate = %v, want nil", name, err)
+		case test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)):
+			t.Errorf("%s: Validate = %v, want an error containing %q", name, err, test.want)
+		}
+	}
+}
 
 // TestMapTranslator checks that MapTranslator keeps the port, maps to an IP
 // or a DNS name, leaves an unmapped address unchanged, fails an empty host,

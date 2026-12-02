@@ -14,7 +14,13 @@ type ClientRoute struct {
 	// for. Build rejects an empty or repeated ID.
 	ConnectionID string
 	// Hostname, when not empty, is dialed for this connection instead of the
-	// address the cluster publishes.
+	// address the cluster publishes: a bare DNS name, such as
+	// "b.proxy.example.com", or IP address, with no port, since the port
+	// comes from the route, and no scheme. Build rejects one with a port, a
+	// scheme, whitespace or a comma. A DNS name is resolved on every dial
+	// and, like a name the cluster publishes, is the name a TLS connection
+	// over the route sends and verifies, unless config.TLS.Identity says
+	// otherwise.
 	Hostname string
 }
 

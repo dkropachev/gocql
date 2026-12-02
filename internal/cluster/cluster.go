@@ -61,9 +61,6 @@ type InternalClusterSettings struct {
 	ApplicationInfo transport.ApplicationInfo
 	// DNSResolver Resolves DNS names to IP addresses
 	DNSResolver endpoint2.Resolver
-	// Logger for this clusterSettings.
-	// If not specified, defaults to the gocql.defaultLogger.
-	Logger *slog.Logger
 	// HostDialer will be used to establish all connections for this Cluster.
 	// Unlike Dialer, HostDialer is responsible for setting up the entire connection, including the TLS session.
 	// To support shard-aware port, HostDialer should implement ShardDialer.
@@ -104,6 +101,9 @@ type InternalClusterSettings struct {
 	// ConnectRetry, when set, replaces InitialReconnectionPolicy: it gives
 	// the delay before each new attempt to open the control connection.
 	ConnectRetry endpoint2.ReconnectPolicy
+	// Logger for this clusterSettings.
+	// If not specified, defaults to the gocql.defaultLogger.
+	Logger *slog.Logger
 	// SslOpts configures TLS use when HostDialer is not set.
 	// SslOpts is ignored if HostDialer is set.
 	SslOpts *transport.SslOptions
@@ -132,6 +132,9 @@ type InternalClusterSettings struct {
 	// uses Port.
 	Hosts          []string
 	privateStorage clusterSettingsStorage
+	// ConnectRetryFirst, when set, is ConnectRetry's answer for the first
+	// retry, which config.ConfigBuilder.Build asked for once.
+	ConnectRetryFirst settings.ReconnectProbe
 	// The time to wait for frames before flushing the frames connection to Cassandra.
 	// Can help reduce syscall overhead by making less calls to write. Set to 0 to
 	// disable. Typed connections, which a session's pool and control
