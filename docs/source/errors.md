@@ -132,6 +132,22 @@ if timeout, ok := errors.AsType[*cqlerr.WriteTimeoutError](err); ok {
 }
 ```
 
+A `cqlerr.ErrorCode` is a target to match, not a type to extract:
+`errors.As(err, &code)` finds only a bare `ErrorCode`, never the code of a
+server error. Read the code with `cqlerr.CodeOf`, which returns the first
+server error's code in the error's tree:
+
+```go
+if code, ok := cqlerr.CodeOf(err); ok && code == cqlerr.CodeInvalid {
+	// ...
+}
+```
+
+A bare `ErrorCode` used as an error, as a retry policy's test may build
+`retry.Attempt{Err: cqlerr.CodeOverloaded}`, is classified as the server
+error of that code whose fields are zero: `KindOf`, `ExecutionStatusOf`,
+`Retryable` and `retry.Safe` treat it as they treat such an error.
+
 Every server error also reports its `Kind`, the one `cqlerr.KindOf` gives it.
 A read or write failure on protocol 5 maps each failed replica to a
 `cqlerr.FailureReason` in its `ErrorMap`, such as
@@ -188,7 +204,10 @@ Unavailable. `cqlerr.AttemptIs(err, target)` is its `errors.Is` counterpart:
 `cqlerr.AttemptIs(err, cqlerr.CodeUnavailable)` holds too.
 `cqlerr.AttemptFailureAs[*cqlerr.UnavailableError](err)` also returns the attempt
 that failed with it, so you can tell which host answered Unavailable. A retry decision the driver cannot carry out fails the request
-with a `*cql.ValidationError` that wraps the attempt's error the same way.
+with a `*cql.ValidationError` that does not wrap the attempt's error: the
+policy's mistake, not the attempt's failure, ended the request, so `KindOf`
+reports `KindInvalid` and `Retryable` false; `cqlerr.AttemptIs` and
+`cqlerr.AttemptAs` still find the attempt's error.
 
 `failure.StatementKind` is the request's statement kind as the driver
 resolved it; a SERIAL or LOCAL_SERIAL read is `OrdinaryStatement`, though

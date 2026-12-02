@@ -8,10 +8,11 @@ import (
 	"testing"
 )
 
-// TestRefusedForLoad checks which errors RefusedForLoad reports: the
-// cluster's refusals for load, wrapped or inside an ExecutionError, but not
-// a bootstrapping node's, which is KindOverloaded too, nor other kinds.
-func TestRefusedForLoad(t *testing.T) {
+// TestShouldDelayRetry checks which errors ShouldDelayRetry reports: the
+// cluster's refusals for load or for too few replicas, and a placement the
+// driver is still learning, wrapped or inside an ExecutionError, but not a
+// bootstrapping node's refusal, which is KindOverloaded too, nor other kinds.
+func TestShouldDelayRetry(t *testing.T) {
 	t.Parallel()
 	overloaded := NewOtherServerError(CodeOverloaded, "overloaded")
 	bootstrapping := NewOtherServerError(CodeBootstrapping, "bootstrapping")
@@ -32,9 +33,11 @@ func TestRefusedForLoad(t *testing.T) {
 		{"no response", ErrTimeoutNoResponse, false},
 		{"connection closed", ErrConnectionClosed, false},
 		{"write timeout", &WriteTimeoutError{}, false},
+		{"bare overloaded code", CodeOverloaded, true},
+		{"bare bootstrapping code", CodeBootstrapping, false},
 	} {
-		if got := RefusedForLoad(tc.err); got != tc.want {
-			t.Errorf("%s: RefusedForLoad = %v, want %v", tc.name, got, tc.want)
+		if got := ShouldDelayRetry(tc.err); got != tc.want {
+			t.Errorf("%s: ShouldDelayRetry = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

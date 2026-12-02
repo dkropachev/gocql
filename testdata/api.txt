@@ -1079,6 +1079,7 @@ package cqlerr
 	const cqlerr.CodeConfig cqlerr.ErrorCode = 8960
 	const cqlerr.CodeFunctionFailure cqlerr.ErrorCode = 5120
 	const cqlerr.CodeInvalid cqlerr.ErrorCode = 8704
+	func cqlerr.CodeOf(err error) (cqlerr.ErrorCode, bool)
 	const cqlerr.CodeOverloaded cqlerr.ErrorCode = 4097
 	const cqlerr.CodeProtocol cqlerr.ErrorCode = 10
 	const cqlerr.CodeRateLimitReached cqlerr.ErrorCode = 61440
@@ -1243,7 +1244,6 @@ package cqlerr
 		cqlerr.ReadTimeoutError method (*T) Kind() cqlerr.Kind
 		cqlerr.ReadTimeoutError method (*T) Message() string
 		cqlerr.ReadTimeoutError method (*T) Warnings() []string
-	func cqlerr.RefusedForLoad(err error) bool
 	func cqlerr.Retryable(err error) bool
 	type cqlerr.SchemaAgreementError struct
 		cqlerr.SchemaAgreementError field Err error
@@ -1262,11 +1262,11 @@ package cqlerr
 		cqlerr.SchemaChangedError field Reason cqlerr.SchemaChangedReason
 		cqlerr.SchemaChangedError method (*T) Error() string
 		cqlerr.SchemaChangedError method (*T) Kind() cqlerr.Kind
-	const cqlerr.SchemaChangedKind cqlerr.SchemaChangedReason = 3
 	const cqlerr.SchemaChangedParameters cqlerr.SchemaChangedReason = 1
 	type cqlerr.SchemaChangedReason uint8
 		cqlerr.SchemaChangedReason method (T) String() string
 	const cqlerr.SchemaChangedRouting cqlerr.SchemaChangedReason = 2
+	const cqlerr.SchemaChangedStatementKind cqlerr.SchemaChangedReason = 3
 	type cqlerr.ServerError interface (sealed)
 		cqlerr.ServerError method Code() cqlerr.ErrorCode
 		cqlerr.ServerError method Error() string
@@ -1278,6 +1278,7 @@ package cqlerr
 		cqlerr.ServerMismatchError field Got string
 		cqlerr.ServerMismatchError method (*T) Error() string
 		cqlerr.ServerMismatchError method (*T) Kind() cqlerr.Kind
+	func cqlerr.ShouldDelayRetry(err error) bool
 	const cqlerr.StageConnectionPools cqlerr.ConnectStage = "connection pools"
 	const cqlerr.StageControlConnection cqlerr.ConnectStage = "control connection"
 	type cqlerr.StreamCapabilityError struct
@@ -2005,6 +2006,7 @@ package observe
 		observe.RetryEvent field ShardMiss bool
 		observe.RetryEvent field InFlight int
 		observe.RetryEvent field AttemptsStarted int
+		observe.RetryEvent field LastRoute bool
 		observe.RetryEvent field Idempotent bool
 		observe.RetryEvent field Batch cql.Option[cql.BatchKind]
 		observe.RetryEvent field Elapsed time.Duration
@@ -2041,6 +2043,7 @@ package retry
 		retry.Attempt field ShardMiss bool
 		retry.Attempt field InFlight int
 		retry.Attempt field AttemptsStarted int
+		retry.Attempt field LastRoute bool
 		retry.Attempt field Idempotent bool
 		retry.Attempt field Batch cql.Option[cql.BatchKind]
 		retry.Attempt field Elapsed time.Duration

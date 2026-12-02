@@ -786,7 +786,10 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			rt.countRetry(request)
 			continue
 		}
-		choice := decideRetry(pagectx, request, conn, start.ShardMiss, err, attempt, consistency, started, pageStarted, false, 0, attempt)
+		// The next route is looked up, and held for acquire, before the
+		// policy decides, so that it reads whether one is left.
+		last := consultsRetryPolicy(request) && routes.plan != nil && !s.nextRoute(&routes)
+		choice := decideRetry(pagectx, request, conn, start.ShardMiss, err, attempt, consistency, started, pageStarted, false, 0, attempt, last)
 		if choice.applied.Action == retry.Next && request.connection == nil && routes.plan != nil && checkDecision(choice.applied, err) == nil && !s.nextRoute(&routes) {
 			// The plan has no route left: stop with the attempt's own
 			// error, and report Stop to the Retry hook.

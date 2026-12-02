@@ -58,8 +58,8 @@ func TestBackoff(t *testing.T) {
 			}
 		}
 	})
-	// Only a retry after a refusal for load waits; every other retry goes
-	// at once.
+	// Only a retry after an error cqlerr.ShouldDelayRetry reports waits;
+	// every other retry goes at once.
 	t.Run("LoadOnly", func(t *testing.T) {
 		b := retry.Backoff{Policy: retry.Safe{MaxAttempts: 100, RetryRateLimited: true}, Min: 10 * time.Millisecond, NoJitter: true}
 		for _, tc := range []struct {

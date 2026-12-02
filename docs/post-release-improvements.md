@@ -390,3 +390,18 @@ combination on the hot path, and the eighth pass chose the variadic as an
 optional parameter. Demand for combining unrelated option sets per call,
 in the `Unprepared*` and `Batch` calls especially, where there is no view
 to hold one of them, would bring it back.
+## LogValue for ExecutionError
+
+`cql.Result` and `cql.PageState` implement `slog.LogValuer` with the
+driver's log keys (`host`, `dc`, `request_id`), but the error a call returns,
+the value most often logged, does not: `slog.Error("insert", "err", err)`
+logs it as one string, without its `request_id`, kind or status as fields,
+so matching it with the driver's own records means unpacking
+`*cqlerr.ExecutionError` by hand. A `(*ExecutionError).LogValue` returning a
+group of `msg`, `kind`, `status`, `request_id`, the final attempt's `host`
+and `dc`, `keyspace`, `table` and `attempts` (not the statement, as
+`Result.LogValue` leaves out the payload) would fix that. It changes the
+shape of every `err` attribute in JSON output from a string to an object,
+which breaks log pipelines that index the string, so it needs an explicit
+decision. Deferred by the twenty-first API review pass; an opt-in wrapper or
+a decision to accept the JSON change would bring it back.

@@ -16,16 +16,16 @@ const (
 	defaultBackoffMax = 2 * time.Second
 )
 
-// Backoff wraps a Policy and delays the retries that would add load
-// exponentially: when Policy retries (Same or Next) after an attempt the
-// cluster refused for load, and sets no Delay of its own, Decide waits
-// Min*2^(Attempt-1), capped at Max, before the next attempt. A refusal for
-// load is one cqlerr.RefusedForLoad reports: a cqlerr.KindOverloaded,
-// KindUnavailable or KindRateLimited error, except a bootstrapping node's
-// (cqlerr.CodeBootstrapping), which reports the node's state rather than
-// the cluster's load. Every other retry, such
-// as one after a lost connection or a read timeout, goes at once: waiting
-// would only lengthen the request. Attempt numbers the page's attempts,
+// Backoff wraps a Policy and delays exponentially the retries that a wait
+// helps: when Policy retries (Same or Next) after an attempt that
+// cqlerr.ShouldDelayRetry reports, and sets no Delay of its own, Decide
+// waits Min*2^(Attempt-1), capped at Max, before the next attempt. Those are
+// a cqlerr.KindOverloaded, KindUnavailable or KindRateLimited error, the
+// cluster refusing the request for its load or for too few replicas, except
+// a bootstrapping node's (cqlerr.CodeBootstrapping), which reports the
+// node's state and is worth sending elsewhere at once. Every other retry,
+// such as one after a lost connection or a read timeout, goes at once:
+// waiting would only lengthen the request. Attempt numbers the page's attempts,
 // speculative ones included, so a failure after a speculative attempt waits
 // as if each speculative attempt had been a retry. A Stop, or a decision
 // that sets its own Delay, is returned as Policy made it. Since Policy still
@@ -53,15 +53,15 @@ type Backoff struct {
 }
 
 // Decide implements Policy: it returns Policy's decision for a, with the
-// backoff delay when Policy retries a refusal for load without a delay of
-// its own.
+// backoff delay when Policy retries, without a delay of its own, after an
+// error cqlerr.ShouldDelayRetry reports.
 func (b Backoff) Decide(a Attempt) Decision {
 	policy := b.Policy
 	if policy == nil {
 		policy = Safe{}
 	}
 	d := policy.Decide(a)
-	if (d.Action == Same || d.Action == Next) && d.Delay == 0 && cqlerr.RefusedForLoad(a.Err) {
+	if (d.Action == Same || d.Action == Next) && d.Delay == 0 && cqlerr.ShouldDelayRetry(a.Err) {
 		d.Delay = b.delay(a.Attempt)
 	}
 	return d

@@ -67,7 +67,8 @@ func Example_errors() {
 	}
 
 	// An earlier attempt's error is found by type even when the request
-	// stopped for another reason, such as its Timeout.
+	// stopped for another reason, such as running out of its
+	// ExecutionTimeout or PageTimeout.
 	if unavailable, ok := cqlerr.AttemptAs[*cqlerr.UnavailableError](err); ok {
 		log.Printf("%d of %d replicas alive", unavailable.Alive, unavailable.Required)
 	}

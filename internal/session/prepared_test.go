@@ -1299,7 +1299,7 @@ func TestPrepared(t *testing.T) {
 					want := map[string]cqlerr.SchemaChangedReason{
 						"partition-key-order": cqlerr.SchemaChangedRouting, "table": cqlerr.SchemaChangedParameters,
 						"type": cqlerr.SchemaChangedParameters, "partitioner": cqlerr.SchemaChangedRouting,
-						"conditional": cqlerr.SchemaChangedKind,
+						"conditional": cqlerr.SchemaChangedStatementKind,
 					}[mode]
 					if changed.Reason != want || changed.Statement != "UPDA..." || !strings.Contains(changed.Error(), want.String()) || strings.Contains(changed.Error(), "UPDA") {
 						t.Fatalf("%s: Reason %v, Statement %q, message %q; want %v", mode, changed.Reason, changed.Statement, changed.Error(), want)

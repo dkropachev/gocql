@@ -21,6 +21,8 @@ failed attempt was a speculative one, `InFlight`, the page's other
 attempts still pending, and `AttemptsStarted`, the page's attempts started so far plus
 retries scheduled with a `Delay`, which the driver always sets; `StartedCount()`
 reads it, or `Attempt`+`InFlight` in an `Attempt` a test builds without it.
+`LastRoute` reports that the query plan has no route left, so `retry.Next`
+would stop (below).
 Its methods classify `Err`: `ExecutionStatus()` is
 `cqlerr.ExecutionStatusOf(a.Err)`, which reports whether the attempt may
 have changed data (see [Errors](errors.md)), and `Kind()` is
@@ -34,8 +36,11 @@ count speculative attempts with the others. A `retry.Decision` selects
 completed attempt ran at, unset when none completed. `Decide` runs on the request goroutine and must not block. A
 decision the driver cannot carry out, an unknown `Action`, an invalid
 `Consistency` or a negative `Delay`, fails the request with a
-`cql.ValidationError` that wraps the attempt's error, so `errors.Is` and
-`errors.As` still find why the attempt failed.
+`cql.ValidationError` that names the attempt's error in its message but does
+not wrap it: the policy's mistake ended the request, so `cqlerr.KindOf`
+reports `KindInvalid` and `cqlerr.Retryable` false whatever the attempt
+failed with. The attempt stays in `ExecutionError.Attempts`, where
+`cqlerr.AttemptIs` and `cqlerr.AttemptAs` find its error.
 
 The driver itself enforces the replay rule. After an attempt that may have
 executed (its `ExecutionStatus()` is not `cqlerr.NotExecuted`), it carries out
@@ -100,7 +105,28 @@ caller's cancellation or deadline never retries.
 A `retry.Next` on the last host of the query plan stops: the request fails
 with the attempt's own error, such as the last host's Overloaded, and
 `observe.Hooks.Retry` reports the `Next` the policy requested and the `Stop`
-the driver applied.
+the driver applied. `Attempt.LastRoute` tells a policy so before it decides.
+It holds for a request pinned to one host (`execopt.Options.Target`,
+`routing.SingleTarget`) after its first attempt, and for one whose plan has
+no other host, as on a one-node cluster or a one-node local datacenter
+without remote fallback. There `retry.Safe` answers `retry.Same` instead of
+`Next` for the failures that time, not another host, can clear: Unavailable,
+Overloaded, a rate-limited attempt (with `RetryRateLimited`), the errors
+`cqlerr.ShouldDelayRetry` reports, and an attempt that got no response
+within its `AttemptTimeout` (`cqlerr.ErrTimeoutNoResponse`), within
+`MaxAttempts`. Wrap it in `retry.Backoff`, which delays the first three, so
+that the one host is not asked again at once:
+
+```go
+policy := retry.Backoff{Policy: retry.Safe{MaxAttempts: 5}}
+```
+
+For the rest `Safe` keeps `Next`, which stops: a bootstrapping node stays
+one for longer than a request waits, a coordinator server error would
+likely repeat, and a lost connection would be retried on the connection
+that failed. `LastRoute` is false while the plan has a route left, even one
+whose host turns out to have no connection, in which case `Next` still
+stops.
 
 By default an attempt waits for its response as long as the page may take
 (`PageTimeout`, 30s), so a node that stops answering holds the page until it
@@ -136,12 +162,13 @@ policy := retry.Backoff{Policy: retry.Safe{MaxAttempts: 5, RetryRateLimited: tru
 
 A custom policy is easiest to build by wrapping `retry.Safe` and adjusting
 its decision, so the replay rules above still apply. `retry.Backoff` wraps a
-policy and delays exponentially the retries that would add load, those it
-decides without a delay of its own after an error `cqlerr.RefusedForLoad`
+policy and delays exponentially the retries that a wait helps, those it
+decides without a delay of its own after an error `cqlerr.ShouldDelayRetry`
 reports: a `cqlerr.KindOverloaded`,
-`KindUnavailable` or `KindRateLimited` error (a bootstrapping node's
-`cqlerr.CodeBootstrapping` aside, which reports the node's state rather
-than load). Every other retry, such as one after a lost connection or a read
+`KindUnavailable` or `KindRateLimited` error, the cluster refusing the
+request for its load or for too few replicas (a bootstrapping node's
+`cqlerr.CodeBootstrapping` aside, which reports the node's state and is
+worth sending elsewhere at once). Every other retry, such as one after a lost connection or a read
 timeout, goes at once. The delay is `Min` before the first retry (zero is
 100ms), doubling up to `Max` (zero is 2s), drawn at random from half the
 delay up to it unless `NoJitter` is set. The exponent is the failed attempt's `Attempt`, which
@@ -153,14 +180,14 @@ policy := retry.Backoff{Policy: retry.Safe{MaxAttempts: 5}, Min: 50 * time.Milli
 ```
 
 The delay counts against the execution's deadline. `retry.PolicyFunc`
-adapts a function; this one backs off only before retrying a request the
-cluster refused for load, as `cqlerr.RefusedForLoad` reports, which leaves
-out a bootstrapping node's refusal: another host can serve that at once.
+adapts a function; this one backs off only before a retry that a wait
+helps, as `cqlerr.ShouldDelayRetry` reports, which leaves out a
+bootstrapping node's refusal: another host can serve that at once.
 
 ```go
 policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
 	d := retry.Safe{MaxAttempts: 5}.Decide(a)
-	if d.Action != retry.Stop && cqlerr.RefusedForLoad(a.Err) {
+	if d.Action != retry.Stop && cqlerr.ShouldDelayRetry(a.Err) {
 		d.Delay = 100 * time.Millisecond
 	}
 	return d
