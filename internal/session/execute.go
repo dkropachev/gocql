@@ -987,7 +987,7 @@ func (rt *InternalSessionRuntime) admitRequest[R any](ctx context.Context, b *Bo
 	}
 	request.cqlTrace = values.CQLTrace.Value
 	if sample := resolved.InternalProfile.CQLTraceSampler; sample != nil && !values.CQLTrace.Set {
-		request.cqlTrace = sampleCQLTrace(rt, logical, sample, request.routing)
+		request.cqlTrace = sampleCQLTrace(ctx, rt, logical, sample, request.routing)
 	}
 	if hooks != nil && (hooks.Request != nil || hooks.RequestEnd != nil) {
 		logical.startRequest(ctx)
@@ -1309,10 +1309,10 @@ type typedAttemptOutcome struct {
 	consistency cql.Consistency
 }
 
-// beginAttempt tells the request's hooks that an attempt on conn starts
-// and returns its start time and the context for its AttemptEnd hook, nil
-// without one.
-func (s *InternalSessionRuntime) beginAttempt(request *InternalExecutionRequest, conn *transport.Conn, index int, consistency cql.Consistency, speculative bool) (time.Time, context.Context) {
+// beginAttempt tells the request's hooks that an attempt on conn starts,
+// whose shard miss is miss, and returns its start time and the context for
+// its AttemptEnd hook, nil without one.
+func (s *InternalSessionRuntime) beginAttempt(request *InternalExecutionRequest, conn *transport.Conn, miss bool, index int, consistency cql.Consistency, speculative bool) (time.Time, context.Context) {
 	var requestID uint64
 	if request.InternalLogical != nil {
 		requestID = request.InternalLogical.id
@@ -1321,19 +1321,19 @@ func (s *InternalSessionRuntime) beginAttempt(request *InternalExecutionRequest,
 	if !request.InternalLogical.observesAttempts() {
 		return started, nil
 	}
-	end := request.InternalLogical.startAttempt(routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing})
+	end := request.InternalLogical.startAttempt(routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing, ShardMiss: miss})
 	return started, end
 }
 
 // attemptOutcome reports one finished attempt to the AttemptEnd hook, with
 // end, the context beginAttempt returned, and to the routing policy, and
 // returns it for the execution loop.
-func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionRequest, conn *transport.Conn, index int, started time.Time, response *transport.InternalResponsePage, err error, consistency cql.Consistency, speculative bool, end context.Context) typedAttemptOutcome {
+func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionRequest, conn *transport.Conn, miss bool, index int, started time.Time, response *transport.InternalResponsePage, err error, consistency cql.Consistency, speculative bool, end context.Context) typedAttemptOutcome {
 	var requestID uint64
 	if request.InternalLogical != nil {
 		requestID = request.InternalLogical.id
 	}
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing}, Err: err, CQLTraceID: responseTraceID(response)}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing, ShardMiss: miss}, Err: err, CQLTraceID: responseTraceID(response), TabletHint: responseTabletHint(response)}
 	event.Finished = time.Now()
 	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event)
@@ -1559,6 +1559,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 		conn        *transport.Conn
 		due         time.Time
 		consistency cql.Consistency
+		miss        bool
 	}
 	// Retries waiting for their delay, and a timer for the earliest of them.
 	// The nil channels disable their receive cases until a retry actually
@@ -1595,13 +1596,15 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 	// spec coordinates a first attempt running on this goroutine with the
 	// speculative attempts that its timer starts.
 	var spec inlineSpeculation
-	launch := func(conn *transport.Conn, consistency cql.Consistency, speculative bool) error {
+	// launch starts an attempt on conn, whose shard miss is miss, or on a
+	// connection it selects when conn is nil.
+	launch := func(conn *transport.Conn, miss bool, consistency cql.Consistency, speculative bool) error {
 		var err error
 		if conn == nil && request.connection != nil {
-			conn = request.connection
+			conn, miss = request.connection, false
 		}
 		if conn == nil {
-			conn, err = s.Core.SelectTypedConn(ctx, request.routing, plan)
+			conn, miss, err = s.Core.SelectTypedConnShard(ctx, request.routing, plan)
 			if err != nil {
 				return err
 			}
@@ -1609,17 +1612,17 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 		startedCount++
 		active++
 		index := startedCount
-		inflight = append(inflight, inflightAttempt{conn: conn, number: index, consistency: consistency, speculative: speculative, started: time.Now()})
+		inflight = append(inflight, inflightAttempt{conn: conn, number: index, consistency: consistency, speculative: speculative, started: time.Now(), miss: miss})
 		request.InternalOwner.retain()
-		s.countAttempt(request, conn)
+		s.countAttempt(request, conn, miss)
 		if speculative && request.InternalLogical.tracked() {
 			s.speculations.Add(1)
 		}
 		go func() {
 			defer request.InternalOwner.InternalRelease()
-			started, end := s.beginAttempt(request, conn, index, consistency, speculative)
+			started, end := s.beginAttempt(request, conn, miss, index, consistency, speculative)
 			response, err := s.executeTypedAttempt(ctx, conn, request, state, consistency)
-			outcome := s.attemptOutcome(request, conn, index, started, response, err, consistency, speculative, end)
+			outcome := s.attemptOutcome(request, conn, miss, index, started, response, err, consistency, speculative, end)
 			if err == nil && spec.claimWin(outcome, cancel) {
 				return
 			}
@@ -1646,13 +1649,13 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 		// gets a goroutine of its own only when its timer fires, and stops
 		// this wait if it wins.
 		consistency := request.options.InternalProfile.Consistency
-		conn, err := s.Core.SelectTypedConn(ctx, request.routing, plan)
+		conn, miss, err := s.Core.SelectTypedConnShard(ctx, request.routing, plan)
 		if err != nil {
 			return nil, newExecutionError(err, aggregate, cqlerr.NotExecuted, nil)
 		}
 		if conn.InternalStreamObserver != nil {
 			// A stream-observed connection keeps its attempt on a goroutine.
-			if err := launch(conn, consistency, false); err != nil {
+			if err := launch(conn, miss, consistency, false); err != nil {
 				return nil, newExecutionError(err, aggregate, cqlerr.NotExecuted, nil)
 			}
 		} else {
@@ -1663,8 +1666,8 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 				return nil, newExecutionError(err, aggregate, cqlerr.NotExecuted, nil)
 			}
 			startedCount, active = 1, 1
-			s.countAttempt(request, conn)
-			started, end := s.beginAttempt(request, conn, 1, consistency, false)
+			s.countAttempt(request, conn, miss)
+			started, end := s.beginAttempt(request, conn, miss, 1, consistency, false)
 			// The callback takes spec.mu, so even after a zero delay it runs
 			// only once the timer is stored.
 			spec.mu.Lock()
@@ -1678,7 +1681,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 						return
 					}
 					spec.due = time.Time{}
-					if launch(nil, consistency, true) == nil {
+					if launch(nil, false, consistency, true) == nil {
 						delay, ok, err := s.speculationDelay(ctx, request, startedCount, &spec.first)
 						if err != nil {
 							// End the first attempt's wait: the execution
@@ -1702,7 +1705,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 			won, specDue = spec.won, spec.due
 			specErr := spec.err
 			spec.mu.Unlock()
-			inline = s.attemptOutcome(request, conn, 1, started, response, err, consistency, false, end)
+			inline = s.attemptOutcome(request, conn, miss, 1, started, response, err, consistency, false, end)
 			if specErr != nil {
 				// The policy asked for a negative delay: the attempts it
 				// left in flight are abandoned, as on a context's end.
@@ -1713,7 +1716,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 					spec.winner.response.Owner.Release()
 				}
 				aggregate.Attempts = startedCount
-				log.abandon(specErr, request, inflightAttempt{conn: conn, number: 1, consistency: consistency, started: started})
+				log.abandon(specErr, request, inflightAttempt{conn: conn, number: 1, consistency: consistency, started: started, miss: miss})
 				for _, a := range inflight {
 					log.abandon(specErr, request, a)
 				}
@@ -1747,13 +1750,13 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 				// It ended without reaching the loop: record it as the
 				// loop records a failed attempt.
 				active--
-				log.fail(inline.err, request, conn, 1, consistency, inline.event.CQLTraceID, false, inline.event.Latency)
+				log.fail(inline.err, request, conn, miss, 1, consistency, inline.event.CQLTraceID, false, inline.event.Latency)
 				ended = true
 			default:
 				firstOutcome = &inline
 			}
 		}
-	} else if err := launch(nil, request.options.InternalProfile.Consistency, false); err != nil {
+	} else if err := launch(nil, false, request.options.InternalProfile.Consistency, false); err != nil {
 		return nil, newExecutionError(err, aggregate, cqlerr.NotExecuted, nil)
 	}
 	var timer *time.Timer
@@ -1844,7 +1847,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 						due = append(due, pending)
 						continue
 					}
-					if err := launch(pending.conn, pending.consistency, false); err != nil {
+					if err := launch(pending.conn, pending.miss, pending.consistency, false); err != nil {
 						launchErr = err
 					} else {
 						s.countRetry(request)
@@ -1867,7 +1870,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 					speculate = nil
 					continue
 				}
-				if err := launch(nil, request.options.InternalProfile.Consistency, true); err == nil {
+				if err := launch(nil, false, request.options.InternalProfile.Consistency, true); err == nil {
 					if err := arm(); err != nil {
 						return specFailed(err)
 					}
@@ -1906,12 +1909,12 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 			// Automatic post-DDL work cannot cause a successful statement to replay.
 			if response != nil && response.SchemaChange() {
 				response.Owner.Release()
-				log.fail(attemptErr, request, outcome.conn, outcome.event.Attempt, outcome.consistency, outcome.event.CQLTraceID, outcome.event.Speculative, outcome.event.Latency)
+				log.fail(attemptErr, request, outcome.conn, outcome.event.ShardMiss, outcome.event.Attempt, outcome.consistency, outcome.event.CQLTraceID, outcome.event.Speculative, outcome.event.Latency)
 				log.raise(cqlerr.PartiallyExecuted)
 				return nil, log.error(schemaChangeFailure(attemptErr), aggregate)
 			}
 			lastErr = attemptErr
-			log.fail(attemptErr, request, outcome.conn, outcome.event.Attempt, outcome.consistency, outcome.event.CQLTraceID, outcome.event.Speculative, outcome.event.Latency)
+			log.fail(attemptErr, request, outcome.conn, outcome.event.ShardMiss, outcome.event.Attempt, outcome.consistency, outcome.event.CQLTraceID, outcome.event.Speculative, outcome.event.Latency)
 			if response != nil {
 				response.Owner.Release()
 			}
@@ -1922,14 +1925,17 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 				// the cancellation is the cause.
 				return contextEnded()
 			}
-			choice := decideRetry(ctx, request, outcome.conn, attemptErr, outcome.event.Attempt, outcome.consistency, outcome.event.Started, pageStarted, outcome.event.Speculative, active, startedCount+len(delayed))
-			// next is the connection a Next decision goes to. It is chosen
-			// now, before a delay, so that a plan with no route left stops
-			// with the attempt's own error and the Retry hook reports Stop.
+			choice := decideRetry(ctx, request, outcome.conn, outcome.event.ShardMiss, attemptErr, outcome.event.Attempt, outcome.consistency, outcome.event.Started, pageStarted, outcome.event.Speculative, active, startedCount+len(delayed))
+			// next is the connection a Next decision goes to, nextMiss
+			// whether it is to another shard than the request was routed
+			// to. It is chosen now, before a delay, so that a plan with no
+			// route left stops with the attempt's own error and the Retry
+			// hook reports Stop.
 			var next *transport.Conn
+			var nextMiss bool
 			var nextErr error
 			if choice.applied.Action == retry.Next && request.connection == nil && checkDecision(choice.applied, attemptErr) == nil {
-				if next, nextErr = s.Core.SelectTypedConn(ctx, request.routing, plan); nextErr != nil && planExhausted(ctx, nextErr) {
+				if next, nextMiss, nextErr = s.Core.SelectTypedConnShard(ctx, request.routing, plan); nextErr != nil && planExhausted(ctx, nextErr) {
 					choice.exhausted()
 					nextErr = nil
 				}
@@ -1958,18 +1964,18 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 				}
 				continue
 			}
-			conn := outcome.conn
+			conn, miss := outcome.conn, outcome.event.ShardMiss
 			if decision.Action == retry.Next {
-				conn = next
+				conn, miss = next, nextMiss
 			}
 			if decision.Delay > 0 {
 				perfAdd(5, 1)
-				delayed = append(delayed, delayedAttempt{conn: conn, consistency: consistency, due: time.Now().Add(decision.Delay)})
+				delayed = append(delayed, delayedAttempt{conn: conn, consistency: consistency, due: time.Now().Add(decision.Delay), miss: miss})
 				armDelay()
 				continue
 			}
 
-			if err := launch(conn, consistency, false); err != nil {
+			if err := launch(conn, miss, consistency, false); err != nil {
 				lastErr = err
 				if active == 0 {
 					return nil, log.error(lastErr, aggregate)
@@ -2069,7 +2075,9 @@ func (s *InternalSessionRuntime) sendTypedAttempt(ctx context.Context, conn *tra
 		}
 		response, executeErr := conn.InternalExecuteTypedInto(ctx, wireRequest, request.responseDest)
 		if len(wireRequest.PreparedID) > 0 && wireRequest.Batch == nil {
-			s.Core.ApplyTypedFeedbackStamped(ctx, response, request.routing, request.tabletFeedback, conn.InternalFramers.InternalDefaults)
+			if s.Core.ApplyTypedFeedbackStamped(ctx, response, request.routing, request.tabletFeedback, conn.InternalFramers.InternalDefaults, request.InternalLogical.requestID(), conn.Address()) {
+				s.countTabletHint(request, conn)
+			}
 		}
 		if unprepared, ok := errors.AsType[*cqlerr.UnpreparedError](executeErr); ok && repair < repairs && !bytes.Equal(unprepared.StatementID, repaired) {
 			repaired = unprepared.StatementID

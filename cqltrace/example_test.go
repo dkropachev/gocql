@@ -108,7 +108,7 @@ func Example_slowQueries() {
 			log.Printf("slow attempt took %v:\n%s", e.Latency, info)
 		}()
 	}}
-	sample := func(routing.Info) bool { return requests.Add(1)%100 == 0 }
+	sample := func(context.Context, routing.Info) bool { return requests.Add(1)%100 == 0 }
 	cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithHooks(hooks).WithDefaults(execopt.Options{CQLTraceSampler: sample}).Build()
 	if err != nil {
 		log.Fatal(err)

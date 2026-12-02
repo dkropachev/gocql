@@ -111,9 +111,9 @@ func (s *Core) demandHost(r implRouting.Route) bool {
 
 // awaitDemanded waits until one of routes, whose pools demandHost is
 // opening, has a connection, bounded by ctx and the connect timeout, and
-// returns it; else it returns the error of a request that found no
-// connection.
-func (s *Core) awaitDemanded(ctx context.Context, routes []implRouting.Route, info routing.Info) (*transport.Conn, error) {
+// returns it, with whether it is to another shard than its route's; else
+// it returns the error of a request that found no connection.
+func (s *Core) awaitDemanded(ctx context.Context, routes []implRouting.Route, info routing.Info) (*transport.Conn, bool, error) {
 	limit := s.privateStorage.InternalCfg.ConnectTimeout
 	if limit <= 0 {
 		limit = 5 * time.Second
@@ -125,18 +125,18 @@ func (s *Core) awaitDemanded(ctx context.Context, routes []implRouting.Route, in
 	for {
 		for _, r := range routes {
 			if conn := sessionPickRoute(s, r, info); conn != nil {
-				return conn, nil
+				return conn, ShardMissed(conn, r.InternalShard()), nil
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return nil, s.noConnection(ctx)
+			return nil, false, s.noConnection(ctx)
 		case <-deadline.C:
-			return nil, s.noConnection(ctx)
+			return nil, false, s.noConnection(ctx)
 		case <-tick.C:
 		}
 		if s.Closed() {
-			return nil, s.noConnection(ctx)
+			return nil, false, s.noConnection(ctx)
 		}
 	}
 }

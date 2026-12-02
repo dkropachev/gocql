@@ -22,6 +22,7 @@ package session
 import (
 	"context"
 	"errors"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -525,6 +526,7 @@ func (s *RowStream[R]) acquire(routes *streamRoutes) error {
 			return err
 		}
 		s.privateStorage.reservation = reservation
+		s.privateStorage.shardMiss = target.ShardID.Set && implCluster.ShardMissed(reservation.InternalConn, int32(min(target.ShardID.Value, math.MaxInt32)))
 		state := request.InternalPrepared()
 		if state == nil {
 			return nil
@@ -659,7 +661,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		conn := s.privateStorage.reservation.InternalConn
 		hostID := conn.InternalHostID()
 		started := time.Now()
-		start := routing.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing}
+		start := routing.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing, ShardMiss: s.privateStorage.shardMiss}
 		var end context.Context
 		if request.InternalLogical.observesAttempts() {
 			end = request.InternalLogical.startAttempt(start)
@@ -678,7 +680,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			event.CQLTraceID = cql.Option[cql.UUID]{Value: traces[len(traces)-1].ID, Set: true}
 		}
 		rt := InternalRuntimeFor(s.privateStorage.session)
-		rt.countAttempt(request, conn)
+		rt.countAttempt(request, conn, start.ShardMiss)
 		rt.countAttemptEnd(request, conn, err)
 		request.InternalLogical.endAttempt(end, &event)
 		if policy := request.options.InternalProfile.Routing; policy != nil {
@@ -765,7 +767,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			codec.SetDiagnostics(result, result.Warnings(), refs, result.CustomPayload())
 			s.privateStorage.mu.Unlock()
 		}
-		log.fail(err, request, conn, attempt, consistency, event.CQLTraceID, false, event.Latency)
+		log.fail(err, request, conn, start.ShardMiss, attempt, consistency, event.CQLTraceID, false, event.Latency)
 		// OutputStarted is set before Reset, so no decoder/partial row ever replays.
 		if s.Info().OutputStarted {
 			return err
@@ -783,7 +785,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			rt.countRetry(request)
 			continue
 		}
-		choice := decideRetry(pagectx, request, conn, err, attempt, consistency, started, pageStarted, false, 0, attempt)
+		choice := decideRetry(pagectx, request, conn, start.ShardMiss, err, attempt, consistency, started, pageStarted, false, 0, attempt)
 		if choice.applied.Action == retry.Next && request.connection == nil && routes.plan != nil && checkDecision(choice.applied, err) == nil && !s.nextRoute(&routes) {
 			// The plan has no route left: stop with the attempt's own
 			// error, and report Stop to the Retry hook.
@@ -854,4 +856,7 @@ type rowStreamStorage[R any] struct {
 	pageBuffered    bool
 	terminal        bool
 	cleaned         bool
+	// shardMiss reports that the reservation is to another shard than the
+	// one its route named, as routing.AttemptStart.ShardMiss reports it.
+	shardMiss bool
 }

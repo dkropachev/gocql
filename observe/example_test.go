@@ -12,7 +12,6 @@ import (
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/observe"
-	"github.com/scylladb/gocql/v2/retry"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -71,8 +70,8 @@ func Example_prometheus() {
 		AttemptEnd: func(_ context.Context, e routing.AttemptEvent) {
 			attemptsOn(e.Address, e.Datacenter).Inc()
 		},
-		Retry: func(_ context.Context, _ retry.Attempt, _, applied retry.Decision) {
-			retriesOf(applied.Action.String()).Inc()
+		Retry: func(_ context.Context, e observe.RetryEvent) {
+			retriesOf(e.Applied.Action.String()).Inc()
 		},
 	}
 	cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithHooks(hooks).Build()
@@ -104,8 +103,8 @@ func ExampleBoundValues_Format() {
 }
 
 // span and tracer are the methods of an OpenTelemetry trace.Span and
-// trace.Tracer the hooks below use, and spanFromContext is
-// trace.SpanFromContext. With the OpenTelemetry API, tracer.Start is
+// trace.Tracer the hooks below use. With the OpenTelemetry API,
+// tracer.Start is
 //
 //	tracer.Start(ctx, name, trace.WithSpanKind(trace.SpanKindClient))
 //
@@ -121,18 +120,36 @@ type tracer interface {
 	Start(ctx context.Context, name string) (context.Context, span)
 }
 
-// Hooks that trace each request in an OpenTelemetry span, and each attempt
-// in a child span of it, so a retry or a speculative attempt shows as one
-// more child. Request starts the request's span and returns the context that
-// carries it, which the driver passes to Attempt, and RequestEnd reads the
-// span back from the context it receives and ends it; Attempt and
-// AttemptEnd do the same for the attempt's span. The hooks are built once
-// and keep no state of their own per request: the span travels in the
-// context.
+// requestSpan and attemptSpan are the private context keys under which the
+// hooks below keep the spans they started.
+type (
+	requestSpan struct{}
+	attemptSpan struct{}
+)
+
+// Hooks that trace a sample of requests in OpenTelemetry spans, and each
+// attempt in a child span of its request's, so a retry or a speculative
+// attempt shows as one more child. Request starts the request's span and
+// returns the context that carries it, which the driver passes to Attempt,
+// and RequestEnd reads the span back from the context it receives and ends
+// it; Attempt and AttemptEnd do the same for the attempt's span. The hooks
+// are built once and keep no state of their own per request: the span
+// travels in the context.
+//
+// A start hook that skips a request, here one the sampler leaves out,
+// returns the context it was given, and its end hook then receives that
+// context, which carries the caller's span: trace.SpanFromContext in the
+// end hook would end the application's own span, such as its HTTP
+// request's. The hooks therefore keep the span they start under a private
+// key as well, and an end hook ends only a span it finds there.
 func Example_openTelemetry() {
-	var otel tracer                                // otel.Tracer("gocql")
-	var spanFromContext func(context.Context) span // trace.SpanFromContext
-	end := func(s span, err error) {
+	var otel tracer                             // otel.Tracer("gocql")
+	var sampled func(observe.RequestStart) bool // the application's sampler
+	end := func(ctx context.Context, key any, err error) {
+		s, ok := ctx.Value(key).(span)
+		if !ok {
+			return // the start hook skipped it
+		}
 		if err != nil {
 			s.RecordError(err)
 		}
@@ -140,26 +157,33 @@ func Example_openTelemetry() {
 	}
 	hooks := observe.Hooks{
 		Request: func(ctx context.Context, start observe.RequestStart) context.Context {
+			if !sampled(start) {
+				return ctx
+			}
 			ctx, s := otel.Start(ctx, "cql.request")
 			s.SetAttribute("db.system.name", "scylladb")
 			s.SetAttribute("db.query.text", start.Statement)
 			s.SetAttribute("db.namespace", start.Routing.Keyspace)
-			return ctx
+			return context.WithValue(ctx, requestSpan{}, s)
 		},
 		RequestEnd: func(ctx context.Context, e observe.RequestEvent) {
-			s := spanFromContext(ctx)
-			s.SetAttribute("gocql.pages", e.Pages)
-			end(s, e.Err)
+			if s, ok := ctx.Value(requestSpan{}).(span); ok {
+				s.SetAttribute("gocql.pages", e.Pages)
+			}
+			end(ctx, requestSpan{}, e.Err)
 		},
 		Attempt: func(ctx context.Context, start routing.AttemptStart) context.Context {
+			if ctx.Value(requestSpan{}) == nil {
+				return ctx // the request is not traced
+			}
 			ctx, s := otel.Start(ctx, "cql.attempt")
 			s.SetAttribute("server.address", start.AddrPort.Addr().String())
 			s.SetAttribute("server.port", start.AddrPort.Port())
 			s.SetAttribute("gocql.speculative", start.Speculative)
-			return ctx
+			return context.WithValue(ctx, attemptSpan{}, s)
 		},
 		AttemptEnd: func(ctx context.Context, e routing.AttemptEvent) {
-			end(spanFromContext(ctx), e.Err)
+			end(ctx, attemptSpan{}, e.Err)
 		},
 	}
 	cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithHooks(hooks).Build()

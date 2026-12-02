@@ -304,3 +304,13 @@ response header there: a timeout must stop at the header, close the
 reservation whose response is still due and leave the page context intact.
 Incremental streams ignore the option until that is built. Deferred by the twentieth API
 review pass.
+
+## Hooks.Connect
+
+Connection failures (dial, TLS, authentication, setup) show only as
+`metrics.Host.ConnectAttempts` and `ConnectErrors` and in log records; a
+tracer cannot put a span on a slow handshake or tell which address a failed
+dial used. A `Hooks.Connect`/`ConnectEnd` pair, called for each connection
+the session opens with its host, shard and outcome, would cover it. Deferred
+by the fourteenth API review pass as a compatible addition (`observe.Hooks`
+gains hooks as new fields) and recorded by the twentieth.

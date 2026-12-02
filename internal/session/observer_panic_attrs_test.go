@@ -18,19 +18,19 @@ import (
 	"github.com/scylladb/gocql/v2/internal/model"
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/observe"
-	"github.com/scylladb/gocql/v2/retry"
 	routing2 "github.com/scylladb/gocql/v2/routing"
 )
 
-// panicRecord is what an "observer panicked" record carries.
+// panicRecord is what a "hook panicked" record carries.
 type panicRecord struct {
 	hook      string
+	message   string
 	requestID uint64
 	panic     string
 	stack     string
 }
 
-// panicAttrs records the "observer panicked" records.
+// panicAttrs records the "hook panicked" records.
 type panicAttrs struct {
 	mu      sync.Mutex
 	records []panicRecord
@@ -40,10 +40,10 @@ func (h *panicAttrs) Enabled(context.Context, slog.Level) bool { return true }
 func (h *panicAttrs) WithAttrs([]slog.Attr) slog.Handler       { return h }
 func (h *panicAttrs) WithGroup(string) slog.Handler            { return h }
 func (h *panicAttrs) Handle(_ context.Context, r slog.Record) error {
-	if r.Message != "observer panicked" {
+	if !strings.HasSuffix(r.Message, "hook panicked") {
 		return nil
 	}
-	var rec panicRecord
+	rec := panicRecord{message: r.Message}
 	r.Attrs(func(a slog.Attr) bool {
 		switch a.Key {
 		case "hook":
@@ -87,7 +87,7 @@ func TestObserverPanicAttributes(t *testing.T) {
 			t.Fatalf("logged %+v, want hooks %q", got, want)
 		}
 		for i, rec := range got {
-			if rec.hook != want[i] || rec.panic != want[i] || rec.requestID != requestID || !strings.Contains(rec.stack, "goroutine") || !strings.Contains(rec.stack, "observer_panic_attrs_test.go") {
+			if rec.hook != want[i] || rec.message != want[i]+" hook panicked" || rec.panic != want[i] || rec.requestID != requestID || !strings.Contains(rec.stack, "goroutine") || !strings.Contains(rec.stack, "observer_panic_attrs_test.go") {
 				t.Errorf("record %d = hook %q, request %d, panic %q, stack %q; want hook %q of request %d with its stack", i, rec.hook, rec.requestID, rec.panic, rec.stack, want[i], requestID)
 			}
 		}
@@ -102,7 +102,7 @@ func TestObserverPanicAttributes(t *testing.T) {
 		go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
 		var id atomic.Uint64
 		profile := settings.InternalDefaultProfile()
-		profile.CQLTraceSampler = func(routing2.Info) bool { panic(implCluster.HookCQLTraceSampler) }
+		profile.CQLTraceSampler = func(context.Context, routing2.Info) bool { panic(implCluster.HookCQLTraceSampler) }
 		hooks := observe.Hooks{
 			Request: func(_ context.Context, start observe.RequestStart) context.Context {
 				id.Store(start.RequestID)
@@ -143,7 +143,7 @@ func TestObserverPanicAttributes(t *testing.T) {
 			},
 			RequestEnd: func(context.Context, observe.RequestEvent) { panic(implCluster.HookRequestEnd) },
 			AttemptEnd: func(context.Context, routing2.AttemptEvent) { panic(implCluster.HookAttemptEnd) },
-			Retry:      func(context.Context, retry.Attempt, retry.Decision, retry.Decision) { panic(implCluster.HookRetry) },
+			Retry:      func(context.Context, observe.RetryEvent) { panic(implCluster.HookRetry) },
 		}
 		b := runtimeQuery(t)
 		defer b.Close()

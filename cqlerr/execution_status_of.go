@@ -137,6 +137,9 @@ type AttemptFailure struct {
 	// by the speculation policy while an earlier attempt of the same page
 	// was still running, as retry.Attempt.Speculative does.
 	Speculative bool
+	// ShardMiss reports that the attempt went to another shard of its host
+	// than the one it was routed to, as routing.AttemptStart.ShardMiss does.
+	ShardMiss bool
 	// Latency is how long the attempt ran: from when it was sent until its
 	// failure arrived or, for an attempt the request stopped waiting for,
 	// until the request gave up on it.

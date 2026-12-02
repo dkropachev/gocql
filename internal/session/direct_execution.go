@@ -58,6 +58,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 	var log *attemptLog // allocated on the first failed attempt
 	failure := func(err error) (*transport.InternalResponsePage, error) { return nil, log.error(err, aggregate) }
 	var conn *transport.Conn
+	miss := false   // conn is to another shard than the request was routed to
 	pinned := false // the first attempt went to request.pinned
 	observe := request.InternalLogical.observesAttempts() || routingObservesLatency(request.options.InternalProfile.Routing)
 	var first time.Time // when the page's first attempt started
@@ -73,7 +74,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		}
 		if conn == nil {
 			var err error
-			if conn, err = s.directConn(ctx, request, &plan, pinned); err != nil {
+			if conn, miss, err = s.directConn(ctx, request, &plan, pinned); err != nil {
 				return failure(err)
 			}
 		}
@@ -89,7 +90,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 			}
 			return page, err
 		}
-		s.countAttempt(request, conn)
+		s.countAttempt(request, conn, miss)
 		var started time.Time
 		if l := request.InternalLogical; l != nil && !l.lifetime.attemptTimed && !l.started.IsZero() {
 			// The first attempt starts with the execution: routing it took
@@ -105,12 +106,12 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		var end context.Context
 		var observed time.Time
 		if observe {
-			end, observed = startDirectAttempt(request, conn, attempt, consistency)
+			end, observed = startDirectAttempt(request, conn, miss, attempt, consistency)
 		}
 		response, err := s.executeTypedAttempt(ctx, conn, request, state, consistency)
 		latency := time.Since(started)
 		if observe {
-			s.endDirectAttempt(request, conn, attempt, consistency, observed, response, err, end)
+			s.endDirectAttempt(request, conn, miss, attempt, consistency, observed, response, err, end)
 		}
 		if err != nil {
 			s.countAttemptEnd(request, conn, err)
@@ -143,7 +144,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 				if log == nil {
 					log = new(attemptLog)
 				}
-				log.fail(err, request, conn, attempt, consistency, trace, false, latency)
+				log.fail(err, request, conn, miss, attempt, consistency, trace, false, latency)
 				log.raise(cqlerr.PartiallyExecuted)
 				return failure(schemaChangeFailure(err))
 			}
@@ -151,7 +152,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		if log == nil {
 			log = new(attemptLog)
 		}
-		log.fail(err, request, conn, attempt, consistency, trace, false, latency)
+		log.fail(err, request, conn, miss, attempt, consistency, trace, false, latency)
 		if ctxErr := transport.ContextError(ctx); ctxErr != nil {
 			// The context ended before the attempt failed. A cancellation, such
 			// as Session.Close's, and the failure it causes (the closed
@@ -163,14 +164,16 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		if observe {
 			sent = observed
 		}
-		choice := decideRetry(ctx, request, conn, err, attempt, consistency, sent, first, false, 0, attempt)
-		// next is the connection a Next decision goes to. It is chosen
-		// before the delay, so that a plan with no route left stops with
-		// the attempt's own error and the Retry hook reports Stop.
+		choice := decideRetry(ctx, request, conn, miss, err, attempt, consistency, sent, first, false, 0, attempt)
+		// next is the connection a Next decision goes to, nextMiss whether
+		// it is to another shard than the request was routed to. It is
+		// chosen before the delay, so that a plan with no route left stops
+		// with the attempt's own error and the Retry hook reports Stop.
 		var next *transport.Conn
+		var nextMiss bool
 		var nextErr error
 		if choice.applied.Action == retry.Next && request.connection == nil && checkDecision(choice.applied, err) == nil {
-			if next, nextErr = s.directConn(ctx, request, &plan, pinned); nextErr != nil && planExhausted(ctx, nextErr) {
+			if next, nextMiss, nextErr = s.directConn(ctx, request, &plan, pinned); nextErr != nil && planExhausted(ctx, nextErr) {
 				choice.exhausted()
 				nextErr = nil
 			}
@@ -204,7 +207,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 			}
 		}
 		if decision.Action == retry.Next {
-			conn = next
+			conn, miss = next, nextMiss
 		}
 		s.countRetry(request)
 	}
@@ -214,18 +217,20 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 // *plan. A continuation page comes without a plan; directConn builds it
 // then, and when the pinned connection took the page's first attempt
 // (pinned), as a plan's first target would have, the plan skips that host.
-func (s *InternalSessionRuntime) directConn(ctx context.Context, request *InternalExecutionRequest, plan *routing.QueryPlan, pinned bool) (*transport.Conn, error) {
+// It also reports whether the connection is to another shard than the
+// request was routed to.
+func (s *InternalSessionRuntime) directConn(ctx context.Context, request *InternalExecutionRequest, plan *routing.QueryPlan, pinned bool) (*transport.Conn, bool, error) {
 	if *plan == nil && request.pinned != nil {
 		p, err := s.pagePlan(request, s.Core.Metadata(), nil, true)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if pinned && p != nil {
 			p = &skipHostPlan{plan: p, host: request.pinned.InternalHostID()}
 		}
 		*plan = p
 	}
-	return s.Core.SelectTypedConn(ctx, request.routing, *plan)
+	return s.Core.SelectTypedConnShard(ctx, request.routing, *plan)
 }
 
 // skipHostPlan is a retry plan for a page whose first attempt went to a
@@ -289,10 +294,10 @@ func connNode(conn *transport.Conn) cql.Node {
 // although the execution's own latency may include it.
 //
 //go:noinline
-func startDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, attempt int, consistency cql.Consistency) (context.Context, time.Time) {
+func startDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, miss bool, attempt int, consistency cql.Consistency) (context.Context, time.Time) {
 	l := request.InternalLogical
 	started := time.Now()
-	return l.startAttempt(routing2.AttemptStart{RequestID: l.id, SessionID: l.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing}), started
+	return l.startAttempt(routing2.AttemptStart{RequestID: l.id, SessionID: l.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing, ShardMiss: miss}), started
 }
 
 // endDirectAttempt reports one finished direct attempt to the AttemptEnd
@@ -300,8 +305,8 @@ func startDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn,
 // latency-aware routing policy, on the calling goroutine.
 //
 //go:noinline
-func (s *InternalSessionRuntime) endDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, attempt int, consistency cql.Consistency, started time.Time, response *transport.InternalResponsePage, err error, end context.Context) {
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing}, Err: err, CQLTraceID: responseTraceID(response)}
+func (s *InternalSessionRuntime) endDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, miss bool, attempt int, consistency cql.Consistency, started time.Time, response *transport.InternalResponsePage, err error, end context.Context) {
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing, ShardMiss: miss}, Err: err, CQLTraceID: responseTraceID(response), TabletHint: responseTabletHint(response)}
 	event.Finished = time.Now()
 	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event)

@@ -10,40 +10,48 @@ import (
 	"testing"
 
 	"github.com/scylladb/gocql/v2/observe"
-	"github.com/scylladb/gocql/v2/retry"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
-// TestJoinAllocs checks that calling joined hooks allocates nothing of
-// Join's own: Join builds the joined functions once, and a request, an
-// attempt, a PREPARE and a retry through them allocate nothing when the
-// hooks they join allocate nothing. It runs without the race detector,
-// whose instrumentation allocates on its own.
+// TestJoinAllocs checks what calling joined hooks allocates of Join's own:
+// nothing when each kind of start hook is set by one argument, and one
+// context per request, attempt and PREPARE when two arguments set it. It
+// runs without the race detector, whose instrumentation allocates on its
+// own.
 func TestJoinAllocs(t *testing.T) {
 	var ended int
-	hooks := observe.Hooks{
-		Request:    func(ctx context.Context, _ observe.RequestStart) context.Context { return ctx },
-		RequestEnd: func(context.Context, observe.RequestEvent) { ended++ },
-		Attempt:    func(ctx context.Context, _ routing.AttemptStart) context.Context { return ctx },
-		AttemptEnd: func(context.Context, routing.AttemptEvent) { ended++ },
-		Prepare:    func(ctx context.Context, _ observe.PrepareStart) context.Context { return ctx },
-		PrepareEnd: func(context.Context, observe.PrepareEvent) { ended++ },
-		Retry:      func(context.Context, retry.Attempt, retry.Decision, retry.Decision) { ended++ },
+	starts := observe.Hooks{
+		Request: func(ctx context.Context, _ observe.RequestStart) context.Context { return ctx },
+		Attempt: func(ctx context.Context, _ routing.AttemptStart) context.Context { return ctx },
+		Prepare: func(ctx context.Context, _ observe.PrepareStart) context.Context { return ctx },
 	}
-	o := observe.Join(hooks, hooks, hooks)
-	ctx := context.Background()
-	start := observe.RequestStart{RequestID: 1}
-	allocs := testing.AllocsPerRun(100, func() {
-		requestCtx := o.Request(ctx, start)
-		attemptCtx := o.Attempt(requestCtx, routing.AttemptStart{Attempt: 1})
-		o.AttemptEnd(attemptCtx, routing.AttemptEvent{})
-		o.Retry(requestCtx, retry.Attempt{}, retry.Decision{}, retry.Decision{})
-		prepareCtx := o.Prepare(requestCtx, observe.PrepareStart{})
-		o.PrepareEnd(prepareCtx, observe.PrepareEvent{})
-		o.RequestEnd(requestCtx, observe.RequestEvent{RequestStart: start})
-	})
-	if allocs != 0 {
-		t.Fatalf("joined hooks allocate %v times per request, want 0", allocs)
+	ends := observe.Hooks{
+		RequestEnd: func(context.Context, observe.RequestEvent) { ended++ },
+		AttemptEnd: func(context.Context, routing.AttemptEvent) { ended++ },
+		PrepareEnd: func(context.Context, observe.PrepareEvent) { ended++ },
+		Retry:      func(context.Context, observe.RetryEvent) { ended++ },
+	}
+	both := starts
+	both.RequestEnd, both.AttemptEnd, both.PrepareEnd, both.Retry = ends.RequestEnd, ends.AttemptEnd, ends.PrepareEnd, ends.Retry
+	run := func(o observe.Hooks) float64 {
+		ctx := context.Background()
+		start := observe.RequestStart{RequestID: 1}
+		return testing.AllocsPerRun(100, func() {
+			requestCtx := o.Request(ctx, start)
+			attemptCtx := o.Attempt(requestCtx, routing.AttemptStart{Attempt: 1})
+			o.AttemptEnd(attemptCtx, routing.AttemptEvent{})
+			o.Retry(requestCtx, observe.RetryEvent{})
+			prepareCtx := o.Prepare(requestCtx, observe.PrepareStart{})
+			o.PrepareEnd(prepareCtx, observe.PrepareEvent{})
+			o.RequestEnd(requestCtx, observe.RequestEvent{RequestStart: start})
+		})
+	}
+	if allocs := run(observe.Join(starts, ends, ends)); allocs != 0 {
+		t.Fatalf("joined hooks with one start hook each allocate %v times per request, want 0", allocs)
+	}
+	// One joined context each for the request, the attempt and the PREPARE.
+	if allocs := run(observe.Join(both, both)); allocs != 3 {
+		t.Fatalf("joined hooks with two start hooks each allocate %v times per request, want 3", allocs)
 	}
 	if ended == 0 {
 		t.Fatal("the joined end hooks were not called")

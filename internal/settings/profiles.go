@@ -4,6 +4,7 @@
 package settings
 
 import (
+	"context"
 	"math"
 	"time"
 
@@ -20,7 +21,7 @@ type Profile struct {
 	Speculation retry.SpeculationPolicy
 	// CQLTraceSampler chooses, per request, whether to ask for a CQL trace
 	// session; nil traces only what execopt.Options.CQLTrace asks for.
-	CQLTraceSampler                               func(routing2.Info) bool
+	CQLTraceSampler                               func(context.Context, routing2.Info) bool
 	ExecutionTimeout, PageTimeout, AttemptTimeout time.Duration
 	Prefetch                                      int
 	PageSize                                      int32

@@ -10,7 +10,8 @@ Set `execopt.Options.CQLTrace` and the cluster records a trace session of every
 attempt in `system_traces`. To trace a sample of the traffic instead, give
 the session's defaults a sampler, the `CQLTraceSampler` of `execopt.Options`
 passed to `config.ConfigBuilder.WithDefaults`, or set it on some executions: the
-driver asks it once per request, with the request's `routing.Info`, and
+driver asks it once per request, with the caller's context and the request's
+`routing.Info`, and
 traces the request when it returns true. `Result.CQLTraces` lists the
 sessions in the order the attempts finished, page after page. Each
 `cql.CQLTraceRef` carries the session ID and the attempt it records: its
@@ -118,7 +119,11 @@ no allocation to a request.
   embedded `cql.Node`, which `observe.PrepareStart`,
   `cqlerr.AttemptFailure`, `metrics.Host` and `cql.Result` embed too, so
   code that labels a span or a metric by host can take a `cql.Node` from
-  any of them.
+  any of them. `ShardMiss` reports an attempt sent to another shard of its
+  host than the one it was routed to, because the host's connection to that
+  shard was missing or busy, and the `AttemptEvent`'s `TabletHint` an
+  attempt whose response carried a tablet routing hint, so the host was
+  not a replica of the request's tablet as far as the driver knew.
 - `Prepare` and `PrepareEnd` are called for each PREPARE the session sends: for
   `Session.Prepare`, and again when a request needs the statement prepared
   on a host that has not seen it or no longer knows it
@@ -132,21 +137,30 @@ no allocation to a request.
   session's hooks. The `PrepareEvent`
   embeds the `PrepareStart` and adds `Finished`, as `routing.AttemptEvent`
   and `RequestEvent` do.
-- `Retry` is called after each failed attempt with the `retry.Attempt` the
-  retry policy saw, the decision the policy requested and the decision the
-  driver applied. They differ where the driver refused to replay an attempt
-  that may have executed (`Attempt.ReplaySafe()` is false and the
-  decision did not set `Replay`): `applied` is then `Stop`. Without a
-  retry policy both are `Stop`. Its `ctx` is the
-  context `Request` returned, the one to read the request's span from;
-  `retry.Attempt.Context` is the execution's context, which carries the
-  request's deadline and cancellation, as the retry policy sees it.
+- `Retry` is called after each failed attempt with an `observe.RetryEvent`:
+  the `retry.Attempt` the retry policy saw, embedded, the decision the
+  policy `Requested` and the decision the driver `Applied`. They differ
+  where the driver refused to replay an attempt that may have executed
+  (`Attempt.ReplaySafe()` is false and the decision did not set `Replay`):
+  `Applied` is then `Stop`. Without a retry policy both are `Stop`. Its
+  `ctx` is the context `Request` returned, the one to read the request's
+  span from; the event's `Context` is the execution's context, which
+  carries the request's deadline and cancellation, as the retry policy
+  sees it.
 
 The driver calls an end hook once for each request, attempt or PREPARE,
 whether or not its start hook is set, so hooks that only record outcomes
 need only the end hook. The driver skips a nil hook and the work of filling
 its event, so hooks that only need attempts build no request events. Later
 releases add hooks as new fields, so existing `Hooks` keep compiling.
+
+A start hook that skips a request, such as a tracer that samples, returns
+the context it was given, and its end hook then receives the caller's
+context. Reading the span back with `trace.SpanFromContext` there finds the
+caller's own span, such as its HTTP request's, and ending it ends the
+application's span. Keep what a start hook starts under a private context
+key as well, and end only what the end hook finds under it, as
+`observe.Example_openTelemetry` does.
 
 ```go
 hooks := observe.Hooks{
@@ -161,16 +175,22 @@ Set the hooks for the session with `config.ConfigBuilder.WithHooks`.
 To run several, such as a tracer and a metrics exporter, combine them with
 `observe.Join`: each start hook of the result calls the same hook of every
 argument in order and each end hook in reverse order, so a span the first
-starts ends after the spans of later ones; it passes each start hook the
-context the one before returned, and every end hook the last one's, so
-joined hooks keep their values in the context under keys of their own. It
-keeps a panic in one from skipping the others, and builds the joined
-functions once, so calling them allocates nothing.
+starts ends after the spans of later ones. Each argument's hooks see the
+contexts they would see alone: its end hooks the context its own start
+hook returned, and its `Attempt`, `Prepare` and `Retry` the context its own
+`Request` returned. Two OpenTelemetry tracers, which keep their spans under
+the same context key, therefore each end their own span, and each one's
+attempt spans are children of its own request span. A later argument's
+`Request` gets the context the one before returned, so its request span is
+a child of the earlier one's. `observe.Join` keeps a panic in one hook from
+skipping the others. It builds the joined functions once; when two or more
+arguments set the same start hook, the joined start hook allocates one
+context per request, attempt or PREPARE to keep each argument's.
 
 `execopt.Options.Hooks` adds hooks to one execution: they are joined after
 the session's, as `observe.Join(session, extra)` would join them, so each
-hook calls the session's first and the added one gets the context the
-session's `Request` returned. Set `execopt.Options.SessionHooks` to
+hook calls the session's first, and the added `Request` gets the context
+the session's `Request` returned. Set `execopt.Options.SessionHooks` to
 `cql.Some(false)` to leave the session's hooks out of the execution, so that only
 `execopt.Options.Hooks`, or nothing, observes it.
 
@@ -260,13 +280,25 @@ attempts, failed attempts and timeouts, the connections it tried to open and
 those that failed, its PREPAREs, re-prepares and failed PREPAREs, the
 streams its connections orphaned, its shard count, connections and requests
 in flight, so a rise of re-prepares or orphans points at the hosts behind
-it. A
+it. Three of them tell whether shard- and tablet-aware routing work:
+`OffShardAttempts` counts the attempts that went to another shard than
+the one they were routed to, `TabletHints` the responses that corrected
+the driver's tablet map, and `ShardAwarePort` reports whether the pool
+opens its connections through the shard-aware port; it turns false for
+five minutes when a connection lands on the wrong shard, as behind a NAT
+that rewrites source ports. A
 host keeps its counters while it is down, so an error panel built on them
 does not go blank when a host fails. Pass it
 the slice of the previous call, `hosts = session.HostMetrics(hosts[:0])`, to
 poll without allocating; that slice belongs to one goroutine at a time, so a
-collector a registry calls concurrently guards it with a lock. `metrics.Example_prometheusCollector` exports them
-through a collector shaped like Prometheus's.
+collector a registry calls concurrently guards it with a lock.
+
+`Snapshot.All` and `Host.All` yield every counter with a `metrics.Series`
+that names it, says whether it is a counter or a gauge, and, for
+`errors_by_kind`, gives the error kind to label it with, so an exporter
+built on them exports the counters a later release adds without a change.
+`metrics.Example_prometheusCollector` exports them through a collector
+shaped like Prometheus's.
 
 The latency percentiles cover the pages that succeeded in the last ten
 seconds, each from sending its first attempt to its response, so the time

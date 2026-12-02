@@ -14,6 +14,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/internal/transport"
+	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/retry"
 	"github.com/scylladb/gocql/v2/routing"
 )
@@ -51,7 +52,8 @@ func planExhausted(ctx context.Context, err error) bool {
 }
 
 // decideRetry asks request's retry policy what to do after the attempt
-// number that failed with err on conn; started is when that attempt was
+// number that failed with err on conn, miss reporting that conn is to
+// another shard than the request was routed to; started is when that attempt was
 // sent, first is when the page's first attempt started, speculative reports
 // that the failed attempt was a speculative one, inFlight counts the page's
 // other attempts whose outcome is still pending, and attemptsStarted counts
@@ -61,7 +63,7 @@ func planExhausted(ctx context.Context, err error) bool {
 // the request loops keep their happy-path frame small.
 //
 //go:noinline
-func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *transport.Conn, err error, number int, consistency cql.Consistency, started, first time.Time, speculative bool, inFlight, attemptsStarted int) retryChoice {
+func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *transport.Conn, miss bool, err error, number int, consistency cql.Consistency, started, first time.Time, speculative bool, inFlight, attemptsStarted int) retryChoice {
 	policy := request.options.InternalProfile.Retry
 	l := request.InternalLogical
 	observed := l != nil && l.hooks != nil && l.hooks.Retry != nil
@@ -88,7 +90,7 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 		attempt.RequestID, attempt.SessionID = l.id, l.sessionID()
 	}
 	if conn != nil {
-		attempt.Node, attempt.ShardID = connNode(conn), connShard(conn)
+		attempt.Node, attempt.ShardID, attempt.ShardMiss = connNode(conn), connShard(conn), miss
 	}
 	if !first.IsZero() {
 		attempt.Elapsed = time.Since(first)
@@ -118,7 +120,9 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 //go:noinline
 func observeRetry(l *logicalExecution, attempt retry.Attempt, requested, applied retry.Decision) {
 	ctx := l.logContext()
-	l.rt.ObserveSafely(ctx, implCluster.HookRetry, l.id, func() { l.hooks.Retry(ctx, attempt, requested, applied) })
+	l.rt.ObserveSafely(ctx, implCluster.HookRetry, l.id, func() {
+		l.hooks.Retry(ctx, observe.RetryEvent{Attempt: attempt, Requested: requested, Applied: applied})
+	})
 }
 
 // checkDecision reports whether d, a decision other than Stop, is one the

@@ -37,7 +37,7 @@ func TestCQLTraceReadOptions(t *testing.T) {
 	}
 	var sampled atomic.Int32
 	profile := settings.InternalDefaultProfile()
-	profile.CQLTraceSampler = func(routing2.Info) bool { sampled.Add(1); return true }
+	profile.CQLTraceSampler = func(context.Context, routing2.Info) bool { sampled.Add(1); return true }
 	profile.Speculation = zeroSpeculation{}
 	run := func(options Options) {
 		t.Helper()

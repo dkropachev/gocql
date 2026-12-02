@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,7 +24,7 @@ import (
 
 type panicCtxKey struct{}
 
-// panicLog records, for each "observer panicked" record, the panic value
+// panicLog records, for each "hook panicked" record, the panic value
 // and the panicCtxKey value of the context it was logged with.
 type panicLog struct {
 	mu      sync.Mutex
@@ -34,7 +35,7 @@ func (h *panicLog) Enabled(context.Context, slog.Level) bool { return true }
 func (h *panicLog) WithAttrs([]slog.Attr) slog.Handler       { return h }
 func (h *panicLog) WithGroup(string) slog.Handler            { return h }
 func (h *panicLog) Handle(ctx context.Context, r slog.Record) error {
-	if r.Message != "observer panicked" {
+	if !strings.HasSuffix(r.Message, "hook panicked") {
 		return nil
 	}
 	var value string

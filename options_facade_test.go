@@ -69,14 +69,14 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 	}
 	sampled := 0
 	withSampler := want
-	withSampler.CQLTraceSampler = func(routing.Info) bool { sampled++; return true }
+	withSampler.CQLTraceSampler = func(context.Context, routing.Info) bool { sampled++; return true }
 	bound := codecTestMust(compileOptions(withSampler))
 	payload[0] = 'X'
 	got := bound.Values()
 	if string(got.CustomPayload[0].Value) != "original" {
 		t.Fatal("bound public options borrowed the caller's payload")
 	}
-	if got.CQLTraceSampler == nil || !got.CQLTraceSampler(routing.Info{}) || sampled != 1 {
+	if got.CQLTraceSampler == nil || !got.CQLTraceSampler(context.Background(), routing.Info{}) || sampled != 1 {
 		t.Fatal("bound public options lost the CQL trace sampler")
 	}
 	got.CustomPayload[0].Key = "changed"

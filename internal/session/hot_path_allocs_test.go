@@ -233,8 +233,9 @@ func TestHotPathAllocs(t *testing.T) {
 			t.Fatal("the end hooks saw no request or no attempt")
 		}
 		// The session's hooks joined with the execution's: observe.Join
-		// builds the joined hooks once, so a request through them
-		// allocates nothing.
+		// builds the joined hooks once, but both set Request and Attempt,
+		// so the joined start hooks allocate one context each, for the
+		// request and for its attempt, to keep each set's own context.
 		rt := InternalRuntimeFor(session.Core())
 		rt.config.Hooks = all
 		rt.observerHooks = &rt.config.Hooks
@@ -243,7 +244,7 @@ func TestHotPathAllocs(t *testing.T) {
 			t.Fatal(err)
 		}
 		before, attempts = hotPathEnded.Load(), hotPathAttempts.Load()
-		gateAllocs(t, "Prepared.Exec with joined session and execution hooks", 0, func() {
+		gateAllocs(t, "Prepared.Exec with joined session and execution hooks", 2, func() {
 			if _, err := p.Exec(ctx, 1, joined); err != nil {
 				t.Fatal(err)
 			}
