@@ -97,7 +97,7 @@ func TestObserverJoin(t *testing.T) {
 		{"NoSessionObserver unbound", testOptions(Options{Hooks: hooksOf(alone), SessionHooks: cql.Some(false)}), []string{"call request", "call attempt", "call attempt end", "call request end"}},
 		{"NoSessionObserver alone", compile(Options{SessionHooks: cql.Some(false)}), nil},
 	} {
-		b := runtimeQuery(t)
+		b := runtimeWrite(t)
 		if _, err := Exec(context.Background(), s, b, c.options); err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}

@@ -59,6 +59,12 @@ import (
 // Safe stops after a rate-limited attempt and after an idempotent write
 // timeout other than a batch log's, both of which Retryable accepts. An
 // application loop, or a policy wrapped in retry.Backoff, can retry those.
+//
+// Safe to send again is not the same as safe to read again: running a read
+// that failed after it returned rows again from the start returns those
+// rows again. To resume a scan where it failed, keep the gocql Rows.State the
+// error left and pass it to Prepared.RunFrom, which starts at the page that
+// was being read, as Page.State does for RunPage.
 func Retryable(err error) bool {
 	if err == nil || !KindOf(err).Transient() || schemaChangeApplied(err) {
 		return false

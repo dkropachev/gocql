@@ -826,6 +826,7 @@ func TestExecutionGridTooManyOptions(t *testing.T) {
 		"Prepared.All":           firstErr(p.All(ctx, gridKey, &dst, c, c)),
 		"Prepared.Run":           gridErr2(p.Run(ctx, gridKey, c, c)),
 		"Prepared.RunPage":       gridErr2(p.RunPage(ctx, gridKey, cql.PageState{}, 0, c, c)),
+		"Prepared.RunFrom":       gridErr2(p.RunFrom(ctx, gridKey, cql.PageState{}, c, c)),
 	} {
 		var validation *cql.ValidationError
 		if !errors.As(err, &validation) {

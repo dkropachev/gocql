@@ -342,7 +342,7 @@ func TestUntrackedAndHostMetrics(t *testing.T) {
 	host.InternalRack = "r1"
 	void := binary.BigEndian.AppendUint32(nil, 1)
 	go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
-	b := runtimeQuery(t)
+	b := runtimeWrite(t)
 	defer b.Close()
 	if _, err := Exec(context.Background(), s, b, CompiledOptions{}); err != nil {
 		t.Fatal(err)
@@ -383,7 +383,7 @@ func TestCQLTraceSampler(t *testing.T) {
 	defer s.Close()
 	void := binary.BigEndian.AppendUint32(nil, 1)
 	go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
-	b := runtimeQuery(t)
+	b := runtimeWrite(t)
 	defer b.Close()
 	type callerKey struct{}
 	caller := context.WithValue(context.Background(), callerKey{}, "caller")
@@ -433,7 +433,7 @@ func TestObserverEventsCarryStartAndLocation(t *testing.T) {
 	host.InternalRack = "r1"
 	void := binary.BigEndian.AppendUint32(nil, 1)
 	go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
-	b := runtimeQuery(t)
+	b := runtimeWrite(t)
 	defer b.Close()
 	var ended observe.RequestEvent
 	var values int

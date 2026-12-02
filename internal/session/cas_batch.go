@@ -25,19 +25,19 @@ import (
 type CASBatchRows[X any] struct {
 	// appliedErr is why Applied cannot answer, if anything.
 	appliedErr error
-	rows       Rows[cql.CASResult[X]]
+	rows       Rows[cql.CASRow[X]]
 	// applied is the [applied] tally of every row, counted when the
 	// response arrived; known reports that the tally was taken.
 	applied, known bool
 }
 
 // All iterates the remaining rows as Rows.All does.
-func (r CASBatchRows[X]) All(dst *cql.CASResult[X]) iter.Seq2[*cql.CASResult[X], error] {
+func (r CASBatchRows[X]) All(dst *cql.CASRow[X]) iter.Seq2[*cql.CASRow[X], error] {
 	return allRows(dst, r.NextInto, r.Clone, r.Close)
 }
 
 // NextInto decodes the next row into dst and reports whether there was one.
-func (r CASBatchRows[X]) NextInto(dst *cql.CASResult[X]) bool { return r.rows.NextInto(dst) }
+func (r CASBatchRows[X]) NextInto(dst *cql.CASRow[X]) bool { return r.rows.NextInto(dst) }
 
 // Applied reports whether the batch applied: on Cassandra and ScyllaDB alike,
 // it applied if and only if every row reports it. The [applied] column of
@@ -60,7 +60,7 @@ func (r CASBatchRows[X]) Applied() (bool, error) {
 
 // tallyApplied reads the leading [applied] column of every row of response
 // without decoding the others: the batch applied if and only if every row
-// says so. A null [applied] counts as not applied, as CASRows decodes it.
+// says so. A null [applied] counts as not applied, as CASDecoder decodes it.
 func tallyApplied(response *transport.InternalResponsePage) (bool, error) {
 	if response == nil || response.RowCount <= 0 {
 		return false, cqltype.TypeValidation("CASBatchRows", "conditional batch returned no rows")
@@ -116,7 +116,7 @@ func (r CASBatchRows[X]) Close() error { return r.rows.Close() }
 func (r CASBatchRows[X]) Columns() cql.Columns { return r.rows.Columns() }
 
 // Clone returns an owned copy of the row the last NextInto decoded.
-func (r CASBatchRows[X]) Clone() (cql.CASResult[X], error) { return r.rows.Clone() }
+func (r CASBatchRows[X]) Clone() (cql.CASRow[X], error) { return r.rows.Clone() }
 
 // Retain keeps the current row's page alive past advancement.
 func (r CASBatchRows[X]) Retain() (*PageLease, error) { return r.rows.Retain() }
@@ -126,11 +126,11 @@ func (r CASBatchRows[X]) Info() cql.Result { return r.rows.Info() }
 
 // RunConditionalBatch sends batch as RunBatch does and returns its rows as
 // CASBatchRows, whose Applied reports whether the batch applied. decoder is
-// a CASRows decoder, typically the Rows of a member's statement, and must not
+// a CASDecoder, typically the Rows of a member's statement, and must not
 // be nil: cql.CASApplied reads [applied] alone. A batch
 // whose members are all known not to be conditional is rejected before it is
 // sent.
-func (s *Session) RunConditionalBatch[X any](ctx context.Context, batch *Batch, decoder cql.RowDecoder[cql.CASResult[X]], options CompiledOptions) (CASBatchRows[X], error) {
+func (s *Session) RunConditionalBatch[X any](ctx context.Context, batch *Batch, decoder cql.RowDecoder[cql.CASRow[X]], options CompiledOptions) (CASBatchRows[X], error) {
 	if s == nil {
 		return CASBatchRows[X]{}, notSent(cqltype.TypeValidation("session", "nil session"))
 	}
@@ -140,12 +140,12 @@ func (s *Session) RunConditionalBatch[X any](ctx context.Context, batch *Batch, 
 // RunConditional sends b on the session its members belong to and returns
 // its rows, as Session.RunConditionalBatch does. A batch with no members
 // fails with the cql.ValidationError of an empty batch.
-func (b *Batch) RunConditional[X any](ctx context.Context, decoder cql.RowDecoder[cql.CASResult[X]], options CompiledOptions) (CASBatchRows[X], error) {
+func (b *Batch) RunConditional[X any](ctx context.Context, decoder cql.RowDecoder[cql.CASRow[X]], options CompiledOptions) (CASBatchRows[X], error) {
 	return runConditionalBatch(ctx, b.core(), b, decoder, options)
 }
 
 // runConditionalBatch sends batch on core; see Session.RunConditionalBatch.
-func runConditionalBatch[X any](ctx context.Context, core *implCluster.Core, batch *Batch, decoder cql.RowDecoder[cql.CASResult[X]], options CompiledOptions) (CASBatchRows[X], error) {
+func runConditionalBatch[X any](ctx context.Context, core *implCluster.Core, batch *Batch, decoder cql.RowDecoder[cql.CASRow[X]], options CompiledOptions) (CASBatchRows[X], error) {
 	if decoder == nil {
 		// One way to read [applied] alone is enough: cql.CASApplied, or
 		// Apply with nothing to close.

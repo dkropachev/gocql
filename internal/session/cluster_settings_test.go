@@ -288,11 +288,11 @@ func TestClusterSettings(t *testing.T) {
 			}
 			defer db.Close()
 
-			if err := execTestStatement(context.Background(), db, "select nometadata", CompiledOptions{}); err != nil {
+			if err := oneTestStatement(context.Background(), db, "select nometadata"); err != nil {
 				t.Fatalf("expected no error got: %v", err)
 			}
 
-			if err := execTestStatement(context.Background(), db, "select metadata", CompiledOptions{}); err != nil {
+			if err := oneTestStatement(context.Background(), db, "select metadata"); err != nil {
 				t.Fatalf("expected no error got: %v", err)
 			}
 		})

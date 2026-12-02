@@ -24,7 +24,7 @@ func TestErrorKindMetrics(t *testing.T) {
 		defer s.Close()
 		// The node reads every request and never answers.
 		go func() { _, _ = io.Copy(io.Discard, peers[0]) }()
-		b := runtimeQuery(t)
+		b := runtimeWrite(t)
 		defer b.Close()
 
 		// The driver's own timeout is a timeout.

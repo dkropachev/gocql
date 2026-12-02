@@ -111,7 +111,7 @@ func TestObserverPanicsLogged(t *testing.T) {
 				t.Fatal(err)
 			}
 			ctx := context.WithValue(context.Background(), panicCtxKey{}, "caller")
-			b := runtimeQuery(t)
+			b := runtimeWrite(t)
 			if _, err := Exec(ctx, s, b, options); err != nil {
 				t.Fatal(err)
 			}

@@ -128,6 +128,24 @@ func execTestStatement(ctx context.Context, s *cluster.Core, cql string, opts Co
 	return err
 }
 
+// oneTestStatement runs cql, which may return rows, reading them to the end:
+// Exec rejects a SELECT before sending it.
+func oneTestStatement(ctx context.Context, s *cluster.Core, cql string) error {
+	bound, err := BindUnpreparedOwned(binding.Statement[implCql.EmptyParams, implCql.EmptyRow]{CQL: cql, Params: implCql.NoParams}, implCql.NewColumns(), implCql.NoParams)
+	if err != nil {
+		return err
+	}
+	defer bound.Close()
+	rows, err := Run(ctx, s, bound, testOptions(Options{ExecutionTimeout: implCql.Option[time.Duration]{Set: true, Value: implCluster.SessionData(s).InternalCfg.Timeout}}))
+	if err != nil {
+		return err
+	}
+	var row implCql.EmptyRow
+	for rows.NextInto(&row) {
+	}
+	return rows.Close()
+}
+
 func writeErrorResult(resp *protocol.Framer, stream int, code cqlerr.ErrorCode, msg string) {
 	resp.WriteHeader(0, frm.OpError, stream)
 	resp.WriteInt(int32(code))

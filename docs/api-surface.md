@@ -39,7 +39,9 @@ another dialect, before anything is sent. See `docs/server-differences.md`.
 4. **Pages**: one page per call, resumed from a saved page state. It serves
    callers whose position must outlive the call: a paginated endpoint that
    hands the client a cursor, or a long scan that checkpoints and resumes after
-   a restart. The other shapes page under the hood and expose no state.
+   a restart. The other shapes page under the hood; of them, `Rows` exposes
+   the state of the page it is reading (`Rows.State`), which
+   `Prepared.RunFrom`, an exception below, resumes from.
 
 ## The grid
 
@@ -159,17 +161,18 @@ page state. Explicit paging is the pages column only.
   result columns. A conditional result reports whether the write applied,
   and the none shape cannot return that. The driver infers the kind on every
   server, and the server may mark it, as ScyllaDB does in prepared metadata:
-  a `cql.CASRows` decoder, or an INSERT, UPDATE, DELETE or BATCH whose CQL has
+  a `cql.CASDecoder` decoder, or an INSERT, UPDATE, DELETE or BATCH whose CQL has
   an `IF` outside literals and comments, is conditional. A statement that can
-  never be conditional, such as a SELECT, decoded with `cql.CASRows` is
+  never be conditional, such as a SELECT, decoded with `cql.CASDecoder` is
   rejected with a `cql.ValidationError` before it is sent. Prepare fails
   when PREPARE metadata, where the server returns it, lacks the leading
-  `[applied]` column a `cql.CASRows` decoder needs.
+  `[applied]` column a `cql.CASDecoder` decoder needs.
   The none column also rejects, before sending, a prepared statement whose
-  PREPARE metadata has result columns, such as a SELECT: the none shape
-  reads no rows. A statement executed with SERIAL or LOCAL_SERIAL
-  consistency is a Paxos read, which completes the Paxos rounds in progress
-  on its partition: it is sent, and `Exec` fails on its result columns.
+  PREPARE metadata has result columns, or an unprepared statement whose
+  first word is SELECT: the none shape reads no rows. That holds at every
+  consistency: a SERIAL or LOCAL_SERIAL read, run only to complete the
+  Paxos rounds in progress on its partition, is run with `One(ctx, value,
+  nil)`.
 - The one-row column's `One` with a nil destination on a conditional
   statement fails before sending with a `cql.ValidationError`: every
   conditional write returns a row, so whether one exists says nothing of
@@ -221,7 +224,7 @@ and no options.
     `cql.CASApplied` and closes the rows before it returns, so it leaves no
     handle and keeps no pooled query, and it rejects the same batches.
   - Rows: `Batch.RunConditional` → `CASBatchRows[X]`, the pull form
-    of the many-rows column with the decoder fixed to `cql.CASRows`: only a
+    of the many-rows column with the decoder fixed to `cql.CASDecoder`: only a
     conditional batch returns rows. The response is a single page with no
     continuation, so there is no page state and no `Page`. Like
     `Prepared.Run`'s rows, the rows hold a pooled query until they are
@@ -281,11 +284,15 @@ removes boilerplate from a common call without adding a way to execute.
   take the options form of their row. They are the one-row shape of a
   conditional statement, where `One` would report a row that always exists;
   without them, reading whether a write applied meant declaring a
-  `cql.CASRows` decoder on the statement. A statement known not to be
+  `cql.CASDecoder` decoder on the statement. A statement known not to be
   conditional is rejected before it is sent. `Session.UnpreparedApply` is
   the same shape for the throwaway row and takes its options form, so an
   occasional conditional write, such as a lock or a migration marker, needs
   no preparation; one that runs often is still prepared.
+- `Prepared.RunFrom` is the shared many-rows `Run` started at a saved page
+  state instead of the first page, and takes the shared row's options form.
+  It resumes a scan from `Rows.State` or `Page.State` after an error or a
+  restart with `Run`'s prefetch, which a loop of `RunPage` calls loses.
 
 ## Current deviations
 

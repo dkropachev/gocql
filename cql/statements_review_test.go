@@ -74,7 +74,7 @@ func TestCASAppliedIsDriverOwned(t *testing.T) {
 		t.Fatal("the driver's CASApplied followed the variable")
 	}
 	if _, ok := casApplied.(interface{ conditionalRows() }); !ok {
-		t.Fatal("the driver's CASApplied is not a CASRows decoder")
+		t.Fatal("the driver's CASApplied is not a CASDecoder decoder")
 	}
 	if _, ok := any(DynamicParams).(interface{ dynamicParams() }); !ok {
 		t.Fatal("DynamicParams lacks its marker")

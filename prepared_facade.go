@@ -40,12 +40,11 @@ func (p *Prepared[P, R]) internal() *implSession.Prepared[P, R] {
 
 // Exec executes a statement with no result columns. A statement whose
 // prepared metadata has result columns, such as a SELECT, is rejected with a
-// cql.ValidationError before it is sent, unless it runs at SERIAL or
-// LOCAL_SERIAL consistency: such a read completes the Paxos rounds in
-// progress on its partition, so it is sent, and fails on its columns. A
-// conditional statement is rejected with a cql.ValidationError whose Field
-// is "Exec", as a statement with result columns is: use Apply. Exec is safe for concurrent use. At most one execopt.CompiledOptions
-// may be passed.
+// cql.ValidationError whose Field is "Exec" before it is sent, at any
+// consistency: to run a SERIAL or LOCAL_SERIAL read only to complete the
+// Paxos rounds in progress on its partition, call One with a nil dst. A
+// conditional statement is rejected the same way: use Apply. Exec is safe
+// for concurrent use. At most one execopt.CompiledOptions may be passed.
 //
 // A failed execution returns its Result alongside the error: the one the
 // error's cqlerr.ExecutionError carries, whose CQLTraces lists the trace
@@ -67,7 +66,7 @@ func (p *Prepared[P, R]) Exec(ctx context.Context, value P, options ...execopt.C
 // that of the failed execution. A statement known not to be conditional is
 // rejected with a cql.ValidationError before it is sent; run it with Exec.
 // To read the previous values a failed condition returns, decode the row
-// with One and a cql.CASRows decoder. Apply is safe for concurrent use. At
+// with One and a cql.CASDecoder decoder. Apply is safe for concurrent use. At
 // most one execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) Apply(ctx context.Context, value P, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
 	o, ok := oneOption(options)
@@ -87,7 +86,7 @@ func (p *Prepared[P, R]) Apply(ctx context.Context, value P, options ...execopt.
 // found is therefore always true when One returns no error, whether or not
 // the statement applied: it says the server returned the [applied] row,
 // not that the condition held or that a previous row exists. Decode with
-// cql.CASRows and read CASResult.Applied and CASResult.Previous for those.
+// cql.CASDecoder and read CASRow.Applied and CASRow.Previous for those.
 // One is safe for concurrent use with independent destinations. At most one
 // execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) One(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
@@ -158,6 +157,24 @@ func (p *Prepared[P, R]) Run(ctx context.Context, value P, options ...execopt.Co
 		return Rows[R]{}, tooManyOptionsUnsent()
 	}
 	rows, err := p.internal().Run(ctx, value, o)
+	return Rows[R](rows), err
+}
+
+// RunFrom returns a cursor over the rows from the page state names on, as
+// Run does from the first page: it prefetches the pages after it as Run
+// does. It resumes a scan from a state kept from Rows.State or Page.State,
+// after an error or a restart; the statement and value must be those the
+// state came from. A complete state returns rows that have none, whose State
+// is complete, without sending a request. The rows hold one of the
+// statement's pooled queries until they are closed, as Run's do. RunFrom is
+// safe for concurrent use; each Rows is not. At most one
+// execopt.CompiledOptions may be passed.
+func (p *Prepared[P, R]) RunFrom(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) (Rows[R], error) {
+	o, ok := oneOption(options)
+	if !ok {
+		return Rows[R]{}, tooManyOptionsUnsent()
+	}
+	rows, err := p.internal().RunFrom(ctx, value, state, o)
 	return Rows[R](rows), err
 }
 

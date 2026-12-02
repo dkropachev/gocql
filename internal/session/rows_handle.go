@@ -8,6 +8,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	"github.com/scylladb/gocql/v2/internal/cqltype"
 )
 
 var ErrStaleRows = cqlerr.ErrStaleRows
@@ -96,6 +97,21 @@ func (r Rows[R]) Info() cql.Result {
 		return impl.Info()
 	}
 	return cql.Result{}
+}
+
+// State returns the paging state at the start of the page being read,
+// which resumes the execution at that page: the start state, or the state
+// passed to RunFrom, while the first page is read, and complete once every
+// row was read. It stays valid after an error and after Close. The zero Rows
+// returns a complete state; a stale handle returns the start state.
+func (r Rows[R]) State() cql.PageState {
+	if impl := r.live(); impl != nil {
+		return impl.State()
+	}
+	if r.stale() {
+		return cql.PageState{}
+	}
+	return cqltype.CompletePageState()
 }
 
 // Columns returns the current page's actual physical result metadata.

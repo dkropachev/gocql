@@ -48,12 +48,12 @@ func TestStatement(t *testing.T) {
 	})
 }
 
-// TestResolveKind checks how an unclassified statement resolves: a CASRows
+// TestResolveKind checks how an unclassified statement resolves: a CASDecoder
 // decoder or a lexical IF in a DML statement makes it conditional, an IF in
 // a string, a comment, a quoted identifier, a longer word or DDL does not,
 // and an explicit kind wins unless an ordinary one is conditional or a
 // statement other than INSERT, UPDATE, DELETE or BATCH is declared
-// conditional or decoded with CASRows.
+// conditional or decoded with CASDecoder.
 func TestResolveKind(t *testing.T) {
 	conditional := []string{
 		"INSERT INTO t(k) VALUES(1) IF NOT EXISTS",
@@ -113,30 +113,30 @@ func TestResolveKind(t *testing.T) {
 			t.Errorf("explicit conditional %q: %v, %v; want a ValidationError", text, got, err)
 		}
 	}
-	// A CASRows decoder makes a DML statement conditional whatever its text.
+	// A CASDecoder decoder makes a DML statement conditional whatever its text.
 	for _, text := range []string{"INSERT INTO t(k) VALUES(1)", "update t SET v = 1 WHERE k = 1", "DELETE FROM t WHERE k = 1", "BEGIN BATCH INSERT INTO t(k) VALUES(1) APPLY BATCH"} {
 		if got, err := ResolveKind(cql.UnknownStatement, text, cql.CASApplied); err != nil || got != cql.ConditionalStatement {
-			t.Errorf("CASRows %q: %v, %v; want conditional", text, got, err)
+			t.Errorf("CASDecoder %q: %v, %v; want conditional", text, got, err)
 		}
-		if got, err := ResolveKind(cql.UnknownStatement, text, cql.CASRows(cql.OneColumn(cql.Int32Codec))); err != nil || got != cql.ConditionalStatement {
-			t.Errorf("CASRows of a decoder %q: %v, %v; want conditional", text, got, err)
+		if got, err := ResolveKind(cql.UnknownStatement, text, cql.CASDecoder(cql.OneColumn(cql.Int32Codec))); err != nil || got != cql.ConditionalStatement {
+			t.Errorf("CASDecoder of a decoder %q: %v, %v; want conditional", text, got, err)
 		}
 		if _, err := ResolveKind(cql.OrdinaryStatement, text, cql.CASApplied); !errors.As(err, new(*cql.ValidationError)) {
-			t.Errorf("ordinary CASRows %q: %v, want a ValidationError", text, err)
+			t.Errorf("ordinary CASDecoder %q: %v, want a ValidationError", text, err)
 		}
 	}
 	// A statement that can never be conditional, a SELECT or DDL, rejects a
-	// CASRows decoder whatever its declared kind.
+	// CASDecoder decoder whatever its declared kind.
 	for _, text := range []string{"SELECT * FROM t", "select v FROM t WHERE k = 1 /* UPDATE IF */", "CREATE TABLE IF NOT EXISTS t (k int PRIMARY KEY)", "// INSERT\nSELECT * FROM t"} {
 		for _, kind := range []cql.StatementKind{cql.UnknownStatement, cql.OrdinaryStatement, cql.ConditionalStatement} {
 			if got, err := ResolveKind(kind, text, cql.CASApplied); !errors.As(err, new(*cql.ValidationError)) {
-				t.Errorf("%v CASRows %q: %v, %v; want a ValidationError", kind, text, got, err)
+				t.Errorf("%v CASDecoder %q: %v, %v; want a ValidationError", kind, text, got, err)
 			}
 		}
 	}
-	sel := Statement[cql.EmptyParams, cql.CASResult[cql.EmptyRow]]{CQL: "SELECT v FROM t", Rows: cql.CASApplied}
+	sel := Statement[cql.EmptyParams, cql.CASRow[cql.EmptyRow]]{CQL: "SELECT v FROM t", Rows: cql.CASApplied}
 	if err := ValidateStatement(&sel); !errors.As(err, new(*cql.ValidationError)) {
-		t.Errorf("ValidateStatement of a CASRows SELECT: %v, want a ValidationError", err)
+		t.Errorf("ValidateStatement of a CASDecoder SELECT: %v, want a ValidationError", err)
 	}
 	// ValidateStatement stores the resolved kind.
 	s := Statement[cql.EmptyParams, cql.EmptyRow]{CQL: "DELETE FROM t WHERE k = 1 IF EXISTS"}

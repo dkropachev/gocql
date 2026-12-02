@@ -159,7 +159,7 @@ func Prepare[P, R any](ctx context.Context, s *implCluster.Core, statement bindi
 	var rows cql.CompiledRow[R]
 	// Cassandra omits conditional result metadata from PREPARE. Conditional
 	// statements therefore defer absent result shapes until EXECUTE, except
-	// for a CASRows decoder's [applied] column, checked below;
+	// for a CASDecoder decoder's [applied] column, checked below;
 	// actual metadata still selects and validates the plan before any row output.
 	// A confirmed ordinary statement keeps eager zero-column validation.
 	// ScyllaDB does return conditional result metadata; a conditional
@@ -172,7 +172,7 @@ func Prepare[P, R any](ctx context.Context, s *implCluster.Core, statement bindi
 			return nil, err
 		}
 	}
-	// A CASRows decoder still needs the CAS shape, a leading boolean
+	// A CASDecoder decoder still needs the CAS shape, a leading boolean
 	// [applied] column, wherever PREPARE already tells what EXECUTE returns:
 	// metadata that is there, or a server that reports the statement is not
 	// a lightweight transaction, whose result has no [applied] column at

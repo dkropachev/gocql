@@ -7,16 +7,16 @@ package gocql
 		gocql.Batch method (*T) Exec(ctx context.Context, options ...execopt.CompiledOptions) (cql.Result, error)
 		gocql.Batch method (*T) Len() int
 		gocql.Batch method (*T) Reset()
-		gocql.Batch method (*T) RunConditional[X any](ctx context.Context, decoder cql.RowDecoder[cql.CASResult[X]], options ...execopt.CompiledOptions) (gocql.CASBatchRows[X], error)
+		gocql.Batch method (*T) RunConditional[X any](ctx context.Context, decoder cql.RowDecoder[cql.CASRow[X]], options ...execopt.CompiledOptions) (gocql.CASBatchRows[X], error)
 		gocql.Batch method (*T) Size() int
 	type gocql.CASBatchRows[X any] struct
-		gocql.CASBatchRows method (T) All(dst *cql.CASResult[X]) iter.Seq2[*cql.CASResult[X], error]
+		gocql.CASBatchRows method (T) All(dst *cql.CASRow[X]) iter.Seq2[*cql.CASRow[X], error]
 		gocql.CASBatchRows method (T) Applied() (bool, error)
-		gocql.CASBatchRows method (T) CloneRow() (cql.CASResult[X], error)
+		gocql.CASBatchRows method (T) CloneRow() (cql.CASRow[X], error)
 		gocql.CASBatchRows method (T) Close() error
 		gocql.CASBatchRows method (T) Columns() cql.Columns
 		gocql.CASBatchRows method (T) Err() error
-		gocql.CASBatchRows method (T) NextInto(dst *cql.CASResult[X]) bool
+		gocql.CASBatchRows method (T) NextInto(dst *cql.CASRow[X]) bool
 		gocql.CASBatchRows method (T) Result() cql.Result
 		gocql.CASBatchRows method (T) Retain() (*gocql.PageLease, error)
 	func gocql.Collect[R any](seq iter.Seq2[*R, error]) (#rv1 []R, #rv2 error)
@@ -47,6 +47,7 @@ package gocql
 		gocql.Prepared method (*T) One(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error)
 		gocql.Prepared method (*T) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error)
 		gocql.Prepared method (*T) Run(ctx context.Context, value P, options ...execopt.CompiledOptions) (gocql.Rows[R], error)
+		gocql.Prepared method (*T) RunFrom(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) (gocql.Rows[R], error)
 		gocql.Prepared method (*T) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int, options ...execopt.CompiledOptions) (gocql.Page[R], error)
 		gocql.Prepared method (*T) Statement() cql.Statement[P, R]
 		gocql.Prepared method (*T) With(defaults execopt.CompiledOptions) *gocql.Prepared[P, R]
@@ -82,6 +83,7 @@ package gocql
 		gocql.Rows method (T) NextInto(dst *R) bool
 		gocql.Rows method (T) Result() cql.Result
 		gocql.Rows method (T) Retain() (*gocql.PageLease, error)
+		gocql.Rows method (T) State() cql.PageState
 	type gocql.Session struct
 		gocql.Session method (*T) AwaitSchemaAgreement(ctx context.Context) (cql.UUID, error)
 		gocql.Session method (*T) Close() error
@@ -324,11 +326,11 @@ package cql
 		cql.Bytes method (T) Slice(offset int, length int) (cql.Bytes, error)
 		cql.Bytes method (T) WriteTo(w io.Writer) (int64, error)
 	var cql.BytesViewCodec cql.Codec[cql.Bytes]
-	var cql.CASApplied cql.RowDecoder[cql.CASResult[cql.EmptyRow]]
-	type cql.CASResult[R any] struct
-		cql.CASResult field Applied bool
-		cql.CASResult field Previous cql.Option[R]
-	func cql.CASRows[R any](decoder cql.RowDecoder[R]) cql.RowDecoder[cql.CASResult[R]]
+	var cql.CASApplied cql.RowDecoder[cql.CASRow[cql.EmptyRow]]
+	func cql.CASDecoder[R any](decoder cql.RowDecoder[R]) cql.RowDecoder[cql.CASRow[R]]
+	type cql.CASRow[R any] struct
+		cql.CASRow field Applied bool
+		cql.CASRow field Previous cql.Option[R]
 	type cql.CQLTraceRef struct
 		cql.CQLTraceRef field ID cql.UUID
 		cql.CQLTraceRef field HostID cql.UUID
@@ -593,11 +595,11 @@ package cql
 	func cql.NilAsUnset() cql.StructOption
 	var cql.NoParams cql.EmptyParams
 	type cql.Node struct
-		cql.Node field AddrPort net/netip.AddrPort
+		cql.Node field HostID cql.UUID
 		cql.Node field Address string
+		cql.Node field AddrPort net/netip.AddrPort
 		cql.Node field Datacenter string
 		cql.Node field Rack string
-		cql.Node field HostID cql.UUID
 	func cql.NonNull[T any](v T) cql.Nullable[T]
 	func cql.NullAsError() cql.StructOption
 	type cql.NullDecoder[T any] interface
@@ -617,6 +619,7 @@ package cql
 	func cql.OneColumnOf[T any](opts ...cql.StructOption) cql.RowDecoder[T]
 	func cql.OneParam[T any](encoder cql.Encoder[T]) cql.ParamEncoder[T]
 	func cql.OneParamOf[T any](opts ...cql.StructOption) cql.ParamEncoder[T]
+	func cql.OpenPageState(key []byte, cursor string, bind ...[]byte) (cql.PageState, error)
 	type cql.Option[T any] struct
 		cql.Option field Value T
 		cql.Option field Set bool
@@ -634,6 +637,7 @@ package cql
 		cql.PageState method (T) MarshalBinary() ([]byte, error)
 		cql.PageState method (T) MarshalText() ([]byte, error)
 		cql.PageState method (T) More() bool
+		cql.PageState method (T) SealedCursor(key []byte, bind ...[]byte) string
 		cql.PageState method (*T) UnmarshalBinary(data []byte) error
 		cql.PageState method (*T) UnmarshalText(text []byte) error
 	type cql.Pair[A any, B any] struct
@@ -676,11 +680,12 @@ package cql
 		cql.ProtocolError method (*T) Unwrap() error
 	type cql.Result struct
 		cql.Result field Node cql.Node
-		cql.Result field AddrPort net/netip.AddrPort
+		cql.Result field HostID cql.UUID
 		cql.Result field Address string
+		cql.Result field AddrPort net/netip.AddrPort
 		cql.Result field Datacenter string
 		cql.Result field Rack string
-		cql.Result field HostID cql.UUID
+		cql.Result field RequestID uint64
 		cql.Result field Attempts int
 		cql.Result field AttemptLatency time.Duration
 		cql.Result field FetchedRows int64
@@ -1027,11 +1032,11 @@ package cqlerr
 	type cqlerr.AttemptFailure struct
 		cqlerr.AttemptFailure field Err error
 		cqlerr.AttemptFailure field Node cql.Node
-		cqlerr.AttemptFailure field AddrPort net/netip.AddrPort
+		cqlerr.AttemptFailure field HostID cql.UUID
 		cqlerr.AttemptFailure field Address string
+		cqlerr.AttemptFailure field AddrPort net/netip.AddrPort
 		cqlerr.AttemptFailure field Datacenter string
 		cqlerr.AttemptFailure field Rack string
-		cqlerr.AttemptFailure field HostID cql.UUID
 		cqlerr.AttemptFailure field ShardID cql.Option[uint32]
 		cqlerr.AttemptFailure field RequestID uint64
 		cqlerr.AttemptFailure field SessionID cql.UUID
@@ -1822,11 +1827,11 @@ package metadata
 package metrics
 	type metrics.Host struct
 		metrics.Host field Node cql.Node
-		metrics.Host field AddrPort net/netip.AddrPort
+		metrics.Host field HostID cql.UUID
 		metrics.Host field Address string
+		metrics.Host field AddrPort net/netip.AddrPort
 		metrics.Host field Datacenter string
 		metrics.Host field Rack string
-		metrics.Host field HostID cql.UUID
 		metrics.Host field Attempts uint64
 		metrics.Host field Errors uint64
 		metrics.Host field Canceled uint64
@@ -1900,11 +1905,11 @@ package observe
 		observe.PrepareEvent field Statement string
 		observe.PrepareEvent field Keyspace string
 		observe.PrepareEvent field Node cql.Node
-		observe.PrepareEvent field AddrPort net/netip.AddrPort
+		observe.PrepareEvent field HostID cql.UUID
 		observe.PrepareEvent field Address string
+		observe.PrepareEvent field AddrPort net/netip.AddrPort
 		observe.PrepareEvent field Datacenter string
 		observe.PrepareEvent field Rack string
-		observe.PrepareEvent field HostID cql.UUID
 		observe.PrepareEvent field ShardID cql.Option[uint32]
 		observe.PrepareEvent field SessionID cql.UUID
 		observe.PrepareEvent field RequestID uint64
@@ -1917,11 +1922,11 @@ package observe
 		observe.PrepareStart field Statement string
 		observe.PrepareStart field Keyspace string
 		observe.PrepareStart field Node cql.Node
-		observe.PrepareStart field AddrPort net/netip.AddrPort
+		observe.PrepareStart field HostID cql.UUID
 		observe.PrepareStart field Address string
+		observe.PrepareStart field AddrPort net/netip.AddrPort
 		observe.PrepareStart field Datacenter string
 		observe.PrepareStart field Rack string
-		observe.PrepareStart field HostID cql.UUID
 		observe.PrepareStart field ShardID cql.Option[uint32]
 		observe.PrepareStart field SessionID cql.UUID
 		observe.PrepareStart field RequestID uint64
@@ -1967,11 +1972,11 @@ package observe
 		observe.RetryEvent field AttemptStart routing.AttemptStart
 		observe.RetryEvent field Started time.Time
 		observe.RetryEvent field Node cql.Node
-		observe.RetryEvent field AddrPort net/netip.AddrPort
+		observe.RetryEvent field HostID cql.UUID
 		observe.RetryEvent field Address string
+		observe.RetryEvent field AddrPort net/netip.AddrPort
 		observe.RetryEvent field Datacenter string
 		observe.RetryEvent field Rack string
-		observe.RetryEvent field HostID cql.UUID
 		observe.RetryEvent field Routing routing.Info
 		observe.RetryEvent field ShardID cql.Option[uint32]
 		observe.RetryEvent field RequestID uint64
@@ -2002,11 +2007,11 @@ package retry
 		retry.Attempt field AttemptStart routing.AttemptStart
 		retry.Attempt field Started time.Time
 		retry.Attempt field Node cql.Node
-		retry.Attempt field AddrPort net/netip.AddrPort
+		retry.Attempt field HostID cql.UUID
 		retry.Attempt field Address string
+		retry.Attempt field AddrPort net/netip.AddrPort
 		retry.Attempt field Datacenter string
 		retry.Attempt field Rack string
-		retry.Attempt field HostID cql.UUID
 		retry.Attempt field Routing routing.Info
 		retry.Attempt field ShardID cql.Option[uint32]
 		retry.Attempt field RequestID uint64
@@ -2076,11 +2081,11 @@ package routing
 		routing.AttemptEvent field AttemptStart routing.AttemptStart
 		routing.AttemptEvent field Started time.Time
 		routing.AttemptEvent field Node cql.Node
-		routing.AttemptEvent field AddrPort net/netip.AddrPort
+		routing.AttemptEvent field HostID cql.UUID
 		routing.AttemptEvent field Address string
+		routing.AttemptEvent field AddrPort net/netip.AddrPort
 		routing.AttemptEvent field Datacenter string
 		routing.AttemptEvent field Rack string
-		routing.AttemptEvent field HostID cql.UUID
 		routing.AttemptEvent field Routing routing.Info
 		routing.AttemptEvent field ShardID cql.Option[uint32]
 		routing.AttemptEvent field RequestID uint64
@@ -2100,11 +2105,11 @@ package routing
 	type routing.AttemptStart struct
 		routing.AttemptStart field Started time.Time
 		routing.AttemptStart field Node cql.Node
-		routing.AttemptStart field AddrPort net/netip.AddrPort
+		routing.AttemptStart field HostID cql.UUID
 		routing.AttemptStart field Address string
+		routing.AttemptStart field AddrPort net/netip.AddrPort
 		routing.AttemptStart field Datacenter string
 		routing.AttemptStart field Rack string
-		routing.AttemptStart field HostID cql.UUID
 		routing.AttemptStart field Routing routing.Info
 		routing.AttemptStart field ShardID cql.Option[uint32]
 		routing.AttemptStart field RequestID uint64

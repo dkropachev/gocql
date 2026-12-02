@@ -356,3 +356,26 @@ its value outside it: a row with `MaxGrowBytes` of zero must still decode
 its string and varint fields. A separate bound on per-value allocation, for
 both, would let an application cap a hostile row. Deferred by the
 twentieth API review pass.
+
+## Resuming from a worker or a stream
+
+`Prepared.RunFrom` resumes `Run`'s rows from a `Rows.State`. A `Worker`, a
+`StreamWorker` and `PreparedStream` have no such call, and a `RowStream`
+exposes no page state. A `Worker.RunFrom` and a stream counterpart would
+complete the set. Deferred by the twentieth API review pass as compatible
+additions.
+
+## Inferred marker types in batch errors
+
+An unprepared call names the bind marker types the driver inferred when the
+server rejects the request as invalid. `Batch.AddUnprepared` infers markers
+the same way, but the server's error for a BATCH does not say which member
+failed, so the driver cannot say whose types to blame. Deferred by the
+twentieth API review pass.
+
+## Exec of other row-returning statements
+
+`Exec` rejects a SELECT, prepared or unprepared, before sending it. Other
+statements that return rows, such as `LIST ROLES` unprepared, are still sent
+and fail on their result columns with the same message. A wider first-word
+list would reject them up front. Deferred by the twentieth API review pass.

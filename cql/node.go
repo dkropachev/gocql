@@ -12,19 +12,19 @@ import "net/netip"
 // does.
 //
 // The zero Node names no node: no host ID, address or location.
-type Node struct {
+type Node struct { //nolint:govet // HostID first, as it identifies the node, not memory layout
+	// HostID is the node's host ID.
+	HostID UUID
+	// Address is the host:port of the connection to the node, or the
+	// socket path of a Unix socket connection, which is why it is text.
+	Address string
 	// AddrPort is Address as an IP address and port, as an OpenTelemetry
 	// span's server.address and server.port or a metric attribute take it
 	// without parsing, and the zero AddrPort when Address is not an IP, as
 	// for a Unix socket connection.
 	AddrPort netip.AddrPort
-	// Address is the host:port of the connection to the node, or the
-	// socket path of a Unix socket connection, which is why it is text.
-	Address string
 	// Datacenter and Rack are the node's location, as the node advertises
 	// it and metadata.HostSnapshot holds it, and empty when the node has
 	// not reported one yet, as a contact point before discovery has not.
 	Datacenter, Rack string
-	// HostID is the node's host ID.
-	HostID UUID
 }

@@ -19,6 +19,7 @@ import (
 
 // oneShotRequest is an EXECUTE the fake server received.
 type oneShotRequest struct {
+	pagingState []byte // nil without a paging state
 	stream      int
 	consistency cql.Consistency
 	pageSize    int32 // -1 without a page size
@@ -72,6 +73,11 @@ func parseOneShotExecute(stream int, b []byte) oneShotRequest {
 	}
 	if flags&0x04 != 0 {
 		r.pageSize = int32(binary.BigEndian.Uint32(b))
+		b = b[4:]
+	}
+	if flags&0x08 != 0 {
+		n := int(int32(binary.BigEndian.Uint32(b)))
+		r.pagingState = append([]byte{}, b[4:4+max(n, 0)]...)
 	}
 	return r
 }

@@ -55,7 +55,6 @@ func TestInferBindMarkers(t *testing.T) {
 			"string":            {OneParamOf[string](), TextType},
 			"int32":             {OneParamOf[int32](), IntType},
 			"int64":             {OneParamOf[int64](), BigIntType},
-			"int":               {OneParamOf[int](), BigIntType},
 			"int16":             {OneParamOf[int16](), SmallIntType},
 			"int8":              {OneParamOf[int8](), TinyIntType},
 			"bool":              {OneParamOf[bool](), BooleanType},
@@ -96,10 +95,10 @@ func TestInferBindMarkers(t *testing.T) {
 		// Every Go type of the built-in codec table defaults to a CQL type
 		// its codec accepts.
 		for _, l := range leafTypes() {
-			if l.Type == reflect.TypeFor[Value]() || !l.Default {
+			if l.Type == reflect.TypeFor[Value]() || !l.Default || l.Type.Kind() == reflect.Int {
 				// A Value carries its own type; an alternative codec, such
 				// as TextBytesCodec, maps another CQL type than the
-				// default.
+				// default; Go int has no fixed width.
 				continue
 			}
 			typ, ok := defaultType(l.Type)
@@ -123,6 +122,25 @@ func TestInferBindMarkers(t *testing.T) {
 			ParamAt(0, UUIDCodec, func(r row) UUID { return r.ID }),
 		)
 		want(t, infer(t, encoder), UUIDType, TextType)
+	})
+
+	// Go int has no default: its width is the platform's, and the column
+	// may be an int or a bigint. The error points to int32 and int64.
+	t.Run("GoInt", func(t *testing.T) {
+		for name, encoder := range map[string]any{
+			"int":              OneParamOf[int](),
+			"*int":             OneParamOf[*int](),
+			"[]int":            OneParamOf[[]int](),
+			"map[string]int":   OneParamOf[map[string]int](),
+			"Nullable[int]":    OneParamOf[Nullable[int]](),
+			"Pair[string,int]": OneParamOf[Pair[string, int]](),
+		} {
+			_, ok, err := inferBindMarkers(encoder, false)
+			var verr *ValidationError
+			if !ok || !errors.As(err, &verr) || verr.Field != "bind markers" || !strings.Contains(err.Error(), "int32") || !strings.Contains(err.Error(), "int64") || !strings.Contains(err.Error(), "WithBindMarkers") {
+				t.Errorf("%s: ok %v, err %v; want a ValidationError naming int32, int64 and WithBindMarkers", name, ok, err)
+			}
+		}
 	})
 
 	t.Run("Rejects", func(t *testing.T) {

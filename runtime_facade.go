@@ -148,7 +148,7 @@ func (b *Batch) Exec(ctx context.Context, options ...execopt.CompiledOptions) (c
 
 // RunConditional sends a conditional batch as one CQL BATCH request of b.Kind
 // and returns its rows as CASBatchRows, whose Applied reports whether the
-// batch applied. decoder is a cql.CASRows decoder, typically the Rows of a
+// batch applied. decoder is a cql.CASDecoder decoder, typically the Rows of a
 // member's statement; it maps the previous values of the columns it names
 // and skips the rest. To read [applied] alone, pass cql.CASApplied (X is
 // then cql.EmptyRow); Apply does that with nothing to close. A nil decoder
@@ -162,7 +162,7 @@ func (b *Batch) Exec(ctx context.Context, options ...execopt.CompiledOptions) (c
 // a pooled query until they are closed, as Prepared.Run's do. Once they are
 // closed, a batch sent again with the same X and decoder reuses their
 // storage and allocates nothing.
-func (b *Batch) RunConditional[X any](ctx context.Context, decoder cql.RowDecoder[cql.CASResult[X]], options ...execopt.CompiledOptions) (CASBatchRows[X], error) {
+func (b *Batch) RunConditional[X any](ctx context.Context, decoder cql.RowDecoder[cql.CASRow[X]], options ...execopt.CompiledOptions) (CASBatchRows[X], error) {
 	o, ok := oneOption(options)
 	if !ok {
 		return CASBatchRows[X]{}, tooManyOptionsUnsent()
@@ -225,10 +225,10 @@ type PreparedInfo struct {
 	// PartitionKeyIndexes are the positions of the bind markers that hold the
 	// partition key, in key order; the session routes with them.
 	PartitionKeyIndexes []int
-	// StatementKind classifies the statement: the statement's own Kind, an
-	// UnknownStatement resolved as cql.UnknownStatement describes, except
-	// that it is ConditionalStatement when the server flagged a lightweight
-	// transaction while preparing it, as ScyllaDB does. It is the
+	// StatementKind classifies the statement: the kind the driver infers,
+	// as cql.UnknownStatement describes, except that it is
+	// ConditionalStatement when the server flagged a lightweight transaction
+	// while preparing it, as ScyllaDB does. It is the
 	// StatementKind that cqlerr.ExecutionError, retry.Attempt and routing.Info
 	// report for the statement's executions.
 	StatementKind cql.StatementKind

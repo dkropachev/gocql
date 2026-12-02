@@ -204,7 +204,7 @@ if !found {
 | a time limit for one query other than the default | `execopt.Options{PageTimeout: cql.Some(d)}`, which replaces the default limit on each page (30s by default) for that execution, `ExecutionTimeout: cql.Some(d)` for a limit on the whole execution (none by default), or `AttemptTimeout: cql.Some(d)` for a limit on each attempt, after which the retry policy decides (none by default); `config.Off()`, a set zero, removes any of them |
 | `query.RetryPolicy(p)` | `execopt.Options{Retry: p}` |
 | `query.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker bound like any parameter; `execopt.Options` has no timestamp field |
-| `query.MapScanCAS(m)`, `query.ScanCAS(...)` for whether a write applied | `prepared.Apply(ctx, params)`, or `session.UnpreparedApply(ctx, statement, params)` for an occasional one, which return `(applied, result, err)`; `prepared.One` with a `cql.CASRows` decoder reads the previous values too |
+| `query.MapScanCAS(m)`, `query.ScanCAS(...)` for whether a write applied | `prepared.Apply(ctx, params)`, or `session.UnpreparedApply(ctx, statement, params)` for an occasional one, which return `(applied, result, err)`; `prepared.One` with a `cql.CASDecoder` decoder reads the previous values too |
 | `query.Attempts()`, `query.Latency()` | the returned `cql.Result`'s `Attempts` and `AttemptLatency`, the sum of the completed attempts' latencies |
 | `iter.NumRows()` | `Result.FetchedRows`, the rows fetched over every page; `rows.Result().FetchedRows` on an open `Rows` |
 | `query.Observer(o)` | `execopt.Options{Hooks: o}`, which v2 joins after the session's hooks; add `SessionHooks: cql.Some(false)` for v1's replacement |
@@ -217,11 +217,11 @@ if !found {
 
 v1 sent a client timestamp with every request. v2 stamps only ordinary
 statements. A statement is conditional when its rows decode through
-`cql.CASRows` or its CQL is an INSERT, UPDATE, DELETE or BATCH with an `IF`
+`cql.CASDecoder` or its CQL is an INSERT, UPDATE, DELETE or BATCH with an `IF`
 condition, and ordinary otherwise, on every server; v1's `Query.IsLWT` knew
 it only from ScyllaDB's prepared metadata. A statement has no kind to
 declare: the driver infers it, and reports it as `PreparedInfo.StatementKind` and
-`retry.Attempt.Routing.StatementKind`. Reading a SELECT through `cql.CASRows` fails
+`retry.Attempt.Routing.StatementKind`. Reading a SELECT through `cql.CASDecoder` fails
 before it is sent.
 
 One-shot calls take `execopt.CompiledOptions`, from `session.CompileOptions`,
@@ -266,7 +266,7 @@ column named in one word (`createdat`).
 | a `map[T]struct{}` field for a set | the same |
 | an empty value, as of a numeric column | a `cql.MaybeEmpty[T]` field; a plain field fails to decode it |
 | a named type, such as `type Status string` | the same: it maps like its underlying type, also as `[]Status`, `*Status`, `cql.Nullable[Status]` or a map key or value |
-| an `int` field | the same; it maps a bigint (`cql.IntCodec`) |
+| an `int` field | the same; it maps a bigint (`cql.IntCodec`). An unprepared call without `WithBindMarkers` cannot infer its marker type from `int`, which has no fixed width: use `int64` or `int32` |
 | a `*big.Int` field for a varint | the same (`cql.VarintBigIntCodec`) |
 | an `*inf.Dec` field for a decimal | the same: a type with `MarshalText` and `UnmarshalText` maps a decimal, varint, uuid, timeuuid or inet column through the value's canonical text, so `*inf.Dec`, shopspring's `decimal.Decimal` and google/uuid's `UUID` need no codec. `cql.Decimal` is the driver's own decimal type; `cql.DecimalFromRat` and `Decimal.Rat` convert a `*big.Rat` |
 | an `int64` field for a timestamp, in milliseconds | tag it `cql:"name,codec=TimestampCodec"`; untagged, an `int64` maps bigint and counter only. A `time.Time` or `cql.Timestamp` field maps a timestamp with no tag |
@@ -321,8 +321,8 @@ it to an untrusted client. See [paging](statements/paging.md).
 | `session.NewBatch(gocql.UnloggedBatch)` | `batch := gocql.Batch{Kind: cql.UnloggedBatch}` |
 | `batch.Query(stmt, values...)` | `batch.Add(prepared, params)`, or `batch.AddUnprepared(session, statement, params)` |
 | `session.ExecuteBatch(batch)` | `batch.Exec(ctx)`: the batch sends itself on its members' session |
-| `session.ExecuteBatchCAS(batch, dest...)`, `MapExecuteBatchCAS` | `batch.Apply(ctx)` for the applied flag alone; `batch.RunConditional(ctx, cql.CASRows(decoder))` for the rows |
-| `query.ScanCAS(dest...)`, `MapScanCAS` | a statement whose `Rows` is `cql.CASRows(decoder)`, read with `One`; `CASResult.Applied` reports the outcome |
+| `session.ExecuteBatchCAS(batch, dest...)`, `MapExecuteBatchCAS` | `batch.Apply(ctx)` for the applied flag alone; `batch.RunConditional(ctx, cql.CASDecoder(decoder))` for the rows |
+| `query.ScanCAS(dest...)`, `MapScanCAS` | a statement whose `Rows` is `cql.CASDecoder(decoder)`, read with `One`; `CASRow.Applied` reports the outcome |
 
 `Exec` and `batch.Exec` reject a statement or batch known to be conditional,
 since only the rows say whether it applied. The driver finds a conditional

@@ -707,7 +707,7 @@ func TestPrepared(t *testing.T) {
 				// prepareError: PREPARE already shows a result without
 				// the CAS shape, so Prepare fails on it.
 				prepareError bool
-				// rejected: the kind contradicts the CASRows decoder and
+				// rejected: the kind contradicts the CASDecoder decoder and
 				// the IF, or the statement can never be conditional, so
 				// Prepare fails before it sends anything.
 				rejected bool
@@ -721,7 +721,7 @@ func TestPrepared(t *testing.T) {
 				{name: "select-rejected", kind: implCql.UnknownStatement, rejected: true, cql: "SELECT id FROM ks.tbl WHERE id = 1"},
 				{name: "conditional-select-rejected", kind: implCql.ConditionalStatement, rejected: true, cql: "SELECT id FROM ks.tbl WHERE id = 1"},
 				// Metadata that PREPARE returns without a leading [applied]
-				// column cannot fit CASRows, so Prepare rejects it.
+				// column cannot fit CASDecoder, so Prepare rejects it.
 				{name: "present-metadata-rejected", kind: implCql.UnknownStatement, initial: true, prepareError: true},
 				{name: "present-metadata-rejected-conditional", kind: implCql.ConditionalStatement, initial: true, prepareError: true},
 				// A server that says the statement is no lightweight
@@ -743,7 +743,7 @@ func TestPrepared(t *testing.T) {
 						if text == "" {
 							text = "INSERT INTO ks.tbl(id)VALUES(1)IF NOT EXISTS"
 						}
-						_, err := Prepare(ctx, s, binding.Statement[implCql.EmptyParams, implCql.CASResult[implCql.DynamicRow]]{CQL: text, Kind: tc.kind, Params: implCql.NoParams, Rows: implCql.CASRows(implCql.DynamicRows)}, PrepareOptions{})
+						_, err := Prepare(ctx, s, binding.Statement[implCql.EmptyParams, implCql.CASRow[implCql.DynamicRow]]{CQL: text, Kind: tc.kind, Params: implCql.NoParams, Rows: implCql.CASDecoder(implCql.DynamicRows)}, PrepareOptions{})
 						if !hasErrorType[*implCql.ValidationError](err) {
 							t.Fatalf("%s: %v, want a ValidationError", text, err)
 						}
@@ -797,7 +797,7 @@ func TestPrepared(t *testing.T) {
 						_, err = peers[0].Write(typedTestResponse(t, 4, stream, body))
 						done <- err
 					}()
-					prepared, err := Prepare(ctx, s, binding.Statement[implCql.EmptyParams, implCql.CASResult[implCql.DynamicRow]]{CQL: "INSERT INTO ks.tbl(id)VALUES(1)IF NOT EXISTS", Kind: tc.kind, Params: implCql.NoParams, Rows: implCql.CASRows(implCql.DynamicRows)}, PrepareOptions{})
+					prepared, err := Prepare(ctx, s, binding.Statement[implCql.EmptyParams, implCql.CASRow[implCql.DynamicRow]]{CQL: "INSERT INTO ks.tbl(id)VALUES(1)IF NOT EXISTS", Kind: tc.kind, Params: implCql.NoParams, Rows: implCql.CASDecoder(implCql.DynamicRows)}, PrepareOptions{})
 					if tc.prepareError {
 						if !hasErrorType[*implCql.ValidationError](err) {
 							t.Fatalf("PREPARE metadata without the CAS shape: %v, want a ValidationError", err)
@@ -824,7 +824,7 @@ func TestPrepared(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						var out implCql.CASResult[implCql.DynamicRow]
+						var out implCql.CASRow[implCql.DynamicRow]
 						if !rows.NextInto(&out) || !out.Applied || out.Previous.Set {
 							t.Fatal("conditional result", out, rows.Err())
 						}

@@ -98,7 +98,7 @@ func TestConditional(t *testing.T) {
 		// type mismatch can fail.
 		type modifiedAsInt struct{ Modified int32 }
 		incompatible := cql.Row(cql.Column("last_modified", cql.Int32Codec, func(r *modifiedAsInt) *int32 { return &r.Modified }))
-		invalid, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASResult[modifiedAsInt]]{CQL: deleteCQL, Params: cql.DynamicParams, Rows: cql.CASRows(incompatible)})
+		invalid, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASRow[modifiedAsInt]]{CQL: deleteCQL, Params: cql.DynamicParams, Rows: cql.CASDecoder(incompatible)})
 		if err == nil {
 			rows, e := invalid.Run(context.Background(), []cql.Value{cql.TextValue(title), revValue, cql.TimestampValue((modified + 10000).Time())})
 			defer rows.Close()
@@ -111,11 +111,11 @@ func TestConditional(t *testing.T) {
 		}
 		runCASBatch := func(batch *gocql.Batch, wantApplied bool, wantRows int) {
 			t.Helper()
-			rows, err := batch.RunConditional(context.Background(), cql.CASRows(cql.DynamicRows))
+			rows, err := batch.RunConditional(context.Background(), cql.CASDecoder(cql.DynamicRows))
 			require.NoError(t, err)
 			defer rows.Close()
 			count := 0
-			var row cql.CASResult[cql.DynamicRow]
+			var row cql.CASRow[cql.DynamicRow]
 			for rows.NextInto(&row) {
 				require.Equal(t, wantApplied, row.Applied)
 				if !wantApplied {
@@ -126,7 +126,7 @@ func TestConditional(t *testing.T) {
 			require.NoError(t, rows.Close())
 			require.Equal(t, wantRows, count)
 		}
-		casBatch := func(p *gocql.Prepared[[]cql.Value, cql.CASResult[cql.DynamicRow]], value []cql.Value) *gocql.Batch {
+		casBatch := func(p *gocql.Prepared[[]cql.Value, cql.CASRow[cql.DynamicRow]], value []cql.Value) *gocql.Batch {
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
 			cassandraAdd(t, batch, p, value)
 			return batch
@@ -148,18 +148,18 @@ func TestConditional(t *testing.T) {
 		}
 		cassandraBatch(t, session, seed, execopt.Options{})
 		runCASBatch(conditional, false, 2)
-		// CASRows rejects ordinary SELECTs and unconditional batches; the former
+		// CASDecoder rejects ordinary SELECTs and unconditional batches; the former
 		// MapScanCAS silent false result is replaced by validated result metadata.
-		_, err = session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASResult[cql.DynamicRow]]{CQL: fmt.Sprintf("SELECT revid FROM %s WHERE title=?", table), Params: cql.DynamicParams, Rows: cql.CASRows(cql.DynamicRows)})
+		_, err = session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASRow[cql.DynamicRow]]{CQL: fmt.Sprintf("SELECT revid FROM %s WHERE title=?", table), Params: cql.DynamicParams, Rows: cql.CASDecoder(cql.DynamicRows)})
 		require.Error(t, err)
 		for i := 0; i < 2; i++ {
-			rows, err := seed.RunConditional(context.Background(), cql.CASRows(cql.DynamicRows))
+			rows, err := seed.RunConditional(context.Background(), cql.CASDecoder(cql.DynamicRows))
 			rows.Close()
 			require.Error(t, err)
 		}
 		updateCQL := fmt.Sprintf("UPDATE %s SET last_modified=? WHERE title=? AND revid=? IF last_modified=?", table)
 		updateValues := []cql.Value{cql.TimestampValue((modified + 10000).Time()), cql.TextValue("_foo"), cql.TimeUUIDValue(cql.TimeUUID(cassandraUUID("3e4ad2f1-73a4-11e5-9381-29463d90c3f0"))), cql.TimestampValue((modified + 20000).Time())}
-		badDecoder := cql.CASRows(cql.OneColumn(cql.BoolCodec))
+		badDecoder := cql.CASDecoder(cql.OneColumn(cql.BoolCodec))
 		for _, batch := range []bool{false, true} {
 			if batch {
 				b := &gocql.Batch{Kind: cql.LoggedBatch}
@@ -170,7 +170,7 @@ func TestConditional(t *testing.T) {
 			} else {
 				// CAS result columns are known only at execution, so preparing with
 				// a mismatched previous-value decoder succeeds and Run fails.
-				bad, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASResult[bool]]{CQL: updateCQL, Params: cql.DynamicParams, Rows: badDecoder})
+				bad, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASRow[bool]]{CQL: updateCQL, Params: cql.DynamicParams, Rows: badDecoder})
 				require.NoError(t, err)
 				rows, e := bad.Run(context.Background(), updateValues)
 				rows.Close()

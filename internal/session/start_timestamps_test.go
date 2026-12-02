@@ -108,7 +108,7 @@ func TestStartTimestamps(t *testing.T) {
 		before := time.Now().UnixMicro()
 		var wg sync.WaitGroup
 		for w := range workers {
-			b := timestampQuery(t, fmt.Sprintf("SELECT value FROM ks.tbl /* caller %d */", w))
+			b := timestampQuery(t, fmt.Sprintf("UPDATE ks.tbl SET value = 0x00 /* caller %d */", w))
 			defer b.Close()
 			wg.Go(func() {
 				for range each {
@@ -159,7 +159,7 @@ func TestStartTimestamps(t *testing.T) {
 			got <- body[at]&0x20 != 0
 			return void
 		}, nil)
-		b := runtimeQuery(t)
+		b := runtimeWrite(t)
 		defer b.Close()
 		if _, err := Exec(context.Background(), s, b, CompiledOptions{}); err != nil {
 			t.Fatal(err)
@@ -183,7 +183,7 @@ func TestStartTimestamps(t *testing.T) {
 			}
 			return void
 		}, nil)
-		b := runtimeQuery(t)
+		b := runtimeWrite(t)
 		defer b.Close()
 		if _, err := Exec(context.Background(), s, b, CompiledOptions{}); err != nil {
 			t.Fatal(err)

@@ -91,14 +91,14 @@ func TestRowsCodec(t *testing.T) {
 				t.Fatalf("Clone = %q after %d calls, want the caller's clone function", got, clones)
 			}
 		})
-		t.Run("CASRows", func(t *testing.T) {
+		t.Run("CASDecoder", func(t *testing.T) {
 			clones := 0
-			cas := CASRows(ConvertRows(OneColumn(StringCodec), func(s string) (string, error) { return s, nil }, func(s string) string { clones++; return "clone of " + s }))
-			previous := CASResult[string]{Previous: Some("x")}
+			cas := CASDecoder(ConvertRows(OneColumn(StringCodec), func(s string) (string, error) { return s, nil }, func(s string) string { clones++; return "clone of " + s }))
+			previous := CASRow[string]{Previous: Some("x")}
 			if got := cas.Clone(previous); !got.Previous.Set || got.Previous.Value != "clone of x" || got.Applied || clones != 1 {
 				t.Fatalf("Clone = %+v after %d calls, want the previous row cloned", got, clones)
 			}
-			if got := cas.Clone(CASResult[string]{Applied: true}); !got.Applied || got.Previous.Set || clones != 1 {
+			if got := cas.Clone(CASRow[string]{Applied: true}); !got.Applied || got.Previous.Set || clones != 1 {
 				t.Fatalf("Clone of an applied result = %+v after %d calls, want no row cloned", got, clones)
 			}
 		})
@@ -225,9 +225,9 @@ func TestRowsCodec(t *testing.T) {
 			applied := FoundationScalar(t, KindBoolean)
 			casCols := NewColumns(ColumnSpec{Name: "[applied]", Type: applied}, ColumnSpec{Name: "a", Type: integer})
 			casBody := encodeTestParams(t, casCols, PairParams(OneParam(BoolCodec), OneParam(Int32Codec)), Pair[bool, int32]{false, 7})
-			var cas CASResult[int32]
+			var cas CASRow[int32]
 			custom := directTestRowDecoder{&cas.Previous.Value, &decodes, &into}
-			casPlan := CodecTestMust(CASRows(custom).Compile(casCols))
+			casPlan := CodecTestMust(CASDecoder(custom).Compile(casCols))
 			if err := casPlan.DecodeInto(newRowReader(casCols, casBody, nil), &cas); err != nil || !cas.Previous.Set || cas.Previous.Value != 7 || decodes != 0 {
 				t.Fatal("CAS destination", cas, err)
 			}

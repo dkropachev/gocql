@@ -301,7 +301,7 @@ func TestCheckMappingWrappers(t *testing.T) {
 	toInt := func(v bad) (int32, error) { return 0, nil }
 	fromInt := func(v int32) (bad, error) { return bad{}, nil }
 	for name, m := range map[string]any{
-		"CASRows":        CASRows(RowOf[bad]()),
+		"CASDecoder":     CASDecoder(RowOf[bad]()),
 		"PairRows left":  PairRows(RowOf[bad](), OneColumn(Int32Codec)),
 		"PairRows right": PairRows(OneColumn(Int32Codec), RowOf[bad]()),
 		"PairParams":     PairParams(OneParam(Int32Codec), ParamsOf[bad]()),
