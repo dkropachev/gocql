@@ -492,6 +492,15 @@ func TestByteSliceTextColumns(t *testing.T) {
 	if string(got.Doc) != string(raw) || string(got.Blob) != string(want.Blob) {
 		t.Fatalf("StreamRowOf: %+v", got)
 	}
+	textCols := NewColumns(ColumnSpec{Name: "doc", Type: TextType})
+	textRow, err := encodeValueRow(textCols, []Value{TextValue("hi")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var direct []byte
+	if err := (byteSliceCodec{}).decodeColumnInto(newRowReader(textCols, textRow, wire.NewLease(textRow, nil)), &direct); err != nil || string(direct) != "hi" {
+		t.Fatalf("decodeColumnInto text: %q, %v", direct, err)
+	}
 	if err := ByteSliceCodec.CheckType(IntType); err == nil {
 		t.Fatal("int")
 	}

@@ -73,9 +73,9 @@ func marshalerDerived(t reflect.Type) (derived, bool) {
 func (c marshalerR) methods() string {
 	var names []string
 	for _, m := range []struct {
-		has  bool
 		name string
-	}{{c.textEnc, "MarshalText"}, {c.textDec, "UnmarshalText"}, {c.binEnc, "MarshalBinary"}, {c.binDec, "UnmarshalBinary"}} {
+		has  bool
+	}{{"MarshalText", c.textEnc}, {"UnmarshalText", c.textDec}, {"MarshalBinary", c.binEnc}, {"UnmarshalBinary", c.binDec}} {
 		if m.has {
 			names = append(names, m.name)
 		}

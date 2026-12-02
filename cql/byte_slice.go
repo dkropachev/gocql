@@ -127,7 +127,7 @@ func sizeBlob(dst *[]byte, n int) {
 	}
 }
 func (byteSliceCodec) decodeColumnInto(r *RowReader, dst *[]byte) error {
-	if column, ok := r.columns.At(r.index); ok && column.Type.Kind() == KindCustom {
+	if column, ok := r.columns.At(r.index); ok && (column.Type.Kind() == KindCustom || textKind(column.Type.Kind())) {
 		value, err := r.nextValue()
 		if err != nil {
 			return err
