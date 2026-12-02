@@ -51,9 +51,11 @@ Rules that follow from the table:
    `retry` and `metrics`, which `internal/cluster` and `internal/session`
    import today.
 4. **Layer 3 is the only public layer that imports the engine.** Each layer-3
-   type is a defined type over an engine type with explicit forwarding
-   methods, as `Session`, `Prepared` and `Batch` are today. Each forwarding
-   method is a decision, with its doc comment in the public package.
+   type is a defined type over an engine type, or a struct wrapping one,
+   with explicit forwarding methods, as `Session` and `Prepared` are
+   today. `Batch` is a struct so that its exported `Kind` field shows in go
+   doc. Each forwarding method is a decision, with its doc comment in the
+   public package.
 5. **No internal type appears in a public signature.** This covers parameters,
    results, fields, method receivers and the methods of aliased types.
 6. **No type aliases from a public package to an internal one.** Aliases
