@@ -1576,9 +1576,19 @@ func (b *Batch) AddUnprepared[P, R any](*Session, cql.Statement[P, R], P) error
 func (b *Batch) Len() int
 func (b *Batch) Reset() // keeps storage and Kind
 
-type Result struct {
+// cql.Node names the node an attempt, a PREPARE, a result or a host's counters
+// belong to; routing.AttemptStart, observe.PrepareStart,
+// cqlerr.AttemptFailure, metrics.Host and Result embed it. No methods, so
+// embedding it adds none.
+type Node struct { // package cql
     HostID cql.UUID
-    Address string // host:port of the last completed attempt's connection
+    Address string // host:port of the connection, or a Unix socket's path
+    AddrPort netip.AddrPort // zero for a Unix socket
+    Datacenter, Rack string // empty until the node reports them
+}
+
+type Result struct {
+    cql.Node // the last completed attempt's coordinator and connection
     Attempts int
     AttemptLatency time.Duration // summed over completed attempts
     FetchedRows int64
@@ -1592,7 +1602,7 @@ func (r Result) Warnings() []string
 func (r Result) CQLTraces() []CQLTraceRef
 func (r Result) CustomPayload() []cql.PayloadEntry
 func (r Result) CustomPayloadValue(key string) ([]byte, bool) // latest response's value of key
-func (r Result) LogValue() slog.Value // group: address, host_id, attempts, attempt_latency, fetched_rows; achieved_consistency, speculation_skipped, warnings, trace_ids when set
+func (r Result) LogValue() slog.Value // group: address, host_id, attempts, attempt_latency, fetched_rows; datacenter, rack, achieved_consistency, speculation_skipped, warnings, trace_ids when set
 
 // CQLTraceRef names a CQL trace session and the attempt it records.
 type CQLTraceRef struct {
@@ -1723,10 +1733,8 @@ type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe
     SessionID cql.UUID // as RequestStart.SessionID
     Page int    // 1-based, within the request
     Attempt int // 1-based, within the page
-    HostID cql.UUID
+    cql.Node // the host and the connection's address
     ShardID cql.Option[uint32] // the connection's; set only on a shard-aware host
-    Address string
-    AddrPort netip.AddrPort // zero for a Unix socket
     Consistency cql.Consistency
     Started time.Time
     Speculative bool
@@ -1802,7 +1810,7 @@ const (Stop Action = iota; Same; Next)
 type Attempt struct {
     Context context.Context // the execution's; carries the caller's values
     Err error
-    routing.AttemptStart // the failed attempt's Started, Routing, Address, AddrPort, Datacenter, Rack, RequestID, SessionID, Page, Attempt, Target, Consistency, Speculative
+    routing.AttemptStart // the failed attempt's Started, Routing, Node (HostID, Address, AddrPort, Datacenter, Rack), ShardID, RequestID, SessionID, Page, Attempt, Target, Consistency, Speculative
     InFlight int // the page's other attempts whose outcome is still pending
     AttemptsStarted int // always set by the driver
     Idempotent bool // as resolved, as ExecutionError.Idempotent
@@ -2187,10 +2195,7 @@ type Snapshot struct {
 }
 func (Snapshot) ErrorsOf(cqlerr.Kind) uint64
 type Host struct {
-    HostID cql.UUID
-    Address string
-    Datacenter, Rack string
-    AddrPort netip.AddrPort
+    cql.Node // the host and the address the session connects to
     Attempts, Errors, Canceled, Timeouts uint64 // per-pool atomic counters, per attempt; Errors includes Canceled (speculation losers, caller cancellations)
     Prepares, Reprepares, PrepareErrors uint64 // the host's PREPAREs, as Snapshot counts them
     Orphans uint64 // streams the host's connections orphaned

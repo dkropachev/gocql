@@ -1,0 +1,30 @@
+package cql
+
+import "net/netip"
+
+// Node names the node an attempt, a PREPARE, a result or a set of counters
+// belongs to. routing.AttemptStart, observe.PrepareStart,
+// cqlerr.AttemptFailure, metrics.Host and Result embed it, so that each
+// names its node with the same fields, read through promotion, as
+// attempt.Address or result.HostID.
+//
+// Node has no methods, so that embedding it adds none to the struct that
+// does.
+//
+// The zero Node names no node: no host ID, address or location.
+type Node struct {
+	// AddrPort is Address as an IP address and port, as an OpenTelemetry
+	// span's server.address and server.port or a metric attribute take it
+	// without parsing, and the zero AddrPort when Address is not an IP, as
+	// for a Unix socket connection.
+	AddrPort netip.AddrPort
+	// Address is the host:port of the connection to the node, or the
+	// socket path of a Unix socket connection, which is why it is text.
+	Address string
+	// Datacenter and Rack are the node's location, as the node advertises
+	// it and metadata.HostSnapshot holds it, and empty when the node has
+	// not reported one yet, as a contact point before discovery has not.
+	Datacenter, Rack string
+	// HostID is the node's host ID.
+	HostID UUID
+}

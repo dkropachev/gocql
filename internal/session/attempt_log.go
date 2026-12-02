@@ -90,10 +90,7 @@ func (l *attemptLog) record(failure AttemptFailure, request *InternalExecutionRe
 		}
 	}
 	if conn != nil {
-		failure.Address, failure.AddrPort = conn.Address(), conn.AddrPort()
-		location := conn.InternalLocation()
-		failure.Datacenter, failure.Rack = location.Datacenter, location.Rack
-		failure.HostID, failure.ShardID = conn.InternalHostID(), connShard(conn)
+		failure.Node, failure.ShardID = connNode(conn), connShard(conn)
 	}
 	l.failures = append(l.failures, failure)
 	l.raise(failure.ExecutionStatus)

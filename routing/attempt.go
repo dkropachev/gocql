@@ -4,7 +4,6 @@
 package routing
 
 import (
-	"net/netip"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -62,27 +61,15 @@ func (i Info) Conditional() bool {
 type AttemptStart struct {
 	// Started is when the attempt was sent.
 	Started time.Time
-	// Address is the host:port of the connection the attempt is sent on, or
-	// the socket path of a Unix socket connection, as in
-	// cqlerr.AttemptFailure.
-	Address string
-	// Datacenter and Rack are the location of the host the attempt was sent
-	// to, as the host advertises it and metadata.HostSnapshot holds it, and
-	// empty when the host has not reported one yet, as a contact point
-	// before discovery has not.
-	Datacenter, Rack string
-	// AddrPort is Address as an IP address and port, as an OpenTelemetry
-	// span's server.address and server.port take it, and is the zero
-	// AddrPort for a Unix socket connection.
-	AddrPort netip.AddrPort
+	// Node is the host the attempt is sent to: its ID, its location, and
+	// the address of the connection the attempt is sent on.
+	cql.Node
 	// Routing describes the attempt's request for routing, as
 	// observe.RequestStart.Routing does, so that a Learner, an observer or
 	// a retry policy can tell requests apart by table, token, statement
 	// kind or consistency. Its Consistency is the request's; Consistency
 	// below is the one the attempt uses, which a retry may have changed.
 	Routing Info
-	// HostID is the ID of the host the attempt was sent to.
-	HostID cql.UUID
 	// ShardID is the shard of the connection the attempt was sent on, set
 	// only when the host is shard-aware; it is unset on any other host,
 	// whatever shard the request asked for.

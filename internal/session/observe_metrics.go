@@ -77,8 +77,7 @@ func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, hooks *obser
 	endCtx := ctx
 	started := time.Now()
 	if hooks != nil && (hooks.Prepare != nil || hooks.PrepareEnd != nil) {
-		location := conn.InternalLocation()
-		start = observe.PrepareStart{Started: started, Statement: statement, Keyspace: keyspace, Address: conn.Address(), AddrPort: conn.AddrPort(), HostID: conn.InternalHostID(), Datacenter: location.Datacenter, Rack: location.Rack, ShardID: connShard(conn), SessionID: rt.ID(), RequestID: requestID, Reprepare: reprepare}
+		start = observe.PrepareStart{Started: started, Statement: statement, Keyspace: keyspace, Node: connNode(conn), ShardID: connShard(conn), SessionID: rt.ID(), RequestID: requestID, Reprepare: reprepare}
 		if prepare := hooks.Prepare; prepare != nil {
 			rt.ObserveSafely(ctx, implCluster.HookPrepare, requestID, func() {
 				if next := prepare(ctx, start); next != nil {

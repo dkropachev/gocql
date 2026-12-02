@@ -4,7 +4,6 @@
 package observe
 
 import (
-	"net/netip"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -23,17 +22,9 @@ type PrepareStart struct {
 	// Keyspace is the keyspace the statement is prepared in, or empty for
 	// the session's.
 	Keyspace string
-	// Address is the host:port of the connection the PREPARE is sent on.
-	Address string
-	// Datacenter and Rack are the location of the host the PREPARE is sent
-	// to, as in routing.AttemptStart, and empty when the host has not
-	// reported one.
-	Datacenter, Rack string
-	// AddrPort is Address as an IP address and port, the zero AddrPort
-	// when the address is not an IP.
-	AddrPort netip.AddrPort
-	// HostID is the ID of the host the PREPARE is sent to.
-	HostID cql.UUID
+	// Node is the host the PREPARE is sent to: its ID, its location, and
+	// the address of the connection the PREPARE is sent on.
+	cql.Node
 	// ShardID is the shard of the connection the PREPARE is sent on, set
 	// when the host is shard-aware, as in routing.AttemptStart.ShardID.
 	ShardID cql.Option[uint32]

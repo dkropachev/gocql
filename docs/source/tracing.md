@@ -114,7 +114,11 @@ no allocation to a request.
   attempt within the page, so every page's first attempt is 1. `Address`
   and `AddrPort` name the connection, the latter as an OpenTelemetry span's
   `server.address` and `server.port` take it, and `Datacenter` and `Rack`
-  the host's location.
+  the host's location. These four and `HostID` are the fields of the
+  embedded `cql.Node`, which `observe.PrepareStart`,
+  `cqlerr.AttemptFailure`, `metrics.Host` and `cql.Result` embed too, so
+  code that labels a span or a metric by host can take a `cql.Node` from
+  any of them.
 - `Prepare` and `PrepareEnd` are called for each PREPARE the session sends: for
   `Session.Prepare`, and again when a request needs the statement prepared
   on a host that has not seen it or no longer knows it
