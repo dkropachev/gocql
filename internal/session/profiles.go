@@ -28,25 +28,25 @@ type Options struct {
 	Routing routing.RoutingPolicy
 	// CQLTraceSampler replaces the profile's CQL trace sampler; nil keeps
 	// it.
-	CQLTraceSampler                               func(context.Context, routing2.Info) bool
-	privateStorage                                OptionsStorage
-	CustomPayload                                 []cql.PayloadEntry
+	CQLTraceSampler func(context.Context, routing2.Info) bool
+	privateStorage  OptionsStorage
+	CustomPayload   []cql.PayloadEntry
+	// Partition routes the execution to a partition's replicas: it sets
+	// the keyspace, table and token of its routing.Info.
+	Partition                                     cql.Option[routing2.Partition]
 	ExecutionTimeout, PageTimeout, AttemptTimeout cql.Option[time.Duration]
 	Prefetch                                      cql.Option[int]
 	PageSize                                      int
 	// Now is the server's current time in seconds since the Unix epoch,
 	// sent as now_in_seconds.
-	Now         cql.Option[int32]
-	Consistency cql.Option[cql.Consistency]
+	Now cql.Option[int32]
 	// Target pins the execution to a host, and to a shard of it when its
 	// ShardID is set.
 	Target cql.Option[metadata.Target]
-	// Partition routes the execution to a partition's replicas: it sets
-	// the keyspace, table and token of its routing.Info.
-	Partition cql.Option[routing2.Partition]
 	// SerialConsistency, when set, replaces the profile's serial
 	// consistency; it must be SERIAL or LOCAL_SERIAL.
 	SerialConsistency cql.Option[cql.Consistency]
+	Consistency       cql.Option[cql.Consistency]
 	Idempotent        cql.Option[bool]
 	// CQLTrace, set true, traces the execution; set false, it turns off a
 	// trace that options it is laid over ask for.
