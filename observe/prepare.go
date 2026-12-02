@@ -70,5 +70,10 @@ type PrepareEvent struct {
 	// Finished.Sub(Started), given for a histogram to record as is.
 	Latency time.Duration
 	// Kind is cqlerr.KindOf(Err), and cqlerr.KindUnknown when Err is nil.
+	// Outcome tells a success from an error the driver does not classify.
 	Kind cqlerr.Kind
 }
+
+// Outcome names how the PREPARE ended, for a metrics label: "ok" when Err
+// is nil, otherwise Kind.String(), as RequestEvent.Outcome does.
+func (e PrepareEvent) Outcome() string { return outcome(e.Err, e.Kind) }

@@ -14,6 +14,23 @@ import (
 	"github.com/scylladb/gocql/v2/routing"
 )
 
+// TestAttemptEventOutcome checks that a success is "ok" and an error is its
+// kind's name, an unclassified one included.
+func TestAttemptEventOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		e    routing.AttemptEvent
+		want string
+	}{
+		{routing.AttemptEvent{}, "ok"},
+		{routing.AttemptEvent{Err: errors.New("odd")}, "unknown"},
+		{routing.AttemptEvent{Err: errors.New("late"), Kind: cqlerr.KindTimeout}, "timeout"},
+	} {
+		if got := tc.e.Outcome(); got != tc.want {
+			t.Errorf("Outcome of %+v = %q, want %q", tc.e, got, tc.want)
+		}
+	}
+}
+
 func TestAttemptEventCQLTrace(t *testing.T) {
 	if _, ok := (routing.AttemptEvent{}).CQLTrace(); ok {
 		t.Error("an attempt without a trace session has a reference")

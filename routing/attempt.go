@@ -134,8 +134,19 @@ type AttemptEvent struct {
 	// cqlerr.KindCanceled for an attempt the caller's context or the
 	// driver canceled, as when another attempt of the request won, and
 	// cqlerr.KindTimeout for one the server or the driver gave up waiting
-	// for.
+	// for. Outcome tells a success from an error the driver does not
+	// classify.
 	Kind cqlerr.Kind
+}
+
+// Outcome names how the attempt ended, for a metrics label: "ok" when Err
+// is nil, otherwise Kind.String(), so that a success and an unclassified
+// error, both cqlerr.KindUnknown, get different labels.
+func (e AttemptEvent) Outcome() string {
+	if e.Err == nil {
+		return "ok"
+	}
+	return e.Kind.String()
 }
 
 // CQLTrace returns the reference to the attempt's CQL trace session, as

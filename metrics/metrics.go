@@ -62,16 +62,18 @@ type Snapshot struct {
 	// Orphans counts requests abandoned while a node may still answer them,
 	// such as attempts sent and then cancelled, including speculative
 	// attempts that lost, or timed out by the client. Each holds its stream
-	// until the answer arrives or the connection closes.
+	// until the answer arrives or the connection closes. Host.Orphans
+	// counts them per host.
 	Orphans uint64
 	// Prepares counts the PREPAREs the session sent: one per
 	// Session.Prepare that was not served from the prepared statement
 	// cache, and one each time a statement is prepared on another host or
 	// again on a host that no longer knows it. Reprepares counts the latter
 	// of them, and PrepareErrors those of all of them that failed. A steady
-	// rise of Reprepares points at hosts that keep evicting or losing their
-	// prepared statements. These PREPAREs are not counted in Requests,
-	// Attempts or Errors; the observe.Hooks Prepare hook sees each one.
+	// rise of Reprepares means hosts keep evicting or losing their prepared
+	// statements; Host's Prepares, Reprepares and PrepareErrors name the
+	// hosts. These PREPAREs are not counted in Requests, Attempts or Errors;
+	// the observe.Hooks Prepare hook sees each one.
 	Prepares, Reprepares, PrepareErrors uint64
 	// InFlight is the number of executions started and not yet finished.
 	InFlight int
@@ -147,6 +149,16 @@ type Host struct {
 	// those of them that failed: to dial, in TLS, in authentication or in
 	// the rest of the connection's setup.
 	ConnectAttempts, ConnectErrors uint64
+	// Prepares, Reprepares and PrepareErrors count the PREPAREs sent to
+	// the host as Snapshot counts them session-wide: each one sent,
+	// those of them that prepared a statement again, and those that
+	// failed. A host whose Reprepares keeps rising keeps evicting or
+	// losing its prepared statements.
+	Prepares, Reprepares, PrepareErrors uint64
+	// Orphans counts the streams the host's connections abandoned while
+	// the host may still answer them, as Snapshot.Orphans counts them
+	// session-wide. The control connection's are not counted here.
+	Orphans uint64
 	// Connections is the number of connections the host's pool holds, and
 	// InFlight the requests in flight on them. Both are zero for a host
 	// without a pool, such as one that is down.

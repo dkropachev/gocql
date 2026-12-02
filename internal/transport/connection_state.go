@@ -193,6 +193,9 @@ func (c *Conn) markOrphan(call *InternalCallReq) bool {
 	}
 	call.orphaned = true
 	n := int(c.orphans.Add(1))
+	if owner, ok := c.InternalErrorHandler.(orphanCounter); ok {
+		owner.InternalCountOrphan()
+	}
 	budget := InternalDefaultOrphanBudget
 	if c.InternalCfg != nil {
 		if c.InternalCfg.InternalOrphans != nil {

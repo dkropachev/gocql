@@ -48,9 +48,13 @@ the session's duration and at least one event are visible, within `ctx` and
 at most 10s. Events can still arrive after that, so `Fetch` then waits until
 the event count stays the same for 200ms; `Info.Settled` reports whether it
 did, and is false when `ctx` or the 10s ended first. A `cqltrace.Fetcher`
-changes that wait with `Settle` (negative skips it), `MaxWait` (negative
-leaves only `ctx` to bound it), `Poll`, the poll interval (zero or negative
-means 100ms), and the read consistency, `Consistency`, ONE when unset. Its reads are never CQL traced
+changes that wait with `Settle` (`config.Off()` skips it), `MaxWait`
+(`config.Off()` leaves only `ctx` to bound it), `Poll`, the poll interval,
+and the read consistency, `Consistency`, ONE when unset. The durations are
+`cql.Option`s, as the config package's are: unset is the default, and a
+negative one, or a `Poll` that is not positive, fails `Fetch` with a
+`*cql.ValidationError` naming the field. A reference with a zero ID fails
+at once the same way, with `Field` `"ref"`. Its reads are never CQL traced
 themselves, so no sampler is asked about them, and they never
 speculate.
 When `ctx` ends or `MaxWait` passes before the session is ready, the error
@@ -231,10 +235,9 @@ current.Store(session)
 
 `cqltrace.Fetcher.MaxWait`, 10s by default, bounds how long `Fetch` waits for
 a session the cluster has not written, so a hook's goroutine ends even when
-its context has no deadline. A negative `MaxWait` leaves only the context
-to bound the wait, and a negative `Settle` returns as soon as the session is
-ready; `Poll`, which cannot be turned off, treats a negative value as its
-default, as zero.
+its context has no deadline. `MaxWait: config.Off()` leaves only the
+context to bound the wait, and `Settle: config.Off()` returns as soon as
+the session is ready; `Poll` cannot be turned off.
 
 ## Metrics
 
@@ -244,15 +247,21 @@ streams, PREPAREs, re-prepares and failed PREPAREs, executions in flight and
 the connections the pools hold.
 `Canceled` and `Timeouts` break two kinds out of `Errors`; they repeat what
 `ErrorsByKind` (or `ErrorsOf`) counts for `cqlerr.KindCanceled` and
-`cqlerr.KindTimeout`, so do not add them to it. `Session.HostMetrics`
+`cqlerr.KindTimeout`, so do not add them to it. `cqlerr.Kinds()` yields
+every kind, to export a series per kind from the first scrape.
+`Session.HostMetrics`
 appends a `metrics.Host` per host in the session's metadata, up or down:
 its address, datacenter and rack, whether it is `Up` and `Enabled`, its
 attempts, failed attempts and timeouts, the connections it tried to open and
-those that failed, its shard count, connections and requests in flight. A
+those that failed, its PREPAREs, re-prepares and failed PREPAREs, the
+streams its connections orphaned, its shard count, connections and requests
+in flight, so a rise of re-prepares or orphans points at the hosts behind
+it. A
 host keeps its counters while it is down, so an error panel built on them
 does not go blank when a host fails. Pass it
 the slice of the previous call, `hosts = session.HostMetrics(hosts[:0])`, to
-poll without allocating. `metrics.Example_prometheusCollector` exports them
+poll without allocating; that slice belongs to one goroutine at a time, so a
+collector a registry calls concurrently guards it with a lock. `metrics.Example_prometheusCollector` exports them
 through a collector shaped like Prometheus's.
 
 The latency percentiles cover the pages that succeeded in the last ten
@@ -265,7 +274,11 @@ delay, not for charts. To export latency, count it per request from a
 request that returns rows ends when its rows are closed, so `Finished`
 minus `Started` includes the time spent reading them; `RequestEvent.Waited`
 sums each page's latency as the percentiles measure it, and leaves the
-reading out. The hook is built once and shared by every request:
+reading out. `RequestEvent.Outcome` labels it: `"ok"` for a success,
+otherwise the error's `Kind`, so that a success and an error the driver
+does not classify, both `KindUnknown`, stay apart; `routing.AttemptEvent`
+and `observe.PrepareEvent` have the same method. The hook is built once
+and shared by every request:
 
 <!-- snippet
 // latency is a Prometheus HistogramVec.
@@ -276,11 +289,7 @@ var latency interface {
 ```go
 hooks := observe.Hooks{
 	RequestEnd: func(_ context.Context, e observe.RequestEvent) {
-		outcome := "ok"
-		if e.Err != nil {
-			outcome = e.Kind.String()
-		}
-		latency.WithLabelValues(outcome).Observe(e.Waited.Seconds())
+		latency.WithLabelValues(e.Outcome()).Observe(e.Waited.Seconds())
 	},
 }
 ```

@@ -61,9 +61,16 @@ func (rt *InternalSessionRuntime) countAttemptEnd(request *InternalExecutionRequ
 // Session.Prepare, the session's, with ctx. It returns the function to call
 // with the PREPARE's error once it ends.
 func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, hooks *observe.Hooks, conn *transport.Conn, statement, keyspace string, reprepare bool, requestID uint64) func(error) {
+	host := pool.CountersOf(conn)
 	rt.prepares.Add(1)
+	if host != nil {
+		host.Prepares.Add(1)
+	}
 	if reprepare {
 		rt.reprepares.Add(1)
+		if host != nil {
+			host.Reprepares.Add(1)
+		}
 	}
 	var end func(context.Context, observe.PrepareEvent)
 	var start observe.PrepareStart
@@ -84,6 +91,9 @@ func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, hooks *obser
 	return func(err error) {
 		if err != nil {
 			rt.prepareErrors.Add(1)
+			if host != nil {
+				host.PrepareErrors.Add(1)
+			}
 		}
 		if end != nil {
 			finished := time.Now()

@@ -236,6 +236,10 @@ func (p *InternalPolicyConnPool) AppendHostMetrics(dst []metrics.Host, hosts []m
 			h.Timeouts = c.Timeouts.Load()
 			h.ConnectAttempts = c.ConnectAttempts.Load()
 			h.ConnectErrors = c.ConnectErrors.Load()
+			h.Prepares = c.Prepares.Load()
+			h.Reprepares = c.Reprepares.Load()
+			h.PrepareErrors = c.PrepareErrors.Load()
+			h.Orphans = c.Orphans.Load()
 		}
 		if pool == nil {
 			continue
@@ -367,10 +371,21 @@ func (p *InternalPolicyConnPool) InternalRemoveHost(hostID cql.UUID) {
 }
 
 // HostCounters are the per-host counters metrics.Host reports. Executions
-// add to them as their attempts end.
+// add to them as their attempts end, PREPAREs as they are sent and end, and
+// the pool's connections as they orphan a stream.
 type HostCounters struct {
 	Attempts, Errors, Canceled, Timeouts atomic.Uint64
 	ConnectAttempts, ConnectErrors       atomic.Uint64
+	Prepares, Reprepares, PrepareErrors  atomic.Uint64
+	Orphans                              atomic.Uint64
+}
+
+// InternalCountOrphan counts a stream one of the pool's connections
+// abandoned while the host may still answer it, in the host's Orphans.
+func (pool *InternalHostConnPool) InternalCountOrphan() {
+	if pool.InternalCounters != nil {
+		pool.InternalCounters.Orphans.Add(1)
+	}
 }
 
 // CountersOf returns the counters of the pool conn belongs to, or nil for a

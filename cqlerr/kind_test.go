@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -152,5 +153,35 @@ func TestErrorCodeKind(t *testing.T) {
 	// OtherServerError of unknown meaning.
 	if got := KindOf(&OtherServerError{code: CodeRateLimitReached}); got != KindServer {
 		t.Errorf("un-negotiated CodeRateLimitReached: KindOf = %v, want KindServer", got)
+	}
+}
+
+// TestKinds checks that Kinds yields every defined Kind once, in value
+// order, each with a name of its own, and stops when the loop breaks.
+func TestKinds(t *testing.T) {
+	var kinds []Kind
+	for k := range Kinds() {
+		kinds = append(kinds, k)
+	}
+	if len(kinds) != int(KindServer)+1 || kinds[0] != KindUnknown || kinds[len(kinds)-1] != KindServer {
+		t.Fatalf("Kinds() = %v", kinds)
+	}
+	names := map[string]bool{}
+	for i, k := range kinds {
+		if k != Kind(i) || strings.HasPrefix(k.String(), "Kind(") || names[k.String()] {
+			t.Fatalf("Kinds()[%d] = %v", i, k)
+		}
+		names[k.String()] = true
+	}
+	if !strings.HasPrefix((lastKind + 1).String(), "Kind(") {
+		t.Fatalf("Kind %d after lastKind has a name: lastKind is stale", lastKind+1)
+	}
+	n := 0
+	for range Kinds() {
+		n++
+		break
+	}
+	if n != 1 {
+		t.Fatalf("break after %d kinds", n)
 	}
 }

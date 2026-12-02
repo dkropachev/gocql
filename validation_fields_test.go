@@ -55,6 +55,7 @@ var documentedValidationFields = []string{
 	"decoder",
 	"dialect",
 	"options",
+	"ref",
 	"type",
 }
 

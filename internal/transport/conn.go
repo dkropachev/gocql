@@ -1735,6 +1735,10 @@ type InternalStartupReporter interface{ InternalUpdateStartupOptions(map[string]
 
 type poolOwner interface{ InternalNotifyReservationChanged() }
 
+// orphanCounter is a connection's owner that counts the streams the
+// connection orphans, such as a host pool counting them for its host.
+type orphanCounter interface{ InternalCountOrphan() }
+
 type InternalConnectionPoolPolicy struct {
 	InternalDisableShardAware bool
 	InternalMaxExcessRate     float32

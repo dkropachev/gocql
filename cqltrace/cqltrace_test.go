@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/retry"
 )
@@ -145,7 +146,7 @@ func TestSettle(t *testing.T) {
 			return events(counts[i]), nil
 		}, calls
 	}
-	fast := Fetcher{Settle: time.Millisecond}
+	fast := Fetcher{Settle: cql.Some(time.Millisecond)}
 	// bounded keeps a settle loop that never settles from hanging the suite.
 	bounded := func(t *testing.T) context.Context {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -174,10 +175,10 @@ func TestSettle(t *testing.T) {
 			t.Fatalf("err %v, settled %v, events %d, reads %d", err, info.Settled, len(info.Events), *calls)
 		}
 	})
-	t.Run("Negative", func(t *testing.T) {
+	t.Run("Off", func(t *testing.T) {
 		info := Info{Events: events(1)}
 		read, calls := reads(5)
-		if err := (Fetcher{Settle: -1}).settle(bounded(t), &info, read); err != nil || info.Settled || *calls != 0 {
+		if err := (Fetcher{Settle: config.Off()}).settle(bounded(t), &info, read); err != nil || info.Settled || *calls != 0 {
 			t.Fatalf("err %v, settled %v, reads %d", err, info.Settled, *calls)
 		}
 	})
@@ -246,7 +247,7 @@ func TestFetchReadiness(t *testing.T) {
 			return make([]Event, n), nil
 		}, calls
 	}
-	fast := Fetcher{Poll: time.Millisecond, Settle: time.Millisecond}
+	fast := Fetcher{Poll: cql.Some(time.Millisecond), Settle: cql.Some(time.Millisecond)}
 	id := cql.RandomUUID()
 	bounded := func(t *testing.T) context.Context {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -292,7 +293,7 @@ func TestFetchReadiness(t *testing.T) {
 		readSession, _ := reader(sessionRead{row: notYet, found: true})
 		readEvents, _ := events(0)
 		f := fast
-		f.MaxWait = 20 * time.Millisecond
+		f.MaxWait = cql.Some(20 * time.Millisecond)
 		start := time.Now()
 		info, err := f.fetch(context.Background(), cql.CQLTraceRef{ID: id}, readSession, readEvents)
 		if !errors.Is(err, ErrNotReady) || !errors.Is(err, context.DeadlineExceeded) {
@@ -304,8 +305,8 @@ func TestFetchReadiness(t *testing.T) {
 		if info.Ref.ID != id {
 			t.Fatalf("info %+v", info)
 		}
-		// A negative MaxWait leaves ctx alone to bound the wait.
-		f.MaxWait = -1
+		// MaxWait off leaves ctx alone to bound the wait.
+		f.MaxWait = config.Off()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 		defer cancel()
 		if _, err := f.fetch(ctx, cql.CQLTraceRef{ID: id}, readSession, readEvents); !errors.Is(err, ErrNotReady) || ctx.Err() == nil {
@@ -338,12 +339,63 @@ func TestFetchReadiness(t *testing.T) {
 			t.Fatalf("event read: err %v", err)
 		}
 	})
+	// A zero reference names no session: Fetch fails at once instead of
+	// polling until MaxWait passes.
+	t.Run("ZeroRef", func(t *testing.T) {
+		start := time.Now()
+		ref := cql.CQLTraceRef{Page: 1, Attempt: 2}
+		info, err := Fetch(context.Background(), nil, ref)
+		if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "ref" || info.Ref != ref {
+			t.Fatalf("err %v, info %+v", err, info)
+		}
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Fatalf("zero ref waited %v", elapsed)
+		}
+	})
 	t.Run("NilSession", func(t *testing.T) {
 		info, err := Fetch(context.Background(), nil, cql.CQLTraceRef{ID: id})
 		if _, ok := errors.AsType[*cql.ValidationError](err); !ok || info.Ref.ID != id {
 			t.Fatalf("err %v, info %+v", err, info)
 		}
 	})
+}
+
+// TestFetcherDurations checks that Fetch reads unset durations as their
+// defaults and config.Off() as off for MaxWait and Settle, and rejects a
+// negative duration and a Poll that is not positive by field name.
+func TestFetcherDurations(t *testing.T) {
+	ref := cql.CQLTraceRef{ID: cql.RandomUUID()}
+	for _, f := range []Fetcher{{}, {MaxWait: config.Off(), Settle: config.Off(), Poll: cql.Some(time.Millisecond)}, {MaxWait: cql.Some(time.Second), Settle: cql.Some(time.Second)}} {
+		if err := f.check(ref); err != nil {
+			t.Errorf("%+v: %v", f, err)
+		}
+	}
+	for field, f := range map[string]Fetcher{
+		"MaxWait": {MaxWait: cql.Some(-time.Second)},
+		"Settle":  {Settle: cql.Some(-time.Second)},
+		"Poll":    {Poll: config.Off()},
+	} {
+		info, err := f.Fetch(context.Background(), nil, ref)
+		if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != field || info.Ref != ref {
+			t.Errorf("%s: err %v, info %+v", field, err, info)
+		}
+	}
+	if err := (Fetcher{Poll: cql.Some(-time.Second)}).check(ref); err == nil {
+		t.Error("negative Poll accepted")
+	}
+}
+
+// TestFetchAllZeroRef checks that FetchAll fails a zero reference's slot at
+// once, as Fetch fails it, and reads the others.
+func TestFetchAllZeroRef(t *testing.T) {
+	refs := []cql.CQLTraceRef{{Attempt: 1}, {Attempt: 2}}
+	infos, err := FetchAll(context.Background(), nil, refs)
+	if len(infos) != 2 || infos[0].Ref != refs[0] || infos[1].Ref != refs[1] {
+		t.Fatalf("infos %+v", infos)
+	}
+	if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "ref" {
+		t.Fatalf("err %v", err)
+	}
 }
 
 func TestFetchAll(t *testing.T) {
@@ -380,7 +432,7 @@ func TestFetchAll(t *testing.T) {
 	if infos, err := FetchAll(context.Background(), nil, nil); len(infos) != 0 || err != nil {
 		t.Fatalf("FetchAll with no refs: %v, %v", infos, err)
 	}
-	if infos, err := (Fetcher{Settle: -1}).FetchAll(context.Background(), nil, []cql.CQLTraceRef{}); len(infos) != 0 || err != nil {
+	if infos, err := (Fetcher{Settle: config.Off()}).FetchAll(context.Background(), nil, []cql.CQLTraceRef{}); len(infos) != 0 || err != nil {
 		t.Fatalf("Fetcher.FetchAll with no refs: %v, %v", infos, err)
 	}
 }

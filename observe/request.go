@@ -213,6 +213,20 @@ type RequestEvent struct {
 	// metrics.Snapshot.Pages is a cumulative uint64 counter.
 	Pages int
 	// Kind is cqlerr.KindOf(Err), the kind the session's metrics count the
-	// error under, and cqlerr.KindUnknown when Err is nil.
+	// error under, and cqlerr.KindUnknown when Err is nil. Outcome tells a
+	// success from an error the driver does not classify.
 	Kind cqlerr.Kind
+}
+
+// Outcome names how the request ended, for a metrics label: "ok" when Err
+// is nil, otherwise Kind.String(), so that a success and an unclassified
+// error, both KindUnknown, get different labels.
+func (e RequestEvent) Outcome() string { return outcome(e.Err, e.Kind) }
+
+// outcome is "ok" for a nil err, otherwise kind's name.
+func outcome(err error, kind cqlerr.Kind) string {
+	if err == nil {
+		return "ok"
+	}
+	return kind.String()
 }
