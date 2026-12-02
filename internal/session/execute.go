@@ -16,6 +16,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	"github.com/scylladb/gocql/v2/internal/binding"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/codec"
 	cqltype "github.com/scylladb/gocql/v2/internal/cqltype"
@@ -1012,18 +1013,49 @@ func Run[R any](ctx context.Context, s *implCluster.Core, b *Bound[R], options C
 }
 
 func (rt *InternalSessionRuntime) run[R any](ctx context.Context, b *Bound[R], options CompiledOptions) (Rows[R], error) {
+	return rt.runFrom(ctx, b, cql.PageState{}, options)
+}
+
+// RunFrom executes b on s from state, a continuation state or the start
+// state, and returns an iterator over its rows from that page on, as Run
+// does. The caller handles a complete state, which has no rows to fetch.
+func RunFrom[R any](ctx context.Context, s *implCluster.Core, b *Bound[R], state cql.PageState, options CompiledOptions) (Rows[R], error) {
+	rows, err := runtimeOf(s).runFrom(ctx, b, state, options)
+	if err != nil && b != nil {
+		runtimeOf(s).describeStatement(err, &b.privateStorage.InternalRequest)
+	}
+	return rows, err
+}
+
+func (rt *InternalSessionRuntime) runFrom[R any](ctx context.Context, b *Bound[R], state cql.PageState, options CompiledOptions) (Rows[R], error) {
+	if state.More() {
+		// The token may come from an untrusted client; one larger than the
+		// session keeps for its own executions is refused before it is sent.
+		if limit := rt.config.Limits.MaxPagingStateBytes; limit > 0 && int64(len(cqltype.PageToken(state))) > limit {
+			return Rows[R]{}, notSent(fmt.Errorf("%w: page state token of %d bytes is over the %d-byte limit", cqlerr.ErrPagingStateLimit, len(cqltype.PageToken(state)), limit))
+		}
+	}
 	runctx, cancel, request, err := rt.admit(ctx, b, options)
 	if err != nil {
 		return Rows[R]{}, err
 	}
-	response, err := rt.executePage(runctx, request, cql.PageState{})
+	response, err := rt.executePage(runctx, request, state)
 	if err != nil {
 		cancel()
 		request.InternalLogical.InternalFinish(InternalExecutionErrorResult(err), err)
 		request.InternalLogical.releaseInput()
 		return Rows[R]{}, err
 	}
-	return rt.newRowsFromResponse(runctx, cancel, b, request, response)
+	rows, err := rt.newRowsFromResponse(runctx, cancel, b, request, response)
+	if err == nil && state.More() {
+		// The rows are not yet the caller's, so nothing else reads them.
+		impl := rows.impl
+		impl.privateStorage.pageState = state
+		if err := impl.privateStorage.history.InternalAdd(state); err != nil && impl.privateStorage.nextErr == nil {
+			impl.privateStorage.nextErr = err
+		}
+	}
+	return rows, err
 }
 
 func (rt *InternalSessionRuntime) newRowsFromResponse[R any](runctx context.Context, cancel context.CancelFunc, b *Bound[R], request *InternalExecutionRequest, response *transport.InternalResponsePage) (Rows[R], error) {
@@ -1184,8 +1216,8 @@ func (rt *InternalSessionRuntime) exec[R any](ctx context.Context, b *Bound[R], 
 		rt.describeStatement(err, &b.privateStorage.InternalRequest)
 		return result, err
 	}
-	if src, ok := b.privateStorage.InternalRequest.InternalSource.(preparedSource); ok && src.state.InternalColumns.Len() != 0 {
-		if err := rt.execColumns(&b.privateStorage.InternalRequest, options); err != nil {
+	if returnsRows(&b.privateStorage.InternalRequest) {
+		if err := rt.execColumns(&b.privateStorage.InternalRequest); err != nil {
 			return InternalExecutionErrorResult(err), err
 		}
 	}
@@ -1258,8 +1290,8 @@ func (rt *InternalSessionRuntime) applyPage(ctx context.Context, request *Intern
 		return false, InternalExecutionErrorResult(err), err
 	}
 	result := response.Result
-	var row cql.CASResult[cql.EmptyRow]
-	err = rt.decodeEach(ctx, response, codec.CASApplied, &InternalResultPlanCache[cql.CASResult[cql.EmptyRow]]{}, &row, nil, scratch)
+	var row cql.CASRow[cql.EmptyRow]
+	err = rt.decodeEach(ctx, response, codec.CASApplied, &InternalResultPlanCache[cql.CASRow[cql.EmptyRow]]{}, &row, nil, scratch)
 	response.Owner.Release()
 	switch {
 	case errors.Is(err, errStopEach):
@@ -1271,25 +1303,38 @@ func (rt *InternalSessionRuntime) applyPage(ctx context.Context, request *Intern
 	}
 }
 
-// execColumns rejects an Exec of a prepared statement whose prepare metadata
-// has result columns, such as a SELECT, before it is sent: Exec reads no
-// rows. A SERIAL or LOCAL_SERIAL read is sent anyway, since running one
-// completes the Paxos rounds in progress on its partition, and fails on its
-// result columns as before. It stays out of line, off Exec's path.
+// execColumns rejects an Exec of a statement that returns rows before it is
+// sent: a prepared statement whose prepare metadata has result columns, or
+// an unprepared one whose first word is SELECT. Exec reads no rows, and a
+// read sent anyway, even a SERIAL or LOCAL_SERIAL one run to complete the
+// Paxos rounds in progress on its partition, could only fail on its result
+// columns once the server had run it: One with a nil destination runs such
+// a read. It stays out of line, off Exec's path.
 //
 //go:noinline
-func (rt *InternalSessionRuntime) execColumns(request *InternalExecutionRequest, options CompiledOptions) error {
+func (rt *InternalSessionRuntime) execColumns(request *InternalExecutionRequest) error {
 	if rt.Closed() {
 		return nil // admission reports cqlerr.ErrClosed
 	}
-	var scratch InternalResolvedOptions
-	switch options.resolve(rt, &scratch).InternalProfile.Consistency {
-	case cql.ConsistencySerial, cql.ConsistencyLocalSerial:
-		return nil
-	}
-	err := notSent(cqltype.TypeValidation("Exec", "the statement returns result columns; read them with One, Each, All or Run"))
+	err := notSent(execRowsError())
 	rt.describeStatement(err, request)
 	return err
+}
+
+// returnsRows reports whether request is known to return rows: a prepared
+// statement whose prepare metadata has result columns, or CQL text whose
+// first word is SELECT.
+func returnsRows(request *InternalExecutionRequest) bool {
+	if src, ok := request.InternalSource.(preparedSource); ok {
+		return src.state.InternalColumns.Len() != 0
+	}
+	return binding.InternalFirstWordIs(request.statement, "SELECT")
+}
+
+// execRowsError is the error of an Exec of a statement that returns rows,
+// whether it is rejected before it is sent or its result has columns.
+func execRowsError() error {
+	return cqltype.TypeValidation("Exec", "the statement returns rows; read them with One, Each, All or Run, or run it for its effect alone with One(ctx, value, nil)")
 }
 
 // conditionalExec rejects an Exec of a statement known to be conditional
@@ -1587,7 +1632,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 		}
 		delayFired, closing = delayTimer.C, s.sessionDone()
 	}
-	aggregate := cql.Result{SpeculationSkipped: requestSpeculationSkip(request)}
+	aggregate := cql.Result{RequestID: request.InternalLogical.requestID(), SpeculationSkipped: requestSpeculationSkip(request)}
 	startedCount, active := 0, 0
 	// inflight lists the attempts started on goroutines whose outcome the
 	// loop has not received, so that an execution the context ends can

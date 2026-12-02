@@ -343,9 +343,9 @@ func (fullNameCodec) Decode(r cql.ValueReader) (FullName, error) {
 	return FullName{FirstName: names[0], LastName: names[1]}, nil
 }
 func (fullNameCodec) Clone(n FullName) FullName { return n }
-func cassandraCASPrepared[R any](t testing.TB, s *gocql.Session, stmt string, decoder cql.RowDecoder[R]) *gocql.Prepared[[]cql.Value, cql.CASResult[R]] {
+func cassandraCASPrepared[R any](t testing.TB, s *gocql.Session, stmt string, decoder cql.RowDecoder[R]) *gocql.Prepared[[]cql.Value, cql.CASRow[R]] {
 	t.Helper()
-	return cassandraPrepared(t, s, cql.Statement[[]cql.Value, cql.CASResult[R]]{CQL: stmt, Params: cql.DynamicParams, Rows: cql.CASRows(decoder)})
+	return cassandraPrepared(t, s, cql.Statement[[]cql.Value, cql.CASRow[R]]{CQL: stmt, Params: cql.DynamicParams, Rows: cql.CASDecoder(decoder)})
 }
 
 func cassandraUUID(text string) cql.UUID {

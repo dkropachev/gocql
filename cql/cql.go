@@ -103,7 +103,7 @@
 //	two decoders side by side                 PairRows (ExamplePairRows)
 //	a row checked or computed from another    ConvertRows (ExampleConvertRows)
 //	rows into reused storage                  StreamRowOf with Session.PrepareStream
-//	a conditional write's outcome             CASRows, or Apply for applied alone
+//	a conditional write's outcome             CASDecoder, or Apply for applied alone
 //
 // RowOf, ParamsOf and StreamRowOf never fail: a struct they cannot map, an
 // option they do not apply, or a `codec=` tag they cannot resolve makes the

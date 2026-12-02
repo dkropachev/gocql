@@ -102,10 +102,10 @@ func TestStructMapping(t *testing.T) {
 	// a conditional batch.
 	t.Run("Conditional", func(t *testing.T) {
 		ctx, f := newSMFixture(t)
-		insertPrepared, err := f.session.Prepare(ctx, cql.Statement[smRecord, cql.CASResult[smRecord]]{
+		insertPrepared, err := f.session.Prepare(ctx, cql.Statement[smRecord, cql.CASRow[smRecord]]{
 			CQL:    "INSERT INTO " + f.table + " (" + smColumns + ") VALUES (?" + repeatMarkers(21) + ") IF NOT EXISTS",
 			Params: cql.ParamsOf[smRecord](smAttrs),
-			Rows:   cql.CASRows(cql.RowOf[smRecord](smAttrs)),
+			Rows:   cql.CASDecoder(cql.RowOf[smRecord](smAttrs)),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -116,7 +116,7 @@ func TestStructMapping(t *testing.T) {
 		}
 		defer insert.Close()
 		r := smRecordAt(7, 0)
-		var result cql.CASResult[smRecord]
+		var result cql.CASRow[smRecord]
 		if ok, _, err := insert.One(ctx, r, &result); err != nil || !ok || !result.Applied {
 			skipIfTabletsReject(t, err)
 			t.Fatal("first insert:", ok, err, result.Applied)
@@ -134,8 +134,8 @@ func TestStructMapping(t *testing.T) {
 			Name   string
 			Big    int64
 		}
-		updateRows := cql.CASRows(cql.RowOf[smRecord](smAttrs))
-		updatePrepared, err := f.session.Prepare(ctx, cql.Statement[guard, cql.CASResult[smRecord]]{
+		updateRows := cql.CASDecoder(cql.RowOf[smRecord](smAttrs))
+		updatePrepared, err := f.session.Prepare(ctx, cql.Statement[guard, cql.CASRow[smRecord]]{
 			CQL:    "UPDATE " + f.table + " SET name = ? WHERE bucket = ? AND id = ? IF big = ?",
 			Params: cql.ParamsOf[guard](),
 			Rows:   updateRows,

@@ -29,7 +29,7 @@ type v2Adapter struct {
 	reads         [2]*g.Prepared[int32, row]
 	writes        [2]*g.Prepared[row, cql.EmptyRow]
 	streams       [2]*g.PreparedStream[int32, row]
-	lwt           *g.Prepared[lwtArgs, cql.CASResult[int32]]
+	lwt           *g.Prepared[lwtArgs, cql.CASRow[int32]]
 	lwtRead       *g.Prepared[int32, int32]
 	boundMetadata execopt.CompiledOptions // includes result metadata, as master's writes request
 }

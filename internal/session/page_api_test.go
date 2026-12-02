@@ -94,7 +94,7 @@ func TestPageAPI(t *testing.T) {
 		t.Run("CASMetadataAndEmptyPage", func(t *testing.T) {
 			boolean := cql.BooleanType
 			integer := cql.IntType
-			codec := cql.CASRows(cql.OneColumn(cql.Int32Codec))
+			codec := cql.CASDecoder(cql.OneColumn(cql.Int32Codec))
 			columns := cql.NewColumns(cql.ColumnSpec{Name: "[applied]", Type: boolean})
 			plan, err := codec.Compile(columns)
 			if err != nil {
@@ -102,7 +102,7 @@ func TestPageAPI(t *testing.T) {
 			}
 			chain, _ := wire.NewChain(wire.Borrow([]byte{0, 0, 0, 1, 1}))
 			reader := newRowReader(columns, chain, nil)
-			var result cql.CASResult[int32]
+			var result cql.CASRow[int32]
 			err = plan.DecodeInto(reader, &result)
 			if err != nil || !result.Applied || result.Previous.Set {
 				t.Fatal(result, err)
@@ -113,7 +113,7 @@ func TestPageAPI(t *testing.T) {
 				t.Fatal(err)
 			}
 			chain, _ = wire.NewChain(wire.Borrow([]byte{0, 0, 0, 1, 0, 0, 0, 0, 4, 0, 0, 0, 7}))
-			result = cql.CASResult[int32]{}
+			result = cql.CASRow[int32]{}
 			err = plan.DecodeInto(newRowReader(columns, chain, nil), &result)
 			if err != nil || result.Applied || !result.Previous.Set || result.Previous.Value != 7 {
 				t.Fatal(result, err)

@@ -3,10 +3,10 @@
 
 package cql
 
-// CASResult is a row of a conditional statement's result: Applied reports
+// CASRow is a row of a conditional statement's result: Applied reports
 // whether the statement applied, and Previous holds the existing row the server
 // returned with it, if any. Its zero value did not apply and holds no row.
-type CASResult[R any] struct { //nolint:govet // Applied first, as callers read it, not memory layout
+type CASRow[R any] struct { //nolint:govet // Applied first, as callers read it, not memory layout
 	// Applied reports whether the statement applied.
 	Applied bool
 	// Previous holds the existing row the server returned, if any. What the
@@ -32,7 +32,7 @@ type lenientRowDecoder[R any] interface {
 	compileLenient(columns Columns) (CompiledRow[R], error)
 }
 
-// CASRows decodes the [applied] column, and the existing row the server
+// CASDecoder decodes the [applied] column, and the existing row the server
 // returns with it, if any, with decoder into Previous. A nil decoder skips
 // those columns, so Previous is never set; CASApplied is that decoder.
 // It makes its statement conditional, so it decodes only an INSERT, UPDATE,
@@ -40,24 +40,24 @@ type lenientRowDecoder[R any] interface {
 // before it is sent. Prepare fails when the server's prepared metadata
 // lacks the leading boolean [applied] column; the existing row's columns,
 // which differ between outcomes, are checked against each result.
-func CASRows[R any](decoder RowDecoder[R]) RowDecoder[CASResult[R]] {
+func CASDecoder[R any](decoder RowDecoder[R]) RowDecoder[CASRow[R]] {
 	return casRows[R]{decoder: decoder}
 }
 
 // CASApplied decodes only the [applied] column of a conditional statement's
-// result, skipping the existing row: it is CASRows[EmptyRow](nil). The driver
+// result, skipping the existing row: it is CASDecoder[EmptyRow](nil). The driver
 // does not read this variable; it uses its own copy, so reassigning it
 // changes only code that reads it.
-var CASApplied RowDecoder[CASResult[EmptyRow]] = casApplied
+var CASApplied RowDecoder[CASRow[EmptyRow]] = casApplied
 
 // casApplied is the driver's own CASApplied.
-var casApplied = CASRows[EmptyRow](nil)
+var casApplied = CASDecoder[EmptyRow](nil)
 
-// conditionalRows marks a CASRows decoder, which makes a statement of
+// conditionalRows marks a CASDecoder decoder, which makes a statement of
 // UnknownStatement conditional.
 func (casRows[R]) conditionalRows() {}
 
-func (c casRows[R]) Compile(columns Columns) (CompiledRow[CASResult[R]], error) {
+func (c casRows[R]) Compile(columns Columns) (CompiledRow[CASRow[R]], error) {
 	first, ok := columns.At(0)
 	if !ok || first.Name != "[applied]" {
 		return nil, typeValidation("CAS result", "first column must be [applied]")
@@ -84,11 +84,11 @@ func (c casRows[R]) Compile(columns Columns) (CompiledRow[CASResult[R]], error) 
 	}
 	return p, nil
 }
-func (p compiledCASRow[R]) DecodeInto(reader *RowReader, dst *CASResult[R]) error {
+func (p compiledCASRow[R]) DecodeInto(reader *RowReader, dst *CASRow[R]) error {
 	if dst == nil {
 		return typeValidation("destination", "nil CAS destination")
 	}
-	*dst = CASResult[R]{}
+	*dst = CASRow[R]{}
 	at := reader.index
 	if err := readColumnInto(reader, builtinBool, &dst.Applied); err != nil {
 		column, _ := reader.columns.At(at)
@@ -119,7 +119,7 @@ func (p compiledCASRow[R]) DecodeInto(reader *RowReader, dst *CASResult[R]) erro
 	dst.Previous.Set = true
 	return nil
 }
-func (c casRows[R]) Clone(value CASResult[R]) CASResult[R] {
+func (c casRows[R]) Clone(value CASRow[R]) CASRow[R] {
 	if value.Previous.Set {
 		value.Previous.Value = c.decoder.Clone(value.Previous.Value)
 	}

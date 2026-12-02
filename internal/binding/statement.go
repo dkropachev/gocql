@@ -164,7 +164,7 @@ func CheckSelectBuilt(text string, kind cql.StatementKind) error {
 }
 
 // ResolveKind returns the kind a statement of kind, text and row decoder
-// executes as. A statement decoded with cql.CASRows, or whose text is an
+// executes as. A statement decoded with cql.CASDecoder, or whose text is an
 // INSERT, UPDATE, DELETE or BATCH with an IF outside quotes and comments, is
 // conditional; anything else is ordinary. An UnknownStatement takes that
 // inference; a ConditionalStatement stays one; an OrdinaryStatement the
@@ -173,14 +173,14 @@ func CheckSelectBuilt(text string, kind cql.StatementKind) error {
 // replicas and speculation a conditional statement must not have. Only an
 // INSERT, UPDATE, DELETE or BATCH can be conditional, so a statement of any
 // other text, a SELECT included, that is declared ConditionalStatement or
-// decoded with cql.CASRows is rejected with a ValidationError as well.
+// decoded with cql.CASDecoder is rejected with a ValidationError as well.
 // It scans the text once, so a prepared statement resolves at Prepare and an
 // unprepared one per call.
 func ResolveKind(kind cql.StatementKind, text string, rows any) (cql.StatementKind, error) {
 	casRows := codec.ConditionalRows(rows)
 	if kind == cql.ConditionalStatement || casRows {
 		if first := firstCQLWord(text); !conditionalVerb(first) {
-			reason := "a CASRows decoder"
+			reason := "a CASDecoder decoder"
 			if !casRows {
 				reason = "a ConditionalStatement kind"
 			}
@@ -195,7 +195,7 @@ func ResolveKind(kind cql.StatementKind, text string, rows any) (cql.StatementKi
 	case !conditional:
 		return cql.OrdinaryStatement, nil
 	case kind == cql.OrdinaryStatement:
-		return 0, cqltype.TypeValidation("statement kind", "an OrdinaryStatement with a CASRows decoder or an IF condition is conditional; declare it ConditionalStatement or leave it UnknownStatement")
+		return 0, cqltype.TypeValidation("statement kind", "an OrdinaryStatement with a CASDecoder decoder or an IF condition is conditional; declare it ConditionalStatement or leave it UnknownStatement")
 	default:
 		return cql.ConditionalStatement, nil
 	}

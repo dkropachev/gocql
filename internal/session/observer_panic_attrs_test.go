@@ -112,7 +112,7 @@ func TestObserverPanicAttributes(t *testing.T) {
 				panic(implCluster.HookAttempt)
 			},
 		}
-		b := runtimeQuery(t)
+		b := runtimeWrite(t)
 		defer b.Close()
 		if _, err := Exec(context.Background(), s, b, testOptions(withProfile(Options{Hooks: hooks}, &profile))); err != nil {
 			t.Fatal(err)
@@ -145,7 +145,7 @@ func TestObserverPanicAttributes(t *testing.T) {
 			AttemptEnd: func(context.Context, routing2.AttemptEvent) { panic(implCluster.HookAttemptEnd) },
 			Retry:      func(context.Context, observe.RetryEvent) { panic(implCluster.HookRetry) },
 		}
-		b := runtimeQuery(t)
+		b := runtimeWrite(t)
 		defer b.Close()
 		if _, err := Exec(context.Background(), s, b, testOptions(withProfile(Options{Hooks: hooks}, &profile))); err != nil {
 			t.Fatal(err)

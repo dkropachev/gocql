@@ -25,6 +25,15 @@ type Result struct {
 	// Node is the coordinator of the last completed attempt: its host ID,
 	// its location, and the address of the connection the attempt used.
 	Node
+	// RequestID identifies the execution within its session, as the
+	// RequestID of observe.RequestStart, routing.AttemptStart,
+	// retry.Attempt and cqlerr.AttemptFailure, and the request_id key of
+	// the driver's log records, name it, so that a Result can be matched
+	// with its hook spans and log records. Every page of an execution has
+	// the same one. It is zero for an execution the driver did not admit,
+	// such as one refused for an invalid argument or a closed session, and
+	// for the empty page RunPage returns for a complete PageState.
+	RequestID uint64
 	// Attempts is the number of attempts started, speculative ones included.
 	Attempts int
 	// AttemptLatency is the sum of the latencies of the completed
@@ -163,13 +172,13 @@ func (r Result) CustomPayloadValue(key string) ([]byte, bool) {
 
 // LogValue implements slog.LogValuer, so a log handler records a Result as
 // a group of its host (Address), host_id, attempts, attempt_latency and
-// fetched_rows; dc (Datacenter), rack, achieved_consistency and
+// fetched_rows; request_id, dc (Datacenter), rack, achieved_consistency and
 // speculation_skipped only when set;
 // and warnings and trace_ids, the IDs of CQLTraces, only when present. The
 // custom payload, which may carry application data, is left out; log
 // CustomPayload explicitly when it is safe to.
 func (r Result) LogValue() slog.Value {
-	attrs := make([]slog.Attr, 0, 11)
+	attrs := make([]slog.Attr, 0, 12)
 	attrs = append(attrs,
 		slog.String("host", r.Address),
 		slog.String("host_id", r.HostID.String()),
@@ -177,6 +186,9 @@ func (r Result) LogValue() slog.Value {
 		slog.Duration("attempt_latency", r.AttemptLatency),
 		slog.Int64("fetched_rows", r.FetchedRows),
 	)
+	if r.RequestID != 0 {
+		attrs = append(attrs, slog.Uint64("request_id", r.RequestID))
+	}
 	if r.Datacenter != "" {
 		attrs = append(attrs, slog.String("dc", r.Datacenter))
 	}
@@ -261,6 +273,9 @@ func cloneResult(result Result) Result {
 }
 func mergeResult(dst *Result, src Result) {
 	dst.Node = src.Node
+	if src.RequestID != 0 {
+		dst.RequestID = src.RequestID
+	}
 	dst.Attempts += src.Attempts
 	dst.AttemptLatency += src.AttemptLatency
 	dst.FetchedRows += src.FetchedRows
@@ -284,10 +299,10 @@ func mergeResult(dst *Result, src Result) {
 // the driver sends it back unchanged and does not check where it came from.
 // It may reveal partition and clustering key values of the rows around the
 // page boundary. Before handing a token to an untrusted client, for example as
-// a cursor in a web API, authenticate it (an HMAC over the token and the
-// statement it belongs to) or encrypt it, and verify it before
-// ParsePageState; a client could otherwise read key values from it or
-// forge one to resume another query's paging. A token resumes the same
+// a cursor in a web API, authenticate it, with SealedCursor and
+// OpenPageState, which bind it to the statement and user it belongs to, or
+// encrypt it; a client could otherwise read key values from it or forge
+// one to resume another query's paging. A token resumes the same
 // statement with the same parameters on any session of the same cluster and
 // protocol version. RunPage rejects a token longer than the session's paging
 // state size limit (config.Limits.MaxPagingStateBytes) with an error
@@ -396,7 +411,7 @@ func (p PageState) MarshalText() ([]byte, error) {
 // ParsePageState reads back: the start state is the empty string, and a
 // complete state round-trips as complete, so a client that sends it back
 // gets an empty, complete page from RunPage. The cursor carries the server's
-// token: authenticate or encrypt it before an untrusted client sees it.
+// token: hand an untrusted client SealedCursor instead.
 func (p PageState) Cursor() string {
 	text, _ := p.MarshalText()
 	return string(text)

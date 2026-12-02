@@ -19,7 +19,7 @@ type lwtArgs struct{ V, K, Cur int32 }
 
 var lwtParams = cql.Params(cql.ParamAt(0, cql.Int32Codec, func(a lwtArgs) int32 { return a.V }), cql.ParamAt(1, cql.Int32Codec, func(a lwtArgs) int32 { return a.K }), cql.ParamAt(2, cql.Int32Codec, func(a lwtArgs) int32 { return a.Cur }))
 var lwtValue = cql.RowWithReset(func(*int32) {}, cql.Column("v", cql.Int32Codec, func(v *int32) *int32 { return v }))
-var lwtRows = cql.CASRows(lwtValue)
+var lwtRows = cql.CASDecoder(lwtValue)
 
 // v2Case is the per-worker state of a case: an owned output row and a row
 // validator whose method value is bound once.
@@ -42,12 +42,12 @@ func (c *v2Case) drain(src rowSource, limit int32) error {
 	return nil
 }
 
-func (a *v2Adapter) lwtPrepared() (*g.Prepared[lwtArgs, cql.CASResult[int32]], *g.Prepared[int32, int32], error) {
+func (a *v2Adapter) lwtPrepared() (*g.Prepared[lwtArgs, cql.CASRow[int32]], *g.Prepared[int32, int32], error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	ctx := context.Background()
 	if a.lwt == nil {
-		p, err := a.s.Prepare(ctx, cql.Statement[lwtArgs, cql.CASResult[int32]]{CQL: lwtUpdate, Params: lwtParams, Rows: lwtRows})
+		p, err := a.s.Prepare(ctx, cql.Statement[lwtArgs, cql.CASRow[int32]]{CQL: lwtUpdate, Params: lwtParams, Rows: lwtRows})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -399,7 +399,7 @@ func (c *v2Case) lwt(id, n int) (op, error) {
 	if err != nil {
 		return nil, err
 	}
-	var result cql.CASResult[int32]
+	var result cql.CASRow[int32]
 	next := 0
 	return func(ctx context.Context, _ uint64) error {
 		j := next % lwtKeysPerWorker

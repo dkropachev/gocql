@@ -18,7 +18,7 @@ import (
 func TestEndHooks(t *testing.T) {
 	s, _, peers := runtimeTestSession(t, 1)
 	go serveLoopback(peers[0], func([]byte) []byte { return loopbackOverloaded }, nil)
-	b := runtimeQuery(t)
+	b := runtimeWrite(t)
 	defer b.Close()
 	ctx := context.WithValue(context.Background(), observerCtxKey{}, "caller")
 	type ended struct {

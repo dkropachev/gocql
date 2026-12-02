@@ -145,14 +145,14 @@ func TestCASBatchRows(t *testing.T) {
 	if batch.Len() != 2 || batch.Size() == 0 {
 		t.Fatalf("batch of 2 members: Len %d, Size %d", batch.Len(), batch.Size())
 	}
-	rows, err := batch.RunConditional(ctx, cql.CASRows(cql.OneColumn(cql.BytesViewCodec)))
+	rows, err := batch.RunConditional(ctx, cql.CASDecoder(cql.OneColumn(cql.BytesViewCodec)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = rows.Close() }()
 	wantColumns(t, "CASBatchRows.Columns", rows.Columns(),
 		cql.ColumnSpec{Keyspace: "ks", Table: "tbl", Name: "[applied]", Type: cql.BooleanType}, gridValueColumn)
-	var dst cql.CASResult[cql.Bytes]
+	var dst cql.CASRow[cql.Bytes]
 	if !rows.NextInto(&dst) {
 		t.Fatal(rows.Err())
 	}
@@ -167,7 +167,7 @@ func TestCASBatchRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var second, end cql.CASResult[cql.Bytes]
+	var second, end cql.CASRow[cql.Bytes]
 	if !rows.NextInto(&second) || rows.NextInto(&end) {
 		t.Fatal("want exactly two rows", rows.Err())
 	}
@@ -268,7 +268,7 @@ func TestCursorAll(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		rows, err := batch.RunConditional(ctx, cql.CASRows(cql.OneColumn(cql.BytesViewCodec)))
+		rows, err := batch.RunConditional(ctx, cql.CASDecoder(cql.OneColumn(cql.BytesViewCodec)))
 		if err != nil {
 			t.Fatal(err)
 		}

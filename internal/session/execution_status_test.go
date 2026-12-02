@@ -290,7 +290,7 @@ func TestExecutionStatusRefused(t *testing.T) {
 			if err := InternalAddBound(&batch, s, runtimeQuery(t)); err != nil {
 				t.Fatal(err)
 			}
-			_, err := InternalWrapSession(s).RunConditionalBatch(ctx, &batch, cql.CASRows[cql.EmptyRow](cql.Row[cql.EmptyRow]()), CompiledOptions{})
+			_, err := InternalWrapSession(s).RunConditionalBatch(ctx, &batch, cql.CASDecoder[cql.EmptyRow](cql.Row[cql.EmptyRow]()), CompiledOptions{})
 			return err
 		}, nil},
 		{"ClosedPreparedQuery", func(t *testing.T) error {
@@ -315,7 +315,7 @@ func TestExecutionStatusRefused(t *testing.T) {
 		{"ClosedSession", func(t *testing.T) error {
 			s, _, _ := runtimeTestSession(t, 1)
 			s.Close()
-			bound := runtimeQuery(t)
+			bound := runtimeWrite(t)
 			defer bound.Close()
 			_, err := Exec(ctx, s, bound, CompiledOptions{})
 			return err

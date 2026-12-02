@@ -154,3 +154,48 @@ func TestCompletePageStateChecks(t *testing.T) {
 	page, err = p.RunPage(ctx, gridKey, done, 2)
 	check("Prepared, closed session", page, err, cqlerr.ErrClosed)
 }
+
+// TestRowsStateRunFrom checks that Rows.State names the page being read and
+// that Prepared.RunFrom resumes Run's rows from it, reading that page again:
+// a scan that checkpoints Rows.State skips no row. A sealed cursor carries
+// the state through an untrusted client.
+func TestRowsStateRunFrom(t *testing.T) {
+	f := newLifetimeFixture(t)
+	rows, err := f.p.Run(f.ctx, gridKey, f.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row []byte
+	var got string
+	var checkpoint cql.PageState
+	for rows.NextInto(&row) {
+		got += string(row)
+		if string(row) == "c" {
+			checkpoint = rows.State()
+		} else if !rows.State().IsZero() {
+			t.Fatalf("State on the first page = %v, want start", rows.State())
+		}
+	}
+	if err := rows.Close(); err != nil || got != "abc" || !checkpoint.More() || !rows.State().Complete() {
+		t.Fatalf("Run read %q, %v; checkpoint %v, final State %v", got, err, checkpoint, rows.State())
+	}
+	key := []byte("0123456789abcdef0123456789abcdef")
+	resume, err := cql.OpenPageState(key, checkpoint.SealedCursor(key, []byte(gridSelect().CQL)), []byte(gridSelect().CQL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err = f.p.RunFrom(f.ctx, gridKey, resume, f.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = ""
+	for rows.NextInto(&row) {
+		got += string(row)
+	}
+	if err := rows.Close(); err != nil || got != "c" {
+		t.Fatalf("RunFrom read %q, %v; want c", got, err)
+	}
+	if state := (Rows[[]byte]{}).State(); !state.Complete() {
+		t.Fatalf("zero Rows State = %v, want complete", state)
+	}
+}

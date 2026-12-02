@@ -109,7 +109,7 @@ func TestBuiltinPlansManageDestination(t *testing.T) {
 		{"row", func() (bool, error) { return manages(cql.Row(field), one) }},
 		{"row into", func() (bool, error) { return manages(cql.RowWithReset(func(*row) {}, field), one) }},
 		{"paired", func() (bool, error) { return manages(cql.PairRows(single, single), two) }},
-		{"CAS", func() (bool, error) { return manages(cql.CASRows(cql.Row(field)), cas) }},
+		{"CAS", func() (bool, error) { return manages(cql.CASDecoder(cql.Row(field)), cas) }},
 		{"dynamic", func() (bool, error) { return manages(cql.DynamicRows, one) }},
 		{"exec rows", func() (bool, error) { return manages[cql.EmptyRow](execRowsDecoder{}, two) }},
 	}
@@ -178,7 +178,7 @@ func TestBuiltinPlansClearStaleRow(t *testing.T) {
 		})
 	})
 	t.Run("CAS", func(t *testing.T) {
-		clearsStaleRow(t, cql.CASRows(cql.Row(field)), cas, casRows, func(r *cql.CASResult[row]) {
+		clearsStaleRow(t, cql.CASDecoder(cql.Row(field)), cas, casRows, func(r *cql.CASRow[row]) {
 			r.Applied = true
 			stale(&r.Previous.Value)
 		})

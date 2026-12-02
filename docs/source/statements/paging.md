@@ -67,6 +67,15 @@ as `execopt.Options{PageSize: cql.Unpaged}`, sends no page size, so the
 server returns the whole result in one response; `Prefetch` is then ignored,
 since there is no next page. Keep it for small results. Check iteration errors and close all delivered pages.
 
+`rows.State()` is the state at the start of the page `Rows` is reading, and
+stays valid after an error and after `Close`; `prepared.RunFrom(ctx,
+parameters, state)` returns `Rows` that start at that page and prefetch as
+`Run` does. A long scan that checkpoints `rows.State()` resumes after an
+error or a restart without skipping a row; the rows of the page it was
+reading are read again, so make their processing
+idempotent. Running the statement again from the start would read every row
+again.
+
 `Rows`, `Each` and `All` prefetch by default: while you read one page, the
 next is requested, so one page is in flight. `execopt.Options{Prefetch:
 cql.Some(false)}` requests each page only when the previous one is read.
@@ -85,7 +94,13 @@ through JSON or a URL; the text form is unpadded URL-safe base64. The start
 state encodes as empty, and empty input decodes to it, so a request without a
 cursor starts paging. Both carry
 the server token, so authenticate them as the `cql.PageState` doc describes
-before trusting one from a client. `state.Cursor()` returns the text form as
+before trusting one from a client: `state.SealedCursor(key, bind...)` returns
+a cursor signed with HMAC-SHA256 under a secret key of at least 16 bytes and
+over the `bind` values, such as the statement's CQL and the user the cursor
+was issued to, and `cql.OpenPageState(key, cursor, bind...)` verifies it,
+rejecting a forged or changed cursor, or one issued for other bind values,
+with a `cql.ValidationError`. Sealing authenticates the cursor but does not
+encrypt it. `state.Cursor()` returns the text form as
 a string and `cql.ParsePageState(cursor)` decodes it in one call. The raw server token is not exported: it cannot tell
 the start from completion, so a cursor built from it alone would restart a
 finished query. Use `More()` and `Complete()` to tell the states apart, and

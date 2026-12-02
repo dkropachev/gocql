@@ -205,7 +205,7 @@ func encodeValueRow(cols Columns, values []Value) (wire.Chain, error) {
 //	}
 //
 // Given a Statement or StreamStatement, it checks its Params and Rows. It
-// looks inside the package's wrappers, CASRows, PairRows, PairParams,
+// looks inside the package's wrappers, CASDecoder, PairRows, PairParams,
 // ConvertRows and ConvertParams, the fields of Params, Row, RowWithReset,
 // StreamRow and StreamRowWithReset and the codecs of TupleCodec, UDTCodec,
 // TupleEncoder, UDTEncoder, TupleDecoder, UDTDecoder, StreamTuple and

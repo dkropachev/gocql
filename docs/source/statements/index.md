@@ -72,10 +72,10 @@ settings where zero is meaningful. It carries consistency, paging, tracing,
 custom payload, idempotence and host/shard targeting. The driver classifies
 each statement as ordinary or conditional; conditional requests send no
 client timestamp, keep a fixed replica order and cannot speculate. A
-statement is conditional when its rows decode through `cql.CASRows` or its
+statement is conditional when its rows decode through `cql.CASDecoder` or its
 CQL is an INSERT, UPDATE, DELETE or BATCH with an `IF` condition, and
 ordinary otherwise; a SELECT or other statement that cannot be conditional
-decoded with `cql.CASRows` is rejected before it is sent. The kind is an
+decoded with `cql.CASDecoder` is rejected before it is sent. The kind is an
 output, reported as `PreparedInfo.StatementKind` and `retry.Attempt.Routing.StatementKind`.
 Server-confirmed conditional metadata takes precedence. `Statement.Idempotent`
 marks a statement safe to run more than once, for speculation and
@@ -119,7 +119,7 @@ for `SELECT id, name, writetime(name)`, the right side takes the trailing column
 
 `cql.CheckMapping(m)` reports a struct mapping's own error, such as a bad
 tag or a `CQLFields` method that no longer matches the struct's tags, without
-a cluster; it looks inside `CASRows`, `PairRows`, `PairParams`,
+a cluster; it looks inside `CASDecoder`, `PairRows`, `PairParams`,
 `ConvertRows` and `ConvertParams`, and returns nil for a custom decoder.
 
 ```{toctree}
@@ -146,6 +146,18 @@ name. A batch cannot name its values, so `Batch.AddUnprepared` needs
 `WithBindMarkers` for a mapping by name, as every call does for a Go type
 without a default; either fails before it is sent. `cql.ParamsOf` with
 `cql.ByPosition()` is positional, so a batch needs no markers for it.
+
+The default type of an integer follows its Go width: `int8` is tinyint,
+`int16` smallint, `int32` int and `int64` bigint. Go `int` has no default,
+since its width is the platform's and the column may be an int or a bigint:
+a field of `int`, or of a slice, map or pointer of one, fails before anything
+is sent. Use the Go type of the column's width, or set `WithBindMarkers`.
+Only the server checks an inferred type against its column, so an `int64`
+bound to an int column fails there, with an `InvalidQuery` error about value
+sizes; the driver adds the marker types it inferred to that error, such as
+"bind markers inferred as (bigint)". A prepared statement takes its marker
+types from the server and has neither problem.
+
 `Session.UnpreparedCommand(ctx, text)` runs text with nothing to bind and
 no result, such as DDL, without a statement value. They take at most one `execopt.CompiledOptions`,
 as the prepared calls do. Frequent statements should be prepared

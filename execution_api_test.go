@@ -504,7 +504,14 @@ func TestPreparedWith(t *testing.T) {
 		if err := call(); err != nil {
 			t.Fatalf("%s: %v", what, err)
 		}
-		requests := f.srv.sent()[before:]
+		// A prefetch of the previous call's next page can land after it
+		// returned; only first-page requests belong to this call.
+		var requests []gridRequest
+		for _, r := range f.srv.sent()[before:] {
+			if r.pageState == "" {
+				requests = append(requests, r)
+			}
+		}
 		if len(requests) == 0 || requests[0].consistency != want || requests[0].pageSize != wantPageSize {
 			t.Fatalf("%s sent %+v, want %v with page size %d", what, requests, want, wantPageSize)
 		}

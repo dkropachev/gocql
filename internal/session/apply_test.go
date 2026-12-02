@@ -105,9 +105,10 @@ func TestOneNilDestinationConditional(t *testing.T) {
 // TestExecRejectsResultColumns checks that Exec of a prepared statement
 // whose prepare metadata has result columns, as Cassandra and ScyllaDB
 // return for a SELECT, fails before anything is sent, through the Prepared
-// and a Query alike. A SERIAL read is still sent (see
-// TestExecSerialConsistencyReadIsNotRejectedUpFront), and an unprepared
-// statement, which has no prepare metadata, is not checked.
+// and a Query alike, at any consistency (see
+// TestExecSerialConsistencyReadIsRejectedUpFront). An unprepared statement,
+// which has no prepare metadata, is checked by its first word (see
+// TestExecUnpreparedSelectRejectedUpFront).
 func TestExecRejectsResultColumns(t *testing.T) {
 	s, _, peers := runtimeTestSession(t, 1)
 	defer s.Close()

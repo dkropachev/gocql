@@ -60,12 +60,12 @@ var (
 	// PreservesRowDestination holds func(plan any) bool.
 	PreservesRowDestination = NewSlot("cql.preservesRowDestination")
 	// ConditionalRows holds func(decoder any) bool: it reports whether
-	// decoder is a cql.CASRows decoder.
+	// decoder is a cql.CASDecoder decoder.
 	ConditionalRows = NewSlot("cql.conditionalRows")
 	// DynamicParams holds func(encoder any) bool: it reports whether
 	// encoder is cql.DynamicParams, whatever the variable now holds.
 	DynamicParams = NewSlot("cql.dynamicParams")
-	// CASApplied holds func() cql.RowDecoder[cql.CASResult[cql.EmptyRow]]:
+	// CASApplied holds func() cql.RowDecoder[cql.CASRow[cql.EmptyRow]]:
 	// the driver's own cql.CASApplied.
 	CASApplied = NewSlot("cql.casApplied")
 	// BuiltinCodec holds func(reflect.Type) any: the driver's own copy of the

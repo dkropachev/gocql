@@ -253,7 +253,7 @@ func TestErrorStatementPaths(t *testing.T) {
 		if err := batchTestQuery(t, s).AddToBatch(&batch, []byte(redactionSecret)); err != nil {
 			t.Fatal(err)
 		}
-		_, err := InternalWrapSession(s).RunConditionalBatch(ctx, &batch, cql.CASRows(cql.Row[cql.EmptyRow]()), CompiledOptions{})
+		_, err := InternalWrapSession(s).RunConditionalBatch(ctx, &batch, cql.CASDecoder(cql.Row[cql.EmptyRow]()), CompiledOptions{})
 		failure, ok := errors.AsType[*cqlerr.ExecutionError](err)
 		if !ok || failure.Statement != "INSERT INTO ks.t(v) VALUES(?)" || failure.BatchSize != 1 {
 			t.Fatalf("RunConditionalBatch of an ordinary batch = %v", err)

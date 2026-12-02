@@ -154,7 +154,7 @@ func TestExecResultWithError(t *testing.T) {
 		stream := typedTestReadRequest(t, conns[0], peers[0])
 		_, _ = peers[0].Write(tracedServerError(t, stream, cqlerr.CodeUnavailable, unavailableBody(), id))
 	}()
-	b := runtimeQuery(t)
+	b := runtimeWrite(t)
 	defer b.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

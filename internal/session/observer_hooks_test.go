@@ -44,7 +44,7 @@ func TestObserverHooks(t *testing.T) {
 	s, _, peers := runtimeTestSession(t, 1)
 	void := binary.BigEndian.AppendUint32(nil, 1)
 	go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
-	b := runtimeQuery(t)
+	b := runtimeWrite(t)
 	defer b.Close()
 	ctx := context.WithValue(context.Background(), observerCtxKey{}, "caller")
 
@@ -82,7 +82,7 @@ func TestAttemptFields(t *testing.T) {
 	s, conns, peers := runtimeTestSession(t, 1)
 	void := binary.BigEndian.AppendUint32(nil, 1)
 	go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
-	b := runtimeQuery(t)
+	b := runtimeWrite(t)
 	defer b.Close()
 	for _, general := range []bool{false, true} {
 		var start routing2.AttemptStart

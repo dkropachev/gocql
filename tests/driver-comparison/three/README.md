@@ -53,7 +53,7 @@ into reused owned storage first.
 | D point write, 1 KiB | 64 | MD1: reused template `Bind(...).Exec` | D1: reused `Worker.Exec` | RD1: `execute_unpaged(prepared, (k, 0, p))` |
 | E1 unlogged batch, 8 rows of one partition | 8 | ME1: `Batch` of 8 `pageWrite` | E1: 8 `AddToBatch` + `Batch.Exec` | RE1: reused `Batch` of 8 prepared statements |
 | E2 logged batch, 4 point rows | 64 | ME2 | E2 | RE2 |
-| F LWT `UPDATE ... IF v=?`, `LOCAL_SERIAL`, must apply | 64 | MF1: `ScanCAS` | F1: `Worker.One` into `CASResult` | RF1: `[applied]` of the first row |
+| F LWT `UPDATE ... IF v=?`, `LOCAL_SERIAL`, must apply | 64 | MF1: `ScanCAS` | F1: `Worker.One` into `CASRow` | RF1: `[applied]` of the first row |
 | G 50/50 point read/write | 64 | MG1 | G1 | RG1 |
 
 Workers and keys are those of the parent harness (`README-CASES.md`): B uses

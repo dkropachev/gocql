@@ -295,7 +295,7 @@ func TestExecution(t *testing.T) {
 						stream := typedTestReadRequest(t, conns[0], peers[0])
 						_, _ = peers[0].Write(typedTestResponse(t, 4, stream, []byte{0, 0, 0, frm.ResultKindVoid}))
 					}()
-					b := runtimeQuery(t)
+					b := runtimeWrite(t)
 					ctx, cancel := context.WithCancel(context.Background())
 					defer cancel()
 					done := make(chan error, 1)
@@ -364,7 +364,7 @@ func TestExecution(t *testing.T) {
 						<-reply
 						_, _ = peers[0].Write(typedTestResponse(t, 4, stream, []byte{0, 0, 0, frm.ResultKindVoid}))
 					}()
-					b := runtimeQuery(t)
+					b := runtimeWrite(t)
 					ctx, cancel := context.WithCancel(context.Background())
 					defer cancel()
 					done := make(chan error, 1)
@@ -438,14 +438,14 @@ func TestExecution(t *testing.T) {
 							}
 						}
 					}()
-					b := runtimeQuery(t)
+					b := runtimeWrite(t)
 					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 					defer cancel()
 					result, err := Exec(ctx, s, b, CompiledOptions{})
 					if err == nil || result.FetchedRows != tc.rows {
 						t.Fatalf("result = %+v, %v", result, err)
 					}
-					if tc.column && (!strings.Contains(err.Error(), "result columns require Run") || result.Attempts != len(tc.bodies)) {
+					if tc.column && (!strings.Contains(err.Error(), "or run it for its effect alone with One(ctx, value, nil)") || result.Attempts != len(tc.bodies)) {
 						t.Fatalf("paged column rejection changed: %+v, %v", result, err)
 					}
 					b.Close()
@@ -483,7 +483,7 @@ func TestExecution(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			b := runtimeQuery(t) // Exec must ignore this binding's Bytes row decoder.
+			b := runtimeWrite(t) // Exec must ignore this binding's Bytes row decoder.
 			observer := new(execVoidObserver)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()

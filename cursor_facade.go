@@ -86,6 +86,17 @@ func (r Rows[R]) CloneRow() (R, error) { return (implSession.Rows[R])(r).Clone()
 // fetched and the host that answered, as the one-shot calls return it.
 func (r Rows[R]) Result() cql.Result { return (implSession.Rows[R])(r).Info() }
 
+// State returns the paging state at the start of the page being read, which
+// Prepared.RunFrom or Prepared.RunPage resumes from. Rows prefetch whole
+// pages, so it is the state of the page a row came from, not of the row:
+// resuming from it reads again the rows of that page already returned, as
+// Page.State's whole-page rule describes. It is the start state while the
+// first page is read, or the state passed to RunFrom, and complete once
+// every row was read. It stays valid after an error and after Close, so a
+// scan that fails or stops can checkpoint it and resume where it was,
+// skipping no row. The zero Rows returns a complete state.
+func (r Rows[R]) State() cql.PageState { return (implSession.Rows[R])(r).State() }
+
 // CASBatchRows are the rows of a conditional batch sent with
 // Batch.RunConditional. Each row reports whether the batch applied, and
 // Applied reports it over all of them, which is the same rule on Cassandra and
@@ -103,14 +114,14 @@ type CASBatchRows[X any] implSession.CASBatchRows[X]
 // All returns an iterator over the remaining rows, as Rows.All does: with a
 // nil dst, each yielded row is an owned copy. Applied reports the outcome
 // before, during and after the loop, including after a break.
-func (r CASBatchRows[X]) All(dst *cql.CASResult[X]) iter.Seq2[*cql.CASResult[X], error] {
+func (r CASBatchRows[X]) All(dst *cql.CASRow[X]) iter.Seq2[*cql.CASRow[X], error] {
 	return (implSession.CASBatchRows[X])(r).All(dst)
 }
 
 // NextInto decodes the next row into dst, reporting whether one exists. A
 // false NextInto clears dst and a nil dst ends iteration with a
 // cql.ValidationError, as for Rows.NextInto.
-func (r CASBatchRows[X]) NextInto(dst *cql.CASResult[X]) bool {
+func (r CASBatchRows[X]) NextInto(dst *cql.CASRow[X]) bool {
 	return (implSession.CASBatchRows[X])(r).NextInto(dst)
 }
 
@@ -147,7 +158,7 @@ func (r CASBatchRows[X]) Retain() (*PageLease, error) {
 
 // CloneRow returns an owned copy of the current row, recursively detaching views.
 // With no current row it returns cqlerr.ErrNoCurrentRow.
-func (r CASBatchRows[X]) CloneRow() (cql.CASResult[X], error) {
+func (r CASBatchRows[X]) CloneRow() (cql.CASRow[X], error) {
 	return (implSession.CASBatchRows[X])(r).Clone()
 }
 

@@ -16,7 +16,7 @@ func TestStructMapping(t *testing.T) {
 	// ScyllaDB sends the previous row's columns whatever the outcome; all null,
 	// they decode as no previous row, so a struct with non-nullable fields
 	// still decodes the result.
-	t.Run("CASResult", func(t *testing.T) {
+	t.Run("CASRow", func(t *testing.T) {
 		type previous struct {
 			K int32
 			V string
@@ -26,11 +26,11 @@ func TestStructMapping(t *testing.T) {
 			ColumnSpec{Name: "k", Type: rowTestType(t, KindInt)},
 			ColumnSpec{Name: "v", Type: rowTestType(t, KindText)},
 		)
-		plan, err := CASRows(RowOf[previous]()).Compile(columns)
+		plan, err := CASDecoder(RowOf[previous]()).Compile(columns)
 		if err != nil {
 			t.Fatal(err)
 		}
-		decode := func(cells ...[]byte) (CASResult[previous], error) {
+		decode := func(cells ...[]byte) (CASRow[previous], error) {
 			var data []byte
 			for _, c := range cells {
 				data = append(data, c...)
@@ -65,7 +65,7 @@ func TestStructMapping(t *testing.T) {
 			t.Fatalf("not applied with null previous: %+v %v", got, err)
 		}
 	})
-	// CASApplied, CASRows with a nil decoder, decodes [applied] and skips
+	// CASApplied, CASDecoder with a nil decoder, decodes [applied] and skips
 	// the previous row's columns, null or not.
 	t.Run("CASApplied", func(t *testing.T) {
 		columns := NewColumns(
@@ -73,7 +73,7 @@ func TestStructMapping(t *testing.T) {
 			ColumnSpec{Name: "k", Type: rowTestType(t, KindInt)},
 			ColumnSpec{Name: "v", Type: rowTestType(t, KindText)},
 		)
-		for _, decoder := range []RowDecoder[CASResult[EmptyRow]]{CASApplied, CASRows[EmptyRow](nil)} {
+		for _, decoder := range []RowDecoder[CASRow[EmptyRow]]{CASApplied, CASDecoder[EmptyRow](nil)} {
 			for _, cols := range []Columns{columns, NewColumns(ColumnSpec{Name: "[applied]", Type: rowTestType(t, KindBoolean)})} {
 				plan, err := decoder.Compile(cols)
 				if err != nil {
@@ -120,7 +120,7 @@ func TestStructMapping(t *testing.T) {
 				Column("w", StringCodec, func(p *previous) *string { return &p.W }),
 			),
 		} {
-			plan, err := CASRows(decoder).Compile(columns)
+			plan, err := CASDecoder(decoder).Compile(columns)
 			if err != nil {
 				t.Fatal(name, err)
 			}

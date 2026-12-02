@@ -5,9 +5,13 @@ package session
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"iter"
+	"strings"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/internal/binding"
 	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
@@ -15,33 +19,36 @@ import (
 
 // UnpreparedExec executes one CQL text command and owns its query's cleanup.
 func (s *Session) UnpreparedExec[P any](ctx context.Context, statement binding.Statement[P, cql.EmptyRow], value P, options ...CompiledOptions) (cql.Result, error) {
-	q, err := unpreparedCall(s, statement, value, options)
+	q, inferred, err := unpreparedCall(s, statement, value, options)
 	if err != nil {
 		return InternalExecutionErrorResult(err), err
 	}
 	defer q.state.close()
-	return q.Exec(ctx, value)
+	result, err := q.Exec(ctx, value)
+	return result, inferredMarkersError(err, inferred)
 }
 
 // UnpreparedOne reads one owned row and owns its query's cleanup.
 func (s *Session) UnpreparedOne[P, R any](ctx context.Context, statement binding.Statement[P, R], value P, dst *R, options ...CompiledOptions) (bool, cql.Result, error) {
-	q, err := unpreparedCall(s, statement, value, options)
+	q, inferred, err := unpreparedCall(s, statement, value, options)
 	if err != nil {
 		return false, InternalExecutionErrorResult(err), err
 	}
 	defer q.state.close()
-	return q.One(ctx, value, dst)
+	found, result, err := q.One(ctx, value, dst)
+	return found, result, inferredMarkersError(err, inferred)
 }
 
 // UnpreparedApply runs a conditional statement once, reporting whether its
 // condition applied, as Query.Apply does, and owns its query's cleanup.
 func (s *Session) UnpreparedApply[P, R any](ctx context.Context, statement binding.Statement[P, R], value P, options ...CompiledOptions) (bool, cql.Result, error) {
-	q, err := unpreparedCall(s, statement, value, options)
+	q, inferred, err := unpreparedCall(s, statement, value, options)
 	if err != nil {
 		return false, InternalExecutionErrorResult(err), err
 	}
 	defer q.state.close()
-	return q.Apply(ctx, value)
+	applied, result, err := q.Apply(ctx, value)
+	return applied, result, inferredMarkersError(err, inferred)
 }
 
 // UnpreparedEach visits rows synchronously and owns its query's cleanup.
@@ -49,36 +56,42 @@ func (s *Session) UnpreparedEach[P, R any](ctx context.Context, statement bindin
 	if fn == nil {
 		return nilEachCallback()
 	}
-	q, err := unpreparedCall(s, statement, value, options)
+	q, inferred, err := unpreparedCall(s, statement, value, options)
 	if err != nil {
 		return InternalExecutionErrorResult(err), err
 	}
 	defer q.state.close()
-	return q.Each(ctx, value, dst, fn)
+	result, err := q.Each(ctx, value, dst, fn)
+	return result, inferredMarkersError(err, inferred)
 }
 
 // UnpreparedAll iterates rows as Query.All does and owns its query's cleanup:
 // the query is closed when the iteration ends.
 func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement binding.Statement[P, R], value P, dst *R, options ...CompiledOptions) iter.Seq2[*R, error] {
 	return func(yield func(*R, error) bool) {
-		q, err := unpreparedCall(s, statement, value, options)
+		q, inferred, err := unpreparedCall(s, statement, value, options)
 		if err != nil {
 			yield(nil, err)
 			return
 		}
 		defer q.state.close()
 		if _, err := q.Each(ctx, value, dst, yieldRow(yield)); err != nil {
-			yield(nil, err)
+			yield(nil, inferredMarkersError(err, inferred))
 		}
 	}
 }
 
 // unpreparedCall builds the query that runs a throwaway call with its
-// compiled options, used as they are.
-func unpreparedCall[P, R any](s *Session, statement binding.Statement[P, R], value P, options []CompiledOptions) (*Query[P, R], error) {
+// compiled options, used as they are. inferred holds the bind markers the
+// driver inferred, and is empty when the statement had its own.
+func unpreparedCall[P, R any](s *Session, statement binding.Statement[P, R], value P, options []CompiledOptions) (q *Query[P, R], inferred cql.Columns, err error) {
+	given := statement.BindMarkers.Len() != 0
 	names, err := unpreparedMarkers(&statement, value, true)
 	if err != nil {
-		return nil, notSent(err)
+		return nil, cql.Columns{}, notSent(err)
+	}
+	if !given {
+		inferred = statement.BindMarkers
 	}
 	var o CompiledOptions
 	switch len(options) {
@@ -86,10 +99,36 @@ func unpreparedCall[P, R any](s *Session, statement binding.Statement[P, R], val
 	case 1:
 		o = options[0]
 	default:
-		return nil, notSent(cqltype.TypeValidation("options", "at most one CompiledOptions"))
+		return nil, cql.Columns{}, notSent(cqltype.TypeValidation("options", "at most one CompiledOptions"))
 	}
-	q, err := newUnpreparedQuery(s.Core(), statement, o, names)
-	return q, notSent(err)
+	q, err = newUnpreparedQuery(s.Core(), statement, o, names)
+	return q, inferred, notSent(err)
+}
+
+// inferredMarkersError adds the bind marker types the driver inferred to
+// err when the server rejected the request as invalid: only the server
+// checks an inferred type against its column, and a Go type of the wrong
+// width, an int64 for an int column, fails there with a message about
+// value sizes that does not say where the type came from.
+func inferredMarkersError(err error, inferred cql.Columns) error {
+	if err == nil || inferred.Len() == 0 {
+		return err
+	}
+	server, ok := errors.AsType[cqlerr.ServerError](err)
+	if !ok || server.Code() != cqlerr.CodeInvalid {
+		return err
+	}
+	failure, ok := errors.AsType[*ExecutionError](err)
+	if !ok {
+		return err
+	}
+	types := make([]string, inferred.Len())
+	for i := range types {
+		column, _ := inferred.At(i)
+		types[i] = column.Type.String()
+	}
+	failure.Err = fmt.Errorf("%w (bind markers inferred as (%s); set BindMarkers with WithBindMarkers, or prepare the statement)", failure.Err, strings.Join(types, ", "))
+	return err
 }
 
 // unpreparedMarkers completes statement's BindMarkers for an unprepared

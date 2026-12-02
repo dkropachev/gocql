@@ -54,7 +54,7 @@ func canUseDirectProfile(profile settings.Profile) bool {
 // custom routing policies keep the general execution path.
 func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request *InternalExecutionRequest, state cql.PageState, plan routing.QueryPlan) (*transport.InternalResponsePage, error) {
 	consistency := request.options.InternalProfile.Consistency
-	var aggregate cql.Result
+	aggregate := cql.Result{RequestID: request.InternalLogical.requestID()}
 	var log *attemptLog // allocated on the first failed attempt
 	failure := func(err error) (*transport.InternalResponsePage, error) { return nil, log.error(err, aggregate) }
 	var conn *transport.Conn

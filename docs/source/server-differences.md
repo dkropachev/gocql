@@ -46,8 +46,8 @@ invalid token.
 
 ## Lightweight transactions
 
-Decode conditional results with `cql.CASRows(decoder)` into
-`cql.CASResult[R]`. `Applied` holds the `[applied]` column. `Previous` holds
+Decode conditional results with `cql.CASDecoder(decoder)` into
+`cql.CASRow[R]`. `Applied` holds the `[applied]` column. `Previous` holds
 the row values the server returned, when it returned any.
 
 What the server returns for a single conditional statement:
@@ -64,7 +64,7 @@ Write portable code this way:
   statement only ScyllaDB fills it.
 - Decode `Previous` with a field-mapped decoder: `cql.RowOf[T]()` or
   `cql.Row(...)`. The two servers return different column sets, so inside
-  `cql.CASRows` such a decoder skips returned columns it has no field for and
+  `cql.CASDecoder` such a decoder skips returned columns it has no field for and
   leaves fields without a returned column at their zero value. Give it a field
   for every column you need on either server.
 - `Previous` is unset when every returned column is NULL, which is how

@@ -37,7 +37,7 @@ func TestLWTDialect(t *testing.T) {
 	type update struct{ K, C, V, Expect int32 }
 	// One struct-mapped decoder for every outcome and both servers: columns
 	// it has no field for are skipped, fields without a column stay zero.
-	decoder := cql.CASRows(cql.RowOf[row]())
+	decoder := cql.CASDecoder(cql.RowOf[row]())
 	// The server names the IF marker after its column, v, like the SET
 	// marker, so the parameters bind by position.
 	updateParams := cql.Params(
@@ -47,7 +47,7 @@ func TestLWTDialect(t *testing.T) {
 		cql.ParamAt(3, cql.Int32Codec, func(u update) int32 { return u.Expect }),
 	)
 	updateCQL := fmt.Sprintf("UPDATE %s SET v = ? WHERE k = ? AND c = ? IF v = ?", table)
-	conditional := cassandraPrepared(t, session, cql.Statement[update, cql.CASResult[row]]{
+	conditional := cassandraPrepared(t, session, cql.Statement[update, cql.CASRow[row]]{
 		CQL:    updateCQL,
 		Params: updateParams,
 		Rows:   decoder,
@@ -77,7 +77,7 @@ func TestLWTDialect(t *testing.T) {
 	})
 
 	t.Run("Single", func(t *testing.T) {
-		var result cql.CASResult[row]
+		var result cql.CASRow[row]
 		// Applied: only ScyllaDB returns the previous values.
 		found, _, err := conditional.One(ctx, update{K: 1, C: 1, V: 11, Expect: 10}, &result)
 		skipIfTabletsReject(t, err)
@@ -99,7 +99,7 @@ func TestLWTDialect(t *testing.T) {
 	})
 
 	t.Run("Batch", func(t *testing.T) {
-		applied := func(rows []cql.CASResult[row]) bool {
+		applied := func(rows []cql.CASRow[row]) bool {
 			for _, r := range rows {
 				if !r.Applied {
 					return false
@@ -107,7 +107,7 @@ func TestLWTDialect(t *testing.T) {
 			}
 			return len(rows) > 0
 		}
-		run := func(updates ...update) []cql.CASResult[row] {
+		run := func(updates ...update) []cql.CASRow[row] {
 			var batch gocql.Batch
 			for _, u := range updates {
 				require.NoError(t, batch.Add(conditional, u))
@@ -126,8 +126,8 @@ func TestLWTDialect(t *testing.T) {
 			// rows read after it.
 			before, err := rows.Applied()
 			require.NoError(t, err)
-			var out []cql.CASResult[row]
-			var r cql.CASResult[row]
+			var out []cql.CASRow[row]
+			var r cql.CASRow[row]
 			for rows.NextInto(&r) {
 				out = append(out, r)
 			}

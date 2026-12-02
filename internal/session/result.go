@@ -319,7 +319,7 @@ func (r *rowsImpl[R]) advance(dst *R) bool {
 	}
 	for {
 		if r.privateStorage.rejectColumns && r.privateStorage.page != nil && r.privateStorage.page.Columns().Len() != 0 && r.privateStorage.terminalErr == nil {
-			r.privateStorage.terminalErr = cqltype.TypeValidation("Exec", "result columns require Run")
+			r.privateStorage.terminalErr = execRowsError()
 		}
 		if r.privateStorage.page.NextInto(dst) {
 			// Session.Close cancels the context of every open Rows, so
@@ -347,9 +347,15 @@ func (r *rowsImpl[R]) advance(dst *R) bool {
 			if r.privateStorage.err == nil {
 				r.privateStorage.err = r.privateStorage.terminalErr
 			}
+			if r.privateStorage.err == nil {
+				r.privateStorage.pageState = state
+			}
 			r.closeLocked()
 			return false
 		}
+		// The page state now names the page about to be fetched, so that
+		// resuming after its failure fetches it again.
+		r.privateStorage.pageState = state
 		if r.privateStorage.nextErr != nil {
 			r.privateStorage.err = r.privateStorage.nextErr
 			r.closeLocked()
@@ -474,6 +480,18 @@ func (r *rowsImpl[R]) Clone() (R, error) {
 	}
 	return r.privateStorage.page.Clone()
 }
+
+// State returns the paging state at the start of the page being read; see
+// Rows.State.
+func (r *rowsImpl[R]) State() cql.PageState {
+	if r == nil {
+		return cqltype.CompletePageState()
+	}
+	r.privateStorage.mu.Lock()
+	defer r.privateStorage.mu.Unlock()
+	return r.privateStorage.pageState
+}
+
 func (r *rowsImpl[R]) Info() cql.Result {
 	if r == nil {
 		return cql.Result{}
@@ -812,6 +830,10 @@ type rowsStorage[R any] struct {
 	request        *InternalExecutionRequest
 	page           *Page[R]
 	release        func()
+	// pageState is the state that fetched the page being read: the start
+	// state, or RunFrom's, for the first page, and complete once every row
+	// was read. State returns it.
+	pageState cql.PageState
 	// execution is finished and released when the rows close; pendingExecution
 	// carries that release past the unlock, like pendingRelease.
 	execution, pendingExecution *logicalExecution

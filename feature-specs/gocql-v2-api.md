@@ -137,7 +137,7 @@ server metadata, a prior successful plan, or retained decode state. This makes
 TupleDecoder/UDTDecoder.Clone correct after standalone ValueAs as well as
 normal row execution. The driver detaches a custom plan's rows with the Clone
 of the RowDecoder that compiled it; a plan has no Clone of its own. Row, OneColumn, PairRows,
-ConvertRows, CASRows, DynamicRows and every custom RowDecoder implement the
+ConvertRows, CASDecoder, DynamicRows and every custom RowDecoder implement the
 schema-independent method; custom decoders must supply explicit clone logic.
 Caching the first successful plan to implement Clone or panicking because no
 plan was previously compiled is not permitted.
@@ -254,7 +254,7 @@ const (UnknownStatement StatementKind = iota; OrdinaryStatement; ConditionalStat
 // A conditional statement sends no client timestamp, keeps a fixed replica
 // order and a strict shard pin, and never speculates. The driver classifies a
 // statement, prepared, unprepared or as a batch member: it is Conditional
-// when Rows is a CASRows decoder or its CQL is an INSERT, UPDATE, DELETE or
+// when Rows is a CASDecoder decoder or its CQL is an INSERT, UPDATE, DELETE or
 // BATCH with a lexical IF, else Ordinary. StatementKind is an output only
 // (PreparedInfo.Kind, retry.Attempt, routing.Info); a statement has no kind
 // to declare. A batch is idempotent when every member is; execopt.Options.Idempotent,
@@ -879,13 +879,14 @@ type PreparedInfo struct {
 }
 
 // One-shot calls, safe for concurrent use; at most one execopt.CompiledOptions.
-func (p *Prepared[P, R]) Exec(context.Context, P, ...execopt.CompiledOptions) (Result, error) // rejects result columns before sending, but SERIAL reads
+func (p *Prepared[P, R]) Exec(context.Context, P, ...execopt.CompiledOptions) (Result, error) // rejects result columns (any SELECT) before sending
 func (p *Prepared[P, R]) Apply(context.Context, P, ...execopt.CompiledOptions) (applied bool, Result, error) // conditional only
 func (p *Prepared[P, R]) One(context.Context, P, *R, ...execopt.CompiledOptions) (bool, Result, error) // nil dst rejected on a conditional statement
 func (p *Prepared[P, R]) Each(context.Context, P, *R, func(*R) error, ...execopt.CompiledOptions) (Result, error)
 func (p *Prepared[P, R]) All(context.Context, P, *R, ...execopt.CompiledOptions) iter.Seq2[*R, error]
 func (p *Prepared[P, R]) Run(context.Context, P, ...execopt.CompiledOptions) (Rows[R], error)                // holds a pooled query until closed
 func (p *Prepared[P, R]) RunPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) (Page[R], error) // 0..cql.Unpaged
+func (p *Prepared[P, R]) RunFrom(context.Context, P, cql.PageState, ...execopt.CompiledOptions) (Rows[R], error) // Run from a saved state, with prefetch
 func (p *Prepared[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error)
 func (p *Prepared[P, R]) With(execopt.CompiledOptions) *Prepared[P, R] // a view with its own defaults, sharing the preparation and pool; call options are laid over them field by field
 func (p *Prepared[P, R]) Err() error // the cql.ValidationError every call of a view whose defaults cannot run fails with, or nil
@@ -911,7 +912,7 @@ func (w *Worker[P, R]) Wait(context.Context) error   // join the drain
 // A batch sends itself on the session of its members; an empty batch is rejected.
 func (b *Batch) Exec(context.Context, ...execopt.CompiledOptions) (Result, error)          // sends b.Kind; PageSize and Prefetch ignored
 func (b *Batch) Apply(context.Context, ...execopt.CompiledOptions) (bool, Result, error)
-func (b *Batch) RunConditional[X any](context.Context, cql.RowDecoder[cql.CASResult[X]], ...execopt.CompiledOptions) (CASBatchRows[X], error) // cql.CASApplied: [applied] alone
+func (b *Batch) RunConditional[X any](context.Context, cql.RowDecoder[cql.CASRow[X]], ...execopt.CompiledOptions) (CASBatchRows[X], error) // cql.CASApplied: [applied] alone
 ```
 
 A view made by Prepared.With keeps its execopt.CompiledOptions as defaults, and
@@ -1056,6 +1057,7 @@ func (r Rows[R]) Close() error
 func (r Rows[R]) Retain() (*PageLease, error)
 func (r Rows[R]) CloneRow() (R, error)
 func (r Rows[R]) Result() Result
+func (r Rows[R]) State() cql.PageState // state at the start of the page being read; valid after an error
 func (r Rows[R]) Columns() cql.Columns
 
 type Page[R any] struct { /* value handle: exactly one response page, never reused */ }
@@ -1076,6 +1078,8 @@ func (l *PageLease) Close() error // returns nil
 // package cql
 type PageState struct { /* start / more / complete, opaque owned token */ }
 func ParsePageState(string) (PageState, error) // decodes MarshalText; empty is the start
+func (p PageState) SealedCursor(key []byte, bind ...[]byte) string // HMAC-SHA256-sealed cursor
+func OpenPageState(key []byte, cursor string, bind ...[]byte) (PageState, error) // verifies SealedCursor
 func (p PageState) More() bool
 func (p PageState) Complete() bool
 func (p PageState) MarshalBinary() ([]byte, error)  // empty for the start; else kind byte, then a continuation's token
@@ -1086,9 +1090,9 @@ func (p PageState) LogValue() slog.Value              // the Format form, which 
 func (p *PageState) UnmarshalText([]byte) error
 
 // package cql
-type CASResult[R any] struct { Applied bool; Previous Option[R] }
-func CASRows[R any](RowDecoder[R]) RowDecoder[CASResult[R]] // a nil decoder skips the previous row
-var CASApplied RowDecoder[CASResult[EmptyRow]]           // CASRows[EmptyRow](nil)
+type CASRow[R any] struct { Applied bool; Previous Option[R] }
+func CASDecoder[R any](RowDecoder[R]) RowDecoder[CASRow[R]] // a nil decoder skips the previous row
+var CASApplied RowDecoder[CASRow[EmptyRow]]           // CASDecoder[EmptyRow](nil)
 ```
 
 NextInto is the row iterator; All on Rows, Page and CASBatchRows ranges over
@@ -1200,10 +1204,10 @@ PageState.Cursor() is the MarshalText form as a string; ParsePageState reads
 it back, completion included. Passing a complete state to RunPage returns an
 empty page whose State is complete, before admission/I/O. The page size cql.Unpaged (math.MaxInt32) resolves to
 a request without a page size and rejects an explicit nonzero prefetch. Exec of a
-prepared statement whose PREPARE metadata has result columns fails before sending,
-except at SERIAL or LOCAL_SERIAL; otherwise Exec drains and
+prepared statement whose PREPARE metadata has result columns, or of an unprepared
+SELECT, fails before sending at any consistency; otherwise Exec drains and
 closes all rows and fails if result columns exist; conditional writes use
-CASRows and consume every row, including multi-row conditional batches. CASRows
+CASDecoder and consume every row, including multi-row conditional batches. CASDecoder
 handles an applied-only response and checked previous-value metadata; Previous
 is absent only if no previous columns were returned.
 
@@ -1591,6 +1595,7 @@ type Node struct { // package cql
 
 type Result struct {
     cql.Node // the last completed attempt's coordinator and connection
+    RequestID uint64 // as observe.RequestStart.RequestID; zero when not admitted
     Attempts int
     AttemptLatency time.Duration // summed over completed attempts
     FetchedRows int64

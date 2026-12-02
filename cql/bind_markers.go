@@ -16,8 +16,11 @@ import (
 // An unprepared statement with typed parameters and no BindMarkers takes its
 // markers' types from its encoder: each positional field's Go type has a
 // default CQL type, the one its built-in codec maps first (string is text,
-// int32 int, int64 and int bigint, []byte blob, time.Time timestamp, and so
-// on; see defaultTypes). The field's encoder must accept it, as compiling
+// int32 int, int64 bigint, []byte blob, time.Time timestamp, and so on; see
+// defaultTypes). Go int has none: its width is the platform's, and the
+// column it binds may be an int or a bigint, which only the server knows,
+// so a field of Go int, or of a type built from it, fails before anything
+// is sent, pointing to int32, int64 and WithBindMarkers. The field's encoder must accept it, as compiling
 // the plan checks. The order of the markers of a mapping by name (Param,
 // ParamsOf) is in the CQL text only, so its markers are inferred only when
 // the request can name its values, as a QUERY can and a BATCH cannot: one
@@ -141,6 +144,9 @@ func (f inputField[P, V]) defaultType() (DataType, error) {
 func defaultTypeOf(t reflect.Type, check func(DataType) error) (DataType, error) {
 	candidates := defaultTypes(t)
 	if len(candidates) == 0 {
+		if holdsGoInt(t) {
+			return DataType{}, fmt.Errorf("Go type %s has no default CQL type: Go int has no fixed width; use int32 for an int column or int64 for a bigint column, or set BindMarkers with WithBindMarkers", t)
+		}
 		return DataType{}, fmt.Errorf("Go type %s has no default CQL type; set BindMarkers with WithBindMarkers", t)
 	}
 	if check == nil {
@@ -222,6 +228,28 @@ func defaultTypes(t reflect.Type) []DataType {
 	return out
 }
 
+// holdsGoInt reports whether Go type t is int, or a pointer, slice, array,
+// map, Nullable, Bind or Pair of one: a type without a default CQL type
+// because of the width of int.
+func holdsGoInt(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Int:
+		return true
+	case reflect.Pointer, reflect.Slice, reflect.Array:
+		return holdsGoInt(t.Elem())
+	case reflect.Map:
+		return holdsGoInt(t.Key()) || holdsGoInt(t.Elem())
+	case reflect.Struct:
+		switch {
+		case genericOf(t, nullableName), genericOf(t, bindName):
+			return holdsGoInt(t.Field(0).Type)
+		case genericOf(t, pairName):
+			return holdsGoInt(t.Field(0).Type) || holdsGoInt(t.Field(1).Type)
+		}
+	}
+	return false
+}
+
 // defaultType returns the default CQL type of Go type t.
 func defaultType(t reflect.Type) (DataType, bool) {
 	if typ, ok := exactDefaultTypes[t]; ok {
@@ -236,7 +264,7 @@ func defaultType(t reflect.Type) (DataType, bool) {
 		return scalarTypes[KindSmallInt], true
 	case reflect.Int32:
 		return scalarTypes[KindInt], true
-	case reflect.Int64, reflect.Int:
+	case reflect.Int64:
 		return scalarTypes[KindBigInt], true
 	case reflect.Float32:
 		return scalarTypes[KindFloat], true

@@ -83,6 +83,18 @@ func runtimeRowsBody(token []byte, values ...string) []byte {
 	}
 	return b
 }
+
+// runtimeWrite is runtimeQuery as a write, which Exec sends: Exec rejects
+// an unprepared SELECT before sending it.
+func runtimeWrite(t testing.TB) *Bound[cql.Bytes] {
+	t.Helper()
+	b, err := BindUnpreparedBorrowed(binding.Statement[cql.EmptyParams, cql.Bytes]{Kind: cql.OrdinaryStatement, CQL: "UPDATE ks.tbl SET value = 0x00 WHERE k = 0", Params: cql.NoParams, Rows: cql.OneColumn(cql.BytesViewCodec)}, cql.NewColumns(), cql.NoParams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 func runtimeQuery(t testing.TB) *Bound[cql.Bytes] {
 	t.Helper()
 	b, err := BindUnpreparedBorrowed(binding.Statement[cql.EmptyParams, cql.Bytes]{Kind: cql.OrdinaryStatement, CQL: "SELECT value FROM ks.tbl", Params: cql.NoParams, Rows: cql.OneColumn(cql.BytesViewCodec)}, cql.NewColumns(), cql.NoParams)

@@ -277,15 +277,15 @@ func (q *Query[P, R]) hold() {
 	q.state.runtime.registerHeld(&q.state)
 }
 
-// run executes value with options on a pooled query and returns rows that
-// hold the query until they are closed.
-func (p *queryPool[P, R]) run(ctx context.Context, value P, options CompiledOptions) (Rows[R], error) {
+// run executes value with options on a pooled query from state and returns
+// rows that hold the query until they are closed.
+func (p *queryPool[P, R]) run(ctx context.Context, value P, state cql.PageState, options CompiledOptions) (Rows[R], error) {
 	q, err := p.capture(ctx, value)
 	if err != nil {
 		return Rows[R]{}, err
 	}
 	q.hold()
-	rows, err := Run(ctx, q.state.runtime.Core, &q.bound, options)
+	rows, err := RunFrom(ctx, q.state.runtime.Core, &q.bound, state, options)
 	q.state.owner.InternalRelease()
 	return rows, err
 }
@@ -529,7 +529,38 @@ func (p *Prepared[P, R]) Run(ctx context.Context, value P, options CompiledOptio
 	if err != nil {
 		return Rows[R]{}, err
 	}
-	return pool.run(ctx, value, options)
+	return pool.run(ctx, value, cql.PageState{}, options)
+}
+
+// RunFrom binds value and executes the statement from state, as Run does
+// from the first page: the rows start at the page state names and fetch
+// the pages after it, prefetching as Run does. It resumes a scan from
+// Rows.State or Page.State, for example after an error or a restart. A
+// complete state returns rows that have none, whose State is complete,
+// without taking a pooled query or sending a request, after the same
+// checks as RunPage makes. RunFrom is safe for concurrent use; each Rows is
+// not.
+func (p *Prepared[P, R]) RunFrom(ctx context.Context, value P, state cql.PageState, options CompiledOptions) (Rows[R], error) {
+	pool, err := p.pool()
+	if err == nil {
+		options, err = p.callOptions(options)
+	}
+	if err != nil {
+		return Rows[R]{}, err
+	}
+	if state.Complete() {
+		if ctx == nil {
+			return Rows[R]{}, notSent(cqltype.TypeValidation("context", "nil context"))
+		}
+		if err := transport.ContextError(ctx); err != nil {
+			return Rows[R]{}, notSent(err)
+		}
+		if pool.base.closed.Load() {
+			return Rows[R]{}, notSent(cqlerr.ErrClosed)
+		}
+		return Rows[R]{}, nil
+	}
+	return pool.run(ctx, value, state, options)
 }
 
 // RunPage binds value and executes one page of the statement, resuming from

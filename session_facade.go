@@ -126,12 +126,20 @@ func (s *Session) MustCompileOptions(options execopt.Options) execopt.CompiledOp
 }
 
 // UnpreparedExec executes an occasional statement without preparing it or
-// leaving a worker to close. It must return no result columns. Parameters are
+// leaving a worker to close. It must return no result columns: a statement
+// whose first word is SELECT is rejected with a cql.ValidationError before
+// it is sent, as Prepared.Exec rejects one, and any other statement whose
+// result has columns fails with that error once it has run. Parameters are
 // described by statement.BindMarkers. Without them, cql.DynamicParams takes
 // the markers' types from the values, and a positional typed mapping
 // (cql.OneParam, cql.OneParamOf, cql.Params of cql.ParamAt fields) the default
 // CQL type of each field's Go type: text for string, int for int32, bigint
-// for int64, uuid for cql.UUID, timestamp for time.Time and so on. A mapping
+// for int64, uuid for cql.UUID, timestamp for time.Time and so on. Go int
+// has no default, since its width is the platform's and the column may be
+// an int or a bigint: a field of int fails before anything is sent; use
+// int32 or int64, or set BindMarkers. A wrong width is caught by the server
+// only, which rejects the request as invalid: the error then names the
+// marker types the driver inferred. A mapping
 // by name (cql.Param, cql.ParamsOf), whose marker order only the CQL gives,
 // sends its values named, with the protocol's names-for-values flag: one
 // value per field, in field order, named after the field and typed by the

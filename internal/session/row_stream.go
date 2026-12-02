@@ -595,7 +595,7 @@ func (s *RowStream[R]) loadPage() error {
 	if err == nil || log.empty() {
 		return err
 	}
-	failure := log.error(err, cql.Result{})
+	failure := log.error(err, cql.Result{RequestID: request.InternalLogical.requestID()})
 	InternalRuntimeFor(s.privateStorage.session).describeStatement(failure, s.privateStorage.request)
 	return failure
 }
@@ -687,6 +687,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			s.privateStorage.session.ObserveSafely(request.InternalLogical.logContext(), implCluster.HookLearn, event.RequestID, func() { policy.Learn(event) })
 		}
 		s.privateStorage.mu.Lock()
+		s.privateStorage.info.Result.RequestID = request.InternalLogical.requestID()
 		s.privateStorage.info.Result.Attempts++
 		s.privateStorage.info.Result.AttemptLatency += event.Latency
 		s.privateStorage.info.Result.Node = event.Node

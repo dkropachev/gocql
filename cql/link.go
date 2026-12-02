@@ -65,7 +65,7 @@ func init() {
 		_, ok := encoder.(interface{ dynamicParams() })
 		return ok
 	})
-	link.Set(link.CASApplied, func() RowDecoder[CASResult[EmptyRow]] { return casApplied })
+	link.Set(link.CASApplied, func() RowDecoder[CASRow[EmptyRow]] { return casApplied })
 	link.Set(link.BuiltinCodec, func(t reflect.Type) any { return builtinCodecs[t] })
 	link.Set(link.PreservesRowDestination, func(plan any) bool {
 		p, ok := plan.(interface{ preserveDestination() bool })
@@ -88,7 +88,7 @@ func init() {
 	})
 }
 
-// builtinBool is the driver's own BoolCodec, which CASRows reads.
+// builtinBool is the driver's own BoolCodec, which CASDecoder reads.
 var builtinBool = BoolCodec
 
 // builtinCodecs holds the driver's own copies of the predeclared codecs the

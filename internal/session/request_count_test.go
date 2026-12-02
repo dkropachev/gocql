@@ -36,7 +36,7 @@ func TestRequestCount(t *testing.T) {
 		defer s.Close()
 		void := binary.BigEndian.AppendUint32(nil, 1)
 		go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
-		b := runtimeQuery(t)
+		b := runtimeWrite(t)
 		defer b.Close()
 		if _, err := Exec(context.Background(), s, b, CompiledOptions{}); err != nil {
 			t.Fatal(err)
@@ -79,7 +79,7 @@ func TestRequestCount(t *testing.T) {
 			s, _, peers := runtimeTestSession(t, 1)
 			void := binary.BigEndian.AppendUint32(nil, 1)
 			go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
-			b := runtimeQuery(t)
+			b := runtimeWrite(t)
 			rt := InternalRuntimeFor(s)
 			release := holdRegistry(rt)
 			result := make(chan error, 1)
@@ -127,7 +127,7 @@ func requestCountRound(t *testing.T) {
 	InternalRuntimeFor(s).observerHooks = hooksPtr(observer)
 	void := binary.BigEndian.AppendUint32(nil, 1)
 	go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
-	b := runtimeQuery(t)
+	b := runtimeWrite(t)
 	defer b.Close()
 	var wg, started sync.WaitGroup
 	for range 8 {

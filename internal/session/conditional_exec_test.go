@@ -68,30 +68,52 @@ func TestConditionalExecRejected(t *testing.T) {
 }
 
 // SERIAL consistency makes a read a Paxos read that is routed like a
-// conditional statement, but its result is ordinary rows: Exec does not
-// reject it up front. It is sent, and fails on its result columns.
-func TestExecSerialConsistencyReadIsNotRejectedUpFront(t *testing.T) {
+// conditional statement, but its result is ordinary rows: Exec rejects it
+// before sending it, as any statement with result columns, and One with a
+// nil destination runs it.
+func TestExecSerialConsistencyReadIsRejectedUpFront(t *testing.T) {
 	s, _, peers := runtimeTestSession(t, 1)
 	defer peers[0].Close()
 	requests := make(chan oneShotRequest, 1)
 	p := oneShotPrepare(t, s, peers[0], requests)
-	sizes := answerOneShot(t, peers[0], requests, "v")
 	opts := testOptions(Options{Consistency: cql.Option[cql.Consistency]{Set: true, Value: cql.ConsistencySerial}})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, err := p.Exec(ctx, 1, opts)
 	select {
-	case <-sizes:
+	case r := <-requests:
+		t.Fatalf("Exec of a SERIAL read sent %+v", r)
 	default:
-		t.Fatal("the request was not sent")
 	}
-	if err == nil {
-		t.Fatal("Exec of a row-returning statement succeeded")
+	validation, ok := errors.AsType[*cql.ValidationError](err)
+	if !ok || validation.Field != "Exec" || cqlerr.ExecutionStatusOf(err) != cqlerr.NotExecuted {
+		t.Fatalf("err = %v, want a ValidationError for Exec before sending", err)
 	}
-	if validation, ok := errors.AsType[*cql.ValidationError](err); ok && validation.Field == "Exec" && strings.Contains(err.Error(), "conditional") {
-		t.Fatalf("err = %v, rejected up front as conditional", err)
+	if !strings.Contains(err.Error(), "One(ctx, value, nil)") {
+		t.Fatalf("err = %v, want the One(ctx, value, nil) hint", err)
 	}
-	if !strings.Contains(err.Error(), "result columns require Run") {
-		t.Fatalf("err = %v, want the result-columns error", err)
+}
+
+// An unprepared SELECT is rejected by its first word before it is sent, with
+// the error a prepared statement with result columns gets.
+func TestExecUnpreparedSelectRejectedUpFront(t *testing.T) {
+	s, _, _ := runtimeTestSession(t, 0)
+	for _, text := range []string{"SELECT v FROM ks.tbl", "  select * from ks.tbl", "/* c */ SELECT v FROM ks.tbl"} {
+		b, err := BindUnpreparedBorrowed(binding.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: text, Params: cql.NoParams, Rows: cql.Row[cql.EmptyRow]()}, cql.NewColumns(), cql.NoParams)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = Exec(context.Background(), s, b, CompiledOptions{})
+		b.Close()
+		validation, ok := errors.AsType[*cql.ValidationError](err)
+		if !ok || validation.Field != "Exec" || cqlerr.ExecutionStatusOf(err) != cqlerr.NotExecuted {
+			t.Fatalf("%q: err = %v, want a ValidationError for Exec before sending", text, err)
+		}
+		if !strings.Contains(err.Error(), "or run it for its effect alone with One(ctx, value, nil)") {
+			t.Fatalf("%q: err = %v, want the shared message", text, err)
+		}
+	}
+	if m := s.Metrics(); m.Requests != 0 {
+		t.Fatalf("a rejected Exec counted a request: %+v", m)
 	}
 }

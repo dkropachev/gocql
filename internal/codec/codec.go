@@ -201,7 +201,7 @@ func PreservesRowDestination[R any](plan cql.CompiledRow[R]) bool {
 	return preservesRowDestination(plan)
 }
 
-// ConditionalRows reports whether decoder is a cql.CASRows decoder, which
+// ConditionalRows reports whether decoder is a cql.CASDecoder decoder, which
 // decodes a conditional statement's result.
 func ConditionalRows(decoder any) bool { return conditionalRows(decoder) }
 
@@ -214,7 +214,7 @@ func DynamicParams(encoder any) bool { return dynamicParams(encoder) }
 // reassign.
 var (
 	// CASApplied is cql.CASApplied.
-	CASApplied = link.Get[func() cql.RowDecoder[cql.CASResult[cql.EmptyRow]]](link.CASApplied)()
+	CASApplied = link.Get[func() cql.RowDecoder[cql.CASRow[cql.EmptyRow]]](link.CASApplied)()
 	// Bool is cql.BoolCodec.
 	Bool = builtin[bool]()
 	// Int32 is cql.Int32Codec.

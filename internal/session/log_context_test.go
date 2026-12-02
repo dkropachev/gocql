@@ -42,7 +42,7 @@ func TestRequestLogContext(t *testing.T) {
 	implCluster.SessionData(s).InternalLogger = slog.New(handler)
 	void := binary.BigEndian.AppendUint32(nil, 1)
 	go serveLoopback(peers[0], func([]byte) []byte { return void }, nil)
-	b := runtimeQuery(t)
+	b := runtimeWrite(t)
 	defer b.Close()
 	ctx := context.WithValue(context.Background(), logCtxKey{}, "caller")
 	panics := observe.Hooks{AttemptEnd: func(context.Context, routing.AttemptEvent) { panic("attempt end") }}
