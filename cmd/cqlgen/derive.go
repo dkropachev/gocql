@@ -298,6 +298,27 @@ func (d *typeDeriver) derive(typ types.Type, forced string, top bool) (derivedSr
 			dec: cql + ".NullableDecoder(" + elem.dec + ")", canonical: canonical,
 		}, nil
 	}
+	if inner, ok := sqlNullable(typ); ok {
+		// A database/sql nullable type maps as Nullable of its value, as
+		// package cql maps it; it has Nullable's layout, so the accessors
+		// convert it through unsafe.Pointer.
+		elem, err := d.derive(inner, "", false)
+		if err != nil {
+			return derivedSrc{}, err
+		}
+		ec, err := elemCodec(elem)
+		if err != nil {
+			return derivedSrc{}, err
+		}
+		canonical, err := d.instantiate("Nullable", elem.canonical)
+		if err != nil {
+			return derivedSrc{}, err
+		}
+		return derivedSrc{
+			codec: cql + ".NullableCodec(" + ec + ")", enc: cql + ".NullableEncoder(" + elem.enc + ")",
+			dec: cql + ".NullableDecoder(" + elem.dec + ")", canonical: canonical,
+		}, nil
+	}
 	if args, ok := cqlGeneric(typ, "BindValue"); ok {
 		if !top {
 			return derivedSrc{}, fmt.Errorf("type %s: BindValue maps only a field's own type", types.TypeString(typ, nil))
@@ -340,13 +361,67 @@ func (d *typeDeriver) derive(typ types.Type, forced string, top bool) (derivedSr
 		src := cql + ".PairCodec(" + ac + ", " + bc + ")"
 		return derivedSrc{codec: src, enc: src, dec: src, canonical: canonical}, nil
 	}
-	if d.record(typ) {
+	if d.marshaler(typ) || d.record(typ) {
 		// Any other struct maps a UDT or a tuple of its fields, whichever the
-		// column is, as package cql derives it by reflection.
+		// column is, as package cql derives it by reflection; a type with
+		// marshaling methods maps the other columns through them.
 		src := cql + ".CodecOf[" + types.TypeString(typ, d.g.qualifier) + "]()"
 		return derivedSrc{codec: src, enc: src, dec: src, canonical: typ}, nil
 	}
 	return none()
+}
+
+// sqlNullTypes are the database/sql nullable types package cql maps as
+// Nullable besides the generic sql.Null.
+var sqlNullTypes = map[string]bool{
+	"NullString": true, "NullInt64": true, "NullInt32": true, "NullInt16": true,
+	"NullByte": true, "NullFloat64": true, "NullBool": true, "NullTime": true,
+}
+
+// sqlNullable returns the value type of a database/sql nullable type, such
+// as sql.Null[V] or sql.NullString, which package cql maps as Nullable of
+// it.
+func sqlNullable(typ types.Type) (types.Type, bool) {
+	named, ok := types.Unalias(typ).(*types.Named)
+	if !ok {
+		return nil, false
+	}
+	obj := named.Origin().Obj()
+	if obj.Pkg() == nil || obj.Pkg().Path() != "database/sql" || !sqlNullTypes[obj.Name()] && obj.Name() != "Null" {
+		return nil, false
+	}
+	st, ok := named.Underlying().(*types.Struct)
+	if !ok || st.NumFields() != 2 || st.Field(1).Name() != "Valid" || !types.Identical(st.Field(1).Type(), types.Typ[types.Bool]) {
+		return nil, false
+	}
+	return st.Field(0).Type(), true
+}
+
+// marshaler reports whether package cql maps typ, which has no other codec,
+// through its marshaling methods, choosing them by the column's kind when
+// the plan compiles, as CodecOf does: a type, not one of package cql's
+// own, whose pointer has MarshalText or MarshalBinary, or, for a struct,
+// any of those and UnmarshalText and UnmarshalBinary, which maps a UDT or
+// a tuple by its fields and any other column through its methods.
+func (d *typeDeriver) marshaler(typ types.Type) bool {
+	named, ok := typ.(*types.Named)
+	if !ok {
+		return false
+	}
+	if obj := named.Obj(); obj.Pkg() != nil && obj.Pkg().Path() == cqlPath && obj.Exported() {
+		return false
+	}
+	names := []string{"MarshalText", "MarshalBinary"}
+	if _, ok := named.Underlying().(*types.Struct); ok {
+		names = append(names, "UnmarshalText", "UnmarshalBinary")
+	}
+	methods := types.NewMethodSet(types.NewPointer(named))
+	for _, name := range names {
+		if methods.Lookup(named.Obj().Pkg(), name) != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // record reports whether typ is a struct that package cql maps as a UDT or

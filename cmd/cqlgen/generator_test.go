@@ -170,6 +170,32 @@ func TestGenerator(t *testing.T) {
 			}
 		})
 
+		// A type with marshaling methods maps through CodecOf, which picks
+		// the methods or, for a struct, its fields by the column's kind;
+		// a database/sql nullable type maps as Nullable of its value.
+		t.Run("MarshalerAndSQLNull", func(t *testing.T) {
+			src := "package x\n\nimport \"database/sql\"\n\ntype Civil struct{ Y, M, D int }\n\nfunc (Civil) MarshalText() ([]byte, error) { return nil, nil }\n\nfunc (*Civil) UnmarshalText([]byte) error { return nil }\n\n" +
+				"type Opaque struct{ c chan int }\n\nfunc (Opaque) MarshalBinary() ([]byte, error) { return nil, nil }\n\nfunc (*Opaque) UnmarshalBinary([]byte) error { return nil }\n\n" +
+				"type Blobby func()\n\nfunc (Blobby) MarshalText() ([]byte, error) { return nil, nil }\n\n" +
+				"type T struct {\n\tDay Civil\n\tO Opaque\n\tB Blobby\n\tName sql.NullString\n\tAt sql.Null[int64]\n\tAll []sql.NullInt32\n}\n"
+			_, out, err := generateSource(t, "x.go", src, "T")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{
+				`cql.Param("day", cql.CodecOf[Civil](), func(v T) Civil { return v.Day })`,
+				`cql.Param("o", cql.CodecOf[Opaque](), func(v T) Opaque { return v.O })`,
+				`cql.Param("b", cql.CodecOf[Blobby](), func(v T) Blobby { return v.B })`,
+				`cql.Param("name", cql.NullableEncoder(cql.StringCodec), func(v T) cql.Nullable[string] { return *(*cql.Nullable[string])(unsafe.Pointer(&v.Name)) })`,
+				`cql.Column("at", cql.NullableDecoder(cql.Int64Codec), func(v *T) *cql.Nullable[int64] { return (*cql.Nullable[int64])(unsafe.Pointer(&v.At)) })`,
+				`cql.Column("all", cql.SliceCodec(cql.NullableCodec(cql.Int32Codec)), func(v *T) *[]cql.Nullable[int32] { return (*[]cql.Nullable[int32])(unsafe.Pointer(&v.All)) })`,
+			} {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing %s in:\n%s", want, out)
+				}
+			}
+		})
+
 		t.Run("GoMap", func(t *testing.T) {
 			_, out, err := generateSource(t, "x.go", "package x\n\nimport \"github.com/scylladb/gocql/v2/cql\"\n\ntype T struct { Attrs map[string]int64; Blobs map[cql.UUID][]byte }\n", "T")
 			if err != nil {

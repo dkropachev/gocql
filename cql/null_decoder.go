@@ -172,6 +172,9 @@ func (c byteSliceCodec) compileValueDecoder(t DataType) (Decoder[[]byte], error)
 	if err := c.CheckType(t); err != nil {
 		return nil, err
 	}
+	if textKind(t.Kind()) {
+		return textBytesCodec{}, nil
+	}
 	return c, nil
 }
 

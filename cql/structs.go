@@ -90,7 +90,7 @@ type CodecProvider[T any] interface {
 // A field's codec is derived from its Go type, recursively. A leaf type has
 // a built-in codec: bool, int8, int16, int32, int64, int (bigint),
 // float32, float64, string (text and ascii, StringCodec), []byte
-// (ByteSliceCodec), cql.Text and cql.Bytes (borrowed views, TextViewCodec and
+// (blob, text and ascii, ByteSliceCodec), cql.Text and cql.Bytes (borrowed views, TextViewCodec and
 // BytesViewCodec), UUID, TimeUUID, netip.Addr, Varint, *big.Int, Decimal,
 // Date, TimeOfDay, Timestamp, Duration, time.Time (timestamp,
 // TimestampTimeCodec), time.Duration (duration, TimeDurationCodec) and
@@ -102,15 +102,18 @@ type CodecProvider[T any] interface {
 // type with a CQLCodec method, func (T) CQLCodec() cql.Codec[T] or the same
 // on *T, as cmd/cqlgen -udt generates for a UDT struct, maps with its codec.
 // A type with no other codec that has MarshalText and UnmarshalText maps a
-// text or ascii column through them, and a decimal, varint, uuid, timeuuid
-// or inet column through the value's canonical text, so *inf.Dec maps a
-// decimal; one with MarshalBinary and UnmarshalBinary maps a blob; the
-// column's kind when the statement is prepared chooses, as
-// TextMarshalerCodec and BinaryMarshalerCodec map it. An int64 field, or one
-// of a type defined from int64, tagged codec=TimestampCodec maps a
-// timestamp as milliseconds since the epoch, as v1 bound one; a struct
-// with exported fields maps a UDT or a tuple instead. cmd/cqlgen does not
-// derive the marshaling methods, and leaves such a field to a `codec=` tag.
+// text or ascii column through them, and a decimal, varint, uuid, timeuuid,
+// inet, date, time, timestamp or duration column through the value's
+// canonical text, so *inf.Dec maps a decimal; one with MarshalBinary and
+// UnmarshalBinary maps a blob; the column's kind when the statement is
+// prepared chooses, as TextMarshalerCodec and BinaryMarshalerCodec map it.
+// A struct type with such methods, such as civil.Date, maps a UDT or a
+// tuple by its fields and any other column through its methods. cmd/cqlgen
+// spells such a type as CodecOf[T](). An int64 field, or one of a type
+// defined from int64, tagged codec=TimestampCodec maps a timestamp as
+// milliseconds since the epoch, as v1 bound one. The database/sql nullable
+// types, sql.Null[V], sql.NullString and the like, map as Nullable of
+// their value.
 // From those, []V and [N]V map a list, a set or a vector, whichever the
 // column is (`codec=ListCodec`, `codec=SetCodec` or `codec=VectorCodec`
 // requires one; an array needs exactly N elements), *V maps V with NULL as

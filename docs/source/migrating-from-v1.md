@@ -260,17 +260,18 @@ column named in one word (`createdat`).
 | a `time.Duration` field | a CQL duration (`cql.TimeDurationCodec`), where v1 wrote a bigint; map a bigint column to an `int64` field. A time column maps the time since midnight, as in v1 |
 | a `net.IP` field | the same: an inet column (`cql.IPCodec`), nil for NULL |
 | a `[]byte` field | the same: nil binds NULL and `[]byte{}` an empty blob (`cql.ByteSliceCodec`); NULL decodes to nil |
-| a `[]byte` field for a text or ascii column | tag the field `cql:"name,stream=TextBytes"` (or `codec=TextBytesCodec`): `RowOf` and `cql.StreamRowOf` map an untagged `[]byte` to a blob only and reject a text column at Prepare, where v1 scanned text into `[]byte`. A `string` field, or `cql.Text` for a borrowed view, also works |
+| a `[]byte` field for a text or ascii column | the same: an untagged `[]byte`, or a type defined from it such as `json.RawMessage`, maps a blob or a text or ascii column, whichever the column is, as v1 scanned text into `[]byte`; text is validated as UTF-8 and ascii as ASCII. A `string` field, or `cql.Text` for a borrowed view, also works |
 | a field of type `any` (`interface{}`) | a `cql.Value` field for a column of any type, or decode the row with `cql.MapRows` or `cql.DynamicRows` |
 | a `cql.Option[T]` field | not a column type: use `*T` or `cql.Nullable[T]` |
 | a `*T` field for a nullable column | the same: nil is NULL (`cql.PointerCodec`); `cql.Nullable[T]` also works |
+| a `sql.NullString`, `sql.NullInt64`, `sql.NullTime` or `sql.Null[T]` field | the same: the `database/sql` nullable types map as `cql.Nullable` of their value, `Valid` false for NULL; `sql.NullByte` has no column, since CQL integers are signed |
 | a `[]T` or `map[K]V` field for a collection | the same; the column's kind picks the codec. A nil slice or map binds NULL, as v1 did, and `[]T{}` an empty collection; NULL decodes to nil |
 | a `map[T]struct{}` field for a set | the same |
 | an empty value, as of a numeric column | a `cql.MaybeEmpty[T]` field; a plain field fails to decode it |
 | a named type, such as `type Status string` | the same: it maps like its underlying type, also as `[]Status`, `*Status`, `cql.Nullable[Status]` or a map key or value |
 | an `int` field | the same; it maps a bigint (`cql.IntCodec`). An unprepared call without `WithBindMarkers` cannot infer its marker type from `int`, which has no fixed width: use `int64` or `int32` |
 | a `*big.Int` field for a varint | the same (`cql.VarintBigIntCodec`) |
-| an `*inf.Dec` field for a decimal | the same: a type with `MarshalText` and `UnmarshalText` maps a decimal, varint, uuid, timeuuid or inet column through the value's canonical text, so `*inf.Dec`, shopspring's `decimal.Decimal` and google/uuid's `UUID` need no codec. `cql.Decimal` is the driver's own decimal type; `cql.DecimalFromRat` and `Decimal.Rat` convert a `*big.Rat` |
+| an `*inf.Dec` field for a decimal | the same: a type with `MarshalText` and `UnmarshalText` maps a decimal, varint, uuid, timeuuid, inet, date, time, timestamp or duration column through the value's canonical text, so `*inf.Dec`, shopspring's `decimal.Decimal`, google/uuid's `UUID` and `civil.Date` need no codec; a struct type with those methods maps through them for every column but a UDT or a tuple. `cql.Decimal` is the driver's own decimal type; `cql.DecimalFromRat` and `Decimal.Rat` convert a `*big.Rat` |
 | an `int64` field for a timestamp, in milliseconds | tag it `cql:"name,codec=TimestampCodec"`; untagged, an `int64` maps bigint and counter only. A `time.Time` or `cql.Timestamp` field maps a timestamp with no tag |
 | a `string` field for a uuid, timeuuid, inet, bigint, varint or decimal column | a field of the column's type: `cql.UUID`, `cql.TimeUUID`, `netip.Addr`, `int64`, `cql.Varint` or `cql.Decimal`, which v2 maps without converting through text; `cql.ParseUUID` and the other `Parse` functions convert a string. A type with `MarshalText` and `UnmarshalText` still maps those columns but bigint |
 | the zero `gocql.UUID` bound to a timeuuid | `cql.NewTimeUUID()` for a new value, or a `cql.Nullable[cql.TimeUUID]` or nil pointer for NULL: binding the zero `cql.TimeUUID` fails, where v1 sent the nil UUID and the server rejected it |
@@ -343,7 +344,7 @@ prepared metadata. See [batches](statements/batches.md) and
 | v1 | v2 |
 | --- | --- |
 | `gocql.UUID`, `gocql.ParseUUID` | `cql.UUID`, `cql.ParseUUID`; it, `cql.UUIDFromBytes` and the date, time, timestamp and duration parsers fail with a `cql.ValidationError` |
-| `gocql.TimeUUID()`, `gocql.UUIDFromTime` | `cql.NewTimeUUID()`, `cql.NewTimeUUIDAt` (type `cql.TimeUUID`) |
+| `gocql.TimeUUID()`, `gocql.UUIDFromTime` | `cql.NewTimeUUID()`, `cql.NewTimeUUIDAt` (type `cql.TimeUUID`). They never repeat a UUID within the process: calls for one timestamp step it by 100 ns, as the Java driver does. The node is a random per-process value with the multicast bit set, not the host's MAC address |
 | `gocql.RandomUUID()` | `cql.NewRandomUUID()`, a version 4 `cql.UUID`; `UUID.Compare` orders uuids as a uuid column does |
 | `gocql.UUID.Time`, `Clock`, `Node` | the same methods on `cql.TimeUUID`, with `Clock` returning `uint16` and `Node` `[6]byte`; convert a `cql.UUID` with `cql.TimeUUIDFromUUID`, which checks it is version 1 |
 | `gocql.UUID.Timestamp` | `cql.TimeUUID.Ticks`, the 100-nanosecond intervals since 1582 |

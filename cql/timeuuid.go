@@ -98,9 +98,10 @@ func (u TimeUUID) Variant() int { return UUID(u).Variant() }
 // Version returns the UUID's version, 1 for a valid TimeUUID.
 func (u TimeUUID) Version() int { return UUID(u).Version() }
 
-// Node returns the node (MAC address) field of the UUID, as TimeUUIDWith
-// takes it, or the zero array if u is not version 1, as the zero TimeUUID is
-// not.
+// Node returns the node field of the UUID, as TimeUUIDWith takes it, or
+// the zero array if u is not version 1, as the zero TimeUUID is not. For a
+// UUID NewTimeUUID or NewTimeUUIDAt generated it is the process's random
+// node with the multicast bit set, not a MAC address.
 func (u TimeUUID) Node() [6]byte {
 	if u.Version() != 1 {
 		return [6]byte{}

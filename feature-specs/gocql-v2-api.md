@@ -507,7 +507,11 @@ not fail. TimeUUID provides canonical string and MarshalText/UnmarshalText
 Ticks/Time/byte helpers. ParseTimeUUID and TimeUUIDFromUUID validate
 version 1; codecs and checked unmarshaling do likewise. The zero value is not
 an encodable timeuuid, but it text-marshals as the nil UUID, which
-unmarshals back to it; Nullable represents NULL.
+unmarshals back to it; Nullable represents NULL. TimeUUIDCodec also maps a
+uuid column, of version 1 values. NewTimeUUID and NewTimeUUIDAt use a
+random per-process node with the multicast bit set, chosen on first use,
+and never repeat a UUID within the process: a repeated timestamp steps by
+100 ns.
 VectorType has Kind KindVector, a driver-defined kind that is not a native
 protocol type ID, plus Dimension. The zero DataType has Kind KindInvalid,
 also driver-defined. CustomType(class) is a KindCustom type whose values are

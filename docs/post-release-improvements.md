@@ -206,17 +206,6 @@ the port, at the cost of a second place a mapping's name comes from, which
 reflection and cmd/cqlgen would both need. Deferred as a compatible addition;
 reconsider if users report the retagging as a blocker.
 
-## Marshaling methods in cmd/cqlgen
-
-`RowOf`, `ParamsOf` and `CodecOf` map a field type with no other codec
-through its `MarshalText`/`UnmarshalText` or `MarshalBinary`/
-`UnmarshalBinary` methods, chosen by the column's kind, and since the
-twentieth pass `StreamRowOf` does so through `cql.StreamDecoderOf`.
-cmd/cqlgen still leaves such a field to a `codec=` tag, since neither
-`TextMarshalerCodec` nor `BinaryMarshalerCodec` alone picks the kind at
-compile time. A codec that chooses by kind would close the gap. Deferred as
-a compatible addition.
-
 ## Compiled plans for custom codecs
 
 A built-in codec compiles a plan for the column type once, when the
@@ -459,3 +448,13 @@ copies compiled options and validates only the partition, would remove the
 repetition and the per-call compile. Deferred by the twenty-first API review
 pass: the shape of the second part belongs to the execution options, and
 both are compatible additions.
+## A UUID version 7 generator
+
+The package generates random (version 4) and time-based (version 1)
+UUIDs. `UUID.Compare` already orders a non-version-1 UUID by its first
+eight bytes, as a uuid column does, so a version 7 UUID (RFC 9562 §5.7),
+whose leading 48 bits are a Unix millisecond timestamp, sorts by time in a
+plain uuid clustering column without a node or clock sequence. A
+`NewUUIDv7() UUID`, monotonic within the process as RFC 9562 §6.2
+describes, would spare users google/uuid for it. Deferred by the
+twenty-first API review pass as a compatible addition.

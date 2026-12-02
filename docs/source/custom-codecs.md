@@ -11,10 +11,17 @@ does need one, pick the smallest tool that fits:
   `cql.ConvertEncoder` and `cql.ConvertDecoder` convert one direction.
 - A type with `MarshalText` and `UnmarshalText` maps a text or ascii column
   with `cql.TextMarshalerCodec[T]()`, which validates the text for the
-  column's kind, and one with `MarshalBinary` and `UnmarshalBinary` a blob
-  column with `cql.BinaryMarshalerCodec[T]()`. A struct mapping, `CodecOf`
-  and `OneColumnOf` derive these for a field type with no other codec,
-  choosing the text or the binary methods by the column's kind.
+  column's kind, as well as a decimal, varint, uuid, timeuuid, inet, date,
+  time, timestamp or duration column through the value's canonical text,
+  and one with `MarshalBinary` and `UnmarshalBinary` a blob column with
+  `cql.BinaryMarshalerCodec[T]()`. A struct mapping, `CodecOf` and
+  `OneColumnOf` derive these for a field type with no other codec,
+  choosing the text or the binary methods by the column's kind. A struct
+  type with such methods, such as `civil.Date`, maps through them too,
+  whether or not its fields are exported: it maps a UDT or a tuple column
+  by its fields and any other column through its methods, whichever the
+  column is when the plan compiles, and `cmd/cqlgen` follows the same
+  rule.
 - Any other scalar takes `cql.ScalarCodec(kinds, encode, decode)`: `encode`
   writes the cell's body with the `ValueWriter`, and `decode` gets the
   column's `DataType`, which tells which of `kinds` it is, and reads the
@@ -73,8 +80,8 @@ type NullDecoder[T any] interface {
 
 Then the plan calls `DecodeNull` with the column's type instead, and uses
 the value it returns. The driver's null-aware codecs implement it:
-`NullableCodec`, `PointerCodec`, the collection codecs (NULL is an empty
-collection), `ValueCodec` (a NULL `Value`), `ByteSliceCodec` and
+`NullableCodec`, `PointerCodec`, the collection codecs (NULL is a nil
+slice or map), `ValueCodec` (a NULL `Value`), `ByteSliceCodec` and
 `IPCodec` (nil), and the wrappers that ask the codec they wrap. The rule
 holds for struct fields, `OneColumn`, collection elements, `ValueAs`,
 `RowReader.ReadColumn` and the codecs of `CQLCodec` methods. The check is

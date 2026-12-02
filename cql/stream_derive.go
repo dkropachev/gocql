@@ -549,14 +549,13 @@ func (s *streamDeriver) value(field, typ reflect.Type, kind Kind, leaf *streamLe
 		if err != nil || ok {
 			return dec, err
 		}
-	case genericOf(typ, nullableName):
-		valid, _ := typ.FieldByName("Valid")
-		inner, _ := typ.FieldByName("Value")
-		elem, err := s.value(field, inner.Type, anySequence, leaf)
+	case nullableForm(typ):
+		// Nullable, or a database/sql nullable type of its layout.
+		elem, err := s.value(field, typ.Field(0).Type, anySequence, leaf)
 		if err != nil {
 			return nil, err
 		}
-		return streamDerivedNullable{valid: valid.Offset, elem: elem}, nil
+		return streamDerivedNullable{valid: typ.Field(1).Offset, elem: elem}, nil
 	case genericOf(typ, bindName) && field == typ:
 		// A BindValue reads back as RowOf reads it: a value as Bind(v),
 		// NULL as BindNull, and a column not selected as UNSET.

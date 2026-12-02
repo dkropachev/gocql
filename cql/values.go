@@ -64,7 +64,12 @@ func MaxTimeUUID(t time.Time) TimeUUID { return TimeUUID(maxTimeUUID(t)) }
 func MinTimeUUID(t time.Time) TimeUUID { return TimeUUID(minTimeUUID(t)) }
 
 // NewTimeUUID generates a new time based UUID (version 1) using the current
-// time as the timestamp.
+// time as the timestamp. It never returns a UUID it or NewTimeUUIDAt
+// returned before in this process: it carries the process's random node,
+// as NewTimeUUIDAt describes, and timestamps that strictly increase, so a
+// call in the same 100-nanosecond tick as the one before, or after the
+// clock stepped back, holds the timestamp 100 nanoseconds past the last one
+// it issued, as the Java driver's Uuids.timeBased does.
 func NewTimeUUID() TimeUUID { return TimeUUID(newTimeUUID()) }
 
 // ParamEncoder compiles a reusable parameter plan against bind-marker metadata.

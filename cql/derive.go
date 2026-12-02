@@ -227,9 +227,39 @@ var (
 )
 
 // derivedForm reports whether t instantiates one of the generic types a
-// field type is derived through: Nullable, MaybeEmpty, BindValue or Pair.
+// field type is derived through: Nullable, MaybeEmpty, BindValue or Pair,
+// or is a database/sql nullable type (nullableForm).
 func derivedForm(t reflect.Type) bool {
-	return genericOf(t, nullableName) || genericOf(t, emptyName) || genericOf(t, bindName) || genericOf(t, pairName)
+	return nullableForm(t) || genericOf(t, emptyName) || genericOf(t, bindName) || genericOf(t, pairName)
+}
+
+// nullableForm reports whether t maps as Nullable of its first field's
+// type: Nullable itself, or one of the database/sql nullable types, such
+// as sql.Null[V], sql.NullString or sql.NullTime, which have its layout
+// (the value, then Valid bool) and its meaning.
+func nullableForm(t reflect.Type) bool {
+	return genericOf(t, nullableName) || sqlNullable(t)
+}
+
+// sqlNullTypes are the names of the database/sql nullable types besides
+// the generic sql.Null.
+var sqlNullTypes = map[string]bool{
+	"NullString": true, "NullInt64": true, "NullInt32": true, "NullInt16": true,
+	"NullByte": true, "NullFloat64": true, "NullBool": true, "NullTime": true,
+}
+
+// sqlNullable reports whether t is a database/sql nullable type: sql.Null[V]
+// or one of sqlNullTypes. Package cql does not import database/sql; the
+// type is told by its package, its name and its layout.
+func sqlNullable(t reflect.Type) bool {
+	if t.Kind() != reflect.Struct || t.PkgPath() != "database/sql" || t.NumField() != 2 {
+		return false
+	}
+	if name := t.Name(); !sqlNullTypes[name] && !strings.HasPrefix(name, "Null[") {
+		return false
+	}
+	valid := t.Field(1)
+	return valid.Name == "Valid" && valid.Type.Kind() == reflect.Bool
 }
 
 // recordStruct reports whether struct t may map a UDT or a tuple (see
@@ -603,7 +633,7 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 		return derived{codec: mapR{key: key.codec, value: value.codec, typ: t}, decodes: key.decodes && value.decodes, noEncode: key.noEncode || value.noEncode}, nil
 	case reflect.Struct:
 		switch {
-		case genericOf(t, nullableName):
+		case nullableForm(t):
 			elem, err := d.derive(t.Field(0).Type, 0)
 			if err != nil {
 				return derived{}, err
@@ -637,7 +667,13 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 		}
 	}
 	if recordStruct(t) {
-		if out, ok, err := d.record(t); ok || err != nil {
+		out, ok, err := d.record(t)
+		if m, methods := marshalerOf(t); methods && t != d.own && (ok || err != nil) {
+			// A struct with marshaling methods maps a UDT or a tuple by
+			// its fields and any other column through its methods.
+			return recordMarshalerDerived(m, out, err), nil
+		}
+		if ok || err != nil {
 			return out, err
 		}
 	}
@@ -651,6 +687,11 @@ func (d *deriver) derive(t reflect.Type, forced Kind) (derived, error) {
 	}
 	if t.Kind() == reflect.Interface {
 		return derived{}, fmt.Errorf("no codec for type %s: an interface does not say which CQL type to read; use a cql.Value field for a column of any type, or decode the row with cql.DynamicRows (DynamicRow.Map) or cql.MapRows for a map[string]any", t)
+	}
+	switch t.Kind() {
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		// CQL integers are signed, and the driver has no unsigned codecs.
+		return derived{}, fmt.Errorf("no codec for type %s: CQL integers are signed; use a signed type wide enough for its values, such as int64 for a bigint, or pass cql.WithCodec(cql.ConvertCodec(cql.Int64Codec, ...)) with conversions that check the range", t)
 	}
 	return derived{}, fmt.Errorf("no codec for type %s; give it a CQLCodec method or MarshalText and UnmarshalText methods, pass cql.WithCodec, or use a supported type", t)
 }

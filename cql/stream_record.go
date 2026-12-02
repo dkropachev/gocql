@@ -215,6 +215,19 @@ func (s *streamDeriver) recordValue(t reflect.Type) (StreamDecoder[erasedBase], 
 		dec.positional.fields = append(dec.positional.fields, &positional)
 		return nil
 	})
+	if m, ok := marshalerOf(t); ok {
+		if err != nil {
+			// The fields map no UDT: the buffered codec maps any other
+			// column through the methods and reports err for a UDT.
+			dec, berr := s.buffered(t, "")
+			return dec, berr == nil, berr
+		}
+		if len(dec.named.fields) != 0 {
+			// Any column but a UDT or a tuple decodes through the
+			// methods, as RowOf maps it.
+			dec.marshal = streamBufferedOf(m, t)
+		}
+	}
 	if err != nil || len(dec.named.fields) == 0 {
 		return nil, false, err
 	}
@@ -263,7 +276,10 @@ func (c *streamLazyRecord) Reset(dst *erasedBase) {
 // streamRecordAuto decodes a struct as a UDT, by field name, or a tuple, by
 // position, whichever the column is, as StreamUDT and StreamTuple do.
 type streamRecordAuto struct {
-	typ               reflect.Type
+	typ reflect.Type
+	// marshal decodes any other column through the struct's marshaling
+	// methods, or is nil for a struct without them.
+	marshal           StreamDecoder[erasedBase]
 	options           udtOptions // the UDT's: IgnoreUnknownFields
 	named, positional streamRowsCodec[erasedBase]
 }
@@ -274,6 +290,9 @@ func (c streamRecordAuto) Compile(t DataType) (CompiledStreamValue[erasedBase], 
 		return streamRecordCodec[erasedBase]{kind: KindUDT, decoder: c.named, options: c.options}.Compile(t)
 	case KindTuple:
 		return streamRecordCodec[erasedBase]{kind: KindTuple, decoder: c.positional}.Compile(t)
+	}
+	if c.marshal != nil {
+		return c.marshal.Compile(t)
 	}
 	return nil, typeValidation("type", "struct %s maps a UDT or a tuple, not %s; decode a struct's fields as separate columns with StreamRowOf", c.typ, t)
 }

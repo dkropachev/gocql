@@ -76,7 +76,7 @@ func TestCodecTypeErrors(t *testing.T) {
 		"VarintBigInt":    {VarintBigIntCodec.CheckType(TextType), "VarintBigIntCodec maps varint, tinyint, smallint, int, bigint, counter; column is text"},
 		"StringCodec":     {StringCodec.CheckType(IntType), "StringCodec maps text, ascii; column is int"},
 		"TextViewCodec":   {TextViewCodec.CheckType(IntType), "TextViewCodec maps text, ascii; column is int"},
-		"ByteSliceCodec":  {ByteSliceCodec.CheckType(IntType), "ByteSliceCodec maps blob, custom; column is int"},
+		"ByteSliceCodec":  {ByteSliceCodec.CheckType(IntType), "ByteSliceCodec maps blob, custom, text, ascii; column is int"},
 		"IPCodec":         {IPCodec.CheckType(TextType), "IPCodec maps inet; column is text"},
 		"ScalarCodec":     {ScalarCodec[int]([]Kind{KindInt}, func(*ValueWriter, int) error { return nil }, func(DataType, []byte) (int, error) { return 0, nil }).CheckType(TextType), "ScalarCodec maps int; column is text"},
 		"ListCodec":       {ListCodec(Int32Codec).CheckType(SetType(IntType)), "ListCodec maps list; column is set<int>"},

@@ -34,13 +34,16 @@ func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode
 // new T, as encoding/json does for such a type. The text must be valid
 // UTF-8 for text and ASCII for ascii.
 //
-// It also maps a decimal, varint, uuid, timeuuid or inet column through the
-// value's canonical text, as v1 converted such types: encoding parses the
-// text as ParseDecimal, ParseVarint, ParseUUID or netip.ParseAddr does, and
-// decoding passes UnmarshalText the decimal in plain notation (no exponent),
-// the varint in base 10, the uuid in its hyphenated form or the address as
-// netip.Addr prints it. So inf.Dec, shopspring's decimal.Decimal or
-// google/uuid's UUID bind and scan their natural columns. NULL fails with ErrNull and a value
+// It also maps a decimal, varint, uuid, timeuuid, inet, date, time,
+// timestamp or duration column through the value's canonical text, as v1
+// converted such types: encoding parses the text as ParseDecimal,
+// ParseVarint, ParseUUID, netip.ParseAddr, ParseDate, ParseTimeOfDay,
+// ParseTimestamp or ParseDuration does, and decoding passes UnmarshalText
+// the decimal in plain notation (no exponent), the varint in base 10, the
+// uuid in its hyphenated form, the address as netip.Addr prints it, or the
+// String form of Date, TimeOfDay, Timestamp (RFC 3339 in UTC) or Duration.
+// So inf.Dec, shopspring's decimal.Decimal, google/uuid's UUID or
+// civil.Date bind and scan their natural columns. NULL fails with ErrNull and a value
 // clones as it is, as for ScalarCodec. UnmarshalText gets a slice that
 // borrows the response, so it must copy what it keeps, as the
 // encoding.TextUnmarshaler contract says.
