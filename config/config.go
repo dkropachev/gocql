@@ -777,7 +777,7 @@ func (c Config) String() string {
 	}
 	fmt.Fprintf(&w, " discovery=%t metadata=%v prepared cache=%s", s.Metadata.InitialDiscovery, s.Metadata.Mode, preparedCache)
 	if p := s.DefaultProfile; p != nil {
-		fmt.Fprintf(&w, " consistency=%v page timeout=%s execution timeout=%s page size=%d default idempotence=%t", p.Consistency, durationOr(p.PageTimeout, "none"), durationOr(p.ExecutionTimeout, "none"), p.PageSize, p.Idempotent)
+		fmt.Fprintf(&w, " consistency=%v page timeout=%s execution timeout=%s attempt timeout=%s page size=%d default idempotence=%t", p.Consistency, durationOr(p.PageTimeout, "none"), durationOr(p.ExecutionTimeout, "none"), durationOr(p.AttemptTimeout, "none"), p.PageSize, p.Idempotent)
 	}
 	return w.String()
 }

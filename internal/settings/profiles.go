@@ -20,12 +20,12 @@ type Profile struct {
 	Speculation retry.SpeculationPolicy
 	// CQLTraceSampler chooses, per request, whether to ask for a CQL trace
 	// session; nil traces only what execopt.Options.CQLTrace asks for.
-	CQLTraceSampler               func(routing2.Info) bool
-	ExecutionTimeout, PageTimeout time.Duration
-	Prefetch                      int
-	PageSize                      int32
-	SerialConsistency             cql.Option[cql.Consistency]
-	Consistency                   cql.Consistency
+	CQLTraceSampler                               func(routing2.Info) bool
+	ExecutionTimeout, PageTimeout, AttemptTimeout time.Duration
+	Prefetch                                      int
+	PageSize                                      int32
+	SerialConsistency                             cql.Option[cql.Consistency]
+	Consistency                                   cql.Consistency
 	// Idempotent marks every statement the profile runs idempotent.
 	Idempotent bool
 	// badPageSize is a public page size that PageSize cannot carry, which
@@ -75,6 +75,9 @@ func (p Profile) ValidateProfile() error {
 	}
 	if p.PageTimeout < 0 {
 		return cqltype.TypeValidation("WithDefaults.PageTimeout", "must not be negative, got %v", p.PageTimeout)
+	}
+	if p.AttemptTimeout < 0 {
+		return cqltype.TypeValidation("WithDefaults.AttemptTimeout", "must not be negative, got %v", p.AttemptTimeout)
 	}
 	if p.badPageSize != 0 {
 		return cqltype.TypeValidation("WithDefaults.PageSize", "must be 1 to %d (cql.Unpaged), got %d", cql.Unpaged, p.badPageSize)

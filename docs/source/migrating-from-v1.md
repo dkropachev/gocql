@@ -94,10 +94,10 @@ defer session.Close()
 | `session.Close()`, which waited for the shutdown | `session.Close()` returns at once; `session.Wait(ctx)` waits for the shutdown, running callbacks included |
 | `cluster.ProtoVersion` | the dialect passed to `config.New` |
 | `cluster.Keyspace` | `WithKeyspace(name)` |
-| `cluster.Consistency`, `SerialConsistency`, `PageSize`, `Timeout` | `WithDefaults(execopt.Options{...})` with `Consistency`, `SerialConsistency`, `PageSize` and `PageTimeout`. v1's `Timeout` bounded one request frame, one page; `PageTimeout` does the same. `ExecutionTimeout` instead bounds the whole execution, every page and the time between pages included |
+| `cluster.Consistency`, `SerialConsistency`, `PageSize`, `Timeout` | `WithDefaults(execopt.Options{...})` with `Consistency`, `SerialConsistency`, `PageSize`, `AttemptTimeout` and `PageTimeout`. v1's `Timeout` bounded each attempt, one request frame, which failed with `ErrTimeoutNoResponse` and went to the retry policy; `AttemptTimeout` does the same and is off by default. `PageTimeout` (30s by default) bounds a page, its retries included, and ends it with `cqlerr.ErrRequestTimeout`, which is not retried. `ExecutionTimeout` instead bounds the whole execution, every page and the time between pages included |
 | `cluster.DefaultIdempotence` | `config.ConfigBuilder.WithDefaultIdempotence(true)`: every ordinary statement is idempotent unless `execopt.Options.Idempotent` says otherwise |
 | `cluster.ConnectTimeout` | `WithConnectTimeout(d)`; zero keeps the 5s default |
-| `cluster.WriteTimeout`, `cluster.ReadTimeout` | `WithWriteStallTimeout(d)` and `WithReadStallTimeout(d)`, which drop a connection whose socket accepts or delivers no bytes for d. They are not request timeouts: v1's `Timeout` is the `PageTimeout` of `WithDefaults` |
+| `cluster.WriteTimeout`, `cluster.ReadTimeout` | `WithWriteStallTimeout(d)` and `WithReadStallTimeout(d)`, which drop a connection whose socket accepts or delivers no bytes for d. They are not request timeouts: v1's `Timeout` is the `AttemptTimeout` of `WithDefaults`, under its `PageTimeout` |
 | limits on frame sizes, metadata depth and paging state (none in v1) | `WithLimits(config.Limits{...})`; a zero field keeps its default |
 | `cluster.NumConns` | `WithPool(config.PerShard{Connections: n})` keeps shard awareness on ScyllaDB; `WithPool(config.PerHost{Connections: n})` keeps n per node |
 | `cluster.MaxExcessShardConnectionsRate` | `WithPool(config.PerShard{MaxExcess: cql.Some(n)})`, a number of connections per shard rather than a rate |
@@ -201,7 +201,7 @@ if !found {
 | `query.PageSize(n)` | `execopt.Options{PageSize: n}`, or the page size argument of `RunPage` |
 | `query.Prefetch(threshold)` | `execopt.Options{Prefetch: cql.Some(on)}`: prefetch is on or off, and when on `Rows`, `Each` and `All` request the next page as soon as a page arrives; the `Prefetch` of `WithDefaults` sets the default, true |
 | `query.Idempotent(true)` | `statement.WithIdempotent(true)` on the `cql.Statement`, or `execopt.Options{Idempotent: cql.Some(true)}` for one execution |
-| a time limit for one query other than the default | `execopt.Options{PageTimeout: cql.Some(d)}`, which replaces the default limit on each page (30s by default) for that execution, or `ExecutionTimeout: cql.Some(d)` for a limit on the whole execution (none by default); `config.Off()`, a set zero, removes either |
+| a time limit for one query other than the default | `execopt.Options{PageTimeout: cql.Some(d)}`, which replaces the default limit on each page (30s by default) for that execution, `ExecutionTimeout: cql.Some(d)` for a limit on the whole execution (none by default), or `AttemptTimeout: cql.Some(d)` for a limit on each attempt, after which the retry policy decides (none by default); `config.Off()`, a set zero, removes any of them |
 | `query.RetryPolicy(p)` | `execopt.Options{Retry: p}` |
 | `query.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker bound like any parameter; `execopt.Options` has no timestamp field |
 | `query.MapScanCAS(m)`, `query.ScanCAS(...)` for whether a write applied | `prepared.Apply(ctx, params)`, or `session.UnpreparedApply(ctx, statement, params)` for an occasional one, which return `(applied, result, err)`; `prepared.One` with a `cql.CASRows` decoder reads the previous values too |
@@ -358,7 +358,7 @@ prepared metadata. See [batches](statements/batches.md) and
 | `*gocql.RequestErrWriteTimeout`, `RequestErrReadTimeout`, `RequestErrUnavailable` | `*cqlerr.WriteTimeoutError`, `*cqlerr.ReadTimeoutError`, `*cqlerr.UnavailableError` |
 | `gocql.RequestError` and its `Code()` | `cqlerr.ServerError`, or `errors.Is(err, cqlerr.CodeOverloaded)` |
 | `gocql.ErrTimeoutNoResponse`, `ErrNoConnections` | the same names in `cqlerr` |
-| `context.DeadlineExceeded` from the query's own `Timeout` | an error matching `cqlerr.ErrRequestTimeout`, which also matches `context.DeadlineExceeded` and is `cqlerr.KindTimeout`; the caller's own deadline matches only the latter and is `cqlerr.KindCanceled` |
+| `context.DeadlineExceeded` from the query's own `Timeout` | `cqlerr.ErrTimeoutNoResponse` for an attempt that outlived `AttemptTimeout`, which the retry policy may retry; for a page or execution that outlived `PageTimeout` or `ExecutionTimeout`, an error matching `cqlerr.ErrRequestTimeout`, which also matches `context.DeadlineExceeded` and is `cqlerr.KindTimeout`; the caller's own deadline matches only the latter and is `cqlerr.KindCanceled` |
 | `gocql.Ignore` from `RetryPolicy.GetRetryType` | removed: a policy returns `retry.Stop`, and the caller decides what an ignored failure means |
 | `gocql.ErrSessionClosed` | `cqlerr.ErrClosed` |
 | `gocql.ErrKeyspaceDoesNotExist` | removed: a schema refresh treats a keyspace the server no longer has as dropped; a missing keyspace is `cqlerr.ErrNoKeyspace` |

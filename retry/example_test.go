@@ -15,11 +15,12 @@ import (
 )
 
 // A custom policy wraps Safe, so that its replay rules still apply, and
-// backs off before retrying an overloaded coordinator.
+// backs off before a retry the cluster refused for load (cqlerr.RefusedForLoad),
+// but not before one a bootstrapping node refused.
 func ExamplePolicyFunc() {
 	policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
 		d := retry.Safe{MaxAttempts: 5}.Decide(a)
-		if d.Action != retry.Stop && a.Kind() == cqlerr.KindOverloaded {
+		if d.Action != retry.Stop && cqlerr.RefusedForLoad(a.Err) {
 			d.Delay = 100 * time.Millisecond
 		}
 		return d
@@ -31,10 +32,15 @@ func ExamplePolicyFunc() {
 	}
 	d := policy.Decide(overloaded)
 	fmt.Println(d.Action, d.Delay)
+	bootstrapping := overloaded
+	bootstrapping.Err = cqlerr.NewOtherServerError(cqlerr.CodeBootstrapping, "bootstrapping")
+	d = policy.Decide(bootstrapping)
+	fmt.Println(d.Action, d.Delay)
 	overloaded.Attempt = 5
 	fmt.Println(policy.Decide(overloaded).Action)
 	// Output:
 	// next 100ms
+	// next 0s
 	// stop
 }
 

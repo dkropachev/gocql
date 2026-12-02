@@ -17,8 +17,8 @@ import (
 // starts from and its own execopt.Options override field by field. The
 // fields o sets are laid over the driver's defaults by the rule
 // execopt.Options documents, and the fields it leaves unset keep them:
-// LOCAL_QUORUM, LOCAL_SERIAL, 30s for each page and no limit on the whole
-// execution, 5000-row pages, one page prefetched, token-aware routing
+// LOCAL_QUORUM, LOCAL_SERIAL, 30s for each page, no limit on the whole
+// execution or on one attempt, 5000-row pages, one page prefetched, token-aware routing
 // (routing.NewPolicy(routing.Options{}), preferring WithLocalDatacenter),
 // retry.Safe{MaxAttempts: 3}, no speculation and no CQL trace sampler.
 //
@@ -109,6 +109,9 @@ func defaultsProfile(o execopt.Options) (implSettings.Profile, error) {
 	if v, ok := o.PageTimeout.Get(); ok {
 		p.PageTimeout = v
 	}
+	if v, ok := o.AttemptTimeout.Get(); ok {
+		p.AttemptTimeout = v
+	}
 	if o.PageSize != 0 {
 		p.InternalSetPageSize(o.PageSize)
 	}
@@ -143,6 +146,7 @@ func defaultsOf(p *implSettings.Profile) execopt.Options {
 		SerialConsistency: p.SerialConsistency,
 		ExecutionTimeout:  cql.Some(p.ExecutionTimeout),
 		PageTimeout:       cql.Some(p.PageTimeout),
+		AttemptTimeout:    cql.Some(p.AttemptTimeout),
 		PageSize:          int(p.PageSize),
 		Prefetch:          cql.Some(p.Prefetch != 0),
 		Retry:             p.Retry,

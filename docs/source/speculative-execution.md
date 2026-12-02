@@ -35,9 +35,14 @@ its `After` is zero or negative. Use `time.Nanosecond` to hedge at once.
 // session's p95 latency, and only when it can still finish before the deadline.
 speculation := retry.SpeculationPolicyFunc(func(s retry.Speculation) (time.Duration, bool) {
 	delay := max(s.LatencyP95, 10*time.Millisecond)
-	deadline, bounded := s.Context.Deadline()
-	if s.AttemptsStarted >= 2 || bounded && time.Until(deadline) < delay {
+	if s.AttemptsStarted >= 2 {
 		return 0, false
+	}
+	// The driver always sets Context; a Speculation a test builds may not.
+	if s.Context != nil {
+		if deadline, bounded := s.Context.Deadline(); bounded && time.Until(deadline) < delay {
+			return 0, false
+		}
 	}
 	return delay, true
 })

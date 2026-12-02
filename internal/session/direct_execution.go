@@ -72,21 +72,8 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 			conn, pinned = request.pinned, true
 		}
 		if conn == nil {
-			if plan == nil && request.pinned != nil {
-				// A continuation page came without a plan. When the pinned
-				// connection took its first attempt, as a plan's first target
-				// would have, the retry plan skips that host.
-				var err error
-				if plan, err = s.pagePlan(request, s.Core.Metadata(), nil, true); err != nil {
-					return failure(err)
-				}
-				if pinned && plan != nil {
-					plan = &skipHostPlan{plan: plan, host: request.pinned.InternalHostID()}
-				}
-			}
 			var err error
-			conn, err = s.Core.SelectTypedConn(ctx, request.routing, plan)
-			if err != nil {
+			if conn, err = s.directConn(ctx, request, &plan, pinned); err != nil {
 				return failure(err)
 			}
 		}
@@ -176,12 +163,28 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		if observe {
 			sent = observed
 		}
-		decision := decideRetry(ctx, request, conn, err, attempt, consistency, sent, first, false, 0, attempt)
+		choice := decideRetry(ctx, request, conn, err, attempt, consistency, sent, first, false, 0, attempt)
+		// next is the connection a Next decision goes to. It is chosen
+		// before the delay, so that a plan with no route left stops with
+		// the attempt's own error and the Retry hook reports Stop.
+		var next *transport.Conn
+		var nextErr error
+		if choice.applied.Action == retry.Next && request.connection == nil && checkDecision(choice.applied, err) == nil {
+			if next, nextErr = s.directConn(ctx, request, &plan, pinned); nextErr != nil && planExhausted(ctx, nextErr) {
+				choice.exhausted()
+				nextErr = nil
+			}
+		}
+		choice.report()
+		decision := choice.applied
 		if decision.Action == retry.Stop {
 			return failure(err)
 		}
 		if invalid := checkDecision(decision, err); invalid != nil {
 			return failure(invalid)
+		}
+		if nextErr != nil {
+			return failure(nextErr)
 		}
 		if decision.Consistency.Set {
 			consistency = decision.Consistency.Value
@@ -201,10 +204,28 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 			}
 		}
 		if decision.Action == retry.Next {
-			conn = nil
+			conn = next
 		}
 		s.countRetry(request)
 	}
+}
+
+// directConn chooses the connection of a direct page's next attempt from
+// *plan. A continuation page comes without a plan; directConn builds it
+// then, and when the pinned connection took the page's first attempt
+// (pinned), as a plan's first target would have, the plan skips that host.
+func (s *InternalSessionRuntime) directConn(ctx context.Context, request *InternalExecutionRequest, plan *routing.QueryPlan, pinned bool) (*transport.Conn, error) {
+	if *plan == nil && request.pinned != nil {
+		p, err := s.pagePlan(request, s.Core.Metadata(), nil, true)
+		if err != nil {
+			return nil, err
+		}
+		if pinned && p != nil {
+			p = &skipHostPlan{plan: p, host: request.pinned.InternalHostID()}
+		}
+		*plan = p
+	}
+	return s.Core.SelectTypedConn(ctx, request.routing, *plan)
 }
 
 // skipHostPlan is a retry plan for a page whose first attempt went to a

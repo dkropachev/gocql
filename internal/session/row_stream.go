@@ -437,7 +437,47 @@ func (s *RowStream[R]) NextInto(dst *R) bool {
 	}
 }
 
-func (s *RowStream[R]) acquire(plan implRouting.QueryPlan) error {
+// streamRoutes is the query plan of a stream's page, if it has one, with the
+// next usable route looked up ahead of acquire when held is set.
+type streamRoutes struct {
+	plan  implRouting.QueryPlan
+	pool  *implPool.InternalHostConnPool // route's pool, when held
+	route implRouting.Route
+	held  bool
+}
+
+// usablePool returns the pool of host for a stream: routed when it is set,
+// the session's pool of host otherwise, or nil when there is none or its host
+// is down or filtered out.
+func (s *RowStream[R]) usablePool(host cql.UUID, routed *implPool.InternalHostConnPool) *implPool.InternalHostConnPool {
+	pool := routed
+	if pool == nil {
+		implCluster.SessionData(s.privateStorage.session).InternalPool.InternalMu.RLock()
+		pool = implCluster.SessionData(s.privateStorage.session).InternalPool.InternalHostConnPools[host]
+		implCluster.SessionData(s.privateStorage.session).InternalPool.InternalMu.RUnlock()
+	}
+	if pool == nil || pool.InternalHost == nil || !pool.InternalHost.IsUp() || (&implCluster.SessionData(s.privateStorage.session).InternalCfg).FilterHost(pool.InternalHost) {
+		return nil
+	}
+	return pool
+}
+
+// nextRoute holds the next route of routes.plan whose host has a usable
+// pool, skipping the others, and reports whether there is one.
+func (s *RowStream[R]) nextRoute(routes *streamRoutes) bool {
+	for !routes.held {
+		r, ok := routes.plan.Next()
+		if !ok {
+			return false
+		}
+		if pool := s.usablePool(r.Target().HostID, r.InternalHost().Pool()); pool != nil {
+			routes.route, routes.pool, routes.held = r, pool, true
+		}
+	}
+	return true
+}
+
+func (s *RowStream[R]) acquire(routes *streamRoutes) error {
 	request := s.privateStorage.request
 	var target metadata.Target
 	var routed *implPool.InternalHostConnPool // the pool of the plan's route
@@ -446,15 +486,15 @@ func (s *RowStream[R]) acquire(plan implRouting.QueryPlan) error {
 		s.privateStorage.retryTarget = nil
 	} else if request.connection != nil {
 		target = metadata.Target{HostID: implEndpoint.InternalHostInfoHostUUID(request.connection.InternalHost)}
-	} else if plan != nil {
-		r, ok := plan.Next()
-		if !ok {
+	} else if routes.plan != nil {
+		if !s.nextRoute(routes) {
 			return cqlerr.ErrNoConnections
 		}
-		target = r.Target()
+		target = routes.route.Target()
 		// A stream's route may fall back to another shard of its host.
 		target.AnyShardFallback = target.ShardID.Set
-		routed = r.InternalHost().Pool()
+		routed = routes.pool
+		routes.held, routes.pool = false, nil
 	} else if request.routing.Target.Set {
 		target = request.routing.Target.Value
 	} else {
@@ -469,13 +509,8 @@ func (s *RowStream[R]) acquire(plan implRouting.QueryPlan) error {
 			return cqlerr.ErrNoConnections
 		}
 	}
-	pool := routed
+	pool := s.usablePool(target.HostID, routed)
 	if pool == nil {
-		implCluster.SessionData(s.privateStorage.session).InternalPool.InternalMu.RLock()
-		pool = implCluster.SessionData(s.privateStorage.session).InternalPool.InternalHostConnPools[target.HostID]
-		implCluster.SessionData(s.privateStorage.session).InternalPool.InternalMu.RUnlock()
-	}
-	if pool == nil || pool.InternalHost == nil || !pool.InternalHost.IsUp() || (&implCluster.SessionData(s.privateStorage.session).InternalCfg).FilterHost(pool.InternalHost) {
 		return cqlerr.ErrNoConnections
 	}
 	for {
@@ -571,10 +606,10 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 	request.tabletFeedback = s.privateStorage.session.CaptureTabletFeedback(request.routing, snapshot)
 	tablet := lookupRequestTablet(snapshot, request)
 	request.tabletVersionBlock = tablet.VersionBlock(request.routing)
-	var plan implRouting.QueryPlan
+	var routes streamRoutes
 	if policy := request.options.InternalProfile.Routing; policy != nil {
 		var err error
-		if plan, err = routePlan(policy, request.routing, snapshot, new(implRouting.InternalLazyRoutingPlan), &tablet); err != nil {
+		if routes.plan, err = routePlan(policy, request.routing, snapshot, new(implRouting.InternalLazyRoutingPlan), &tablet); err != nil {
 			return err
 		}
 	}
@@ -589,7 +624,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			return err
 		}
 		if s.privateStorage.reservation == nil {
-			if err := s.acquire(plan); err != nil {
+			if err := s.acquire(&routes); err != nil {
 				return err
 			}
 		}
@@ -611,7 +646,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			}
 			s.privateStorage.prepared = prepared
 			s.privateStorage.retryTarget = &metadata.Target{HostID: conn.InternalHostID(), ShardID: cql.Option[uint32]{Set: implEndpoint.ScyllaHostFeaturesData(&conn.InternalScyllaSupported.ScyllaHostFeatures).InternalNrShards > 0, Value: uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard)}}
-			if err := s.acquire(plan); err != nil {
+			if err := s.acquire(&routes); err != nil {
 				return err
 			}
 		}
@@ -748,7 +783,14 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			rt.countRetry(request)
 			continue
 		}
-		decision := decideRetry(pagectx, request, conn, err, attempt, consistency, started, pageStarted, false, 0, attempt)
+		choice := decideRetry(pagectx, request, conn, err, attempt, consistency, started, pageStarted, false, 0, attempt)
+		if choice.applied.Action == retry.Next && request.connection == nil && routes.plan != nil && checkDecision(choice.applied, err) == nil && !s.nextRoute(&routes) {
+			// The plan has no route left: stop with the attempt's own
+			// error, and report Stop to the Retry hook.
+			choice.exhausted()
+		}
+		choice.report()
+		decision := choice.applied
 		if decision.Action == retry.Stop {
 			return err
 		}

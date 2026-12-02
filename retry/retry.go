@@ -25,7 +25,10 @@ const (
 	Stop Action = iota
 	// Same retries on the same host.
 	Same
-	// Next retries on the next host of the query plan.
+	// Next retries on the next host of the query plan. When the plan has no
+	// host left to try, the driver stops instead and returns the attempt's
+	// own error, as Stop does; observe.Hooks.Retry then reports the Next the
+	// policy requested and the Stop the driver applied.
 	Next
 )
 
@@ -63,9 +66,11 @@ func (a Action) String() string {
 // Rack are zero when the attempt failed before a connection was chosen,
 // ShardID also on a host that is not shard-aware, and Datacenter and Rack
 // when the host has not reported a location; RequestID, SessionID and Page
-// are zero when unknown. A policy can, say, retry in the local
-// datacenter only, or match its log line with the request's events by
-// SessionID and RequestID.
+// are zero when unknown. A policy can, say, match its log line with the
+// request's events by SessionID and RequestID. It sees where the failed
+// attempt ran, not where Next would go: the query plan chooses the next
+// host, so keeping retries in the local datacenter is the routing policy's
+// job (routing.Options.Remote).
 //
 // What the attempt may have done on the cluster and how it failed are read
 // from Err, by the ExecutionStatus and Kind methods, so an Attempt a test
@@ -75,8 +80,9 @@ func (a Action) String() string {
 type Attempt struct {
 	// Context is the execution's context: the caller's, bounded by the
 	// driver's timeouts. Values the application attached with
-	// context.WithValue reach the policy through it. It is nil only in the
-	// zero Attempt.
+	// context.WithValue reach the policy through it. The driver always
+	// sets it, but an Attempt a test builds may leave it nil, so a policy
+	// checks it before reading from it.
 	Context context.Context
 	// Err is the attempt's error.
 	Err error
