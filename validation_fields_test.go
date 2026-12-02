@@ -64,6 +64,7 @@ var documentedValidationFields = []string{
 	"consistency",
 	"decoder",
 	"dialect",
+	"n",
 	"options",
 	"page state",
 	"ref",
