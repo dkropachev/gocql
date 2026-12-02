@@ -95,6 +95,36 @@ type generator struct {
 	cqlName     string
 	builtins    []builtinType // the leaf types buffered codecs derive from
 	streams     []builtinType
+	// warnings name the mappings the output leaves to reflection, and why.
+	warnings []string
+}
+
+// warningOutput receives a line for each mapping cqlgen leaves to
+// reflection, such as the streaming mapping of a struct with a field no
+// built-in stream decoder covers.
+var warningOutput io.Writer = os.Stderr
+
+// udtSpec is the UDT name a -udt=Type=keyspace.name flag gives a type.
+type udtSpec struct {
+	keyspace, name string
+	named          bool
+}
+
+// parseUDTFlag parses one -udt entry: Type, Type=name for a UDT of any
+// keyspace, or Type=keyspace.name.
+func parseUDTFlag(entry string) (string, udtSpec, error) {
+	typeName, udt, named := strings.Cut(strings.TrimSpace(entry), "=")
+	if !named {
+		return typeName, udtSpec{}, nil
+	}
+	keyspace, name, qualified := strings.Cut(udt, ".")
+	if !qualified {
+		keyspace, name = "", udt
+	}
+	if typeName == "" || name == "" || qualified && keyspace == "" || strings.Contains(name, ".") {
+		return "", udtSpec{}, fmt.Errorf("-udt %q: want Type, Type=name or Type=keyspace.name", entry)
+	}
+	return typeName, udtSpec{keyspace: keyspace, name: name, named: true}, nil
 }
 
 // generate returns the output file name and source mapping typeNames, which
@@ -105,14 +135,23 @@ func generate(dir string, typeNames []string) (string, []byte, error) {
 
 // generateUDT is generate that also gives each of udtNames, struct types
 // declared in the package in dir, a CQLCodec method that maps it as a UDT.
+// An entry Type=name or Type=keyspace.name also names the UDT the codec
+// expects (cql.UDTName).
 func generateUDT(dir string, typeNames, udtNames []string) (string, []byte, error) {
 	udts := map[string]bool{}
-	for _, name := range udtNames {
-		name = strings.TrimSpace(name)
+	specs := map[string]udtSpec{}
+	for _, entry := range udtNames {
+		name, spec, err := parseUDTFlag(entry)
+		if err != nil {
+			return "", nil, err
+		}
 		if !udts[name] && !contains(typeNames, name) {
 			typeNames = append(typeNames, name)
 		}
 		udts[name] = true
+		if spec.named {
+			specs[name] = spec
+		}
 	}
 	fset := token.NewFileSet()
 	files, err := parseDir(fset, dir)
@@ -157,13 +196,24 @@ func generateUDT(dir string, typeNames, udtNames []string) (string, []byte, erro
 			}
 		}
 		writeFieldsMethods(&body, s.name, g.cqlName, fields, buffered, stream)
+		if buffered {
+			for _, f := range fields {
+				if f.decoderSrc == "" {
+					g.warnings = append(g.warnings, fmt.Sprintf("%s: no Columns, so cql.RowOf reflects it: field %s has no generated decoder", s.name, f.goName))
+					break
+				}
+			}
+		}
 		if udts[s.name] {
 			if !buffered {
 				return "", nil, fmt.Errorf("type %s: -udt needs a buffered mapping of every field", s.name)
 			}
 			g.imports["sync"] = importRef{path: "sync", pkgName: "sync"}
-			writeUDTCodec(&body, s.name, g.cqlName)
+			writeUDTCodec(&body, s.name, g.cqlName, specs[s.name])
 		}
+	}
+	for _, w := range g.warnings {
+		fmt.Fprintln(warningOutput, "cqlgen: warning:", w)
 	}
 
 	var out bytes.Buffer
@@ -440,7 +490,7 @@ func (g *generator) structFields(s structType) (_ []genField, buffered, stream b
 			}
 			ft, ok, err := structmap.ParseFieldTag(v.Name(), v.Exported(), tag)
 			if err != nil {
-				return fmt.Errorf("%s: %w", s.name, err)
+				return fmt.Errorf("%s.%s: %w", s.name, path, err)
 			}
 			if ok {
 				fields = append(fields, found{v: v, tag: ft, path: path})
@@ -460,6 +510,7 @@ func (g *generator) structFields(s structType) (_ []genField, buffered, stream b
 	var out []genField
 	buffered, stream = true, true
 	var bufferedErr error
+	var streamSkip string
 	for _, i := range keep {
 		v, ft, where := fields[i].v, fields[i].tag, s.name+"."+fields[i].path
 		if err := g.nameable(v.Type()); err != nil {
@@ -511,13 +562,20 @@ func (g *generator) structFields(s structType) (_ []genField, buffered, stream b
 			if f.encoderSrc == "" {
 				f.convert = streamConvert
 			}
-		} else {
+		} else if stream {
 			stream = false
+			streamSkip = fmt.Sprintf("%s: no StreamColumns, so cql.StreamRowOf reflects it: field %s has no generated stream decoder", s.name, fields[i].path)
 		}
 		out = append(out, f)
 	}
 	if !buffered && !stream {
 		return nil, false, false, bufferedErr
+	}
+	if !buffered {
+		g.warnings = append(g.warnings, fmt.Sprintf("%s: no Params or Columns, so cql.ParamsOf and cql.RowOf reflect it: %v", s.name, bufferedErr))
+	}
+	if !stream {
+		g.warnings = append(g.warnings, streamSkip)
 	}
 	return out, buffered, stream, nil
 }
@@ -668,16 +726,26 @@ func contains(list []string, s string) bool {
 // that maps it as a UDT with cql.UDTCodec over its generated ParamsOf and
 // RowOf mappings, so that struct mappings map fields of typeName, and of
 // types derived from it, such as []typeName, as a UDT only.
-func writeUDTCodec(b *bytes.Buffer, typeName, cql string) {
+func writeUDTCodec(b *bytes.Buffer, typeName, cql string, spec udtSpec) {
 	v := "cqlgenUDT" + typeName
 	fmt.Fprintf(b, "\n// CQLCodec returns the codec that maps %s as a UDT, matched by field\n", typeName)
 	fmt.Fprintf(b, "// names, which struct mappings use for fields of type %s, *%s, []%s\n", typeName, typeName, typeName)
-	fmt.Fprintf(b, "// and map values of %s. Pass\n", typeName)
-	fmt.Fprintf(b, "// %s.WithCodec(%s.UDTCodec(%s.ParamsOf[%s](), %s.RowOf[%s](), %s.UDTName(keyspace, name)))\n", cql, cql, cql, typeName, cql, typeName, cql)
-	fmt.Fprintf(b, "// to a mapping to check the UDT's name too.\n")
+	opts := ""
+	switch {
+	case spec.named && spec.keyspace != "":
+		fmt.Fprintf(b, "// and map values of %s. It expects the UDT %s.%s.\n", typeName, spec.keyspace, spec.name)
+		opts = fmt.Sprintf(", %s.UDTName(%q, %q)", cql, spec.keyspace, spec.name)
+	case spec.named:
+		fmt.Fprintf(b, "// and map values of %s. It expects a UDT named %s, in any keyspace.\n", typeName, spec.name)
+		opts = fmt.Sprintf(", %s.UDTName(\"\", %q)", cql, spec.name)
+	default:
+		fmt.Fprintf(b, "// and map values of %s. Generate it with -udt=%s=keyspace.name, or pass\n", typeName, typeName)
+		fmt.Fprintf(b, "// %s.WithCodec(%s.UDTCodec(%s.ParamsOf[%s](), %s.RowOf[%s](), %s.UDTName(keyspace, name)))\n", cql, cql, cql, typeName, cql, typeName, cql)
+		fmt.Fprintf(b, "// to a mapping, to check the UDT's name too.\n")
+	}
 	fmt.Fprintf(b, "func (%s) CQLCodec() %s.Codec[%s] { return %s() }\n", typeName, cql, typeName, v)
 	fmt.Fprintf(b, "\nvar _ %s.CodecProvider[%s] = %s{}\n", cql, typeName, typeName)
-	fmt.Fprintf(b, "\nvar %s = sync.OnceValue(func() %s.Codec[%s] {\n\treturn %s.UDTCodec(%s.ParamsOf[%s](), %s.RowOf[%s]())\n})\n", v, cql, typeName, cql, cql, typeName, cql, typeName)
+	fmt.Fprintf(b, "\nvar %s = sync.OnceValue(func() %s.Codec[%s] {\n\treturn %s.UDTCodec(%s.ParamsOf[%s](), %s.RowOf[%s]()%s)\n})\n", v, cql, typeName, cql, cql, typeName, cql, typeName, opts)
 }
 
 // sameLayout reports whether field type t maps like the built-in type u, as
@@ -775,14 +843,26 @@ func writeFieldsMethods(b *bytes.Buffer, typeName, cql string, fields []genField
 	}
 	fmt.Fprintf(b, "\nvar _ %s.FieldMapper[%s] = %s{}\n", cql, typeName, typeName)
 	fmt.Fprintf(b, "\n// CQLFields returns the generated mapping of %s's fields, which\n", typeName)
-	switch {
-	case buffered && streamed:
-		fmt.Fprintf(b, "// %s.ParamsOf, %s.RowOf and %s.StreamRowOf use instead of reflection.\n", cql, cql, cql)
-	case buffered:
-		fmt.Fprintf(b, "// %s.ParamsOf and %s.RowOf use instead of reflection.\n", cql, cql)
-	default:
-		fmt.Fprintf(b, "// %s.StreamRowOf uses instead of reflection.\n", cql)
+	// Name only the mappings written: one left out reflects the struct.
+	var users []string
+	if buffered {
+		users = append(users, cql+".ParamsOf")
+		if columns {
+			users = append(users, cql+".RowOf")
+		}
 	}
+	if streamed {
+		users = append(users, cql+".StreamRowOf")
+	}
+	verb := "use"
+	if len(users) == 1 {
+		verb = "uses"
+	}
+	list := strings.Join(users, " and ")
+	if len(users) == 3 {
+		list = users[0] + ", " + users[1] + " and " + users[2]
+	}
+	fmt.Fprintf(b, "// %s %s instead of reflection.\n", list, verb)
 	fmt.Fprintf(b, "func (%s) CQLFields() %s.StructFields[%s] {\n", typeName, cql, typeName)
 	fmt.Fprintf(b, "\treturn %s.StructFields[%s]{\n", cql, typeName)
 	if buffered {

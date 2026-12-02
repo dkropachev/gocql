@@ -289,8 +289,8 @@ func TestCodecOf(t *testing.T) {
 	if err := listCodec.CheckType(TextType); err == nil {
 		t.Fatal("[]int32 codec accepted text")
 	}
-	if err := CheckMapping(CodecOf[BindValue[int32]]()); err == nil {
-		t.Fatal("CodecOf accepted an encode-only type")
+	if err := CheckMapping(CodecOf[BindValue[int32]]()); err != nil {
+		t.Fatalf("CodecOf of a BindValue: %v", err)
 	}
 	if err := CheckMapping(CodecOf[chan int]()); err == nil {
 		t.Fatal("CodecOf accepted a channel")

@@ -17,7 +17,7 @@ import (
 // and Pair built from those, and for any other struct a UDT or a tuple of
 // its fields, as ParamsOf and RowOf map a field. WithCodec maps a type T is
 // derived from with the codec it names. It fails for a type the rules do
-// not map, and for one that only binds parameters, such as BindValue; use
+// not map, and for one that only binds parameters, as WithEncoder maps it; use
 // OneParamOf for that.
 //
 // Like RowOf and UDTType, CodecOf defers its error: a type or an option it
@@ -77,7 +77,7 @@ import (
 // rejects other options. A type WithDecoder maps, or one derived from it,
 // has no encoder, so CodecOf fails for it; OneColumnOf decodes it.
 func CodecOf[T any](opts ...StructOption) Codec[T] {
-	d, _, err := deriveValue[T](opts, false)
+	d, _, err := deriveValue[T](targetCodecOf, opts)
 	if err == nil && !d.decodes {
 		err = typeValidation("codec", "%s only binds parameters; use OneParamOf", reflect.TypeFor[T]())
 	}
@@ -93,10 +93,13 @@ func CodecOf[T any](opts ...StructOption) Codec[T] {
 // OneParamOf binds one parameter of type T with the codec CodecOf derives for
 // it with opts: it is OneParam with a derived encoder, and a BindValue is
 // accepted. A struct T binds one UDT or tuple marker; ParamsOf binds a
-// struct's fields as separate markers. A type the rules do not map, or an
-// option CodecOf rejects, fails when the statement is prepared or bound.
+// struct's fields as separate markers. Besides CodecOf's options it applies
+// WithEncoder, as ParamsOf does, to T and the types derived from it, such
+// as []V for WithEncoder of V. A type the rules do not map, or an option it
+// rejects, which the error names OneParamOf, fails when the statement is
+// prepared or bound.
 func OneParamOf[T any](opts ...StructOption) ParamEncoder[T] {
-	d, _, err := deriveValue[T](opts, false)
+	d, _, err := deriveValue[T](targetOneParam, opts)
 	if err == nil && d.noEncode {
 		err = typeValidation("codec", "%s only decodes columns, as WithDecoder maps it; use OneColumnOf", reflect.TypeFor[T]())
 	}
@@ -120,7 +123,7 @@ func OneParamOf[T any](opts ...StructOption) ParamEncoder[T] {
 // Nullable or Value T holds NULL. OneColumn and Row, with a codec the
 // application chose, keep the codec's strict NULL handling.
 func OneColumnOf[T any](opts ...StructOption) RowDecoder[T] {
-	d, nullError, err := deriveValue[T](opts, true)
+	d, nullError, err := deriveValue[T](targetOneColumn, opts)
 	if err == nil && !d.decodes {
 		err = typeValidation("codec", "%s only binds parameters; use OneParamOf", reflect.TypeFor[T]())
 	}
@@ -131,12 +134,14 @@ func OneColumnOf[T any](opts ...StructOption) RowDecoder[T] {
 }
 
 // deriveValue derives the codec of a value of type T with opts, and reports
-// whether they hold NullAsError. With rowNull, as for OneColumnOf, whose
-// NullAsError also applies to the column itself, NullAsError does not fail
-// for a T that maps no struct by its fields.
-func deriveValue[T any](opts []StructOption, rowNull bool) (derived, bool, error) {
+// whether they hold NullAsError, for target, the constructor called, which
+// an option it rejects names. For OneColumnOf, whose NullAsError also
+// applies to the column itself, NullAsError does not fail for a T that maps
+// no struct by its fields.
+func deriveValue[T any](target structTarget, opts []StructOption) (derived, bool, error) {
 	t := reflect.TypeFor[T]()
-	set, err := applyOptions(targetValue, t.String(), opts)
+	rowNull := target == targetOneColumn
+	set, err := applyOptions(target, t.String(), opts)
 	if err != nil {
 		return derived{}, false, err
 	}

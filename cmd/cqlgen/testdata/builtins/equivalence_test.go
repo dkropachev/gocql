@@ -345,15 +345,13 @@ func TestGeneratedMatchesReflection(t *testing.T) {
 		}
 	}
 
-	// Bound's fields only bind parameters: its generated mapping has no
-	// Columns, and RowOf rejects it.
-	if f := (Bound{}).CQLFields(); f.Params == nil || f.Columns != nil {
-		t.Fatal("generated Bound mapping is not parameters only")
-	}
-	if _, err := cql.RowOf[Bound]().Compile(cql.Columns{}); err == nil {
-		t.Error("RowOf accepted a BindValue field")
+	// Bound's BindValue fields bind parameters and read back through
+	// BindDecoder: its generated mapping has Columns too.
+	if f := (Bound{}).CQLFields(); f.Params == nil || f.Columns == nil {
+		t.Fatal("generated Bound mapping has no Params or no Columns")
 	}
 	genBound, refBound := cql.ParamsOf[Bound](), cql.ParamsOf[reflectedBound]()
+	genBoundRows, refBoundRows := cql.RowOf[Bound](), cql.RowOf[reflectedBound]()
 	var bound Bound
 	fill(reflect.ValueOf(&bound).Elem())
 	for _, f := range fieldsOf[Bound](t) {
@@ -373,6 +371,12 @@ func TestGeneratedMatchesReflection(t *testing.T) {
 			accepted++
 			if gen, ref := chainBytes(t, genChain), chainBytes(t, refChain); !bytes.Equal(gen, ref) {
 				t.Errorf("%s: encodings differ:\ngenerated %x\nreflected %x", where, gen, ref)
+			}
+			genRow, genErr := decode(genBoundRows, cols, genChain)
+			refRow, refErr := decode(refBoundRows, cols, genChain)
+			if !sameError(genErr, refErr) || !reflect.DeepEqual(genRow, Bound(refRow)) {
+				t.Errorf("%s: decoded rows differ:\ngenerated %+v (%v)\nreflected %+v (%v)", where,
+					reflect.ValueOf(genRow).Field(f.index), genErr, reflect.ValueOf(refRow).Field(f.index), refErr)
 			}
 		}
 		if accepted == 0 {

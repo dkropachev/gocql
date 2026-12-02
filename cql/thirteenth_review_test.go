@@ -487,7 +487,7 @@ func TestWithNamedCodec(t *testing.T) {
 	}
 	cols := NewColumns(ColumnSpec{Name: "n", Type: IntType}, ColumnSpec{Name: "ns", Type: ListType(IntType)}, ColumnSpec{Name: "a", Type: InetType})
 	named := WithNamedCodec("myInt", Int32Codec)
-	if _, err := ParamsOf[row]().Compile(cols); err == nil || !strings.Contains(err.Error(), "cmd/cqlgen") || !strings.Contains(err.Error(), "field N") {
+	if _, err := ParamsOf[row]().Compile(cols); err == nil || !strings.Contains(err.Error(), "cmd/cqlgen") || !strings.Contains(err.Error(), "field cql.row.N") {
 		t.Fatalf("an unnamed expression tag: %v", err)
 	}
 	value := row{N: 1, Ns: []int32{2, 3}, A: netip.MustParseAddr("10.0.0.1")}

@@ -10,9 +10,7 @@ package cql
 // non-nil slice must be those reflection gives the struct's fields, by
 // their tags or in snake_case, each once, so that the tags' rules and the
 // options apply: a mapping whose names differ, as when a tag changed after
-// cqlgen ran, fails with a ValidationError asking to rerun cqlgen. Columns
-// and StreamColumns may leave out a field that only binds parameters, such
-// as a BindValue.
+// cqlgen ran, fails with a ValidationError asking to rerun cqlgen.
 //
 // The zero StructFields reflects the struct in every mapping.
 type StructFields[P any] struct {
@@ -115,7 +113,7 @@ type CodecProvider[T any] interface {
 // nil, Nullable[V] maps V with NULL as invalid, MaybeEmpty[V] maps V with
 // an empty value as Empty, map[K]V maps a map and map[K]struct{} a set,
 // Pair[A, B] maps a tuple of two members, and BindValue[V] binds V, NULL or
-// UNSET as a parameter only, so RowOf rejects it; the forms nest, as in
+// UNSET and decodes a value as Bind(v) and NULL as BindNull; the forms nest, as in
 // [][]int32, map[string][]string or *Nullable[[]Status]. Any other struct
 // maps a UDT or a tuple, whichever the column is when the statement is
 // prepared: a UDT by field name and a tuple by position, with the same tags

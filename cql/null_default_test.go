@@ -84,7 +84,7 @@ func TestNullDefault(t *testing.T) {
 	type removed struct {
 		Name string `cql:"name,nullzero"`
 	}
-	if err := mappingErr(RowOf[removed]()); err == nil || !strings.Contains(err.Error(), "notnull") {
+	if err := mappingErr(RowOf[removed]()); err == nil || !strings.Contains(err.Error(), `unknown cql tag option "nullzero"`) {
 		t.Fatalf("nullzero tag: %v", err)
 	}
 	// A tuple member follows the rule too, with its own tag.

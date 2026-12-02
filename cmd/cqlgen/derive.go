@@ -301,7 +301,11 @@ func (d *typeDeriver) derive(typ types.Type, forced string, top bool) (derivedSr
 		if err != nil {
 			return derivedSrc{}, err
 		}
-		return derivedSrc{enc: cql + ".BindEncoder(" + elem.enc + ")", canonical: canonical}, nil
+		out := derivedSrc{enc: cql + ".BindEncoder(" + elem.enc + ")", canonical: canonical}
+		if elem.dec != "" {
+			out.dec = cql + ".BindDecoder(" + elem.dec + ")"
+		}
+		return out, nil
 	}
 	if args, ok := cqlGeneric(typ, "Pair"); ok {
 		a, err := d.derive(args.At(0), "", false)

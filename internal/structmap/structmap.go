@@ -4,6 +4,7 @@
 package structmap
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -25,7 +26,8 @@ type FieldTag struct {
 // ParseFieldTag returns the column mapping of a struct field. ok is false for
 // a field that maps to no column: an unexported one, or one tagged "-". An
 // unexported field with any other cql tag is an error: the mapping cannot
-// reach it, and silently skipping it would hide the column.
+// reach it, and silently skipping it would hide the column. An error names
+// neither the struct nor the field, which the caller names.
 func ParseFieldTag(fieldName string, exported bool, tag reflect.StructTag) (FieldTag, bool, error) {
 	value, tagged := tag.Lookup("cql")
 	if value == "-" {
@@ -33,7 +35,7 @@ func ParseFieldTag(fieldName string, exported bool, tag reflect.StructTag) (Fiel
 	}
 	if !exported {
 		if tagged {
-			return FieldTag{}, false, fmt.Errorf("gocql: field %s: tagged unexported field; export it or tag it `cql:\"-\"`", fieldName)
+			return FieldTag{}, false, errors.New("tagged unexported field; export it or tag it `cql:\"-\"`")
 		}
 		return FieldTag{}, false, nil
 	}
@@ -51,12 +53,10 @@ func ParseFieldTag(fieldName string, exported bool, tag reflect.StructTag) (Fiel
 			result.Stream = val
 		case option == "notnull":
 			result.NotNull = true
-		case option == "nullzero":
-			return FieldTag{}, false, fmt.Errorf("gocql: field %s: cql tag option nullzero was removed: a NULL already decodes as the zero value; tag the field notnull to reject NULL instead", fieldName)
 		case option == "nilunset":
 			result.NilUnset = true
 		default:
-			return FieldTag{}, false, fmt.Errorf("gocql: field %s: unknown cql tag option %q", fieldName, option)
+			return FieldTag{}, false, fmt.Errorf("unknown cql tag option %q", option)
 		}
 	}
 	return result, true, nil
@@ -187,10 +187,20 @@ type FieldCandidate struct {
 	Depth        int
 }
 
+// ConflictError reports two fields at the same depth that map one column.
+type ConflictError struct {
+	First, Second string // the fields' paths, in declaration order
+	Column        string
+}
+
+func (e *ConflictError) Error() string {
+	return fmt.Sprintf("fields %s and %s both map column %q", e.First, e.Second, e.Column)
+}
+
 // ResolveFieldConflicts returns, in order, the candidates that map their
 // column, like Go's field promotion: a shallower field hides deeper ones with
 // the same column, whatever the order of the fields, and two at the
-// shallowest depth of a column are an error.
+// shallowest depth of a column are a *ConflictError.
 func ResolveFieldConflicts(candidates []FieldCandidate) ([]int, error) {
 	best := map[string]int{}
 	for i, c := range candidates {
@@ -200,8 +210,7 @@ func ResolveFieldConflicts(candidates []FieldCandidate) ([]int, error) {
 	}
 	for i, c := range candidates {
 		if j := best[c.Column]; j != i && c.Depth == candidates[j].Depth {
-			first, second := candidates[min(i, j)], candidates[max(i, j)]
-			return nil, fmt.Errorf("fields %s and %s both map column %q", first.Path, second.Path, c.Column)
+			return nil, &ConflictError{First: candidates[min(i, j)].Path, Second: candidates[max(i, j)].Path, Column: c.Column}
 		}
 	}
 	keep := make([]int, 0, len(best))

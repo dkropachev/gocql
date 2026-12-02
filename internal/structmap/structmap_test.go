@@ -4,6 +4,7 @@
 package structmap
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -29,6 +30,7 @@ func TestParseFieldTag(t *testing.T) {
 		{name: "unexported empty tag", field: "a", tag: `cql:""`, fails: true},
 		{name: "unknown option", field: "A", tag: `cql:"a,omitempty"`, exported: true, fails: true},
 		{name: "empty codec", field: "A", tag: `cql:"a,codec="`, exported: true, fails: true},
+		{name: "nullzero is unknown", field: "A", tag: `cql:"a,nullzero"`, exported: true, fails: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got, ok, err := ParseFieldTag(test.field, test.exported, reflect.StructTag(test.tag))
@@ -109,5 +111,9 @@ func TestResolveFieldConflicts(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "fields X and Y") {
 		t.Fatalf("got %v, want the conflict of X and Y", err)
+	}
+	var conflict *ConflictError
+	if !errors.As(err, &conflict) || conflict.First != "X" || conflict.Second != "Y" || conflict.Column != "x" {
+		t.Fatalf("got %#v, want a ConflictError", err)
 	}
 }

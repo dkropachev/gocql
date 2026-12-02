@@ -217,13 +217,13 @@ func TestStructMappingRules(t *testing.T) {
 		}
 		// The constructors never panic or fail: the error surfaces, with the
 		// field it concerns, when the mapping is compiled.
-		if _, err := cql.ParamsOf[noCodec]().Compile(cql.Columns{}); err == nil || !strings.Contains(err.Error(), "field A") {
+		if _, err := cql.ParamsOf[noCodec]().Compile(cql.Columns{}); err == nil || !strings.Contains(err.Error(), "field cql_test.noCodec.A") {
 			t.Errorf("ParamsOf compile: got %v", err)
 		}
-		if _, err := cql.RowOf[noCodec]().Compile(cql.Columns{}); err == nil || !strings.Contains(err.Error(), "field A") {
+		if _, err := cql.RowOf[noCodec]().Compile(cql.Columns{}); err == nil || !strings.Contains(err.Error(), "field cql_test.noCodec.A") {
 			t.Errorf("RowOf compile: got %v", err)
 		}
-		if _, err := cql.StreamRowOf[noCodec]().Compile(cql.Columns{}); err == nil || !strings.Contains(err.Error(), "field A") {
+		if _, err := cql.StreamRowOf[noCodec]().Compile(cql.Columns{}); err == nil || !strings.Contains(err.Error(), "field cql_test.noCodec.A") {
 			t.Errorf("StreamRowOf compile: got %v", err)
 		}
 	})

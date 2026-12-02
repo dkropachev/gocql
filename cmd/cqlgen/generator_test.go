@@ -4,11 +4,16 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// The tests generate many mappings left partly to reflection; their
+// warnings would bury the test output.
+func init() { warningOutput = io.Discard }
 
 func TestGenerator(t *testing.T) {
 	// The committed fixture output must be what cqlgen generates now; regenerate
@@ -83,6 +88,62 @@ func TestGenerator(t *testing.T) {
 				if !strings.Contains(out, want) {
 					t.Errorf("missing %s in:\n%s", want, out)
 				}
+			}
+		})
+
+		// -udt=Type=keyspace.name and -udt=Type=name give the codec the
+		// UDT's name.
+		t.Run("UDTName", func(t *testing.T) {
+			dir, err := os.MkdirTemp(".", "_gentest")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.RemoveAll(dir) })
+			src := "package x\n\ntype Addr struct{ Street string }\n\ntype Zip struct{ Code string }\n"
+			if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, got, err := generateUDT(dir, nil, []string{"Addr=ks.address", "Zip=zip"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{
+				`return cql.UDTCodec(cql.ParamsOf[Addr](), cql.RowOf[Addr](), cql.UDTName("ks", "address"))`,
+				`return cql.UDTCodec(cql.ParamsOf[Zip](), cql.RowOf[Zip](), cql.UDTName("", "zip"))`,
+				`It expects the UDT ks.address.`,
+			} {
+				if !strings.Contains(string(got), want) {
+					t.Errorf("missing %s in:\n%s", want, got)
+				}
+			}
+			for _, bad := range []string{"Addr=", "Addr=ks.", "=x", "Addr=a.b.c"} {
+				if _, _, err := generateUDT(dir, nil, []string{bad}); err == nil {
+					t.Errorf("-udt=%s accepted", bad)
+				}
+			}
+		})
+
+		// A BindValue field reads back through BindDecoder, and a mapping
+		// left to reflection is reported on stderr and not named in the
+		// method's doc.
+		t.Run("Warnings", func(t *testing.T) {
+			var warnings strings.Builder
+			old := warningOutput
+			warningOutput = &warnings
+			t.Cleanup(func() { warningOutput = old })
+			src := "package x\n\nimport \"github.com/scylladb/gocql/v2/cql\"\n\ntype T struct {\n\tID int64\n\tName cql.BindValue[string]\n}\n"
+			_, out, err := generateSource(t, "x.go", src, "T")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out, `cql.Column("name", cql.BindDecoder(cql.StringCodec),`) {
+				t.Errorf("no BindDecoder column in:\n%s", out)
+			}
+			if !strings.Contains(out, "// cql.ParamsOf and cql.RowOf use instead of reflection.") {
+				t.Errorf("doc names a mapping not generated:\n%s", out)
+			}
+			if !strings.Contains(warnings.String(), "cqlgen: warning: T: no StreamColumns, so cql.StreamRowOf reflects it: field Name") {
+				t.Errorf("warnings: %q", warnings.String())
 			}
 		})
 

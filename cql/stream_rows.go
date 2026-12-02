@@ -24,6 +24,7 @@ type StreamOutputField[R any] interface {
 }
 
 type streamOutputField[R any] struct {
+	decoder      any // the field's StreamDecoder, for CheckMapping, or nil
 	compile      func(DataType) (streamFieldPlan[R], error)
 	resetMissing func(*R)
 	loc          fieldLocation
@@ -60,7 +61,7 @@ func StreamColumnAt[R, V any](index int, decoder StreamDecoder[V], field func(*R
 	return makeStreamColumn(fieldLocation{index: index, positional: true}, decoder, field)
 }
 func makeStreamColumn[R, V any](loc fieldLocation, decoder StreamDecoder[V], field func(*R) *V) StreamOutputField[R] {
-	return &streamOutputField[R]{loc: loc, resetMissing: func(dst *R) {
+	return &streamOutputField[R]{loc: loc, decoder: decoder, resetMissing: func(dst *R) {
 		if decoder == nil || field == nil {
 			return
 		}
@@ -94,7 +95,7 @@ func makeStreamColumn[R, V any](loc fieldLocation, decoder StreamDecoder[V], fie
 // tag.
 func nullZeroStream[R any](field StreamOutputField[R]) StreamOutputField[R] {
 	inner := field.streamDeclaration()
-	return &streamOutputField[R]{loc: inner.loc, resetMissing: inner.resetMissing, compile: func(t DataType) (streamFieldPlan[R], error) {
+	return &streamOutputField[R]{loc: inner.loc, decoder: inner.decoder, resetMissing: inner.resetMissing, compile: func(t DataType) (streamFieldPlan[R], error) {
 		plan, err := inner.compile(t)
 		if err != nil {
 			return plan, err
