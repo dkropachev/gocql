@@ -329,7 +329,7 @@ them and returns owned rows with nothing to close. See
 | `session.ExecuteBatch(batch)` | `batch.Exec(ctx)`: the batch sends itself on its members' session |
 | `session.ExecuteBatchCAS(batch, dest...)`, `MapExecuteBatchCAS` | `batch.Apply(ctx)` for the applied flag alone; `batch.RunConditional(ctx, cql.CASDecoder(decoder))` for the rows |
 | `query.ScanCAS(dest...)`, `MapScanCAS` | a statement whose `Rows` is `cql.CASDecoder(decoder)`, read with `One`; `CASRow.Applied` reports the outcome |
-| `batch.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker in each member's CQL, bound like any parameter; a batch has no timestamp field, and `execopt.Options` none either. Without one, the BATCH carries the session timestamp generator's value (`config.ConfigBuilder.WithTimestampGenerator`) |
+| `batch.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker in each member's CQL, bound like any parameter; a batch has no timestamp field, and `execopt.Options` none either. Without one, the BATCH carries the session timestamp generator's value (`config.Builder.WithTimestampGenerator`) |
 | `batch.DefaultTimestamp(false)` | `WithTimestampGenerator(config.ServerTimestamps)` for the session, so the server assigns the write time; per batch, a `USING TIMESTAMP ?` marker in each member |
 
 `Exec` and `batch.Exec` reject a statement or batch known to be conditional,
