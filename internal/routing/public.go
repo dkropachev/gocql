@@ -59,11 +59,15 @@ func PlanFor(p routing.Policy, info routing.Info, m *metadata.Snapshot) routing.
 }
 
 // PlanRoutes returns the routes a session tries, in order, for a request
-// described by info under the application's policy p, given m: as routePlan
-// does, p is validated against m first, unless info pins a host, and then
-// its plan is Pick's route followed by Fallback's without it.
+// described by info under the application's policy p, given m: p's
+// configuration error, which building a profile reports, fails it first;
+// then, as routePlan does, p is validated against m, unless info pins a
+// host, and its plan is Pick's route followed by Fallback's without it.
 func PlanRoutes(p routing.Policy, info routing.Info, m *metadata.Snapshot) ([]metadata.Route, error) {
 	engine, s := EngineOf(p), SnapshotOf(m)
+	if err := OptionsError(engine); err != nil {
+		return nil, err
+	}
 	var plan QueryPlan
 	if info.Target.Set {
 		plan = PinnedPlan(info, s, new(InternalLazyRoutingPlan))
@@ -129,6 +133,7 @@ func init() {
 		return publicPolicy{p}
 	})
 	link.Set(link.PlanRoutes, PlanRoutes)
+	link.Set(link.BuiltinOptionsError, builtinOptionsError)
 	link.Set(link.ReplicaTargets, func(m *metadata.Snapshot, info routing.Info) []metadata.Target {
 		return SnapshotOf(m).replicaTargets(info)
 	})
@@ -178,20 +183,34 @@ type emptyQueryPlan struct{}
 func (emptyQueryPlan) Next() (Route, bool) { return Route{}, false }
 
 // OptionsError returns the error of the options a policy routing.NewPolicy
-// built was given, or of a nil argument given to a routing combinator, and
-// nil for any other policy, so that building a profile reports them without
-// a snapshot.
+// built was given, or the configuration error of an application's policy,
+// such as a nil argument given to a routing combinator or a NewPolicy with
+// invalid options that a combinator or a routing.Forward wraps, and nil for
+// any other policy, so that building a profile reports them without a
+// snapshot.
 func OptionsError(p RoutingPolicy) error {
 	switch v := p.(type) {
 	case invalidPolicy:
 		return v.err
 	case *applicationPolicy:
-		return policyArgumentError(v.p)
+		return policyConfigError(v.p)
 	}
 	return nil
 }
 
-var policyArgumentError = link.Get[func(routing.Policy) error](link.PolicyArgumentError)
+var policyConfigError = link.Get[func(routing.Policy) error](link.PolicyConfigError)
+
+// builtinOptionsError returns the options error of p, the session's
+// implementation of a routing.NewPolicy, and nil when its options are valid
+// or p is another policy.
+func builtinOptionsError(p routing.Policy) error {
+	if v, ok := p.(publicPolicy); ok {
+		if invalid, ok := v.p.(invalidPolicy); ok {
+			return invalid.err
+		}
+	}
+	return nil
+}
 
 // publicPolicy is an engine policy seen as a routing.Policy.
 type publicPolicy struct{ p RoutingPolicy }

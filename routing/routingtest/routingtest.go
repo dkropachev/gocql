@@ -14,7 +14,7 @@
 // A program that imports it links the engine behind the built-in policies,
 // so a routing.NewPolicy or routing.SingleTarget policy routes over its
 // snapshots as it would in a session, and so do routing.HostPlan,
-// routing.ReplicaPlan and routing.AppendReplicaRoutes, and routing.PlanFor
+// routing.ReplicaPlan and routing.ReplicaRoutes, and routing.PlanFor
 // returns the routes a session would try for a request under a policy.
 //
 // A snapshot's routes have no connection pool. Their metadata.Route.Usable
@@ -193,25 +193,25 @@ func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 
 // validate checks that c is a cluster a session could see.
 func (c *Cluster) validate() error {
-	invalid := func(format string, args ...any) error {
-		return &cql.ValidationError{Field: "routingtest cluster", Err: fmt.Errorf(format, args...)}
+	invalid := func(field, format string, args ...any) error {
+		return &cql.ValidationError{Field: "Cluster." + field, Err: fmt.Errorf(format, args...)}
 	}
 	for name, p := range c.Partitioners {
 		if name == "" || p == nil {
-			return invalid("partitioner %q: empty name or nil partitioner", name)
+			return invalid("Partitioners", "partitioner %q: empty name or nil partitioner", name)
 		}
 	}
 	hosts := make(map[cql.UUID]bool, len(c.Hosts))
 	for _, h := range c.Hosts {
 		if hosts[h.HostID] {
-			return invalid("host %s is listed twice", h.HostID)
+			return invalid("Hosts", "host %s is listed twice", h.HostID)
 		}
 		hosts[h.HostID] = true
 	}
-	replicas := func(where string, r metadata.TokenRange) error {
+	replicas := func(field, where string, r metadata.TokenRange) error {
 		for _, t := range r.Replicas {
 			if !hosts[t.Host.HostID] {
-				return invalid("%s range (%d, %d]: replica %s is not a host of the cluster", where, r.Start, r.End, t.Host.HostID)
+				return invalid(field, "%s range (%d, %d]: replica %s is not a host of the cluster", where, r.Start, r.End, t.Host.HostID)
 			}
 		}
 		return nil
@@ -221,35 +221,35 @@ func (c *Cluster) validate() error {
 		split := len(ring) > 0 && ring[0].Start == math.MinInt64 && ring[len(ring)-1].End == math.MaxInt64
 		for i, r := range ring {
 			if i > 0 && r.End == ring[i-1].End {
-				return invalid("keyspace %s: two token ranges end at %d", ks, r.End)
+				return invalid("TokenRanges", "keyspace %s: two token ranges end at %d", ks, r.End)
 			}
 			prev := ring[(i+len(ring)-1)%len(ring)]
 			if i == 0 && split {
 				prev.End = math.MinInt64
 			}
 			if r.Start != prev.End {
-				return invalid("keyspace %s: token range (%d, %d] does not start at %d, where the range before it ends", ks, r.Start, r.End, prev.End)
+				return invalid("TokenRanges", "keyspace %s: token range (%d, %d] does not start at %d, where the range before it ends", ks, r.Start, r.End, prev.End)
 			}
-			if err := replicas("keyspace "+ks, r); err != nil {
+			if err := replicas("TokenRanges", "keyspace "+ks, r); err != nil {
 				return err
 			}
 		}
 	}
 	for t, ranges := range c.Tablets {
 		if !c.holds(t) {
-			return invalid("tablets of %s.%s: no such table in Keyspaces or Tables", t.Keyspace, t.Name)
+			return invalid("Tablets", "tablets of %s.%s: no such table in Keyspaces or Tables", t.Keyspace, t.Name)
 		}
 		if ks := c.Keyspaces[t.Keyspace]; ks == nil || !ks.Replication.TabletBased {
-			return invalid("tablets of %s.%s: keyspace %s is not TabletBased in Keyspaces", t.Keyspace, t.Name, t.Keyspace)
+			return invalid("Tablets", "tablets of %s.%s: keyspace %s is not TabletBased in Keyspaces", t.Keyspace, t.Name, t.Keyspace)
 		}
 		for i, r := range sorted(ranges) {
 			if r.Start >= r.End {
-				return invalid("%s.%s: tablet (%d, %d] is empty", t.Keyspace, t.Name, r.Start, r.End)
+				return invalid("Tablets", "%s.%s: tablet (%d, %d] is empty", t.Keyspace, t.Name, r.Start, r.End)
 			}
 			if i > 0 && r.Start < sorted(ranges)[i-1].End {
-				return invalid("%s.%s: tablet (%d, %d] overlaps another", t.Keyspace, t.Name, r.Start, r.End)
+				return invalid("Tablets", "%s.%s: tablet (%d, %d] overlaps another", t.Keyspace, t.Name, r.Start, r.End)
 			}
-			if err := replicas(t.Keyspace+"."+t.Name, r); err != nil {
+			if err := replicas("Tablets", t.Keyspace+"."+t.Name, r); err != nil {
 				return err
 			}
 		}

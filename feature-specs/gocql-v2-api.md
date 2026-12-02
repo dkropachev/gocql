@@ -1663,6 +1663,10 @@ type Policy interface {
     Fallback(Info, *metadata.Snapshot) Plan               // every route, in order
 }
 type PlanFunc func(Info, *metadata.Snapshot) Plan // Policy: Pick returns false, Fallback calls it
+type Funcs struct { // Policy and Validator: Pick calls PickFunc (nil: false), Fallback FallbackFunc; nil FallbackFunc fails Validate
+    PickFunc     func(Info, *metadata.Snapshot) (metadata.Route, bool)
+    FallbackFunc func(Info, *metadata.Snapshot) Plan
+}
 type Validator interface { Validate(*metadata.Snapshot) error } // optional; once per snapshot
 type Learner interface { Learn(event AttemptEvent) }            // optional; on the attempt's goroutine: cheap, never blocks
 type HostSelector interface { Uses(*metadata.Snapshot, metadata.HostSnapshot) bool } // optional; the session pools only the hosts the session's default policy uses
@@ -1677,11 +1681,12 @@ func ConcatPlans(plans ...Plan) Plan                               // each plan 
 func Routes(Plan) iter.Seq[metadata.Route]                         // consumes the plan
 // Policy combinators; each forwards Validate and Learn to the policies it wraps,
 // and its Validate fails with a cql.ValidationError for a nil policy or function,
+// or a wrapped policy's configuration error (a NewPolicy given invalid options),
 // so Build and CompileOptions reject it.
 func FilterHosts(p Policy, keep func(*metadata.Snapshot, metadata.HostSnapshot) bool) Policy // p to the hosts keep accepts; Uses = p's && keep
 func Prefer(p Policy, prefer func(metadata.Route) bool) Policy     // p's preferred routes first
-func Concat(policies ...Policy) Policy                             // each policy's routes in turn; validates when any policy does
-type Forward struct{ Policy } // embedded by a wrapper: forwards Validate, Learn and Uses to Policy; nil Policy fails Validate
+func Concat(policies ...Policy) Policy                             // each policy's routes in turn; validates when any policy does, unless one has a configuration error
+type Forward struct{ Policy } // embedded by a wrapper of any policy, built-in or not: forwards Validate, Learn and Uses to Policy; nil Policy or its configuration error fails Validate and Build
 type AttemptEvent struct {
     AttemptStart // how the attempt began
     Latency time.Duration
@@ -1849,18 +1854,20 @@ type Options struct { // the zero Options is the default policy
 }
 type RemoteOptions struct {
     Allow bool
-    MaxHostsPerDC int        // per remote datacenter, in a plan, not in the pools; 0: every host
-    ForLocalConsistency bool // LOCAL_* requests, and conditional ones at LOCAL_SERIAL, may go remote too; default: they stay local
+    MaxHostsPerDC int        // per remote datacenter, in a plan, not in the pools; 0: every host; requires Allow
+    ForLocalConsistency bool // LOCAL_* requests, and conditional ones at LOCAL_SERIAL, may go remote too; default: they stay local; requires Allow
 }
-type LatencyOptions struct { // other tuning stays at the driver's defaults
+type LatencyOptions struct { // other tuning stays at the driver's defaults; ExclusionThreshold and RetryPeriod require Enabled
     Enabled bool
     ExclusionThreshold float64
     RetryPeriod time.Duration
 }
 func NewPolicy(Options) *Builtin // Builtin implements Policy, Validator and Learner
 // Invalid Options fail ConfigBuilder.Build, Session.CompileOptions and Validate
-// with a cql.ValidationError of Field "Options.Remote.MaxHostsPerDC" or
-// "Options.Latency.<field>"; a local datacenter or rack without eligible hosts
+// with a cql.ValidationError of Field "Options.Remote.MaxHostsPerDC",
+// "Options.Remote.Allow" (MaxHostsPerDC or ForLocalConsistency without Allow) or
+// "Options.Latency.<field>" ("Options.Latency.Enabled": a field without Enabled),
+// also when a combinator or a Forward wraps the policy; a local datacenter or rack without eligible hosts
 // fails Validate with Field "Options.Datacenter"/"Options.Rack" when the policy
 // names it, else "WithLocalDatacenter"/"WithLocalRack".
 func SingleTarget(metadata.Target) *Builtin

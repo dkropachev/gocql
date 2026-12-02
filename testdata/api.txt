@@ -2003,6 +2003,12 @@ package routing
 		routing.Forward method (T) Pick(routing.Info, *metadata.Snapshot) (metadata.Route, bool)
 		routing.Forward method (T) Uses(m *metadata.Snapshot, h metadata.HostSnapshot) bool
 		routing.Forward method (T) Validate(m *metadata.Snapshot) error
+	type routing.Funcs struct
+		routing.Funcs field PickFunc func(routing.Info, *metadata.Snapshot) (metadata.Route, bool)
+		routing.Funcs field FallbackFunc func(routing.Info, *metadata.Snapshot) routing.Plan
+		routing.Funcs method (T) Fallback(info routing.Info, snapshot *metadata.Snapshot) routing.Plan
+		routing.Funcs method (T) Pick(info routing.Info, snapshot *metadata.Snapshot) (metadata.Route, bool)
+		routing.Funcs method (T) Validate(*metadata.Snapshot) error
 	func routing.HostPlan(snapshot *metadata.Snapshot) routing.Plan
 	type routing.HostSelector interface
 		routing.HostSelector method Uses(m *metadata.Snapshot, h metadata.HostSnapshot) bool

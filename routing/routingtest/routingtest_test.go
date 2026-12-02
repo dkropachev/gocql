@@ -688,44 +688,51 @@ func TestRouteHelpers(t *testing.T) {
 // TestNewSnapshotValidates checks that NewSnapshot rejects a cluster no
 // session could see.
 func TestNewSnapshotValidates(t *testing.T) {
-	for name, edit := range map[string]func(c *routingtest.Cluster){
-		"duplicate host": func(c *routingtest.Cluster) { c.Hosts = append(c.Hosts, c.Hosts[0]) },
-		"unknown replica": func(c *routingtest.Cluster) {
+	for name, test := range map[string]struct {
+		field string
+		edit  func(c *routingtest.Cluster)
+	}{
+		"nil partitioner": {"Cluster.Partitioners", func(c *routingtest.Cluster) {
+			c.Partitioners = map[string]routing.TokenPartitioner{"x": nil}
+		}},
+		"duplicate host": {"Cluster.Hosts", func(c *routingtest.Cluster) { c.Hosts = append(c.Hosts, c.Hosts[0]) }},
+		"unknown replica": {"Cluster.TokenRanges", func(c *routingtest.Cluster) {
 			c.TokenRanges["ks"][0].Replicas = append(c.TokenRanges["ks"][0].Replicas, metadata.Replica{Host: metadata.HostSnapshot{HostID: cql.UUID{15: 9}}})
-		},
-		"duplicate token": func(c *routingtest.Cluster) {
+		}},
+		"duplicate token": {"Cluster.TokenRanges", func(c *routingtest.Cluster) {
 			c.TokenRanges["ks"] = append(c.TokenRanges["ks"], c.TokenRanges["ks"][0])
-		},
-		"range not starting at the previous end": func(c *routingtest.Cluster) {
+		}},
+		"range not starting at the previous end": {"Cluster.TokenRanges", func(c *routingtest.Cluster) {
 			c.TokenRanges["ks"] = []metadata.TokenRange{{Start: 100, End: -100}, {Start: 0, End: 100}}
-		},
-		"single range not covering the ring": func(c *routingtest.Cluster) {
+		}},
+		"single range not covering the ring": {"Cluster.TokenRanges", func(c *routingtest.Cluster) {
 			c.TokenRanges["ks"] = []metadata.TokenRange{{Start: 0, End: 100}}
-		},
-		"empty tablet": func(c *routingtest.Cluster) {
+		}},
+		"empty tablet": {"Cluster.Tablets", func(c *routingtest.Cluster) {
 			tabletKeyspace(c)
 			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "t"}: {{Start: 5, End: 5}}}
-		},
-		"overlapping tablets": func(c *routingtest.Cluster) {
+		}},
+		"overlapping tablets": {"Cluster.Tablets", func(c *routingtest.Cluster) {
 			tabletKeyspace(c)
 			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "t"}: {{Start: 0, End: 10}, {Start: 5, End: 20}}}
-		},
-		"tablets of no table": func(c *routingtest.Cluster) {
+		}},
+		"tablets of no table": {"Cluster.Tablets", func(c *routingtest.Cluster) {
 			tabletKeyspace(c)
 			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "missing"}: {{Start: 0, End: 10}}}
-		},
-		"tablets of a vnode keyspace": func(c *routingtest.Cluster) {
+		}},
+		"tablets of a vnode keyspace": {"Cluster.Tablets", func(c *routingtest.Cluster) {
 			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "ks", Name: "t"}: {{Start: 0, End: 10}}}
-		},
-		"tablets of a keyspace only Tables holds": func(c *routingtest.Cluster) {
+		}},
+		"tablets of a keyspace only Tables holds": {"Cluster.Tablets", func(c *routingtest.Cluster) {
 			c.Tables = []routingtest.Table{{Keyspace: "other", Name: "t"}}
 			c.Tablets = map[routingtest.Table][]metadata.TokenRange{{Keyspace: "other", Name: "t"}: {{Start: 0, End: 10}}}
-		},
+		}},
 	} {
 		c := cluster()
-		edit(&c)
-		if _, err := routingtest.NewSnapshot(c); err == nil {
-			t.Errorf("%s: accepted", name)
+		test.edit(&c)
+		var invalid *cql.ValidationError
+		if _, err := routingtest.NewSnapshot(c); !errors.As(err, &invalid) || invalid.Field != test.field {
+			t.Errorf("%s: NewSnapshot = %v, want a cql.ValidationError of %s", name, err, test.field)
 		}
 	}
 }
@@ -972,6 +979,7 @@ func TestHostPlanRotates(t *testing.T) {
 func TestCombinedNilArguments(t *testing.T) {
 	m := mustSnapshot(t, cluster())
 	builtin := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}})
+	badOptions := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: -1}})
 	keep := func(*metadata.Snapshot, metadata.HostSnapshot) bool { return true }
 	for _, test := range []struct {
 		name   string
@@ -986,6 +994,16 @@ func TestCombinedNilArguments(t *testing.T) {
 		{"nested", routing.Concat(builtin, routing.FilterHosts(builtin, nil)), "FilterHosts"},
 		{"Forward nil policy", routing.Forward{}, "Forward.Policy"},
 		{"Forward wrapping a nil argument", routing.Forward{Policy: routing.FilterHosts(builtin, nil)}, "FilterHosts"},
+		{"FilterHosts of invalid options", routing.FilterHosts(badOptions, keep), "Options.Remote.MaxHostsPerDC"},
+		{"Prefer of invalid options", routing.Prefer(badOptions, metadata.Route.Usable), "Options.Remote.MaxHostsPerDC"},
+		{"Concat of invalid options and valid ones", routing.Concat(badOptions, builtin), "Options.Remote.MaxHostsPerDC"},
+		{"Concat of valid options and invalid ones", routing.Concat(builtin, routing.FilterHosts(badOptions, keep)), "Options.Remote.MaxHostsPerDC"},
+		{"Forward of invalid options", routing.Forward{Policy: badOptions}, "Options.Remote.MaxHostsPerDC"},
+		{"embedded Forward of invalid options", forwarded{Forward: routing.Forward{Policy: badOptions}}, "Options.Remote.MaxHostsPerDC"},
+		{"embedded Forward of a nil policy", forwarded{}, "Forward.Policy"},
+		{"embedded Builtin of invalid options", wrapped{badOptions}, "Options.Remote.MaxHostsPerDC"},
+		{"Funcs without FallbackFunc", routing.Funcs{}, "Funcs.FallbackFunc"},
+		{"Concat of Funcs without FallbackFunc", routing.Concat(builtin, routing.Funcs{PickFunc: firstReplica}), "Funcs.FallbackFunc"},
 	} {
 		var invalid *cql.ValidationError
 		if err := test.policy.(routing.Validator).Validate(m); !errors.As(err, &invalid) || invalid.Field != test.field {
@@ -997,6 +1015,71 @@ func TestCombinedNilArguments(t *testing.T) {
 	}
 	if err := routing.Concat(builtin, routing.Prefer(builtin, metadata.Route.Usable)).(routing.Validator).Validate(m); err != nil {
 		t.Fatalf("Validate without nil arguments: %v", err)
+	}
+	// A wrapper that overrides Validate still has the wrapped policy's
+	// configuration error, which PlanFor reports, as the session does.
+	var invalid *cql.ValidationError
+	if _, err := routing.PlanFor(ownValidate{Forward: routing.Forward{Policy: badOptions}}, info, m); !errors.As(err, &invalid) || invalid.Field != "Options.Remote.MaxHostsPerDC" {
+		t.Fatalf("PlanFor of a wrapper overriding Validate = %v, want a cql.ValidationError of Options.Remote.MaxHostsPerDC", err)
+	}
+	// A policy that fails against the snapshot, not by its configuration,
+	// is still covered by another policy of a Concat.
+	unknownHost := routing.SingleTarget(metadata.Target{HostID: cql.UUID{15: 9}})
+	if err := routing.Concat(unknownHost, builtin).(routing.Validator).Validate(m); err != nil {
+		t.Fatalf("Concat of a policy without eligible hosts and a valid one: %v", err)
+	}
+}
+
+// ownValidate wraps a policy with Forward and overrides Validate, which
+// does not hide the wrapped policy's configuration error from the session.
+type ownValidate struct{ routing.Forward }
+
+func (ownValidate) Validate(*metadata.Snapshot) error { return nil }
+
+// firstReplica is a Funcs.PickFunc: the first usable replica of the
+// request's token.
+func firstReplica(info routing.Info, m *metadata.Snapshot) (metadata.Route, bool) {
+	for r := range routing.ReplicaRoutes(info, m) {
+		if r.Usable() {
+			return r, true
+		}
+	}
+	return metadata.Route{}, false
+}
+
+// TestFuncs checks that Funcs calls its functions, that a nil PickFunc
+// returns false and a nil FallbackFunc an empty plan and a Validate error,
+// and that a PickFunc ranging over ReplicaRoutes picks without allocating.
+func TestFuncs(t *testing.T) {
+	m := mustSnapshot(t, cluster())
+	policy := routing.Funcs{
+		PickFunc: firstReplica,
+		FallbackFunc: func(info routing.Info, m *metadata.Snapshot) routing.Plan {
+			return routing.ConcatPlans(routing.ReplicaPlan(info, m), routing.HostPlan(m))
+		},
+	}
+	if err := policy.Validate(m); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := policy.Pick(info, m); !ok || r.HostID() != (cql.UUID{15: 3}) {
+		t.Fatalf("Pick = %v, %v, want the first replica, host 3", r.HostID(), ok)
+	}
+	if got := planHosts(t, policy, m); len(got) != 4 || got[0] != 3 {
+		t.Fatalf("plan %v, want host 3 first, then every other host", got)
+	}
+	if allocs := testing.AllocsPerRun(100, func() { policy.Pick(info, m) }); allocs != 0 {
+		t.Fatalf("Pick allocates %v times", allocs)
+	}
+	var zero routing.Funcs
+	if _, ok := zero.Pick(info, m); ok {
+		t.Fatal("a nil PickFunc picked a route")
+	}
+	if _, ok := zero.Fallback(info, m).Next(); ok {
+		t.Fatal("a nil FallbackFunc has a route")
+	}
+	var invalid *cql.ValidationError
+	if err := zero.Validate(m); !errors.As(err, &invalid) || invalid.Field != "Funcs.FallbackFunc" {
+		t.Fatalf("Validate of the zero Funcs = %v, want a cql.ValidationError of Funcs.FallbackFunc", err)
 	}
 }
 

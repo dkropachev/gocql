@@ -128,8 +128,9 @@ func TestPlan(t *testing.T) {
 	if err != nil || len(routes) != 1 || routes[0].HostID()[15] != 3 {
 		t.Fatalf("Plan of a pinned request = %v, %v; want host 3 alone", routes, err)
 	}
-	if _, err := routing.PlanFor(nil, info, m); !errors.As(err, new(*cql.ValidationError)) {
-		t.Fatalf("Plan of a nil policy = %v, want a cql.ValidationError", err)
+	var invalid *cql.ValidationError
+	if _, err := routing.PlanFor(nil, info, m); !errors.As(err, &invalid) || invalid.Field != "PlanFor.p" {
+		t.Fatalf("Plan of a nil policy = %v, want a cql.ValidationError of PlanFor.p", err)
 	}
 }
 

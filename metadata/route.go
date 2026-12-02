@@ -21,7 +21,7 @@ const anyShard int32 = -1
 // has no shard, and does not move to another shard or host on its own;
 // moving on is the plan's next Route. Policies take routes from a Snapshot
 // through routing.HostPlan, whose routes have no shard, routing.ReplicaPlan
-// and routing.AppendReplicaRoutes, whose routes have the shard that tablet
+// and routing.ReplicaRoutes, whose routes have the shard that tablet
 // placement names or, for a vnode replica, the shard that owns the token
 // when the host's sharding is known, and routing.RouteTo, and narrow them
 // with WithShardID and ShardOf. The zero Route has no host.
@@ -61,8 +61,8 @@ func (r Route) Usable() bool {
 // Enabled reports whether the session's host filter
 // (config.ConfigBuilder.WithHostFilter) accepts the route's host, as the
 // latest snapshot that indexed the host has it. routing.HostPlan,
-// ReplicaPlan, AppendReplicaRoutes and RouteTo return routes to hosts the filter rejects, and to
-// hosts that are down, too; a request does not take a route to a host the
+// ReplicaPlan, ReplicaRoutes and RouteTo return routes to hosts the filter
+// rejects, and to hosts that are down, too; a request does not take a route to a host the
 // filter rejects.
 func (r Route) Enabled() bool {
 	if r.host == nil {
