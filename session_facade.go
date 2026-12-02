@@ -27,8 +27,8 @@ import (
 // use. Close the session when the application stops using it.
 //
 // A zero Session was never open: Closed reports true, Dialect returns the zero
-// Dialect, Metadata returns nil, and its methods that do work return a
-// cql.ValidationError.
+// Dialect, Keyspace returns "", Metadata returns nil, Close returns nil, and
+// its methods that do work return a cql.ValidationError.
 type Session implSession.Session
 
 func (s *Session) internal() *implSession.Session { return (*implSession.Session)(s) }
@@ -42,10 +42,21 @@ func (s *Session) Dialect() config.Dialect {
 	return config.Dialect(implSettings.DialectOf(cfg.Server, cfg.ProtoVersion))
 }
 
+// Keyspace returns the session's keyspace, set with
+// config.ConfigBuilder.WithKeyspace, in which Prepare and unqualified table
+// names resolve. It returns "" when none was set, and for a nil or zero
+// Session. It is fixed for the life of the session.
+func (s *Session) Keyspace() string {
+	if s.internal().Core() == nil {
+		return ""
+	}
+	return s.internal().Data().InternalCfg.Keyspace
+}
+
 // Prepare prepares statement for repeated execution. The returned handle is
 // immutable and safe to share between goroutines. It prepares on any eligible
-// host, in the session's keyspace (config.ConfigBuilder.WithKeyspace): qualify
-// table names to use another. Prepare is bounded, as a one-page execution is, by ctx and the session's
+// host, in the session's keyspace (config.ConfigBuilder.WithKeyspace, which
+// Keyspace reports): qualify table names to use another. Prepare is bounded, as a one-page execution is, by ctx and the session's
 // default PageTimeout (30s by default) and ExecutionTimeout, whichever expires
 // first. Concurrent calls for the same statement and
 // keyspace share one PREPARE; a call never fails because another caller's
@@ -255,8 +266,9 @@ func (s *Session) AwaitSchemaAgreement(ctx context.Context) (cql.UUID, error) {
 // Close stops new work, cancels in-flight requests and returns at once, as
 // Worker.Close does. Connections, writers, background goroutines and the
 // callbacks still running close and drain in the background; Wait joins them.
-// Close is idempotent, returns nil, and is safe to call from an Each or All
-// callback, a loop body or an observer callback. Retained output page leases
+// Close is idempotent, returns nil, also for a nil or zero Session, and is
+// safe to call from an Each or All callback, a loop body or an observer
+// callback. Retained output page leases
 // remain valid. Rows, CASBatchRows, Page and RowStream handles left open
 // report cqlerr.ErrClosed; close them as usual. Event subscriptions close:
 // their Events channels close and their Err reports cqlerr.ErrClosed. Workers

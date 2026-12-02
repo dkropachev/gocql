@@ -143,7 +143,18 @@ func TestZeroValuesRejected(t *testing.T) {
 	if !session.Closed() || session.Dialect() != 0 || session.Metadata() != nil || !session.ID().IsZero() {
 		t.Errorf("zero Session: Closed %v, Dialect %v, Metadata %v, ID %v", session.Closed(), session.Dialect(), session.Metadata(), session.ID())
 	}
-	requireValidation(t, "zero Session.Close", session.Close())
+	if err := session.Close(); err != nil {
+		t.Errorf("zero Session.Close: %v", err)
+	}
+	if err := (*gocql.Session)(nil).Close(); err != nil {
+		t.Errorf("nil Session.Close: %v", err)
+	}
+	if ks := session.Keyspace(); ks != "" {
+		t.Errorf("zero Session.Keyspace = %q", ks)
+	}
+	if ks := (config.Config{}).Keyspace(); ks != "" {
+		t.Errorf("zero Config.Keyspace = %q", ks)
+	}
 	version, err := session.AwaitSchemaAgreement(ctx)
 	requireValidation(t, "zero Session.AwaitSchemaAgreement", err)
 	if !version.IsZero() {

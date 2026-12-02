@@ -122,6 +122,10 @@ func TestLWTDialect(t *testing.T) {
 			skipIfTabletsReject(t, err)
 			require.NoError(t, err)
 			defer rows.Close()
+			// Applied consumes no rows: asked first, it agrees with the
+			// rows read after it.
+			before, err := rows.Applied()
+			require.NoError(t, err)
 			var out []cql.CASResult[row]
 			var r cql.CASResult[row]
 			for rows.NextInto(&r) {
@@ -132,6 +136,7 @@ func TestLWTDialect(t *testing.T) {
 			got, err := rows.Applied()
 			require.NoError(t, err)
 			require.Equal(t, applied(out), got)
+			require.Equal(t, before, got)
 			return out
 		}
 		// Applied: ScyllaDB returns a row per statement, in statement order;

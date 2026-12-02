@@ -46,10 +46,14 @@
 // the next iteration, and any error once; breaking out releases the execution.
 // Prepared.Run returns Rows to iterate with NextInto and close, and
 // Prepared.RunPage returns one Page from a saved cql.PageState with a page size
-// argument; each handle holds a pooled query until it is closed.
+// argument; each handle holds a pooled query until it is closed. Borrowed
+// fields of a Rows or Page row expire on advancement or Close unless a
+// PageLease from Retain keeps their page.
 //
 // Prepared.Worker creates a reusable execution owned by one goroutine, a
-// Worker, with the statement's options: p.With(options).Worker() fixes others.
+// Worker. It takes the defaults of the view it was made from, or the
+// session's defaults for a Prepared made by Prepare:
+// p.With(options).Worker() fixes others.
 // It resolves its options once and saves the pool hand-off of
 // the one-shot calls (about 2 to 4 percent of client CPU at high
 // concurrency), and has the same calls. A call while a Rows or Page of
@@ -70,7 +74,8 @@
 // Batch.Exec sends it on the session its members belong to. A conditional
 // batch is sent with Batch.Apply, which reports whether it
 // applied, or with Batch.RunConditional, which returns its rows as
-// CASBatchRows, whose Applied reports the same. Both reject a batch known to have no
+// CASBatchRows, whose Applied reports the same before, during or after
+// iterating them. Both reject a batch known to have no
 // conditional member. A BATCH response is a single page, so the batch calls
 // ignore the paging options, PageSize and Prefetch.
 //
@@ -81,8 +86,8 @@
 // on normal multiplexed connections by default. execopt.StreamOptions.Incremental opts into bounded
 // incremental receive through an exclusive connection reservation.
 // Page-buffered memory scales with concurrent response pages and is bounded by
-// configured frame and decompression limits. Borrowed result views expire on
-// advancement or cursor Close unless a PageLease retains their page.
+// configured frame and decompression limits. A stream decodes into caller
+// storage, so its output survives Close.
 //
 // The driver logs through log/slog, to slog.Default() unless
 // config.ConfigBuilder.WithLogger supplies another logger. Debug carries

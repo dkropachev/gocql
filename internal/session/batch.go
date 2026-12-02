@@ -39,10 +39,7 @@ type Batch struct {
 	lastQuery *queryState
 	// rows is the *batchRows[R] of the latest RunBatch, reused by the next
 	// RunBatch with the same R once its rows are closed.
-	rows any
-	// cas is the *casTally[X] of the latest RunConditionalBatch, tied to
-	// the rows storage it counts.
-	cas     any
+	rows    any
 	entries []batchEntry
 	// values holds the encoded values of every entry back to back.
 	values []byte

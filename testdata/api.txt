@@ -91,6 +91,7 @@ package gocql
 		gocql.Session method (*T) Dialect() config.Dialect
 		gocql.Session method (*T) HostMetrics(dst []metrics.Host) []metrics.Host
 		gocql.Session method (*T) ID() cql.UUID
+		gocql.Session method (*T) Keyspace() string
 		gocql.Session method (*T) LoadPlacement(ctx context.Context, keyspace string, table string) (*metadata.Snapshot, error)
 		gocql.Session method (*T) Metadata() *metadata.Snapshot
 		gocql.Session method (*T) Metrics() metrics.Snapshot
@@ -151,6 +152,7 @@ package config
 	type config.Config struct
 		config.Config method (T) Defaults() execopt.Options
 		config.Config method (T) Dialect() config.Dialect
+		config.Config method (T) Keyspace() string
 		config.Config method (T) String() string
 	type config.ConfigBuilder struct
 		config.ConfigBuilder method (*T) Build() (config.Config, error)

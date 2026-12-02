@@ -186,10 +186,11 @@ func (s *Session) AwaitSchemaAgreement(ctx context.Context) (cql.UUID, error) {
 }
 
 // Close starts closing the session, its connections and its in-flight
-// executions, and returns at once; Wait joins the shutdown.
+// executions, and returns at once; Wait joins the shutdown. A nil or zero
+// Session has nothing to close: Close returns nil.
 func (s *Session) Close() error {
 	if s.Core() == nil {
-		return errZeroSession()
+		return nil
 	}
 	s.core.Shutdown()
 	return nil
