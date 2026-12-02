@@ -105,7 +105,7 @@ func agreementSession(t *testing.T) (*cluster.Core, cql.UUID, cql.UUID) {
 	s.ConfigureV2Peripheral(config)
 	implCluster.SessionData(s).InternalPool = &implPool.InternalPolicyConnPool{InternalHostConnPools: make(map[cql.UUID]*implPool.InternalHostConnPool)}
 	t.Cleanup(func() { s.Close() })
-	return s, cql.RandomUUID(), cql.RandomUUID()
+	return s, cql.NewRandomUUID(), cql.NewRandomUUID()
 }
 func agreementPool(s *cluster.Core, c *transport.Conn) {
 	implCluster.SessionData(s).InternalPool.InternalHostConnPools[implEndpoint.InternalHostInfoHostUUID(c.InternalHost)] = &implPool.InternalHostConnPool{InternalHost: c.InternalHost, InternalConnPicker: &implPool.InternalDefaultConnPicker{InternalConns: []*transport.Conn{c}}}

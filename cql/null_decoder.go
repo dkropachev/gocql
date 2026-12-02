@@ -20,10 +20,11 @@ import (
 //
 // The driver's null-aware decoders implement it: NullableCodec,
 // PointerCodec, the collection codecs, which decode NULL as a nil slice or
-// map, ValueCodec, which decodes it as a NULL Value, and
-// ByteSliceCodec, which decodes it as a nil slice. Wrappers such as
-// ConvertCodec, MaybeEmptyCodec and the codecs CodecOf returns implement it
-// by asking the codec they wrap.
+// map, ValueCodec, which decodes it as a NULL Value, ByteSliceCodec and
+// IPCodec, which decode it as a nil slice or net.IP, VarintBigIntCodec,
+// which decodes it as a nil *big.Int, and BindDecoder, which decodes it as
+// BindNull. Wrappers such as ConvertCodec, MaybeEmptyCodec and the codecs
+// CodecOf returns implement it by asking the codec they wrap.
 type NullDecoder[T any] interface {
 	// DecodeNull returns the value a NULL cell of the type decodes to.
 	DecodeNull(DataType) (T, error)

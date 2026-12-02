@@ -50,8 +50,6 @@ import (
 
 	"github.com/scylladb/gocql/v2/internal/transport"
 
-	inf "gopkg.in/inf.v0"
-
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/auth"
 	"github.com/scylladb/gocql/v2/config"
@@ -1608,10 +1606,4 @@ var serializationTimestamp = cql.ConvertCodec(cql.TimestampCodec, func(v time.Ti
 	return cql.TimestampFromTime(v), nil
 }, func(v cql.Timestamp) (time.Time, error) {
 	return v.Time(), nil
-})
-
-var serializationDecimal = cql.ConvertCodec(cql.DecimalCodec, func(v inf.Dec) (cql.Decimal, error) {
-	return cql.Decimal{Scale: int32(v.Scale()), Unscaled: cql.VarintFromBigInt(v.UnscaledBig())}, nil
-}, func(v cql.Decimal) (inf.Dec, error) {
-	return *inf.NewDecBig(v.Unscaled.BigInt(), inf.Scale(v.Scale)), nil
 })

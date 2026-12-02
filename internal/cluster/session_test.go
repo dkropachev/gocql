@@ -112,7 +112,7 @@ func TestSession(t *testing.T) {
 
 		present := func() *endpoint.HostInfo {
 			opaqueStorageValuexxxxxxx := new(endpoint.HostInfo)
-			implEndpoint.HostInfoData(opaqueStorageValuexxxxxxx).InternalHostId = cql.RandomUUID()
+			implEndpoint.HostInfoData(opaqueStorageValuexxxxxxx).InternalHostId = cql.NewRandomUUID()
 			implEndpoint.HostInfoData(opaqueStorageValuexxxxxxx).InternalConnectAddress = net.ParseIP("127.0.40.1")
 			return opaqueStorageValuexxxxxxx
 		}()
@@ -132,7 +132,7 @@ func TestSession(t *testing.T) {
 			name   string
 			hostID string
 		}{
-			{"absent id", cql.RandomUUID().String()},
+			{"absent id", cql.NewRandomUUID().String()},
 			{"malformed id", "not-a-uuid"},
 			{"empty id", ""},
 		} {
@@ -526,7 +526,7 @@ func TestSession(t *testing.T) {
 		}
 	})
 
-	// TestSession/PseudoRandomUUID covers the fallback newSessionID uses if RandomUUID
+	// TestSession/PseudoRandomUUID covers the fallback newSessionID uses if NewRandomUUID
 	// ever reports an error. newSessionID cannot reach it on any supported Go
 	// version, so the fallback is only exercised here: it must produce distinct,
 	// well-formed random UUIDs.

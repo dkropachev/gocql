@@ -27,7 +27,7 @@ func TestValueConstructorsReportContent(t *testing.T) {
 		"time":     TimeOfDayValue(-1),
 		"timeday":  TimeOfDayValue(TimeOfDay(24 * time.Hour)),
 		"duration": DurationValue(Duration{Months: 1, Days: -1}),
-		"timeuuid": TimeUUIDValue(TimeUUID(RandomUUID())),
+		"timeuuid": TimeUUIDValue(TimeUUID(NewRandomUUID())),
 		"zerotu":   TimeUUIDValue(TimeUUID{}),
 	} {
 		err := v.Err()
@@ -102,7 +102,7 @@ func decodeCase[T any](name string, typ DataType, c Decoder[T], body []byte, pro
 // of field value, and a body that is not a value of its type with a
 // ProtocolError, each with one gocql: prefix.
 func TestCodecContentErrors(t *testing.T) {
-	v4 := RandomUUID()
+	v4 := NewRandomUUID()
 	cases := []codecFailure{
 		encodeCase("text", TextType, StringCodec, "\xff"),
 		encodeCase("ascii", ASCIIType, StringCodec, "é"),

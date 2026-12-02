@@ -28,7 +28,7 @@ import (
 func TestTopology(t *testing.T) {
 	t.Run("Contacts", func(t *testing.T) {
 		t.Run("DistinctIdentities", func(t *testing.T) {
-			ids := []cql.UUID{cql.RandomUUID(), cql.RandomUUID()}
+			ids := []cql.UUID{cql.NewRandomUUID(), cql.NewRandomUUID()}
 			contacts := make([]string, 2)
 			for i := range contacts {
 				id := ids[i]

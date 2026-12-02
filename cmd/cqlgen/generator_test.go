@@ -378,6 +378,32 @@ type T struct {
 			}
 		})
 
+		// codec=TimestampCodec maps an int64 of milliseconds, as v1 bound
+		// one, in both mappings.
+		t.Run("TimestampInt64", func(t *testing.T) {
+			_, out, err := generateSource(t, "x.go", `package x
+
+type Millis int64
+
+type T struct {
+	At   int64  `+"`cql:\"at,codec=TimestampCodec\"`"+`
+	Seen Millis `+"`cql:\"seen,codec=TimestampCodec\"`"+`
+}
+`, "T")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{
+				`cql.Param("at", cql.TimestampCodec, func(v T) cql.Timestamp { return *(*cql.Timestamp)(unsafe.Pointer(&v.At)) })`,
+				`cql.Column("seen", cql.TimestampCodec, func(v *T) *cql.Timestamp { return (*cql.Timestamp)(unsafe.Pointer(&v.Seen)) })`,
+				`cql.StreamTimestamp`,
+			} {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing %s in:\n%s", want, out)
+				}
+			}
+		})
+
 		// A type only one table covers gets only that mapping.
 		t.Run("StreamOnly", func(t *testing.T) {
 			_, out, err := generateSource(t, "x.go", `package x

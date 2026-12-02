@@ -89,6 +89,15 @@ func (d *typeDeriver) leaf(typ types.Type, tagged bool) (derivedSrc, bool) {
 			}
 		}
 	}
+	if timestampTagged(typ) {
+		// codec=TimestampCodec maps an int64 field as package cql does.
+		for _, b := range d.g.builtins {
+			if b.TypeSrc == "cql.Timestamp" {
+				b.Default = false
+				candidates = append(candidates, b)
+			}
+		}
+	}
 	if len(candidates) == 0 {
 		return derivedSrc{}, false
 	}

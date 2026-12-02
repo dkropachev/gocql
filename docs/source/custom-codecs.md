@@ -186,7 +186,7 @@ fields changed.
 
 A scalar stream decoder that keeps no compiled state and does not reuse the
 destination's storage needs only its decode function:
-`cql.StreamScalarDecoder` checks the column's kind at `Compile`, fails a NULL
+`cql.StreamScalar` checks the column's kind at `Compile`, fails a NULL
 cell with an error matching `cql.ErrNull` (a struct mapping reads it as the
 zero value unless `NullAsError` or `notnull` applies), resets to the zero
 value, and fails when the function leaves bytes unread:
@@ -195,7 +195,7 @@ value, and fails when the function leaves bytes unread:
 type Cents int64
 -->
 ```go
-var streamCents = cql.StreamScalarDecoder([]cql.Kind{cql.KindBigInt},
+var streamCents = cql.StreamScalar([]cql.Kind{cql.KindBigInt},
     func(r *cql.StreamValueReader, dst *Cents) error {
         v, err := r.Uint64()
         *dst = Cents(int64(v))

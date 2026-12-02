@@ -349,8 +349,9 @@ func TestValueAsOf(t *testing.T) {
 	if !NullValue().IsNull() || IntValue(1).IsNull() {
 		t.Fatal("IsNull")
 	}
-	if _, err := ValueAs(NullValue(), PointerCodec(Int32Codec)); err == nil {
-		t.Fatal("ValueAs decoded an untyped NULL")
+	// The untyped NULL decodes as a NULL of a type the decoder accepts.
+	if p, err := ValueAs(NullValue(), PointerCodec(Int32Codec)); err != nil || p != nil {
+		t.Fatalf("ValueAs untyped NULL into *int32: %v, %v", p, err)
 	}
 }
 

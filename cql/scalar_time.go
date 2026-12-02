@@ -13,46 +13,10 @@ import (
 const nanosecondsPerDay int64 = 24 * 60 * 60 * 1_000_000_000
 
 // DateCodec maps date to Date.
-var DateCodec Codec[Date] = scalarCodec[Date]{name: "DateCodec", kind: KindDate,
-	encode: func(w *ValueWriter, v Date) error { return w.Uint32(uint32(v) ^ 0x80000000) },
-	decode: func(r ValueReader) (Date, error) {
-		if v, ok := fixedValue(r, 4); ok {
-			return Date(int32(uint32(v) ^ 0x80000000)), nil
-		}
-		c, e := fixedCursor(r, 4)
-		if e != nil {
-			return 0, e
-		}
-		v, e := c.Uint32()
-		return Date(int32(v ^ 0x80000000)), e
-	},
-}
+var DateCodec Codec[Date] = dateScalar
 
 // TimeOfDayCodec maps time to TimeOfDay, rejecting a value outside one day.
-var TimeOfDayCodec Codec[TimeOfDay] = scalarCodec[TimeOfDay]{name: "TimeOfDayCodec", kind: KindTime,
-	encode: func(w *ValueWriter, v TimeOfDay) error {
-		if int64(v) < 0 || int64(v) >= nanosecondsPerDay {
-			return invalidValue("time %d is outside one day", int64(v))
-		}
-		return w.Uint64(uint64(v))
-	},
-	decode: func(r ValueReader) (TimeOfDay, error) {
-		v, ok := fixedValue(r, 8)
-		if !ok {
-			c, e := fixedCursor(r, 8)
-			if e != nil {
-				return 0, e
-			}
-			if v, e = c.Uint64(); e != nil {
-				return 0, e
-			}
-		}
-		if v >= uint64(nanosecondsPerDay) {
-			return 0, malformedValue("time %d is outside one day", v)
-		}
-		return TimeOfDay(v), nil
-	},
-}
+var TimeOfDayCodec Codec[TimeOfDay] = timeOfDayScalar
 
 // TimestampCodec maps timestamp to Timestamp.
 var TimestampCodec Codec[Timestamp] = named("TimestampCodec", integerCodec[Timestamp](KindTimestamp, 8))
@@ -72,34 +36,7 @@ var TimestampCodec Codec[Timestamp] = named("TimestampCodec", integerCodec[Times
 // empty timestamp or date, which v1 wrote for the zero time.Time, as the
 // zero time.Time, so such cells still read; decode into a
 // MaybeEmpty[time.Time] to tell the two apart.
-var TimestampTimeCodec Codec[time.Time] = scalarCodec[time.Time]{name: "TimestampTimeCodec", kind: KindTimestamp, narrow: narrowDateTime,
-	encode: func(w *ValueWriter, v time.Time) error {
-		if v.IsZero() {
-			return errZeroTime
-		}
-		ts, ok := timestampFromTime(v)
-		if !ok {
-			return errTimestampRange
-		}
-		return w.Uint64(uint64(ts))
-	},
-	decode: func(r ValueReader) (time.Time, error) {
-		v, ok := fixedValue(r, 8)
-		if !ok {
-			if r.body.Len() == 0 {
-				return time.Time{}, nil
-			}
-			c, e := fixedCursor(r, 8)
-			if e != nil {
-				return time.Time{}, e
-			}
-			if v, e = c.Uint64(); e != nil {
-				return time.Time{}, e
-			}
-		}
-		return time.UnixMilli(int64(v)).UTC(), nil
-	},
-}
+var TimestampTimeCodec Codec[time.Time] = timestampTimeScalar
 
 // narrowDateTime is TimestampTimeCodec for a date column.
 func narrowDateTime(k Kind) (scalarCodec[time.Time], bool) {
@@ -113,7 +50,7 @@ func narrowDateTime(k Kind) (scalarCodec[time.Time], bool) {
 var dateTimeCodec = newDateTimeCodec()
 
 func newDateTimeCodec() scalarCodec[time.Time] {
-	base := DateCodec.(scalarCodec[Date])
+	base := dateScalar
 	return scalarCodec[time.Time]{kind: KindDate,
 		encode: func(w *ValueWriter, v time.Time) error {
 			if v.IsZero() {
@@ -160,21 +97,7 @@ var errZeroTime error = &ValidationError{Field: "timestamp", Err: errors.New("ze
 // whose length in time depends on the calendar; decode those into
 // Duration. For a time it maps the time since midnight, rejecting a
 // time.Duration outside [0, 24h).
-var TimeDurationCodec Codec[time.Duration] = scalarCodec[time.Duration]{name: "TimeDurationCodec", kind: KindDuration, narrow: narrowTimeOfDayDuration,
-	encode: func(w *ValueWriter, v time.Duration) error {
-		return encodeDuration(w, Duration{Nanoseconds: int64(v)})
-	},
-	decode: func(r ValueReader) (time.Duration, error) {
-		d, err := decodeDuration(r)
-		if err != nil {
-			return 0, err
-		}
-		if d.Months != 0 || d.Days != 0 {
-			return 0, invalidValue("duration %s has months or days, which time.Duration cannot hold; decode it into cql.Duration", d)
-		}
-		return time.Duration(d.Nanoseconds), nil
-	},
-}
+var TimeDurationCodec Codec[time.Duration] = timeDurationScalar
 
 // narrowTimeOfDayDuration is TimeDurationCodec for a time column.
 func narrowTimeOfDayDuration(k Kind) (scalarCodec[time.Duration], bool) {
@@ -189,7 +112,7 @@ func narrowTimeOfDayDuration(k Kind) (scalarCodec[time.Duration], bool) {
 var timeOfDayDurationCodec = newTimeOfDayDurationCodec()
 
 func newTimeOfDayDurationCodec() scalarCodec[time.Duration] {
-	base := TimeOfDayCodec.(scalarCodec[TimeOfDay])
+	base := timeOfDayScalar
 	return scalarCodec[time.Duration]{kind: KindTime,
 		encode: func(w *ValueWriter, v time.Duration) error { return base.encode(w, TimeOfDay(v)) },
 		decode: func(r ValueReader) (time.Duration, error) {
@@ -333,4 +256,93 @@ func durationFromComponents(months, days, nanos int64) (Duration, error) {
 		return Duration{}, malformedValue("duration components %d, %d and %d have mixed signs", v.Months, v.Days, v.Nanoseconds)
 	}
 	return v, nil
+}
+
+// dateScalar is DateCodec.
+var dateScalar = scalarCodec[Date]{name: "DateCodec", kind: KindDate,
+	encode: func(w *ValueWriter, v Date) error { return w.Uint32(uint32(v) ^ 0x80000000) },
+	decode: func(r ValueReader) (Date, error) {
+		if v, ok := fixedValue(r, 4); ok {
+			return Date(int32(uint32(v) ^ 0x80000000)), nil
+		}
+		c, e := fixedCursor(r, 4)
+		if e != nil {
+			return 0, e
+		}
+		v, e := c.Uint32()
+		return Date(int32(v ^ 0x80000000)), e
+	},
+}
+
+// timeOfDayScalar is TimeOfDayCodec.
+var timeOfDayScalar = scalarCodec[TimeOfDay]{name: "TimeOfDayCodec", kind: KindTime,
+	encode: func(w *ValueWriter, v TimeOfDay) error {
+		if int64(v) < 0 || int64(v) >= nanosecondsPerDay {
+			return invalidValue("time %d is outside one day", int64(v))
+		}
+		return w.Uint64(uint64(v))
+	},
+	decode: func(r ValueReader) (TimeOfDay, error) {
+		v, ok := fixedValue(r, 8)
+		if !ok {
+			c, e := fixedCursor(r, 8)
+			if e != nil {
+				return 0, e
+			}
+			if v, e = c.Uint64(); e != nil {
+				return 0, e
+			}
+		}
+		if v >= uint64(nanosecondsPerDay) {
+			return 0, malformedValue("time %d is outside one day", v)
+		}
+		return TimeOfDay(v), nil
+	},
+}
+
+// timestampTimeScalar is TimestampTimeCodec.
+var timestampTimeScalar = scalarCodec[time.Time]{name: "TimestampTimeCodec", kind: KindTimestamp, narrow: narrowDateTime,
+	encode: func(w *ValueWriter, v time.Time) error {
+		if v.IsZero() {
+			return errZeroTime
+		}
+		ts, ok := timestampFromTime(v)
+		if !ok {
+			return errTimestampRange
+		}
+		return w.Uint64(uint64(ts))
+	},
+	decode: func(r ValueReader) (time.Time, error) {
+		v, ok := fixedValue(r, 8)
+		if !ok {
+			if r.body.Len() == 0 {
+				return time.Time{}, nil
+			}
+			c, e := fixedCursor(r, 8)
+			if e != nil {
+				return time.Time{}, e
+			}
+			if v, e = c.Uint64(); e != nil {
+				return time.Time{}, e
+			}
+		}
+		return time.UnixMilli(int64(v)).UTC(), nil
+	},
+}
+
+// timeDurationScalar is TimeDurationCodec.
+var timeDurationScalar = scalarCodec[time.Duration]{name: "TimeDurationCodec", kind: KindDuration, narrow: narrowTimeOfDayDuration,
+	encode: func(w *ValueWriter, v time.Duration) error {
+		return encodeDuration(w, Duration{Nanoseconds: int64(v)})
+	},
+	decode: func(r ValueReader) (time.Duration, error) {
+		d, err := decodeDuration(r)
+		if err != nil {
+			return 0, err
+		}
+		if d.Months != 0 || d.Days != 0 {
+			return 0, invalidValue("duration %s has months or days, which time.Duration cannot hold; decode it into cql.Duration", d)
+		}
+		return time.Duration(d.Nanoseconds), nil
+	},
 }

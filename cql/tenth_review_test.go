@@ -144,7 +144,7 @@ func TestValueText(t *testing.T) {
 	if got, err := TimeUUIDFromBytes(v1.Bytes()); err != nil || got != v1 {
 		t.Fatalf("TimeUUIDFromBytes = %v, %v", got, err)
 	}
-	if _, err := TimeUUIDFromBytes(RandomUUID().Bytes()); err == nil {
+	if _, err := TimeUUIDFromBytes(NewRandomUUID().Bytes()); err == nil {
 		t.Fatal("TimeUUIDFromBytes accepted version 4")
 	}
 	if _, err := TimeUUIDFromBytes([]byte{1}); err == nil {

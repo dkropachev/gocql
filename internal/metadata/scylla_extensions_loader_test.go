@@ -70,7 +70,7 @@ func TestLoaderReadsDurationsAndExtensions(t *testing.T) {
 	col := func(table, name string, typ cql.DataType) cql.ColumnSpec {
 		return cql.ColumnSpec{Keyspace: "system_schema", Table: table, Name: name, Type: typ}
 	}
-	id := cql.RandomUUID()
+	id := cql.NewRandomUUID()
 	durations := func(table string) ([]cql.ColumnSpec, [][]byte) {
 		return []cql.ColumnSpec{
 			col(table, "gc_grace_seconds", cql.IntType),
@@ -126,7 +126,7 @@ func TestLoaderReadsDurationsAndExtensions(t *testing.T) {
 			col("views", "extensions", extType),
 		}, columns...),
 		rows: [][][]byte{append([][]byte{
-			mustCell(t, cql.UUIDType, cql.UUIDCodec, cql.RandomUUID()),
+			mustCell(t, cql.UUIDType, cql.UUIDCodec, cql.NewRandomUUID()),
 			mustCell(t, cql.TextType, cql.StringCodec, "v"),
 			mustCell(t, cql.UUIDType, cql.UUIDCodec, id),
 			mustCell(t, cql.TextType, cql.StringCodec, "t"),
@@ -174,7 +174,7 @@ func TestLoaderReadsSchemaVersions(t *testing.T) {
 	}
 	text := func(s string) []byte { return mustCell(t, cql.TextType, cql.StringCodec, s) }
 	uuid := func(u cql.UUID) []byte { return mustCell(t, cql.UUIDType, cql.UUIDCodec, u) }
-	tableVersion, viewVersion := cql.RandomUUID(), cql.RandomUUID()
+	tableVersion, viewVersion := cql.NewRandomUUID(), cql.NewRandomUUID()
 	scyllaTables := schemaRowsSource{
 		table:   "scylla_tables",
 		columns: []cql.ColumnSpec{col("scylla_tables", "table_name", cql.TextType), col("scylla_tables", "version", cql.UUIDType)},
@@ -183,12 +183,12 @@ func TestLoaderReadsSchemaVersions(t *testing.T) {
 	tables := schemaRowsSource{
 		table:   "tables",
 		columns: []cql.ColumnSpec{col("tables", "id", cql.UUIDType), col("tables", "table_name", cql.TextType)},
-		rows:    [][][]byte{{uuid(cql.RandomUUID()), text("t")}},
+		rows:    [][][]byte{{uuid(cql.NewRandomUUID()), text("t")}},
 	}
 	views := schemaRowsSource{
 		table:   "views",
 		columns: []cql.ColumnSpec{col("views", "id", cql.UUIDType), col("views", "view_name", cql.TextType), col("views", "base_table_id", cql.UUIDType), col("views", "base_table_name", cql.TextType), col("views", "include_all_columns", cql.BooleanType), col("views", "where_clause", cql.TextType)},
-		rows:    [][][]byte{{uuid(cql.RandomUUID()), text("v"), uuid(cql.RandomUUID()), text("t"), mustCell(t, cql.BooleanType, cql.BoolCodec, false), text("pk IS NOT NULL")}},
+		rows:    [][][]byte{{uuid(cql.NewRandomUUID()), text("v"), uuid(cql.NewRandomUUID()), text("t"), mustCell(t, cql.BooleanType, cql.BoolCodec, false), text("pk IS NOT NULL")}},
 	}
 	source := scyllaSchemaSource{scyllaTables, tables, views}
 	gotTables, err := InternalGetV2TableMetadata(context.Background(), source, "ks", "")

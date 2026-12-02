@@ -28,7 +28,7 @@ func eventHostID(addr netip.AddrPort, snapshots ...*routing.MetadataSnapshot) cq
 func TestNodeEventHostID(t *testing.T) {
 	t.Parallel()
 	addr := netip.MustParseAddrPort("127.0.10.1:9042")
-	id := cql.RandomUUID()
+	id := cql.NewRandomUUID()
 	prev := routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []routing.HostSnapshot{{Address: addr, RPCAddress: addr, HostID: id, Datacenter: "dc1", Rack: "r1"}}})
 
 	for _, tc := range []struct {
@@ -65,7 +65,7 @@ func TestNodeEventHostID(t *testing.T) {
 func TestNodeEventHostIDTranslated(t *testing.T) {
 	t.Parallel()
 	rpc := netip.MustParseAddrPort("127.0.10.1:9042")
-	id, other, unix := cql.RandomUUID(), cql.RandomUUID(), cql.RandomUUID()
+	id, other, unix := cql.NewRandomUUID(), cql.NewRandomUUID(), cql.NewRandomUUID()
 	m := routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []routing.HostSnapshot{
 		// The translator maps the other host to this host's server address.
 		{Address: rpc, RPCAddress: netip.MustParseAddrPort("127.0.10.9:9042"), HostID: other},
@@ -131,7 +131,7 @@ func TestPoolEventLocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host := endpoint.HostInfoBuilder{HostId: cql.RandomUUID().String(), DataCenter: "dc2", Rack: "r3", ConnectAddress: net.ParseIP("127.0.10.5"), Port: 9042}.Build()
+	host := endpoint.HostInfoBuilder{HostId: cql.NewRandomUUID().String(), DataCenter: "dc2", Rack: "r3", ConnectAddress: net.ParseIP("127.0.10.5"), Port: 9042}.Build()
 	s.publishPoolEvent(event.ChangePoolDown, &host)
 	if got := <-sub.Events(); got.Kind != event.KindPool || got.Datacenter != "dc2" || got.Rack != "r3" {
 		t.Errorf("Pool event = %+v, want dc2/r3", got)

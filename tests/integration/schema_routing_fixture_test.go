@@ -17,7 +17,7 @@ import (
 
 func v2SchemaRoutingName(t testing.TB) string {
 	t.Helper()
-	return testKeyspaceName(t, strings.ReplaceAll(cql.RandomUUID().String(), "-", ""))
+	return testKeyspaceName(t, strings.ReplaceAll(cql.NewRandomUUID().String(), "-", ""))
 }
 
 func v2ConfigureRouting(t testing.TB, cfg *config.ConfigBuilder, options routing.Options) routing.Policy {

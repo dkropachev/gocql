@@ -383,7 +383,7 @@ func TestShardAwarePool(t *testing.T) {
 		// that route, one connection per shard, and never tries the
 		// shard-aware port behind it.
 		n := newFakeNode(t, testShards, nil, shardAwarePort, routePort)
-		n.route = cql.RandomUUID()
+		n.route = cql.NewRandomUUID()
 		s := connect(t, n, func(c *settings.Config) {
 			c.ClientRoutes = &settings.ClientRoutesOptions{ConnectionIDs: []string{n.route.String()}}
 		})

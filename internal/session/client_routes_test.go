@@ -62,7 +62,7 @@ func TestClientRoutes(t *testing.T) {
 
 	t.Run("Connect", func(t *testing.T) {
 		t.Run("DNSAndFallbackShareDeadline", func(t *testing.T) {
-			ids := []cql.UUID{cql.RandomUUID(), cql.RandomUUID(), cql.RandomUUID()}
+			ids := []cql.UUID{cql.NewRandomUUID(), cql.NewRandomUUID(), cql.NewRandomUUID()}
 			srv := newControlTestServer(t, func(srv *controlTestServer) {
 				srv.queries = func(query string, stream int, resp *protocol.Framer) bool {
 					if !strings.Contains(query, "system.client_routes") {
@@ -134,7 +134,7 @@ func TestClientRoutes(t *testing.T) {
 			p := cluster.NewClientRoutesAddressTranslator(cluster.ClientRoutesConfig{}, nil, false, logging.Nop())
 			host := func() *endpoint.HostInfo {
 				opaqueStorageValuexxxxxxxxxxx := new(endpoint.HostInfo)
-				implEndpoint.HostInfoData(opaqueStorageValuexxxxxxxxxxx).InternalHostId = cql.RandomUUID()
+				implEndpoint.HostInfoData(opaqueStorageValuexxxxxxxxxxx).InternalHostId = cql.NewRandomUUID()
 				implEndpoint.HostInfoData(opaqueStorageValuexxxxxxxxxxx).InternalConnectAddress = net.IPv4(127, 0, 0, 1)
 				implEndpoint.HostInfoData(opaqueStorageValuexxxxxxxxxxx).InternalPort = 9042
 				return opaqueStorageValuexxxxxxxxxxx

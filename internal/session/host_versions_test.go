@@ -19,7 +19,7 @@ import (
 // TestHostSnapshotVersions checks that the metadata carries the server
 // version, schema version and cluster name the hosts report.
 func TestHostSnapshotVersions(t *testing.T) {
-	schema := cql.RandomUUID()
+	schema := cql.NewRandomUUID()
 	columns := append(append([]rowsCol(nil), systemLocalCols...), rowsCol{"schema_version", optNative(cql.KindUUID)}, rowsCol{"cluster_name", optNative(cql.KindText)})
 	srv := newControlTestServer(t, func(s *controlTestServer) {
 		s.localRows = func(stream int, response *protocol.Framer) {

@@ -58,7 +58,7 @@ func freshNamespace() (string, error) {
 	if prefix == "" {
 		prefix = "gocql"
 	}
-	id := cql.RandomUUID()
+	id := cql.NewRandomUUID()
 	name := prefix + "_bench_" + strings.ReplaceAll(id.String(), "-", "")[:16]
 	if !identifier.MatchString(name) {
 		return "", fmt.Errorf("invalid owned benchmark namespace %q", name)

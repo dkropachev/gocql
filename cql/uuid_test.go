@@ -137,14 +137,14 @@ func TestUUID(t *testing.T) {
 		})
 	})
 
-	t.Run("RandomUUID", func(t *testing.T) {
+	t.Run("NewRandomUUID", func(t *testing.T) {
 		t.Run("Valid", func(t *testing.T) {
 			t.Parallel()
 
 			for i := 0; i < 20; i++ {
 				uuid, err := randomUUID()
 				if err != nil {
-					t.Errorf("RandomUUID: %v", err)
+					t.Errorf("NewRandomUUID: %v", err)
 				}
 				if variant := uuid.Variant(); variant != VariantIETF {
 					t.Errorf("wrong variant. expected %d got %d", VariantIETF, variant)

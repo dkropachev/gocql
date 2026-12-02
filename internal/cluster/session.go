@@ -194,10 +194,10 @@ func randomUUID() (cql.UUID, error) {
 // Every connection reports one, so this always returns an id rather than
 // propagating a failure to generate it.
 //
-// The fallback is defensive rather than reachable: RandomUUID reads from
+// The fallback is defensive rather than reachable: NewRandomUUID reads from
 // crypto/rand, which since Go 1.24 terminates the process instead of
 // returning an error when the system entropy source fails
-// (golang/go#66821). Since RandomUUID's signature still admits an error,
+// (golang/go#66821). Since NewRandomUUID's signature still admits an error,
 // handling it costs little and keeps the id unconditional whatever a future
 // implementation does.
 func newSessionID(logger *slog.Logger) cql.UUID {
@@ -423,7 +423,7 @@ func (s *Core) init() error {
 		// For testing purposes we populate host ids
 		for _, host := range hosts {
 			if implEndpoint.HostInfoData(host).InternalHostId.IsZero() {
-				implEndpoint.HostInfoData(host).InternalHostId = cql.RandomUUID()
+				implEndpoint.HostInfoData(host).InternalHostId = cql.NewRandomUUID()
 			}
 		}
 	}

@@ -323,3 +323,16 @@ pool, which then stays open for the session's life. Closing such a pool after
 it has been idle for a while would bound the cost of occasional remote
 routing. Deferred by the twentieth API review pass; the
 `execopt.Options.Routing` doc states the current behavior.
+
+## StringFormCodec
+
+v1 bound a Go `string` to a uuid, timeuuid, inet, bigint, varint or
+decimal column by parsing it, and scanned those columns into a `string`.
+v2 maps a `string` to text and ascii only, and the twentieth review pass
+made a type with `MarshalText` and `UnmarshalText` map decimal, varint,
+uuid, timeuuid and inet through the value's canonical text. A
+`StringFormCodec` for a plain `string` field, selected with
+`codec=StringFormCodec`, would cover the rest of v1's conversions, bigint
+included. Deferred by the twentieth API review pass as a compatible
+addition: a field of the column's own type, or a text-marshaling type,
+covers the common cases.

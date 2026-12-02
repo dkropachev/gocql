@@ -519,7 +519,7 @@ func TestQuery(t *testing.T) {
 			_, err = session.CompileOptions(execopt.Options{Target: cql.Some(metadata.Target{HostID: cql.UUID{}})})
 			var invalidHost *cql.ValidationError
 			require.ErrorAs(t, err, &invalidHost, "an empty host ID is rejected when options are built")
-			err = runOn(execopt.Options{Target: cql.Some(metadata.Target{HostID: cql.RandomUUID()})})
+			err = runOn(execopt.Options{Target: cql.Some(metadata.Target{HostID: cql.NewRandomUUID()})})
 			require.ErrorIs(t, err, cqlerr.ErrNoConnections)
 			host := hosts[0]
 			pool, ok := (*implSession.Session)(session).Data().InternalPool.InternalGetPoolByHostID(host.HostID.String())

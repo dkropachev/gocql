@@ -32,6 +32,71 @@ and `ValueAs(v, dec)` convert between a typed value and a dynamic `Value`;
 encode through `Value.Err`, which binding the value and its accessors also
 return.
 
+## Go and CQL types
+
+Each CQL type has a default Go type, which a struct field of that type maps
+with the codec named, and other Go types that map it too, through the codec
+named or, for a struct field, a `codec=` tag. The last column names the
+stream decoders `cql.StreamRowOf` uses.
+
+| CQL type | Default Go type (codec) | Also | Stream decoders |
+| --- | --- | --- | --- |
+| ascii, text | `string` (`StringCodec`) | `cql.Text` (`TextViewCodec`); a text marshaler | `StreamString`, `StreamTextBytes` |
+| blob | `[]byte` (`ByteSliceCodec`) | `cql.Bytes` (`BytesViewCodec`); `[N]byte` (`ByteArrayCodec`); a binary marshaler | `StreamByteSlice` |
+| boolean | `bool` (`BoolCodec`) | | `StreamBool` |
+| tinyint, smallint, int | `int8`, `int16`, `int32` (`Int8Codec`, `Int16Codec`, `Int32Codec`) | a wider integer type; `cql.Varint`; `*big.Int` | `StreamInt8`, `StreamInt16`, `StreamInt32` |
+| bigint, counter | `int64` (`Int64Codec`) | `int` (`IntCodec`); `cql.Varint`; `*big.Int` | `StreamInt64`, `StreamInt` |
+| varint | `cql.Varint` (`VarintCodec`) | `*big.Int` (`VarintBigIntCodec`); `cql.Bytes` (`VarintViewCodec`); an integer type; a text marshaler | `StreamVarintBytes` |
+| float | `float32` (`Float32Codec`) | `float64` (`Float64Codec`) | `StreamFloat32`, `StreamFloat64` |
+| double | `float64` (`Float64Codec`) | | `StreamFloat64` |
+| decimal | `cql.Decimal` (`DecimalCodec`) | a text marshaler, such as `*inf.Dec` | `StreamDecimal`, `StreamDecimalParts` |
+| date | `cql.Date` (`DateCodec`) | `time.Time` (`TimestampTimeCodec`) | `StreamDate`, `StreamTimestampTime` |
+| time | `cql.TimeOfDay` (`TimeOfDayCodec`) | `time.Duration` (`TimeDurationCodec`) | `StreamTimeOfDay`, `StreamTimeDuration` |
+| timestamp | `cql.Timestamp` (`TimestampCodec`) | `time.Time` (`TimestampTimeCodec`); `int64` with `codec=TimestampCodec` | `StreamTimestamp`, `StreamTimestampTime` |
+| duration | `cql.Duration` (`DurationCodec`) | `time.Duration` (`TimeDurationCodec`) | `StreamDuration`, `StreamTimeDuration` |
+| uuid | `cql.UUID` (`UUIDCodec`) | `[16]byte`; a text marshaler | `StreamUUID` |
+| timeuuid | `cql.TimeUUID` (`TimeUUIDCodec`) | `cql.UUID` (`UUIDCodec`); `[16]byte`; a text marshaler | `StreamTimeUUID`, `StreamUUID` |
+| inet | `netip.Addr` (`AddrCodec`) | `net.IP` (`IPCodec`); a text marshaler | `StreamAddr`, `StreamIP` |
+| list, set, vector | `[]T`, `[N]T` (`SliceCodec`) | `ListCodec`, `SetCodec`, `VectorCodec`; `map[T]struct{}` for a set | `StreamSlice`, `StreamList`, `StreamSet`, `StreamVector` |
+| map | `map[K]V` (`MapCodec`) | `[]cql.Entry[K, V]` (`MapEntriesCodec`) | `StreamMap`, `StreamMapEntries` |
+| tuple | a struct, by position (`CodecOf`) | `cql.Pair[A, B]` (`PairCodec`); `TupleCodec` | `StreamTuple` |
+| UDT | a struct, by field name (`CodecOf`) | `UDTCodec` | `StreamUDT` |
+| any | `cql.Value` (`ValueCodec`) | | `StreamEncoded`, into a `cql.StreamCell` |
+
+A named type maps like the type it is defined from, and `*T`,
+`Nullable[T]`, `MaybeEmpty[T]` and `BindValue[T]` map `T`'s column with
+NULL, an empty value or UNSET as the section on struct fields describes. A
+text marshaler is a type with `MarshalText` and `UnmarshalText` and no other
+codec; a binary marshaler one with `MarshalBinary` and `UnmarshalBinary`.
+
+## NULL, empty and zero values
+
+| Go type | NULL decodes as | Zero value binds |
+| --- | --- | --- |
+| `*T`, `Nullable[T]` | nil, invalid | NULL |
+| `[]T`, `map[K]V`, `[]byte`, `net.IP`, `*big.Int` | nil | NULL (a non-nil empty one: an empty value) |
+| `BindValue[T]` | `BindNull` | UNSET |
+| `MaybeEmpty[T]` | as `T` | as `T`; `Empty` binds an empty value |
+| `cql.Value` | a NULL `Value` | fails: the zero `Value` has no type |
+| `time.Time` | zero (a struct field), else `ErrNull` | fails: almost always a field left unset |
+| `cql.TimeUUID`, or `cql.UUID` into a timeuuid | zero (a struct field), else `ErrNull` | fails: almost always a field left unset |
+| `cql.UUID` | zero (a struct field), else `ErrNull` | the nil UUID |
+| `cql.Timestamp`, `cql.Date` | zero (a struct field), else `ErrNull` | 1970-01-01 |
+| any other type | zero (a struct field), else `ErrNull` | its zero value, such as 0 or `""` |
+
+"A struct field" covers `RowOf`, `cql.StreamRowOf` and `OneColumnOf`,
+unless `cql.NullAsError()` or a `notnull` tag asks for `ErrNull`; a codec
+used directly, such as `OneColumn(cql.Int64Codec)` or one `CodecOf`
+returns, fails with an error matching `cql.ErrNull`. A failed binding
+returns a `cql.ValidationError` that names what to bind instead: a
+`Nullable` or a nil pointer for NULL, `BindUnset` to keep the column
+unchanged, or a constructor such as `NewTimeUUID` or `IntValue`.
+`ValueAs(cql.NullValue(), dec)` decodes the untyped NULL as a NULL of the
+first type `dec` accepts, so `ValueAs(cql.NullValue(),
+cql.PointerCodec(cql.Int64Codec))` returns nil.
+
+## Scalar codecs
+
 Native scalars have explicit codecs such as Int32Codec, Int64Codec, BoolCodec, UUIDCodec,
 TimestampCodec and DurationCodec. `Int64Codec` also reads and writes a counter
 column, so an `int64` field maps one. An integer codec widens: `Int64Codec`
@@ -76,6 +141,8 @@ ascii, and check a value is valid UTF-8 for text and ASCII for ascii.
 version 1 into a timeuuid. Collection decoders eagerly produce slices whose payload elements may borrow pages;
 nullable/empty wrappers distinguish null, empty and present values. Unset is
 an explicit binding state and is invalid in results.
+
+## Dynamic values
 
 Dynamic values (`cql.DynamicParams`, `cql.DynamicRows`, `cql.Value`)
 support metadata-driven applications. Scalar constructors such as `cql.TextValue("a")` return a
@@ -131,7 +198,11 @@ of the typed codecs: an integer, varint included, binds any integer type and a f
 float type, checking the range when it is encoded; text and ascii bind each
 other, validated for the marker's kind; and a UDT value binds its UDT after
 `ALTER TYPE ADD`, the added fields as NULL. `Bytes` copies a blob and
-`BytesView` borrows it. `IsNull` reports a NULL `Value`, typed or not. `String` prints a `Value`,
+`BytesView` borrows it. `IsNull` reports a NULL `Value`, typed or not.
+
+## Numbers, times and text forms
+
+`String` prints a `Value`,
 and `Varint`, `Decimal`, `Date`, `TimeOfDay`, `Timestamp` and `Duration`
 print, in a CQL literal form; their `MarshalText` and `UnmarshalText` use
 that form, so `encoding/json` writes a date as `"2026-01-02"`. `VarintFromInt64`
@@ -141,10 +212,16 @@ it, and `Varint.Bytes` returns the two's-complement bytes `VarintFromBytes`
 takes. `Compare` orders varints and decimals, and `Sign` gives their sign.
 `TimeUUID.Compare` orders timeuuids as the server does, by timestamp and
 then by the remaining bytes compared signed, unlike `bytes.Compare` on
-their 16 bytes, which puts the timestamp's low bits first. A `Varint`, and
+their 16 bytes, which puts the timestamp's low bits first; `UUID.Compare`
+orders uuids as a uuid column does, by version, then a version 1 UUID by its
+timestamp, then by its bytes. A `Varint`, and
 so a `Decimal`, owns its bytes: a decoded one outlives its response, and two
-of one integer are `==`; `VarintViewCodec` reads a varint's bytes without
-copying them. `ParseDecimal` reads a decimal as `Decimal.String` prints it, and
+`Varint`s of one integer are `==`; `VarintViewCodec` reads a varint's bytes without
+copying them. Two `Decimal`s are `==` only at the same scale: 1.0 and 1
+compare equal with `Compare` but are not `==` and are distinct map keys, so
+compare decimals with `Compare`. `ParseDecimal` reads a decimal as `Decimal.String` prints it,
+`DecimalFromRat(r, scale)` converts a `*big.Rat` that the scale holds
+exactly, failing rather than rounding, and
 `Decimal.Rat` returns its exact value. `ParseUUID`, `UUIDFromBytes`, the
 `TimeUUID` constructors, `ParseDate`, `ParseTimeOfDay`, `ParseTimestamp`,
 `ParseDuration`, `ParseVarint`, `ParseDecimal`, `VarintFromBytes` and
@@ -174,6 +251,8 @@ the response; like `DynamicRow.Clone`, it panics with `ErrReleased` once the
 page it borrows is released. Custom codecs use checked reader/writer
 interfaces and preserve metadata validation and lifetime rules.
 
+## Collections
+
 Streaming has separate `cql.StreamDecoder` and `cql.StreamRowDecoder` plans; these
 incremental readers cannot call buffered decoders. See [streaming](statements/streaming.md).
 
@@ -191,11 +270,13 @@ empty slice that keeps its capacity, and `cql.StreamMap` and a map field
 as a nil map; use `cql.StreamNullable` to preserve NULL there. Vectors retain their
 declared dimension and reject NULL without a nullable wrapper.
 
+## UUIDs and timeuuids
+
 `TimeUUID` is distinct from `UUID`, so struct mappings choose the appropriate
 codec automatically. `NewTimeUUID`, `NewTimeUUIDAt`, `MinTimeUUID`,
 `MaxTimeUUID`, and `TimeUUIDWith` return `TimeUUID`; a version 1 UUID holds
 times from 15 October 1582 to early in the year 5236, and they saturate a
-time outside that range to its nearer end. `RandomUUID` returns a
+time outside that range to its nearer end. `NewRandomUUID` returns a
 version 4 `UUID`. Both support canonical string formatting and
 `MarshalText`/`UnmarshalText`, which `encoding/json` uses, so a JSON null
 leaves either unchanged and a `*UUID` nil, and text that does not parse
@@ -205,8 +286,12 @@ and `Node`. `ParseTimeUUID` and `TimeUUIDFromUUID` validate version 1; use
 `TimeUUIDFromUUID` to read the timestamp of a `UUID`, and `cql.UUID(id)` to
 store a `TimeUUID` in a regular UUID column. The zero `TimeUUID`, an unset
 field, marshals as the nil UUID, which unmarshals back to it; any other
-non-version-1 UUID fails to marshal, and CQL binding requires version 1; use
-`Nullable` or a pointer for NULL.
+non-version-1 UUID fails to marshal, and CQL binding requires version 1:
+binding the zero `TimeUUID` fails with a message that says to use
+`Nullable` or a pointer for NULL, or `BindUnset` to leave the column
+unchanged.
+
+## Struct fields
 
 Struct mappings (`ParamsOf`, `RowOf`, `cql.StreamRowOf`, `CodecOf`) name
 a field's column by its `cql:"name"` tag or, untagged, by its name in
@@ -280,6 +365,8 @@ field. The server names a `?` marker after its column, so the two markers of
 statement is prepared rather than bind one field to both. Name them, as in
 `WHERE ck > :low AND ck < :high`, or bind them by position with `ParamAt`.
 
+## UDTs and tuples
+
 A struct field with no codec of its own maps a UDT or a tuple, whichever
 the column is when the statement is prepared, as `cql.SliceCodec` picks a
 list, a set or a vector. A UDT maps by field name, with the `cql` tag or
@@ -344,6 +431,8 @@ it derives as a UDT, at any depth. A tuple field maps by position without a code
 `cql.PairCodec(a, b)` for a two-member tuple, or
 `cql.TupleCodec(params, rows)`.
 
+## Mapping options
+
 Options are not generic: `cql.WithCodec(statusCodec)` infers the field type
 from the codec. They honor generated and reflected mappings alike. A
 codec a field tag names, built-in or given by `cql.WithNamedCodec`, takes
@@ -397,7 +486,16 @@ that has `MarshalText` and `UnmarshalText`, such as `netip.Prefix`, maps a
 text or ascii column through them, and one with `MarshalBinary` and
 `UnmarshalBinary` a blob column, chosen by the column's kind when the
 statement is prepared, as `TextMarshalerCodec` and `BinaryMarshalerCodec`
-map it. A struct with exported fields maps a UDT or a tuple instead, and a
+map it. The text methods also map a decimal, varint, uuid, timeuuid or
+inet column through the value's canonical text, as v1 converted such
+types: `*inf.Dec` or shopspring's `decimal.Decimal` maps a decimal and
+google/uuid's `UUID` a uuid with no codec of their own. Encoding parses the
+text as `ParseDecimal`, `ParseVarint`, `ParseUUID` or `netip.ParseAddr`
+does; decoding passes `UnmarshalText` a decimal in plain notation, without
+an exponent, a varint in base 10, a uuid in its hyphenated form and an
+address as `netip.Addr` prints it. An `int64` field, or one of a type
+defined from `int64`, tagged `codec=TimestampCodec` maps a timestamp as
+milliseconds since the epoch, as v1 bound an `int64`. A struct with exported fields maps a UDT or a tuple instead, and a
 type defined from a built-in one, such as `type Level int`, maps like it;
 `cql.StreamRowOf` and cmd/cqlgen do not derive the marshaling methods, so
 pass `cql.WithStreamDecoder` or a `codec=` tag there.

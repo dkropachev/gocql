@@ -267,6 +267,10 @@ column named in one word (`createdat`).
 | a named type, such as `type Status string` | the same: it maps like its underlying type, also as `[]Status`, `*Status`, `cql.Nullable[Status]` or a map key or value |
 | an `int` field | the same; it maps a bigint (`cql.IntCodec`) |
 | a `*big.Int` field for a varint | the same (`cql.VarintBigIntCodec`) |
+| an `*inf.Dec` field for a decimal | the same: a type with `MarshalText` and `UnmarshalText` maps a decimal, varint, uuid, timeuuid or inet column through the value's canonical text, so `*inf.Dec`, shopspring's `decimal.Decimal` and google/uuid's `UUID` need no codec. `cql.Decimal` is the driver's own decimal type; `cql.DecimalFromRat` and `Decimal.Rat` convert a `*big.Rat` |
+| an `int64` field for a timestamp, in milliseconds | tag it `cql:"name,codec=TimestampCodec"`; untagged, an `int64` maps bigint and counter only. A `time.Time` or `cql.Timestamp` field maps a timestamp with no tag |
+| a `string` field for a uuid, timeuuid, inet, bigint, varint or decimal column | a field of the column's type: `cql.UUID`, `cql.TimeUUID`, `netip.Addr`, `int64`, `cql.Varint` or `cql.Decimal`, which v2 maps without converting through text; `cql.ParseUUID` and the other `Parse` functions convert a string. A type with `MarshalText` and `UnmarshalText` still maps those columns but bigint |
+| the zero `gocql.UUID` bound to a timeuuid | `cql.NewTimeUUID()` for a new value, or a `cql.Nullable[cql.TimeUUID]` or nil pointer for NULL: binding the zero `cql.TimeUUID` fails, where v1 sent the nil UUID and the server rejected it |
 | a struct field for a UDT, scanned by v1 by `cql` tag | the same: a struct with no codec of its own maps a UDT by field name, with the `cql` tag or snake_case as for rows, and also as `[]Address`, `*Address`, a map value and the other derived forms. Every UDT field needs a struct field |
 | a UDT struct implementing `gocqlx.UDT` | a plain struct field, as above, or for `UDTName`, `IgnoreUnknownFields` or `AllowMissingFields` a `CQLCodec` method, which `cqlgen -udt=Address` generates, or `cql.WithCodec(cql.CodecOf[Address](cql.UDTName("", "address")))` |
 | a UDT value written before `ALTER TYPE ADD` | the same: a missing or NULL UDT field decodes as the zero value |
@@ -331,6 +335,7 @@ prepared metadata. See [batches](statements/batches.md) and
 | --- | --- |
 | `gocql.UUID`, `gocql.ParseUUID` | `cql.UUID`, `cql.ParseUUID`; it, `cql.UUIDFromBytes` and the date, time, timestamp and duration parsers fail with a `cql.ValidationError` |
 | `gocql.TimeUUID()`, `gocql.UUIDFromTime` | `cql.NewTimeUUID()`, `cql.NewTimeUUIDAt` (type `cql.TimeUUID`) |
+| `gocql.RandomUUID()` | `cql.NewRandomUUID()`, a version 4 `cql.UUID`; `UUID.Compare` orders uuids as a uuid column does |
 | `gocql.UUID.Time`, `Clock`, `Node` | the same methods on `cql.TimeUUID`, with `Clock` returning `uint16` and `Node` `[6]byte`; convert a `cql.UUID` with `cql.TimeUUIDFromUUID`, which checks it is version 1 |
 | `gocql.UUID.Timestamp` | `cql.TimeUUID.Ticks`, the 100-nanosecond intervals since 1582 |
 | `gocql.UUID.MarshalJSON`, `UnmarshalJSON` | `MarshalText`/`UnmarshalText`, which `encoding/json` calls: a UUID is the same quoted string, and JSON null leaves the value unchanged; a zero `cql.TimeUUID` marshals as the nil UUID |

@@ -236,11 +236,11 @@ func TestNineteenthStreamCapacityError(t *testing.T) {
 	}
 }
 
-// StreamScalarDecoder checks the kind at Compile, fails NULL with ErrNull,
+// StreamScalar checks the kind at Compile, fails NULL with ErrNull,
 // resets to zero, and rejects bytes the function leaves unread.
 func TestStreamScalarDecoder(t *testing.T) {
 	type cents int64
-	dec := StreamScalarDecoder([]Kind{KindBigInt, KindCounter}, func(r *StreamValueReader, dst *cents) error {
+	dec := StreamScalar([]Kind{KindBigInt, KindCounter}, func(r *StreamValueReader, dst *cents) error {
 		v, err := r.Uint64()
 		*dst = cents(int64(v))
 		return err
@@ -252,7 +252,7 @@ func TestStreamScalarDecoder(t *testing.T) {
 	if _, err := dec.Compile(TextType); !hasErrorType[*ValidationError](err) {
 		t.Fatalf("Compile(text) = %v, want a ValidationError", err)
 	}
-	if _, err := StreamScalarDecoder[cents]([]Kind{KindBigInt}, nil).Compile(BigIntType); !hasErrorType[*ValidationError](err) {
+	if _, err := StreamScalar[cents]([]Kind{KindBigInt}, nil).Compile(BigIntType); !hasErrorType[*ValidationError](err) {
 		t.Fatalf("nil decode: %v", err)
 	}
 	// NULL fails with ErrNull in a column of its own, and reads as zero in a
@@ -287,7 +287,7 @@ func TestStreamScalarDecoder(t *testing.T) {
 	dec.Reset(nil)
 	plan.Reset(nil)
 	// A function that leaves bytes unread fails the value.
-	short := StreamScalarDecoder([]Kind{KindBigInt}, func(r *StreamValueReader, dst *cents) error {
+	short := StreamScalar([]Kind{KindBigInt}, func(r *StreamValueReader, dst *cents) error {
 		v, err := r.Uint32()
 		*dst = cents(v)
 		return err
@@ -297,13 +297,13 @@ func TestStreamScalarDecoder(t *testing.T) {
 	}
 	// An error of the function fails the value.
 	boom := errors.New("boom")
-	failing := StreamScalarDecoder([]Kind{KindBigInt}, func(*StreamValueReader, *cents) error { return boom })
+	failing := StreamScalar([]Kind{KindBigInt}, func(*StreamValueReader, *cents) error { return boom })
 	if err := DecodeStreamRow(StreamOneColumn(failing), &c, ValueField{Name: "v", Value: BigIntValue(1)}); !errors.Is(err, boom) {
 		t.Fatalf("failing decode: %v", err)
 	}
 	// The kinds slice is copied.
 	kinds := []Kind{KindBigInt}
-	copied := StreamScalarDecoder(kinds, func(r *StreamValueReader, dst *cents) error { _, err := r.Uint64(); return err })
+	copied := StreamScalar(kinds, func(r *StreamValueReader, dst *cents) error { _, err := r.Uint64(); return err })
 	kinds[0] = KindText
 	if _, err := copied.Compile(BigIntType); err != nil {
 		t.Fatalf("kinds not copied: %v", err)

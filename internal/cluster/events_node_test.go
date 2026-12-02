@@ -119,7 +119,7 @@ func (f *nodeEventFixture) addHost(t *testing.T, ip string) *endpoint.HostInfo {
 	}
 	host := func() *endpoint.HostInfo {
 		opaqueStorageValuex := new(endpoint.HostInfo)
-		implEndpoint.HostInfoData(opaqueStorageValuex).InternalHostId = cql.RandomUUID()
+		implEndpoint.HostInfoData(opaqueStorageValuex).InternalHostId = cql.NewRandomUUID()
 		implEndpoint.HostInfoData(opaqueStorageValuex).InternalConnectAddress = addr
 		implEndpoint.HostInfoData(opaqueStorageValuex).InternalBroadcastAddress = addr
 		implEndpoint.HostInfoData(opaqueStorageValuex).InternalPort = 9042
