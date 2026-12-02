@@ -5,7 +5,6 @@ package routing
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/link"
@@ -25,7 +24,8 @@ import (
 // its configuration is unchanged, as HostSelector.Uses must. The policy
 // implements Validator and Learner, forwarding to p when p implements them,
 // so wrapping a *Builtin keeps its validation and latency tracking; its
-// Validate fails with a *cql.ValidationError when p or keep is nil, so that
+// Validate fails with a *cql.ValidationError when p or keep is nil, or p has
+// a configuration error, such as a NewPolicy given invalid options, so that
 // config.ConfigBuilder.Build and gocql.Session.CompileOptions reject it.
 // To drop routes by something other than their host, such as their shard,
 // for some requests only, filter a plan with FilterPlan.
@@ -33,10 +33,10 @@ func FilterHosts(p Policy, keep func(m *metadata.Snapshot, h metadata.HostSnapsh
 	return &filterHostsPolicy{combined: combine(p), keep: keep}
 }
 
-// Validate fails when p or keep is nil, or an argument of a combinator p
-// wraps, and otherwise validates p.
+// Validate fails when p or keep is nil or p has a configuration error, and
+// otherwise validates p.
 func (f *filterHostsPolicy) Validate(m *metadata.Snapshot) error {
-	if err := argumentError(f); err != nil {
+	if err := f.configError(); err != nil {
 		return err
 	}
 	return f.combined.Validate(m)
@@ -70,12 +70,13 @@ func (f *filterHostsPolicy) Uses(m *metadata.Snapshot, h metadata.HostSnapshot) 
 	return usesHost(f.policies[0], m, h) && f.keep(m, h)
 }
 
-// Forward is embedded by a policy that wraps another one, to forward the
-// optional interfaces to it: a struct that embeds a Policy interface
-// promotes only Pick and Fallback, so the session would no longer validate
-// the wrapped policy, feed it attempts or ask which hosts it uses. Embed
-// Forward instead, set its Policy, and override Pick, Fallback or any of
-// Forward's methods:
+// Forward is embedded by a policy that wraps another one, built-in or not,
+// to forward the optional interfaces to it: a struct that embeds a Policy
+// interface promotes only Pick and Fallback, so the session would no longer
+// validate the wrapped policy, feed it attempts or ask which hosts it uses.
+// Embed Forward instead, set its Policy, and override Pick, Fallback or any
+// of Forward's methods; for a *Builtin, embedding the *Builtin itself does
+// the same:
 //
 //	type pinned struct {
 //		routing.Forward
@@ -86,27 +87,42 @@ func (f *filterHostsPolicy) Uses(m *metadata.Snapshot, h metadata.HostSnapshot) 
 //		return routing.RouteTo(m, metadata.Target{HostID: p.host})
 //	}
 //
+// A request tries Pick's route before Fallback's, so a wrapper that
+// overrides Fallback overrides Pick too, with one consistent with its plan or
+// one returning false: with the wrapped Pick, most requests go to the
+// wrapped policy's route and never reach the new Fallback. To drop or reorder
+// routes, wrapping the policy in FilterHosts or Prefer handles both.
+//
 // Validate, Learn and Uses forward to Policy when it implements Validator,
 // Learner and HostSelector, as FilterHosts, Prefer and Concat do. Its zero
-// value wraps no policy: its Validate fails with a *cql.ValidationError, so
-// that config.ConfigBuilder.Build and gocql.Session.CompileOptions reject
-// it.
+// value wraps no policy. Its Validate fails with a *cql.ValidationError when
+// Policy is nil or has a configuration error, such as a NewPolicy given
+// invalid options, and config.ConfigBuilder.Build and
+// gocql.Session.CompileOptions reject a policy that embeds such a Forward,
+// even one that overrides Validate.
 type Forward struct {
 	// Policy is the wrapped policy, which routes the requests the outer
 	// policy does not route itself.
 	Policy
 }
 
-// Validate fails when Policy is nil, or an argument of a combinator it
-// wraps, and otherwise validates Policy when it implements Validator.
+// Validate fails when Policy is nil or has a configuration error, and
+// otherwise validates Policy when it implements Validator.
 func (f Forward) Validate(m *metadata.Snapshot) error {
-	if f.Policy == nil {
-		return &cql.ValidationError{Field: "Forward.Policy", Err: errors.New("nil routing.Policy")}
-	}
-	if err := argumentError(f.Policy); err != nil {
+	if err := f.configError(); err != nil {
 		return err
 	}
 	return combine(f.Policy).Validate(m)
+}
+
+// configError reports a nil Policy or Policy's configuration error. A struct
+// that embeds Forward promotes it, so that policyError finds the wrapped
+// policy's error behind the application's type.
+func (f Forward) configError() error {
+	if f.Policy == nil {
+		return &cql.ValidationError{Field: "Forward.Policy", Err: errors.New("nil routing.Policy")}
+	}
+	return policyError(f.Policy)
 }
 
 // Learn feeds e to Policy when it implements Learner.
@@ -125,15 +141,16 @@ func (f Forward) Uses(m *metadata.Snapshot, h metadata.HostSnapshot) bool {
 // holding back the routes prefer rejects until p's plan has no more. The
 // policy implements Validator, Learner and HostSelector, forwarding to p
 // when p implements them; its Validate fails with a *cql.ValidationError
-// when p or prefer is nil, as FilterHosts's does.
+// when p or prefer is nil or p has a configuration error, as FilterHosts's
+// does.
 func Prefer(p Policy, prefer func(metadata.Route) bool) Policy {
 	return &preferPolicy{combined: combine(p), prefer: prefer}
 }
 
-// Validate fails when p or prefer is nil, or an argument of a combinator p
-// wraps, and otherwise validates p.
+// Validate fails when p or prefer is nil or p has a configuration error,
+// and otherwise validates p.
 func (f *preferPolicy) Validate(m *metadata.Snapshot) error {
-	if err := argumentError(f); err != nil {
+	if err := f.configError(); err != nil {
 		return err
 	}
 	return f.combined.Validate(m)
@@ -194,18 +211,21 @@ func (p *preferPlan) Next() (metadata.Route, bool) {
 // joined, only when every policy fails. Its Learn feeds every policy that
 // implements Learner, and it uses a host, as HostSelector describes, when any
 // of its policies does. Concat of no policies routes nowhere. When any of
-// policies is nil, its Validate fails with a *cql.ValidationError, whatever
-// the other policies, as FilterHosts's does.
+// policies is nil or has a configuration error, such as a NewPolicy given
+// invalid options, its Validate fails, whatever the other policies, as
+// FilterHosts's does: only a policy's failure against the snapshot, such as
+// a local datacenter without eligible hosts, is covered by another policy.
 func Concat(policies ...Policy) Policy {
 	return &concatPolicy{combined: combine(policies...)}
 }
 
 type concatPolicy struct{ combined }
 
-// Validate succeeds when any policy validates and otherwise returns every
-// policy's error, joined.
+// Validate fails when any policy is nil or has a configuration error, and
+// otherwise succeeds when any policy validates and returns every policy's
+// error, joined, when none does.
 func (c *concatPolicy) Validate(m *metadata.Snapshot) error {
-	if err := argumentError(c); err != nil {
+	if err := c.configError(); err != nil {
 		return err
 	}
 	var errs []error
@@ -231,13 +251,18 @@ func (c *concatPolicy) Pick(info Info, m *metadata.Snapshot) (metadata.Route, bo
 }
 
 func (c *concatPolicy) Fallback(info Info, m *metadata.Snapshot) Plan {
-	return &concatPlan{policies: c.policies, info: info, snapshot: m}
+	p := &concatPlan{policies: c.policies, info: info, snapshot: m}
+	p.seen = p.buf[:0]
+	return p
 }
 
 // concatPlan reads the plans of plans, or of policies' Fallback, in turn.
 type concatPlan struct {
-	snapshot *metadata.Snapshot
 	plan     Plan
+	snapshot *metadata.Snapshot
+	// buf backs seen for the first routes, so that a plan of a few
+	// routes allocates nothing for them.
+	buf      [8]metadata.Route
 	plans    []Plan
 	policies []Policy
 	seen     []metadata.Route
@@ -300,57 +325,74 @@ func combine(policies ...Policy) combined {
 	return combined{policies: append([]Policy(nil), policies...)}
 }
 
+// configChecker is implemented by the policies whose configuration can be
+// checked without a snapshot: the combinators, Forward (and so a struct that
+// embeds it), Funcs and *Builtin (and so a struct that embeds one).
+type configChecker interface {
+	configError() error
+}
+
+// policyError returns the configuration error of p, found without a
+// snapshot: a *cql.ValidationError for a nil argument given to a combinator,
+// a Forward without its Policy, a Funcs without its FallbackFunc, or a
+// NewPolicy given invalid options, at any depth of combinators and Forward
+// wrappers; either would route nowhere or panic in Pick or Fallback. It
+// returns nil for any other policy, and for a nil p, which its caller
+// reports.
+func policyError(p Policy) error {
+	if c, ok := p.(configChecker); ok {
+		return c.configError()
+	}
+	return nil
+}
+
+// configError reports a nil policy of c, naming the combinator name, and
+// otherwise the first configuration error of c's policies.
+func (c combined) configError(name string) error {
+	for _, inner := range c.policies {
+		if inner == nil {
+			return &cql.ValidationError{Field: name, Err: errors.New("nil routing.Policy")}
+		}
+	}
+	for _, inner := range c.policies {
+		if err := policyError(inner); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (f *filterHostsPolicy) configError() error {
+	if err := f.combined.configError("FilterHosts"); err != nil {
+		return err
+	}
+	if f.keep == nil {
+		return &cql.ValidationError{Field: "FilterHosts", Err: errors.New("nil keep function")}
+	}
+	return nil
+}
+
+func (f *preferPolicy) configError() error {
+	if err := f.combined.configError("Prefer"); err != nil {
+		return err
+	}
+	if f.prefer == nil {
+		return &cql.ValidationError{Field: "Prefer", Err: errors.New("nil prefer function")}
+	}
+	return nil
+}
+
+func (c *concatPolicy) configError() error { return c.combined.configError("Concat") }
+
 // Validate validates the snapshot with every policy that implements
-// Validator, and returns the first error. The combinators check for nil
-// arguments first, with argumentError.
+// Validator, and returns the first error. The combinators check their
+// configuration first, with configError.
 func (c combined) Validate(m *metadata.Snapshot) error {
 	for _, p := range c.policies {
 		if v, ok := p.(Validator); ok {
 			if err := v.Validate(m); err != nil {
 				return err
 			}
-		}
-	}
-	return nil
-}
-
-// argumentError returns a *cql.ValidationError whose Field names the
-// combinator when p is a combinator given a nil policy or function, or wraps
-// one, at any depth: either would panic in Pick or Fallback. It returns nil
-// for any other policy.
-func argumentError(p Policy) error {
-	var (
-		name    string
-		c       combined
-		nilFunc string
-	)
-	switch v := p.(type) {
-	case *filterHostsPolicy:
-		name, c = "FilterHosts", v.combined
-		if v.keep == nil {
-			nilFunc = "keep"
-		}
-	case *preferPolicy:
-		name, c = "Prefer", v.combined
-		if v.prefer == nil {
-			nilFunc = "prefer"
-		}
-	case *concatPolicy:
-		name, c = "Concat", v.combined
-	default:
-		return nil
-	}
-	for _, inner := range c.policies {
-		if inner == nil {
-			return &cql.ValidationError{Field: name, Err: errors.New("nil routing.Policy")}
-		}
-	}
-	if nilFunc != "" {
-		return &cql.ValidationError{Field: name, Err: fmt.Errorf("nil %s function", nilFunc)}
-	}
-	for _, inner := range c.policies {
-		if err := argumentError(inner); err != nil {
-			return err
 		}
 	}
 	return nil
@@ -377,7 +419,7 @@ func (c combined) Learn(e AttemptEvent) {
 }
 
 func init() {
-	link.Set(link.PolicyArgumentError, argumentError)
+	link.Set(link.PolicyConfigError, policyError)
 }
 
 var (
@@ -392,4 +434,11 @@ var (
 	_ HostSelector = (*filterHostsPolicy)(nil)
 	_ Validator    = (*filterHostsPolicy)(nil)
 	_ Learner      = (*filterHostsPolicy)(nil)
+
+	_ configChecker = Forward{}
+	_ configChecker = (*Builtin)(nil)
+	_ configChecker = Funcs{}
+	_ configChecker = (*filterHostsPolicy)(nil)
+	_ configChecker = (*preferPolicy)(nil)
+	_ configChecker = (*concatPolicy)(nil)
 )

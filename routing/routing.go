@@ -7,8 +7,9 @@
 // NewPolicy builds the default token- and tablet-aware policy and
 // SingleTarget one that always routes to a single host; both are implemented
 // by the session. An application can implement Policy itself, often by
-// wrapping a built-in one, or adapt a function that builds a plan with
-// PlanFunc, and test it on snapshots from package routing/routingtest.
+// wrapping a built-in one, adapt a pair of functions with Funcs or a
+// function that builds a plan with PlanFunc, and test it on snapshots from
+// package routing/routingtest.
 // HostPlan and ReplicaPlan give a policy lazy plans of a snapshot's hosts and
 // of a token's replicas; ReplicaRoutes and RouteTo give it routes, and
 // ConcatPlans, FilterPlan and Routes work on plans. A policy that wraps
@@ -61,11 +62,11 @@ type Policy interface {
 
 // PlanFunc adapts a function that builds a request's whole plan to Policy:
 // Pick returns false, so every request starts with Fallback, which calls the
-// function. It suits a policy that has no cheap first route; one that has
-// should implement Pick, which a request tries without building a plan. A
-// PlanFunc does not implement HostSelector, so the session opens pools for
-// every host; wrap it in FilterHosts to route to, and open pools for, only
-// some hosts.
+// function, and builds a plan. It suits a policy that has no cheap first
+// route; one that has should use Funcs with a PickFunc, or implement Pick,
+// which a request tries without building a plan. A PlanFunc does not
+// implement HostSelector, so the session opens pools for every host; wrap it
+// in FilterHosts to route to, and open pools for, only some hosts.
 type PlanFunc func(Info, *metadata.Snapshot) Plan
 
 // Pick returns false: the request starts with Fallback's routes.
@@ -76,6 +77,56 @@ func (PlanFunc) Pick(Info, *metadata.Snapshot) (metadata.Route, bool) {
 // Fallback returns f(info, snapshot).
 func (f PlanFunc) Fallback(info Info, snapshot *metadata.Snapshot) Plan {
 	return f(info, snapshot)
+}
+
+// Funcs adapts a pair of functions to Policy: Pick calls PickFunc and
+// Fallback FallbackFunc. A PickFunc that finds the first route without
+// allocating, such as one that ranges over ReplicaRoutes, serves most
+// requests without building a plan, as the built-in policy does; a policy
+// without a cheap first route leaves it nil, or uses PlanFunc. Funcs
+// implements Validator, whose Validate fails with a *cql.ValidationError
+// when FallbackFunc is nil, so that config.ConfigBuilder.Build and
+// gocql.Session.CompileOptions reject it. Like PlanFunc, it does not
+// implement HostSelector; wrap it in FilterHosts to route to, and open pools
+// for, only some hosts.
+//
+// The zero Funcs has no FallbackFunc, so it fails Validate and routes
+// nowhere.
+type Funcs struct {
+	// PickFunc returns the request's first route, cheaply, as Policy.Pick
+	// does. A nil PickFunc returns false: the request starts with
+	// FallbackFunc's routes.
+	PickFunc func(Info, *metadata.Snapshot) (metadata.Route, bool)
+	// FallbackFunc returns every route the request may take, as
+	// Policy.Fallback does. It must not be nil.
+	FallbackFunc func(Info, *metadata.Snapshot) Plan
+}
+
+// Pick returns PickFunc(info, snapshot), and false when PickFunc is nil.
+func (f Funcs) Pick(info Info, snapshot *metadata.Snapshot) (metadata.Route, bool) {
+	if f.PickFunc == nil {
+		return metadata.Route{}, false
+	}
+	return f.PickFunc(info, snapshot)
+}
+
+// Fallback returns FallbackFunc(info, snapshot), and a plan without routes
+// when FallbackFunc is nil.
+func (f Funcs) Fallback(info Info, snapshot *metadata.Snapshot) Plan {
+	if f.FallbackFunc == nil {
+		return emptyPlan{}
+	}
+	return f.FallbackFunc(info, snapshot)
+}
+
+// Validate fails with a *cql.ValidationError when FallbackFunc is nil.
+func (f Funcs) Validate(*metadata.Snapshot) error { return f.configError() }
+
+func (f Funcs) configError() error {
+	if f.FallbackFunc == nil {
+		return &cql.ValidationError{Field: "Funcs.FallbackFunc", Err: errors.New("nil function")}
+	}
+	return nil
 }
 
 // Validator is implemented by a Policy that checks itself against the
@@ -257,14 +308,15 @@ func RouteTo(snapshot *metadata.Snapshot, target metadata.Target) (metadata.Rout
 // the route p.Pick gives, then the routes of p.Fallback without that one,
 // each route once. A request that pins a host (info.Target) follows that
 // host alone, whatever the policy. It returns Validate's error, as the
-// request would fail with, and a cql.ValidationError for a nil p or in a
-// program that links no session. It builds the whole plan, so it suits
+// request would fail with, and a cql.ValidationError for a nil p, for a p
+// that config.ConfigBuilder.Build would reject, such as one wrapping a
+// NewPolicy given invalid options, or in a program that links no session. It builds the whole plan, so it suits
 // tests, diagnostics and tools that show where a request goes, not a
 // request's hot path; to learn a token's replicas, call
 // metadata.Snapshot.Replicas.
 func PlanFor(p Policy, info Info, snapshot *metadata.Snapshot) ([]metadata.Route, error) {
 	if p == nil {
-		return nil, &cql.ValidationError{Field: "policy", Err: errors.New("nil routing.Policy")}
+		return nil, &cql.ValidationError{Field: "PlanFor.p", Err: errors.New("nil routing.Policy")}
 	}
 	plan, ok := link.Lookup[func(Policy, Info, *metadata.Snapshot) ([]metadata.Route, error)](link.PlanRoutes)
 	if !ok {
@@ -312,7 +364,9 @@ func (p *filterPlan) Next() (metadata.Route, bool) {
 // Fallback builds one, such as ConcatPlans(ReplicaPlan(info, m),
 // HostPlan(m)) to try a request's replicas and then every host.
 func ConcatPlans(plans ...Plan) Plan {
-	return &concatPlan{plans: plans}
+	p := &concatPlan{plans: plans}
+	p.seen = p.buf[:0]
+	return p
 }
 
 // PlanOf returns a plan of routes, in order. The plan keeps the slice
@@ -337,15 +391,16 @@ type emptyPlan struct{}
 func (emptyPlan) Next() (metadata.Route, bool) { return metadata.Route{}, false }
 
 // Builtin is a policy the session implements, from NewPolicy or
-// SingleTarget. It implements Policy, Validator, Learner and HostSelector,
-// so a policy that embeds a *Builtin to override Pick or Fallback keeps the
-// built-in validation, latency tracking and pool selection without
-// forwarding them. A request tries Pick's route before Fallback's, so a
-// policy that overrides Fallback overrides Pick too, with one consistent
-// with its plan or one returning false: with the built-in Pick, most
-// requests go to the built-in route and never reach the new Fallback. To
-// drop or reorder routes, wrapping the policy in FilterHosts or Prefer
-// handles both.
+// SingleTarget. It implements Policy, Validator, Learner and HostSelector.
+// A policy that wraps one to override Pick or Fallback embeds Forward with
+// the *Builtin as its Policy, as for any other policy, and keeps the
+// built-in validation, latency tracking and pool selection; embedding the
+// *Builtin itself does the same. A request tries Pick's route before
+// Fallback's, so a policy that overrides Fallback overrides Pick too, with
+// one consistent with its plan or one returning false: with the built-in
+// Pick, most requests go to the built-in route and never reach the new
+// Fallback. To drop or reorder routes, wrapping the policy in FilterHosts or
+// Prefer handles both.
 //
 // The zero Builtin is the default policy, as NewPolicy(Options{}) returns. A
 // Builtin builds the session's policy on first use, so one made during package
@@ -385,6 +440,28 @@ func (b *Builtin) policy() Policy {
 	}
 	b.once.Do(func() { b.impl = build(b.single, b.options, b.target) })
 	return b.impl
+}
+
+// configError reports the error of the options NewPolicy was given, which
+// config.ConfigBuilder.Build and gocql.Session.CompileOptions report for a
+// policy that wraps b too, and a nil b, which a policy that embeds a nil
+// *Builtin promotes.
+func (b *Builtin) configError() error {
+	if b == nil {
+		return &cql.ValidationError{Field: "Builtin", Err: errors.New("nil *routing.Builtin")}
+	}
+	if b.single {
+		return nil
+	}
+	p := b.policy()
+	if p == nil {
+		return nil
+	}
+	optionsError, ok := link.Lookup[func(Policy) error](link.BuiltinOptionsError)
+	if !ok {
+		return nil
+	}
+	return optionsError(p)
 }
 
 // errNoSession is what a built-in policy reports in a program without a

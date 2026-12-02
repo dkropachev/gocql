@@ -960,11 +960,19 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("InvalidRoutingOptions", func(t *testing.T) {
-		for field, options := range map[string]routing.Options{
-			"Options.Remote.MaxHostsPerDC":       {Remote: routing.RemoteOptions{MaxHostsPerDC: -1}},
-			"Options.Latency.ExclusionThreshold": {Latency: routing.LatencyOptions{Enabled: true, ExclusionThreshold: 0.5}},
-			"Options.Latency.RetryPeriod":        {Latency: routing.LatencyOptions{Enabled: true, RetryPeriod: -1}},
+		for _, test := range []struct {
+			field   string
+			options routing.Options
+		}{
+			{"Options.Remote.MaxHostsPerDC", routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: -1}}},
+			{"Options.Remote.Allow", routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: 1}}},
+			{"Options.Remote.Allow", routing.Options{Remote: routing.RemoteOptions{ForLocalConsistency: true}}},
+			{"Options.Latency.ExclusionThreshold", routing.Options{Latency: routing.LatencyOptions{Enabled: true, ExclusionThreshold: 0.5}}},
+			{"Options.Latency.RetryPeriod", routing.Options{Latency: routing.LatencyOptions{Enabled: true, RetryPeriod: -1}}},
+			{"Options.Latency.Enabled", routing.Options{Latency: routing.LatencyOptions{ExclusionThreshold: 0.1}}},
+			{"Options.Latency.Enabled", routing.Options{Latency: routing.LatencyOptions{RetryPeriod: time.Second}}},
 		} {
+			field, options := test.field, test.options
 			policy := routing.NewPolicy(options)
 			var invalid *cql.ValidationError
 			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{Routing: policy}).Build(); !errors.As(err, &invalid) || invalid.Field != field {
@@ -974,23 +982,42 @@ func TestConfigBuilder(t *testing.T) {
 				t.Errorf("Validate with %+v = %v, want a cql.ValidationError of %s", options, err, field)
 			}
 		}
-		if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{Routing: routing.NewPolicy(routing.Options{Latency: routing.LatencyOptions{Enabled: true}})}).Build(); err != nil {
-			t.Errorf("default latency options: %v", err)
+		for _, options := range []routing.Options{
+			{Latency: routing.LatencyOptions{Enabled: true}},
+			{Remote: routing.RemoteOptions{Allow: true, MaxHostsPerDC: 1, ForLocalConsistency: true}},
+			{Latency: routing.LatencyOptions{Enabled: true, ExclusionThreshold: 3, RetryPeriod: time.Second}},
+		} {
+			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{Routing: routing.NewPolicy(options)}).Build(); err != nil {
+				t.Errorf("valid options %+v: %v", options, err)
+			}
 		}
 	})
 
 	// A combinator given a nil policy or function would panic on the first
-	// request; Build rejects it.
+	// request; Build rejects it, and invalid options of a built-in policy
+	// that a combinator or a Forward wraps.
 	t.Run("NilCombinatorArguments", func(t *testing.T) {
 		builtin := routing.NewPolicy(routing.Options{})
-		for field, policy := range map[string]routing.Policy{
-			"FilterHosts": routing.FilterHosts(builtin, nil),
-			"Prefer":      routing.Concat(builtin, routing.Prefer(nil, metadata.Route.Usable)),
-			"Concat":      routing.Concat(builtin, nil),
+		bad := routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: -1}})
+		keep := func(*metadata.Snapshot, metadata.HostSnapshot) bool { return true }
+		for _, test := range []struct {
+			field  string
+			policy routing.Policy
+		}{
+			{"FilterHosts", routing.FilterHosts(builtin, nil)},
+			{"Prefer", routing.Concat(builtin, routing.Prefer(nil, metadata.Route.Usable))},
+			{"Concat", routing.Concat(builtin, nil)},
+			{"Options.Remote.MaxHostsPerDC", routing.FilterHosts(bad, keep)},
+			{"Options.Remote.MaxHostsPerDC", routing.Concat(bad, builtin)},
+			{"Options.Remote.MaxHostsPerDC", forwardingPolicy{routing.Forward{Policy: bad}}},
+			{"Options.Remote.MaxHostsPerDC", embeddedBuiltin{bad}},
+			{"Forward.Policy", forwardingPolicy{}},
+			{"Forward.Policy", routing.Forward{}},
+			{"Funcs.FallbackFunc", routing.Funcs{}},
 		} {
 			var invalid *cql.ValidationError
-			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{Routing: policy}).Build(); !errors.As(err, &invalid) || invalid.Field != field {
-				t.Errorf("ConfigBuilder.Build with a nil argument = %v, want a cql.ValidationError of %s", err, field)
+			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{Routing: test.policy}).Build(); !errors.As(err, &invalid) || invalid.Field != test.field {
+				t.Errorf("ConfigBuilder.Build with %T = %v, want a cql.ValidationError of %s", test.policy, err, test.field)
 			}
 		}
 	})
@@ -1312,3 +1339,12 @@ func TestDefaultsCQLTraceSampler(t *testing.T) {
 type invalidProvider struct{ auth.Provider }
 
 func (invalidProvider) Validate() error { return errors.New("no credentials") }
+
+// forwardingPolicy wraps a policy with routing.Forward and overrides
+// Validate, which does not hide the wrapped policy's configuration error.
+type forwardingPolicy struct{ routing.Forward }
+
+func (forwardingPolicy) Validate(*metadata.Snapshot) error { return nil }
+
+// embeddedBuiltin wraps a built-in policy by embedding it.
+type embeddedBuiltin struct{ *routing.Builtin }

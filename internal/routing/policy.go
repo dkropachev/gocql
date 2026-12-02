@@ -197,6 +197,12 @@ func NewRoutingPolicy(o routing2.Options) (RoutingPolicy, error) {
 	if o.Remote.MaxHostsPerDC < 0 {
 		return nil, cqltype.TypeValidation("Options.Remote.MaxHostsPerDC", "must not be negative, got %d", o.Remote.MaxHostsPerDC)
 	}
+	if !o.Remote.Allow && (o.Remote.MaxHostsPerDC != 0 || o.Remote.ForLocalConsistency) {
+		return nil, cqltype.TypeValidation("Options.Remote.Allow", "must be set with Remote.MaxHostsPerDC or Remote.ForLocalConsistency, which only apply to remote fallback")
+	}
+	if !o.Latency.Enabled && (o.Latency.ExclusionThreshold != 0 || o.Latency.RetryPeriod != 0) {
+		return nil, cqltype.TypeValidation("Options.Latency.Enabled", "must be set with Latency.ExclusionThreshold or Latency.RetryPeriod, which only apply to latency-aware routing")
+	}
 	if o.Latency.Enabled {
 		l := &o.Latency
 		if l.ExclusionThreshold == 0 {

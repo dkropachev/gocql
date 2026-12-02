@@ -13,7 +13,11 @@ default policy. Invalid options, such as a negative `Remote.MaxHostsPerDC`,
 fail `ConfigBuilder.Build` and `Session.CompileOptions` with a
 `cql.ValidationError` whose `Field` names the option
 (`Options.Remote.MaxHostsPerDC`, `Options.Latency.ExclusionThreshold`), and
-so does the policy's `Validate`. A local datacenter or rack without eligible
+so does the policy's `Validate`, also when a combinator or a
+`routing.Forward` wraps the policy. `Remote.MaxHostsPerDC` and
+`Remote.ForLocalConsistency` without `Remote.Allow`, and a `Latency` field
+without `Latency.Enabled`, would have no effect and fail the same way, with
+`Field` `Options.Remote.Allow` or `Options.Latency.Enabled`. A local datacenter or rack without eligible
 hosts fails `Validate` with `Field` `Options.Datacenter` or `Options.Rack`
 when the policy names it, and `WithLocalDatacenter` or `WithLocalRack` when
 it comes from the session. `routing.SingleTarget` pins a typed
@@ -64,8 +68,8 @@ its own `Datacenter` or else the session's, and every host with
 the policy it wraps uses, whatever routes it reorders,
 `routing.FilterHosts(p, keep)` the hosts `p` uses that
 `keep` accepts, and `routing.Concat` what any of its policies uses. A
-`routing.PlanFunc` uses every host: wrap it in `FilterHosts` to narrow its
-pools. So with
+`routing.PlanFunc` or `routing.Funcs` uses every host: wrap it in
+`FilterHosts` to narrow its pools. So with
 `WithLocalDatacenter("dc1")` and the default policy, a session holds no
 connection to the hosts of other datacenters. The session asks again when a
 host joins, comes up or changes datacenter. The host filter still decides
@@ -101,17 +105,37 @@ path, where the first route serves the request:
   A plan returns its routes lazily; `routing.PlanOf(routes...)` makes one
   from routes already in a slice.
 
-A policy with no cheap first route can be a function: `routing.PlanFunc`
-adapts a `func(routing.Info, *metadata.Snapshot) routing.Plan` to `Policy`,
-with a `Pick` that returns false and a `Fallback` that calls the function.
+A policy can be a pair of functions: `routing.Funcs` adapts a `PickFunc`
+and a `FallbackFunc` to `Policy`. A `PickFunc` that ranges over
+`routing.ReplicaRoutes`, which allocates nothing, serves most requests
+without building a plan, as the built-in policy does; `FallbackFunc` builds
+the plan only when the picked route fails. A nil `PickFunc` returns false,
+and a nil `FallbackFunc` fails `Validate`, and so `ConfigBuilder.Build`,
+with a `cql.ValidationError`.
 
 ```go
-// The replicas, then every other host: a request without a token, or whose
-// replicas are all down, still has a route.
-policy := routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
-	return routing.ConcatPlans(routing.ReplicaPlan(info, m), routing.HostPlan(m))
-})
+// The first usable replica, cheaply; then the replicas and every other
+// host: a request without a token, or whose replicas are all down, still
+// has a route.
+policy := routing.Funcs{
+	PickFunc: func(info routing.Info, m *metadata.Snapshot) (metadata.Route, bool) {
+		for r := range routing.ReplicaRoutes(info, m) {
+			if r.Usable() {
+				return r, true
+			}
+		}
+		return metadata.Route{}, false
+	},
+	FallbackFunc: func(info routing.Info, m *metadata.Snapshot) routing.Plan {
+		return routing.ConcatPlans(routing.ReplicaPlan(info, m), routing.HostPlan(m))
+	},
+}
 ```
+
+A policy with no cheap first route can be a single function:
+`routing.PlanFunc` adapts a `func(routing.Info, *metadata.Snapshot)
+routing.Plan` to `Policy`, with a `Pick` that returns false and a
+`Fallback` that calls the function, so every request builds a plan.
 
 A policy may also implement two optional interfaces:
 
@@ -193,7 +217,7 @@ from the `HostSnapshot.Up` of the snapshot at hand).
 `routing.FilterPlan` drops routes from a plan lazily, such as the routes to
 some shard in a `PlanFunc` for some requests, and `routing.Routes` ranges
 over one. A plan that tries the replicas, then every host, concatenates the
-two plans with `routing.ConcatPlans`, as the `PlanFunc` above does:
+two plans with `routing.ConcatPlans`, as the `Funcs` above does:
 
 ```go
 func replicasThenHosts(info routing.Info, m *metadata.Snapshot) routing.Plan {
@@ -213,7 +237,9 @@ hosts `keep` accepts and opens pools only for them,
 repeats. `Concat` validates when at least one of its policies does, since
 its requests can then take that policy's routes, and fails with all their
 errors, joined, only when none does. A combinator given a nil policy or
-function fails `Validate` with a `cql.ValidationError`, so
+function, or wrapping a policy with a configuration error, such as a
+`routing.NewPolicy` given invalid options, fails `Validate` with a
+`cql.ValidationError`, whatever its other policies, so
 `config.ConfigBuilder.Build` and `Session.CompileOptions` reject it before
 any request. Excluding hosts is `FilterHosts`'s job:
 
@@ -402,24 +428,35 @@ Each stage of a request has its own answer:
 
 `routing.Policy` is a public interface, so a health-weighted or pool-based
 policy, such as an adapter for a host-pool library, can live outside the
-driver. Embed the `*routing.Builtin` that `routing.NewPolicy` returns to keep
-token awareness and override what you need; its `Validate` and `Learn` are
-promoted, so the wrapper keeps the built-in validation and latency tracking.
+driver. A wrapper of another policy, built-in or not, embeds
+`routing.Forward` with the wrapped policy as its `Policy`, and overrides
+what it needs. It must not embed the `routing.Policy` interface: an
+embedded interface promotes only `Pick` and `Fallback`, so the session
+would no longer validate the wrapped policy, feed its `Learn` or open pools
+only for the hosts it uses. `Forward`'s `Validate`, `Learn` and `Uses`
+forward to its `Policy` when it implements `Validator`, `Learner` and
+`HostSelector`, as the combinators do. A `Forward` with a nil `Policy`, or
+one whose `Policy` has a configuration error, such as a
+`routing.NewPolicy` given invalid options, fails `Validate`, and
+`ConfigBuilder.Build`, with a `cql.ValidationError`. For the
+`*routing.Builtin` that `routing.NewPolicy` returns, embedding the
+`*routing.Builtin` itself does the same.
+
 A request tries `Pick`'s route before `Fallback`'s, so a wrapper that
 overrides `Fallback` overrides `Pick` too, if only to return false;
-otherwise most requests take the built-in pick and never reach the new
-plan. To drop or reorder routes, `FilterHosts` and `Prefer` handle both.
-A wrapper that overrides `Learn` calls the built-in one itself:
+otherwise most requests take the wrapped policy's pick and never reach the
+new plan. To drop or reorder routes, `FilterHosts` and `Prefer` handle both.
+A wrapper that overrides `Learn` calls the wrapped one itself:
 
 ```go
 // skipFailed avoids, for its first route, a host whose last attempt failed.
 type skipFailed struct {
-	*routing.Builtin // from routing.NewPolicy
-	failed           sync.Map // host ID -> struct{}
+	routing.Forward // its Policy: from routing.NewPolicy, or any other
+	failed          sync.Map // host ID -> struct{}
 }
 
 func (p *skipFailed) Pick(info routing.Info, m *metadata.Snapshot) (metadata.Route, bool) {
-	r, ok := p.Builtin.Pick(info, m)
+	r, ok := p.Forward.Pick(info, m)
 	if _, bad := p.failed.Load(r.HostID()); ok && bad {
 		return metadata.Route{}, false // the driver asks Fallback instead
 	}
@@ -434,18 +471,12 @@ func (p *skipFailed) Learn(e routing.AttemptEvent) {
 	default:
 		p.failed.Delete(e.HostID)
 	}
-	p.Builtin.Learn(e)
+	p.Forward.Learn(e)
 }
 ```
 
-A wrapper of any other policy, such as one an application or a combinator
-built, embeds `routing.Forward` rather than the `routing.Policy` interface:
-an embedded interface promotes only `Pick` and `Fallback`, so the session
-would no longer validate the wrapped policy, feed its `Learn` or open pools
-only for the hosts it uses. `Forward`'s `Validate`, `Learn` and `Uses`
-forward to its `Policy` when it implements `Validator`, `Learner` and
-`HostSelector`, as the combinators do, and a `Forward` with a nil `Policy`
-fails `Validate` with a `cql.ValidationError`:
+A wrapper that only routes some requests elsewhere first overrides `Pick`
+alone:
 
 ```go
 // pinned sends every request first to one host, then follows the policy it

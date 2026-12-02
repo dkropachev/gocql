@@ -33,7 +33,7 @@ func (k PartitionKey) Len() int64 { return k.state.chain.Len() }
 // ForEach calls fn with the key's bytes, in order, in one or more pieces.
 func (k PartitionKey) ForEach(fn func(cql.Bytes) error) error {
 	if fn == nil {
-		return &cql.ValidationError{Field: "partition key", Err: errors.New("nil visitor")}
+		return &cql.ValidationError{Field: "PartitionKey.ForEach", Err: errors.New("nil visitor")}
 	}
 	return k.state.chain.Each(func(s wire.Span) error { return fn(cql.BorrowBytes(s.Bytes())) })
 }
@@ -43,7 +43,7 @@ func (k PartitionKey) ForEach(fn func(cql.Bytes) error) error {
 // the bytes written and the first error of w.
 func (k PartitionKey) WriteTo(w io.Writer) (int64, error) {
 	if w == nil {
-		return 0, &cql.ValidationError{Field: "partition key", Err: errors.New("nil writer")}
+		return 0, &cql.ValidationError{Field: "PartitionKey.WriteTo", Err: errors.New("nil writer")}
 	}
 	var n int64
 	err := k.state.chain.Each(func(s wire.Span) error {

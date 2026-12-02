@@ -5,6 +5,7 @@ package routing
 
 import (
 	"bytes"
+	"errors"
 	"math"
 	"testing"
 
@@ -77,8 +78,12 @@ func TestPartitionKey(t *testing.T) {
 		if n, err := key.WriteTo(&written); err != nil || n != key.Len() || !bytes.Equal(written.Bytes(), output.Bytes()) {
 			t.Fatalf("WriteTo = %d, %v, wrote %v, want %v", n, err, written.Bytes(), output.Bytes())
 		}
-		if _, err := key.WriteTo(nil); err == nil {
-			t.Fatal("WriteTo accepted a nil writer")
+		var invalid *cql.ValidationError
+		if _, err := key.WriteTo(nil); !errors.As(err, &invalid) || invalid.Field != "PartitionKey.WriteTo" {
+			t.Fatalf("WriteTo(nil) = %v, want a cql.ValidationError of PartitionKey.WriteTo", err)
+		}
+		if err := key.ForEach(nil); !errors.As(err, &invalid) || invalid.Field != "PartitionKey.ForEach" {
+			t.Fatalf("ForEach(nil) = %v, want a cql.ValidationError of PartitionKey.ForEach", err)
 		}
 		// Input payload spans are reused; the caller's borrowing contract is real.
 		first[0] = 9

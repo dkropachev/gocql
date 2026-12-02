@@ -161,10 +161,18 @@ var (
 	// session's implementation behind a policy NewPolicy or SingleTarget
 	// returned. Package routing fills it.
 	BuiltinPolicy = NewSlot("routing.builtinPolicy")
-	// PolicyArgumentError holds func(routing.Policy) error: the error of a
-	// nil argument given to a routing combinator, such as FilterHosts, or to
-	// one it wraps, and nil for any other policy. Package routing fills it.
-	PolicyArgumentError = NewSlot("routing.argumentError")
+	// PolicyConfigError holds func(routing.Policy) error: the configuration
+	// error of a policy, found without a snapshot: a nil argument given to a
+	// routing combinator, such as FilterHosts, a Forward or Funcs without
+	// its policy or function, or a NewPolicy given invalid options, at any
+	// depth of combinators and Forward wrappers; nil for any other policy.
+	// Package routing fills it.
+	PolicyConfigError = NewSlot("routing.configError")
+	// BuiltinOptionsError holds func(routing.Policy) error: the error of the
+	// options of the session's implementation of a NewPolicy policy, as
+	// BuildPolicy built it, and nil for any other policy. Package
+	// internal/routing fills it.
+	BuiltinOptionsError = NewSlot("routing.builtinOptionsError")
 	// ReplicaTargets holds func(*metadata.Snapshot, routing.Info)
 	// []metadata.Target: the replicas of the request's token, in placement
 	// order, as the snapshot holds them, read-only.

@@ -11,7 +11,11 @@ import "time"
 // LatencyOptions field out of range, fail config.ConfigBuilder.Build,
 // gocql.Session.CompileOptions and the policy's
 // Validate with a cql.ValidationError whose Field names the option, such as
-// "Options.Remote.MaxHostsPerDC" or "Options.Latency.ExclusionThreshold".
+// "Options.Remote.MaxHostsPerDC" or "Options.Latency.ExclusionThreshold",
+// whether the policy is used as is or wrapped in a combinator or a Forward.
+// A RemoteOptions field set without Remote.Allow, or a LatencyOptions field
+// set without Latency.Enabled, would have no effect and is invalid too, with
+// Field "Options.Remote.Allow" or "Options.Latency.Enabled".
 // Validate also fails when the local datacenter or rack has no eligible
 // host, with Field "Options.Datacenter" or "Options.Rack" when the policy
 // names it and "WithLocalDatacenter" or "WithLocalRack" when it comes from
@@ -59,7 +63,8 @@ type Options struct {
 //
 // The zero RemoteOptions keeps requests in the local datacenter, and the
 // session opens no connection pool to the other datacenters' hosts for a
-// policy that uses none of them.
+// policy that uses none of them. MaxHostsPerDC and ForLocalConsistency
+// require Allow.
 type RemoteOptions struct {
 	// MaxHostsPerDC, when positive, is the most hosts of each other
 	// datacenter a plan tries, replicas included, when Allow is set. Zero
@@ -83,7 +88,9 @@ type RemoteOptions struct {
 }
 
 // LatencyOptions configures latency-aware routing: hosts much slower than
-// the fastest one are tried last for a while. Zero fields take defaults.
+// the fastest one are tried last for a while. Zero fields take defaults;
+// ExclusionThreshold and RetryPeriod require Enabled. The zero
+// LatencyOptions turns latency-aware routing off.
 // The driver weighs measurements over 100ms, needs 50 of them before it
 // penalizes a host and recomputes the fastest latency every second.
 type LatencyOptions struct {

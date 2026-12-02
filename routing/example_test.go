@@ -28,3 +28,29 @@ func ExamplePlanFunc() {
 	// Output:
 	// false
 }
+
+func ExampleFuncs() {
+	// The replicas, then every host, as ExamplePlanFunc's policy, with a
+	// cheap first route: PickFunc ranges over the request's replicas
+	// without allocating and returns the first usable one, so most requests
+	// never build a plan. FallbackFunc builds the plan only when that route
+	// fails or there is none.
+	policy := routing.Funcs{
+		PickFunc: func(info routing.Info, m *metadata.Snapshot) (metadata.Route, bool) {
+			for r := range routing.ReplicaRoutes(info, m) {
+				if r.Usable() {
+					return r, true
+				}
+			}
+			return metadata.Route{}, false
+		},
+		FallbackFunc: func(info routing.Info, m *metadata.Snapshot) routing.Plan {
+			return routing.ConcatPlans(routing.ReplicaPlan(info, m), routing.HostPlan(m))
+		},
+	}
+	fmt.Println(policy.Validate(nil))
+	fmt.Println(routing.Funcs{}.Validate(nil) != nil)
+	// Output:
+	// <nil>
+	// true
+}
