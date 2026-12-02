@@ -219,11 +219,11 @@ func TestStreamUnknownColumnError(t *testing.T) {
 		}
 	}
 	_, err := StreamRow(StreamColumn("a", StreamInt32, func(r *row) *int32 { return &r.A })).Compile(cols)
-	if !strings.Contains(err.Error(), `cql.StreamIgnoreColumn("b")`) {
+	if !strings.Contains(err.Error(), `cql.StreamSkipColumn("b")`) {
 		t.Fatalf("hint: %v", err)
 	}
 	_, err = Row(Column("a", Int32Codec, func(r *row) *int32 { return &r.A })).Compile(cols)
-	if err == nil || !strings.Contains(err.Error(), `cql.IgnoreColumn("b")`) {
+	if err == nil || !strings.Contains(err.Error(), `cql.SkipColumn("b")`) {
 		t.Fatalf("Row hint: %v", err)
 	}
 }

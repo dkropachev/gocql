@@ -28,7 +28,7 @@ func (p compiledRow[R]) detachRow(dst *R) {
 	}
 }
 
-func (f outputField[R, V]) detachField(dst *R) { detachValue(f.codec, f.field(dst)) }
+func (f columnField[R, V]) detachField(dst *R) { detachValue(f.codec, f.field(dst)) }
 func (f ignoredField[R]) detachField(*R)       {}
 
 func (p singleColumnPlan[T]) detachRow(dst *T) { detachValue(p.decoder, dst) }

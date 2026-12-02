@@ -94,7 +94,7 @@ func TestPageAPI(t *testing.T) {
 		t.Run("CASMetadataAndEmptyPage", func(t *testing.T) {
 			boolean := cql.BooleanType
 			integer := cql.IntType
-			codec := cql.CASDecoder(cql.OneColumn(cql.Int32Codec))
+			codec := cql.CASRows(cql.OneColumn(cql.Int32Codec))
 			columns := cql.NewColumns(cql.ColumnSpec{Name: "[applied]", Type: boolean})
 			plan, err := codec.Compile(columns)
 			if err != nil {

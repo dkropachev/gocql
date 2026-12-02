@@ -111,7 +111,7 @@ func newAlternationFixture(tb testing.TB, cols int) *alternationFixture {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	f := &alternationFixture{s: s, peer: peer, ctx: ctx, stop: cancel, dst: make([]byte, 0, 8), opts: testOptions(Options{}), fatal: tb.Fatal}
 	for i, name := range []string{"a", "b"} {
-		fields := make([]cql.OutputField[[]byte], cols)
+		fields := make([]cql.ColumnField[[]byte], cols)
 		for c := range fields {
 			fields[c] = cql.Column(fmt.Sprintf("%s%d", name, c), cql.ByteSliceCodec, func(dst *[]byte) *[]byte { return dst })
 		}

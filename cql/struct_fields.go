@@ -156,15 +156,15 @@ type erasedBase struct{}
 // erasedEntry builds the fields of one Go type for an option: param binds a
 // parameter, and column, nil for an encoder-only option, decodes a column.
 type erasedEntry struct {
-	param  func(name string, offset uintptr) InputField[*erasedBase]
-	column func(name string, offset uintptr) OutputField[erasedBase]
+	param  func(name string, offset uintptr) ParamField[*erasedBase]
+	column func(name string, offset uintptr) ColumnField[erasedBase]
 }
 
 // erasedStreamEntry builds the streamed field of one Go type: column a
 // struct field of it, and value a value of it inside a derived type, such
 // as a slice's element or a map's value (streamDeriver.value).
 type erasedStreamEntry struct {
-	column func(name string, offset uintptr) StreamOutputField[erasedBase]
+	column func(name string, offset uintptr) StreamColumnField[erasedBase]
 	value  StreamDecoder[erasedBase]
 }
 
@@ -172,31 +172,35 @@ func erasedStreamEntryOf[V any](dec StreamDecoder[V]) erasedStreamEntry {
 	return erasedStreamEntry{column: erasedStreamColumnOf(dec), value: erasedStreamValueOf(dec)}
 }
 
-func erasedParamOf[V any](enc Encoder[V]) func(string, uintptr) InputField[*erasedBase] {
-	return func(name string, offset uintptr) InputField[*erasedBase] {
+func erasedParamOf[V any](enc Encoder[V]) func(string, uintptr) ParamField[*erasedBase] {
+	return func(name string, offset uintptr) ParamField[*erasedBase] {
 		return Param(name, enc, func(base *erasedBase) V { return *(*V)(unsafe.Add(unsafe.Pointer(base), offset)) })
 	}
 }
 
-func erasedColumnOf[V any](dec Decoder[V]) func(string, uintptr) OutputField[erasedBase] {
-	return func(name string, offset uintptr) OutputField[erasedBase] {
+func erasedColumnOf[V any](dec Decoder[V]) func(string, uintptr) ColumnField[erasedBase] {
+	return func(name string, offset uintptr) ColumnField[erasedBase] {
 		return Column(name, dec, func(base *erasedBase) *V { return (*V)(unsafe.Add(unsafe.Pointer(base), offset)) })
 	}
 }
 
-func erasedStreamColumnOf[V any](dec StreamDecoder[V]) func(string, uintptr) StreamOutputField[erasedBase] {
-	return func(name string, offset uintptr) StreamOutputField[erasedBase] {
+func erasedStreamColumnOf[V any](dec StreamDecoder[V]) func(string, uintptr) StreamColumnField[erasedBase] {
+	return func(name string, offset uintptr) StreamColumnField[erasedBase] {
 		return StreamColumn(name, dec, func(base *erasedBase) *V { return (*V)(unsafe.Add(unsafe.Pointer(base), offset)) })
 	}
 }
 
 // erasedParam binds a parameter of P with a field built for erasedBase,
 // passing the field the address of the parameter struct, which arrives by
-// value, without moving it to the heap (structAddr).
-type erasedParam[P any] struct{ inner InputField[*erasedBase] }
+// value, without moving it to the heap (structAddr), or, with deref, the
+// pointer to the struct that P is (ParamsOf[*S]).
+type erasedParam[P any] struct {
+	inner ParamField[*erasedBase]
+	deref bool
+}
 
 func (f erasedParam[P]) location() fieldLocation { return f.inner.location() }
-func (f erasedParam[P]) compile(typ DataType) (InputField[P], error) {
+func (f erasedParam[P]) compile(typ DataType) (ParamField[P], error) {
 	inner, err := f.inner.compile(typ)
 	if err != nil {
 		return nil, err
@@ -205,12 +209,53 @@ func (f erasedParam[P]) compile(typ DataType) (InputField[P], error) {
 	return f, nil
 }
 func (f erasedParam[P]) encode(w *ParamWriter, value P) error {
-	return f.inner.encode(w, structAddr(&value))
+	base, err := paramBase(&value, f.deref)
+	if err != nil {
+		return err
+	}
+	return f.inner.encode(w, base)
+}
+
+// paramBase returns the address of the struct whose fields a struct mapping
+// binds: that of *value, or with deref the pointer *value is, which must not
+// be nil.
+func paramBase[P any](value *P, deref bool) (*erasedBase, error) {
+	if !deref {
+		return structAddr(value), nil
+	}
+	// unsafe: deref is set only when P is a pointer to the struct
+	// (structPointer), so *value is one pointer word.
+	base := *(**erasedBase)(unsafe.Pointer(value))
+	if base == nil {
+		return nil, typeValidation("params", "nil %s; bind a pointer to a struct", reflect.TypeFor[P]())
+	}
+	return base, nil
+}
+
+// structPointer reports whether P is a pointer to a struct, which ParamsOf
+// maps through the pointer.
+func structPointer[P any]() bool {
+	t := reflect.TypeFor[P]()
+	return t.Kind() == reflect.Pointer && t.Elem().Kind() == reflect.Struct
+}
+
+// structType returns the struct a struct mapping of P maps: P, or the
+// struct P points to.
+func structType[P any]() reflect.Type {
+	t := reflect.TypeFor[P]()
+	if structPointer[P]() {
+		return t.Elem()
+	}
+	return t
 }
 
 // directParamOp is the inner field's direct op, which calls its getter with
 // the struct's address (paramOp.erased), with f as its fallback field.
 func (f erasedParam[P]) directParamOp() (paramOp[P], bool) {
+	if f.deref {
+		// The direct path reads the struct at the parameter's address.
+		return paramOp[P]{}, false
+	}
 	d, ok := f.inner.(directParamField[*erasedBase])
 	if !ok {
 		return paramOp[P]{}, false
@@ -239,12 +284,12 @@ func structAddr[P any](p *P) *erasedBase {
 }
 
 // erasedColumn decodes a column of R with a field built for erasedBase.
-type erasedColumn[R any] struct{ inner OutputField[erasedBase] }
+type erasedColumn[R any] struct{ inner ColumnField[erasedBase] }
 
 func erased[R any](row *R) *erasedBase { return (*erasedBase)(unsafe.Pointer(row)) }
 
 func (f erasedColumn[R]) location() fieldLocation { return f.inner.location() }
-func (f erasedColumn[R]) compile(typ DataType) (OutputField[R], error) {
+func (f erasedColumn[R]) compile(typ DataType) (ColumnField[R], error) {
 	inner, err := f.inner.compile(typ)
 	if err != nil {
 		return nil, err
@@ -280,9 +325,9 @@ func (f erasedColumn[R]) directRowOp() (rowOp[R], bool) {
 // erasedBase. Its funcs take a *erasedBase where R's take a *R, so they are
 // called the same way (funcPointer) and are used as R's, with the row's
 // address as the erasedBase address the field expects.
-func erasedStreamColumn[R any](field StreamOutputField[erasedBase]) StreamOutputField[R] {
+func erasedStreamColumn[R any](field StreamColumnField[erasedBase]) StreamColumnField[R] {
 	inner := field.streamDeclaration()
-	return &streamOutputField[R]{loc: inner.loc, decoder: inner.decoder,
+	return &streamColumnField[R]{loc: inner.loc, decoder: inner.decoder,
 		resetMissing: *(*func(*R))(unsafe.Pointer(&inner.resetMissing)),
 		compile: func(typ DataType) (streamFieldPlan[R], error) {
 			plan, err := inner.compile(typ)
@@ -299,20 +344,21 @@ func erasedStreamColumn[R any](field StreamOutputField[erasedBase]) StreamOutput
 
 // boundField is a field type's builders for struct P.
 type boundField[P any] struct {
-	param  func(name string, offset uintptr) InputField[P]
-	column func(name string, offset uintptr) OutputField[P]
+	param  func(name string, offset uintptr) ParamField[P]
+	column func(name string, offset uintptr) ColumnField[P]
 }
 
 // bindEntry returns e's fields for struct P.
 func bindEntry[P any](e erasedEntry) boundField[P] {
 	var entry boundField[P]
 	if e.param != nil {
-		entry.param = func(name string, offset uintptr) InputField[P] {
-			return erasedParam[P]{inner: e.param(name, offset)}
+		deref := structPointer[P]()
+		entry.param = func(name string, offset uintptr) ParamField[P] {
+			return erasedParam[P]{inner: e.param(name, offset), deref: deref}
 		}
 	}
 	if e.column != nil {
-		entry.column = func(name string, offset uintptr) OutputField[P] {
+		entry.column = func(name string, offset uintptr) ColumnField[P] {
 			return erasedColumn[P]{inner: e.column(name, offset)}
 		}
 	}
@@ -486,9 +532,9 @@ func generatedStructOptions[P any](fields StructFields[P], config structConfig[P
 	if err := checkGeneratedNames(fields); err != nil {
 		return fields, goFields, err
 	}
-	fields.Params = append([]InputField[P](nil), fields.Params...)
-	fields.Columns = append([]OutputField[P](nil), fields.Columns...)
-	fields.StreamColumns = append([]StreamOutputField[P](nil), fields.StreamColumns...)
+	fields.Params = append([]ParamField[P](nil), fields.Params...)
+	fields.Columns = append([]ColumnField[P](nil), fields.Columns...)
+	fields.StreamColumns = append([]StreamColumnField[P](nil), fields.StreamColumns...)
 	params, columns, streams := map[string]int{}, map[string]int{}, map[string]int{}
 	for i, field := range fields.Params {
 		if field != nil && !field.location().positional {
@@ -548,7 +594,10 @@ func generatedStructOptions[P any](fields StructFields[P], config structConfig[P
 			if deriver == nil {
 				deriver = newStreamDeriver(config)
 			}
-			column, err := deriver.field(sf.Type, tag, true)
+			// The notnull tag is applied below.
+			untagged := tag
+			untagged.NotNull = false
+			column, err := deriver.field(sf.Type, untagged, true)
 			if err != nil {
 				return err
 			}
@@ -556,17 +605,24 @@ func generatedStructOptions[P any](fields StructFields[P], config structConfig[P
 		}
 		if i, ok := params[tag.Column]; ok {
 			field, err := nilUnsetParam(fields.Params[i], sf, tag, config.nilUnset)
+			if err == nil {
+				field, err = nullParam(field, sf, tag, !named && defaultCodec(sf.Type, tag, config.codecs))
+			}
 			if err != nil {
 				return err
 			}
 			fields.Params[i] = field
 		}
-		zero := nullAsZero(tag, config.nullError)
-		if i, ok := columns[tag.Column]; ok && zero {
-			fields.Columns[i] = nullZeroField[P]{fields.Columns[i]}
+		if i, ok := columns[tag.Column]; ok {
+			fields.Columns[i] = nullColumn(fields.Columns[i], tag, config.nullError)
 		}
-		if i, ok := streams[tag.Column]; ok && zero {
-			fields.StreamColumns[i] = nullZeroStream(fields.StreamColumns[i])
+		if i, ok := streams[tag.Column]; ok {
+			switch {
+			case tag.NotNull:
+				fields.StreamColumns[i] = notNullStream(fields.StreamColumns[i])
+			case !config.nullError:
+				fields.StreamColumns[i] = nullZeroStream(fields.StreamColumns[i])
+			}
 		}
 		order = append(order, tag.Column)
 		goNames[tag.Column] = sf.Name
@@ -775,14 +831,17 @@ func reflectParams[P any](config structConfig[P]) (ParamEncoder[P], error) {
 	if err != nil {
 		return nil, err
 	}
-	params := make([]InputField[P], len(fields))
+	params := make([]ParamField[P], len(fields))
 	goFields := make([]string, len(fields))
 	for i, f := range fields {
 		param, err := nilUnsetParam(f.entry.param(f.tag.Column, f.sf.Offset), f.sf, f.tag, config.nilUnset)
-		if err != nil {
-			return nil, structFieldError(reflect.TypeFor[P](), f.sf.Name, "tag", err)
+		if err == nil {
+			param, err = nullParam(param, f.sf, f.tag, defaultCodec(f.sf.Type, f.tag, config.codecs))
 		}
-		params[i] = typedParam[P]{InputField: param, goType: f.sf.Type}
+		if err != nil {
+			return nil, structFieldError(structType[P](), f.sf.Name, "tag", err)
+		}
+		params[i] = typedParam[P]{ParamField: param, goType: f.sf.Type}
 		goFields[i] = f.sf.Name
 	}
 	return structParams(params, newStructInfo[P](goFields, config.byPosition)), nil
@@ -794,17 +853,14 @@ func reflectRow[R any](config structConfig[R]) (rowCodec[R], error) {
 	if err != nil {
 		return rowCodec[R]{}, err
 	}
-	columns := make([]OutputField[R], len(fields))
+	columns := make([]ColumnField[R], len(fields))
 	goFields := make([]string, len(fields))
 	for i, f := range fields {
 		goFields[i] = f.sf.Name
 		if f.entry.column == nil {
 			return rowCodec[R]{}, structFieldError(reflect.TypeFor[R](), f.sf.Name, "type", fmt.Errorf("type %s only binds parameters", f.sf.Type))
 		}
-		columns[i] = f.entry.column(f.tag.Column, f.sf.Offset)
-		if nullAsZero(f.tag, config.nullError) {
-			columns[i] = nullZeroField[R]{columns[i]}
-		}
+		columns[i] = nullColumn(f.entry.column(f.tag.Column, f.sf.Offset), f.tag, config.nullError)
 	}
 	reset, err := bufferReset[R](config.reuseBuffers)
 	if err != nil {
@@ -813,12 +869,12 @@ func reflectRow[R any](config structConfig[R]) (rowCodec[R], error) {
 	return structRow(columns, reset, config, goFields), nil
 }
 
-func structParams[P any](fields []InputField[P], info structInfo) ParamEncoder[P] {
-	return paramsCodec[P]{fields: append([]InputField[P](nil), fields...), optional: true, info: info}
+func structParams[P any](fields []ParamField[P], info structInfo) ParamEncoder[P] {
+	return paramsCodec[P]{fields: append([]ParamField[P](nil), fields...), optional: true, info: info}
 }
 
-func structRow[R any](fields []OutputField[R], reset func(*R), config structConfig[R], goFields []string) rowCodec[R] {
-	return rowCodec[R]{fields: append([]OutputField[R](nil), fields...), optional: true, extra: config.udt.allowExtra, reset: reset,
+func structRow[R any](fields []ColumnField[R], reset func(*R), config structConfig[R], goFields []string) rowCodec[R] {
+	return rowCodec[R]{fields: append([]ColumnField[R](nil), fields...), optional: true, extra: config.udt.allowExtra, reset: reset,
 		ignore: config.ignoreColumns, info: newStructInfo[R](goFields, config.byPosition)}
 }
 
@@ -832,7 +888,7 @@ type structInfo struct {
 }
 
 func newStructInfo[P any](goFields []string, byPosition bool) structInfo {
-	return structInfo{name: reflect.TypeFor[P]().String(), goFields: goFields, byPosition: byPosition}
+	return structInfo{name: structType[P]().String(), goFields: goFields, byPosition: byPosition}
 }
 
 // goField returns the type and Go field path of mapping field i, such as
@@ -888,18 +944,22 @@ func (byPositionOption) apply(c *structOptionSet) { c.byPosition = true }
 // WithBindMarkers.
 func ByPosition() StructOption { return byPositionOption{} }
 
-// nullAsZero reports whether a struct mapping leaves the field with tag at
-// its zero value for a NULL its decoder rejects: unless the tag has
-// notnull or the mapping NullAsError.
-func nullAsZero(tag structmap.FieldTag, nullError bool) bool {
-	return !tag.NotNull && !nullError
+// defaultCodec reports whether a field of type t with tag maps with its
+// type's default codec: no `codec=` tag, or `stream=` tag standing for one,
+// selects another, and no option maps the type.
+func defaultCodec(t reflect.Type, tag structmap.FieldTag, options map[reflect.Type]derived) bool {
+	if tag.Codec != "" || derivesFrom(t, options) {
+		return false
+	}
+	_, ok := structmap.CodecTagOfStream(tag.Stream, leafNames())
+	return !ok
 }
 
 // nilUnsetParam returns field, which binds struct field sf, binding UNSET
 // for a nil value when its tag has nilunset or when all is set (NilAsUnset).
 // A nilunset tag on a field that cannot be nil is an error; NilAsUnset skips
 // such fields.
-func nilUnsetParam[P any](field InputField[P], sf reflect.StructField, tag structmap.FieldTag, all bool) (InputField[P], error) {
+func nilUnsetParam[P any](field ParamField[P], sf reflect.StructField, tag structmap.FieldTag, all bool) (ParamField[P], error) {
 	switch sf.Type.Kind() {
 	case reflect.Pointer, reflect.Map, reflect.Slice:
 	default:
@@ -911,23 +971,24 @@ func nilUnsetParam[P any](field InputField[P], sf reflect.StructField, tag struc
 	if !tag.NilUnset && !all {
 		return field, nil
 	}
-	return nilUnsetField[P]{InputField: field, offset: sf.Offset, slice: sf.Type.Kind() == reflect.Slice}, nil
+	return nilUnsetField[P]{ParamField: field, offset: sf.Offset, slice: sf.Type.Kind() == reflect.Slice, deref: structPointer[P]()}, nil
 }
 
 // nilUnsetField binds UNSET for a nil pointer, map or slice field, and the
 // field's value otherwise.
 type nilUnsetField[P any] struct {
-	InputField[P]
+	ParamField[P]
 	offset uintptr
 	slice  bool
+	deref  bool // P is a pointer to the struct (ParamsOf[*S])
 }
 
-func (f nilUnsetField[P]) compile(typ DataType) (InputField[P], error) {
-	inner, err := f.InputField.compile(typ)
+func (f nilUnsetField[P]) compile(typ DataType) (ParamField[P], error) {
+	inner, err := f.ParamField.compile(typ)
 	if err != nil {
 		return nil, err
 	}
-	f.InputField = inner
+	f.ParamField = inner
 	return f, nil
 }
 
@@ -935,11 +996,15 @@ func (f nilUnsetField[P]) encode(w *ParamWriter, value P) error {
 	// unsafe: offset is the reflect offset of a pointer, map or slice field
 	// of P (eachStructField); a pointer and a map are one pointer word, and
 	// every slice header has the same layout (see bufferReset).
-	p := unsafe.Add(unsafe.Pointer(structAddr(&value)), f.offset)
+	base, err := paramBase(&value, f.deref)
+	if err != nil {
+		return err
+	}
+	p := unsafe.Add(unsafe.Pointer(base), f.offset)
 	if f.slice && *(*[]byte)(p) == nil || !f.slice && *(*unsafe.Pointer)(p) == nil {
 		return w.WriteParam(Encoder[struct{}](unsetEncoder{}), struct{}{})
 	}
-	return f.InputField.encode(w, value)
+	return f.ParamField.encode(w, value)
 }
 
 // unsetEncoder binds UNSET for any column type.
@@ -950,13 +1015,13 @@ func (unsetEncoder) Encode(w *ValueWriter, _ struct{}) error { return w.Unset() 
 
 // nullZeroField decodes its field, leaving it zero for a NULL or missing
 // cell that its decoder rejects with ErrNull instead of failing: a struct
-// mapping's default, unless NullAsError or the notnull tag. A decoder that
+// mapping's default, unless NullAsError or the notnull tag (notNullField). A decoder that
 // accepts NULL, such as a pointer's, a Nullable's or a Value's, still
 // decodes it. The plans that run it check the cell themselves (rowOps).
-type nullZeroField[R any] struct{ OutputField[R] }
+type nullZeroField[R any] struct{ ColumnField[R] }
 
-func (f nullZeroField[R]) compile(typ DataType) (OutputField[R], error) {
-	inner, err := f.OutputField.compile(typ)
+func (f nullZeroField[R]) compile(typ DataType) (ColumnField[R], error) {
+	inner, err := f.ColumnField.compile(typ)
 	if err != nil {
 		return nil, err
 	}
@@ -965,7 +1030,7 @@ func (f nullZeroField[R]) compile(typ DataType) (OutputField[R], error) {
 
 func (f nullZeroField[R]) decode(r *RowReader, row *R) error {
 	at, null := r.index, r.nullCellNext()
-	err := f.OutputField.decode(r, row)
+	err := f.ColumnField.decode(r, row)
 	if err != nil && null && r.index == at+1 && errors.Is(err, ErrNull) {
 		return nil
 	}
@@ -1008,7 +1073,7 @@ func (o ignoreColumnsOption) apply(c *structOptionSet) {
 }
 
 // IgnoreColumns makes RowOf and StreamRowOf skip the named result columns
-// when no struct field maps them, as IgnoreColumn does in Row, while every
+// when no struct field maps them, as SkipColumn does in Row, while every
 // other column still needs a field: SELECT * can return a column the
 // struct leaves out on purpose, such as a large blob, without
 // IgnoreUnknownFields hiding a misspelled tag. Naming a column a struct
@@ -1086,13 +1151,16 @@ func (nullAsErrorOption) apply(c *structOptionSet) { c.nullError = true }
 // ErrNull for a NULL cell in a field that cannot hold NULL, instead of
 // leaving the field at its zero value, and CodecOf do so for a NULL member
 // of a struct it maps as a tuple. The `cql:"name,notnull"` tag does the
-// same for one field, whatever the mapping's options.
+// same for one field, whatever the mapping's options, and for every field
+// type: a Nullable, pointer, Value, slice or map field tagged notnull
+// fails for NULL too.
 //
 // Without either, a struct mapping reads NULL into such a field as its zero
 // value, as v1 and gocqlx do: a row written with some columns unset, or
 // selected after ALTER TABLE ADD, reads back into the struct ParamsOf wrote
 // it from. A Nullable, pointer or Value field holds NULL as invalid, nil or
-// a NULL Value with or without the option, and a slice or map field as nil.
+// a NULL Value with or without the option, and a slice or map field as nil,
+// unless tagged notnull.
 // A UDT's fields always decode NULL as zero: the server sends NULL for
 // every field added by ALTER TYPE ADD since the value was written, so the
 // option changes nothing there: CodecOf applies it to a struct it maps as
@@ -1153,7 +1221,7 @@ type reflectedField[P any] struct {
 func reflectFields[P any](config structConfig[P]) ([]reflectedField[P], error) {
 	var fields []reflectedField[P]
 	var problems mappingProblems
-	t := reflect.TypeFor[P]()
+	t := structType[P]()
 	err := eachStructField(t, func(sf reflect.StructField, tag structmap.FieldTag) error {
 		err := checkStreamTag(tag)
 		var d derived
@@ -1193,7 +1261,12 @@ func deriveFieldTag(t reflect.Type, tag structmap.FieldTag, options map[reflect.
 func structOptions[P any](target structTarget, opts []StructOption) (structConfig[P], error) {
 	t := reflect.TypeFor[P]()
 	config := structConfig[P]{codecs: map[reflect.Type]derived{}, streams: map[reflect.Type]streamBuiltinField[P]{}}
-	if t.Kind() != reflect.Struct {
+	if structPointer[P]() {
+		if target != targetParams {
+			return config, typeValidation("struct", "%s is a pointer; use %s[%s], which decodes into a *%s destination already", t, target, t.Elem(), t.Elem())
+		}
+		t = t.Elem()
+	} else if t.Kind() != reflect.Struct {
 		return config, typeValidation("struct", "%s is not a struct; map one value with OneParamOf, OneColumnOf or CodecOf", t)
 	}
 	set, err := applyOptions(target, t.String(), opts)
@@ -1203,7 +1276,7 @@ func structOptions[P any](target structTarget, opts []StructOption) (structConfi
 	config.codecs, config.named, config.erasedStreams, config.tagNames = set.codecs, set.named, set.streams, set.tagNames
 	for typ, e := range set.streams {
 		column := e.column
-		config.streams[typ] = streamBuiltinField[P]{column: func(name string, offset uintptr) StreamOutputField[P] {
+		config.streams[typ] = streamBuiltinField[P]{column: func(name string, offset uintptr) StreamColumnField[P] {
 			return erasedStreamColumn[P](column(name, offset))
 		}}
 	}
@@ -1317,6 +1390,56 @@ func Types(opts ...StructOption) StructOption {
 	return group
 }
 
+// embeddedOwnCodec reports whether struct type t has a codec of its own, so
+// that embedded it maps one column named after it rather than being
+// flattened: a derived form (Nullable, MaybeEmpty, BindValue, Pair), an
+// Option, a struct leaf such as time.Time, Duration or Decimal, or a type
+// that declares a CQLCodec, MarshalText or MarshalBinary method itself. A
+// method promoted from a struct t embeds does not count, so a struct
+// embedding time.Time is still flattened.
+func embeddedOwnCodec(t reflect.Type) bool {
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	if derivedForm(t) || genericOf(t, optionName) {
+		return true
+	}
+	for _, l := range leafTypes() {
+		if l.Type.Kind() == reflect.Struct && t.ConvertibleTo(l.Type) {
+			return true
+		}
+	}
+	for _, name := range []string{"CQLCodec", "MarshalText", "MarshalBinary"} {
+		if declaresMethod(t, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// declaresMethod reports whether *t has the method name and does not get it
+// from a field t embeds.
+func declaresMethod(t reflect.Type, name string) bool {
+	if _, ok := reflect.PointerTo(t).MethodByName(name); !ok {
+		return false
+	}
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if !f.Anonymous {
+			continue
+		}
+		if _, ok := f.Type.MethodByName(name); ok {
+			return false
+		}
+		if f.Type.Kind() != reflect.Pointer {
+			if _, ok := reflect.PointerTo(f.Type).MethodByName(name); ok {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // eachStructField calls fn for each mapped field of struct t, in order. The
 // fields of a struct embedded by value are mapped as if declared in t, with
 // their offset from t and a dotted Name; see ResolveFieldConflicts. A field
@@ -1333,7 +1456,7 @@ func eachStructField(t reflect.Type, fn func(reflect.StructField, structmap.Fiel
 			path := prefix + sf.Name
 			if sf.Anonymous {
 				pointer := sf.Type.Kind() == reflect.Pointer
-				embed, err := structmap.EmbeddedField(sf.Name, sf.Tag, pointer, sf.Type.Kind() == reflect.Struct)
+				embed, err := structmap.EmbeddedField(sf.Name, sf.Tag, pointer, sf.Type.Kind() == reflect.Struct, embeddedOwnCodec(sf.Type))
 				if err != nil {
 					problem := "tag"
 					if pointer {
@@ -1526,7 +1649,7 @@ func sameInstance(t, u reflect.Type, timestamp bool) bool {
 // other `codec=` tag fails (streamDeriver.streamTag).
 
 type streamBuiltinField[P any] struct {
-	column func(name string, offset uintptr) StreamOutputField[P]
+	column func(name string, offset uintptr) StreamColumnField[P]
 	structmap.BuiltinFieldType
 }
 
@@ -1540,7 +1663,7 @@ func streamBuiltinFields[P any]() []streamBuiltinField[P] {
 	fields := make([]streamBuiltinField[P], len(erased))
 	for i, b := range erased {
 		column := b.column
-		fields[i] = streamBuiltinField[P]{BuiltinFieldType: b.BuiltinFieldType, column: func(name string, offset uintptr) StreamOutputField[P] {
+		fields[i] = streamBuiltinField[P]{BuiltinFieldType: b.BuiltinFieldType, column: func(name string, offset uintptr) StreamColumnField[P] {
 			return erasedStreamColumn[P](column(name, offset))
 		}}
 	}
@@ -1702,7 +1825,7 @@ func generatedStreamRow[R any](fields StructFields[R], opts ...StructOption) (St
 // reuse the storage of []byte and slice fields across rows.
 func reflectStreamRow[R any](config structConfig[R]) (StreamRowDecoder[R], error) {
 	s := newStreamDeriver(config)
-	var columns []StreamOutputField[R]
+	var columns []StreamColumnField[R]
 	var goFields []string
 	var problems mappingProblems
 	t := reflect.TypeFor[R]()
@@ -1724,7 +1847,7 @@ func reflectStreamRow[R any](config structConfig[R]) (StreamRowDecoder[R], error
 	return structStreamRow(columns, config, goFields), nil
 }
 
-func structStreamRow[R any](fields []StreamOutputField[R], config structConfig[R], goFields []string) StreamRowDecoder[R] {
+func structStreamRow[R any](fields []StreamColumnField[R], config structConfig[R], goFields []string) StreamRowDecoder[R] {
 	return streamRowsCodec[R]{fields: streamDeclarations(fields), structMapping: true, ignoreExtra: config.udt.allowExtra,
 		ignore: config.ignoreColumns, info: newStructInfo[R](goFields, config.byPosition)}
 }

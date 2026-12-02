@@ -452,7 +452,7 @@ func (r *sessionRow) fill(info *Info) {
 // sessionStatement reads a trace session row. ScyllaDB's table has columns
 // Cassandra's lacks, and selecting a missing column fails.
 func sessionStatement(scylla bool) cql.Statement[cql.UUID, sessionRow] {
-	fields := []cql.OutputField[sessionRow]{
+	fields := []cql.ColumnField[sessionRow]{
 		cql.Column("coordinator", cql.NullableCodec(codec.Inet), func(r *sessionRow) *cql.Nullable[netip.Addr] { return &r.Coordinator }),
 		cql.Column("client", cql.NullableCodec(codec.Inet), func(r *sessionRow) *cql.Nullable[netip.Addr] { return &r.Client }),
 		cql.Column("started_at", cql.NullableCodec(codec.Timestamp), func(r *sessionRow) *cql.Nullable[cql.Timestamp] { return &r.Started }),

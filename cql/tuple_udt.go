@@ -315,7 +315,7 @@ func udtFieldMapping(columns Columns, locations []fieldLocation, options udtOpti
 type nullUDTField[T any] struct{}
 
 func (f nullUDTField[T]) location() fieldLocation                 { return fieldLocation{} }
-func (f nullUDTField[T]) compile(DataType) (InputField[T], error) { return f, nil }
+func (f nullUDTField[T]) compile(DataType) (ParamField[T], error) { return f, nil }
 func (f nullUDTField[T]) encode(w *ParamWriter, _ T) error {
 	column, ok := w.columns.At(w.index)
 	if !ok {
@@ -347,7 +347,7 @@ func compileUDTParams[T any](codec paramsCodec[T], columns Columns, options udtO
 	if err != nil {
 		return nil, err
 	}
-	plan := compiledParams[T]{ordered: make([]InputField[T], len(mapping))}
+	plan := compiledParams[T]{ordered: make([]ParamField[T], len(mapping))}
 	for index, field := range mapping {
 		if field == -1 {
 			plan.ordered[index] = nullUDTField[T]{}
@@ -377,7 +377,7 @@ func compileUDTRows[T any](codec rowCodec[T], columns Columns, options udtOption
 	if err != nil {
 		return nil, err
 	}
-	plan := compiledRow[T]{ordered: make([]OutputField[T], len(mapping))}
+	plan := compiledRow[T]{ordered: make([]ColumnField[T], len(mapping))}
 	for index, field := range mapping {
 		if field == -1 {
 			plan.ordered[index] = ignoredField[T]{}
@@ -435,7 +435,7 @@ func (c singleColumnRows[T]) compileUDT(columns Columns, options udtOptions) (Co
 	if columns.Len() == 1 {
 		return c.Compile(columns)
 	}
-	codec := rowCodec[T]{fields: []OutputField[T]{ColumnAt(0, c.decoder, func(value *T) *T { return value })}}
+	codec := rowCodec[T]{fields: []ColumnField[T]{ColumnAt(0, c.decoder, func(value *T) *T { return value })}}
 	return compileUDTRows(codec, columns, options)
 }
 func (c mappedParams[A, B]) compileUDT(columns Columns, options udtOptions) (CompiledParams[A], error) {

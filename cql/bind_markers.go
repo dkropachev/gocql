@@ -132,7 +132,7 @@ func (c mappedParams[A, B]) inferMarkers(byName bool) (Columns, error) {
 	return Columns{}, errors.New("the converted encoder has no default bind markers; set BindMarkers with WithBindMarkers")
 }
 
-func (f inputField[P, V]) defaultType() (DataType, error) {
+func (f paramField[P, V]) defaultType() (DataType, error) {
 	if f.codec == nil {
 		return defaultTypeOf(reflect.TypeFor[V](), nil)
 	}
@@ -169,13 +169,13 @@ func defaultTypeOf(t reflect.Type, check func(DataType) error) (DataType, error)
 // an unprepared execution without bind markers can take the field's default
 // CQL type. Compiling it returns the field it wraps.
 type typedParam[P any] struct {
-	InputField[P]
+	ParamField[P]
 	goType reflect.Type
 }
 
 func (f typedParam[P]) defaultType() (DataType, error) {
 	return defaultTypeOf(f.goType, func(typ DataType) error {
-		_, err := f.InputField.compile(typ)
+		_, err := f.ParamField.compile(typ)
 		return err
 	})
 }

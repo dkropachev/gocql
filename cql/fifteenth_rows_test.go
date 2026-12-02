@@ -39,15 +39,15 @@ type fifteenthGenerated struct {
 
 func (fifteenthGenerated) CQLFields() StructFields[fifteenthGenerated] {
 	return StructFields[fifteenthGenerated]{
-		Params: []InputField[fifteenthGenerated]{
+		Params: []ParamField[fifteenthGenerated]{
 			Param("b", StringCodec, func(v fifteenthGenerated) string { return v.B }),
 			Param("a", Int32Codec, func(v fifteenthGenerated) int32 { return v.A }),
 		},
-		Columns: []OutputField[fifteenthGenerated]{
+		Columns: []ColumnField[fifteenthGenerated]{
 			Column("b", StringCodec, func(v *fifteenthGenerated) *string { return &v.B }),
 			Column("a", Int32Codec, func(v *fifteenthGenerated) *int32 { return &v.A }),
 		},
-		StreamColumns: []StreamOutputField[fifteenthGenerated]{
+		StreamColumns: []StreamColumnField[fifteenthGenerated]{
 			StreamColumn("b", StreamString, func(v *fifteenthGenerated) *string { return &v.B }),
 			StreamColumn("a", StreamInt32, func(v *fifteenthGenerated) *int32 { return &v.A }),
 		},
@@ -61,9 +61,9 @@ type fifteenthStale struct {
 
 func (fifteenthStale) CQLFields() StructFields[fifteenthStale] {
 	return StructFields[fifteenthStale]{
-		Params:        []InputField[fifteenthStale]{Param("a", Int32Codec, func(v fifteenthStale) int32 { return v.A })},
-		Columns:       []OutputField[fifteenthStale]{Column("a", Int32Codec, func(v *fifteenthStale) *int32 { return &v.A })},
-		StreamColumns: []StreamOutputField[fifteenthStale]{StreamColumn("a", StreamInt32, func(v *fifteenthStale) *int32 { return &v.A })},
+		Params:        []ParamField[fifteenthStale]{Param("a", Int32Codec, func(v fifteenthStale) int32 { return v.A })},
+		Columns:       []ColumnField[fifteenthStale]{Column("a", Int32Codec, func(v *fifteenthStale) *int32 { return &v.A })},
+		StreamColumns: []StreamColumnField[fifteenthStale]{StreamColumn("a", StreamInt32, func(v *fifteenthStale) *int32 { return &v.A })},
 	}
 }
 
@@ -75,7 +75,7 @@ type fifteenthMissing struct {
 
 func (fifteenthMissing) CQLFields() StructFields[fifteenthMissing] {
 	return StructFields[fifteenthMissing]{
-		Columns: []OutputField[fifteenthMissing]{Column("a", Int32Codec, func(v *fifteenthMissing) *int32 { return &v.A })},
+		Columns: []ColumnField[fifteenthMissing]{Column("a", Int32Codec, func(v *fifteenthMissing) *int32 { return &v.A })},
 	}
 }
 
@@ -87,11 +87,11 @@ type fifteenthBind struct {
 
 func (fifteenthBind) CQLFields() StructFields[fifteenthBind] {
 	return StructFields[fifteenthBind]{
-		Params: []InputField[fifteenthBind]{
+		Params: []ParamField[fifteenthBind]{
 			Param("a", Int32Codec, func(v fifteenthBind) int32 { return v.A }),
 			Param("b", BindEncoder(Int32Codec), func(v fifteenthBind) BindValue[int32] { return v.B }),
 		},
-		Columns: []OutputField[fifteenthBind]{
+		Columns: []ColumnField[fifteenthBind]{
 			Column("a", Int32Codec, func(v *fifteenthBind) *int32 { return &v.A }),
 			Column("b", BindDecoder(Int32Codec), func(v *fifteenthBind) *BindValue[int32] { return &v.B }),
 		},
@@ -301,7 +301,7 @@ func TestCheckMappingWrappers(t *testing.T) {
 	toInt := func(v bad) (int32, error) { return 0, nil }
 	fromInt := func(v int32) (bad, error) { return bad{}, nil }
 	for name, m := range map[string]any{
-		"CASDecoder":     CASDecoder(RowOf[bad]()),
+		"CASRows":        CASRows(RowOf[bad]()),
 		"PairRows left":  PairRows(RowOf[bad](), OneColumn(Int32Codec)),
 		"PairRows right": PairRows(OneColumn(Int32Codec), RowOf[bad]()),
 		"PairParams":     PairParams(OneParam(Int32Codec), ParamsOf[bad]()),

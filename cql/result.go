@@ -32,7 +32,7 @@ type lenientRowDecoder[R any] interface {
 	compileLenient(columns Columns) (CompiledRow[R], error)
 }
 
-// CASDecoder decodes the [applied] column, and the existing row the server
+// CASRows decodes the [applied] column, and the existing row the server
 // returns with it, if any, with decoder into Previous. A nil decoder skips
 // those columns, so Previous is never set; CASApplied is that decoder.
 // It makes its statement conditional, so it decodes only an INSERT, UPDATE,
@@ -40,20 +40,20 @@ type lenientRowDecoder[R any] interface {
 // before it is sent. Prepare fails when the server's prepared metadata
 // lacks the leading boolean [applied] column; the existing row's columns,
 // which differ between outcomes, are checked against each result.
-func CASDecoder[R any](decoder RowDecoder[R]) RowDecoder[CASRow[R]] {
+func CASRows[R any](decoder RowDecoder[R]) RowDecoder[CASRow[R]] {
 	return casRows[R]{decoder: decoder}
 }
 
 // CASApplied decodes only the [applied] column of a conditional statement's
-// result, skipping the existing row: it is CASDecoder[EmptyRow](nil). The driver
+// result, skipping the existing row: it is CASRows[EmptyRow](nil). The driver
 // does not read this variable; it uses its own copy, so reassigning it
 // changes only code that reads it.
 var CASApplied RowDecoder[CASRow[EmptyRow]] = casApplied
 
 // casApplied is the driver's own CASApplied.
-var casApplied = CASDecoder[EmptyRow](nil)
+var casApplied = CASRows[EmptyRow](nil)
 
-// conditionalRows marks a CASDecoder decoder, which makes a statement of
+// conditionalRows marks a CASRows decoder, which makes a statement of
 // UnknownStatement conditional.
 func (casRows[R]) conditionalRows() {}
 

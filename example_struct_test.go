@@ -17,7 +17,8 @@ import (
 //
 //	//go:generate go run github.com/scylladb/gocql/v2/cmd/cqlgen -type=Tweet
 //
-// next to it replaces the startup reflection with generated code; the call
+// next to it generates a mapping that ParamsOf and RowOf use instead of
+// deriving each field's codec (the tags are still read once); the call
 // sites stay the same.
 type Tweet struct {
 	ID       cql.UUID `cql:"id"`

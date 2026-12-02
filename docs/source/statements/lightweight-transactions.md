@@ -1,13 +1,13 @@
 # Lightweight transactions
 
-A statement is conditional when its `Rows` is a `cql.CASDecoder` decoder or its
+A statement is conditional when its `Rows` is a `cql.CASRows` decoder or its
 CQL is an INSERT, UPDATE, DELETE or BATCH with an `IF` outside string
 literals, quoted identifiers and comments; the driver infers it, and there
 is no kind to declare. Only an INSERT, UPDATE, DELETE or BATCH can be
-conditional: a SELECT or other statement decoded with `CASDecoder` fails with a
+conditional: a SELECT or other statement decoded with `CASRows` fails with a
 `cql.ValidationError` before it is sent. When the server returns result
 metadata at prepare time, as ScyllaDB does, `Prepare` also fails if it lacks
-the leading `[applied]` column `CASDecoder` needs, or if ScyllaDB reports the
+the leading `[applied]` column `CASRows` needs, or if ScyllaDB reports the
 statement is not a lightweight transaction. `prepared.Exec` and
 `batch.Exec` reject a statement or batch known to be conditional with
 a `cql.ValidationError` whose `Field` is `"Exec"` before sending it, because the result of a
@@ -16,7 +16,7 @@ returns `(applied, result, err)` for a statement, as `batch.Apply`
 does for a batch, whatever the statement's row decoder; `Apply` rejects a
 statement known not to be conditional before sending it. Read the previous
 values with `One`, `Each`, `All`, `Run` or `batch.RunConditional` and a
-`cql.CASDecoder` decoder. `One` with a nil destination on a conditional
+`cql.CASRows` decoder. `One` with a nil destination on a conditional
 statement fails before sending: the row exists whether or not the write
 applied, so it reports nothing. ScyllaDB marks conditional statements in
 prepared metadata. Server conditional
@@ -50,8 +50,8 @@ The session's default idempotence (`config.Builder.WithDefaultIdempotence`) does
 read or a counter write: replaying one could apply it twice. The statement's
 own `Idempotent` or `execopt.Options.Idempotent` still does.
 
-Use `CASDecoder(decoder)` to decode the applied flag and the returned row through a
-typed `CASRow[R]`. `cql.CASApplied`, which is `CASDecoder[cql.EmptyRow](nil)`,
+Use `CASRows(decoder)` to decode the applied flag and the returned row through a
+typed `CASRow[R]`. `cql.CASApplied`, which is `CASRows[cql.EmptyRow](nil)`,
 decodes the applied flag alone and skips the returned row. A conditional
 batch is sent with `batch.Apply`, which reports whether it applied
 and leaves nothing to close, or, to read its rows, with

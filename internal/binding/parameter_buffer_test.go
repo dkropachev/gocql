@@ -117,7 +117,7 @@ func TestParameterBuffer(t *testing.T) {
 		t.Run("BoundsDescriptorStorage", func(t *testing.T) {
 			typ := cql.IntType
 			columns := make([]cql.ColumnSpec, 2048)
-			fields := make([]cql.InputField[cql.EmptyRow], len(columns))
+			fields := make([]cql.ParamField[cql.EmptyRow], len(columns))
 			for i := range columns {
 				columns[i] = cql.ColumnSpec{Name: fmt.Sprint(i), Type: typ}
 				fields[i] = cql.ParamAt(i, cql.Int32Codec, func(cql.EmptyRow) int32 { return 42 })

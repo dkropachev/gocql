@@ -82,7 +82,7 @@ statement, workers and batch members carry, or every ordinary statement with
 `config.Builder.WithDefaultIdempotence(true)`; `execopt.Options.Idempotent`, when
 set, overrides both for one execution. A statement is classified when it is
 prepared or bound: one read
-with `cql.CASDecoder`, or an INSERT, UPDATE, DELETE or BATCH with `IF` in its
+with `cql.CASRows`, or an INSERT, UPDATE, DELETE or BATCH with `IF` in its
 CQL, is conditional, and anything else, a SELECT included, is ordinary (see
 `cql.StatementKind`); ScyllaDB also marks conditional statements in
 prepared metadata.

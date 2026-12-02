@@ -53,7 +53,7 @@ func casRowsBody(rows ...casBatchRow) []byte {
 	return b
 }
 
-var casBatchDecoder = cql.CASDecoder(batchRowA)
+var casBatchDecoder = cql.CASRows(batchRowA)
 
 // newCASBatch returns a session answering every request with a RESULT of
 // body, and a batch of one conditional member.
@@ -259,7 +259,7 @@ func TestRunConditionalBatch(t *testing.T) {
 		}
 	})
 
-	// A null [applied] counts as not applied, as CASDecoder decodes it.
+	// A null [applied] counts as not applied, as CASRows decodes it.
 	t.Run("NullApplied", func(t *testing.T) {
 		body := casRowsBody(casBatchRow{true, "a"}, casBatchRow{true, "b"})
 		// Turn the second row's [applied] (after the first row's 4+1+4+1

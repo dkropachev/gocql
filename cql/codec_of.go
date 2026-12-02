@@ -40,7 +40,11 @@ import (
 // ADD added it, decodes as the field's zero value; a Nullable or pointer
 // field holds it as invalid or nil. A NULL tuple member decodes as RowOf
 // decodes a NULL cell: as zero unless its decoder holds NULL, and with an
-// error matching ErrNull under the notnull tag or NullAsError.
+// error matching ErrNull under NullAsError. A NULL UDT field or tuple
+// member whose struct field is tagged notnull fails with an error matching
+// ErrNull whatever the field's type. Encoding binds a zero time.Time or
+// TimeUUID field with its default codec as NULL, as ParamsOf does, and a
+// field tagged notnull fails to encode a value that stands for NULL.
 //
 // These options apply to the struct T maps by its fields, T itself or the
 // struct of a []S, *S, map value or other derived form of it, and, but for

@@ -82,13 +82,13 @@ func TestColumnErrorPaths(t *testing.T) {
 	t.Run("CAS", func(t *testing.T) {
 		columns := NewColumns(ColumnSpec{Name: "[applied]", Type: matrixType(KindBoolean)}, ColumnSpec{Name: "v", Type: intType})
 		chain := matrixRaw([]byte{0}, []byte{1, 2, 3})
-		plan, err := CASDecoder(OneColumn(Int32Codec)).Compile(columns)
+		plan, err := CASRows(OneColumn(Int32Codec)).Compile(columns)
 		if err != nil {
 			t.Fatal(err)
 		}
 		_, err = decodeRow(plan, newRowReader(columns, chain, nil))
 		wantColumnError(t, err, "decode", 1, "v")
-		_, err = CASDecoder(OneColumn(StringCodec)).Compile(columns)
+		_, err = CASRows(OneColumn(StringCodec)).Compile(columns)
 		wantColumnError(t, err, "compile", 1, "v")
 	})
 	t.Run("Tuple", func(t *testing.T) {

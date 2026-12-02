@@ -548,7 +548,7 @@ func TestStream(t *testing.T) {
 		})
 		t.Run("SkippedValuesBoundedAndChecked", func(t *testing.T) {
 			boolean, text, blob := FoundationScalar(t, KindBoolean), FoundationScalar(t, KindText), FoundationScalar(t, KindBlob)
-			ignored := StreamRowWithReset(nil, StreamIgnoreColumn[EmptyRow]("ignored"))
+			ignored := StreamRowWithReset(nil, StreamSkipColumn[EmptyRow]("ignored"))
 			for _, tc := range []struct {
 				typ  DataType
 				body []byte
@@ -566,7 +566,7 @@ func TestStream(t *testing.T) {
 			data := streamCellBytes(make([]byte, 8<<20))
 			source := &streamChunkSource{data: data}
 			r, scope := streamReaderFixture(t, cols, source, len(data))
-			plan := CodecTestMust(StreamRowWithReset(nil, StreamIgnoreColumn[EmptyRow]("large")).Compile(cols))
+			plan := CodecTestMust(StreamRowWithReset(nil, StreamSkipColumn[EmptyRow]("large")).Compile(cols))
 			dst := EmptyRow{}
 			if err := plan.DecodeInto(r, &dst); err != nil {
 				t.Fatal(err)

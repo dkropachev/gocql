@@ -108,7 +108,8 @@ func (s StreamStatement[P, R]) WithIdempotent(idempotent bool) StreamStatement[P
 // cell resets a field that cannot hold it to its zero value, as RowOf
 // reads it, unless the field's tag has notnull or NullAsError is given:
 // then it fails with an error matching ErrNull. A map field decodes NULL
-// as nil.
+// as nil. Under the notnull tag every NULL fails, whatever the field's
+// type.
 //
 // When R or *R is a FieldMapper whose StreamColumns are set, as cmd/cqlgen
 // generates, that mapping is used; otherwise R is reflected once, here.

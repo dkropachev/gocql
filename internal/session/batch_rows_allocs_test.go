@@ -42,7 +42,7 @@ func TestRunBatchAllocs(t *testing.T) {
 func TestRunConditionalBatchAllocs(t *testing.T) {
 	session, batch := newCASBatch(t, casRowsBody(casBatchRow{true, "a"}, casBatchRow{true, "b"}))
 	type borrowed struct{ V cql.Bytes }
-	decoder := cql.CASDecoder(cql.Row(cql.Column("value", cql.BytesViewCodec, func(r *borrowed) *cql.Bytes { return &r.V })))
+	decoder := cql.CASRows(cql.Row(cql.Column("value", cql.BytesViewCodec, func(r *borrowed) *cql.Bytes { return &r.V })))
 	var row cql.CASRow[borrowed]
 	plain := func() {
 		rows, err := session.RunBatch(context.Background(), batch, decoder, CompiledOptions{})

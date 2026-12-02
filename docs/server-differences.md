@@ -101,7 +101,7 @@ Every conditional response is a ROWS result whose first column is `[applied]`
 
 Driver handling:
 
-- `CASDecoder` (`internal/codec/result.go`) requires `[applied]` first. It decodes
+- `CASRows` (`internal/codec/result.go`) requires `[applied]` first. It decodes
   the rest into `CASRow.Previous` only when previous columns are present.
   `skipNullPrevious` consumes an all-NULL previous row whatever the outcome,
   so `Previous` stays unset and a decoder with non-nullable fields does not
@@ -160,7 +160,7 @@ the partition.
 
 Driver handling:
 
-- The same `CASDecoder` path as a single statement, run through
+- The same `CASRows` path as a single statement, run through
   `Batch.RunConditional`, which returns `CASBatchRows`: rows that
   iterate like `Rows`, plus `Applied`, which applies the rule above
   (`internal/session/cas_batch.go`). The driver counts `[applied]` over every
@@ -196,11 +196,11 @@ ScyllaDB marks conditional statements in prepared metadata through the
 `SCYLLA_LWT_ADD_METADATA_MARK` extension, and the driver reads it as the
 statement kind (`internal/transport/supported.go`). Cassandra has no such
 flag. On both servers the driver infers an undeclared kind from the
-statement (`internal/binding/statement.go`): a `cql.CASDecoder` decoder, or an
+statement (`internal/binding/statement.go`): a `cql.CASRows` decoder, or an
 INSERT, UPDATE, DELETE or BATCH with an `IF` outside literals and comments,
 is conditional, and anything else ordinary. A statement other than an
 INSERT, UPDATE, DELETE or BATCH that is declared conditional or decoded with
-`cql.CASDecoder` is rejected before it is sent. `Prepare` checks a `CASDecoder`
+`cql.CASRows` is rejected before it is sent. `Prepare` checks a `CASRows`
 decoder's leading `[applied]` column against ScyllaDB's prepared metadata,
 and fails when ScyllaDB reports the statement is not a lightweight
 transaction; Cassandra omits that metadata, so the check waits for EXECUTE.

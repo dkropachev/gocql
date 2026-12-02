@@ -60,7 +60,7 @@ var (
 	// PreservesRowDestination holds func(plan any) bool.
 	PreservesRowDestination = NewSlot("cql.preservesRowDestination")
 	// ConditionalRows holds func(decoder any) bool: it reports whether
-	// decoder is a cql.CASDecoder decoder.
+	// decoder is a cql.CASRows decoder.
 	ConditionalRows = NewSlot("cql.conditionalRows")
 	// DynamicParams holds func(encoder any) bool: it reports whether
 	// encoder is cql.DynamicParams, whatever the variable now holds.

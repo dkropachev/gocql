@@ -49,7 +49,15 @@ func TestSnakeCase(t *testing.T) {
 		"CreatedAt":     "created_at",
 		"UserID":        "user_id",
 		"HTTPServer":    "http_server",
-		"UserIDs":       "user_i_ds", // as gocqlx; tag such a field
+		"UserIDs":       "user_ids", // not gocqlx's user_i_ds
+		"IDs":           "ids",
+		"UUIDs":         "uuids",
+		"URLs":          "urls",
+		"IPs":           "ips",
+		"IDsByName":     "ids_by_name",
+		"IDsecret":      "i_dsecret",
+		"HTTPSServer":   "https_server",
+		"As":            "as",
 		"Field2Name":    "field2_name",
 		"Already_Snake": "already_snake",
 		"lower":         "lower",
@@ -65,6 +73,7 @@ func TestEmbeddedField(t *testing.T) {
 	for _, test := range []struct {
 		name, tag         string
 		pointer, isStruct bool
+		ownCodec          bool
 		want              Embedding
 		fails             bool
 	}{
@@ -73,9 +82,12 @@ func TestEmbeddedField(t *testing.T) {
 		{name: "skipped pointer", tag: `cql:"-"`, pointer: true, isStruct: true, want: EmbedSkip},
 		{name: "pointer", pointer: true, isStruct: true, fails: true},
 		{name: "tagged struct", tag: `cql:"base"`, isStruct: true, fails: true},
+		{name: "struct with a codec", isStruct: true, ownCodec: true, want: EmbedField},
+		{name: "tagged struct with a codec", tag: `cql:"at"`, isStruct: true, ownCodec: true, want: EmbedField},
+		{name: "pointer with a codec", pointer: true, isStruct: true, ownCodec: true, fails: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := EmbeddedField("E", reflect.StructTag(test.tag), test.pointer, test.isStruct)
+			got, err := EmbeddedField("E", reflect.StructTag(test.tag), test.pointer, test.isStruct, test.ownCodec)
 			if (err != nil) != test.fails || got != test.want {
 				t.Fatalf("got %v, %v", got, err)
 			}

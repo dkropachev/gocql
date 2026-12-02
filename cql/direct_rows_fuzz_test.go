@@ -46,9 +46,9 @@ func FuzzDirectRowsMatchCodecs(f *testing.F) {
 		Column("count", Decoder[int64](genericRowScalar[int64]{Int64Codec}), func(r *directRow) *int64 { return &r.Count }),
 		Column("view", Decoder[Bytes](genericRowScalar[Bytes]{BytesViewCodec}), func(r *directRow) *Bytes { return &r.View }),
 		Column("owned", Decoder[[]byte](genericRowScalar[[]byte]{ByteSliceCodec}), func(r *directRow) *[]byte { return &r.Owned }),
-		IgnoreColumn[directRow]("text"),
-		IgnoreColumn[directRow]("ascii"),
-		IgnoreColumn[directRow]("blob"),
+		SkipColumn[directRow]("text"),
+		SkipColumn[directRow]("ascii"),
+		SkipColumn[directRow]("blob"),
 		Column("skipped", NullableCodec(Int32Codec), func(r *directRow) *Nullable[int32] { return &r.Opt }),
 	).Compile(columns))
 	f.Fuzz(func(t *testing.T, body []byte, width uint8, released bool) {

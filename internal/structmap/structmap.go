@@ -65,14 +65,17 @@ func ParseFieldTag(fieldName string, exported bool, tag reflect.StructTag) (Fiel
 // SnakeCase returns a Go field name in snake_case, as gocqlx maps field
 // names: "CreatedAt" is created_at, "UserID" user_id and "HTTPServer"
 // http_server. An upper-case letter starts a new word after a lower-case
-// letter, or before one when it ends an acronym, and is lowered.
+// letter, or before one when it ends an acronym, and is lowered. Unlike
+// gocqlx, an acronym followed by a lone, word-final s, its plural, stays one
+// word: "IDs" is ids, "UserIDs" user_ids and "URLs" urls, not i_ds,
+// user_i_ds and ur_ls.
 func SnakeCase(name string) string {
 	runes := []rune(name)
 	var b strings.Builder
 	b.Grow(len(name) + 4)
 	for i, r := range runes {
 		if unicode.IsUpper(r) {
-			if i > 0 && runes[i-1] != '_' && (unicode.IsLower(runes[i-1]) || i+1 < len(runes) && unicode.IsLower(runes[i+1])) {
+			if i > 0 && runes[i-1] != '_' && (unicode.IsLower(runes[i-1]) || i+1 < len(runes) && unicode.IsLower(runes[i+1]) && !pluralAcronym(runes, i)) {
 				b.WriteByte('_')
 			}
 			r = unicode.ToLower(r)
@@ -80,6 +83,14 @@ func SnakeCase(name string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// pluralAcronym reports whether the upper-case letter at i, which a
+// lower-case one follows, ends an acronym whose plural s ends the word, as
+// the D of "IDs" does: the letter before it is upper case too, and the s is
+// followed by no lower-case letter.
+func pluralAcronym(runes []rune, i int) bool {
+	return unicode.IsUpper(runes[i-1]) && runes[i+1] == 's' && (i+2 == len(runes) || !unicode.IsLower(runes[i+2]))
 }
 
 // splitTag splits a tag value at the commas outside brackets, so a codec
@@ -174,23 +185,28 @@ func SelectBuiltin(candidates []BuiltinFieldType, codec string) (int, bool) {
 type Embedding int
 
 const (
-	EmbedField   Embedding = iota // an embedded non-struct: an ordinary field named after its type
+	EmbedField   Embedding = iota // an embedded non-struct, or a struct with a codec of its own: an ordinary field named after its type
 	EmbedFlatten                  // a struct embedded by value: its fields are mapped as the outer struct's
 	EmbedSkip                     // tagged `cql:"-"`
 )
 
 // EmbeddedField decides how to map an embedded field. Pointer embedding is
 // rejected: its fields are not at a fixed offset, and decoding would have to
-// allocate a nil one. A tag other than "-" is rejected too, since there is no
+// allocate a nil one. A struct embedded by value is flattened, unless
+// ownCodec reports that its type has a codec of its own (a built-in one,
+// such as time.Time's or cql.Decimal's, a CQLCodec method, or marshaling
+// methods): then it is one field named after its type, as an embedded
+// non-struct is, so an embedded netip.Prefix maps the column prefix. A
+// flattened struct's tag other than "-" is rejected, since there is no
 // column prefix to give.
-func EmbeddedField(name string, tag reflect.StructTag, pointer, isStruct bool) (Embedding, error) {
+func EmbeddedField(name string, tag reflect.StructTag, pointer, isStruct, ownCodec bool) (Embedding, error) {
 	value, tagged := tag.Lookup("cql")
 	switch {
 	case value == "-":
 		return EmbedSkip, nil
 	case pointer:
 		return 0, fmt.Errorf("embedded pointer field %s is not supported; embed it by value or tag it `cql:\"-\"`", name)
-	case !isStruct:
+	case !isStruct || ownCodec:
 		return EmbedField, nil
 	case tagged:
 		return 0, fmt.Errorf("embedded struct %s is tagged `cql:%q`, but an embedded struct's fields map as the outer struct's, so the tag names no column; to map it as one UDT or tuple column, un-embed it as a named field (%s %s `cql:%q`), or tag it `cql:\"-\"` to skip it", name, value, name, name, value)

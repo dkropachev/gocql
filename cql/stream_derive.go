@@ -53,8 +53,8 @@ func (p erasedStreamValuePlan[V]) DecodeInto(r *StreamValueReader, dst *erasedBa
 }
 
 // erasedStreamColumnAt returns the builder of a struct field decoded with dec.
-func erasedStreamColumnAt(dec StreamDecoder[erasedBase]) func(string, uintptr) StreamOutputField[erasedBase] {
-	return func(name string, offset uintptr) StreamOutputField[erasedBase] {
+func erasedStreamColumnAt(dec StreamDecoder[erasedBase]) func(string, uintptr) StreamColumnField[erasedBase] {
+	return func(name string, offset uintptr) StreamColumnField[erasedBase] {
 		return StreamColumn(name, dec, func(base *erasedBase) *erasedBase {
 			return (*erasedBase)(unsafe.Add(unsafe.Pointer(base), offset))
 		})

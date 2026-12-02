@@ -88,7 +88,7 @@ func init() {
 	})
 }
 
-// builtinBool is the driver's own BoolCodec, which CASDecoder reads.
+// builtinBool is the driver's own BoolCodec, which CASRows reads.
 var builtinBool = BoolCodec
 
 // builtinCodecs holds the driver's own copies of the predeclared codecs the

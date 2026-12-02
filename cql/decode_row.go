@@ -205,7 +205,7 @@ func encodeValueRow(cols Columns, values []Value) (wire.Chain, error) {
 //	}
 //
 // Given a Statement or StreamStatement, it checks its Params and Rows. It
-// looks inside the package's wrappers, CASDecoder, PairRows, PairParams,
+// looks inside the package's wrappers, CASRows, PairRows, PairParams,
 // ConvertRows and ConvertParams, the fields of Params, Row, RowWithReset,
 // StreamRow and StreamRowWithReset and the codecs of TupleCodec, UDTCodec,
 // TupleEncoder, UDTEncoder, TupleDecoder, UDTDecoder, StreamTuple and
@@ -287,11 +287,11 @@ func checkEach(n int, field func(int) any) error {
 	}
 	return problems.err()
 }
-func (f outputField[R, V]) deferredErr() error { return checkNested(f.codec) }
+func (f columnField[R, V]) deferredErr() error { return checkNested(f.codec) }
 func (f erasedColumn[R]) deferredErr() error   { return checkNested(f.inner) }
 func (f erasedParam[P]) deferredErr() error    { return checkNested(f.inner) }
-func (f nullZeroField[R]) deferredErr() error  { return checkNested(f.OutputField) }
-func (f nilUnsetField[P]) deferredErr() error  { return checkNested(f.InputField) }
+func (f nullZeroField[R]) deferredErr() error  { return checkNested(f.ColumnField) }
+func (f nilUnsetField[P]) deferredErr() error  { return checkNested(f.ParamField) }
 func (c recordEncoder[T]) deferredErr() error {
 	if c.optErr != nil {
 		return c.optErr
@@ -331,7 +331,7 @@ func (s StreamStatement[P, R]) deferredErr() error {
 func (c singleColumnRows[T]) deferredErr() error {
 	return checkNested(c.decoder)
 }
-func (f inputField[P, V]) deferredErr() error { return checkNested(f.codec) }
+func (f paramField[P, V]) deferredErr() error { return checkNested(f.codec) }
 func (c casRows[R]) deferredErr() error {
 	if c.decoder == nil {
 		return nil

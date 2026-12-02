@@ -61,7 +61,7 @@ func ExampleCASBatchRows() {
 	}
 	// The IF makes the statement conditional; the driver infers that.
 	statement := cql.NewStatement("UPDATE example.my_lwt_batch_table SET value=? WHERE pk=? AND ck=? IF version=?",
-		cql.ParamsOf[update](), cql.CASDecoder(cql.RowOf[previous]()))
+		cql.ParamsOf[update](), cql.CASRows(cql.RowOf[previous]()))
 	queryPrepared, err := session.Prepare(ctx, statement)
 	if err != nil {
 		log.Fatal(err)

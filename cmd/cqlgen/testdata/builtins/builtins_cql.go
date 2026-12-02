@@ -16,10 +16,11 @@ import (
 var _ cql.FieldMapper[Buffered] = Buffered{}
 
 // CQLFields returns the generated mapping of Buffered's fields, which
-// cql.ParamsOf and cql.RowOf use instead of reflection.
+// cql.ParamsOf and cql.RowOf use instead of
+// deriving each field's codec.
 func (Buffered) CQLFields() cql.StructFields[Buffered] {
 	return cql.StructFields[Buffered]{
-		Params: []cql.InputField[Buffered]{
+		Params: []cql.ParamField[Buffered]{
 			cql.Param("b000", cql.BoolCodec, func(v Buffered) bool { return v.F000 }),
 			cql.Param("b001", cql.NullableEncoder(cql.BoolCodec), func(v Buffered) cql.Nullable[bool] { return v.F001 }),
 			cql.Param("b002", cql.SliceCodec(cql.BoolCodec), func(v Buffered) []bool { return v.F002 }),
@@ -248,7 +249,7 @@ func (Buffered) CQLFields() cql.StructFields[Buffered] {
 			cql.Param("b210", cql.ByteArrayCodec[[32]byte](), func(v Buffered) [32]byte { return v.F210 }),
 			cql.Param("b211", cql.UUIDCodec, func(v Buffered) cql.UUID { return *(*cql.UUID)(unsafe.Pointer(&v.F211)) }),
 		},
-		Columns: []cql.OutputField[Buffered]{
+		Columns: []cql.ColumnField[Buffered]{
 			cql.Column("b000", cql.BoolCodec, func(v *Buffered) *bool { return &v.F000 }),
 			cql.Column("b001", cql.NullableDecoder(cql.BoolCodec), func(v *Buffered) *cql.Nullable[bool] { return &v.F001 }),
 			cql.Column("b002", cql.SliceCodec(cql.BoolCodec), func(v *Buffered) *[]bool { return &v.F002 }),
@@ -483,10 +484,11 @@ func (Buffered) CQLFields() cql.StructFields[Buffered] {
 var _ cql.FieldMapper[Bound] = Bound{}
 
 // CQLFields returns the generated mapping of Bound's fields, which
-// cql.ParamsOf and cql.RowOf use instead of reflection.
+// cql.ParamsOf and cql.RowOf use instead of
+// deriving each field's codec.
 func (Bound) CQLFields() cql.StructFields[Bound] {
 	return cql.StructFields[Bound]{
-		Params: []cql.InputField[Bound]{
+		Params: []cql.ParamField[Bound]{
 			cql.Param("p000", cql.BindEncoder(cql.BoolCodec), func(v Bound) cql.BindValue[bool] { return v.F000 }),
 			cql.Param("p001", cql.BindEncoder(cql.Int8Codec), func(v Bound) cql.BindValue[int8] { return v.F001 }),
 			cql.Param("p002", cql.BindEncoder(cql.Int16Codec), func(v Bound) cql.BindValue[int16] { return v.F002 }),
@@ -514,7 +516,7 @@ func (Bound) CQLFields() cql.StructFields[Bound] {
 			cql.Param("p024", cql.BindEncoder(cql.TimeDurationCodec), func(v Bound) cql.BindValue[time.Duration] { return v.F024 }),
 			cql.Param("p025", cql.BindEncoder(cql.ValueCodec), func(v Bound) cql.BindValue[cql.Value] { return v.F025 }),
 		},
-		Columns: []cql.OutputField[Bound]{
+		Columns: []cql.ColumnField[Bound]{
 			cql.Column("p000", cql.BindDecoder(cql.BoolCodec), func(v *Bound) *cql.BindValue[bool] { return &v.F000 }),
 			cql.Column("p001", cql.BindDecoder(cql.Int8Codec), func(v *Bound) *cql.BindValue[int8] { return &v.F001 }),
 			cql.Column("p002", cql.BindDecoder(cql.Int16Codec), func(v *Bound) *cql.BindValue[int16] { return &v.F002 }),
@@ -548,10 +550,11 @@ func (Bound) CQLFields() cql.StructFields[Bound] {
 var _ cql.FieldMapper[Streamed] = Streamed{}
 
 // CQLFields returns the generated mapping of Streamed's fields, which
-// cql.StreamRowOf uses instead of reflection.
+// cql.StreamRowOf uses instead of
+// deriving each field's codec.
 func (Streamed) CQLFields() cql.StructFields[Streamed] {
 	return cql.StructFields[Streamed]{
-		StreamColumns: []cql.StreamOutputField[Streamed]{
+		StreamColumns: []cql.StreamColumnField[Streamed]{
 			cql.StreamColumn("s000", cql.StreamBool, func(v *Streamed) *bool { return &v.F000 }),
 			cql.StreamColumn("s001", cql.StreamNullable(cql.StreamBool), func(v *Streamed) *cql.Nullable[bool] { return &v.F001 }),
 			cql.StreamColumn("s002", cql.StreamMaybeEmpty(cql.StreamBool), func(v *Streamed) *cql.MaybeEmpty[bool] { return &v.F002 }),

@@ -16,13 +16,13 @@ package cql
 type StructFields[P any] struct {
 	// Params maps the struct's fields to bind markers, or is nil to reflect
 	// them.
-	Params []InputField[P]
+	Params []ParamField[P]
 	// Columns maps result columns to the struct's fields, or is nil to
 	// reflect them.
-	Columns []OutputField[P]
+	Columns []ColumnField[P]
 	// StreamColumns maps streamed result columns to the struct's fields, or
 	// is nil to reflect them (StreamRowOf).
-	StreamColumns []StreamOutputField[P]
+	StreamColumns []StreamColumnField[P]
 }
 
 // FieldMapper is implemented by a struct, or a pointer to one, whose
@@ -64,12 +64,13 @@ type CodecProvider[T any] interface {
 
 // ParamsOf binds a statement's parameters from the exported fields of struct
 // P by column name. A field's column is its `cql:"name"` tag, or its name in
-// snake_case, as gocqlx maps it (CreatedAt is created_at, UserID user_id);
+// snake_case, as gocqlx maps it (CreatedAt is created_at, UserID user_id),
+// except that an acronym's plural s stays in its word (UserIDs is
+// user_ids, where gocqlx has user_i_ds);
 // `cql:"-"` skips it and `cql:"name,codec=ListCodec"` picks a
 // built-in codec other than the type's default (`cql:",codec=..."` keeps the
 // snake_case name). Names match the column exactly, so a quoted mixed-case
-// column, or a name snake_case splits otherwise (UserIDs is user_i_ds),
-// needs a tag. Unexported fields other than embedded
+// column, or a name snake_case splits otherwise, needs a tag. Unexported fields other than embedded
 // structs are ignored, and one with a cql tag other than "-" is an error,
 // also inside an embedded struct. A field without a matching parameter is
 // skipped, so one struct serves statements that bind a subset of its
@@ -78,14 +79,23 @@ type CodecProvider[T any] interface {
 // names alike, as it names WHERE a > ? AND a < ? after their column, are
 // rejected when the statement is prepared, since one field would bind both:
 // name them, as in WHERE a > :low AND a < :high, or map the struct by
-// position with ByPosition. The fields of a struct
+// position with ByPosition. The server names some ? markers itself rather
+// than after a column: x IN ? is in(x), which a field of column x binds,
+// and USING TTL ?, USING TIMESTAMP ?, LIMIT ?, PER PARTITION LIMIT ? and
+// JSON ? are [ttl], [timestamp], [limit], [per_partition_limit] and
+// [json], which only a field tagged with that name binds; name such a
+// marker (USING TTL :ttl), or bind it with PairParams beside the struct
+// when it is the last one. The fields of a struct
 // embedded by value, exported or not, map as if declared in P. Like Go's
 // field promotion, but by column rather than Go name, a shallower field
 // hides deeper ones with the same column whatever their order, and two at
 // the shallowest depth of a column are an error. An embedded field tagged
 // `cql:"-"` is skipped; otherwise embedding by pointer, or any other tag on
-// an embedded struct, is rejected. An embedded non-struct is an ordinary
-// field named after its type.
+// an embedded struct, is rejected. An embedded non-struct, and an embedded
+// struct whose type has a codec of its own (a built-in one such as
+// time.Time's or Decimal's, a CQLCodec method, or MarshalText or
+// MarshalBinary declared on the type), is an ordinary field named after its
+// type, so an embedded netip.Prefix maps the column prefix.
 //
 // A field's codec is derived from its Go type, recursively. A leaf type has
 // a built-in codec: bool, int8, int16, int32, int64, int (bigint),
@@ -138,7 +148,17 @@ type CodecProvider[T any] interface {
 // A nil pointer, slice or map binds NULL, and a non-nil empty slice or map
 // an empty collection, unless the field's tag has nilunset,
 // `cql:"name,nilunset"`, or NilAsUnset is given: then a nil one binds
-// UNSET, which leaves the column unchanged.
+// UNSET, which leaves the column unchanged. A time.Time or TimeUUID field
+// with its default codec binds its zero value, which no column holds, as
+// NULL, the mirror of RowOf reading NULL into it as zero, so a row read
+// with a NULL timestamp or timeuuid writes back; TimestampTimeCodec and
+// TimeUUIDCodec used directly, as in OneParamOf, still reject it. The
+// notnull tag, `cql:"name,notnull"`, says the column is never NULL: a field
+// holding a nil pointer, slice or map, an invalid Nullable, or the zero
+// time.Time or TimeUUID then fails to bind with a ValidationError, and a
+// tag with both notnull and nilunset is an error. ParamsOf[*P] maps P's
+// fields through the pointer, so binding a large struct copies one
+// pointer; a nil pointer fails to bind with a ValidationError.
 //
 // ParamsOf applies WithCodec, WithNamedCodec, WithEncoder, NilAsUnset,
 // ByPosition and AllowMissingFields, its default, and the parts of a Types
@@ -172,11 +192,14 @@ func ParamsOf[P any](opts ...StructOption) ParamEncoder[P] {
 // A NULL cell leaves a field that cannot hold NULL at its zero value, as v1
 // and gocqlx read it, so a row written through ParamsOf with some fields
 // nil or unset, or a column added by ALTER TABLE ADD, reads back into the
-// same struct. NullAsError, for every field, or the notnull tag,
-// `cql:"name,notnull"`, for one, makes it fail with an error matching
-// ErrNull instead. A Nullable, pointer or Value field holds NULL as
-// invalid, nil or a NULL Value, and a slice or map field as nil; an empty
-// collection decodes as a non-nil empty one.
+// same struct; ParamsOf binds a zero time.Time or TimeUUID field back as
+// NULL. NullAsError makes such a NULL fail with an error matching ErrNull
+// instead. A Nullable, pointer or Value field holds NULL as invalid, nil
+// or a NULL Value, and a slice or map field as nil; an empty collection
+// decodes as a non-nil empty one. The notnull tag, `cql:"name,notnull"`,
+// makes any NULL fail with an error matching ErrNull, whatever the
+// field's type, Nullable, pointer and Value included. R must be a struct:
+// RowOf[*R] fails, since RowOf[R] already decodes into a *R destination.
 //
 // Explicit Params and Row are stricter: every field needs a column, and
 // every column a field.

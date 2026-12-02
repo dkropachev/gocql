@@ -85,14 +85,18 @@ any other column through its methods, whichever the column is.
 | `BindValue[T]` | `BindNull` | UNSET |
 | `MaybeEmpty[T]` | as `T` | as `T`; `Empty` binds an empty value |
 | `cql.Value` | a NULL `Value` | fails: the zero `Value` has no type |
-| `time.Time` | zero (a struct field), else `ErrNull` | fails: almost always a field left unset |
-| `cql.TimeUUID`, or `cql.UUID` into a timeuuid | zero (a struct field), else `ErrNull` | fails: almost always a field left unset |
+| `time.Time` | zero (a struct field), else `ErrNull` | NULL (a struct field), else fails: almost always a value left unset |
+| `cql.TimeUUID` | zero (a struct field), else `ErrNull` | NULL (a struct field), else fails: almost always a value left unset |
+| `cql.UUID` into a timeuuid | zero (a struct field), else `ErrNull` | fails: almost always a field left unset |
 | `cql.UUID` | zero (a struct field), else `ErrNull` | the nil UUID |
 | `cql.Timestamp`, `cql.Date` | zero (a struct field), else `ErrNull` | 1970-01-01 |
 | any other type | zero (a struct field), else `ErrNull` | its zero value, such as 0 or `""` |
 
-"A struct field" covers `RowOf`, `cql.StreamRowOf` and `OneColumnOf`,
-unless `cql.NullAsError()` or a `notnull` tag asks for `ErrNull`; a codec
+"A struct field" covers `RowOf`, `cql.StreamRowOf` and `OneColumnOf` when
+decoding, and `ParamsOf` and the UDT and tuple fields of `CodecOf` with
+the type's default codec when binding, so a NULL read into a `time.Time`
+field binds back as NULL; `cql.NullAsError()` asks for `ErrNull` instead,
+and a `notnull` tag makes both directions fail (see Struct fields); a codec
 used directly, such as `OneColumn(cql.Int64Codec)` or one `CodecOf`
 returns, fails with an error matching `cql.ErrNull`. A failed binding
 returns a `cql.ValidationError` that names what to bind instead: a
@@ -303,7 +307,12 @@ unchanged.
 Struct mappings (`ParamsOf`, `RowOf`, `cql.StreamRowOf`, `CodecOf`) name
 a field's column by its `cql:"name"` tag or, untagged, by its name in
 snake_case as gocqlx does: `CreatedAt` maps `created_at` and `UserID`
-`user_id`. A field's codec is derived from its Go type, recursively. A leaf
+`user_id`; unlike gocqlx, an acronym's plural s stays in its word, so
+`UserIDs` maps `user_ids` and `URLs` `urls`. A struct embedded by value
+maps its fields as the outer struct's, unless its type has a codec of its
+own (`time.Time`, `cql.Decimal`, a `CQLCodec` method, or `MarshalText` or
+`MarshalBinary` declared on the type): then it is one field named after
+its type, so an embedded `netip.Prefix` maps the column `prefix`. A field's codec is derived from its Go type, recursively. A leaf
 type has a built-in codec: `cql.Value` (a column of any type, with
 `ValueCodec`), the Go scalars, `string`, `[]byte`, `cql.Text`
 and `cql.Bytes` (borrowed views, `TextViewCodec` and `BytesViewCodec`), the
@@ -362,13 +371,21 @@ column, and `BindValue[V]` for a parameter that may be left unset.
 A field that cannot hold NULL reads a NULL cell as its zero value, as v1
 and gocqlx read it: a row written through `ParamsOf` with some fields nil or
 unset, or a column added by `ALTER TABLE ADD`, reads back into the same
-struct. `cql.NullAsError()`, for every field, or a `notnull` tag,
-`cql:"name,notnull"`, for one, makes it fail with an error matching
-`cql.ErrNull` instead. A `Nullable`, pointer or `cql.Value` field still
-holds NULL as invalid, nil or a NULL `Value`. A UDT's fields always decode
-NULL as zero, and so does a trailing field the server leaves out of a value
+struct; `ParamsOf` binds a zero `time.Time` or `cql.TimeUUID` field back as
+NULL. `cql.NullAsError()` makes such a NULL fail with an error matching
+`cql.ErrNull` instead; a `Nullable`, pointer or `cql.Value` field still
+holds NULL as invalid, nil or a NULL `Value`. A UDT's fields decode NULL as
+zero, and so does a trailing field the server leaves out of a value
 written before `ALTER TYPE ADD` added it, so a UDT keeps decoding after its
 type grows.
+
+The `notnull` tag, `cql:"name,notnull"`, says the column is never NULL, in
+both directions and for every field type: reading NULL into the field,
+a pointer, `Nullable`, `cql.Value`, slice, map or UDT field included,
+fails with an error matching `cql.ErrNull`, and binding a nil pointer,
+slice or map, an invalid `Nullable`, or the zero `time.Time` or
+`cql.TimeUUID` fails with a `cql.ValidationError`. A tag with both
+`notnull` and `nilunset` is rejected.
 
 `ParamsOf` binds a named marker (`:name`) that a statement repeats from one
 field. The server names a `?` marker after its column, so the two markers of
@@ -433,7 +450,7 @@ any name, and makes `CodecOf` reject a tuple column.
 `cql.AllowMissingFields()` struct fields the UDT lacks; neither relaxes a
 tuple, which `CodecOf` matches by position. A NULL tuple member decodes as
 zero, unless `cql.NullAsError()` or its field's `notnull` tag; a UDT field
-always decodes NULL as zero, so `CodecOf` rejects `NullAsError` beside
+decodes NULL as zero unless its `notnull` tag, so `CodecOf` rejects `NullAsError` beside
 `UDTName`, which rules a tuple out. Either way the
 codec also maps `[]Address`, `*Address` and map values of `Address`;
 `UDTName` and `NullAsError` apply to the struct the codec maps, not to the

@@ -139,7 +139,7 @@ func TestGenerator(t *testing.T) {
 			if !strings.Contains(out, `cql.Column("name", cql.BindDecoder(cql.StringCodec),`) {
 				t.Errorf("no BindDecoder column in:\n%s", out)
 			}
-			if !strings.Contains(out, "// cql.ParamsOf and cql.RowOf use instead of reflection.") {
+			if !strings.Contains(out, "// cql.ParamsOf and cql.RowOf use instead of\n// deriving each field's codec.") {
 				t.Errorf("doc names a mapping not generated:\n%s", out)
 			}
 			if !strings.Contains(warnings.String(), "cqlgen: warning: T: no StreamColumns, so cql.StreamRowOf reflects it: field Name") {
@@ -248,17 +248,28 @@ type Row struct {
 		t.Run("Embedded", func(t *testing.T) {
 			_, out, err := generateSource(t, "x.go", `package x
 
-import "github.com/scylladb/gocql/v2/cql"
+import (
+	"time"
+
+	"github.com/scylladb/gocql/v2/cql"
+)
 
 type audit struct {
 	CreatedAt cql.Timestamp
 	ID        int64
 }
 
+type stamped struct {
+	time.Time
+	Note string
+}
+
 type T struct {
 	ID int64
 	audit
 	cql.Duration
+	stamped
+	UserIDs []int64
 	Skipped audit `+"`cql:\"-\"`"+`
 }
 `, "T")
@@ -268,8 +279,13 @@ type T struct {
 			for _, want := range []string{
 				`cql.Param("id", cql.Int64Codec, func(v T) int64 { return v.ID })`,
 				`cql.Column("created_at", cql.TimestampCodec, func(v *T) *cql.Timestamp { return &v.audit.CreatedAt })`,
-				`cql.Column("months", cql.Int32Codec, func(v *T) *int32 { return &v.Duration.Months })`,
-				`cql.StreamColumn("nanoseconds", cql.StreamInt64, func(v *T) *int64 { return &v.Duration.Nanoseconds })`,
+				// A struct with a codec of its own is one field; one that
+				// only gets methods from an embedded time.Time is flattened.
+				`cql.Column("duration", cql.DurationCodec, func(v *T) *cql.Duration { return &v.Duration })`,
+				`cql.StreamColumn("duration", cql.StreamDuration, func(v *T) *cql.Duration { return &v.Duration })`,
+				`cql.Param("time", cql.TimestampTimeCodec, func(v T) time.Time { return v.stamped.Time })`,
+				`cql.Param("note", cql.StringCodec, func(v T) string { return v.stamped.Note })`,
+				`cql.Param("user_ids", `,
 			} {
 				if !strings.Contains(out, want) {
 					t.Errorf("missing %s in:\n%s", want, out)
@@ -441,7 +457,7 @@ type T struct{ D cql.DecimalParts }
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.Contains(out, "Params:") || strings.Contains(out, "\tColumns:") || !strings.Contains(out, "StreamColumns: []cql.StreamOutputField[T]") || !strings.Contains(out, "cql.StreamDecimalParts,") {
+			if strings.Contains(out, "Params:") || strings.Contains(out, "\tColumns:") || !strings.Contains(out, "StreamColumns: []cql.StreamColumnField[T]") || !strings.Contains(out, "cql.StreamDecimalParts,") {
 				t.Errorf("expected only a stream mapping:\n%s", out)
 			}
 		})

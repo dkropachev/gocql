@@ -220,7 +220,7 @@ func TestIgnoreExtraColumns(t *testing.T) {
 }
 
 // TestStreamRowWithResetStrict maps every column of a StreamRowWithReset, as RowWithReset
-// does, unless StreamIgnoreColumn skips it, and accepts a nil reset.
+// does, unless StreamSkipColumn skips it, and accepts a nil reset.
 func TestStreamRowWithResetStrict(t *testing.T) {
 	columns := NewColumns(ColumnSpec{Name: "id", Type: rowTestType(t, KindInt)}, ColumnSpec{Name: "extra", Type: rowTestType(t, KindBlob)})
 	id := StreamColumn("id", StreamInt32, func(v *int32) *int32 { return v })
@@ -232,7 +232,7 @@ func TestStreamRowWithResetStrict(t *testing.T) {
 	}
 	data := append(streamCellBytes([]byte{0, 0, 0, 9}), streamCellBytes([]byte{1, 2})...)
 	dst := int32(5)
-	streamDecodeRow(t, columns, StreamRowWithReset(nil, id, StreamIgnoreColumn[int32]("extra")), data, &dst)
+	streamDecodeRow(t, columns, StreamRowWithReset(nil, id, StreamSkipColumn[int32]("extra")), data, &dst)
 	if dst != 9 {
 		t.Fatalf("decoded %d", dst)
 	}
