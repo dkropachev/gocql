@@ -82,7 +82,7 @@ func TestTimeUUIDCheckedInput(t *testing.T) {
 			t.Fatalf("JSON input changed receiver: %v, %v", dst, err)
 		}
 	}
-	if _, err := cql.TimeUUIDFromUUID(cql.RandomUUID()); err == nil {
+	if _, err := cql.TimeUUIDFromUUID(cql.NewRandomUUID()); err == nil {
 		t.Fatal("converted a random UUID to timeuuid")
 	}
 	// Match existing CQL codec policy: version 1 is checked independently of variant.
@@ -109,7 +109,7 @@ func TestTimeUUIDCheckedInput(t *testing.T) {
 	if data, err := json.Marshal(zero); err != nil || string(data) != `"00000000-0000-0000-0000-000000000000"` {
 		t.Fatalf("zero JSON = %s, %v", data, err)
 	}
-	for _, invalid := range []cql.TimeUUID{cql.TimeUUID(cql.RandomUUID())} {
+	for _, invalid := range []cql.TimeUUID{cql.TimeUUID(cql.NewRandomUUID())} {
 		if data, err := json.Marshal(invalid); err == nil {
 			t.Fatalf("serialized non-v1 timeuuid to JSON: %s", data)
 		}

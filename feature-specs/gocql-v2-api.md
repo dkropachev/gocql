@@ -467,6 +467,7 @@ func ParseDecimal(string) (Decimal, error) // "12.30", "-7", "1.23E+5"
 func MustParseDecimal(string) Decimal
 func MustParseVarint(string) Varint
 func (d Decimal) Rat() *big.Rat
+func DecimalFromRat(r *big.Rat, scale int32) (Decimal, error) // fails unless exact at scale
 func VarintFromBytes([]byte) (Varint, error) // copies
 func (d Duration) TimeDuration() (time.Duration, error) // fails with months or days
 func DurationFromTimeDuration(time.Duration) Duration
@@ -481,11 +482,12 @@ func (t Timestamp) Time() time.Time
 func (b Bytes) Format(fmt.State, rune) // %v as hex
 func (w *ValueWriter) Write([]byte) (int, error) // copies; io.Writer
 func (u UUID) IsZero() bool
+func (u UUID) Compare(UUID) int // a uuid column's order: version, timestamp or bytes, unsigned
 func ParseUUID(string) (UUID, error)
 func MustParseUUID(string) UUID
 func UUIDFromBytes([]byte) (UUID, error)
 func TimeUUIDFromBytes([]byte) (TimeUUID, error) // checks version 1
-func RandomUUID() UUID
+func NewRandomUUID() UUID
 func NewTimeUUID() TimeUUID
 func NewTimeUUIDAt(time.Time) TimeUUID
 func TimeUUIDWith(t time.Time, clock uint16, node [6]byte) TimeUUID
@@ -499,7 +501,7 @@ func (u TimeUUID) Compare(TimeUUID) int // the server's order: timestamp, then s
 
 `TimeUUID` is distinct from `UUID`. `NewTimeUUID`, `NewTimeUUIDAt`,
 `MinTimeUUID`, `MaxTimeUUID` and `TimeUUIDWith` return `TimeUUID`;
-`RandomUUID()` returns a version 4 `UUID` and no error, since crypto/rand does
+`NewRandomUUID()` returns a version 4 `UUID` and no error, since crypto/rand does
 not fail. TimeUUID provides canonical string and MarshalText/UnmarshalText
 (which encoding/json uses; there is no MarshalJSON) and UUID
 Ticks/Time/byte helpers. ParseTimeUUID and TimeUUIDFromUUID validate
@@ -1350,7 +1352,7 @@ func StreamMapEntries[K, V any](StreamDecoder[K], StreamDecoder[V]) StreamDecode
 func StreamVector[T any](StreamDecoder[T]) StreamDecoder[[]T]
 func StreamTuple[R any](StreamRowDecoder[R]) StreamDecoder[R]
 func StreamUDT[R any](StreamRowDecoder[R], ...StructOption) StreamDecoder[R]
-func StreamScalarDecoder[T any](kinds []Kind, decode func(r *StreamValueReader, dst *T) error) StreamDecoder[T] // kind check at Compile; NULL fails with ErrNull; Reset zeroes
+func StreamScalar[T any](kinds []Kind, decode func(r *StreamValueReader, dst *T) error) StreamDecoder[T] // kind check at Compile; NULL fails with ErrNull; Reset zeroes
 // Explicit final encoded storage for dynamic/custom representations.
 type StreamCell struct { Type DataType; State CellState; Bytes []byte }
 var StreamEncoded StreamDecoder[StreamCell]

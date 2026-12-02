@@ -56,10 +56,10 @@ func TestSessionAPI(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer sub.Close()
-			host := cql.RandomUUID()
+			host := cql.NewRandomUUID()
 			// A connection ID that looks like a UUID stays a connection ID,
 			// and a host ID that does not parse is dropped.
-			conn := cql.RandomUUID().String()
+			conn := cql.NewRandomUUID().String()
 			s.PublishV2Event(&oldevents.ClientRoutesChangedEvent{
 				ChangeType:    "UPDATED",
 				ConnectionIDs: []string{"c1", conn},

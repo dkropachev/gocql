@@ -54,7 +54,7 @@ func TestHostDiscovery(t *testing.T) {
 
 			host := func() *endpoint.HostInfo {
 				opaqueStorageValuexx := new(endpoint.HostInfo)
-				implEndpoint.HostInfoData(opaqueStorageValuexx).InternalHostId = cql.RandomUUID()
+				implEndpoint.HostInfoData(opaqueStorageValuexx).InternalHostId = cql.NewRandomUUID()
 				implEndpoint.HostInfoData(opaqueStorageValuexx).InternalConnectAddress = net.IPv4(1, 1, 1, 1)
 				return opaqueStorageValuexx
 			}()
@@ -84,7 +84,7 @@ func TestHostDiscovery(t *testing.T) {
 
 			host := func() *endpoint.HostInfo {
 				opaqueStorageValuex := new(endpoint.HostInfo)
-				implEndpoint.HostInfoData(opaqueStorageValuex).InternalHostId = cql.RandomUUID()
+				implEndpoint.HostInfoData(opaqueStorageValuex).InternalHostId = cql.NewRandomUUID()
 				implEndpoint.HostInfoData(opaqueStorageValuex).InternalConnectAddress = net.IPv4(1, 1, 1, 1)
 				return opaqueStorageValuex
 			}()

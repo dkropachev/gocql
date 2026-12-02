@@ -447,6 +447,7 @@ package cql
 		cql.Decimal method (T) String() string
 		cql.Decimal method (*T) UnmarshalText(text []byte) error
 	var cql.DecimalCodec cql.Codec[cql.Decimal]
+	func cql.DecimalFromRat(r *math/big.Rat, scale int32) (cql.Decimal, error)
 	type cql.DecimalParts struct
 		cql.DecimalParts field Unscaled []byte
 		cql.DecimalParts field Scale int32
@@ -578,6 +579,7 @@ package cql
 	func cql.MustParseVarint(s string) cql.Varint
 	var cql.NamedDynamicParams cql.ParamEncoder[[]cql.ValueField]
 	func cql.NewColumns(columns ...cql.ColumnSpec) cql.Columns
+	func cql.NewRandomUUID() cql.UUID
 	func cql.NewStatement[P, R any](text string, params cql.ParamEncoder[P], rows cql.RowDecoder[R]) cql.Statement[P, R]
 	func cql.NewStreamStatement[P, R any](text string, params cql.ParamEncoder[P], rows cql.StreamRowDecoder[R]) cql.StreamStatement[P, R]
 	func cql.NewTimeUUID() cql.TimeUUID
@@ -666,7 +668,6 @@ package cql
 		cql.ProtocolError field Offset int64
 		cql.ProtocolError method (*T) Error() string
 		cql.ProtocolError method (*T) Unwrap() error
-	func cql.RandomUUID() cql.UUID
 	type cql.Result struct
 		cql.Result field Node cql.Node
 		cql.Result field AddrPort net/netip.AddrPort
@@ -774,7 +775,7 @@ package cql
 		cql.StreamRowReader method (*T) ReadColumn[T any](plan cql.CompiledStreamValue[T], dst *T) error
 		cql.StreamRowReader method (*T) SkipColumn() error
 	func cql.StreamRowWithReset[R any](reset func(*R), fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
-	func cql.StreamScalarDecoder[T any](kinds []cql.Kind, decode func(r *cql.StreamValueReader, dst *T) error) cql.StreamDecoder[T]
+	func cql.StreamScalar[T any](kinds []cql.Kind, decode func(r *cql.StreamValueReader, dst *T) error) cql.StreamDecoder[T]
 	func cql.StreamSelect[P, R any](text string, params cql.ParamEncoder[P], rows cql.StreamRowDecoder[R]) cql.StreamStatement[P, R]
 	func cql.StreamSet[T any](child cql.StreamDecoder[T]) cql.StreamDecoder[[]T]
 	func cql.StreamSlice[T any](child cql.StreamDecoder[T]) cql.StreamDecoder[[]T]
@@ -882,6 +883,7 @@ package cql
 	func cql.UDTValue(t cql.DataType, fields ...cql.ValueField) cql.Value
 	type cql.UUID [16]byte
 		cql.UUID method (T) Bytes() []byte
+		cql.UUID method (T) Compare(v cql.UUID) int
 		cql.UUID method (T) IsZero() bool
 		cql.UUID method (T) MarshalText() ([]byte, error)
 		cql.UUID method (T) String() string

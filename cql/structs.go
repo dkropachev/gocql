@@ -102,9 +102,13 @@ type CodecProvider[T any] interface {
 // type with a CQLCodec method, func (T) CQLCodec() cql.Codec[T] or the same
 // on *T, as cmd/cqlgen -udt generates for a UDT struct, maps with its codec.
 // A type with no other codec that has MarshalText and UnmarshalText maps a
-// text or ascii column through them, and one with MarshalBinary and
-// UnmarshalBinary a blob, chosen by the column's kind when the statement is
-// prepared, as TextMarshalerCodec and BinaryMarshalerCodec map it; a struct
+// text or ascii column through them, and a decimal, varint, uuid, timeuuid
+// or inet column through the value's canonical text, so *inf.Dec maps a
+// decimal; one with MarshalBinary and UnmarshalBinary maps a blob; the
+// column's kind when the statement is prepared chooses, as
+// TextMarshalerCodec and BinaryMarshalerCodec map it. An int64 field, or one
+// of a type defined from int64, tagged codec=TimestampCodec maps a
+// timestamp as milliseconds since the epoch, as v1 bound one; a struct
 // with exported fields maps a UDT or a tuple instead. cmd/cqlgen does not
 // derive the marshaling methods, and leaves such a field to a `codec=` tag.
 // From those, []V and [N]V map a list, a set or a vector, whichever the

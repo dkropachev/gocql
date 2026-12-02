@@ -55,24 +55,7 @@ func narrowVarint(k Kind) (scalarCodec[Varint], bool) {
 // response, and encoding borrows the Bytes, as BytesViewCodec does; Clone
 // detaches it. Encoding rejects an empty Bytes, which is no varint;
 // VarintFromBytes converts the bytes to a Varint.
-var VarintViewCodec Codec[Bytes] = scalarCodec[Bytes]{name: "VarintViewCodec", kind: KindVarint,
-	encode: func(w *ValueWriter, v Bytes) error {
-		if err := checkBytesAlive(v); err != nil {
-			return err
-		}
-		if v.Len() == 0 {
-			return invalidValue("varint requires at least one byte")
-		}
-		return w.borrowView(v)
-	},
-	decode: func(r ValueReader) (Bytes, error) {
-		if r.Bytes().Len() == 0 {
-			return Bytes{}, malformedValue("varint requires at least one byte")
-		}
-		return r.Bytes(), nil
-	},
-	clone: func(v Bytes) Bytes { return v.Clone() },
-}
+var VarintViewCodec Codec[Bytes] = varintViewScalar
 
 // VarintBigIntCodec maps varint to *big.Int. A nil *big.Int encodes NULL,
 // and NULL decodes to nil, as PointerCodec does; a present value decodes
@@ -124,7 +107,30 @@ func (varintBigIntCodec) Clone(v *big.Int) *big.Int {
 }
 
 // DecimalCodec maps decimal to Decimal. A decoded Decimal owns its value.
-var DecimalCodec Codec[Decimal] = scalarCodec[Decimal]{name: "DecimalCodec", kind: KindDecimal,
+var DecimalCodec Codec[Decimal] = decimalScalar
+
+// varintViewScalar is VarintViewCodec.
+var varintViewScalar = scalarCodec[Bytes]{name: "VarintViewCodec", kind: KindVarint,
+	encode: func(w *ValueWriter, v Bytes) error {
+		if err := checkBytesAlive(v); err != nil {
+			return err
+		}
+		if v.Len() == 0 {
+			return invalidValue("varint requires at least one byte")
+		}
+		return w.borrowView(v)
+	},
+	decode: func(r ValueReader) (Bytes, error) {
+		if r.Bytes().Len() == 0 {
+			return Bytes{}, malformedValue("varint requires at least one byte")
+		}
+		return r.Bytes(), nil
+	},
+	clone: func(v Bytes) Bytes { return v.Clone() },
+}
+
+// decimalScalar is DecimalCodec.
+var decimalScalar = scalarCodec[Decimal]{name: "DecimalCodec", kind: KindDecimal,
 	encode: func(w *ValueWriter, v Decimal) error {
 		if err := w.Uint32(uint32(v.Scale)); err != nil {
 			return err

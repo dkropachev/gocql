@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"unsafe"
 
@@ -1330,6 +1331,15 @@ func resolveStreamField[E interface {
 	// decoder, and so do slices and Nullable wrappers of it. Their fields
 	// read the field as the built-in type, whose memory layout is the same.
 	entries := builtinsFor(builtins, typ)
+	if codec == "Timestamp" {
+		// An int64 field, or a slice or Nullable of one, takes
+		// stream=Timestamp, as codec=TimestampCodec maps it.
+		for _, b := range builtins {
+			if m := b.meta(); m.Type != typ && !sameLayout(typ, m.Type) && timestampLayout(typ, m.Type) && slices.Contains(m.Names, codec) {
+				entries = append(entries, b)
+			}
+		}
+	}
 	candidates := make([]structmap.BuiltinFieldType, len(entries))
 	for i, e := range entries {
 		candidates[i] = e.meta()
@@ -1364,8 +1374,18 @@ func resolveStreamField[E interface {
 // For a map it has u's runtime representation too: a named key or value
 // hashes, compares and is stored as the type it is defined from, so a map
 // built as map[string]V is a valid map[Status]V.
-func sameLayout(t, u reflect.Type) bool {
+func sameLayout(t, u reflect.Type) bool { return layoutMatch(t, u, false) }
+
+// timestampLayout is sameLayout that also matches a type whose underlying
+// type is int64 with Timestamp, at any depth, for a field tagged
+// codec=TimestampCodec or stream=Timestamp.
+func timestampLayout(t, u reflect.Type) bool { return layoutMatch(t, u, true) }
+
+func layoutMatch(t, u reflect.Type, timestamp bool) bool {
 	if t == u {
+		return true
+	}
+	if timestamp && u == timestampType && timestampTagged(t) {
 		return true
 	}
 	if t.Kind() != u.Kind() {
@@ -1376,15 +1396,15 @@ func sameLayout(t, u reflect.Type) bool {
 			// Predeclared, such as string: t, of its kind, is defined from it.
 			return true
 		}
-		return sameInstance(t, u)
+		return sameInstance(t, u, timestamp)
 	}
 	switch u.Kind() {
 	case reflect.Slice, reflect.Pointer:
-		return sameLayout(t.Elem(), u.Elem())
+		return layoutMatch(t.Elem(), u.Elem(), timestamp)
 	case reflect.Array:
-		return t.Len() == u.Len() && sameLayout(t.Elem(), u.Elem())
+		return t.Len() == u.Len() && layoutMatch(t.Elem(), u.Elem(), timestamp)
 	case reflect.Map:
-		return sameLayout(t.Key(), u.Key()) && sameLayout(t.Elem(), u.Elem())
+		return layoutMatch(t.Key(), u.Key(), timestamp) && layoutMatch(t.Elem(), u.Elem(), timestamp)
 	}
 	return false
 }
@@ -1392,7 +1412,7 @@ func sameLayout(t, u reflect.Type) bool {
 // sameInstance reports whether the struct types t and u instantiate one
 // generic type, such as Nullable, with type arguments of the same layout:
 // their fields match by name and offset and have the same layout.
-func sameInstance(t, u reflect.Type) bool {
+func sameInstance(t, u reflect.Type, timestamp bool) bool {
 	base := func(name string) (string, bool) {
 		i := strings.IndexByte(name, '[')
 		return name[:max(i, 0)], i > 0
@@ -1404,7 +1424,7 @@ func sameInstance(t, u reflect.Type) bool {
 	}
 	for i := range u.NumField() {
 		tf, uf := t.Field(i), u.Field(i)
-		if tf.Name != uf.Name || tf.Offset != uf.Offset || !sameLayout(tf.Type, uf.Type) {
+		if tf.Name != uf.Name || tf.Offset != uf.Offset || !layoutMatch(tf.Type, uf.Type, timestamp) {
 			return false
 		}
 	}

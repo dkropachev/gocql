@@ -74,9 +74,9 @@ type ParamEncoder[P any] interface {
 	Compile(Columns) (CompiledParams[P], error)
 }
 
-// RandomUUID generates a random UUID (version 4) as described in RFC 4122,
+// NewRandomUUID generates a random UUID (version 4) as described in RFC 4122,
 // from crypto/rand, which does not fail.
-func RandomUUID() UUID { return mustRandomUUID() }
+func NewRandomUUID() UUID { return mustRandomUUID() }
 
 // RowDecoder compiles a reusable row plan against actual result metadata. Clone must
 // recursively detach response storage, including nested fields; One relies on this contract.

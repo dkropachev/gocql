@@ -578,7 +578,7 @@ func TestHostInfo(t *testing.T) {
 			t.Parallel()
 
 			hostID := testLocalHostID
-			schema := cql.RandomUUID()
+			schema := cql.NewRandomUUID()
 			row := map[string]any{
 				"data_center":       "dc1",
 				"rack":              "r1",
@@ -673,7 +673,7 @@ func TestHostInfo(t *testing.T) {
 			opaqueStorageValue := new(endpoint.HostInfo)
 			implEndpoint.HostInfoData(opaqueStorageValue).InternalDataCenter = "dc-new"
 			implEndpoint.HostInfoData(opaqueStorageValue).InternalRack = "r-new"
-			implEndpoint.HostInfoData(opaqueStorageValue).InternalHostId = cql.RandomUUID()
+			implEndpoint.HostInfoData(opaqueStorageValue).InternalHostId = cql.NewRandomUUID()
 			implEndpoint.HostInfoData(opaqueStorageValue).InternalPort = 19042
 			implEndpoint.HostInfoData(opaqueStorageValue).InternalRpcAddress = net.ParseIP("10.0.0.2")
 			implEndpoint.HostInfoData(opaqueStorageValue).InternalTokens = []string{"9"}
@@ -699,7 +699,7 @@ func TestHostInfo(t *testing.T) {
 			opaqueStorageValuexx := new(endpoint.HostInfo)
 			implEndpoint.HostInfoData(opaqueStorageValuexx).InternalDataCenter = "dc-old"
 			implEndpoint.HostInfoData(opaqueStorageValuexx).InternalRack = "r-old"
-			implEndpoint.HostInfoData(opaqueStorageValuexx).InternalHostId = cql.RandomUUID()
+			implEndpoint.HostInfoData(opaqueStorageValuexx).InternalHostId = cql.NewRandomUUID()
 			implEndpoint.HostInfoData(opaqueStorageValuexx).InternalPort = 9042
 			implEndpoint.HostInfoData(opaqueStorageValuexx).InternalRpcAddress = net.ParseIP("10.0.0.1")
 			implEndpoint.HostInfoData(opaqueStorageValuexx).InternalTokens = []string{"1"}

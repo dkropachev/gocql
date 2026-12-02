@@ -5,7 +5,7 @@ package cql
 
 import "slices"
 
-// StreamScalarDecoder returns a stream decoder of the column kinds kinds that
+// StreamScalar returns a stream decoder of the column kinds kinds that
 // reads each present value with decode, for a custom scalar decoder that
 // needs no compiled state. It supplies the rest of StreamDecoder and
 // CompiledStreamValue: Compile rejects a column of a kind kinds does not name
@@ -20,7 +20,7 @@ import "slices"
 // Reset discards the destination's storage, so a decoder that reuses it, as
 // StreamTextBytes does, implements StreamDecoder and CompiledStreamValue
 // itself.
-func StreamScalarDecoder[T any](kinds []Kind, decode func(r *StreamValueReader, dst *T) error) StreamDecoder[T] {
+func StreamScalar[T any](kinds []Kind, decode func(r *StreamValueReader, dst *T) error) StreamDecoder[T] {
 	return streamFuncCodec[T]{kinds: slices.Clone(kinds), decode: decode}
 }
 

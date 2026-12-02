@@ -40,6 +40,56 @@
 // ParseConsistency and ParseUUID return errors. Their MustParseConsistency and
 // MustParseUUID forms panic and are useful for checked program constants.
 //
+// # Go and CQL types
+//
+// Each CQL type has a default Go type, which a struct field of that type
+// maps with the codec named, and other Go types that map it too, through
+// the codec named or, for a field, a `codec=` tag:
+//
+//	CQL type           Default Go type (codec)        Also
+//	ascii, text        string (StringCodec)           Text (TextViewCodec); a TextMarshaler
+//	blob               []byte (ByteSliceCodec)        Bytes (BytesViewCodec); [N]byte (ByteArrayCodec); a BinaryMarshaler
+//	boolean            bool (BoolCodec)
+//	tinyint            int8 (Int8Codec)               a wider integer type; Varint; *big.Int
+//	smallint           int16 (Int16Codec)             as tinyint
+//	int                int32 (Int32Codec)             as tinyint
+//	bigint, counter    int64 (Int64Codec)             int (IntCodec); Varint; *big.Int
+//	varint             Varint (VarintCodec)           *big.Int (VarintBigIntCodec); Bytes (VarintViewCodec); an integer type; a TextMarshaler
+//	float              float32 (Float32Codec)         float64 (Float64Codec)
+//	double             float64 (Float64Codec)
+//	decimal            Decimal (DecimalCodec)         a TextMarshaler, such as *inf.Dec
+//	date               Date (DateCodec)               time.Time (TimestampTimeCodec)
+//	time               TimeOfDay (TimeOfDayCodec)     time.Duration (TimeDurationCodec)
+//	timestamp          Timestamp (TimestampCodec)     time.Time (TimestampTimeCodec); int64 with codec=TimestampCodec
+//	duration           Duration (DurationCodec)       time.Duration (TimeDurationCodec)
+//	uuid               UUID (UUIDCodec)               [16]byte; a TextMarshaler
+//	timeuuid           TimeUUID (TimeUUIDCodec)       UUID (UUIDCodec); [16]byte; a TextMarshaler
+//	inet               netip.Addr (AddrCodec)         net.IP (IPCodec); a TextMarshaler
+//	list, set, vector  []T, [N]T (SliceCodec)         ListCodec, SetCodec, VectorCodec; map[T]struct{} for a set
+//	map                map[K]V (MapCodec)             []Entry[K, V] (MapEntriesCodec)
+//	tuple              a struct, by position          Pair[A, B] (PairCodec); TupleCodec
+//	UDT                a struct, by field name        UDTCodec
+//	any                Value (ValueCodec)
+//
+// A named type maps like the type it is defined from, and *T, Nullable[T],
+// MaybeEmpty[T] and BindValue[T] map T's column, as RowOf describes. A type with a CQLCodec method maps with that codec, and a
+// TextMarshaler, a type with MarshalText and UnmarshalText and no other
+// codec, maps through its text. The streaming decoders are named after the
+// Go type they fill: StreamString, StreamInt64, StreamTimestampTime and so
+// on, plus StreamTextBytes, StreamVarintBytes and StreamDecimalParts.
+//
+// Zero values bind as they are, but for two that are almost always a
+// field the application forgot to set: the zero time.Time fails to bind a
+// timestamp or a date, and the zero TimeUUID a timeuuid, with a
+// ValidationError that says to bind a Nullable or a nil pointer for NULL.
+// The zero Value fails to bind anything, with a message that names the
+// constructors to use. The zero UUID binds the nil UUID, the zero
+// Timestamp and Date bind 1970-01-01, and the zero Decimal and Varint bind
+// 0. NULL decodes into a pointer as nil, into a Nullable as invalid and
+// into a slice or a map as nil; a struct field of any other type reads it
+// as its zero value, while a Codec, such as OneColumn(Int64Codec), fails
+// with ErrNull.
+//
 // # Reading rows
 //
 // A statement's RowDecoder decides what each row decodes into:

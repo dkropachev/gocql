@@ -5,6 +5,9 @@ package cql
 
 import (
 	"math"
+	"reflect"
+	"slices"
+	"sync"
 
 	"github.com/scylladb/gocql/v2/internal/wire"
 )
@@ -142,12 +145,23 @@ func decodeValue[T any](value encodedValue, decoder Decoder[T]) (T, error) {
 // ValueAs decodes the dynamic value v with dec, as a column of v's type
 // would decode: ValueAs(v, StringCodec) reads a text Value as a string, and
 // ValueAs(v, CodecOf[[]int32]()) a list. A NULL v goes to dec under the
-// NullDecoder rule, so a non-nullable decoder fails with ErrNull. It fails
-// for an untyped Value, such as NullValue(), and with ErrReleased for a
-// decoded value whose response was released. The result does not borrow v.
-// On failure it returns the zero T, never a partly decoded one.
+// NullDecoder rule, so a non-nullable decoder fails with ErrNull. The
+// untyped NULL, NullValue(), which binds to any marker, decodes as a NULL
+// of the first type dec accepts, a scalar or a list, set or map of
+// scalars: ValueAs(NullValue(), PointerCodec(Int64Codec)) returns nil, a
+// Value decoder returns NullValue() itself, and a decoder that accepts none
+// of those types fails with a ValidationError that suggests NullValueOf.
+// It fails for UnsetValue(), and with ErrReleased for a decoded value
+// whose response was released. The result does not borrow v. On failure it
+// returns the zero T, never a partly decoded one.
 func ValueAs[T any](v Value, dec Decoder[T]) (T, error) {
 	var zero T
+	if v.state == CellNull && untypedMarker(v) && v.Err() == nil && dec != nil {
+		return untypedNullAs(dec)
+	}
+	if err := v.Err(); err != nil {
+		return zero, err
+	}
 	encoded, err := encodeValueOwned(v.Type(), ValueCodec, v)
 	if err != nil {
 		return zero, err
@@ -184,3 +198,42 @@ func ValueOf[T any](t DataType, enc Encoder[T], v T) Value {
 	}
 	return builtValue(decodeValue(encoded, ValueCodec))
 }
+
+// untypedNullAs decodes the untyped NULL with dec: as a NULL Value for a
+// Value decoder, and otherwise as a NULL of the first type dec accepts
+// among nullProbeTypes, which goes to dec's DecodeNull as a NULL cell of
+// that type would. A NULL decodes to the same value whatever its type for
+// the driver's decoders: nil, an invalid Nullable or ErrNull.
+func untypedNullAs[T any](dec Decoder[T]) (T, error) {
+	var zero T
+	if _, ok := any(dec).(Decoder[Value]); ok {
+		return any(NullValue()).(T), nil
+	}
+	for _, t := range nullProbeTypes() {
+		if dec.CheckType(t) == nil {
+			return ValueAs(NullValueOf(t), dec)
+		}
+	}
+	return zero, typeValidation("type", "the untyped NullValue() has no type %s accepts; decode NullValueOf(t) with the column type t", reflect.TypeFor[T]())
+}
+
+// nullProbeTypes are the types untypedNullAs tries: the scalars, then
+// lists, sets and maps of them.
+var nullProbeTypes = sync.OnceValue(func() []DataType {
+	var scalars []DataType
+	for k := KindASCII; k <= KindDuration; k++ {
+		if t := scalarTypes[k]; descriptorOf(t) != nil {
+			scalars = append(scalars, t)
+		}
+	}
+	out := slices.Clone(scalars)
+	for _, s := range scalars {
+		out = append(out, ListType(s), SetType(s))
+	}
+	for _, k := range scalars {
+		for _, v := range scalars {
+			out = append(out, MapType(k, v))
+		}
+	}
+	return out
+})

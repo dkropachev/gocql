@@ -77,11 +77,9 @@ var serializationDate = cql.ConvertCodec(cql.DateCodec, func(v time.Time) (cql.D
 }, func(v cql.Date) (time.Time, error) {
 	return v.Time(), nil
 })
-var serializationDecimal = cql.ConvertCodec(cql.DecimalCodec, func(v inf.Dec) (cql.Decimal, error) {
-	return cql.Decimal{Scale: int32(v.Scale()), Unscaled: cql.VarintFromBigInt(v.UnscaledBig())}, nil
-}, func(v cql.Decimal) (inf.Dec, error) {
-	return *inf.NewDecBig(v.Unscaled.BigInt(), inf.Scale(v.Scale)), nil
-})
+
+// serializationDecimal maps decimal through inf.Dec's text methods.
+var serializationDecimal = cql.CodecOf[inf.Dec]()
 
 type serializationVectorCase struct {
 	name, stmt string
@@ -298,7 +296,7 @@ func TestVector(t *testing.T) {
 				vectorCase("int", "int", cql.Int32Codec, []int32{1, 2, 3}, nil),
 				vectorCase("text", "text", serializationString, []string{"a", "b", "c"}, nil),
 				vectorCase("timestamp", "timestamp", serializationTimestamp, timestamps, nil),
-				vectorCase("uuid", "uuid", cql.UUIDCodec, []cql.UUID{cql.RandomUUID(), cql.RandomUUID(), cql.RandomUUID()}, nil),
+				vectorCase("uuid", "uuid", cql.UUIDCodec, []cql.UUID{cql.NewRandomUUID(), cql.NewRandomUUID(), cql.NewRandomUUID()}, nil),
 				vectorCase("varchar", "varchar", serializationString, []string{"abc", "def", "ghi"}, nil),
 				vectorCase("varint", "varint", uintVarint, []uint64{1234, 123498765, 18446744073709551615}, nil),
 				vectorCase("timeuuid", "timeuuid", cql.TimeUUIDCodec, []cql.TimeUUID{cql.TimeUUID(cql.NewTimeUUID()), cql.TimeUUID(cql.NewTimeUUID()), cql.TimeUUID(cql.NewTimeUUID())}, nil),

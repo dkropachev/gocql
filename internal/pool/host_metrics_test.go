@@ -77,7 +77,7 @@ func TestHostMetricsSurvivePool(t *testing.T) {
 	// A host the metadata holds that never had a pool is listed with zero
 	// counters, and a pool for a host the metadata does not hold yet is
 	// listed after the metadata's hosts.
-	other := metadata.HostSnapshot{HostID: cql.RandomUUID(), Enabled: false, Up: true}
+	other := metadata.HostSnapshot{HostID: cql.NewRandomUUID(), Enabled: false, Up: true}
 	got = p.AppendHostMetrics(got[:0], []metadata.HostSnapshot{other})
 	if len(got) != 2 || got[0].HostID != other.HostID || got[0].Enabled || got[0].Attempts != 0 || got[1].HostID != id || got[1].Address != "127.0.0.7:9042" {
 		t.Fatalf("hosts = %+v", got)

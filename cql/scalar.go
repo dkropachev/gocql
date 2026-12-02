@@ -505,10 +505,12 @@ func exactIntegerCodec[T signedScalar](kind Kind, width int64) scalarCodec[T] {
 	}
 }
 
-// Codecs of the scalar CQL types. Each accepts the CQL types it names, and
-// the integer and float codecs the narrower ones they widen from; each
-// decodes a value without borrowing response storage unless its Go type is
-// a view (Text, Bytes).
+// Codecs of the scalar CQL types. Each accepts the CQL types its doc
+// names: every integer codec also maps the narrower integer kinds it
+// widens and varint, Int64Codec and IntCodec also counter, Float64Codec
+// also float, UUIDCodec also timeuuid, and StringCodec and TextViewCodec
+// text and ascii. Each decodes a value without borrowing response storage
+// unless its Go type is a view (Text, Bytes).
 var (
 	// BoolCodec maps boolean to bool.
 	BoolCodec Codec[bool] = scalarCodec[bool]{name: "BoolCodec", kind: KindBoolean, encode: encodeBool, decode: decodeBool}
@@ -535,38 +537,12 @@ var (
 	IntCodec Codec[int] = named("IntCodec", intCodec())
 
 	// Float32Codec maps float to float32.
-	Float32Codec Codec[float32] = scalarCodec[float32]{name: "Float32Codec", kind: KindFloat,
-		encode: func(w *ValueWriter, v float32) error { return w.Uint32(math.Float32bits(v)) },
-		decode: func(r ValueReader) (float32, error) {
-			if v, ok := fixedValue(r, 4); ok {
-				return math.Float32frombits(uint32(v)), nil
-			}
-			c, e := fixedCursor(r, 4)
-			if e != nil {
-				return 0, e
-			}
-			v, e := c.Uint32()
-			return math.Float32frombits(v), e
-		},
-	}
+	Float32Codec Codec[float32] = float32Scalar
 
 	// Float64Codec maps double to float64, and widens float: decoding a
 	// float is lossless, and encoding into one rounds to the nearest float32
 	// and fails for a finite value beyond float32's range.
-	Float64Codec Codec[float64] = scalarCodec[float64]{name: "Float64Codec", kind: KindDouble, narrow: narrowFloat,
-		encode: func(w *ValueWriter, v float64) error { return w.Uint64(math.Float64bits(v)) },
-		decode: func(r ValueReader) (float64, error) {
-			if v, ok := fixedValue(r, 8); ok {
-				return math.Float64frombits(v), nil
-			}
-			c, e := fixedCursor(r, 8)
-			if e != nil {
-				return 0, e
-			}
-			v, e := c.Uint64()
-			return math.Float64frombits(v), e
-		},
-	}
+	Float64Codec Codec[float64] = float64Scalar
 
 	// UUIDCodec maps uuid and timeuuid to UUID. It rejects encoding a UUID
 	// that is not version 1 into a timeuuid; decoding a timeuuid returns its
@@ -656,16 +632,32 @@ func decodeUUID(r ValueReader) (UUID, error) {
 // encodeAnyUUID writes a UUID into a uuid or a timeuuid, which must hold a
 // version 1 UUID.
 func encodeAnyUUID(w *ValueWriter, v UUID) error {
-	if w.Type().Kind() == KindTimeUUID && v.Version() != 1 {
-		return invalidValue("timeuuid must have version 1, got %d", v.Version())
+	if w.Type().Kind() == KindTimeUUID {
+		if err := timeUUIDVersionError(v, "cql.UUID"); err != nil {
+			return err
+		}
 	}
 	return encodeUUID(w, v)
 }
 func encodeTimeUUID(w *ValueWriter, v TimeUUID) error {
-	if UUID(v).Version() != 1 {
-		return invalidValue("timeuuid must have version 1, got %d", UUID(v).Version())
+	if err := timeUUIDVersionError(UUID(v), "cql.TimeUUID"); err != nil {
+		return err
 	}
 	return encodeUUID(w, UUID(v))
+}
+
+// timeUUIDVersionError returns the ValidationError of binding u, of Go type
+// goType, to a timeuuid when u is not version 1, with its own message for
+// the zero value, which is almost always a field the application forgot to
+// set, as TimestampTimeCodec has for the zero time.Time.
+func timeUUIDVersionError(u UUID, goType string) error {
+	switch {
+	case u == UUID{}:
+		return invalidValue("zero %s; bind a Nullable or a nil pointer for NULL, BindUnset to keep the column unchanged, or NewTimeUUID for a new value", goType)
+	case u.Version() != 1:
+		return invalidValue("timeuuid must have version 1, got %d", u.Version())
+	}
+	return nil
 }
 func decodeTimeUUID(r ValueReader) (TimeUUID, error) {
 	v, e := decodeUUID(r)
@@ -1345,7 +1337,7 @@ func narrowFloat(k Kind) (scalarCodec[float64], bool) {
 	if k != KindFloat {
 		return scalarCodec[float64]{}, false
 	}
-	base := Float32Codec.(scalarCodec[float32])
+	base := float32Scalar
 	return scalarCodec[float64]{kind: KindFloat,
 		encode: func(w *ValueWriter, v float64) error {
 			if !math.IsInf(v, 0) && !math.IsNaN(v) && math.Abs(v) > math.MaxFloat32 {
@@ -1464,4 +1456,36 @@ func (c textCodec) decodeCompiled(r ValueReader) (Text, error) {
 func (c textCodec) encodeCompiled(w *ValueWriter, v Text) error {
 	c.compiled = true
 	return c.Encode(w, v)
+}
+
+// float32Scalar is Float32Codec.
+var float32Scalar = scalarCodec[float32]{name: "Float32Codec", kind: KindFloat,
+	encode: func(w *ValueWriter, v float32) error { return w.Uint32(math.Float32bits(v)) },
+	decode: func(r ValueReader) (float32, error) {
+		if v, ok := fixedValue(r, 4); ok {
+			return math.Float32frombits(uint32(v)), nil
+		}
+		c, e := fixedCursor(r, 4)
+		if e != nil {
+			return 0, e
+		}
+		v, e := c.Uint32()
+		return math.Float32frombits(v), e
+	},
+}
+
+// float64Scalar is Float64Codec.
+var float64Scalar = scalarCodec[float64]{name: "Float64Codec", kind: KindDouble, narrow: narrowFloat,
+	encode: func(w *ValueWriter, v float64) error { return w.Uint64(math.Float64bits(v)) },
+	decode: func(r ValueReader) (float64, error) {
+		if v, ok := fixedValue(r, 8); ok {
+			return math.Float64frombits(v), nil
+		}
+		c, e := fixedCursor(r, 8)
+		if e != nil {
+			return 0, e
+		}
+		v, e := c.Uint64()
+		return math.Float64frombits(v), e
+	},
 }

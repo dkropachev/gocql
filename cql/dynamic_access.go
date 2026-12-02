@@ -262,7 +262,7 @@ func (v Value) Any() (any, error) {
 	if untypedMarker(v) {
 		return nil, nil
 	}
-	if err := validateDataType(v.typ); err != nil {
+	if err := v.typeErr(); err != nil {
 		return nil, err
 	}
 	if v.state != CellPresent {

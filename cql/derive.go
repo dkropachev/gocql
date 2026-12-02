@@ -466,7 +466,25 @@ func leafCandidates(t reflect.Type) []leafType {
 			}
 		}
 	}
+	if timestampTagged(t) {
+		for _, l := range leafTypes() {
+			if l.Type == timestampType {
+				l.Default = false
+				candidates = append(candidates, l)
+			}
+		}
+	}
 	return candidates
+}
+
+var timestampType = reflect.TypeFor[Timestamp]()
+
+// timestampTagged reports whether a `codec=TimestampCodec` tag selects
+// TimestampCodec for a field of type t other than Timestamp itself: one
+// whose underlying type is int64, such as int64 holding milliseconds since
+// the epoch as v1 bound it. Timestamp has int64's layout.
+func timestampTagged(t reflect.Type) bool {
+	return t.Kind() == reflect.Int64 && t != timestampType
 }
 
 // leafFor returns t's built-in leaf: the one the field's tag names, or with

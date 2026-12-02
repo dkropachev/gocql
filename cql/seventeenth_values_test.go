@@ -71,7 +71,7 @@ func TestValueOfDeferredErr(t *testing.T) {
 // TestUUIDUnmarshalTextKeepsReceiver checks that UUID.UnmarshalText, like
 // TimeUUID.UnmarshalText, leaves the receiver unchanged on error.
 func TestUUIDUnmarshalTextKeepsReceiver(t *testing.T) {
-	u := RandomUUID()
+	u := NewRandomUUID()
 	before := u
 	if err := u.UnmarshalText([]byte("not a uuid")); err == nil || u != before {
 		t.Fatalf("UnmarshalText = %v, receiver %s, want %s", err, u, before)
@@ -213,7 +213,7 @@ func TestByteArrayFields(t *testing.T) {
 	for i := range in.Sum {
 		in.Sum[i] = byte(i)
 	}
-	in.ID = RandomUUID()
+	in.ID = NewRandomUUID()
 	in.Raw = [16]byte{1, 2, 3}
 	in.Tag = [4]byte{9, 8, 7, 6}
 	in.Tags = [][4]byte{{1}, {2}}
@@ -384,7 +384,7 @@ func TestMarshalerFallback(t *testing.T) {
 	if _, err := ValueAs(ValueOf(TextType, StringCodec, "\xff:a"), c); err == nil {
 		t.Fatal("invalid UTF-8 decoded")
 	}
-	if err := c.CheckType(IntType); err == nil || !strings.Contains(err.Error(), "text, ascii or blob") {
+	if err := c.CheckType(IntType); err == nil || !strings.Contains(err.Error(), "text, ascii, decimal, varint, uuid, timeuuid, inet or blob") {
 		t.Fatalf("int column: %v", err)
 	}
 
@@ -401,7 +401,7 @@ func TestMarshalerFallback(t *testing.T) {
 		t.Fatalf("textOnly as blob: %v", err)
 	}
 	only := marshalerR{typ: reflect.TypeFor[marshaled](), textEnc: true, textDec: true}
-	if _, err := only.compile(BlobType, decDir); err == nil || !strings.Contains(err.Error(), "text or ascii column") {
+	if _, err := only.compile(BlobType, decDir); err == nil || !strings.Contains(err.Error(), "timeuuid or inet column") {
 		t.Fatalf("text-only blob: %v", err)
 	}
 	only = marshalerR{typ: reflect.TypeFor[marshaled](), binEnc: true, binDec: true}

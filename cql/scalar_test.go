@@ -737,7 +737,7 @@ func TestScalar(t *testing.T) {
 // timeuuid still requires version 1.
 func TestUUIDCodecTimeUUID(t *testing.T) {
 	v1 := UUID(NewTimeUUID())
-	v4 := RandomUUID()
+	v4 := NewRandomUUID()
 	frame, err := scalarEncode(t, UUIDCodec, KindTimeUUID, v1)
 	if err != nil {
 		t.Fatal("encode version 1 into timeuuid:", err)

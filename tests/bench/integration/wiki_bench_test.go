@@ -104,17 +104,9 @@ func (w *WikiTest) CreatePages(n int) {
 	}
 }
 
-var wikiRatingCodec = cql.ConvertCodec(cql.NullableCodec(serializationDecimal), func(v *inf.Dec) (cql.Nullable[inf.Dec], error) {
-	if v == nil {
-		return cql.Nullable[inf.Dec]{}, nil
-	}
-	return cql.Nullable[inf.Dec]{Value: *v, Valid: true}, nil
-}, func(v cql.Nullable[inf.Dec]) (*inf.Dec, error) {
-	if !v.Valid {
-		return nil, nil
-	}
-	return &v.Value, nil
-})
+// wikiRatingCodec maps the decimal column through *inf.Dec's text methods,
+// as v1 converted it, with no codec of its own.
+var wikiRatingCodec = cql.CodecOf[*inf.Dec]()
 var wikiTagsCodec = cql.ConvertCodec(cql.NullableCodec(serializationSet(serializationString)), func(v []string) (cql.Nullable[[]string], error) {
 	return cql.Nullable[[]string]{Value: v, Valid: v != nil}, nil
 }, func(v cql.Nullable[[]string]) ([]string, error) { return v.Value, nil })

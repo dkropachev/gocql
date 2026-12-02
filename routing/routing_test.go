@@ -37,7 +37,7 @@ func TestAttemptEventCQLTrace(t *testing.T) {
 	if _, ok := (routing.AttemptEvent{}).CQLTrace(); ok {
 		t.Error("an attempt without a trace session has a reference")
 	}
-	id, host := cql.RandomUUID(), cql.RandomUUID()
+	id, host := cql.NewRandomUUID(), cql.NewRandomUUID()
 	e := routing.AttemptEvent{AttemptStart: routing.AttemptStart{HostID: host, Page: 2, Attempt: 3, Speculative: true}, CQLTraceID: cql.Some(id), Err: errors.New("unavailable")}
 	ref, ok := e.CQLTrace()
 	if want := (cql.CQLTraceRef{ID: id, HostID: host, Page: 2, Attempt: 3, Failed: true, Speculative: true}); !ok || ref != want {

@@ -215,8 +215,8 @@ func UUIDValue(u UUID) Value { v := dynamicScalar(KindUUID); v.uuid = u; return 
 // version 1, the zero TimeUUID included, makes a failed Value, whose Err
 // returns a ValidationError, as for TimestampValue.
 func TimeUUIDValue(u TimeUUID) Value {
-	if version := UUID(u).Version(); version != 1 {
-		return failedValue(invalidValue("timeuuid must have version 1, got %d", version))
+	if err := timeUUIDVersionError(UUID(u), "cql.TimeUUID"); err != nil {
+		return failedValue(err)
 	}
 	v := dynamicScalar(KindTimeUUID)
 	v.uuid = UUID(u)
@@ -310,7 +310,7 @@ func (v Value) require(accessor string, kinds ...Kind) error {
 	if untypedMarker(v) && v.state == CellNull {
 		return typeValidation("value", "%s: value is %w", accessor, errNullWord)
 	}
-	if err := validateDataType(v.typ); err != nil {
+	if err := v.typeErr(); err != nil {
 		return err
 	}
 	if v.state == CellNull {
@@ -352,6 +352,18 @@ func kindList(kinds []Kind) string {
 func (v Value) Err() error {
 	if untypedMarker(v) {
 		return nil
+	}
+	return v.typeErr()
+}
+
+// errZeroValue is the error of the zero Value, which a struct field of type
+// Value holds until it is set.
+var errZeroValue error = typeValidation("value", "zero cql.Value: it has no type; set the field with a constructor such as IntValue, bind NullValue() for NULL, or UnsetValue() or a BindValue left unset to keep the column unchanged")
+
+// typeErr returns the error of v's type, errZeroValue for the zero Value.
+func (v Value) typeErr() error {
+	if v.typ.descriptor == nil && v.state == CellPresent {
+		return errZeroValue
 	}
 	return validateDataType(v.typ)
 }
@@ -760,7 +772,7 @@ func checkDynamicValue(t DataType, v Value, nested bool) error {
 		}
 		return nil
 	}
-	if err := validateDataType(v.typ); err != nil {
+	if err := v.typeErr(); err != nil {
 		return err
 	}
 	if err := dynamicCompatible(v.typ, t); err != nil {

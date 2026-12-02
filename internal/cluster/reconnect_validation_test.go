@@ -60,7 +60,7 @@ func TestReconnectSchedule(t *testing.T) {
 		return time.Duration(attempt) * time.Second, attempt < 3
 	})
 	schedule := newReconnectSchedule(policy)
-	id := cql.RandomUUID()
+	id := cql.NewRandomUUID()
 	start := time.Unix(1000, 0)
 	at := func(d time.Duration) time.Time { return start.Add(d) }
 

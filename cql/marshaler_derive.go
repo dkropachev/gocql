@@ -6,15 +6,17 @@ package cql
 import (
 	"encoding"
 	"reflect"
+	"strings"
 	"unsafe"
 )
 
 // A field type with no other codec that implements encoding.TextMarshaler
 // and encoding.TextUnmarshaler, or encoding.BinaryMarshaler and
 // encoding.BinaryUnmarshaler, maps a text or ascii column through its
-// text methods and a blob column through its binary ones, whichever the
-// column is when the plan compiles, as TextMarshalerCodec and
-// BinaryMarshalerCodec map it.
+// text methods, as well as a decimal, varint, uuid, timeuuid or inet column
+// through the value's canonical text (see textFormKinds), and a blob column
+// through its binary ones, whichever the column is when the plan compiles,
+// as TextMarshalerCodec and BinaryMarshalerCodec map it.
 
 var (
 	textMarshalerType     = reflect.TypeFor[encoding.TextMarshaler]()
@@ -30,7 +32,9 @@ type marshalerR struct {
 	typ reflect.Type
 	// The methods *typ has.
 	textEnc, textDec, binEnc, binDec bool
-	text                             bool // compiled for a text or ascii column
+	// text is set when compiled for a column the text methods map: text,
+	// ascii or one of textFormKinds.
+	text bool
 }
 
 // marshalerDerived returns the derived codec of t through its marshaling
@@ -50,13 +54,13 @@ func marshalerDerived(t reflect.Type) (derived, bool) {
 
 func (c marshalerR) compile(t DataType, dir rdir) (rcodec, error) {
 	enc, dec := dir&encDir != 0, dir&decDir != 0
-	switch t.Kind() {
-	case KindText, KindASCII:
+	switch k := t.Kind(); {
+	case k == KindText || k == KindASCII || textFormKind(k):
 		if (!enc || c.textEnc) && (!dec || c.textDec) && (c.textEnc || c.textDec) {
 			c.text = true
 			return c, nil
 		}
-	case KindBlob:
+	case k == KindBlob:
 		if (!enc || c.binEnc) && (!dec || c.binDec) && (c.binEnc || c.binDec) {
 			c.text = false
 			return c, nil
@@ -65,9 +69,9 @@ func (c marshalerR) compile(t DataType, dir rdir) (rcodec, error) {
 	var kinds string
 	switch {
 	case c.textEnc && c.textDec && c.binEnc && c.binDec:
-		kinds = "text, ascii or blob"
+		kinds = strings.TrimSuffix(textFormKindNames(), " or inet") + ", inet or blob"
 	case c.textEnc && c.textDec:
-		kinds = "text or ascii"
+		kinds = textFormKindNames()
 	case c.binEnc && c.binDec:
 		kinds = "blob"
 	default:
@@ -82,6 +86,12 @@ func (c marshalerR) encode(w *ValueWriter, p unsafe.Pointer) error {
 	var err error
 	if c.text {
 		if b, err = v.(encoding.TextMarshaler).MarshalText(); err == nil {
+			if textFormKind(w.Type().Kind()) {
+				if err = encodeTextForm(w, b); err != nil {
+					return nestedErr(err, "%s", c.typ)
+				}
+				return nil
+			}
 			if err = validTextBytes(b, w.Type().Kind() == KindASCII); err != nil {
 				return invalidText(err)
 			}
@@ -113,12 +123,18 @@ func (c marshalerR) decode(r ValueReader, p unsafe.Pointer) error {
 	v := reflect.NewAt(c.typ, p)
 	v.Elem().SetZero()
 	var err error
-	if c.text {
+	switch {
+	case c.text && textFormKind(r.typ.Kind()):
+		if b, err = textFormOf(r.typ.Kind(), b); err != nil {
+			return err
+		}
+		err = v.Interface().(encoding.TextUnmarshaler).UnmarshalText(b)
+	case c.text:
 		if err = validTextBytes(b, r.typ.Kind() == KindASCII); err != nil {
 			return malformedText(err)
 		}
 		err = v.Interface().(encoding.TextUnmarshaler).UnmarshalText(b)
-	} else {
+	default:
 		err = v.Interface().(encoding.BinaryUnmarshaler).UnmarshalBinary(b)
 	}
 	if err != nil {

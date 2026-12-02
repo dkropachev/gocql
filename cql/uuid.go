@@ -25,7 +25,9 @@
 package cql
 
 import (
+	"cmp"
 	"crypto/rand"
+	"encoding/binary"
 	"net"
 	"sync/atomic"
 	"time"
@@ -130,7 +132,7 @@ func mustRandomUUID() UUID {
 	return uuid
 }
 
-// RandomUUID generates a totally random UUID (version 4) as described in
+// NewRandomUUID generates a totally random UUID (version 4) as described in
 // RFC 4122.
 func randomUUID() (UUID, error) {
 	var u UUID
@@ -275,6 +277,33 @@ func (u UUID) Bytes() []byte {
 
 // IsZero reports whether u is the zero UUID.
 func (u UUID) IsZero() bool { return u == UUID{} }
+
+// Compare returns -1, 0 or +1 as u sorts before, with or after v in a
+// Cassandra or ScyllaDB uuid column, as a clustering key of that type
+// orders its rows: by version first, then version 1 UUIDs by their
+// timestamp and others by their first eight bytes, then by their last
+// eight bytes, all unsigned. A timeuuid column compares those last eight
+// bytes, the clock sequence and node, as signed bytes, so two version 1
+// UUIDs of one timestamp may sort the other way there.
+func (u UUID) Compare(v UUID) int {
+	if a, b := u.Version(), v.Version(); a != b {
+		return cmp.Compare(a, b)
+	}
+	hu, hv := binary.BigEndian.Uint64(u[:8]), binary.BigEndian.Uint64(v[:8])
+	if u.Version() == 1 {
+		hu, hv = uuidTimestamp(hu), uuidTimestamp(hv)
+	}
+	if c := cmp.Compare(hu, hv); c != 0 {
+		return c
+	}
+	return cmp.Compare(binary.BigEndian.Uint64(u[8:]), binary.BigEndian.Uint64(v[8:]))
+}
+
+// uuidTimestamp returns the 60-bit timestamp of a version 1 UUID's first
+// eight bytes, msb: time_hi, time_mid, then time_low.
+func uuidTimestamp(msb uint64) uint64 {
+	return (msb&0x0fff)<<48 | (msb>>16&0xffff)<<32 | msb>>32
+}
 
 // Variant returns the variant of this UUID. This package will only generate
 // UUIDs in the IETF variant.

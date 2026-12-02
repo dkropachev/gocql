@@ -32,7 +32,15 @@ func ScalarCodec[T any](kinds []Kind, encode func(*ValueWriter, T) error, decode
 // TextMarshalerCodec returns a codec of T for a text or ascii column that
 // writes the text of T's MarshalText and reads it with UnmarshalText on a
 // new T, as encoding/json does for such a type. The text must be valid
-// UTF-8 for text and ASCII for ascii. NULL fails with ErrNull and a value
+// UTF-8 for text and ASCII for ascii.
+//
+// It also maps a decimal, varint, uuid, timeuuid or inet column through the
+// value's canonical text, as v1 converted such types: encoding parses the
+// text as ParseDecimal, ParseVarint, ParseUUID or netip.ParseAddr does, and
+// decoding passes UnmarshalText the decimal in plain notation (no exponent),
+// the varint in base 10, the uuid in its hyphenated form or the address as
+// netip.Addr prints it. So inf.Dec, shopspring's decimal.Decimal or
+// google/uuid's UUID bind and scan their natural columns. NULL fails with ErrNull and a value
 // clones as it is, as for ScalarCodec. UnmarshalText gets a slice that
 // borrows the response, so it must copy what it keeps, as the
 // encoding.TextUnmarshaler contract says.
@@ -43,11 +51,14 @@ func TextMarshalerCodec[T any, PT interface {
 }]() Codec[T] {
 	return funcScalarCodec[T]{
 		name:  "TextMarshalerCodec",
-		kinds: []Kind{KindText, KindASCII},
+		kinds: textMarshalerKinds,
 		encode: func(w *ValueWriter, v T) error {
 			text, err := PT(&v).MarshalText()
 			if err != nil {
 				return err
+			}
+			if textFormKind(w.Type().Kind()) {
+				return encodeTextForm(w, text)
 			}
 			if err := validTextBytes(text, w.Type().Kind() == KindASCII); err != nil {
 				return invalidText(err)
@@ -55,8 +66,14 @@ func TextMarshalerCodec[T any, PT interface {
 			_, err = w.Write(text)
 			return err
 		},
-		decode: func(_ DataType, b []byte) (T, error) {
+		decode: func(t DataType, b []byte) (T, error) {
 			var v T
+			if textFormKind(t.Kind()) {
+				var err error
+				if b, err = textFormOf(t.Kind(), b); err != nil {
+					return v, err
+				}
+			}
 			err := PT(&v).UnmarshalText(b)
 			return v, err
 		},
@@ -117,7 +134,7 @@ type funcScalarCodec[T any] struct {
 	// name is the constructor's name, which type errors print.
 	name  string
 	kinds []Kind
-	// text validates the decoded bytes as text or ascii.
+	// text validates the decoded bytes of a text or ascii column.
 	text bool
 }
 
@@ -159,8 +176,8 @@ func (c funcScalarCodec[T]) Decode(r ValueReader) (T, error) {
 			return zero, err
 		}
 	}
-	if c.text {
-		if err := validTextBytes(b, r.typ.Kind() == KindASCII); err != nil {
+	if k := r.typ.Kind(); c.text && (k == KindText || k == KindASCII) {
+		if err := validTextBytes(b, k == KindASCII); err != nil {
 			return zero, malformedText(err)
 		}
 	}

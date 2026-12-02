@@ -120,7 +120,7 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	if prefix == "" {
 		prefix = "gocql"
 	}
-	id := cql.RandomUUID()
+	id := cql.NewRandomUUID()
 	namespace := prefix + "_stream_" + strings.ReplaceAll(id.String(), "-", "")[:16]
 	if !regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`).MatchString(namespace) {
 		return fmt.Errorf("invalid owned namespace %q", namespace)

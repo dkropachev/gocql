@@ -205,30 +205,29 @@ func streamReadDuration(r *StreamValueReader) (Duration, error) {
 // Names follow one rule across the package: Kind values, the *Type
 // variables and the *Value constructors use CQL type names (KindInt,
 // IntType, IntValue), while codecs and stream decoders use the Go type they
-// produce (Int32Codec, StreamInt32, StreamTextBytes for []byte text). IntCodec
-// is Go int, which maps bigint.
+// produce (Int32Codec, StreamInt32), with the CQL type's name before it
+// when the Go type alone is ambiguous: TimestampTimeCodec and
+// StreamTimestampTime map a timestamp to time.Time, VarintBigIntCodec a
+// varint to *big.Int, VarintViewCodec a varint to Bytes, and
+// StreamTextBytes and StreamVarintBytes a text or a varint to []byte.
+// IntCodec is Go int, which maps bigint.
 var (
 	// StreamBool decodes boolean into bool.
-	StreamBool StreamDecoder[bool] = streamFixed(KindBoolean, 1, func(b []byte) (bool, error) {
-		if b[0] > 1 {
-			return false, typeValidation("boolean", "must be 0 or 1")
-		}
-		return b[0] == 1, nil
-	})
+	StreamBool StreamDecoder[bool] = streamBool
 
 	// StreamInt8 decodes tinyint into int8.
-	StreamInt8 = streamInteger[int8](KindTinyInt, 1)
+	StreamInt8 StreamDecoder[int8] = streamInt8
 
 	// StreamInt16 decodes smallint into int16. It widens tinyint, and
 	// StreamInt32 and StreamInt64 widen every narrower integer, as the
 	// buffered integer codecs do.
-	StreamInt16 = streamInteger[int16](KindSmallInt, 2)
+	StreamInt16 StreamDecoder[int16] = streamInt16
 
 	// StreamInt32 decodes int into int32.
-	StreamInt32 = streamInteger[int32](KindInt, 4)
+	StreamInt32 StreamDecoder[int32] = streamInt32
 
 	// StreamInt64 decodes bigint and counter into int64.
-	StreamInt64 = streamCounter()
+	StreamInt64 StreamDecoder[int64] = streamInt64
 
 	// StreamInt decodes bigint and counter into int, as StreamInt64 does
 	// into int64 and IntCodec maps them. Decoding fails for a value outside
@@ -236,67 +235,32 @@ var (
 	StreamInt StreamDecoder[int] = streamIntFrom(streamCounter().(streamScalarCodec[int64]))
 
 	// StreamTimestamp decodes timestamp into Timestamp.
-	StreamTimestamp = streamInteger[Timestamp](KindTimestamp, 8)
+	StreamTimestamp StreamDecoder[Timestamp] = streamTimestamp
 
 	// StreamFloat32 decodes float into float32.
-	StreamFloat32 = streamFixed(KindFloat, 4, func(b []byte) (float32, error) { return math.Float32frombits(binary.BigEndian.Uint32(b)), nil })
+	StreamFloat32 StreamDecoder[float32] = streamFloat32
 
 	// StreamFloat64 decodes double into float64, and widens float.
-	StreamFloat64 StreamDecoder[float64] = func() streamScalarCodec[float64] {
-		c := streamFixed(KindDouble, 8, func(b []byte) (float64, error) { return math.Float64frombits(binary.BigEndian.Uint64(b)), nil }).(streamScalarCodec[float64])
-		c.narrow = func(k Kind) (streamScalarCodec[float64], bool) {
-			if k != KindFloat {
-				return streamScalarCodec[float64]{}, false
-			}
-			return streamFixed(KindFloat, 4, func(b []byte) (float64, error) {
-				return float64(math.Float32frombits(binary.BigEndian.Uint32(b))), nil
-			}).(streamScalarCodec[float64]), true
-		}
-		return c
-	}()
+	StreamFloat64 StreamDecoder[float64] = streamFloat64
 
 	// StreamDate decodes date into Date.
-	StreamDate = streamFixed(KindDate, 4, func(b []byte) (Date, error) { return Date(int64(binary.BigEndian.Uint32(b)) - (1 << 31)), nil })
+	StreamDate StreamDecoder[Date] = streamDate
 
 	// StreamTimeOfDay decodes time into TimeOfDay, rejecting a value outside one day.
-	StreamTimeOfDay = streamFixed(KindTime, 8, func(b []byte) (TimeOfDay, error) {
-		v := binary.BigEndian.Uint64(b)
-		if v >= uint64(nanosecondsPerDay) {
-			return 0, malformedValue("time %d is outside one day", v)
-		}
-		return TimeOfDay(v), nil
-	})
+	StreamTimeOfDay StreamDecoder[TimeOfDay] = streamTimeOfDay
 
 	// StreamDuration decodes duration into Duration.
 	StreamDuration StreamDecoder[Duration] = streamScalarCodec[Duration]{kind: KindDuration, minimum: 3, maximum: 27, decode: streamReadDuration}
 
 	// StreamUUID decodes uuid and timeuuid into UUID, as UUIDCodec does.
-	StreamUUID = streamAnyUUID()
+	StreamUUID StreamDecoder[UUID] = streamUUID
 
 	// StreamTimeUUID decodes timeuuid into TimeUUID, rejecting a UUID that is not
 	// version 1.
-	StreamTimeUUID = streamFixed(KindTimeUUID, 16, func(b []byte) (TimeUUID, error) {
-		var v TimeUUID
-		copy(v[:], b)
-		if UUID(v).Version() != 1 {
-			return TimeUUID{}, malformedValue("timeuuid must have version 1, got %d", UUID(v).Version())
-		}
-		return v, nil
-	})
+	StreamTimeUUID StreamDecoder[TimeUUID] = streamTimeUUID
 
 	// StreamAddr decodes inet into netip.Addr.
-	StreamAddr StreamDecoder[netip.Addr] = streamScalarCodec[netip.Addr]{kind: KindInet, minimum: 4, maximum: 16, decode: func(r *StreamValueReader) (netip.Addr, error) {
-		n := r.Remaining()
-		if n != 4 && n != 16 {
-			return netip.Addr{}, typeValidation("inet", "requires 4 or 16 bytes")
-		}
-		b := r.shared.scalar[:int(n)]
-		if err := r.readFull(b); err != nil {
-			return netip.Addr{}, err
-		}
-		v, _ := netip.AddrFromSlice(b)
-		return v, nil
-	}}
+	StreamAddr StreamDecoder[netip.Addr] = streamAddr
 
 	// StreamTextBytes decodes text and ascii into a []byte, validating UTF-8 for
 	// text and ASCII for ascii. The value is written into the destination's
@@ -320,25 +284,66 @@ var (
 )
 
 // The package's own decoders, such as StreamString and the ones a struct
-// mapping picks, build on these copies of the exported decoders, taken at
-// initialization, so an application that reassigns an exported one, as to
-// wrap it, changes only what its own code reads from that variable.
+// mapping picks, build on these decoders, which define the exported ones or
+// are copies of them taken at initialization, so an application that
+// reassigns an exported one, as to wrap it, changes only what its own code
+// reads from that variable.
 var (
-	streamBool          = StreamBool
-	streamInt8          = StreamInt8
-	streamInt16         = StreamInt16
-	streamInt32         = StreamInt32
-	streamInt64         = StreamInt64
-	streamInt           = StreamInt
-	streamTimestamp     = StreamTimestamp
-	streamFloat32       = StreamFloat32
-	streamFloat64       = StreamFloat64
-	streamDate          = StreamDate
-	streamTimeOfDay     = StreamTimeOfDay
-	streamDuration      = StreamDuration
-	streamUUID          = StreamUUID
-	streamTimeUUID      = StreamTimeUUID
-	streamAddr          = StreamAddr
+	streamBool = streamFixed(KindBoolean, 1, func(b []byte) (bool, error) {
+		if b[0] > 1 {
+			return false, typeValidation("boolean", "must be 0 or 1")
+		}
+		return b[0] == 1, nil
+	})
+	streamInt8                             = streamInteger[int8](KindTinyInt, 1)
+	streamInt16                            = streamInteger[int16](KindSmallInt, 2)
+	streamInt32                            = streamInteger[int32](KindInt, 4)
+	streamInt64                            = streamCounter()
+	streamInt                              = StreamInt
+	streamTimestamp                        = streamInteger[Timestamp](KindTimestamp, 8)
+	streamFloat32                          = streamFixed(KindFloat, 4, func(b []byte) (float32, error) { return math.Float32frombits(binary.BigEndian.Uint32(b)), nil })
+	streamFloat64   StreamDecoder[float64] = func() streamScalarCodec[float64] {
+		c := streamFixed(KindDouble, 8, func(b []byte) (float64, error) { return math.Float64frombits(binary.BigEndian.Uint64(b)), nil }).(streamScalarCodec[float64])
+		c.narrow = func(k Kind) (streamScalarCodec[float64], bool) {
+			if k != KindFloat {
+				return streamScalarCodec[float64]{}, false
+			}
+			return streamFixed(KindFloat, 4, func(b []byte) (float64, error) {
+				return float64(math.Float32frombits(binary.BigEndian.Uint32(b))), nil
+			}).(streamScalarCodec[float64]), true
+		}
+		return c
+	}()
+	streamDate      = streamFixed(KindDate, 4, func(b []byte) (Date, error) { return Date(int64(binary.BigEndian.Uint32(b)) - (1 << 31)), nil })
+	streamTimeOfDay = streamFixed(KindTime, 8, func(b []byte) (TimeOfDay, error) {
+		v := binary.BigEndian.Uint64(b)
+		if v >= uint64(nanosecondsPerDay) {
+			return 0, malformedValue("time %d is outside one day", v)
+		}
+		return TimeOfDay(v), nil
+	})
+	streamDuration = StreamDuration
+	streamUUID     = streamAnyUUID()
+	streamTimeUUID = streamFixed(KindTimeUUID, 16, func(b []byte) (TimeUUID, error) {
+		var v TimeUUID
+		copy(v[:], b)
+		if UUID(v).Version() != 1 {
+			return TimeUUID{}, malformedValue("timeuuid must have version 1, got %d", UUID(v).Version())
+		}
+		return v, nil
+	})
+	streamAddr StreamDecoder[netip.Addr] = streamScalarCodec[netip.Addr]{kind: KindInet, minimum: 4, maximum: 16, decode: func(r *StreamValueReader) (netip.Addr, error) {
+		n := r.Remaining()
+		if n != 4 && n != 16 {
+			return netip.Addr{}, typeValidation("inet", "requires 4 or 16 bytes")
+		}
+		b := r.shared.scalar[:int(n)]
+		if err := r.readFull(b); err != nil {
+			return netip.Addr{}, err
+		}
+		v, _ := netip.AddrFromSlice(b)
+		return v, nil
+	}}
 	streamTextBytes     = StreamTextBytes
 	streamByteSlice     = StreamByteSlice
 	streamVarintBytes   = StreamVarintBytes

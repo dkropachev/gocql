@@ -682,6 +682,15 @@ func (g *generator) codec(file *ast.File, table []builtinType, typ types.Type, t
 			convert = conversion{src: types.TypeString(like, g.qualifier), unsafe: !types.Identical(typ.Underlying(), like)}
 		}
 	}
+	if tag == "Timestamp" && timestampTagged(typ) {
+		// stream=Timestamp, or codec=TimestampCodec, maps an int64 field
+		// as package cql does.
+		for _, b := range table {
+			if b.TypeSrc == "cql.Timestamp" {
+				return g.qualify(b.EncoderSrc), g.qualify(b.DecoderSrc), conversion{src: types.TypeString(b.typ, g.qualifier), unsafe: true}, true, nil
+			}
+		}
+	}
 	if i, ok := structmap.SelectBuiltin(candidates, tag); ok {
 		return g.qualify(candidates[i].EncoderSrc), g.qualify(candidates[i].DecoderSrc), convert, true, nil
 	}
@@ -753,6 +762,17 @@ func writeUDTCodec(b *bytes.Buffer, typeName, cql string, spec udtSpec) {
 // predeclared or unnamed types they are defined from, as a whole or as an
 // element, a key, a value or the type argument of a cql.Nullable or
 // cql.BindValue.
+// timestampTagged reports whether a `codec=TimestampCodec` or
+// `stream=Timestamp` tag selects the Timestamp built-in for a field of type
+// typ other than cql.Timestamp itself: one whose underlying type is int64.
+func timestampTagged(typ types.Type) bool {
+	typ = types.Unalias(typ)
+	if n, ok := typ.(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == cqlPath && n.Obj().Name() == "Timestamp" {
+		return false
+	}
+	return types.Identical(typ.Underlying(), types.Typ[types.Int64])
+}
+
 func sameLayout(t, u types.Type) bool {
 	t, u = types.Unalias(t), types.Unalias(u)
 	if types.Identical(t, u) {

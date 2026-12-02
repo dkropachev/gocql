@@ -124,5 +124,5 @@ func sortedKeys(keys ...string) []string {
 }
 
 func newTestPeer(ip string) testPeer {
-	return testPeer{hostID: cql.RandomUUID(), ip: net.ParseIP(ip), dc: "dc1", rack: "rack1", tokens: []string{"5"}}
+	return testPeer{hostID: cql.NewRandomUUID(), ip: net.ParseIP(ip), dc: "dc1", rack: "rack1", tokens: []string{"5"}}
 }

@@ -96,7 +96,7 @@ func TestSchemaAgreement(t *testing.T) {
 					s.ConfigureV2Peripheral(config)
 					hosts := []metadata.HostSnapshot{{HostID: missing, Enabled: true, Up: false}}
 					if success {
-						c, _ := agreementConn(t, s, id, cql.RandomUUID(), 0)
+						c, _ := agreementConn(t, s, id, cql.NewRandomUUID(), 0)
 						agreementPool(s, c)
 						hosts = append(hosts, metadata.HostSnapshot{HostID: id, Enabled: true, Up: true})
 					}
@@ -125,7 +125,7 @@ func TestSchemaAgreement(t *testing.T) {
 		// up host without a connection still blocks agreement.
 		t.Run("SkipsDownHosts", func(t *testing.T) {
 			s, id, down := agreementSession(t)
-			want := cql.RandomUUID()
+			want := cql.NewRandomUUID()
 			c, _ := agreementConn(t, s, id, want, 0)
 			agreementPool(s, c)
 			s.Peripheral().InternalSnapshot.Store(routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []metadata.HostSnapshot{{HostID: down, Enabled: true, Up: false}, {HostID: id, Enabled: true, Up: true}}}))
@@ -134,7 +134,7 @@ func TestSchemaAgreement(t *testing.T) {
 				t.Fatalf("AwaitSchemaAgreement = %v, %v; want %v (a down host must not block agreement)", version, err, want)
 			}
 
-			unconnected := cql.RandomUUID()
+			unconnected := cql.NewRandomUUID()
 			s.Peripheral().InternalSnapshot.Store(routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []metadata.HostSnapshot{{HostID: down, Enabled: true, Up: false}, {HostID: id, Enabled: true, Up: true}, {HostID: unconnected, Enabled: true, Up: true}}}))
 			_, err := s.AwaitSchemaAgreement(context.Background())
 			agreement, ok := errors.AsType[*cqlerr.SchemaAgreementError](err)
@@ -166,7 +166,7 @@ func TestSchemaAgreement(t *testing.T) {
 		// metadata marks it down.
 		t.Run("KeepsDownCoordinator", func(t *testing.T) {
 			s, id, _ := agreementSession(t)
-			coordinator, count := agreementConn(t, s, id, cql.RandomUUID(), 0)
+			coordinator, count := agreementConn(t, s, id, cql.NewRandomUUID(), 0)
 			s.Peripheral().InternalSnapshot.Store(routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []metadata.HostSnapshot{{HostID: id, Enabled: true, Up: false}}}))
 			if err := s.AwaitV2SchemaAgreementOn(context.Background(), coordinator); err != nil {
 				t.Fatal(err)
@@ -178,18 +178,18 @@ func TestSchemaAgreement(t *testing.T) {
 
 		t.Run("RetainsExcludedCoordinator", func(t *testing.T) {
 			s, id, coordinatorID := agreementSession(t)
-			version := cql.RandomUUID()
+			version := cql.NewRandomUUID()
 			c, _ := agreementConn(t, s, id, version, 0)
 			agreementPool(s, c)
 			coordinator, count := agreementConn(t, s, coordinatorID, version, 0)
-			s.Peripheral().InternalSnapshot.Store(routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []metadata.HostSnapshot{{HostID: id, Enabled: true, Up: true}, {HostID: cql.RandomUUID(), Enabled: false}}}))
+			s.Peripheral().InternalSnapshot.Store(routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []metadata.HostSnapshot{{HostID: id, Enabled: true, Up: true}, {HostID: cql.NewRandomUUID(), Enabled: false}}}))
 			if err := s.AwaitV2SchemaAgreementOn(context.Background(), coordinator); err != nil {
 				t.Fatal(err)
 			}
 			if count.Load() != 1 {
 				t.Fatal("excluded exact coordinator not queried", count.Load())
 			}
-			different, _ := agreementConn(t, s, coordinatorID, cql.RandomUUID(), 0)
+			different, _ := agreementConn(t, s, coordinatorID, cql.NewRandomUUID(), 0)
 			if err := s.AwaitV2SchemaAgreementOn(context.Background(), different); !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatal("older topology agreement ignored coordinator schema", err)
 			}
@@ -197,7 +197,7 @@ func TestSchemaAgreement(t *testing.T) {
 
 		t.Run("TerminalAuthorization", func(t *testing.T) {
 			s, id, _ := agreementSession(t)
-			c, count := agreementConn(t, s, id, cql.RandomUUID(), cqlerr.CodeUnauthorized)
+			c, count := agreementConn(t, s, id, cql.NewRandomUUID(), cqlerr.CodeUnauthorized)
 			agreementPool(s, c)
 			s.Peripheral().InternalSnapshot.Store(routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []metadata.HostSnapshot{{HostID: id, Enabled: true, Up: true}}}))
 			_, err := s.AwaitSchemaAgreement(context.Background())
@@ -223,7 +223,7 @@ func TestSchemaAgreement(t *testing.T) {
 			snapshot := s.Metadata()
 			snapshotCopy := *snapshot
 			routing.SnapshotData(&snapshotCopy).InternalHosts = append([]metadata.HostSnapshot(nil), routing.SnapshotData(snapshot).InternalHosts...)
-			routing.SnapshotData(&snapshotCopy).InternalHosts = append(routing.SnapshotData(&snapshotCopy).InternalHosts, metadata.HostSnapshot{HostID: cql.RandomUUID(), Enabled: true, Up: true})
+			routing.SnapshotData(&snapshotCopy).InternalHosts = append(routing.SnapshotData(&snapshotCopy).InternalHosts, metadata.HostSnapshot{HostID: cql.NewRandomUUID(), Enabled: true, Up: true})
 			s.Peripheral().InternalSnapshot.Store(&snapshotCopy)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()

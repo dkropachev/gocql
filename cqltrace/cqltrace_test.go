@@ -248,7 +248,7 @@ func TestFetchReadiness(t *testing.T) {
 		}, calls
 	}
 	fast := Fetcher{Poll: cql.Some(time.Millisecond), Settle: cql.Some(time.Millisecond)}
-	id := cql.RandomUUID()
+	id := cql.NewRandomUUID()
 	bounded := func(t *testing.T) context.Context {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		t.Cleanup(cancel)
@@ -364,7 +364,7 @@ func TestFetchReadiness(t *testing.T) {
 // defaults and config.Off() as off for MaxWait and Settle, and rejects a
 // negative duration and a Poll that is not positive by field name.
 func TestFetcherDurations(t *testing.T) {
-	ref := cql.CQLTraceRef{ID: cql.RandomUUID()}
+	ref := cql.CQLTraceRef{ID: cql.NewRandomUUID()}
 	for _, f := range []Fetcher{{}, {MaxWait: config.Off(), Settle: config.Off(), Poll: cql.Some(time.Millisecond)}, {MaxWait: cql.Some(time.Second), Settle: cql.Some(time.Second)}} {
 		if err := f.check(ref); err != nil {
 			t.Errorf("%+v: %v", f, err)

@@ -22,7 +22,15 @@ import (
 type Varint struct{ b string }
 
 // Decimal represents Unscaled * 10^-Scale without rounding. Like Varint, it
-// owns its value.
+// owns its value: a decoded Decimal stays valid after the response is
+// released.
+//
+// Unlike Varint's, Decimal's == compares the representation, not the value:
+// 1.0 (Unscaled 10, Scale 1) and 1 (Unscaled 1, Scale 0) are equal numbers
+// but not ==, and are distinct map keys, as Cassandra keeps them distinct
+// in a decimal column. Use Compare to compare values. ParseDecimal and
+// DecimalFromRat build a Decimal at the scale the caller chooses; Rat and
+// String convert it back.
 //
 // The zero Decimal is 0.
 type Decimal struct {
@@ -312,6 +320,29 @@ func ParseDecimal(s string) (Decimal, error) {
 		return fail()
 	}
 	return Decimal{Unscaled: VarintFromBigInt(n), Scale: int32(scale)}, nil
+}
+
+// DecimalFromRat returns r as a Decimal of the given scale: r * 10^scale
+// as Unscaled. It fails with a ValidationError for a nil r and for one that
+// scale does not hold exactly, such as 1/3 at any scale or 0.25 at scale 1,
+// rather than round. The work grows with |scale|.
+func DecimalFromRat(r *big.Rat, scale int32) (Decimal, error) {
+	if r == nil {
+		return Decimal{}, typeValidation("decimal", "nil *big.Rat")
+	}
+	num := new(big.Int).Set(r.Num())
+	den := new(big.Int).Set(r.Denom())
+	power := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(math.Abs(float64(scale)))), nil)
+	if scale >= 0 {
+		num.Mul(num, power)
+	} else {
+		den.Mul(den, power)
+	}
+	q, m := new(big.Int).QuoRem(num, den, new(big.Int))
+	if m.Sign() != 0 {
+		return Decimal{}, typeValidation("decimal", "%s is not exact at scale %d", r.RatString(), scale)
+	}
+	return Decimal{Unscaled: VarintFromBigInt(q), Scale: scale}, nil
 }
 
 // Sign returns -1, 0 or +1 as d is negative, zero or positive.
