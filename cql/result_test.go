@@ -50,6 +50,12 @@ func TestResultDiagnostics(t *testing.T) {
 		if merged.Node != b.Node {
 			t.Fatal(merged.Node)
 		}
+		// Retries and speculations add up over the pages, as attempts do.
+		mergeResult(&merged, Result{Attempts: 2, Retries: 1})
+		mergeResult(&merged, Result{Attempts: 3, Retries: 1, Speculations: 1})
+		if merged.Attempts != 5 || merged.Retries != 2 || merged.Speculations != 1 {
+			t.Fatalf("merged %d attempts, %d retries, %d speculations", merged.Attempts, merged.Retries, merged.Speculations)
+		}
 	})
 
 	// A page with no completed attempt keeps the consistency an earlier

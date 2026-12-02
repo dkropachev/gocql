@@ -48,9 +48,11 @@ func name(prefix string, series metrics.Series) string {
 
 func (c *collector) Collect(send emit) {
 	for series, value := range c.session.Metrics().All() {
-		if series.ByKind {
-			// Every kind, so that each series exists from the first scrape.
-			send(name("cql_", series), series.Counter, value, series.Kind.String())
+		// A labeled series, such as errors_by_kind, yields one value per
+		// label value, every one from the first scrape; its descriptor is
+		// keyed by Name and Label.
+		if series.Label != "" {
+			send(name("cql_", series), series.Counter, value, series.LabelValue)
 			continue
 		}
 		send(name("cql_", series), series.Counter, value)
@@ -61,6 +63,10 @@ func (c *collector) Collect(send emit) {
 	c.hosts = c.session.HostMetrics(c.hosts[:0])
 	for _, h := range c.hosts {
 		for series, value := range h.All() {
+			if series.Label != "" {
+				send(name("cql_host_", series), series.Counter, value, h.Address, h.Datacenter, series.LabelValue)
+				continue
+			}
 			send(name("cql_host_", series), series.Counter, value, h.Address, h.Datacenter)
 		}
 	}

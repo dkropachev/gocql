@@ -671,6 +671,9 @@ func TestExecution(t *testing.T) {
 			if !page.NextInto(&row) || string(ownedBytesForTest(row)) != "retried" {
 				t.Fatal("delayed retry result", page.Err())
 			}
+			if info := page.Info(); info.Attempts != 3 || info.Retries != 2 || info.Speculations != 0 {
+				t.Fatalf("result counts %d attempts, %d retries, %d speculations; want 3, 2, 0", info.Attempts, info.Retries, info.Speculations)
+			}
 			page.Close()
 			bound.Close()
 			if err := bound.Wait(ctx); err != nil {

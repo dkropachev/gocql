@@ -24,18 +24,19 @@ import (
 // PrepareEnd, receives with the outcome, so a span a start hook puts in the
 // context is the one its end hook ends. The events carry their start, so
 // hooks are functions built once and need no closure per request. The
-// driver calls an end hook once for each request, attempt or PREPARE,
-// whether or not the start hook is set: with the context the start hook
-// returned, or the one the start hook was given when it is nil, returns nil
-// or panics.
+// driver calls an end hook once for each request, attempt or PREPARE: with
+// the context the start hook returned, or, when the start hook is nil or
+// panics, the context the start hook would have been given.
 //
-// A start hook that skips a request, attempt or PREPARE, such as a tracing
-// hook that samples, and returns the context it was given hands its end
-// hook that context, which carries whatever the caller put in it: a span
-// the end hook reads with trace.SpanFromContext is then the caller's own,
-// such as its HTTP request's, and ending it ends the application's span.
-// Keep what a start hook starts under a private context key as well, and
-// end only what the end hook finds under it, as Example_openTelemetry does.
+// A start hook that returns nil skips its request, attempt or PREPARE: the
+// driver does not call the matching end hook for it. A tracing hook that
+// samples returns nil for what it leaves out, as Example_openTelemetry
+// does, so its end hook only ever receives a context its start hook
+// returned and never ends a span of the caller's, such as its HTTP
+// request's, that trace.SpanFromContext would find in the caller's
+// context. Skipping a request skips only its RequestEnd: the request's
+// Attempt, Prepare and Retry hooks are called as without a Request hook,
+// and decide for themselves.
 //
 // The functions are shared between executions and must be safe for
 // concurrent use. The driver calls Request on the caller's goroutine, and
@@ -73,15 +74,17 @@ type Hooks struct {
 	// to Attempt, Prepare and Retry for the request's attempts, PREPAREs and
 	// retries, so a span started for the request can parent theirs; the
 	// driver uses it for nothing else and never derives cancellation from
-	// it. A nil context keeps the caller's.
+	// it. A nil context skips the request's RequestEnd; the request's
+	// other hooks then get the caller's context.
 	Request func(ctx context.Context, start RequestStart) context.Context
 	// RequestEnd is called once with the completed request, with the
-	// context Request returned, or the caller's.
+	// context Request returned, or the caller's without a Request hook. It
+	// is not called for a request whose Request hook returned nil.
 	RequestEnd func(ctx context.Context, event RequestEvent)
 	// Attempt is called as each attempt, retry or speculative attempt is
 	// sent, with the context Request returned, or the caller's context
 	// without a Request hook. The context it returns is passed to
-	// AttemptEnd; a nil one keeps the context Attempt was given.
+	// AttemptEnd; a nil one skips AttemptEnd for the attempt.
 	Attempt func(ctx context.Context, start routing.AttemptStart) context.Context
 	// AttemptEnd is called once with the completed attempt, with the
 	// context Attempt returned for it. routing.AttemptEvent.CQLTrace links
@@ -97,8 +100,8 @@ type Hooks struct {
 	// it is the caller's context. A request's PREPARE reaches the hooks
 	// that observe its execution, as its Attempt and Retry hooks do, and
 	// Session.Prepare's the session's (config.Builder.WithHooks). The
-	// context it returns is passed to PrepareEnd; a nil one keeps the
-	// context Prepare was given.
+	// context it returns is passed to PrepareEnd; a nil one skips
+	// PrepareEnd for the PREPARE.
 	Prepare func(ctx context.Context, start PrepareStart) context.Context
 	// PrepareEnd is called once with the outcome of the PREPARE, with the
 	// context Prepare returned for it, possibly on another goroutine than

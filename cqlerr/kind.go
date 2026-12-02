@@ -70,7 +70,7 @@ const lastKind = KindServer
 
 // Kinds returns every Kind this release defines, KindUnknown first, in
 // value order, such as for exporting a counter per kind of
-// metrics.Snapshot.ErrorsByKind, a zero one included. Later releases may
+// metrics.Snapshot.ErrorsOf, a zero one included. Later releases may
 // add kinds, which Kinds then yields too.
 func Kinds() iter.Seq[Kind] {
 	return func(yield func(Kind) bool) {

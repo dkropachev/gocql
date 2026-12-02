@@ -10,6 +10,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
+	"github.com/scylladb/gocql/v2/internal/logging"
 	routing "github.com/scylladb/gocql/v2/internal/routing"
 	"github.com/scylladb/gocql/v2/internal/settings"
 )
@@ -103,6 +104,6 @@ func (s *Core) inferLocalDatacenter(contacts []*implEndpoint.HostInfo, control *
 	p.InternalMu.Lock()
 	p.InternalConfig.LocalDatacenter = dc
 	p.InternalMu.Unlock()
-	s.logger().Info("inferred the local datacenter from the contact points; set config.Builder.WithLocalDatacenter to choose it", "datacenter", dc)
+	s.logger().Info("inferred the local datacenter from the contact points; set config.Builder.WithLocalDatacenter to choose it", logging.KeyDC, dc)
 	return nil
 }

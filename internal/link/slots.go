@@ -228,3 +228,12 @@ var NewBoundValues = NewSlot("observe.newBoundValues")
 // (execopt.CompiledOptions, error): Session.CompileOptions for executions the
 // session's metrics leave out, such as package cqltrace's reads.
 var CompileUntracked = NewSlot("gocql.compileUntracked")
+
+// SnapshotErrorCounts holds func(metrics.Snapshot, []atomic.Uint64)
+// metrics.Snapshot, and HostErrorCounts func(*metrics.Host,
+// []atomic.Uint64): they load the session's per-cqlerr.Kind error counts,
+// indexed by kind, into a metrics.Snapshot's or metrics.Host's ErrorsOf.
+var (
+	SnapshotErrorCounts = NewSlot("metrics.snapshotErrorCounts")
+	HostErrorCounts     = NewSlot("metrics.hostErrorCounts")
+)

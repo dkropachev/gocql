@@ -5,6 +5,7 @@ package observe
 
 import (
 	"io"
+	"iter"
 	"strconv"
 
 	"github.com/scylladb/gocql/v2/cql"
@@ -58,6 +59,18 @@ func (v BoundValues) At(i int) (cql.ColumnSpec, cql.ValueReader) {
 	}
 	column, _ := v.columns.At(i)
 	return column, v.at(v.src, i)
+}
+
+// All yields each value with the column of the bind marker it is bound
+// to, in order, as At returns them. The readers are borrowed as At's are.
+func (v BoundValues) All() iter.Seq2[cql.ColumnSpec, cql.ValueReader] {
+	return func(yield func(cql.ColumnSpec, cql.ValueReader) bool) {
+		for i := range v.n {
+			if !yield(v.At(i)) {
+				return
+			}
+		}
+	}
 }
 
 // Format writes the values to w as a comma-separated list of name=value

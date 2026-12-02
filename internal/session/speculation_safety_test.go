@@ -14,6 +14,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/internal/settings"
+	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/retry"
 	routing2 "github.com/scylladb/gocql/v2/routing"
 )
@@ -216,8 +217,20 @@ func TestSpeculationSafety(t *testing.T) {
 			}
 			_, _ = peers[2].Write(typedTestResponse(t, 4, stream, runtimeRowsBody(nil, "row")))
 		}()
-		if err := run(new(withProfile(Options{Idempotent: cql.Some(true)}, profileFor(routes, retry.Safe{})))); err != nil {
+		ended := make(chan cql.Result, 1)
+		hooks := observe.Hooks{RequestEnd: func(_ context.Context, e observe.RequestEvent) { ended <- e.Result }}
+		if err := run(new(withProfile(Options{Idempotent: cql.Some(true), Hooks: hooks}, profileFor(routes, retry.Safe{})))); err != nil {
 			t.Fatal(err)
+		}
+		// The request's Result counts its retry and its speculative
+		// attempt, as the session's metrics do.
+		select {
+		case result := <-ended:
+			if result.Attempts != 3 || result.Retries != 1 || result.Speculations != 1 {
+				t.Fatalf("RequestEvent.Result counts %d attempts, %d retries, %d speculations; want 3, 1, 1", result.Attempts, result.Retries, result.Speculations)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("RequestEnd not called")
 		}
 		deadline := time.Now().Add(5 * time.Second)
 		for len(routes.observed()) < 3 && time.Now().Before(deadline) {

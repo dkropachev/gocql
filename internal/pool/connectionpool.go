@@ -232,8 +232,7 @@ func (p *InternalPolicyConnPool) AppendHostMetrics(dst []metrics.Host, hosts []m
 		if c != nil {
 			h.Attempts = c.Attempts.Load()
 			h.Errors = c.Errors.Load()
-			h.Canceled = c.Canceled.Load()
-			h.Timeouts = c.Timeouts.Load()
+			c.ErrorKinds.fillHost(h)
 			h.ConnectAttempts = c.ConnectAttempts.Load()
 			h.ConnectErrors = c.ConnectErrors.Load()
 			h.Prepares = c.Prepares.Load()
@@ -399,11 +398,13 @@ func (p *InternalPolicyConnPool) InternalRemoveHost(hostID cql.UUID) {
 // add to them as their attempts end, PREPAREs as they are sent and end, and
 // the pool's connections as they orphan a stream.
 type HostCounters struct {
-	Attempts, Errors, Canceled, Timeouts atomic.Uint64
-	ConnectAttempts, ConnectErrors       atomic.Uint64
-	Prepares, Reprepares, PrepareErrors  atomic.Uint64
-	Orphans                              atomic.Uint64
-	OffShardAttempts, TabletHints        atomic.Uint64
+	Attempts, Errors                    atomic.Uint64
+	ConnectAttempts, ConnectErrors      atomic.Uint64
+	Prepares, Reprepares, PrepareErrors atomic.Uint64
+	Orphans                             atomic.Uint64
+	OffShardAttempts, TabletHints       atomic.Uint64
+	// ErrorKinds counts the attempts Errors counts by cqlerr.KindOf.
+	ErrorKinds ErrorCounts
 }
 
 // InternalCountOrphan counts a stream one of the pool's connections

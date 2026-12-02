@@ -1320,13 +1320,19 @@ func TestStream(t *testing.T) {
 			if _, ok := errors.AsType[*cqlerr.UnpreparedError](cursor.Err()); !ok {
 				t.Fatal(cursor.Err())
 			}
-			if count != 1 || cursor.Info().DeliveredRows != 1 || cursor.Info().Result.Attempts != 3 {
+			// The UNPREPARED repair of the first page stays within its
+			// attempt, as the general path's does: one attempt per page,
+			// and no retry counted.
+			if count != 1 || cursor.Info().DeliveredRows != 1 || cursor.Info().Result.Attempts != 2 {
 				t.Fatal(count, cursor.Info())
+			}
+			if m := InternalRuntimeFor(s).metricsSnapshot(); m.Attempts != 2 || m.Retries != 0 {
+				t.Fatalf("metrics counted %d attempts, %d retries; want 2, 0", m.Attempts, m.Retries)
 			}
 			if spy.bytes.Load() != int64(3*len(input)) {
 				t.Fatal("canonical stream writer", spy.bytes.Load())
 			}
-			t.Logf("canonical stream attempts=3 payload_backing_bytes=%d", spy.bytes.Load())
+			t.Logf("canonical stream sends=3 payload_backing_bytes=%d", spy.bytes.Load())
 			info := cursor.Info()
 			if len(info.Result.Warnings()) != 1 || info.Result.Warnings()[0] != "terminal" || len(info.Result.CQLTraces()) != 1 || info.Result.CQLTraces()[0].ID[15] != 7 || !info.Result.CQLTraces()[0].Failed || len(info.Result.CustomPayload()) != 1 || string(info.Result.CustomPayload()[0].Value) != "new" {
 				t.Fatal("terminal attempt metadata missing", info)

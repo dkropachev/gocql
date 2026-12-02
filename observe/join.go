@@ -31,6 +31,14 @@ import (
 // joined start hook returned: for an argument without Request, that is
 // the last Request's context.
 //
+// An argument whose start hook returns nil skips its own end hook for that
+// request, attempt or PREPARE, as it would installed alone; the other
+// arguments' end hooks are called, and the next argument's Request, and
+// that argument's Attempt, Prepare and Retry, get the context the skipping
+// start hook was given. The joined start hook returns nil only where the
+// driver may skip the joined end hook: when its one start hook does and
+// that argument sets the only end hook.
+//
 // The joined start hook of two or more arguments allocates the context it
 // returns, once per request, attempt or PREPARE; a joined hook that calls
 // one start hook allocates nothing of Join's own.
@@ -91,6 +99,21 @@ func newStarts(hooks []Hooks, sets func(*Hooks) bool) *starts {
 // joined reports whether a joined start hook of s returns a joinedContext.
 func (s *starts) joined() bool { return s != nil && s.n > 1 }
 
+// skipped reports whether argument i's start hook returned nil, as ctx, the
+// context the joined start hook returned, records it.
+func (s *starts) skipped(ctx context.Context, i int) bool {
+	if s == nil || s.pos[i] < 0 || ctx == nil {
+		return false
+	}
+	switch c := ctx.Value(s.key).(type) {
+	case *joinedContext:
+		return c.skipped != nil && c.skipped[s.pos[i]]
+	case *skippedContext:
+		return true
+	}
+	return false
+}
+
 // contextOf returns the context argument i's start hook returned, found in
 // ctx, the context the joined start hook returned, or ctx when argument i
 // sets no start hook or ctx does not come from a joined start hook.
@@ -100,6 +123,16 @@ func (s *starts) contextOf(ctx context.Context, i int) context.Context {
 	}
 	if j, ok := ctx.Value(s.key).(*joinedContext); ok {
 		return j.at(s.pos[i])
+	}
+	return ctx
+}
+
+// unwrap returns the context a start hook that returned nil was given,
+// when ctx is the skippedContext a joined start hook of s returned for it,
+// and ctx otherwise.
+func (s *starts) unwrap(ctx context.Context) context.Context {
+	if c, ok := ctx.(*skippedContext); ok && s != nil && c.key == s.key {
+		return c.Context
 	}
 	return ctx
 }
@@ -114,6 +147,33 @@ type joinedContext struct {
 	panic           hookPanic
 	first           context.Context   // the first start hook's
 	rest            []context.Context // the others', between the first and the last
+	// skipped reports, by position, the start hooks that returned nil; it
+	// is nil until one does.
+	skipped []bool
+}
+
+// skip records that the start hook at position i of n returned nil.
+func (c *joinedContext) skip(i, n int) {
+	if c.skipped == nil {
+		c.skipped = make([]bool, n)
+	}
+	c.skipped[i] = true
+}
+
+// skippedContext is the context a joined start hook of one start hook
+// returns when that hook returned nil and other arguments' end hooks still
+// need a context: it is the context the start hook was given.
+type skippedContext struct {
+	context.Context
+	key *joinKey
+}
+
+// Value returns c for c's key and the given context's value otherwise.
+func (c *skippedContext) Value(key any) any {
+	if k, ok := key.(*joinKey); ok && k == c.key {
+		return c
+	}
+	return c.Context.Value(key)
 }
 
 // Value returns c for c's key and the last start hook's value otherwise.
@@ -171,19 +231,35 @@ func collect[F any](hooks []Hooks, field func(*Hooks) F, set func(F) bool) []ind
 func joinPair[S, E any](hooks []Hooks, own, parent *starts, startOf func(*Hooks) func(context.Context, S) context.Context, endOf func(*Hooks) func(context.Context, E)) (func(context.Context, S) context.Context, func(context.Context, E)) {
 	starts := collect(hooks, startOf, func(f func(context.Context, S) context.Context) bool { return f != nil })
 	ends := collect(hooks, endOf, func(f func(context.Context, E)) bool { return f != nil })
+	// ownEnd reports that the one start hook's argument sets the end hook,
+	// which its nil context skips.
+	ownEnd := false
+	if len(starts) == 1 {
+		for _, e := range ends {
+			ownEnd = ownEnd || e.arg == starts[0].arg
+		}
+	}
 	var start func(context.Context, S) context.Context
 	switch {
 	case len(starts) == 0:
-	case len(starts) == 1 && !parent.joined():
+	case len(starts) == 1 && !parent.joined() && (len(ends) == 0 || ownEnd && len(ends) == 1):
+		// The driver skips the end hook, the start hook's own, on nil.
 		start = starts[0].fn
 	case len(starts) == 1:
 		h := starts[0]
 		start = func(ctx context.Context, s S) context.Context {
 			in := parent.contextOf(ctx, h.arg)
-			if out := h.fn(in, s); out != nil {
+			out := h.fn(in, s)
+			switch {
+			case out != nil:
 				return out
+			case !ownEnd:
+				// The end hooks are other arguments'.
+				return in
+			case len(ends) == 1:
+				return nil
 			}
-			return in
+			return &skippedContext{Context: in, key: own.key}
 		}
 	default:
 		n := len(starts)
@@ -198,8 +274,11 @@ func joinPair[S, E any](hooks []Hooks, own, parent *starts, startOf func(*Hooks)
 				if parent != nil {
 					in = parent.contextOf(ctx, h.arg)
 				}
-				out := callStart(&j.panic, h.fn, in, s)
+				out, returned := callStart(&j.panic, h.fn, in, s)
 				if out == nil {
+					if returned {
+						j.skip(i, n)
+					}
 					out = in
 				}
 				j.set(i, n, out)
@@ -217,7 +296,10 @@ func joinPair[S, E any](hooks []Hooks, own, parent *starts, startOf func(*Hooks)
 		end = func(ctx context.Context, e E) {
 			var p hookPanic
 			for i := len(ends) - 1; i >= 0; i-- {
-				callEnd(&p, ends[i].fn, own.contextOf(ctx, ends[i].arg), e)
+				if own.skipped(ctx, ends[i].arg) {
+					continue
+				}
+				callEnd(&p, ends[i].fn, own.unwrap(own.contextOf(ctx, ends[i].arg)), e)
 			}
 			if own.joined() && ctx != nil {
 				if j, ok := ctx.Value(own.key).(*joinedContext); ok && j.panic.set {
@@ -269,9 +351,10 @@ func (p *hookPanic) raise() {
 	}
 }
 
-func callStart[S any](p *hookPanic, h func(context.Context, S) context.Context, ctx context.Context, start S) context.Context {
+// callStart calls h, and reports whether it returned rather than panicked.
+func callStart[S any](p *hookPanic, h func(context.Context, S) context.Context, ctx context.Context, start S) (out context.Context, returned bool) {
 	defer p.catch()
-	return h(ctx, start)
+	return h(ctx, start), true
 }
 
 func callEnd[E any](p *hookPanic, h func(context.Context, E), ctx context.Context, event E) {

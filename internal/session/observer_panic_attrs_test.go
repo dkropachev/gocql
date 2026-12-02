@@ -160,9 +160,9 @@ func TestObserverPanicAttributes(t *testing.T) {
 		implCluster.SessionData(s).InternalLogger = slog.New(logs)
 		rt := InternalRuntimeFor(s)
 		rt.config.Hooks = observe.Hooks{
-			Prepare: func(_ context.Context, start observe.PrepareStart) context.Context {
+			Prepare: func(ctx context.Context, start observe.PrepareStart) context.Context {
 				if start.Reprepare {
-					return nil
+					return ctx
 				}
 				panic(implCluster.HookPrepare)
 			},

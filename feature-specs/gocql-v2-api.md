@@ -1603,6 +1603,7 @@ type Result struct {
     cql.Node // the last completed attempt's coordinator and connection
     RequestID uint64 // as observe.RequestStart.RequestID; zero when not admitted
     Attempts int
+    Retries, Speculations int // of the Attempts: retries the driver sent, speculative attempts started; summed over pages
     AttemptLatency time.Duration // summed over completed attempts
     FetchedRows int64
     AchievedConsistency cql.Option[cql.Consistency] // unset when no attempt completed
@@ -2213,19 +2214,19 @@ type Mode /* ModeFull (zero, default), ModeReplication, ModeNone */
 // cqltrace's reads are counted nowhere.
 type Snapshot struct {
     Requests, Pages, Attempts uint64 // never decrease
-    Errors, Canceled, Timeouts uint64 // Canceled and Timeouts repeat ErrorsOf(KindCanceled) and ErrorsOf(KindTimeout)
-    ErrorsByKind map[cqlerr.Kind]uint64
-    Retries, Speculations uint64
+    Errors uint64 // ErrorsOf breaks it down by cqlerr.Kind
+    Retries, Speculations uint64 // retries the driver sent (RetryEvent.Applied not Stop); UNPREPARED repairs stay within their attempt
     Orphans uint64
     InFlight int
     Connections int // of every host pool, the control connection not included
     LatencyP50, LatencyP95, LatencyP99 time.Duration // of successful pages, send to response
+    // unexported per-kind error counts: an array, no allocation per read
 }
 func (Snapshot) ErrorsOf(cqlerr.Kind) uint64
-func (Snapshot) All() iter.Seq2[Series, float64] // every counter but Canceled, Timeouts and the percentiles; errors_by_kind once per cqlerr.Kinds()
+func (Snapshot) All() iter.Seq2[Series, float64] // every counter but the percentiles; errors_by_kind once per cqlerr.Kinds()
 type Host struct {
     cql.Node // the host and the address the session connects to
-    Attempts, Errors, Canceled, Timeouts uint64 // per-pool atomic counters, per attempt; Errors includes Canceled (speculation losers, caller cancellations)
+    Attempts, Errors uint64 // per-pool atomic counters, per attempt; ErrorsOf breaks Errors down by kind (KindCanceled: speculation losers, caller cancellations)
     Prepares, Reprepares, PrepareErrors uint64 // the host's PREPAREs, as Snapshot counts them
     Orphans uint64 // streams the host's connections orphaned
     OffShardAttempts uint64 // attempts with routing.AttemptStart.ShardMiss
@@ -2233,12 +2234,12 @@ type Host struct {
     Connections, InFlight int
     ShardAwarePort bool // the pool dials the shard-aware port; false during the NAT fallback
 }
-func (Host) All() iter.Seq2[Series, float64] // every numeric and bool field but Node
+func (Host) ErrorsOf(cqlerr.Kind) uint64
+func (Host) All() iter.Seq2[Series, float64] // every numeric and bool field but Node, then errors_by_kind once per cqlerr.Kinds()
 type Series struct {
     Name, Help string // "requests", "off_shard_attempts": no prefix, no unit suffix
     Counter bool // else a gauge
-    ByKind bool // errors_by_kind: one value per Kind, labeled Kind.String()
-    Kind cqlerr.Kind
+    Label, LabelValue string // errors_by_kind: "kind", Kind.String(); "" for an unlabeled series. Exporters key by (Name, Label)
 }
 
 // package routing

@@ -44,13 +44,13 @@ func TestAttemptLog(t *testing.T) {
 		var log attemptLog
 		log.fail(timeout, nil, nil, false, 1, 0, cql.Option[cql.UUID]{}, false, 0)
 		later := newExecutionError(overloaded, cql.Result{Attempts: 1}, cqlerr.NotExecuted, []AttemptFailure{{Err: overloaded, Attempt: 1, ExecutionStatus: cqlerr.NotExecuted}})
-		err := log.merge(later, cql.Result{})
+		err := log.merge(later, cql.Result{Retries: 1})
 		merged, ok := errors.AsType[*ExecutionError](err)
 		if !ok {
 			t.Fatal(err)
 		}
-		if merged.ExecutionStatus() != cqlerr.MaybeExecuted || len(merged.Attempts) != 2 || merged.Result.Attempts != 2 {
-			t.Fatalf("status %v attempts %d result %d", merged.ExecutionStatus(), len(merged.Attempts), merged.Result.Attempts)
+		if merged.ExecutionStatus() != cqlerr.MaybeExecuted || len(merged.Attempts) != 2 || merged.Result.Attempts != 2 || merged.Result.Retries != 1 {
+			t.Fatalf("status %v attempts %d result %d retries %d", merged.ExecutionStatus(), len(merged.Attempts), merged.Result.Attempts, merged.Result.Retries)
 		}
 		if !errors.Is(merged.Attempts[0].Err, cqlerr.ErrTimeoutNoResponse) {
 			t.Fatal("earlier attempt lost")

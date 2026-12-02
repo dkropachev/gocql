@@ -600,6 +600,46 @@ func (s *RowStream[R]) loadPage() error {
 	return failure
 }
 
+// exchange sends wireRequest on the stream's reservation to conn and returns
+// the response, the prepared metadata observed before sending it, and the
+// request it sent. A statement the node no longer knows is prepared again on
+// conn and sent once more on a new reservation to its shard, within the same
+// attempt, as the general path repairs it on its connection: no attempt,
+// retry or policy decision is counted for the repair. repairFailed reports
+// that the repair itself failed with err, which leaves the stream without a
+// reservation.
+func (s *RowStream[R]) exchange(ctx context.Context, wireRequest *model.AttemptRequest, conn *transport.Conn, routes *streamRoutes, consistency cql.Consistency) (response *transport.InternalStreamResponse, observed uint64, sent *model.AttemptRequest, repairFailed bool, err error) {
+	request := s.privateStorage.request
+	for repaired := false; ; repaired = true {
+		wireRequest.Lease = request.InternalOwner.InternalWriterLease(request.InternalValues.Framed)
+		observed = request.source().observe()
+		response, err = s.privateStorage.reservation.InternalExchange(ctx, wireRequest)
+		wireRequest.Lease.Release()
+		unprepared, ok := errors.AsType[*cqlerr.UnpreparedError](err)
+		if repaired || !ok || s.Info().OutputStarted || !request.source().rejected(unprepared.StatementID, wireRequest.PreparedID) {
+			return response, observed, wireRequest, false, err
+		}
+		if response != nil {
+			response.InternalReleaseMetadata()
+		}
+		if err := s.privateStorage.reservation.InternalClose(true); err != nil {
+			s.privateStorage.reservation = nil
+			return nil, observed, wireRequest, true, err
+		}
+		s.privateStorage.reservation = nil
+		s.privateStorage.retryTarget = &metadata.Target{HostID: conn.InternalHostID(), ShardID: cql.Option[uint32]{Set: implEndpoint.ScyllaHostFeaturesData(&conn.InternalScyllaSupported.ScyllaHostFeatures).InternalNrShards > 0, Value: uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard)}}
+		if s.privateStorage.prepared, err = request.source().onConn(ctx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, true, s.privateStorage.prepared, request.InternalLogical.prepareCaller()); err != nil {
+			return nil, observed, wireRequest, true, err
+		}
+		if err := s.acquire(routes); err != nil {
+			return nil, observed, wireRequest, true, err
+		}
+		if wireRequest, err = s.wireRequest(consistency); err != nil {
+			return nil, observed, wireRequest, true, err
+		}
+	}
+}
+
 // rowStreamLoadPage loads the page loadPage numbered, recording its failed
 // attempts in log.
 func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
@@ -656,8 +696,6 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		if err != nil {
 			return err
 		}
-		wireRequest.Lease = request.InternalOwner.InternalWriterLease(request.InternalValues.Framed)
-		observed := request.source().observe()
 		conn := s.privateStorage.reservation.InternalConn
 		hostID := conn.InternalHostID()
 		started := time.Now()
@@ -666,8 +704,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		if request.InternalLogical.observesAttempts() {
 			end = request.InternalLogical.startAttempt(start)
 		}
-		response, err := s.privateStorage.reservation.InternalExchange(pagectx, wireRequest)
-		wireRequest.Lease.Release()
+		response, observed, wireRequest, repairFailed, err := s.exchange(pagectx, wireRequest, conn, &routes, consistency)
 		err = partialBatchError(err, request)
 		var traces []cql.CQLTraceRef
 		if response != nil {
@@ -769,22 +806,11 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			s.privateStorage.mu.Unlock()
 		}
 		log.fail(err, request, conn, start.ShardMiss, attempt, consistency, event.CQLTraceID, false, event.Latency)
-		// OutputStarted is set before Reset, so no decoder/partial row ever replays.
-		if s.Info().OutputStarted {
+		// OutputStarted is set before Reset, so no decoder/partial row ever
+		// replays. A failed UNPREPARED repair left no reservation to retry
+		// on, and asks no policy, as the general path's does not.
+		if s.Info().OutputStarted || repairFailed {
 			return err
-		}
-		if unprepared, ok := errors.AsType[*cqlerr.UnpreparedError](err); attempt == 1 && ok && request.source().rejected(unprepared.StatementID, wireRequest.PreparedID) {
-			if closeErr := s.privateStorage.reservation.InternalClose(true); closeErr != nil {
-				return closeErr
-			}
-			s.privateStorage.reservation = nil
-			s.privateStorage.retryTarget = &metadata.Target{HostID: conn.InternalHostID(), ShardID: cql.Option[uint32]{Set: implEndpoint.ScyllaHostFeaturesData(&conn.InternalScyllaSupported.ScyllaHostFeatures).InternalNrShards > 0, Value: uint32(implEndpoint.ScyllaConnectionFeaturesData(&conn.InternalScyllaSupported).InternalShard)}}
-			s.privateStorage.prepared, err = request.source().onConn(pagectx, InternalRuntimeFor(s.privateStorage.session), conn, request.InternalValues, true, s.privateStorage.prepared, request.InternalLogical.prepareCaller())
-			if err != nil {
-				return err
-			}
-			rt.countRetry(request)
-			continue
 		}
 		// The next route is looked up, and held for acquire, before the
 		// policy decides, so that it reads whether one is left.
@@ -824,6 +850,9 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 			}
 		}
 		rt.countRetry(request)
+		s.privateStorage.mu.Lock()
+		s.privateStorage.info.Result.Retries++
+		s.privateStorage.mu.Unlock()
 	}
 }
 

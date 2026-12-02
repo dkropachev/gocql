@@ -4,6 +4,7 @@
 package metrics_test
 
 import (
+	"iter"
 	"reflect"
 	"strings"
 	"testing"
@@ -37,7 +38,7 @@ func fieldValues(t *testing.T, v any, skip ...string) map[string]float64 {
 	s := reflect.ValueOf(v).Elem()
 	for i := range s.NumField() {
 		f := s.Type().Field(i)
-		if f.Anonymous || strings.Contains(" "+strings.Join(skip, " ")+" ", " "+f.Name+" ") {
+		if f.Anonymous || !f.IsExported() || strings.Contains(" "+strings.Join(skip, " ")+" ", " "+f.Name+" ") {
 			continue
 		}
 		value := float64(i + 1)
@@ -57,65 +58,63 @@ func fieldValues(t *testing.T, v any, skip ...string) map[string]float64 {
 	return want
 }
 
+// checkSeries checks that all yields want, each unlabeled series once, and
+// one errors_by_kind value labeled "kind" for every kind cqlerr.Kinds
+// yields, as errorsOf counts it.
+func checkSeries(t *testing.T, all iter.Seq2[metrics.Series, float64], want map[string]float64, errorsOf func(cqlerr.Kind) uint64, of string) {
+	t.Helper()
+	kinds := map[string]cqlerr.Kind{}
+	for kind := range cqlerr.Kinds() {
+		kinds[kind.String()] = kind
+	}
+	for series, value := range all {
+		if series.Name == "" || series.Help == "" {
+			t.Errorf("series %+v has no name or help", series)
+		}
+		if series.Label != "" {
+			kind, ok := kinds[series.LabelValue]
+			if series.Name != "errors_by_kind" || series.Label != "kind" || !series.Counter || !ok {
+				t.Errorf("labeled series %+v", series)
+				continue
+			}
+			if value != float64(errorsOf(kind)) {
+				t.Errorf("errors_by_kind %v = %v, want %v", kind, value, errorsOf(kind))
+			}
+			delete(kinds, series.LabelValue)
+			continue
+		}
+		if series.LabelValue != "" {
+			t.Errorf("unlabeled series %+v has a label value", series)
+		}
+		got, ok := want[series.Name]
+		if !ok || got != value {
+			t.Errorf("series %s = %v, want %v (known %v)", series.Name, value, got, ok)
+		}
+		delete(want, series.Name)
+	}
+	if len(want) != 0 {
+		t.Errorf("%s.All left out %v", of, want)
+	}
+	if len(kinds) != 0 {
+		t.Errorf("%s.All left out errors_by_kind of %v", of, kinds)
+	}
+}
+
 // TestSeriesAll checks that All yields a series for every counter of a
 // Snapshot and a Host, named after its field, so that an exporter built on
 // All exports a field added later.
 func TestSeriesAll(t *testing.T) {
 	t.Run("Snapshot", func(t *testing.T) {
 		var s metrics.Snapshot
-		want := fieldValues(t, &s, "ErrorsByKind", "Canceled", "Timeouts", "LatencyP50", "LatencyP95", "LatencyP99")
-		s.ErrorsByKind = map[cqlerr.Kind]uint64{cqlerr.KindTimeout: 7}
-		kinds := 0
-		for series, value := range s.All() {
-			if series.Name == "" || series.Help == "" {
-				t.Errorf("series %+v has no name or help", series)
-			}
-			if series.ByKind {
-				if series.Name != "errors_by_kind" || !series.Counter {
-					t.Errorf("by-kind series %+v", series)
-				}
-				if value != float64(s.ErrorsOf(series.Kind)) {
-					t.Errorf("errors_by_kind %v = %v, want %v", series.Kind, value, s.ErrorsOf(series.Kind))
-				}
-				kinds++
-				continue
-			}
-			got, ok := want[series.Name]
-			if !ok || got != value {
-				t.Errorf("series %s = %v, want %v (known %v)", series.Name, value, got, ok)
-			}
-			if series.Counter == (series.Name == "in_flight" || series.Name == "connections") {
-				t.Errorf("series %s: counter %v", series.Name, series.Counter)
-			}
-			delete(want, series.Name)
-		}
-		if len(want) != 0 {
-			t.Errorf("Snapshot.All left out %v", want)
-		}
-		all := 0
-		for range cqlerr.Kinds() {
-			all++
-		}
-		if kinds != all {
-			t.Errorf("errors_by_kind yielded %d kinds, want %d", kinds, all)
-		}
+		want := fieldValues(t, &s, "LatencyP50", "LatencyP95", "LatencyP99")
+		metrics.SetSnapshotErrors(&s, cqlerr.KindTimeout, 7)
+		checkSeries(t, s.All(), want, s.ErrorsOf, "Snapshot")
 	})
 	t.Run("Host", func(t *testing.T) {
 		var h metrics.Host
 		want := fieldValues(t, &h)
-		for series, value := range h.All() {
-			if series.Name == "" || series.Help == "" || series.ByKind {
-				t.Errorf("series %+v", series)
-			}
-			got, ok := want[series.Name]
-			if !ok || got != value {
-				t.Errorf("series %s = %v, want %v (known %v)", series.Name, value, got, ok)
-			}
-			delete(want, series.Name)
-		}
-		if len(want) != 0 {
-			t.Errorf("Host.All left out %v", want)
-		}
+		metrics.SetHostErrors(&h, cqlerr.KindOverloaded, 9)
+		checkSeries(t, h.All(), want, h.ErrorsOf, "Host")
 	})
 	t.Run("Stop", func(t *testing.T) {
 		n := 0

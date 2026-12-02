@@ -36,7 +36,7 @@ func attemptHook(name string, log *[]string) observe.Hooks {
 	return observe.Hooks{
 		Attempt: func(ctx context.Context, start routing.AttemptStart) context.Context {
 			*log = append(*log, fmt.Sprintf("%s attempt %d parent=%v", name, start.Attempt, ctx.Value(ctxKey("span"))))
-			return nil
+			return ctx
 		},
 		AttemptEnd: func(_ context.Context, e routing.AttemptEvent) {
 			*log = append(*log, fmt.Sprintf("%s attempt end %d", name, e.Attempt))
@@ -130,6 +130,63 @@ func TestJoin(t *testing.T) {
 		want := []string{"a prepare S reprepare=true", "b prepare S reprepare=true", "b prepare end <nil> own=b", "a prepare end <nil> own=a"}
 		if !slices.Equal(log, want) {
 			t.Fatalf("calls\n%q\nwant\n%q", log, want)
+		}
+	})
+
+	t.Run("Skip", func(t *testing.T) {
+		// A start hook that returns nil skips its own end hook, and no
+		// other argument's.
+		var log []string
+		skipping := func(name string) observe.Hooks {
+			return observe.Hooks{
+				Request: func(ctx context.Context, start observe.RequestStart) context.Context {
+					log = append(log, fmt.Sprintf("%s skips %d", name, start.RequestID))
+					return nil
+				},
+				RequestEnd: func(context.Context, observe.RequestEvent) {
+					log = append(log, name+" end called")
+				},
+			}
+		}
+		endOnly := func(name string) observe.Hooks {
+			return observe.Hooks{RequestEnd: func(ctx context.Context, e observe.RequestEvent) {
+				log = append(log, fmt.Sprintf("%s end %d span=%v", name, e.RequestID, ctx.Value(ctxKey("span"))))
+			}}
+		}
+		startOnly := observe.Hooks{Request: func(context.Context, observe.RequestStart) context.Context {
+			log = append(log, "start-only skips")
+			return nil
+		}}
+		caller := context.WithValue(context.Background(), ctxKey("span"), "caller")
+		for _, tc := range []struct {
+			name   string
+			hooks  []observe.Hooks
+			nilCtx bool
+			want   []string
+		}{
+			{"Alone", []observe.Hooks{skipping("a")}, true, []string{"a skips 1"}},
+			{"WithEndOnly", []observe.Hooks{skipping("a"), endOnly("b")}, false, []string{"a skips 1", "b end 1 span=caller"}},
+			{"StartOnlyWithEndOnly", []observe.Hooks{startOnly, endOnly("b")}, false, []string{"start-only skips", "b end 1 span=caller"}},
+			{"WithStartHooks", []observe.Hooks{skipping("a"), requestHook("b", &log)}, false, []string{"a skips 1", "b start 1 parent=caller", "b end 1 own=b"}},
+			{"Last", []observe.Hooks{requestHook("b", &log), skipping("a")}, false, []string{"b start 1 parent=caller", "a skips 1", "b end 1 own=b"}},
+			{"All", []observe.Hooks{skipping("a"), skipping("b")}, false, []string{"a skips 1", "b skips 1"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				log = nil
+				o := observe.Join(tc.hooks...)
+				ctx := o.Request(caller, observe.RequestStart{RequestID: 1})
+				if (ctx == nil) != tc.nilCtx {
+					t.Fatalf("joined Request returned %v, want nil %v", ctx, tc.nilCtx)
+				}
+				// The driver skips the joined end hook on nil, as it does
+				// an argument's alone.
+				if ctx != nil && o.RequestEnd != nil {
+					o.RequestEnd(ctx, observe.RequestEvent{RequestStart: observe.RequestStart{RequestID: 1}})
+				}
+				if !slices.Equal(log, tc.want) {
+					t.Fatalf("calls\n%q\nwant\n%q", log, tc.want)
+				}
+			})
 		}
 	})
 

@@ -441,9 +441,9 @@ func TestObserverEventsCarryStartAndLocation(t *testing.T) {
 	var attemptEnd routing2.AttemptEvent
 	hooks := observe.Hooks{
 		RequestEnd: func(_ context.Context, e observe.RequestEvent) { ended, values = e, e.Values.Len() },
-		Attempt: func(_ context.Context, start routing2.AttemptStart) context.Context {
+		Attempt: func(ctx context.Context, start routing2.AttemptStart) context.Context {
 			attempt = start
-			return nil
+			return ctx
 		},
 		AttemptEnd: func(_ context.Context, e routing2.AttemptEvent) { attemptEnd = e },
 	}

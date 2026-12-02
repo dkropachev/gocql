@@ -39,11 +39,11 @@ func TestPrepareObserved(t *testing.T) {
 	var starts []observe.PrepareStart
 	var events []observe.PrepareEvent
 	hooks := observe.Hooks{
-		Prepare: func(_ context.Context, start observe.PrepareStart) context.Context {
+		Prepare: func(ctx context.Context, start observe.PrepareStart) context.Context {
 			mu.Lock()
 			starts = append(starts, start)
 			mu.Unlock()
-			return nil
+			return ctx
 		},
 		PrepareEnd: func(_ context.Context, e observe.PrepareEvent) {
 			mu.Lock()
