@@ -28,13 +28,13 @@ import (
 // so wrapping a *Builtin keeps its validation and latency tracking; its
 // Validate fails with a *cql.ValidationError when p or keep is nil, or p has
 // a configuration error, such as a NewPolicy given invalid options, so that
-// config.ConfigBuilder.Build and gocql.Session.CompileOptions reject it.
+// config.Builder.Build and gocql.Session.CompileOptions reject it.
 // Once p validates, Validate also fails, with Field "FilterHosts", when the
 // snapshot has hosts the session's host filter accepts and p uses, and keep
 // rejects every one of them: the policy would route nowhere. Connect fails
 // with that error for the session's default policy.
 //
-// FilterHosts differs from config.ConfigBuilder.WithHostFilter, the
+// FilterHosts differs from config.Builder.WithHostFilter, the
 // session's host filter: a host that filter rejects gets no connection at
 // all, is not used for the control connection or for schema agreement, and
 // does not count as eligible in any policy's Validate, while a host keep
@@ -149,7 +149,7 @@ func (f *filterHostsPolicy) Uses(m *metadata.Snapshot, h metadata.HostSnapshot) 
 // Learner and HostSelector, as FilterHosts, Prefer and Concat do. Its zero
 // value wraps no policy. Its Validate fails with a *cql.ValidationError when
 // Policy is nil or has a configuration error, such as a NewPolicy given
-// invalid options, and config.ConfigBuilder.Build and
+// invalid options, and config.Builder.Build and
 // gocql.Session.CompileOptions reject a policy that embeds such a Forward,
 // even one that overrides Validate.
 type Forward struct {

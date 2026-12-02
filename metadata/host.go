@@ -15,7 +15,7 @@ import (
 // The driver fills it; its zero value is empty.
 type HostSnapshot struct {
 	// Address is the address and port the driver connects to, after
-	// config.ConfigBuilder.WithAddressTranslator and client routes, or the
+	// config.Builder.WithAddressTranslator and client routes, or the
 	// zero AddrPort for a host reached over a Unix socket.
 	Address netip.AddrPort
 	// RPCAddress is the address and port the host advertises for CQL

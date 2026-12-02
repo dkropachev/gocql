@@ -16,7 +16,7 @@ import (
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 )
 
-// staticTLS is the source ConfigBuilder.WithTLS makes.
+// staticTLS is the source Builder.WithTLS makes.
 type staticTLS struct{ config *tls.Config }
 
 func (s staticTLS) TLSConfig() *tls.Config { return s.config }
@@ -43,7 +43,7 @@ type TLSFiles struct {
 // concurrent use.
 //
 // Start one with NewTLSFileSource. A zero TLSFileSource names no files: its
-// TLSConfig returns nil, so ConfigBuilder.Build rejects it with a
+// TLSConfig returns nil, so Builder.Build rejects it with a
 // cql.ValidationError, and Reload returns one.
 type TLSFileSource struct {
 	current atomic.Pointer[tls.Config]
@@ -67,7 +67,7 @@ var _ endpoint.ReportingTLSSource = (*TLSFileSource)(nil)
 
 // LoadTLSFiles loads files once over a copy of base, or over TLS 1.2+
 // defaults when base is nil, and returns the result for
-// ConfigBuilder.WithTLS: the certificate and key replace Certificates and
+// Builder.WithTLS: the certificate and key replace Certificates and
 // the CA file replaces RootCAs. Verification is as for WithTLS: unless base
 // names a ServerName, each connection verifies the node's IP address. It
 // fails with a cql.ValidationError if the files cannot be loaded. Use

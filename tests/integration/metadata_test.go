@@ -52,7 +52,7 @@ func TestMetadata(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		contactPoints := getClusterHosts()
-		cfg := createV2Cluster(func(c *config.ConfigBuilder) {
+		cfg := createV2Cluster(func(c *config.Builder) {
 			c.WithDiscovery(false).WithPool(config.PerHost{Connections: 1})
 		})
 		s, err := gocql.Connect(ctx, mustBuild(t, cfg))
@@ -289,7 +289,7 @@ func TestMetadata(t *testing.T) {
 			}
 			fixture := &incompletePeerDialer{}
 			// TLS is never set here: the test skips under -runssl above.
-			cfg := createV2ClusterWithout(fixtureProtocol|fixtureCompression, func(c *config.ConfigBuilder) {
+			cfg := createV2ClusterWithout(fixtureProtocol|fixtureCompression, func(c *config.Builder) {
 				c.WithCompression(config.NoCompression).WithDialer(fixture)
 			})
 			session, err := gocql.Connect(context.Background(), mustBuild(t, cfg))

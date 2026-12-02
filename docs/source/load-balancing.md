@@ -1,7 +1,7 @@
 # Routing
 
 Set `execopt.Options.RoutingPolicy` to a typed `routing.Policy`, in the session's
-execution defaults (`config.ConfigBuilder.WithDefaults`), or in the options
+execution defaults (`config.Builder.WithDefaults`), or in the options
 of some executions to route them by another policy while their other
 settings stay the session's. The default is token-aware and
 leader-aware with shuffled replicas, and a nil `RoutingPolicy` keeps it.
@@ -10,7 +10,7 @@ datacenter/rack preference, remote fallback, latency ordering, and turns off
 token awareness (`NoTokenAware`), replica shuffling (`FixedReplicaOrder`) or
 leader-aware routing (`NoLeaderAware`). The zero `routing.Options` is the
 default policy. Invalid options, such as a negative `Remote.MaxHostsPerDC`,
-fail `ConfigBuilder.Build` and `Session.CompileOptions` with a
+fail `Builder.Build` and `Session.CompileOptions` with a
 `cql.ValidationError` whose `Field` names the option
 (`Options.Remote.MaxHostsPerDC`, `Options.Latency.ExclusionThreshold`), and
 so does the policy's `Validate`, also when a combinator or a
@@ -25,7 +25,7 @@ host/shard target.
 
 ## Local datacenter
 
-`config.ConfigBuilder.WithLocalDatacenter(dc)` sets the session's local
+`config.Builder.WithLocalDatacenter(dc)` sets the session's local
 datacenter, and `WithLocalRack(rack)` optionally its rack. Every built-in policy whose `routing.Options`
 name no `Datacenter` of their own takes it: the session's default, and any
 an execution sets. Such a policy prefers
@@ -88,7 +88,7 @@ it wraps uses, fails `Connect` with its validation error; a policy that
 validates but uses no host fails it too, with `Field`
 `WithDefaults.RoutingPolicy`.
 
-The host filter (`config.ConfigBuilder.WithHostFilter`) and `FilterHosts`
+The host filter (`config.Builder.WithHostFilter`) and `FilterHosts`
 differ in reach. A host the host filter rejects gets no connection at all:
 not for requests, not for the control connection, and not for schema
 agreement, and no policy's `Validate` counts it as eligible. A host a
@@ -129,7 +129,7 @@ and a `FallbackFunc` to `Policy`. A `PickFunc` that ranges over
 `routing.ReplicaRoutes`, which allocates nothing, serves most requests
 without building a plan, as the built-in policy does; `FallbackFunc` builds
 the plan only when the picked route fails. A nil `PickFunc` returns false,
-and a nil `FallbackFunc` fails `Validate`, and so `ConfigBuilder.Build`,
+and a nil `FallbackFunc` fails `Validate`, and so `Builder.Build`,
 with a `cql.ValidationError`.
 
 ```go
@@ -264,7 +264,7 @@ errors, joined, only when none does. A combinator given a nil policy or
 function, or wrapping a policy with a configuration error, such as a
 `routing.NewPolicy` given invalid options, fails `Validate` with a
 `cql.ValidationError`, whatever its other policies, so
-`config.ConfigBuilder.Build` and `Session.CompileOptions` reject it before
+`config.Builder.Build` and `Session.CompileOptions` reject it before
 any request. Excluding hosts is `FilterHosts`'s job:
 
 ```go
@@ -333,7 +333,7 @@ keep the replicas' order and do not rotate the hosts.
 
 - With `NoTokenAware`, or without a token, a plan has no replicas and starts
   with the hosts.
-- A host the host filter (`config.ConfigBuilder.WithHostFilter`) skips is in
+- A host the host filter (`config.Builder.WithHostFilter`) skips is in
   no plan, a `SingleTarget` one included, and does not count for `Validate`.
 - With `Latency.Enabled`, a host measured much slower than the fastest is
   tried after every other host until `RetryPeriod` passes.
@@ -359,7 +359,7 @@ hosts. A snapshot keeps its own tablets regardless: `Snapshot.Replicas`,
 `TokenRanges` and `routing.ReplicaPlan` on a snapshot the application holds
 still answer from them.
 
-`config.ConfigBuilder.WithPartitioner(name, partitioner)` maps a partitioner
+`config.Builder.WithPartitioner(name, partitioner)` maps a partitioner
 class name to a `routing.TokenPartitioner`, next to the built-in
 `routing.Murmur3Partitioner()` and `routing.CDCPartitioner()`.
 `PartitionKey.ForEach` streams canonical encoded components without
@@ -464,7 +464,7 @@ forward to its `Policy` when it implements `Validator`, `Learner` and
 `HostSelector`, as the combinators do. A `Forward` with a nil `Policy`, or
 one whose `Policy` has a configuration error, such as a
 `routing.NewPolicy` given invalid options, fails `Validate`, and
-`ConfigBuilder.Build`, with a `cql.ValidationError`. For the
+`Builder.Build`, with a `cql.ValidationError`. For the
 `*routing.Builtin` that `routing.NewPolicy` returns, embedding the
 `*routing.Builtin` itself does the same.
 

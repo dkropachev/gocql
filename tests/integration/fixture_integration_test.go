@@ -35,7 +35,7 @@ func cleanupNamespaces(t *testing.T, allowed []string) {
 		selected[name] = true
 	}
 	matches := func(name string) bool { return owns(name) && (allowed == nil || selected[name]) }
-	cfg := createV2Cluster(func(c *config.ConfigBuilder) {
+	cfg := createV2Cluster(func(c *config.Builder) {
 		c.WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindSchema, event.KindTopology, event.KindStatus}}).
 			WithSchemaChange(config.SchemaChange{Wait: config.SchemaChangeWaitNone})
 	})

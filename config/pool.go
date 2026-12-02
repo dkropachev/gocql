@@ -12,7 +12,7 @@ import (
 )
 
 // Pool is how many connections a session keeps to each node, as
-// ConfigBuilder.WithPool sets: PerShard or PerHost. No other type
+// Builder.WithPool sets: PerShard or PerHost. No other type
 // implements it.
 type Pool interface {
 	pool()

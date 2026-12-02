@@ -20,7 +20,7 @@ func v2SchemaRoutingName(t testing.TB) string {
 	return testKeyspaceName(t, strings.ReplaceAll(cql.NewRandomUUID().String(), "-", ""))
 }
 
-func v2ConfigureRouting(t testing.TB, cfg *config.ConfigBuilder, options routing.Options) routing.Policy {
+func v2ConfigureRouting(t testing.TB, cfg *config.Builder, options routing.Options) routing.Policy {
 	t.Helper()
 	policy := routing.NewPolicy(options)
 	editDefaults(cfg, func(o *execopt.Options) { o.RoutingPolicy = policy })

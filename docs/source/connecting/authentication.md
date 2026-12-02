@@ -1,7 +1,7 @@
 # Authentication
 
 Call `WithAuth(auth.Password(username, password))` (package
-`github.com/scylladb/gocql/v2/auth`) on the `ConfigBuilder`. Name the
+`github.com/scylladb/gocql/v2/auth`) on the `Builder`. Name the
 authenticator classes the credentials may go to after the password, and a
 server that asks for another class fails the connection before they are sent:
 

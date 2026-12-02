@@ -315,7 +315,7 @@ func (s *Core) connectControlOnce() ([]*implEndpoint.HostInfo, error) {
 }
 
 // connectControlRetrying opens the control connection, asking policy for
-// the delay before each new attempt (config.ConfigBuilder.WithConnectRetry).
+// the delay before each new attempt (config.Builder.WithConnectRetry).
 // Each attempt resolves the contact points again, and failing to resolve any
 // is retried like failing to dial them. An error no retry can fix, rejected
 // credentials or a configuration the cluster refuses, ends the attempts at

@@ -66,7 +66,7 @@ func (f DialerFunc) DialContext(ctx context.Context, target DialTarget) (net.Con
 
 // DefaultDialer opens the selected target with Go's network dialer, with TCP
 // keepalive off. It is the dialer a session uses without
-// config.ConfigBuilder.WithDialer, and a custom dialer may wrap it. The dial
+// config.Builder.WithDialer, and a custom dialer may wrap it. The dial
 // is bounded by its context, which the session gives the connect timeout; the
 // session sets TCP keepalive and the other socket options on the connection
 // afterwards. It also supports Unix targets; TCP source selection is never

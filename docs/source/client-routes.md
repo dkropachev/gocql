@@ -1,6 +1,6 @@
 # Client routes
 
-`config.ConfigBuilder.WithClientRoutes` takes one `config.ClientRoute` per
+`config.Builder.WithClientRoutes` takes one `config.ClientRoute` per
 client connection ID; a non-empty `Hostname` is dialed instead of the address
 the cluster publishes for it. `Hostname` is a bare DNS name or IP address:
 the port comes from the route, and `Build` rejects a `Hostname` with a port,
@@ -38,7 +38,7 @@ Client routes turn advanced shard awareness off by default, because a proxy in
 front of them commonly rewrites the source port that picks the shard. When
 every route endpoint forwards to ScyllaDB's Proxy Protocol v2 shard-aware
 listener and passes the client's source port, turn it on with
-`ConfigBuilder.WithPool(config.PerShard{ShardAwarePort: cql.Some(true)})`;
+`Builder.WithPool(config.PerShard{ShardAwarePort: cql.Some(true)})`;
 `PerShard.SourcePorts` picks the source ports. Off, shard-aware routing still
 works: the pool keeps dialing the regular port until every shard has a
 connection.

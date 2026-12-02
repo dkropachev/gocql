@@ -17,7 +17,7 @@ checked.
 A session is opened for one dialect, a value the caller passes to
 `config.New` (`config/dialect.go`): `ScyllaV4`, `CassandraV4` or
 `CassandraV5`. A dialect sets two things in the settings, at
-`ConfigBuilder.Build` and never again (`settings.DialectSpec` maps each
+`Builder.Build` and never again (`settings.DialectSpec` maps each
 dialect to them):
 
 - **Protocol version** (`settings.Config.Protocol`). Every connection speaks
@@ -68,16 +68,16 @@ when the server reports it, is a documented no-op on the other dialect.
 
 | Feature | Supported by | On another dialect | Where |
 |---|---|---|---|
-| `config.ConfigBuilder.WithClientRoutes` | ScyllaV4 | `ConfigBuilder.Build` fails | `settings.Config.Validate` |
-| `config.Metadata.ServerTimeout`, positive (`USING TIMEOUT`) | ScyllaV4 | `ConfigBuilder.Build` fails; zero is accepted | `settings.Config.Validate`; `internal/transport/metadata_execution.go` still rejects it per query for a `ServerAny` session |
+| `config.Builder.WithClientRoutes` | ScyllaV4 | `Builder.Build` fails | `settings.Config.Validate` |
+| `config.Metadata.ServerTimeout`, positive (`USING TIMEOUT`) | ScyllaV4 | `Builder.Build` fails; zero is accepted | `settings.Config.Validate`; `internal/transport/metadata_execution.go` still rejects it per query for a `ServerAny` session |
 | `execopt.Options.Target` with a `ShardID` | ScyllaV4 | `Session.CompileOptions` fails | `checkDialectOptions` in `NewCompiledOptions` and `admit` (`internal/session`) |
 | `execopt.Options.Now` | CassandraV5 | As a shard | As a shard |
 | Shard awareness: `config.PerShard` `Connections`, `MaxExcess` | ScyllaV4 | Apply per node: a Cassandra node counts as one shard | Pool |
 | Shard-aware port: `config.PerShard.ShardAwarePort` | ScyllaV4 | No-op: Cassandra has no shard-aware port | Pool |
-| `config.PerShard.SourcePorts` | ScyllaV4 | `ConfigBuilder.Build` fails | `applyPool` (`config/pool.go`) |
+| `config.PerShard.SourcePorts` | ScyllaV4 | `Builder.Build` fails | `applyPool` (`config/pool.go`) |
 | Tablet routing, `routing.Options.NoLeaderAware`, `metadata.Replication.TabletBased`, `InitialTablets` and `Consistency` (`metadata.ConsistencyGlobal`; unset on Cassandra) | ScyllaV4 | No-op: Cassandra sends no tablet hints and has no tablet keyspaces | `internal/tablets` |
 | LWT routing (conditional and SERIAL statements keep replica order, unshuffled) | Both | Not dialect-only: ScyllaDB marks conditional statements in prepared metadata, and on Cassandra the driver infers it from the CQL | `internal/routing/policy.go` |
-| `routing.CDCPartitioner()`, `config.ConfigBuilder.WithPartitioner` | ScyllaV4 for CDC log tables | No-op: chosen by a table's partitioner class, which no Cassandra table names | Metadata |
+| `routing.CDCPartitioner()`, `config.Builder.WithPartitioner` | ScyllaV4 for CDC log tables | No-op: chosen by a table's partitioner class, which no Cassandra table names | Metadata |
 | `cqlerr.RateLimitReachedError` | ScyllaV4 | Never returned: Cassandra does not send it | Error parsing |
 | `event.KindClientRoute` events | ScyllaV4 | Never delivered | Events |
 | Shard and shard-aware port outputs (`endpoint.DialTarget.ShardID`, `endpoint.Peer.ShardAwarePort`, `endpoint.ConvictionEvent.ShardID`, `metadata.HostSnapshot.Shards` and `ShardingIgnoreMSB`, `metadata.Route.ShardID`, `routing.Info.ShardID` when no option sets it, `cqlerr.AttemptFailure.ShardID`, `cqlerr.ErrScyllaSourcePortAlreadyInUse`) | ScyllaV4 | Unset, zero or never returned; `metadata.Route.ShardOf` returns shard 0, since a Cassandra node counts as one shard | Pool and metadata |

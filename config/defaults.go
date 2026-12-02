@@ -44,7 +44,7 @@ import (
 // and a retry.FixedSpeculation whose After is not positive fail with their
 // own errors. The options are copied; policies and the sampler stay shared
 // and must be safe for concurrent use.
-func (b *ConfigBuilder) WithDefaults(o execopt.Options) *ConfigBuilder {
+func (b *Builder) WithDefaults(o execopt.Options) *Builder {
 	b.defaults = o
 	return b
 }
@@ -57,21 +57,36 @@ func (b *ConfigBuilder) WithDefaults(o execopt.Options) *ConfigBuilder {
 // writes, which only their own mark or execopt.Options.Idempotent makes
 // idempotent; false leaves each statement's own mark. A call's
 // execopt.Options.Idempotent, when set, overrides both. Default false.
-func (b *ConfigBuilder) WithDefaultIdempotence(on bool) *ConfigBuilder {
+func (b *Builder) WithDefaultIdempotence(on bool) *Builder {
 	b.idempotent = on
 	return b
 }
 
 // Defaults returns the execution defaults of c, as gocql.Session.Defaults
 // does for a session connected with c: the options WithDefaults chose laid
-// over the driver's defaults, every field that can be a default set. Pass
-// them, changed, to WithDefaults to derive another configuration's
-// defaults. The zero Config returns the driver's defaults.
+// over the driver's defaults, every field that can be a default set but
+// Idempotent, which DefaultIdempotence reports. Pass them, changed, to
+// WithDefaults, and DefaultIdempotence to WithDefaultIdempotence, to derive
+// another configuration:
+//
+//	b := config.New(config.ScyllaV4, "10.0.0.2").
+//		WithDefaults(a.Defaults()).
+//		WithDefaultIdempotence(a.DefaultIdempotence())
+//
+// The zero Config returns the driver's defaults.
 func (c Config) Defaults() execopt.Options {
 	if c.settings == nil || c.settings.DefaultProfile == nil {
 		return defaultsOf(implSettings.DefaultConfig().DefaultProfile)
 	}
 	return defaultsOf(c.settings.DefaultProfile)
+}
+
+// DefaultIdempotence reports whether the session's ordinary statements are
+// idempotent by default (WithDefaultIdempotence), which Defaults leaves
+// out. It is false for the zero Config. gocql.Session.DefaultIdempotence
+// reports the same for the session the Config opened.
+func (c Config) DefaultIdempotence() bool {
+	return c.settings != nil && c.settings.DefaultProfile != nil && c.settings.DefaultProfile.Idempotent
 }
 
 // defaultsProfile returns o laid over the driver's defaults, or the

@@ -52,7 +52,7 @@ func (failingValidator) TLSConfig() *tls.Config                         { return
 // the error is a ValidationError already.
 func TestBuildValidatesPlugins(t *testing.T) {
 	bad := failingValidator{err: errors.New("broken plugin")}
-	for setter, b := range map[string]*ConfigBuilder{
+	for setter, b := range map[string]*Builder{
 		"WithAddressTranslator": New(ScyllaV4, "h").WithAddressTranslator(bad),
 		"WithDialer":            New(ScyllaV4, "h").WithDialer(bad),
 		"WithResolver":          New(ScyllaV4, "h").WithResolver(bad),

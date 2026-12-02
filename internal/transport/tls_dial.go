@@ -353,8 +353,8 @@ func (d *InternalV2TLSHostDialer) raw(ctx context.Context, target endpoint.DialT
 // InternalApplyV2SocketOptions applies the socket options to a raw
 // connection. It finds each control on the connection or on the connections
 // it wraps, through an Unwrap() net.Conn method. A default the connection
-// cannot apply is skipped; an option a setter chose fails with an
-// UnsupportedSettingError.
+// cannot apply is skipped, also when a setter chose it; an option a setter
+// set to another value fails with an UnsupportedSettingError.
 func InternalApplyV2SocketOptions(c net.Conn, config connectivity.Config, network string) error {
 	if network == "unix" || network == "unixpacket" {
 		return nil
@@ -367,14 +367,14 @@ func InternalApplyV2SocketOptions(c net.Conn, config connectivity.Config, networ
 		if err := noDelay.SetNoDelay(config.NoDelay); err != nil {
 			return err
 		}
-	} else if chosen(connectivity.SocketNoDelay) {
+	} else if chosen(connectivity.SocketNoDelay) && !config.NoDelay {
 		return unsupported("Socket.Nagle")
 	}
 	if keepalive, ok := socketControl[interface{ SetKeepAlive(bool) error }](c); ok {
 		if err := keepalive.SetKeepAlive(config.SocketKeepalive > 0); err != nil {
 			return err
 		}
-	} else if chosen(connectivity.SocketKeepalive) || config.SocketKeepalive > 0 {
+	} else if config.SocketKeepalive > 0 {
 		return unsupported("Socket.Keepalive")
 	}
 	if config.SocketKeepalive > 0 {

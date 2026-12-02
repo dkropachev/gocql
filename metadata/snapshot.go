@@ -468,7 +468,7 @@ func (s *Snapshot) PartitionReplicas(keyspace, table string, key ...cql.Value) (
 // hold is a validation error that wraps cqlerr.ErrNoKeyspace or
 // cqlerr.ErrNoTable, and so is a key of the wrong arity or type, or a null
 // component. Tokens are int64: the built-in partitioners are Murmur3 and
-// ScyllaDB's CDC partitioner, and config.ConfigBuilder.WithPartitioner adds
+// ScyllaDB's CDC partitioner, and config.Builder.WithPartitioner adds
 // others with int64 tokens.
 func (s *Snapshot) Token(keyspace, table string, key ...cql.Value) (int64, error) {
 	if s.empty() {
@@ -535,7 +535,7 @@ func (s *Snapshot) TokenRanges(keyspace, table string) (ranges []TokenRange, com
 }
 
 // Locality returns the session's local datacenter and rack, each empty when
-// the session has none: as config.ConfigBuilder.WithLocalDatacenter and
+// the session has none: as config.Builder.WithLocalDatacenter and
 // WithLocalRack set them; else the routing.Options.Datacenter and Rack of
 // the session's default routing policy, a routing.NewPolicy given as is or
 // wrapped; else the datacenter Connect inferred from the contact points or

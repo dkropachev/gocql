@@ -65,13 +65,13 @@ type Cluster struct {
 	// tablet keyspace.
 	Tablets map[Table][]metadata.TokenRange
 	// LocalDatacenter and LocalRack are the session's locality, as
-	// config.ConfigBuilder.WithLocalDatacenter and WithLocalRack set them,
+	// config.Builder.WithLocalDatacenter and WithLocalRack set them,
 	// which metadata.Snapshot.Locality returns. A built-in policy without a
 	// datacenter of its own prefers them.
 	LocalDatacenter, LocalRack string
 	// Partitioners holds token partitioners by partitioner class name, next
 	// to the built-in Murmur3 and CDC ones, as
-	// config.ConfigBuilder.WithPartitioner registers them; a built-in name
+	// config.Builder.WithPartitioner registers them; a built-in name
 	// is replaced. A table whose Options.Partitioner names one computes its
 	// tokens with it.
 	Partitioners map[string]routing.TokenPartitioner

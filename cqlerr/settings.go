@@ -9,7 +9,7 @@ import "errors"
 // its server cannot honor. The driver returns it filled in; its zero value is
 // an error without detail. It matches errors.ErrUnsupported.
 //
-// A setter or option that the dialect rejects, at config.ConfigBuilder.Build,
+// A setter or option that the dialect rejects, at config.Builder.Build,
 // gocql.Session.CompileOptions or an execution, fails with a
 // *cql.ValidationError whose Field names it, wrapping this error. A setting
 // only a host can refuse, found when Connect dials it or opens its session,
@@ -20,7 +20,7 @@ import "errors"
 // *cql.ValidationError covers only the first, and the argument mistakes
 // that are not unsupported settings.
 type UnsupportedSettingError struct {
-	// Setting names what to change: the config.ConfigBuilder setter that
+	// Setting names what to change: the config.Builder setter that
 	// chose the setting, such as "WithCompression" ("New" for the
 	// dialect), or the execopt.Options field, such as "Now".
 	Setting string

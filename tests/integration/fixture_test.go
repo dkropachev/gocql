@@ -42,7 +42,7 @@ func TestFixture(t *testing.T) {
 			t.Fatal("valid client certificate rejected", err)
 		}
 		accepted.Close()
-		cfg := createV2ClusterWithout(fixtureTLS, func(c *config.ConfigBuilder) {
+		cfg := createV2ClusterWithout(fixtureTLS, func(c *config.Builder) {
 			noCertificate := fixtureClientTLS()
 			noCertificate.Certificates = nil
 			c.WithTLS(config.TLS{Config: fixtureTLSConfig(noCertificate)})
@@ -82,7 +82,7 @@ func TestFixture(t *testing.T) {
 	// This verifies the helpers' ownership and cardinality contract against a real
 	// server, including the second page fetched after the helper returns its cursor.
 	t.Run("Helpers", func(t *testing.T) {
-		session := createV2Session(t, func(cfg *config.ConfigBuilder) {
+		session := createV2Session(t, func(cfg *config.Builder) {
 			editDefaults(cfg, func(o *execopt.Options) { o.PageSize = 1 })
 		})
 		defer session.Close()

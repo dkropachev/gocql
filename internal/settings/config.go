@@ -187,7 +187,7 @@ func (c ClientTimestamps) Mode() TimestampMode { return c.mode }
 func (c ClientTimestamps) Generator() func() (int64, bool) { return c.next }
 
 // Validate checks the final settings. A cql.ValidationError names, in its
-// Field, the config.ConfigBuilder setter that chose the invalid value, and
+// Field, the config.Builder setter that chose the invalid value, and
 // says the limit it broke.
 func (config Config) Validate() error {
 	path, err := config.UnixContact()

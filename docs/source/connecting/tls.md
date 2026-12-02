@@ -1,6 +1,6 @@
 # TLS
 
-`config.ConfigBuilder.WithTLS` takes a `config.TLS`, which holds every TLS
+`config.Builder.WithTLS` takes a `config.TLS`, which holds every TLS
 setting: the configuration, as a fixed `Config` or a `Source` that can change,
 and the per-node `Identity`, `Port` and `Fallback` described below. Set exactly
 one of `Config` and `Source`; the zero `TLS` is plaintext, and each call

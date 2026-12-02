@@ -103,7 +103,7 @@ type ValidationError struct {
 	// diagnostic text, which may change between releases, except where a
 	// doc names the value an error carries, such as "consistency" for
 	// ParseConsistency or a config setter's name, such as "WithPool", for
-	// config.ConfigBuilder.Build; match only on those.
+	// config.Builder.Build; match only on those.
 	Field string
 }
 
@@ -126,7 +126,7 @@ func (e *ValidationError) Unwrap() error { return e.Err }
 // Validator is implemented by a value plugged into a configuration that can
 // tell it is wrong before it is used: an auth.Provider, endpoint.Translator,
 // endpoint.Dialer, endpoint.Resolver, endpoint.ReconnectPolicy,
-// endpoint.ConvictionPolicy or endpoint.TLSSource. config.ConfigBuilder.Build
+// endpoint.ConvictionPolicy or endpoint.TLSSource. config.Builder.Build
 // calls Validate once on each such value it holds and fails with its error,
 // as a *ValidationError whose Field names the setter, such as "WithAuth" or
 // "WithAddressTranslator", unless the error is a *ValidationError already.

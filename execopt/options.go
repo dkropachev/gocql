@@ -7,7 +7,7 @@
 // # Which setting wins
 //
 // A request starts from the session's execution defaults
-// (config.ConfigBuilder.WithDefaults, laid over the driver's defaults by
+// (config.Builder.WithDefaults, laid over the driver's defaults by
 // this rule), and each Options field that is set overrides the matching
 // default: a cql.Option whose Set
 // is true, a non-nil Retry, Speculation, RoutingPolicy or CQLTraceSampler, a
@@ -15,7 +15,7 @@
 // unset keeps the session's value, so options never reset a setting they do
 // not name. Idempotent, when set, overrides the statement's
 // cql.Statement.Idempotent and the session's default idempotence
-// (config.ConfigBuilder.WithDefaultIdempotence).
+// (config.Builder.WithDefaultIdempotence).
 //
 // The options of a call to a view made by gocql.Prepared.With are laid over
 // the view's defaults by the same rule, field by field, before they are laid
@@ -124,13 +124,13 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	Prefetch cql.Option[bool]
 	// Idempotent, when set, replaces the statement's cql.Statement.Idempotent
 	// and the session's default idempotence
-	// (config.ConfigBuilder.WithDefaultIdempotence) for the execution:
+	// (config.Builder.WithDefaultIdempotence) for the execution:
 	// cql.Some(true) marks it safe to run more than once, a conditional
 	// statement included, and cql.Some(false) marks it unsafe. Unset, an
 	// execution is idempotent when its statement is, or when the session's
 	// default is and it is an ordinary statement, and a batch when every
 	// member is or the default is. It is not a session default: Build
-	// rejects it in config.ConfigBuilder.WithDefaults.
+	// rejects it in config.Builder.WithDefaults.
 	Idempotent cql.Option[bool]
 	// Now, when set, is the server's current time for the execution, which
 	// decides TTL and expiry; it is sent in whole seconds since the Unix
@@ -201,7 +201,7 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	Retry retry.Policy
 	// RoutingPolicy replaces the default routing policy for the execution; nil
 	// keeps it. The driver's default is routing.NewPolicy(routing.Options{}),
-	// token-aware and preferring config.ConfigBuilder.WithLocalDatacenter.
+	// token-aware and preferring config.Builder.WithLocalDatacenter.
 	// A routing.NewPolicy built with invalid options fails
 	// Session.CompileOptions with its error. Target, when set, still pins
 	// the request without consulting it. The session opens pools only for
@@ -220,7 +220,7 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// a Prepared.With view whose statement cannot fails its calls.
 	Speculation retry.SpeculationPolicy
 	// Hooks observe the execution as well as the session's hooks
-	// (config.ConfigBuilder.WithHooks), joined after them as observe.Join
+	// (config.Builder.WithHooks), joined after them as observe.Join
 	// joins them: each start hook calls the session's first, then this
 	// one's, each end hook this one's first, and the context this Request
 	// hook receives is the one the session's returned. The zero Hooks adds
@@ -228,7 +228,7 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// SessionHooks to cql.Some(false) too.
 	Hooks observe.Hooks
 	// SessionHooks, set false, leaves the session's hooks
-	// (config.ConfigBuilder.WithHooks) out of the execution, so Hooks
+	// (config.Builder.WithHooks) out of the execution, so Hooks
 	// alone observe it, or nothing does when Hooks is the zero Hooks.
 	// Set true, it keeps them in, for a call on a view whose defaults leave
 	// them out. Unset keeps them, or what the view chose.

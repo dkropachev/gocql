@@ -4,7 +4,7 @@
 // Package config builds the configuration of a gocql session, its
 // execution defaults included.
 //
-// New starts a ConfigBuilder for a Dialect and a set of contact points; its
+// New starts a Builder for a Dialect and a set of contact points; its
 // With methods choose settings and Build validates them, against the dialect
 // too, into an immutable Config, which gocql.Connect opens a session with:
 //
@@ -14,7 +14,7 @@
 //		Build()
 //	session, err := gocql.Connect(ctx, cfg)
 //
-// ConfigBuilder.WithDefaults sets the session's execution defaults as an
+// Builder.WithDefaults sets the session's execution defaults as an
 // execopt.Options; the execopt.Options of an execution override them field
 // by field. WithTLS encrypts connections with a fixed
 // tls.Config (TLS.Config) or an endpoint.TLSSource (TLS.Source) such as
@@ -27,7 +27,7 @@
 // overriding the first:
 //
 //  1. The session's execution defaults: the options
-//     ConfigBuilder.WithDefaults chose laid over the driver's defaults;
+//     Builder.WithDefaults chose laid over the driver's defaults;
 //     Config.Defaults returns them.
 //  2. Each execopt.Options field that is set overrides the matching
 //     default: a cql.Option whose Set is true, such as SerialConsistency,

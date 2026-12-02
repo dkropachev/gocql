@@ -2,10 +2,10 @@
 
 A retry policy, the `Retry` of `execopt.Options`, is a `retry.Policy`: `Decide(retry.Attempt) retry.Decision`.
 The driver's default is `retry.Safe{MaxAttempts: 3}`; set another for the
-session with `config.ConfigBuilder.WithDefaults`, and read it back with
+session with `config.Builder.WithDefaults`, and read it back with
 `Session.Defaults`. `retry.Attempt` carries the failed attempt's error
 (`Err`), its 1-based number (`Attempt`), idempotence (`Idempotent`: the
-statement's or the session's default, `config.ConfigBuilder.WithDefaultIdempotence`,
+statement's or the session's default, `config.Builder.WithDefaultIdempotence`,
 or `execopt.Options.Idempotent` when set), its
 `Consistency`, the request's `Routing`: its `Keyspace` and `Table`, when
 known, its token and its `StatementKind` (`cql.ConditionalStatement` when it

@@ -309,7 +309,7 @@ if connect, ok := errors.AsType[*cqlerr.ConnectError](err); ok {
 }
 ```
 
-An invalid configuration fails `config.ConfigBuilder.Build`,
+An invalid configuration fails `config.Builder.Build`,
 `Session.CompileOptions` or `Prepare` with a `*cql.ValidationError` whose
 `Field` names the setter or option: `errors.As` for `*cql.ValidationError`
 covers the argument mistakes those calls catch. A setting the

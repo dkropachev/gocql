@@ -218,7 +218,7 @@ type ExecutionError struct {
 	Attempts []AttemptFailure
 	// Statement is the CQL text of the request's statement, or of a batch's
 	// first statement, when the session was configured with
-	// config.ConfigBuilder.WithErrorStatementText; it is empty otherwise.
+	// config.Builder.WithErrorStatementText; it is empty otherwise.
 	// Text over that setting's limit is cut to it and "..." is appended.
 	// It never holds bound values, but it does hold literals written into
 	// the CQL text.

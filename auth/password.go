@@ -30,7 +30,7 @@ type passwordAuth struct {
 // no AllowedAuthenticators. Classes are compared exactly. An empty
 // username, or credentials that contain NUL, cannot be sent, and an empty or
 // blank allowed class, such as an unset environment variable, matches no
-// server: config.ConfigBuilder.Build rejects them through Validate, a
+// server: config.Builder.Build rejects them through Validate, a
 // cql.Validator method. When allowed
 // is not empty, a server that names a class outside it fails the connection
 // with an error wrapping ErrNotAllowed.
@@ -85,7 +85,7 @@ type passwordFuncAuth struct {
 // already open keep the credentials they authenticated with. An error from
 // get fails the connection, wrapped; an empty username, or credentials that
 // contain NUL, fail it with a cql.ValidationError, which also ends
-// config.ConfigBuilder.WithConnectRetry's retries. allowed, and a connection
+// config.Builder.WithConnectRetry's retries. allowed, and a connection
 // that fell back from TLS to plaintext, work as for Password, and get is not
 // called for a connection they refuse. Build rejects a nil get, and an empty or blank allowed class.
 //

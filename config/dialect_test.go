@@ -77,16 +77,16 @@ func TestScyllaOnlySettings(t *testing.T) {
 	route := ClientRoute{ConnectionID: "c1", Hostname: "a.example"}
 	for name, tc := range map[string]struct {
 		setting string
-		choose  func(*ConfigBuilder) *ConfigBuilder
+		choose  func(*Builder) *Builder
 	}{
-		"ClientRoutes": {"WithClientRoutes", func(b *ConfigBuilder) *ConfigBuilder { return b.WithClientRoutes(route) }},
-		"MetadataServerTimeout": {"WithMetadata", func(b *ConfigBuilder) *ConfigBuilder {
+		"ClientRoutes": {"WithClientRoutes", func(b *Builder) *Builder { return b.WithClientRoutes(route) }},
+		"MetadataServerTimeout": {"WithMetadata", func(b *Builder) *Builder {
 			return b.WithMetadata(Metadata{ServerTimeout: cql.Some(time.Second)})
 		}},
-		"ShardAwareSourcePorts": {"WithPool", func(b *ConfigBuilder) *ConfigBuilder {
+		"ShardAwareSourcePorts": {"WithPool", func(b *Builder) *Builder {
 			return b.WithPool(PerShard{SourcePorts: PortRange{First: 50000, Last: 60000}})
 		}},
-		"ShardAwarePort": {"WithPool", func(b *ConfigBuilder) *ConfigBuilder {
+		"ShardAwarePort": {"WithPool", func(b *Builder) *Builder {
 			return b.WithPool(PerShard{ShardAwarePort: cql.Some(true)})
 		}},
 	} {

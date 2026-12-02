@@ -806,7 +806,7 @@ methods on the type that owns them (`Session.Prepare`, `Session.PrepareStream`,
 `Batch.RunConditional`, `Session.Unprepared*`, `Prepared.Worker`,
 `PreparedStream.Worker`). Settings that only refine a builder are methods of
 the builder, not values made by a function: pool size and a fixed TLS
-configuration are `ConfigBuilder` methods. Client routes are plain
+configuration are `Builder` methods. Client routes are plain
 `config.ClientRoute{ConnectionID, Hostname}` records passed together to
 `WithClientRoutes(routes...)`, so a hostname override belongs to its route and
 one call replaces the whole setting; `Build` rejects an empty or repeated
@@ -821,7 +821,7 @@ owns its type:
 
 | Function | Purpose |
 |---|---|
-| `config.New(dialect config.Dialect, contactPoints ...string) *config.ConfigBuilder` | starts a configuration for a dialect |
+| `config.New(dialect config.Dialect, contactPoints ...string) *config.Builder` | starts a configuration for a dialect |
 | `config.NewTLSFileSource(*tls.Config, config.TLSFiles, time.Duration) (*config.TLSFileSource, error)` | a TLS configuration reloaded from files, checked at most once an interval |
 | `config.LoadTLSFiles(*tls.Config, config.TLSFiles) (*tls.Config, error)` | a TLS configuration loaded from files once, for `WithTLS` |
 | `cql.ParsePageState(string) (cql.PageState, error)` | a state from a `PageState.Cursor` cursor, start and completion included; `PageState` fields are private |
@@ -849,10 +849,10 @@ const (
     CassandraV5                    // Apache Cassandra 4.0+, native protocol 5
 )
 func (Dialect) String() string
-func New(dialect Dialect, contactPoints ...string) *ConfigBuilder
+func New(dialect Dialect, contactPoints ...string) *Builder
 type Compression uint8 // NoCompression (zero), LZ4Compression, SnappyCompression; String, MarshalText, UnmarshalText
 func ParseCompression(string) (Compression, error)
-func (*ConfigBuilder) WithCompression(Compression) *ConfigBuilder
+func (*Builder) WithCompression(Compression) *Builder
 
 // package gocql
 type Session struct { /* opaque */ }
@@ -933,7 +933,7 @@ speculation from the session's defaults is reported per call in
 Result.SpeculationSkipped. Prepared.Apply and Worker.Apply run a
 conditional statement and report its [applied] column through cql.CASApplied,
 whatever R is; One with a nil dst on a conditional statement is rejected
-before sending, since the row always exists. The default idempotence (config.ConfigBuilder.WithDefaultIdempotence) does not
+before sending, since the row always exists. The default idempotence (config.Builder.WithDefaultIdempotence) does not
 mark a conditional request (a SERIAL read included) or a counter write.
 
 Prepared.Exec, One, Each and All run on queries the prepared statement keeps in
@@ -1559,8 +1559,8 @@ type Options struct {
 type PayloadEntry struct { Key string; Value []byte } // nil Value is null
 
 // package config
-func (*ConfigBuilder) WithDefaults(execopt.Options) *ConfigBuilder // laid over the driver's defaults; per-execution fields rejected
-func (*ConfigBuilder) WithDefaultIdempotence(bool) *ConfigBuilder  // true: every ordinary statement, not conditional or counter writes; v1 DefaultIdempotence; default false
+func (*Builder) WithDefaults(execopt.Options) *Builder // laid over the driver's defaults; per-execution fields rejected
+func (*Builder) WithDefaultIdempotence(bool) *Builder  // true: every ordinary statement, not conditional or counter writes; v1 DefaultIdempotence; default false
 func (Config) Defaults() execopt.Options                          // every field that can be a default set; the zero Config's are the driver's
 // Fields that can be defaults: Consistency, SerialConsistency,
 // ExecutionTimeout, PageTimeout, PageSize (1 to cql.Unpaged; Prefetch is
@@ -1884,7 +1884,7 @@ acquisition still rechecks current availability and target strictness. Custom
 policies implement Pick and Fallback themselves and account for their own work.
 A request pinned with execopt.Options.Target follows the pinned plan without
 consulting any policy. The session validates a policy that implements
-routing.Validator once per snapshot. ConfigBuilder.WithLocalDatacenter and
+routing.Validator once per snapshot. Builder.WithLocalDatacenter and
 WithLocalRack set the session's locality, which every built-in policy without a Datacenter of
 its own takes. Without either, Connect infers the local datacenter from the
 contact points, or the cluster's only one; a cluster with several
@@ -1912,7 +1912,7 @@ type LatencyOptions struct { // other tuning stays at the driver's defaults; Exc
     RetryPeriod time.Duration
 }
 func NewPolicy(Options) *Builtin // Builtin implements Policy, Validator and Learner
-// Invalid Options fail ConfigBuilder.Build, Session.CompileOptions and Validate
+// Invalid Options fail Builder.Build, Session.CompileOptions and Validate
 // with a cql.ValidationError of Field "Options.Remote.MaxHostsPerDC",
 // "Options.Remote.Allow" (MaxHostsPerDC or ForLocalConsistency without Allow) or
 // "Options.Latency.<field>" ("Options.Latency.Enabled": a field without Enabled),
@@ -1974,7 +1974,7 @@ fallback. LWT replica ordering remains deterministic; ordinary replica shuffling
 and configured latency ordering apply without admitting excluded hosts.
 routing.Options.NoLeaderAware disables this leader path.
 
-ConfigBuilder.WithPartitioner(name, routing.TokenPartitioner) maps a server
+Builder.WithPartitioner(name, routing.TokenPartitioner) maps a server
 partitioner class name to a TokenPartitioner. Built-in Murmur3 and CDC
 implementations are installed by default. Unknown
 partitioners disable token routing and expose a diagnostic; they do not use the
@@ -2250,7 +2250,7 @@ type TokenRange struct { Start, End int64; Replicas []Replica } // (Start, End],
 func (r TokenRange) Contains(token int64) bool
 ```
 
-ConfigBuilder.WithMetadata's Metadata.Mode selects how much schema a session
+Builder.WithMetadata's Metadata.Mode selects how much schema a session
 loads (ModeFull when unset); topology always loads. Metadata.Keyspaces limits
 schema to the named keyspaces, and Build adds the WithKeyspace keyspace to a
 non-empty list.
@@ -2297,7 +2297,7 @@ fresh snapshot. Automatic handling of a successful DDL result additionally
 requires that exact coordinator host identity to report successfully, even if a
 later topology excludes or temporarily loses it; absence cannot count as
 agreement. Manual agreement does not refresh metadata.
-`ConfigBuilder.WithSchemaChange`'s `SchemaChange.Wait` chooses what a
+`Builder.WithSchemaChange`'s `SchemaChange.Wait` chooses what a
 successful DDL waits for: `SchemaChangeWaitRefresh` (the zero value and default),
 agreement and then a metadata refresh, `SchemaChangeWaitAgreement`, or
 `SchemaChangeWaitNone`. Automatic agreement/refresh runs within the original operation context; failure reports
@@ -2317,7 +2317,7 @@ for the same shutdown completion and return the same shutdown result. Shutdown
 drains all admissions made by this session.
 
 Package `config` holds the configuration API. A `config.Config` is an
-opaque, immutable value made only by `ConfigBuilder.Build`; users never write a
+opaque, immutable value made only by `Builder.Build`; users never write a
 `Config` literal or assign its fields. Each builder method sets one setting
 and is named `With*` (`WithPort`, `WithTLS`, `WithConnectTimeout`), except `Build`
 and `Clone`. Settings that belong together, with rules that span them, are one
@@ -2328,10 +2328,11 @@ are: `WithTLS(config.TLS)`, `WithSocket(config.Socket)`,
 value is the default, a zero field keeps its default, and a field whose zero
 is a value of its own is a `cql.Option` (`Heartbeat.Interval`, `Metadata.Refresh`,
 `Metadata.ServerTimeout`, `Metadata.Mode`, and the
-`Socket` options, where a set option is required of a custom dialer's
-connection and an unset one applied best-effort). `config.Off()` is the set
+`Socket` options, where an option set to another value than its default is
+required of a custom dialer's connection, and an unset one, or one set to its
+default, applied best-effort). `config.Off()` is the set
 zero duration, `cql.Some(time.Duration(0))`, that turns off a heartbeat,
-periodic refresh, server timeout, TCP keepalive, the log rate limit or an
+periodic refresh, server timeout, the log rate limit or an
 `execopt.Options` timeout; `Socket.ResetOnClose` sets a zero linger, which
 resets connections on close. Cross rules are checked
 within the one value, and the error's `Field` names the setter and its
@@ -2374,36 +2375,36 @@ These functions are the entry points:
 
 ```go
 // package config
-func New(dialect Dialect, contactPoints ...string) *ConfigBuilder
-func (*ConfigBuilder) Build() (Config, error)
-func (*ConfigBuilder) Clone() *ConfigBuilder // an independent copy to specialize
-func (*ConfigBuilder) WithDefaults(execopt.Options) *ConfigBuilder // zero: the driver's defaults
+func New(dialect Dialect, contactPoints ...string) *Builder
+func (*Builder) Build() (Config, error)
+func (*Builder) Clone() *Builder // an independent copy to specialize
+func (*Builder) WithDefaults(execopt.Options) *Builder // zero: the driver's defaults
 func (Config) Defaults() execopt.Options
 func (Config) Dialect() Dialect // the one passed to New
-func (*ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder // none: inferred from the contact points
-func (*ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder
-func (*ConfigBuilder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *ConfigBuilder // one node: keep host.HostID == id
-func (*ConfigBuilder) WithPool(Pool) *ConfigBuilder // PerShard or PerHost; nil: PerShard{}
-func (*ConfigBuilder) WithConnectRetry(endpoint.ReconnectPolicy) *ConfigBuilder // nil: Connect tries once
-func (*ConfigBuilder) WithTLS(TLS) *ConfigBuilder               // zero: plaintext
-func (*ConfigBuilder) WithSocket(Socket) *ConfigBuilder         // zero: the defaults
-func (*ConfigBuilder) WithHeartbeat(Heartbeat) *ConfigBuilder   // zero: 30s interval and timeout; Interval Off(): off
-func (*ConfigBuilder) WithMetadata(Metadata) *ConfigBuilder     // zero: the defaults
-func (*ConfigBuilder) WithSchemaChange(SchemaChange) *ConfigBuilder // zero: the defaults
-func (*ConfigBuilder) WithStartup(Startup) *ConfigBuilder       // zero: the defaults
-func (*ConfigBuilder) WithClientRoutes(routes ...ClientRoute) *ConfigBuilder // replaces all; none removes
-func (*ConfigBuilder) WithAuth(auth.Provider) *ConfigBuilder
-func (*ConfigBuilder) WithResolver(endpoint.Resolver) *ConfigBuilder
-func (*ConfigBuilder) WithAddressTranslator(endpoint.Translator) *ConfigBuilder
-func (*ConfigBuilder) WithDialer(endpoint.Dialer) *ConfigBuilder
-func (*ConfigBuilder) WithPartitioner(name string, routing.TokenPartitioner) *ConfigBuilder
-func (*ConfigBuilder) WithReadStallTimeout(time.Duration) *ConfigBuilder  // a socket that delivers nothing; not a request timeout
-func (*ConfigBuilder) WithWriteStallTimeout(time.Duration) *ConfigBuilder // a socket that accepts nothing; not a request timeout
-func (*ConfigBuilder) WithLimits(Limits) *ConfigBuilder // a zero field keeps its default
-func (*ConfigBuilder) WithTimestampGenerator(next func() time.Time) *ConfigBuilder // sent in microseconds; nil: default; a zero time: none
+func (*Builder) WithLocalDatacenter(dc string) *Builder // none: inferred from the contact points
+func (*Builder) WithLocalRack(rack string) *Builder
+func (*Builder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *Builder // one node: keep host.HostID == id
+func (*Builder) WithPool(Pool) *Builder // PerShard or PerHost; nil: PerShard{}
+func (*Builder) WithConnectRetry(endpoint.ReconnectPolicy) *Builder // nil: Connect tries once
+func (*Builder) WithTLS(TLS) *Builder               // zero: plaintext
+func (*Builder) WithSocket(Socket) *Builder         // zero: the defaults
+func (*Builder) WithHeartbeat(Heartbeat) *Builder   // zero: 30s interval and timeout; Interval Off(): off
+func (*Builder) WithMetadata(Metadata) *Builder     // zero: the defaults
+func (*Builder) WithSchemaChange(SchemaChange) *Builder // zero: the defaults
+func (*Builder) WithStartup(Startup) *Builder       // zero: the defaults
+func (*Builder) WithClientRoutes(routes ...ClientRoute) *Builder // replaces all; none removes
+func (*Builder) WithAuth(auth.Provider) *Builder
+func (*Builder) WithResolver(endpoint.Resolver) *Builder
+func (*Builder) WithAddressTranslator(endpoint.Translator) *Builder
+func (*Builder) WithDialer(endpoint.Dialer) *Builder
+func (*Builder) WithPartitioner(name string, routing.TokenPartitioner) *Builder
+func (*Builder) WithReadStallTimeout(time.Duration) *Builder  // a socket that delivers nothing; not a request timeout
+func (*Builder) WithWriteStallTimeout(time.Duration) *Builder // a socket that accepts nothing; not a request timeout
+func (*Builder) WithLimits(Limits) *Builder // a zero field keeps its default
+func (*Builder) WithTimestampGenerator(next func() time.Time) *Builder // sent in microseconds; nil: default; a zero time: none
 func ServerTimestamps() time.Time // always the zero time: WithTimestampGenerator(ServerTimestamps) sends none
-func (*ConfigBuilder) WithPreparedCacheSize(n cql.Option[int]) *ConfigBuilder          // unset: 1000; cql.Some(0): off
-func (*ConfigBuilder) WithLogRateLimit(window cql.Option[time.Duration]) *ConfigBuilder // unset: 10s; Off(): off
+func (*Builder) WithPreparedCacheSize(n cql.Option[int]) *Builder          // unset: 1000; cql.Some(0): off
+func (*Builder) WithLogRateLimit(window cql.Option[time.Duration]) *Builder // unset: 10s; Off(): off
 type Limits struct {
     MaxFrameBytes, MaxDecompressedBytes, MaxPagingStateBytes int64 // 256 MiB, 256 MiB, 16 MiB
     MaxMetadataDepth, MaxPagingStates int                         // 64, 65536
@@ -2416,7 +2417,7 @@ type TLS struct { // set exactly one of Config and Source, or nothing
     Port     uint16 // TLS on its own port (native_transport_port_ssl)
     Fallback bool   // one-way plaintext fallback while enabling TLS
 }
-type Socket struct { // a set option is required, an unset one best-effort
+type Socket struct { // an option set to a non-default value is required, others best-effort
     LocalAddress              netip.Addr
     Nagle                     cql.Option[bool]          // unset: off
     Keepalive                 cql.Option[time.Duration] // unset: off
@@ -2477,7 +2478,7 @@ address. A contact point verified by name therefore says nothing of the
 discovered nodes, which are verified by IP: when no pool opens, `Connect`
 fails with a `cqlerr.ConnectError` (`StageConnectionPools`) carrying each
 pool's error, and a certificate that does not name the IP says to set
-`ServerName` or `TLS.Identity`. `ConfigBuilder.WithTLS` copies a
+`ServerName` or `TLS.Identity`. `Builder.WithTLS` copies a
 fixed `TLS.Config`; `TLS.Source` takes a `TLSSource`
 (`TLSConfig() *tls.Config`) that the dialer asks for the config of every new
 connection; open connections keep theirs, and a nil result

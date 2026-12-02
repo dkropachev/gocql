@@ -18,7 +18,7 @@ type ReconnectPolicy interface {
 	// Delay returns the wait before the reconnection r describes, or false
 	// to give up.
 	//
-	// Under config.ConfigBuilder.WithReconnect, r.Source is ReconnectHost
+	// Under config.Builder.WithReconnect, r.Source is ReconnectHost
 	// and r.Attempt counts a node's reconnections, 1-based, since the node
 	// was last marked down; false gives up until the node is reported up
 	// again. Attempt 1 starts its delay after the driver first sees the node
@@ -28,12 +28,12 @@ type ReconnectPolicy interface {
 	// longer by up to that period. A node's pool that lost some of its
 	// connections is refilled the same way. A negative delay also gives up,
 	// and is logged. The driver calls Delay from several goroutines, at each
-	// reconnection, and config.ConfigBuilder.Build calls it once with
+	// reconnection, and config.Builder.Build calls it once with
 	// attempt 1: a negative delay there fails Build with a validation error,
 	// and false means down nodes are not reconnected at all. A policy that
 	// always returns false turns reconnection off.
 	//
-	// config.ConfigBuilder.WithConnectRetry uses a policy for Connect
+	// config.Builder.WithConnectRetry uses a policy for Connect
 	// instead: r.Source is ReconnectConnect, r.Attempt counts its failed
 	// rounds of contact points and r.Host is zero. Build calls that policy's
 	// Delay once too, with attempt 1, rejects a negative delay, and
@@ -43,17 +43,17 @@ type ReconnectPolicy interface {
 }
 
 // ReconnectSource names what a ReconnectPolicy is asked about: a node
-// (config.ConfigBuilder.WithReconnect) or Connect's contact points
+// (config.Builder.WithReconnect) or Connect's contact points
 // (WithConnectRetry). The zero ReconnectSource is ReconnectHost. Later
 // releases may add values, so a switch over them needs a default case.
 type ReconnectSource uint8
 
 const (
 	// ReconnectHost is the reconnection of a node, or the refill of its
-	// pool, under config.ConfigBuilder.WithReconnect.
+	// pool, under config.Builder.WithReconnect.
 	ReconnectHost ReconnectSource = iota
 	// ReconnectConnect is a retry of Connect's contact points under
-	// config.ConfigBuilder.WithConnectRetry.
+	// config.Builder.WithConnectRetry.
 	ReconnectConnect
 )
 
@@ -73,7 +73,7 @@ func (s ReconnectSource) String() string {
 // Reconnect describes a reconnection a ReconnectPolicy is asked to delay.
 //
 // The driver fills it. Its zero value is not one the driver passes:
-// Attempt is at least 1. config.ConfigBuilder.Build's own call carries
+// Attempt is at least 1. config.Builder.Build's own call carries
 // Attempt 1 and Source, with no Host and no Err.
 type Reconnect struct {
 	// Err is the failure that led to this attempt: Connect's last round
@@ -93,7 +93,7 @@ type Reconnect struct {
 }
 
 // ReconnectFunc adapts a function to ReconnectPolicy, for
-// config.ConfigBuilder.WithReconnect and WithConnectRetry:
+// config.Builder.WithReconnect and WithConnectRetry:
 //
 //	endpoint.ReconnectFunc(func(r endpoint.Reconnect) (time.Duration, bool) {
 //		return min(time.Duration(r.Attempt)*time.Second, 10*time.Second), true
@@ -106,7 +106,7 @@ type ReconnectFunc func(r Reconnect) (time.Duration, bool)
 func (f ReconnectFunc) Delay(r Reconnect) (time.Duration, bool) { return f(r) }
 
 // Backoff is an exponential ReconnectPolicy: attempt n waits Min doubled n-1
-// times, capped at Max, for config.ConfigBuilder.WithReconnect and
+// times, capped at Max, for config.Builder.WithReconnect and
 // WithConnectRetry. The zero Backoff is the default reconnect policy,
 //
 //	endpoint.Backoff{}
@@ -175,7 +175,7 @@ func (b Backoff) bounds() (minDelay, maxDelay time.Duration) {
 // every dial, from many goroutines, and copies the result; it must be fast and
 // must not return nil. Connections already open keep the configuration they
 // were dialed with. Pass a source as config.TLS.Source to
-// config.ConfigBuilder.WithTLS; config.TLSFileSource is a ready-made one. Use
+// config.Builder.WithTLS; config.TLSFileSource is a ready-made one. Use
 // config.TLS.Config for a fixed configuration. A source that also reports
 // its failures implements ReportingTLSSource.
 type TLSSource interface {

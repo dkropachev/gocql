@@ -121,13 +121,13 @@ func TestZeroValuesRejected(t *testing.T) {
 	_ = cql.ListType(cql.DataType{})
 	requireValidation(t, "ListType(zero DataType)", err)
 
-	_, err = new(config.ConfigBuilder).Build()
-	requireValidation(t, "zero ConfigBuilder.Build", err)
-	_, err = new(config.ConfigBuilder).
+	_, err = new(config.Builder).Build()
+	requireValidation(t, "zero Builder.Build", err)
+	_, err = new(config.Builder).
 		WithDefaults(execopt.Options{PageSize: 10}).
 		WithPartitioner("p", nil).
 		Build()
-	requireValidation(t, "zero ConfigBuilder with settings", err)
+	requireValidation(t, "zero Builder with settings", err)
 	_, err = config.NewTLSFileSource(nil, config.TLSFiles{}, 0)
 	requireValidation(t, "NewTLSFileSource(zero TLSFiles)", err)
 

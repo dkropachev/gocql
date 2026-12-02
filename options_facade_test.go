@@ -134,7 +134,7 @@ func roundTripOptions(t *testing.T, o execopt.Options) execopt.Options {
 // settings are added. Private execution hooks deliberately stay internal.
 func TestPublicOptionFields(t *testing.T) {
 	// Every execution default is a field of execopt.Options, which
-	// config.ConfigBuilder.WithDefaults takes and Session.Defaults returns.
+	// config.Builder.WithDefaults takes and Session.Defaults returns.
 	// The engine names the policy Routing; the public field is RoutingPolicy,
 	// since every other public Routing is a routing.Info.
 	publicName := func(name string) string {

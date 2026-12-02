@@ -35,7 +35,7 @@
 // for concurrent use and run on queries the statement keeps for them, so they
 // allocate no per-call execution state. Every call takes at most one
 // execopt.CompiledOptions, made once by Session.CompileOptions; passing none
-// uses the session's defaults (config.ConfigBuilder.WithDefaults), or the defaults of a view made by Prepared.With,
+// uses the session's defaults (config.Builder.WithDefaults), or the defaults of a view made by Prepared.With,
 // over which a call's options are laid field by field. Prepared.Apply runs a
 // conditional statement and reports whether it applied.
 // Exec and Each return (cql.Result, error) and One returns (bool, cql.Result, error),
@@ -93,7 +93,7 @@
 // storage, so its output survives Close.
 //
 // The driver logs through log/slog, to slog.Default() unless
-// config.ConfigBuilder.WithLogger supplies another logger. Debug carries
+// config.Builder.WithLogger supplies another logger. Debug carries
 // per-connection detail such as shard dialing; Info reports cluster changes
 // such as nodes going up or down; Warn reports degraded but continuing
 // operation; Error reports a subsystem that will not recover by itself.
@@ -123,7 +123,7 @@
 // Request hook returned, so a handler can correlate it with the caller's
 // trace. Repeated Info-or-higher records with the same message and host are
 // collapsed to one per 10 seconds with a suppressed count
-// (config.ConfigBuilder.WithLogRateLimit changes the window or turns it off),
+// (config.Builder.WithLogRateLimit changes the window or turns it off),
 // and a panicking handler cannot break the driver. To log through a
 // *log.Logger l at level lvl, use the standard library's text handler:
 //

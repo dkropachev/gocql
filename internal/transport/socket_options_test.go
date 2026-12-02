@@ -62,14 +62,31 @@ func TestSocketOptionsOnWrappedConnections(t *testing.T) {
 			t.Fatal("a wrapper without controls failed on the defaults:", err)
 		}
 	})
+	// An option set to its default, such as Nagle false or Keepalive
+	// zero, stays best-effort: only another value is required.
+	t.Run("ChosenDefaultsAreBestEffort", func(t *testing.T) {
+		a, b := net.Pipe()
+		defer a.Close()
+		defer b.Close()
+		config := defaults
+		config.ChosenSocketOptions = connectivity.SocketNoDelay | connectivity.SocketKeepalive
+		if err := InternalApplyV2SocketOptions(tcpAddrWrapper{a}, config, "tcp"); err != nil {
+			t.Fatal("a wrapper without controls failed on options set to their defaults:", err)
+		}
+	})
 	t.Run("ChosenOptionsFail", func(t *testing.T) {
 		for _, tc := range []struct {
-			option  connectivity.SocketOptions
+			set     func(*connectivity.Config)
 			setting string
-		}{{connectivity.SocketNoDelay, "Socket.Nagle"}, {connectivity.SocketKeepalive, "Socket.Keepalive"}} {
+		}{
+			{func(c *connectivity.Config) { c.ChosenSocketOptions, c.NoDelay = connectivity.SocketNoDelay, false }, "Socket.Nagle"},
+			{func(c *connectivity.Config) {
+				c.ChosenSocketOptions, c.SocketKeepalive = connectivity.SocketKeepalive, time.Second
+			}, "Socket.Keepalive"},
+		} {
 			a, b := net.Pipe()
 			config := defaults
-			config.ChosenSocketOptions = tc.option
+			tc.set(&config)
 			err := InternalApplyV2SocketOptions(tcpAddrWrapper{a}, config, "tcp")
 			a.Close()
 			b.Close()

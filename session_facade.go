@@ -43,7 +43,7 @@ func (s *Session) Dialect() config.Dialect {
 }
 
 // Keyspace returns the session's keyspace, set with
-// config.ConfigBuilder.WithKeyspace, in which Prepare and unqualified table
+// config.Builder.WithKeyspace, in which Prepare and unqualified table
 // names resolve. It returns "" when none was set, and for a nil or zero
 // Session. It is fixed for the life of the session.
 func (s *Session) Keyspace() string {
@@ -55,14 +55,14 @@ func (s *Session) Keyspace() string {
 
 // Prepare prepares statement for repeated execution. The returned handle is
 // immutable and safe to share between goroutines. It prepares on any eligible
-// host, in the session's keyspace (config.ConfigBuilder.WithKeyspace, which
+// host, in the session's keyspace (config.Builder.WithKeyspace, which
 // Keyspace reports): qualify table names to use another. Prepare is bounded, as a one-page execution is, by ctx and the session's
 // default PageTimeout (30s by default) and ExecutionTimeout, whichever expires
 // first. Concurrent calls for the same statement and
 // keyspace share one PREPARE; a call never fails because another caller's
 // context ended. A later call for the same statement and keyspace reuses the
 // cached preparation without sending a PREPARE, while the session's prepared
-// statement cache (config.ConfigBuilder.WithPreparedCacheSize, 1000
+// statement cache (config.Builder.WithPreparedCacheSize, 1000
 // statements by default) holds it and no schema change has made it stale.
 // The cache spares only that round trip: each call still compiles the
 // statement's parameter and row mappings against the metadata and returns a
@@ -323,28 +323,42 @@ func (s *Session) Closed() bool { return s.internal().Closed() }
 func (s *Session) Metadata() *metadata.Snapshot { return s.internal().Metadata().Public() }
 
 // Defaults returns the session's execution defaults
-// (config.ConfigBuilder.WithDefaults), which every execution starts from,
+// (config.Builder.WithDefaults), which every execution starts from,
 // with every field that can be a default set: Consistency,
 // SerialConsistency, ExecutionTimeout, PageTimeout, AttemptTimeout,
 // PageSize, Prefetch, Retry, RoutingPolicy and Speculation, and
-// CQLTraceSampler when the session has one. Idempotent is left unset: config.ConfigBuilder.WithDefaultIdempotence
-// chooses the session's. To change some settings for some executions, set
+// CQLTraceSampler when the session has one. Idempotent is left unset:
+// config.Builder.WithDefaultIdempotence chooses the session's, which
+// DefaultIdempotence reports; carry it to a derived configuration with
+// WithDefaultIdempotence(s.DefaultIdempotence()).
+// To change some settings for some executions, set
 // the matching execopt.Options fields; the settings they leave unset stay
 // the session's:
 //
 //	options, err := session.CompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
 //
-// The result is meant for config.ConfigBuilder.WithDefaults: change it and
+// The result is meant for config.Builder.WithDefaults: change it and
 // pass it there to start another configuration from this session's
 // defaults. Compiled as call options, every field it sets overrides the
 // value a Prepared.With view sets. A zero Session returns the driver's
 // defaults.
 func (s *Session) Defaults() execopt.Options {
+	return implSettings.InternalDefaultsToPublic[execopt.Options](s.defaultProfile())
+}
+
+// DefaultIdempotence reports whether the session's ordinary statements are
+// idempotent by default (config.Builder.WithDefaultIdempotence), which
+// Defaults leaves out. A zero Session returns false, the driver's default.
+func (s *Session) DefaultIdempotence() bool { return s.defaultProfile().Idempotent }
+
+// defaultProfile returns the session's execution defaults, or the driver's
+// for a zero Session.
+func (s *Session) defaultProfile() *implSettings.Profile {
 	p := s.internal().DefaultProfile()
 	if p == nil {
 		p = implSettings.DefaultConfig().DefaultProfile
 	}
-	return implSettings.InternalDefaultsToPublic[execopt.Options](p)
+	return p
 }
 
 // Metrics returns a copy of the session's counters; see package metrics.

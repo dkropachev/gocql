@@ -344,7 +344,7 @@ func TestRouting(t *testing.T) {
 		// Integration test of the routing key calculation
 		t.Run("Computed", func(t *testing.T) {
 			t.Parallel()
-			session := createV2Session(t, func(c *config.ConfigBuilder) {
+			session := createV2Session(t, func(c *config.Builder) {
 				c.WithMetadata(config.Metadata{IgnoreEvents: []event.Kind{event.KindSchema}})
 			})
 			defer session.Close()
@@ -744,7 +744,7 @@ func TestRouting(t *testing.T) {
 		// Integration test of the token-aware policy-based connection pool
 		t.Run("ConnPool", func(t *testing.T) {
 			t.Parallel()
-			session := createV2SessionFromConfig(createV2ClusterWithout(fixtureConsistency, func(c *config.ConfigBuilder) {
+			session := createV2SessionFromConfig(createV2ClusterWithout(fixtureConsistency, func(c *config.Builder) {
 				c.WithPool(config.PerHost{Connections: 1})
 				// The row is read back at ONE: write it at ALL so any replica has it.
 				editDefaults(c, func(o *execopt.Options) { o.PageSize = 1; o.Consistency = cql.Some(cql.ConsistencyAll) })

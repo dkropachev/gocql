@@ -100,7 +100,7 @@ func TestBatch(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
 			retryPolicy := sessionTestRetry{action: retry.Next, maxAttempts: 2}
-			session := createV2SessionFromConfig(createV2ClusterWithout(fixtureRetry|fixtureConsistency, func(cfg *config.ConfigBuilder) {
+			session := createV2SessionFromConfig(createV2ClusterWithout(fixtureRetry|fixtureConsistency, func(cfg *config.Builder) {
 				// The batch below writes at ONE, so the rows are read back at ALL:
 				// a QUORUM read could miss the one replica that took the write.
 				editDefaults(cfg, func(o *execopt.Options) { o.Retry = retryPolicy; o.Consistency = cql.Some(cql.ConsistencyAll) })

@@ -160,7 +160,7 @@ func TestObserver(t *testing.T) {
 		require.Equal(t, int64(42), cassandraInt(t, cassandraReadOne(t, session, read, []cql.Value{cql.IntValue(42)}, execopt.Options{Hooks: hooksOf(observer)}), "id"))
 		check(selectCQL, false)
 		observer.reset()
-		other := createV2Session(t, func(c *config.ConfigBuilder) { c.WithHooks(hooksOf(observer)) })
+		other := createV2Session(t, func(c *config.Builder) { c.WithHooks(hooksOf(observer)) })
 		defer other.Close()
 		observer.reset()
 		read = cassandraDynamicPrepared(t, other, selectCQL)
@@ -223,7 +223,7 @@ func TestObserver(t *testing.T) {
 			// Reading trace sessions is neither observed nor counted in the
 			// session's metrics.
 			observer := &cassandraObserver{}
-			session := createV2Session(t, func(c *config.ConfigBuilder) { c.WithHooks(hooksOf(observer)) })
+			session := createV2Session(t, func(c *config.Builder) { c.WithHooks(hooksOf(observer)) })
 			defer session.Close()
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s (id int PRIMARY KEY)", table))
