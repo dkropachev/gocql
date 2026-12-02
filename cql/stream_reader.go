@@ -34,18 +34,35 @@ import (
 // The driver returns it filled in, inside a CodecError that names the
 // column; its zero value is an error without detail.
 type StreamCapacityError struct {
-	// Required is the capacity the value needs, in bytes or elements, and
-	// Available the capacity the destination has.
+	// Required is the number of elements the value needs, and Available
+	// the number the destination has room for: bytes for a []byte, and
+	// elements for any other slice.
 	Required, Available int64
-	// BudgetBytes is the row's growth budget, MaxGrowBytes: 0 in the
-	// exact-capacity mode, where a destination never grows. Values decoded
-	// earlier in the row may have spent part of it.
+	// ElementBytes is the size of one element in bytes, 1 for a []byte, so
+	// growing the destination to Required elements takes
+	// (Required-Available)*ElementBytes bytes of the budget.
+	ElementBytes int64
+	// BudgetBytes is the row's whole growth budget, MaxGrowBytes: 0 in the
+	// exact-capacity mode, where a destination never grows.
 	BudgetBytes int64
+	// UsedBytes is how much of BudgetBytes the values decoded earlier in
+	// the row had already spent.
+	UsedBytes int64
 }
 
-// Error names the required and available capacity and the growth budget.
+// Error names the required and available capacity, the growth budget and
+// how much of it the row had already spent.
 func (e *StreamCapacityError) Error() string {
-	return fmt.Sprintf("gocql: streaming capacity: need %d, have %d, beyond the row's growth budget of %d bytes (execopt.StreamOptions.MaxGrowBytes)", e.Required, e.Available, e.BudgetBytes)
+	need := fmt.Sprintf("need %d elements", e.Required)
+	if e.ElementBytes > 0 {
+		hi, lo := bits.Mul64(uint64(max(e.Required, 0)), uint64(e.ElementBytes))
+		total := int64(min(lo, math.MaxInt64))
+		if hi != 0 {
+			total = math.MaxInt64
+		}
+		need = fmt.Sprintf("need %d elements (%d bytes)", e.Required, total)
+	}
+	return fmt.Sprintf("gocql: streaming capacity: %s, have %d; row growth budget %d bytes, %d already used (execopt.StreamOptions.MaxGrowBytes)", need, e.Available, e.BudgetBytes, e.UsedBytes)
 }
 
 // StreamDecoder compiles a value decoder that writes into caller storage,
@@ -77,6 +94,10 @@ type StreamRowDecoder[R any] interface {
 	// Compile checks the decoder against the result columns and returns the
 	// plan that decodes rows of them.
 	Compile(Columns) (CompiledStreamRow[R], error)
+	// Reset clears the row at the pointer, keeping its buffer capacity,
+	// without the columns, as StreamDecoder.Reset does a value: StreamTuple
+	// and StreamUDT reset a record field the value does not set with it.
+	Reset(*R)
 }
 
 // CompiledStreamRow decodes rows of compiled metadata into caller storage through a
@@ -292,13 +313,13 @@ func (r *StreamValueReader) present() error {
 	}
 	return nil
 }
-func (r *StreamValueReader) capacity(n int64, available int) error {
+func (r *StreamValueReader) capacity(n int64, available int, elementBytes int64) error {
 	if n < 0 || n > int64(available) {
-		var budget int64
+		e := &StreamCapacityError{Required: n, Available: int64(available), ElementBytes: max(elementBytes, 1)}
 		if r.shared != nil {
-			budget = r.shared.growBytes
+			e.BudgetBytes, e.UsedBytes = r.shared.growBytes, r.shared.grown
 		}
-		return r.fail(&StreamCapacityError{Required: n, Available: int64(available), BudgetBytes: budget})
+		return r.fail(e)
 	}
 	return nil
 }
@@ -315,13 +336,13 @@ func (r *StreamValueReader) Reserve[T any](dst *[]T, n int) error {
 	if n >= 0 && n <= available {
 		return nil
 	}
-	if n < 0 || r.shared == nil || r.shared.growBytes == 0 || n > math.MaxInt32 {
-		return r.capacity(int64(n), available)
-	}
 	size := max(int64(unsafe.Sizeof(*new(T))), 1)
+	if n < 0 || r.shared == nil || r.shared.growBytes == 0 || n > math.MaxInt32 {
+		return r.capacity(int64(n), available, size)
+	}
 	extra := int64(n-available) * size
 	if extra > r.shared.growBytes-r.shared.grown {
-		return r.capacity(int64(n), available)
+		return r.capacity(int64(n), available, size)
 	}
 	r.shared.grown += extra
 	grown := make([]T, n)
@@ -365,7 +386,11 @@ func (r *StreamValueReader) child(typ DataType, validation *streamValidationPlan
 	return r.childBody(typ, state, n, validation, fn)
 }
 
-// Child reads one signed-length framed member. Result unset is always invalid.
+// Child reads one member framed by a signed 4-byte length and calls fn with a
+// reader over it, of type typ. A NULL member, length -1, reaches fn with
+// State CellNull and no bytes; any other negative length, such as UNSET's -2,
+// which a response never carries, fails with a ValidationError. Child fails
+// when fn leaves bytes of the member unread.
 func (r *StreamValueReader) Child(typ DataType, fn func(*StreamValueReader) error) error {
 	if err := validateDataType(typ); err != nil {
 		return r.fail(err)

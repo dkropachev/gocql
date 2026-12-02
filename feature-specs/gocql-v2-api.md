@@ -296,6 +296,7 @@ func RowOf[R any](...StructOption) RowDecoder[R] // errors at Compile
 func CheckMapping(any) error // the struct-level error of a mapping or a Statement, through the package's wrappers and nested codecs; nil for a custom one
 func DecodeRow[R any](RowDecoder[R], ...ValueField) (R, error) // one row of Values, through the row path
 func EncodeParams[P any](ParamEncoder[P], Columns, P) ([]ValueField, error) // one Value per marker, through the parameter path
+func DecodeStreamRow[R any](StreamRowDecoder[R], *R, ...ValueField) error // one row of Values into *R, through the stream row path; 1 MiB growth budget
 func UDTCodec[T any](ParamEncoder[T], RowDecoder[T], ...StructOption) Codec[T]
 func PairCodec[A, B any](Codec[A], Codec[B]) Codec[Pair[A, B]] // tuple<a, b>
 func CodecOf[T any](...StructOption) Codec[T] // a field's derived codec; a struct maps a UDT or a tuple; errors at CheckType
@@ -1266,6 +1267,7 @@ func NewStreamStatement[P, R any](text string, params ParamEncoder[P], rows Stre
 func (StreamStatement[P, R]) WithIdempotent(bool) StreamStatement[P, R]
 type StreamRowDecoder[R any] interface {
     Compile(Columns) (CompiledStreamRow[R], error)
+    Reset(*R) // no columns are needed; StreamTuple and StreamUDT reset an unset record field with it
 }
 type CompiledStreamRow[R any] interface {
     Reset(*R)
@@ -1348,13 +1350,14 @@ func StreamMapEntries[K, V any](StreamDecoder[K], StreamDecoder[V]) StreamDecode
 func StreamVector[T any](StreamDecoder[T]) StreamDecoder[[]T]
 func StreamTuple[R any](StreamRowDecoder[R]) StreamDecoder[R]
 func StreamUDT[R any](StreamRowDecoder[R], ...StructOption) StreamDecoder[R]
+func StreamScalarDecoder[T any](kinds []Kind, decode func(r *StreamValueReader, dst *T) error) StreamDecoder[T] // kind check at Compile; NULL fails with ErrNull; Reset zeroes
 // Explicit final encoded storage for dynamic/custom representations.
 type StreamCell struct { Type DataType; State CellState; Bytes []byte }
 var StreamEncoded StreamDecoder[StreamCell]
 
 // package cqlerr
 type StreamCapabilityError struct { Protocol int; Compression string; Reason string } // Compression: "none", "lz4" or "snappy"
-type StreamCapacityError struct { Required, Available, BudgetBytes int64 } // in a CodecError naming the column; BudgetBytes is MaxGrowBytes
+type StreamCapacityError struct { Required, Available, ElementBytes, BudgetBytes, UsedBytes int64 } // in a CodecError naming the column; Required/Available count elements; BudgetBytes is MaxGrowBytes, UsedBytes what the row had spent
 func (e *StreamCapabilityError) Error() string
 func (e *StreamCapacityError) Error() string
 ```
@@ -1557,6 +1560,10 @@ func (Config) Defaults() execopt.Options                          // every field
 // package cql
 type BatchKind byte
 const (LoggedBatch BatchKind = 0; UnloggedBatch BatchKind = 1; CounterBatch BatchKind = 2)
+func (k BatchKind) String() string // "logged", "unlogged", "counter"
+func (k BatchKind) MarshalText() ([]byte, error)
+func (k *BatchKind) UnmarshalText([]byte) error // any case; ValidationError Field "batch kind"
+func ParseBatchKind(s string) (BatchKind, error)
 
 // package gocql
 const MaxBatchStatements                          // 65,535
@@ -1585,6 +1592,7 @@ func (r Result) Warnings() []string
 func (r Result) CQLTraces() []CQLTraceRef
 func (r Result) CustomPayload() []cql.PayloadEntry
 func (r Result) CustomPayloadValue(key string) ([]byte, bool) // latest response's value of key
+func (r Result) LogValue() slog.Value // group: address, host_id, attempts, attempt_latency, fetched_rows; achieved_consistency, speculation_skipped, warnings, trace_ids when set
 
 // CQLTraceRef names a CQL trace session and the attempt it records.
 type CQLTraceRef struct {

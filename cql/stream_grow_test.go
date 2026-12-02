@@ -101,7 +101,10 @@ func TestStreamMaxGrowBytes(t *testing.T) {
 		// The error carries the budget and names the option; the
 		// CodecError around it names the column.
 		codecErr, ok := errors.AsType[*CodecError](err)
-		if capErr.BudgetBytes != need-1 || !strings.Contains(capErr.Error(), "growth budget of 125 bytes (execopt.StreamOptions.MaxGrowBytes)") || !ok || codecErr.Column != "pieces" {
+		// The payload's 90 bytes and the second piece's 24-byte header
+		// leave 11 bytes, short of the piece's 12.
+		want := "need 12 elements (12 bytes), have 0; row growth budget 125 bytes, 114 already used (execopt.StreamOptions.MaxGrowBytes)"
+		if capErr.BudgetBytes != need-1 || capErr.UsedBytes != 114 || capErr.ElementBytes != 1 || !strings.Contains(capErr.Error(), want) || !ok || codecErr.Column != "pieces" {
 			t.Fatalf("decode over budget: %+v, %v", capErr, err)
 		}
 	})

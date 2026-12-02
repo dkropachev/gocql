@@ -169,6 +169,40 @@ func (r Result) CustomPayloadValue(key string) ([]byte, bool) {
 	return nil, false
 }
 
+// LogValue implements slog.LogValuer, so a log handler records a Result as
+// a group of its address, host_id, attempts, attempt_latency and
+// fetched_rows; achieved_consistency and speculation_skipped only when set;
+// and warnings and trace_ids, the IDs of CQLTraces, only when present. The
+// custom payload, which may carry application data, is left out; log
+// CustomPayload explicitly when it is safe to.
+func (r Result) LogValue() slog.Value {
+	attrs := make([]slog.Attr, 0, 9)
+	attrs = append(attrs,
+		slog.String("address", r.Address),
+		slog.String("host_id", r.HostID.String()),
+		slog.Int("attempts", r.Attempts),
+		slog.Duration("attempt_latency", r.AttemptLatency),
+		slog.Int64("fetched_rows", r.FetchedRows),
+	)
+	if r.AchievedConsistency.Set {
+		attrs = append(attrs, slog.String("achieved_consistency", r.AchievedConsistency.Value.String()))
+	}
+	if r.SpeculationSkipped != SpeculationNotSkipped {
+		attrs = append(attrs, slog.String("speculation_skipped", r.SpeculationSkipped.String()))
+	}
+	if r.diag != nil && len(r.diag.warnings) > 0 {
+		attrs = append(attrs, slog.Any("warnings", slices.Clone(r.diag.warnings)))
+	}
+	if r.diag != nil && len(r.diag.traces) > 0 {
+		ids := make([]string, len(r.diag.traces))
+		for i, t := range r.diag.traces {
+			ids[i] = t.ID.String()
+		}
+		attrs = append(attrs, slog.Any("trace_ids", ids))
+	}
+	return slog.GroupValue(attrs...)
+}
+
 // own replaces r's diagnostics with a private copy before a change; slices are
 // clipped so that appends never write into storage another copy shares.
 func (r *Result) own() *resultDiagnostics {

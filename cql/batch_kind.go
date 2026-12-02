@@ -3,7 +3,10 @@
 
 package cql
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // BatchKind selects native protocol batch semantics. Its values are the
 // protocol's, so the zero BatchKind is LoggedBatch. Later releases may add
@@ -35,4 +38,41 @@ func (k BatchKind) String() string {
 	default:
 		return fmt.Sprintf("BatchKind(%d)", uint8(k))
 	}
+}
+
+// MarshalText implements encoding.TextMarshaler with the kind's String
+// form, and returns a ValidationError whose Field is "batch kind" for a value
+// String does not name.
+func (k BatchKind) MarshalText() (text []byte, err error) {
+	if k > CounterBatch {
+		return nil, typeValidation("batch kind", "undefined kind %d", uint8(k))
+	}
+	return []byte(k.String()), nil
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler. It accepts the names
+// String returns for the defined kinds, "logged", "unlogged" and "counter",
+// in any case, and returns a ValidationError whose Field is "batch kind" for
+// any other text.
+func (k *BatchKind) UnmarshalText(text []byte) error {
+	switch strings.ToLower(string(text)) {
+	case "logged":
+		*k = LoggedBatch
+	case "unlogged":
+		*k = UnloggedBatch
+	case "counter":
+		*k = CounterBatch
+	default:
+		return typeValidation("batch kind", "unknown kind %q", string(text))
+	}
+	return nil
+}
+
+// ParseBatchKind parses a batch kind name, such as "unlogged", ignoring
+// case. It is BatchKind.UnmarshalText for a string, so it rejects an unknown
+// name with a ValidationError.
+func ParseBatchKind(s string) (BatchKind, error) {
+	var kind BatchKind
+	err := kind.UnmarshalText([]byte(s))
+	return kind, err
 }

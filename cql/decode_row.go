@@ -4,6 +4,8 @@
 package cql
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"reflect"
 
@@ -22,16 +24,10 @@ func DecodeRow[R any](dec RowDecoder[R], columns ...ValueField) (R, error) {
 	if dec == nil {
 		return row, typeValidation("decoder", "nil row decoder")
 	}
-	specs := make([]ColumnSpec, len(columns))
-	values := make([]Value, len(columns))
-	for i, c := range columns {
-		if untypedMarker(c.Value) || c.Value.State() == CellUnset {
-			return row, typeValidation("column", "column %d (%s) is %v without a type; build a typed NULL with NullValueOf(TextType)", i, c.Name, c.Value.State())
-		}
-		specs[i] = ColumnSpec{Name: c.Name, Type: c.Value.Type()}
-		values[i] = c.Value
+	cols, values, err := valueColumns(columns)
+	if err != nil {
+		return row, err
 	}
-	cols := NewColumns(specs...)
 	plan, err := dec.Compile(cols)
 	if err != nil {
 		return row, err
@@ -39,19 +35,7 @@ func DecodeRow[R any](dec RowDecoder[R], columns ...ValueField) (R, error) {
 	if plan == nil {
 		return row, typeValidation("decoder", "Compile returned a nil row plan")
 	}
-	params, err := DynamicParams.Compile(cols)
-	if err != nil {
-		return row, err
-	}
-	builder := wire.NewBuilder(0)
-	w := newParamWriter(builder, cols, false)
-	if err := params.Encode(w, values); err != nil {
-		return row, err
-	}
-	if err := finishParamWriter(w); err != nil {
-		return row, err
-	}
-	body, err := builder.Freeze()
+	body, err := encodeValueRow(cols, values)
 	if err != nil {
 		return row, err
 	}
@@ -115,6 +99,97 @@ func EncodeParams[P any](enc ParamEncoder[P], markers Columns, v P) ([]ValueFiel
 	return fields, nil
 }
 
+// decodeStreamRowGrowBytes is the growth budget DecodeStreamRow gives the
+// row: the default of execopt.StreamOptions.MaxGrowBytes.
+const decodeStreamRowGrowBytes = 1 << 20
+
+// DecodeStreamRow decodes one row of columns into dst with dec, as a
+// stream's row decodes, so a test or an example can check a
+// StreamRowDecoder, such as StreamRowOf, without a cluster. It compiles dec
+// against columns named and typed as the values are, as DecodeRow does,
+// resets dst with the plan and decodes the values into it, reusing its
+// storage. The row's growth budget is 1 MiB, the default of
+// execopt.StreamOptions.MaxGrowBytes, so a value beyond the destination's
+// capacity and that budget fails with a StreamCapacityError. A NULL column
+// needs a typed NULL Value, such as NullValueOf(TextType). A decode that
+// fails may leave dst partially written.
+func DecodeStreamRow[R any](dec StreamRowDecoder[R], dst *R, columns ...ValueField) error {
+	if dec == nil {
+		return typeValidation("decoder", "nil stream row decoder")
+	}
+	if dst == nil {
+		return typeValidation("destination", "nil stream row destination")
+	}
+	cols, values, err := valueColumns(columns)
+	if err != nil {
+		return err
+	}
+	plan, err := dec.Compile(cols)
+	if err != nil {
+		return err
+	}
+	if plan == nil {
+		return typeValidation("decoder", "Compile returned a nil stream row plan")
+	}
+	body, err := encodeValueRow(cols, values)
+	if err != nil {
+		return err
+	}
+	data := make([]byte, body.Len())
+	if _, err := body.CopyTo(data); err != nil {
+		return err
+	}
+	scope, err := wire.NewStream(context.Background(), bytes.NewReader(data), int64(len(data)), wire.StreamLimits{GrowBytes: decodeStreamRowGrowBytes})
+	if err != nil {
+		return err
+	}
+	reader, err := newStreamRowReader(cols, scope)
+	if err != nil {
+		return err
+	}
+	beginStreamRow(reader)
+	plan.Reset(dst)
+	if err := plan.DecodeInto(reader, dst); err != nil {
+		return err
+	}
+	if err := reader.requireEnd(); err != nil {
+		return err
+	}
+	return scope.RequireEnd()
+}
+
+// valueColumns returns the columns named and typed as the values of
+// columns are, and the values, rejecting a value without a type.
+func valueColumns(columns []ValueField) (Columns, []Value, error) {
+	specs := make([]ColumnSpec, len(columns))
+	values := make([]Value, len(columns))
+	for i, c := range columns {
+		if untypedMarker(c.Value) || c.Value.State() == CellUnset {
+			return Columns{}, nil, typeValidation("column", "column %d (%s) is %v without a type; build a typed NULL with NullValueOf(TextType)", i, c.Name, c.Value.State())
+		}
+		specs[i] = ColumnSpec{Name: c.Name, Type: c.Value.Type()}
+		values[i] = c.Value
+	}
+	return NewColumns(specs...), values, nil
+}
+
+// encodeValueRow encodes values as a row of cols is framed in a response.
+func encodeValueRow(cols Columns, values []Value) (wire.Chain, error) {
+	params, err := DynamicParams.Compile(cols)
+	if err != nil {
+		return wire.Chain{}, err
+	}
+	builder := wire.NewBuilder(0)
+	w := newParamWriter(builder, cols, false)
+	if err := params.Encode(w, values); err != nil {
+		return wire.Chain{}, err
+	}
+	if err := finishParamWriter(w); err != nil {
+		return wire.Chain{}, err
+	}
+	return builder.Freeze()
+}
+
 // CheckMapping reports the struct-level error of a mapping RowOf, ParamsOf
 // or StreamRowOf returned, such as a bad tag or a field type the mapping
 // cannot map, which otherwise surfaces when the mapping is compiled, at
@@ -140,7 +215,7 @@ func EncodeParams[P any](enc ParamEncoder[P], markers Columns, v P) ([]ValueFiel
 // UDTCodec(ParamsOf[T](), RowOf[T]()) of a struct T that does not map,
 // fails it too. A column-level mismatch, such as a field whose type does
 // not decode its column's, needs the columns: compile the mapping, or use
-// DecodeRow. CheckMapping returns nil for a custom ParamEncoder,
+// DecodeRow or DecodeStreamRow. CheckMapping returns nil for a custom ParamEncoder,
 // RowDecoder, StreamRowDecoder, Encoder, Decoder or StreamDecoder, whose
 // errors only its Compile or CheckType knows, and a ValidationError for nil
 // or a value that has neither a Compile nor a CheckType method.

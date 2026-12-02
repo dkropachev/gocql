@@ -806,6 +806,10 @@ func (r reflectedStreamRows) Compile(columns cql.Columns) (cql.CompiledStreamRow
 	return reflectedStreamPlan{plan}, nil
 }
 
+func (r reflectedStreamRows) Reset(dst *mapped.StreamEvent) {
+	r.rows.Reset((*reflectedStreamEvent)(dst))
+}
+
 type reflectedStreamPlan struct {
 	plan cql.CompiledStreamRow[reflectedStreamEvent]
 }

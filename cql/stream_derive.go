@@ -215,11 +215,11 @@ func (r *StreamValueReader) reserveErased(dst *erasedBase, typ reflect.Type, siz
 		return nil
 	}
 	if n < 0 || r.shared == nil || r.shared.growBytes == 0 || n > math.MaxInt32 {
-		return r.capacity(n, available)
+		return r.capacity(n, available, int64(size))
 	}
 	extra := (n - int64(available)) * max(int64(size), 1)
 	if extra > r.shared.growBytes-r.shared.grown {
-		return r.capacity(n, available)
+		return r.capacity(n, available, int64(size))
 	}
 	r.shared.grown += extra
 	v := reflect.NewAt(typ, unsafe.Pointer(dst)).Elem()

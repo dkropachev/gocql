@@ -392,6 +392,8 @@ func (nilPreparedStreamPlan) Compile(cql.Columns) (cql.CompiledStreamRow[[]byte]
 	return nil, nil
 }
 
+func (nilPreparedStreamPlan) Reset(*[]byte) {}
+
 // TestPublicStreamStatementLayout checks that publicStreamStatement mirrors
 // cql.StreamStatement.
 func TestPublicStreamStatementLayout(t *testing.T) {

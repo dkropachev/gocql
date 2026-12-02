@@ -319,6 +319,37 @@ var (
 	StreamVarintBytes StreamDecoder[[]byte] = streamBytesCodec{kind: KindVarint}
 )
 
+// The package's own decoders, such as StreamString and the ones a struct
+// mapping picks, build on these copies of the exported decoders, taken at
+// initialization, so an application that reassigns an exported one, as to
+// wrap it, changes only what its own code reads from that variable.
+var (
+	streamBool          = StreamBool
+	streamInt8          = StreamInt8
+	streamInt16         = StreamInt16
+	streamInt32         = StreamInt32
+	streamInt64         = StreamInt64
+	streamInt           = StreamInt
+	streamTimestamp     = StreamTimestamp
+	streamFloat32       = StreamFloat32
+	streamFloat64       = StreamFloat64
+	streamDate          = StreamDate
+	streamTimeOfDay     = StreamTimeOfDay
+	streamDuration      = StreamDuration
+	streamUUID          = StreamUUID
+	streamTimeUUID      = StreamTimeUUID
+	streamAddr          = StreamAddr
+	streamTextBytes     = StreamTextBytes
+	streamByteSlice     = StreamByteSlice
+	streamVarintBytes   = StreamVarintBytes
+	streamDecimalParts  = StreamDecimalParts
+	streamString        = StreamString
+	streamTimestampTime = StreamTimestampTime
+	streamTimeDuration  = StreamTimeDuration
+	streamDecimal       = StreamDecimal
+	streamIP            = StreamIP
+)
+
 type streamBytesCodec struct{ kind Kind }
 type streamBytesPlan struct{ typ DataType }
 
