@@ -32,8 +32,10 @@
 // execution, retries, every page Rows fetches and the time the caller spends
 // between pages included, and whichever expires first ends it.
 // Options.PageTimeout replaces the default PageTimeout the same way; it
-// bounds each page fetch on its own, within the execution's deadline. The
-// driver's defaults set a 30s PageTimeout and no ExecutionTimeout.
+// bounds each page fetch on its own, within the execution's deadline, and
+// Options.AttemptTimeout each attempt of a page, within the page's. The
+// driver's defaults set a 30s PageTimeout and no ExecutionTimeout or
+// AttemptTimeout.
 //
 // Preparation takes no Options. Session.Prepare and Session.PrepareStream are
 // bounded, as a one-page execution is, by their context and the session's
@@ -63,7 +65,8 @@ import (
 //
 // A value Session.CompileOptions rejects fails with a cql.ValidationError
 // whose Field is the Go name of the field: "Consistency",
-// "SerialConsistency", "ExecutionTimeout", "PageTimeout", "PageSize", "Now",
+// "SerialConsistency", "ExecutionTimeout", "PageTimeout", "AttemptTimeout",
+// "PageSize", "Now",
 // "Target" or "CustomPayload". Routing and Speculation fail with their
 // policy's own cql.ValidationError, such as that of a routing.NewPolicy
 // option or of a retry.FixedSpeculation whose After is not positive.
@@ -81,6 +84,20 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// PageTimeout, when set, replaces the default PageTimeout: it bounds
 	// each page fetch, retries included. A set zero means no limit.
 	PageTimeout cql.Option[time.Duration]
+	// AttemptTimeout, when set, replaces the default AttemptTimeout, which
+	// the driver's defaults leave off: it bounds how long each attempt
+	// waits for its response once sent. When it runs out the attempt fails
+	// with cqlerr.ErrTimeoutNoResponse (cqlerr.KindTimeout, MaybeExecuted)
+	// and the retry policy decides what follows, as for any failed attempt:
+	// retry.Safe moves an idempotent ordinary statement, or one that was
+	// not sent, to the next host. A node that stops answering then costs
+	// one AttemptTimeout instead of the whole PageTimeout. The timed-out
+	// request keeps its stream until the server answers it or the
+	// connection closes. Set it below PageTimeout, so that a retry fits in
+	// the page's time; PageTimeout and ExecutionTimeout still bound every
+	// attempt. A set zero means no limit. An incremental stream
+	// (StreamOptions.Incremental set) ignores it.
+	AttemptTimeout cql.Option[time.Duration]
 	// PageSize is the rows per page; zero keeps the default, and
 	// cql.Unpaged requests the whole result in one response. A negative
 	// value, or one above cql.Unpaged, the largest the protocol carries, is
@@ -289,7 +306,7 @@ func publicOptions(o implSession.Options) Options {
 	v := Options{
 		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.PublicPolicy(o.Routing),
 		CQLTraceSampler: o.CQLTraceSampler, Hooks: o.Hooks,
-		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout,
+		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout, AttemptTimeout: o.AttemptTimeout,
 		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, Target: o.Target,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
 		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace, SessionHooks: o.SessionHooks,

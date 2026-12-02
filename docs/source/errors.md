@@ -35,7 +35,10 @@ that kind a caller sees are:
   `ExecutionTimeout` or `PageTimeout` ran out. It also matches
   `context.DeadlineExceeded`.
 - `cqlerr.ErrTimeoutNoResponse`: an attempt got no response from its
-  connection in time.
+  connection within the call's or the session default's `AttemptTimeout`
+  (off by default), or a query the driver sends by itself, such as a
+  metadata query, got none within its own timeout. The retry policy decides
+  whether the attempt is retried.
 - `cqlerr.ErrReadHeaderTimeout`: a frame header did not arrive in time.
 - The server's `*cqlerr.ReadTimeoutError`, `*cqlerr.WriteTimeoutError` and
   `*cqlerr.CASWriteUnknownError`.

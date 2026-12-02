@@ -5,9 +5,11 @@ package session
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/cqlerr"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	"github.com/scylladb/gocql/v2/internal/settings"
@@ -16,22 +18,55 @@ import (
 	"github.com/scylladb/gocql/v2/routing"
 )
 
+// retryChoice is what a retry policy decided after a failed attempt, before
+// the driver reports it to the request's Retry hook. The caller looks for
+// the connection a Next decision asks for, calls exhausted when the query
+// plan has none left, and then calls report.
+type retryChoice struct {
+	// l is the execution whose Retry hook report calls; nil when it has
+	// none.
+	l         *logicalExecution
+	attempt   retry.Attempt
+	requested retry.Decision
+	applied   retry.Decision
+}
+
+// exhausted turns the applied decision into Stop: a Next decision found no
+// further route, so the execution ends with the attempt's own error.
+func (c *retryChoice) exhausted() { c.applied = retry.Decision{} }
+
+// report tells the request's Retry hook, if it has one, the decision the
+// policy requested and the one the driver carries out.
+func (c *retryChoice) report() {
+	if c.l != nil {
+		observeRetry(c.l, c.attempt, c.requested, c.applied)
+	}
+}
+
+// planExhausted reports whether err, the error of looking for the
+// connection a Next decision asks for, means that the query plan has no
+// route left, rather than that the context ended or the session closed.
+func planExhausted(ctx context.Context, err error) bool {
+	return errors.Is(err, cqlerr.ErrNoConnections) && !errors.Is(err, cqlerr.ErrClosed) && ctx.Err() == nil
+}
+
 // decideRetry asks request's retry policy what to do after the attempt
 // number that failed with err on conn; started is when that attempt was
 // sent, first is when the page's first attempt started, speculative reports
 // that the failed attempt was a speculative one, inFlight counts the page's
 // other attempts whose outcome is still pending, and attemptsStarted counts
 // the page's attempts started or scheduled with a delay. Without a policy it
-// stops. It stays out of line so the request loops keep their happy-path
-// frame small.
+// stops. The caller reports the choice (retryChoice.report) once it knows
+// whether a Next decision has a connection to go to. It stays out of line so
+// the request loops keep their happy-path frame small.
 //
 //go:noinline
-func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *transport.Conn, err error, number int, consistency cql.Consistency, started, first time.Time, speculative bool, inFlight, attemptsStarted int) retry.Decision {
+func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *transport.Conn, err error, number int, consistency cql.Consistency, started, first time.Time, speculative bool, inFlight, attemptsStarted int) retryChoice {
 	policy := request.options.InternalProfile.Retry
 	l := request.InternalLogical
 	observed := l != nil && l.hooks != nil && l.hooks.Retry != nil
 	if policy == nil && !observed {
-		return retry.Decision{}
+		return retryChoice{}
 	}
 	attempt := retry.Attempt{
 		Context: ctx,
@@ -69,10 +104,11 @@ func decideRetry(ctx context.Context, request *InternalExecutionRequest, conn *t
 		// invalid decision still fails as checkDecision reports.
 		applied = retry.Decision{}
 	}
+	choice := retryChoice{attempt: attempt, requested: requested, applied: applied}
 	if observed {
-		observeRetry(l, attempt, requested, applied)
+		choice.l = l
 	}
-	return applied
+	return choice
 }
 
 // observeRetry tells the request's Retry hook the decision the policy

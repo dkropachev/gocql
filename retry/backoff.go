@@ -4,7 +4,6 @@
 package retry
 
 import (
-	"errors"
 	"math/rand/v2"
 	"time"
 
@@ -21,9 +20,10 @@ const (
 // exponentially: when Policy retries (Same or Next) after an attempt the
 // cluster refused for load, and sets no Delay of its own, Decide waits
 // Min*2^(Attempt-1), capped at Max, before the next attempt. A refusal for
-// load is a cqlerr.KindOverloaded, KindUnavailable or KindRateLimited error,
-// except a bootstrapping node's (cqlerr.CodeBootstrapping), which reports
-// the node's state rather than the cluster's load. Every other retry, such
+// load is one cqlerr.RefusedForLoad reports: a cqlerr.KindOverloaded,
+// KindUnavailable or KindRateLimited error, except a bootstrapping node's
+// (cqlerr.CodeBootstrapping), which reports the node's state rather than
+// the cluster's load. Every other retry, such
 // as one after a lost connection or a read timeout, goes at once: waiting
 // would only lengthen the request. Attempt numbers the page's attempts,
 // speculative ones included, so a failure after a speculative attempt waits
@@ -61,20 +61,10 @@ func (b Backoff) Decide(a Attempt) Decision {
 		policy = Safe{}
 	}
 	d := policy.Decide(a)
-	if (d.Action == Same || d.Action == Next) && d.Delay == 0 && loadRefusal(a.Err) {
+	if (d.Action == Same || d.Action == Next) && d.Delay == 0 && cqlerr.RefusedForLoad(a.Err) {
 		d.Delay = b.delay(a.Attempt)
 	}
 	return d
-}
-
-// loadRefusal reports whether err is a refusal for load, which Backoff
-// delays a retry after.
-func loadRefusal(err error) bool {
-	switch cqlerr.KindOf(err) {
-	case cqlerr.KindOverloaded, cqlerr.KindUnavailable, cqlerr.KindRateLimited:
-		return !errors.Is(err, cqlerr.CodeBootstrapping)
-	}
-	return false
 }
 
 // delay returns the wait after the attempt-th failed attempt, 1-based.

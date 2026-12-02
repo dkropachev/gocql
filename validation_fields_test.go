@@ -18,6 +18,7 @@ import (
 // Naming another value in a doc makes it stable: add it here.
 var documentedValidationFields = []string{
 	"Add",
+	"AttemptTimeout",
 	"Consistency",
 	"CustomPayload",
 	"Exec",

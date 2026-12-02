@@ -27,12 +27,12 @@ type Options struct {
 	Routing routing.RoutingPolicy
 	// CQLTraceSampler replaces the profile's CQL trace sampler; nil keeps
 	// it.
-	CQLTraceSampler               func(routing2.Info) bool
-	privateStorage                OptionsStorage
-	CustomPayload                 []cql.PayloadEntry
-	ExecutionTimeout, PageTimeout cql.Option[time.Duration]
-	Prefetch                      cql.Option[int]
-	PageSize                      int
+	CQLTraceSampler                               func(routing2.Info) bool
+	privateStorage                                OptionsStorage
+	CustomPayload                                 []cql.PayloadEntry
+	ExecutionTimeout, PageTimeout, AttemptTimeout cql.Option[time.Duration]
+	Prefetch                                      cql.Option[int]
+	PageSize                                      int
 	// Now is the server's current time in seconds since the Unix epoch,
 	// sent as now_in_seconds.
 	Now         cql.Option[int32]
@@ -100,6 +100,9 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 	if options.PageTimeout.Set {
 		p.PageTimeout = options.PageTimeout.Value
 	}
+	if options.AttemptTimeout.Set {
+		p.AttemptTimeout = options.AttemptTimeout.Value
+	}
 	if options.PageSize < 0 || options.PageSize > cql.Unpaged {
 		return InternalResolvedOptions{}, cqltype.TypeValidation("PageSize", "must not be negative or above cql.Unpaged")
 	}
@@ -131,6 +134,9 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 	}
 	if options.PageTimeout.Set && options.PageTimeout.Value < 0 {
 		return InternalResolvedOptions{}, cqltype.TypeValidation("PageTimeout", "must not be negative, got %v", options.PageTimeout.Value)
+	}
+	if options.AttemptTimeout.Set && options.AttemptTimeout.Value < 0 {
+		return InternalResolvedOptions{}, cqltype.TypeValidation("AttemptTimeout", "must not be negative, got %v", options.AttemptTimeout.Value)
 	}
 	if options.Prefetch.Set && (p.Prefetch < 0 || p.Prefetch > 1) {
 		return InternalResolvedOptions{}, cqltype.TypeValidation("Prefetch", "must be zero or one")

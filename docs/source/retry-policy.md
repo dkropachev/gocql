@@ -65,7 +65,8 @@ policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
 It replays a read timeout only, which the server reports for a read, not
 every `KindTimeout`: a write timeout or a `cqlerr.CASWriteUnknownError`
 reports a write, and an attempt that got no response
-(`cqlerr.ErrTimeoutNoResponse`) or lost its connection proves nothing about
+(`cqlerr.ErrTimeoutNoResponse`, after `execopt.Options.AttemptTimeout`) or
+lost its connection proves nothing about
 the statement, so a write that reached these options by mistake would be
 applied twice.
 
@@ -95,6 +96,24 @@ session stops even for an idempotent request, and a conditional request
 marked idempotent stops after a failure it may have executed through. The
 caller's cancellation or deadline never retries.
 
+A `retry.Next` on the last host of the query plan stops: the request fails
+with the attempt's own error, such as the last host's Overloaded, and
+`observe.Hooks.Retry` reports the `Next` the policy requested and the `Stop`
+the driver applied.
+
+By default an attempt waits for its response as long as the page may take
+(`PageTimeout`, 30s), so a node that stops answering holds the page until it
+ends with `cqlerr.ErrRequestTimeout`, and the retry policy never runs. Set
+`execopt.Options.AttemptTimeout`, per call or in `WithDefaults`, to bound each
+attempt: one that gets no response in time fails with
+`cqlerr.ErrTimeoutNoResponse` (`KindTimeout`, `MaybeExecuted`), and the policy
+decides, so `retry.Safe` moves an idempotent ordinary statement to the next
+host. Keep it below `PageTimeout`, so that a retry fits in the page's time:
+
+```go
+opts := execopt.Options{AttemptTimeout: cql.Some(2 * time.Second)}
+```
+
 `retry.Safe` and `cqlerr.Retryable`, which an application's own retry loop
 uses, each accept errors the other rejects. `Retryable` accepts any
 transient error that was not executed, or was but is idempotent and an
@@ -117,7 +136,8 @@ policy := retry.Backoff{Policy: retry.Safe{MaxAttempts: 5, RetryRateLimited: tru
 A custom policy is easiest to build by wrapping `retry.Safe` and adjusting
 its decision, so the replay rules above still apply. `retry.Backoff` wraps a
 policy and delays exponentially the retries that would add load, those it
-decides without a delay of its own after a `cqlerr.KindOverloaded`,
+decides without a delay of its own after an error `cqlerr.RefusedForLoad`
+reports: a `cqlerr.KindOverloaded`,
 `KindUnavailable` or `KindRateLimited` error (a bootstrapping node's
 `cqlerr.CodeBootstrapping` aside, which reports the node's state rather
 than load). Every other retry, such as one after a lost connection or a read
@@ -132,13 +152,14 @@ policy := retry.Backoff{Policy: retry.Safe{MaxAttempts: 5}, Min: 50 * time.Milli
 ```
 
 The delay counts against the execution's deadline. `retry.PolicyFunc`
-adapts a function; this one backs off only before retrying an overloaded
-coordinator:
+adapts a function; this one backs off only before retrying a request the
+cluster refused for load, as `cqlerr.RefusedForLoad` reports, which leaves
+out a bootstrapping node's refusal: another host can serve that at once.
 
 ```go
 policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
 	d := retry.Safe{MaxAttempts: 5}.Decide(a)
-	if d.Action != retry.Stop && a.Kind() == cqlerr.KindOverloaded {
+	if d.Action != retry.Stop && cqlerr.RefusedForLoad(a.Err) {
 		d.Delay = 100 * time.Millisecond
 	}
 	return d

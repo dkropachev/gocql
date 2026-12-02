@@ -99,8 +99,10 @@ type Hooks struct {
 	// decision the policy requested, and the decision the driver carries
 	// out. They differ where the driver refused to replay an attempt that
 	// may have executed (attempt.ReplaySafe is false and requested.Replay
-	// unset): applied is then Stop while requested is Same or Next. Without
-	// a policy both are Stop. A decision the driver cannot carry out, which
+	// unset): applied is then Stop while requested is Same or Next. They
+	// also differ where requested is Next and the query plan has no host
+	// left: applied is then Stop, and the request fails with the attempt's
+	// error. Without a policy both are Stop. A decision the driver cannot carry out, which
 	// fails the request with a cql.ValidationError, is passed as the policy
 	// returned it in both. The driver calls it before it waits applied's
 	// Delay.

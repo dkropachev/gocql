@@ -31,7 +31,9 @@ const (
 	// errors of this kind that reach a caller are ErrRequestTimeout (the
 	// session's or execopt.Options' ExecutionTimeout or PageTimeout ran out),
 	// ErrTimeoutNoResponse (an attempt got no response from its connection
-	// in time) and ErrReadHeaderTimeout (a frame header did not arrive in
+	// within execopt.Options.AttemptTimeout, off by default, or a query the
+	// driver sends by itself, such as a metadata query, within its own
+	// timeout) and ErrReadHeaderTimeout (a frame header did not arrive in
 	// time); the server's are ReadTimeoutError, WriteTimeoutError and
 	// CASWriteUnknownError; a network error that reports Timeout, such as a
 	// dial timeout, is one too. The caller's own deadline is KindCanceled.

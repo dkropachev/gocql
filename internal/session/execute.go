@@ -1922,7 +1922,20 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 				// the cancellation is the cause.
 				return contextEnded()
 			}
-			decision := decideRetry(ctx, request, outcome.conn, attemptErr, outcome.event.Attempt, outcome.consistency, outcome.event.Started, pageStarted, outcome.event.Speculative, active, startedCount+len(delayed))
+			choice := decideRetry(ctx, request, outcome.conn, attemptErr, outcome.event.Attempt, outcome.consistency, outcome.event.Started, pageStarted, outcome.event.Speculative, active, startedCount+len(delayed))
+			// next is the connection a Next decision goes to. It is chosen
+			// now, before a delay, so that a plan with no route left stops
+			// with the attempt's own error and the Retry hook reports Stop.
+			var next *transport.Conn
+			var nextErr error
+			if choice.applied.Action == retry.Next && request.connection == nil && checkDecision(choice.applied, attemptErr) == nil {
+				if next, nextErr = s.Core.SelectTypedConn(ctx, request.routing, plan); nextErr != nil && planExhausted(ctx, nextErr) {
+					choice.exhausted()
+					nextErr = nil
+				}
+			}
+			choice.report()
+			decision := choice.applied
 			if decision.Action == retry.Stop {
 				if active == 0 && len(delayed) == 0 {
 					return nil, log.error(lastErr, aggregate)
@@ -1936,9 +1949,18 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 			if decision.Consistency.Set {
 				consistency = decision.Consistency.Value
 			}
+			if nextErr != nil {
+				// The context ended or the session closed while the next
+				// connection was chosen.
+				lastErr = nextErr
+				if active == 0 && len(delayed) == 0 {
+					return nil, log.error(lastErr, aggregate)
+				}
+				continue
+			}
 			conn := outcome.conn
 			if decision.Action == retry.Next {
-				conn = nil
+				conn = next
 			}
 			if decision.Delay > 0 {
 				perfAdd(5, 1)
@@ -1975,7 +1997,7 @@ func (s *InternalSessionRuntime) newAttempt(w *model.AttemptRequest, conn *trans
 	if opts.Now.Set && !version.NowInSeconds {
 		return cqltype.TypeValidation("now in seconds", "requires protocol v5")
 	}
-	*w = model.AttemptRequest{TabletVersionBlock: request.tabletVersionBlock, Statement: request.statement, Values: request.InternalValues.Framed, ValueCount: len(request.InternalValues.Cells), Consistency: consistency, PageSize: int(request.options.InternalProfile.PageSize), Keyspace: request.keyspace, Trace: request.cqlTrace, Payload: opts.CustomPayload, ValueNames: valueNames(request)}
+	*w = model.AttemptRequest{TabletVersionBlock: request.tabletVersionBlock, Statement: request.statement, Values: request.InternalValues.Framed, ValueCount: len(request.InternalValues.Cells), Consistency: consistency, PageSize: int(request.options.InternalProfile.PageSize), Keyspace: request.keyspace, Trace: request.cqlTrace, Payload: opts.CustomPayload, ValueNames: valueNames(request), Timeout: request.options.InternalProfile.AttemptTimeout}
 	if !version.QueryKeyspace {
 		w.Keyspace = ""
 	}

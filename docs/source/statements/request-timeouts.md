@@ -20,6 +20,14 @@ match `context.DeadlineExceeded`. `metrics.Snapshot.Timeouts` counts, and
 `routing.AttemptEvent.Kind` reports as `KindTimeout`, only the server's and
 the driver's timeouts. Custom providers and hooks honor the caller's cancellation.
 
+`AttemptTimeout`, off by default, bounds each attempt within its page: an
+attempt that gets no response in time fails with
+`cqlerr.ErrTimeoutNoResponse` (`KindTimeout`, `MaybeExecuted`) and goes to
+the retry policy, which can send it to the next host, where an expired
+`PageTimeout` ends the page with no retry. Set it below `PageTimeout`, so a
+node that stops answering costs one attempt rather than the whole page.
+An incremental stream (`execopt.StreamOptions.Incremental` set) ignores it.
+
 Cancellation keeps transmitted stream IDs reserved until their late response
 or connection close. Accepted writers finish or fail before borrowed input is
 released. Configure orphan budgets independently of request timeouts.

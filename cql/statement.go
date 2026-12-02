@@ -40,10 +40,10 @@ type Statement[P, R any] struct {
 	// execution requires it, and retry.Safe moves a request that may have
 	// executed to another host only when it is set. Prepared statements,
 	// their queries and batch members carry it; a batch is idempotent when
-	// every member is. Session defaults with Idempotent set
-	// (config.ConfigBuilder.WithDefaults) mark every ordinary statement
-	// idempotent, and execopt.Options.Idempotent overrides both for one
-	// execution.
+	// every member is. The session's default idempotence
+	// (config.ConfigBuilder.WithDefaultIdempotence) marks every ordinary
+	// statement idempotent, and execopt.Options.Idempotent overrides both
+	// for one execution.
 	Idempotent bool
 	// selectBuilt marks a statement Select built: preparation and
 	// unprepared execution reject one that is not a SELECT. Copies and the

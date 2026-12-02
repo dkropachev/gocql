@@ -36,7 +36,7 @@ func compileUntracked(s *Session, options execopt.Options) (execopt.CompiledOpti
 func internalOptions(o execopt.Options) (implSession.Options, error) {
 	v := implSession.Options{
 		Retry: o.Retry, Speculation: o.Speculation, Routing: implRouting.EngineOf(o.Routing), CQLTraceSampler: o.CQLTraceSampler, Hooks: o.Hooks,
-		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout,
+		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout, AttemptTimeout: o.AttemptTimeout,
 		Prefetch: prefetchPages(o.Prefetch), PageSize: o.PageSize, Target: o.Target,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
 		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace, SessionHooks: o.SessionHooks,

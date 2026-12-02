@@ -33,7 +33,10 @@ import (
 // Connection errors.
 var (
 	// ErrTimeoutNoResponse reports that a request got no response within
-	// its timeout.
+	// its timeout: an attempt's execopt.Options.AttemptTimeout, or the
+	// timeout of a query the driver sends by itself, such as a control
+	// connection's metadata query. An attempt whose request was written
+	// reports MaybeExecuted, and the retry policy decides what follows.
 	ErrTimeoutNoResponse = errors.New("gocql: no response from server within timeout")
 	// ErrConnectionClosed reports that the connection closed before the
 	// request was sent or its response arrived. When another failure closed

@@ -228,7 +228,8 @@ func (w *kindWalk) visit(err error) bool {
 //
 // The caller's own context ending, by cancellation (context.Canceled) or by
 // its deadline (context.DeadlineExceeded), is KindCanceled. The driver's own
-// Timeout or PageTimeout running out (ErrRequestTimeout) is KindTimeout.
+// ExecutionTimeout or PageTimeout running out (ErrRequestTimeout) is
+// KindTimeout, and so is an attempt's AttemptTimeout (ErrTimeoutNoResponse).
 //
 // When err wraps several errors, a cancellation wins over the driver's
 // timeout, that over the caller's deadline, a deadline over a server error,
@@ -251,6 +252,23 @@ func KindOf(err error) Kind {
 	w := kindWalk{kind: KindUnknown, rank: rankNone}
 	walkErrors(err, &w, nil)
 	return w.result()
+}
+
+// RefusedForLoad reports whether the cluster turned err's request away for
+// its load, so that a retry should wait before it adds more: err's Kind is
+// KindOverloaded, KindUnavailable or KindRateLimited, except a
+// bootstrapping node's refusal (CodeBootstrapping, KindOverloaded), which
+// reports the node's state rather than the cluster's load and is worth
+// sending elsewhere at once. KindUnavailable includes ErrPlacementUnknown,
+// for which a wait also helps: the driver is still learning the token's
+// replicas. retry.Backoff delays a retry by this rule, and a retry policy of
+// one's own can use it to choose when to set Decision.Delay.
+func RefusedForLoad(err error) bool {
+	switch KindOf(err) {
+	case KindOverloaded, KindUnavailable, KindRateLimited:
+		return !errors.Is(err, CodeBootstrapping)
+	}
+	return false
 }
 
 // walkErrors calls kinds.visit, or statuses.visit when kinds is nil, for err

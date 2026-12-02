@@ -148,6 +148,7 @@ func overlayOptions(base, over Options) Options {
 	}
 	overlayOption(&out.ExecutionTimeout, over.ExecutionTimeout)
 	overlayOption(&out.PageTimeout, over.PageTimeout)
+	overlayOption(&out.AttemptTimeout, over.AttemptTimeout)
 	overlayOption(&out.Prefetch, over.Prefetch)
 	overlayOption(&out.Now, over.Now)
 	overlayOption(&out.Consistency, over.Consistency)

@@ -294,3 +294,13 @@ service principal, and nothing passes it. Replacing the arguments by an
 `auth.StartInfo` struct (host, dialed endpoint, authenticator class) would
 let fields be added later without breaking providers. Deferred by the
 twentieth API review pass, since no built-in provider needs it yet.
+
+## AttemptTimeout for streams
+
+An incremental `PreparedStream` (`execopt.StreamOptions.Incremental`) page holds an exclusive
+connection, and its exchange context also governs the row reads that follow,
+so `execopt.Options.AttemptTimeout` cannot simply bound the wait for the
+response header there: a timeout must stop at the header, close the
+reservation whose response is still due and leave the page context intact.
+Incremental streams ignore the option until that is built. Deferred by the twentieth API
+review pass.

@@ -92,8 +92,9 @@ type Speculation struct {
 	// driver's timeouts. Values the application attached with
 	// context.WithValue reach the policy through it, such as a request's
 	// priority, and Context.Deadline reports when the page's context ends:
-	// another attempt started after it cannot help. It is nil only in the
-	// zero Speculation.
+	// another attempt started after it cannot help. The driver always sets
+	// it, but a Speculation a test builds may leave it nil, so a policy
+	// checks it before reading from it.
 	Context context.Context
 	// Routing describes the execution's request for routing, as
 	// routing.AttemptStart.Routing does: its keyspace, table, token,

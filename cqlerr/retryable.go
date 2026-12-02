@@ -47,7 +47,8 @@ import (
 // caller's and can be called again: they are retryable when their Kind is
 // Transient, a schema change the server applied excepted.
 //
-// The driver's own Timeout and PageTimeout, which match ErrRequestTimeout,
+// The driver's own ExecutionTimeout and PageTimeout, which match
+// ErrRequestTimeout, and an AttemptTimeout that ran out (ErrTimeoutNoResponse)
 // are retryable under the rules above.
 //
 // Retryable is neither stricter nor looser than the default retry.Safe, which

@@ -62,7 +62,7 @@ func TestConfigReadBack(t *testing.T) {
 	d := cfg.Defaults()
 	want := execopt.Options{
 		Consistency: cql.Some(cql.ConsistencyQuorum), SerialConsistency: cql.Some(cql.ConsistencyLocalSerial),
-		ExecutionTimeout: cql.Some(time.Duration(0)), PageTimeout: cql.Some(30 * time.Second), PageSize: 7,
+		ExecutionTimeout: cql.Some(time.Duration(0)), PageTimeout: cql.Some(30 * time.Second), AttemptTimeout: cql.Some(time.Duration(0)), PageSize: 7,
 		Prefetch: cql.Some(true), Retry: retry.NeverRetry{}, Speculation: retry.NoSpeculation{},
 	}
 	if d.Routing == nil {
@@ -778,7 +778,7 @@ func TestConfigBuilder(t *testing.T) {
 		}
 		s = mustBuildConfig(t, New(ScyllaV4, "h")).String()
 		for _, want := range []string{"connect retry=none reconnect=Backoff{Min:1s Max:32s jitter}", "dialer=default resolver=default host filter=false",
-			"read stall timeout=none write stall timeout=none", "execution timeout=none", "prepared cache=1000"} {
+			"read stall timeout=none write stall timeout=none", "execution timeout=none", "attempt timeout=none", "prepared cache=1000"} {
 			if !strings.Contains(s, want) || strings.Contains(s, "socket=") {
 				t.Errorf("String() = %q, want it to contain %q and no socket", s, want)
 			}

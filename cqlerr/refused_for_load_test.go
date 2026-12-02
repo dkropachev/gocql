@@ -1,0 +1,40 @@
+// Copyright 2026 The Gocql Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license.
+
+package cqlerr
+
+import (
+	"fmt"
+	"testing"
+)
+
+// TestRefusedForLoad checks which errors RefusedForLoad reports: the
+// cluster's refusals for load, wrapped or inside an ExecutionError, but not
+// a bootstrapping node's, which is KindOverloaded too, nor other kinds.
+func TestRefusedForLoad(t *testing.T) {
+	t.Parallel()
+	overloaded := NewOtherServerError(CodeOverloaded, "overloaded")
+	bootstrapping := NewOtherServerError(CodeBootstrapping, "bootstrapping")
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"overloaded", overloaded, true},
+		{"wrapped overloaded", fmt.Errorf("attempt: %w", overloaded), true},
+		{"execution overloaded", NewExecutionError(overloaded, NotExecuted), true},
+		{"unavailable", &UnavailableError{}, true},
+		{"placement unknown", ErrPlacementUnknown, true},
+		{"rate limited", &RateLimitReachedError{}, true},
+		{"bootstrapping", bootstrapping, false},
+		{"execution bootstrapping", NewExecutionError(bootstrapping, NotExecuted), false},
+		{"no response", ErrTimeoutNoResponse, false},
+		{"connection closed", ErrConnectionClosed, false},
+		{"write timeout", &WriteTimeoutError{}, false},
+	} {
+		if got := RefusedForLoad(tc.err); got != tc.want {
+			t.Errorf("%s: RefusedForLoad = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
