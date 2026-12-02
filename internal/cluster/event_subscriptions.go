@@ -4,6 +4,7 @@
 package cluster
 
 import (
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -167,6 +168,11 @@ func (s *Core) Subscribe(filter event.Filter) (*Subscription, error) {
 		if s.ignoresEvents(kind) {
 			return nil, cqltype.TypeValidation("event filter", "Kinds holds %v, which config.Metadata.IgnoreEvents turned off, so the session receives no such event", kind)
 		}
+	}
+	if filter.Keyspace != "" && len(filter.Kinds) > 0 && !slices.Contains(filter.Kinds, event.KindSchema) {
+		// Keyspace narrows Schema events alone, so without them it would
+		// narrow nothing: the caller most likely left KindSchema out.
+		return nil, cqltype.TypeValidation("event filter", "Keyspace %q narrows Schema events, but Kinds does not hold KindSchema", filter.Keyspace)
 	}
 	filter.Kinds = append([]event.Kind(nil), filter.Kinds...)
 	p := s.Peripheral()
@@ -438,6 +444,48 @@ func eventHost(addr netip.AddrPort, snapshots ...*routing.MetadataSnapshot) (met
 func (s *Core) publishV2SchemaComplete(keyspaces []string) {
 	for _, ks := range keyspaces {
 		s.PublishV2LocalEvent(event.Event{Kind: event.KindSchema, Change: event.ChangeSchemaComplete, Keyspace: ks, Generation: s.Metadata().Generation()})
+	}
+}
+
+// publishV2RefreshEvents delivers a Schema event of each keyspace, of
+// keyspace alone when it is not empty, that the snapshot published after
+// prev holds differently: ChangeDropped of ObjectKeyspace for one it no
+// longer holds, ChangeCreated for one it newly holds, and
+// ChangeSchemaRefreshed for one whose schema changed. A refresh calls it,
+// so that subscribers see what it found, which no server event may report.
+func (s *Core) publishV2RefreshEvents(prev *routing.MetadataSnapshot, keyspace string) {
+	next := s.Metadata()
+	if prev == nil || next == nil || prev == next {
+		return
+	}
+	before, after := routing.SnapshotData(prev).InternalKeyspaces, routing.SnapshotData(next).InternalKeyspaces
+	names := make(map[string]bool, len(after))
+	for name := range before {
+		names[name] = true
+	}
+	for name := range after {
+		names[name] = true
+	}
+	generation := next.Generation()
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		if keyspace != "" && name != keyspace {
+			continue
+		}
+		e := event.Event{Kind: event.KindSchema, Keyspace: name, Generation: generation}
+		was, is := before[name], after[name]
+		switch {
+		case was == is:
+			continue
+		case is == nil:
+			e.Change, e.ObjectKind = event.ChangeDropped, event.ObjectKeyspace
+		case was == nil:
+			e.Change, e.ObjectKind = event.ChangeCreated, event.ObjectKeyspace
+		case was.Equal(is):
+			continue
+		default:
+			e.Change = event.ChangeSchemaRefreshed
+		}
+		s.PublishV2LocalEvent(e)
 	}
 }
 

@@ -1421,6 +1421,7 @@ package event
 	const event.ChangeRoutesRefreshed event.Change = "ROUTES_REFRESHED"
 	const event.ChangeRoutesUpdated event.Change = "ROUTES_UPDATED"
 	const event.ChangeSchemaComplete event.Change = "SCHEMA_COMPLETE"
+	const event.ChangeSchemaRefreshed event.Change = "SCHEMA_REFRESHED"
 	const event.ChangeTopologyComplete event.Change = "TOPOLOGY_COMPLETE"
 	const event.ChangeUp event.Change = "UP"
 	const event.ChangeUpdated event.Change = "UPDATED"
@@ -1631,12 +1632,15 @@ package metadata
 		metadata.Route method (T) Target() metadata.Target
 		metadata.Route method (T) Usable() bool
 		metadata.Route method (T) WithShardID(shard cql.Option[uint32]) metadata.Route
+	func metadata.Signature(name string, argTypes ...string) string
 	type metadata.Snapshot struct
 		metadata.Snapshot method (*T) Aggregate(keyspace string, name string, args ...string) (*metadata.Aggregate, bool)
+		metadata.Snapshot method (*T) AggregateBySignature(keyspace string, sig string) (*metadata.Aggregate, bool)
 		metadata.Snapshot method (*T) AggregateSignatures(keyspace string) []string
 		metadata.Snapshot method (*T) ClusterName() string
 		metadata.Snapshot method (*T) ColumnType(keyspace string, table string, column string) (cql.DataType, error)
 		metadata.Snapshot method (*T) Function(keyspace string, name string, args ...string) (*metadata.Function, bool)
+		metadata.Snapshot method (*T) FunctionBySignature(keyspace string, sig string) (*metadata.Function, bool)
 		metadata.Snapshot method (*T) FunctionSignatures(keyspace string) []string
 		metadata.Snapshot method (*T) Generation() uint64
 		metadata.Snapshot method (*T) Host(id cql.UUID) (metadata.HostSnapshot, bool)
@@ -1647,6 +1651,7 @@ package metadata
 		metadata.Snapshot method (*T) IndexNames(keyspace string) []string
 		metadata.Snapshot method (*T) Keyspace(name string) (*metadata.Keyspace, bool)
 		metadata.Snapshot method (*T) KeyspaceNames() []string
+		metadata.Snapshot method (*T) Loads(keyspace string) bool
 		metadata.Snapshot method (*T) Locality() (datacenter string, rack string)
 		metadata.Snapshot method (*T) Mode() metadata.Mode
 		metadata.Snapshot method (*T) PartitionReplicas(keyspace string, table string, key ...cql.Value) ([]metadata.Replica, error)
@@ -1710,6 +1715,7 @@ package metadata
 		metadata.TokenRange field Replicas []metadata.Replica
 		metadata.TokenRange field Start int64
 		metadata.TokenRange field End int64
+		metadata.TokenRange method (T) Contains(token int64) bool
 	type metadata.Type struct
 		metadata.Type field Keyspace string
 		metadata.Type field Name string

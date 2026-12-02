@@ -100,6 +100,16 @@ func (m *MetadataSnapshot) SchemaLoaded(keyspace string) bool {
 	return ok
 }
 
+// Loads reports whether the session loads keyspace: the mode is not
+// ModeNone and the keyspace filter, when set, names it.
+func (m *MetadataSnapshot) Loads(keyspace string) bool {
+	if m == nil || SnapshotData(m).InternalMode == metadata.ModeNone {
+		return false
+	}
+	filter := SnapshotData(m).InternalKeyspaceFilter
+	return len(filter) == 0 || slices.Contains(filter, keyspace)
+}
+
 // ViewNames returns the names of the materialized views of keyspace, sorted.
 func (m *MetadataSnapshot) ViewNames(keyspace string) []string {
 	if m == nil {
@@ -273,6 +283,32 @@ func (m *MetadataSnapshot) Aggregate(keyspace, name string, args ...string) (*me
 		return nil, false
 	}
 	return implMetadata.InternalCloneV2Aggregate(a), true
+}
+
+// FunctionBySignature returns a copy of the user-defined function of
+// keyspace keyed sig, the key the driver gives it.
+func (m *MetadataSnapshot) FunctionBySignature(keyspace, sig string) (*metadata.Function, bool) {
+	if m == nil {
+		return nil, false
+	}
+	ks := SnapshotData(m).InternalKeyspaces[keyspace]
+	if ks == nil || ks.Functions[sig] == nil {
+		return nil, false
+	}
+	return implMetadata.InternalCloneV2Function(ks.Functions[sig]), true
+}
+
+// AggregateBySignature returns a copy of the user-defined aggregate of
+// keyspace keyed sig, the key the driver gives it.
+func (m *MetadataSnapshot) AggregateBySignature(keyspace, sig string) (*metadata.Aggregate, bool) {
+	if m == nil {
+		return nil, false
+	}
+	ks := SnapshotData(m).InternalKeyspaces[keyspace]
+	if ks == nil || ks.Aggregates[sig] == nil {
+		return nil, false
+	}
+	return implMetadata.InternalCloneV2Aggregate(ks.Aggregates[sig]), true
 }
 
 // TableNames returns the names of the tables of keyspace, sorted.
@@ -512,15 +548,41 @@ func (m *MetadataSnapshot) TokenRanges(keyspace, table string) ([]metadata.Token
 			out = append(out, metadata.TokenRange{Start: r.InternalSpan.Start, End: r.InternalSpan.End, Replicas: m.replicas(r.InternalSpan.Replicas)})
 		}
 	} else {
-		out = make([]metadata.TokenRange, len(r))
+		out = make([]metadata.TokenRange, len(r), len(r)+1)
 		for i, span := range r {
 			out[i] = metadata.TokenRange{Start: span.Start, End: span.End, Replicas: m.replicas(span.Replicas)}
 		}
+		out = UnwrapRing(out)
 	}
 	if !tablet {
 		return out, len(out) > 0, nil
 	}
 	return out, tabletsComplete(out), nil
+}
+
+// UnwrapRing splits the range of a token ring, in token order, that wraps
+// around it, the first one, whose Start is the last range's End, into the
+// range from math.MinInt64 to its End, first, and the range from its Start
+// to math.MaxInt64, last, both with its replicas. A ring of one token, whose
+// one range starts where it ends, becomes those two ranges around its
+// token. A part that would be empty, for a ring token at math.MinInt64 or
+// math.MaxInt64, is left out. Every range then holds the tokens greater than its Start and at
+// most its End, with Start < End, as tablets do.
+func UnwrapRing(ring []metadata.TokenRange) []metadata.TokenRange {
+	if len(ring) == 0 || ring[0].Start < ring[0].End {
+		return ring
+	}
+	wrap := ring[0]
+	if wrap.End == math.MinInt64 {
+		// The head would be empty: no token is below math.MinInt64.
+		ring = ring[1:]
+	} else {
+		ring[0].Start = math.MinInt64
+	}
+	if wrap.Start == math.MaxInt64 {
+		return ring
+	}
+	return append(ring, metadata.TokenRange{Start: wrap.Start, End: math.MaxInt64, Replicas: wrap.Replicas})
 }
 
 // tabletsComplete reports whether tablets, in token order, cover the whole
@@ -610,23 +672,27 @@ func (m *MetadataSnapshot) Locality() (datacenter, rack string) {
 }
 
 type SnapshotState struct {
+	// InternalPartitioners is the session's partitioner registry, by name,
+	// for Token. It is shared and never mutated.
+	InternalPartitioners    map[string]routing.TokenPartitioner
 	InternalHostIndex       *InternalRoutingHostIndex
-	InternalPlacements      *tabletPlacementTree
 	InternalPlacementSignal *atomic.Uint64
 	InternalKeyspaces       map[string]*metadata.Keyspace
 	InternalSchemaSources   map[string]*metadata.Keyspace
 	InternalRanges          map[string][]Span
 	InternalTablets         map[InternalMetadataTable][]Span
 	// InternalHostTokens holds the vnode tokens of InternalHosts by HostID.
-	InternalHostTokens map[cql.UUID][]int64
-	// InternalPartitioners is the session's partitioner registry, by name,
-	// for Token. It is shared and never mutated.
-	InternalPartitioners map[string]routing.TokenPartitioner
-	InternalPartitioner  string
+	InternalHostTokens  map[cql.UUID][]int64
+	InternalPlacements  *tabletPlacementTree
+	InternalPartitioner string
 	// InternalClusterName is the cluster_name the hosts report.
-	InternalClusterName    string
-	InternalHosts          []HostSnapshot
-	InternalDiagnostics    []error
+	InternalClusterName string
+	InternalHosts       []HostSnapshot
+	InternalDiagnostics []error
+	// InternalKeyspaceFilter is config.Metadata.Keyspaces, the keyspaces the
+	// session loads the schema of, or empty for all. It is shared and never
+	// mutated.
+	InternalKeyspaceFilter []string
 	InternalPlacementEpoch uint64
 	InternalGeneration     uint64
 	// InternalMode is the metadata mode the snapshot was built under. Its

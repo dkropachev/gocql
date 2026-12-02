@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"testing"
 
 	gocql "github.com/scylladb/gocql/v2"
@@ -84,10 +85,20 @@ func testIfPolicyInitializedProperly(t *testing.T, cluster config.Config, keyspa
 	} else if err != nil || len(ranges) == 0 || !complete {
 		t.Fatalf("token-aware metadata has no keyspace ranges: %v", err)
 	}
+	// The ranges never wrap: they cover the ring in order, from
+	// math.MinInt64 to math.MaxInt64, each with Start < End.
+	next := int64(math.MinInt64)
 	for _, tokenRange := range ranges {
 		if len(tokenRange.Replicas) == 0 {
 			t.Fatal("token-aware metadata has a range without replicas")
 		}
+		if tokenRange.Start != next || tokenRange.Start >= tokenRange.End {
+			t.Fatalf("token range (%d, %d] does not follow %d without wrapping", tokenRange.Start, tokenRange.End, next)
+		}
+		next = tokenRange.End
+	}
+	if len(ranges) > 0 && next != math.MaxInt64 {
+		t.Fatalf("token ranges end at %d, want math.MaxInt64", next)
 	}
 	table := v2SchemaRoutingName(t)
 	if err := v2CreateTable(ctx, session, fmt.Sprintf("CREATE TABLE %s.%s (pk int PRIMARY KEY, v int)", keyspace, table)); err != nil {

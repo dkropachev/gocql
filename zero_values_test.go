@@ -161,6 +161,8 @@ func TestZeroValuesRejected(t *testing.T) {
 	}
 	_, err = session.Subscribe(event.Filter{})
 	requireValidation(t, "zero Session.Subscribe", err)
+	_, err = session.WaitMetadata(ctx, func(*metadata.Snapshot) bool { return false })
+	requireValidation(t, "zero Session.WaitMetadata", err)
 	_, err = session.CompileOptions(execopt.Options{})
 	requireValidation(t, "zero Session.CompileOptions", err)
 	stmt := cql.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: "SELECT now() FROM system.local"}

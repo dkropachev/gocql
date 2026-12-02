@@ -250,6 +250,20 @@ func (s *Session) LoadPlacement(ctx context.Context, keyspace, table string) (*r
 	return s.core.LoadPlacement(ctx, keyspace, table)
 }
 
+// MetadataSignal returns a channel closed at the next metadata publication
+// and one closed when the session closes, as implCluster.Core.MetadataSignal
+// does. A zero Session fails, and a closed one fails with cqlerr.ErrClosed.
+func (s *Session) MetadataSignal() (published, done <-chan struct{}, err error) {
+	if s.Core() == nil {
+		return nil, nil, errZeroSession()
+	}
+	if s.core.Closed() {
+		return nil, nil, cqlerr.ErrClosed
+	}
+	published, done = s.core.MetadataSignal()
+	return published, done, nil
+}
+
 // Subscribe returns a subscription to the session's events that match
 // filter.
 func (s *Session) Subscribe(filter event.Filter) (*implCluster.Subscription, error) {

@@ -50,6 +50,15 @@ func TestEmptySnapshot(t *testing.T) {
 		if _, ok := s.Aggregate("ks", "a"); ok {
 			t.Errorf("%s: Aggregate found an aggregate", name)
 		}
+		if s.Loads("ks") {
+			t.Errorf("%s: Loads reports a keyspace", name)
+		}
+		if _, ok := s.FunctionBySignature("ks", "f()"); ok {
+			t.Errorf("%s: FunctionBySignature found a function", name)
+		}
+		if _, ok := s.AggregateBySignature("ks", "a()"); ok {
+			t.Errorf("%s: AggregateBySignature found an aggregate", name)
+		}
 		if _, ok := s.HostByAddr(netip.MustParseAddrPort("127.0.0.1:9042")); ok {
 			t.Errorf("%s: HostByAddr found a host", name)
 		}
@@ -209,6 +218,49 @@ func TestSnapshotFunctionAggregate(t *testing.T) {
 	ks := &metadata.Keyspace{Functions: map[string]*metadata.Function{"count(map<text,int>,tuple<int,text>)": add}}
 	if _, ok := ks.Function("count", "map<text, int>", "tuple<int, text>"); !ok {
 		t.Error("Function with the server's spacing missed the canonical key")
+	}
+}
+
+// TestSnapshotBySignature checks FunctionBySignature and
+// AggregateBySignature: every signature FunctionSignatures and
+// AggregateSignatures list finds its function or aggregate, a copy, and a
+// Signature built from a Schema event's object and spaced argument types
+// finds it too.
+func TestSnapshotBySignature(t *testing.T) {
+	merge := &metadata.Function{Keyspace: "ks", Name: "merge", ArgumentTypes: []string{"map<text, int>", "int"}, ReturnType: "int"}
+	total := &metadata.Aggregate{Keyspace: "ks", Name: "total", ArgumentTypes: []string{"map<text, int>"}, StateType: "int", StateFunc: cql.Some(*merge)}
+	s, err := routingtest.NewSnapshot(routingtest.Cluster{
+		Keyspaces: map[string]*metadata.Keyspace{"ks": {
+			Name:       "ks",
+			Functions:  map[string]*metadata.Function{merge.Signature(): merge},
+			Aggregates: map[string]*metadata.Aggregate{total.Signature(): total},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sig := range s.FunctionSignatures("ks") {
+		f, ok := s.FunctionBySignature("ks", sig)
+		if !ok || f.Signature() != sig {
+			t.Fatalf("FunctionBySignature(ks, %q) = %+v, %v", sig, f, ok)
+		}
+		f.ArgumentTypes[0] = "changed"
+	}
+	if f, ok := s.FunctionBySignature("ks", metadata.Signature("merge", "map<text, int>", "int")); !ok || f.ArgumentTypes[0] != "map<text, int>" {
+		t.Fatalf("FunctionBySignature of a built signature = %+v, %v; want an unchanged copy", f, ok)
+	}
+	for _, sig := range s.AggregateSignatures("ks") {
+		if a, ok := s.AggregateBySignature("ks", sig); !ok || a.Signature() != sig {
+			t.Fatalf("AggregateBySignature(ks, %q) = %+v, %v", sig, a, ok)
+		}
+	}
+	for _, miss := range [][2]string{{"ks", "merge(map<text, int>,int)"}, {"ks", "merge"}, {"other", "merge(map<text,int>,int)"}, {"ks", "total(map<text,int>)"}} {
+		if _, ok := s.FunctionBySignature(miss[0], miss[1]); ok {
+			t.Errorf("FunctionBySignature(%q, %q) found a function", miss[0], miss[1])
+		}
+	}
+	if _, ok := s.AggregateBySignature("ks", "merge(map<text,int>,int)"); ok {
+		t.Error("AggregateBySignature found a function")
 	}
 }
 

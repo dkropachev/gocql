@@ -524,7 +524,7 @@ func TestRouting(t *testing.T) {
 				for _, token := range []int64{tokenRange.End, tokenRange.Start, math.MinInt64, math.MaxInt64} {
 					var expected []metadata.Replica
 					for _, candidate := range ranges {
-						if token > candidate.Start && token <= candidate.End || candidate.Start >= candidate.End && (token > candidate.Start || token <= candidate.End) {
+						if candidate.Contains(token) {
 							expected = candidate.Replicas
 							break
 						}

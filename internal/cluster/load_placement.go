@@ -213,6 +213,6 @@ func (s *Core) storeLoadedPlacement(p *InternalV2PeripheralState, k routing.Inte
 	next := routing.InternalClonePlacementSnapshot(old)
 	routing.SnapshotData(next).InternalPlacementSignal = &p.InternalPlacementEpoch
 	routing.SnapshotData(next).InternalPlacements = routing.SnapshotData(next).InternalPlacements.Put(k, t)
-	p.InternalSnapshot.Store(next)
+	p.storeSnapshot(next)
 	return true
 }

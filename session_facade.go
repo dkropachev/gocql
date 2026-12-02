@@ -349,6 +349,10 @@ func (s *Session) HostMetrics(dst []metrics.Host) []metrics.Host {
 // session closes, and cqlerr.ErrNoControl when the session has no control
 // connection.
 //
+// Before it returns, it delivers to subscribers a Schema event of each
+// keyspace whose schema it changed in the published snapshot, as Subscribe
+// describes, so that a change no server event reported reaches them.
+//
 // It returns the session's snapshot once the refresh ended, as Metadata
 // would: the one published with what reloaded, also beside a
 // PartialRefreshError, or an earlier one when the refresh did not run to its
@@ -375,6 +379,11 @@ func (s *Session) RefreshMetadata(ctx context.Context) (*metadata.Snapshot, erro
 // it. RefreshSchema also returns ctx's error, cqlerr.ErrClosed once the
 // session closes, and cqlerr.ErrNoControl when the session has no control
 // connection.
+//
+// Before it returns, it delivers to subscribers a Schema event of the
+// keyspace when it changed its schema in the published snapshot: an
+// event.ChangeDropped of event.ObjectKeyspace when it removed the keyspace,
+// so a drop no server event reported reaches them, as Subscribe describes.
 //
 // It returns the session's snapshot once the refresh ended, as Metadata
 // would, beside any error. A zero Session returns nil.
@@ -411,13 +420,13 @@ func (s *Session) LoadPlacement(ctx context.Context, keyspace, table string) (*m
 }
 
 // WaitMetadata returns the first snapshot pred accepts: the current one, or
-// one published after an event. It subscribes to every event before it
-// calls pred on the current snapshot, so no change falls between the check
-// and the wait, and calls pred again on the current snapshot after each
-// event, KindOverflow ones included; pred is not called concurrently. A
-// change the session publishes without an event, such as a tablet learned
-// from a response, is seen at the next event or check: wait on what events
-// report, such as a schema change, a node joining or a pool connecting.
+// one the session publishes later. It calls pred on the current snapshot,
+// then again on the current snapshot after every publication, whatever
+// changed it: an event, RefreshSchema, RefreshMetadata, LoadPlacement or a
+// tablet learned from a response. It takes the publication signal before
+// each check, so no publication falls between the check and the wait.
+// Publications that follow each other quickly may wake it once: pred sees
+// the latest snapshot, not every one. pred is not called concurrently.
 //
 // It returns ctx's error, with the last snapshot pred rejected, when ctx
 // ends first, and cqlerr.ErrClosed when the session closes. A nil pred is a
@@ -434,12 +443,11 @@ func (s *Session) WaitMetadata(ctx context.Context, pred func(*metadata.Snapshot
 	if pred == nil {
 		return nil, &cql.ValidationError{Field: "predicate", Err: errors.New("nil metadata predicate")}
 	}
-	sub, err := s.Subscribe(event.Filter{Capacity: 1})
-	if err != nil {
-		return nil, err
-	}
-	defer sub.Close()
 	for {
+		published, done, err := s.internal().MetadataSignal()
+		if err != nil {
+			return nil, err
+		}
 		m := s.Metadata()
 		if pred(m) {
 			return m, nil
@@ -447,13 +455,9 @@ func (s *Session) WaitMetadata(ctx context.Context, pred func(*metadata.Snapshot
 		select {
 		case <-ctx.Done():
 			return m, ctx.Err()
-		case _, ok := <-sub.Events():
-			if !ok {
-				if err := sub.Err(); err != nil {
-					return m, err
-				}
-				return m, cqlerr.ErrClosed
-			}
+		case <-done:
+			return m, cqlerr.ErrClosed
+		case <-published:
 		}
 	}
 }
@@ -482,7 +486,15 @@ func (s *Session) WaitMetadata(ctx context.Context, pred func(*metadata.Snapshot
 // A filter whose Kinds name a kind config.Metadata.IgnoreEvents turned off
 // fails with a cql.ValidationError, since the session never receives such
 // an event, and so does one whose Kinds name KindOverflow, which every
-// subscription receives, and one whose Capacity is negative or above 65536.
+// subscription receives, one whose Keyspace is set while its non-empty
+// Kinds leave out KindSchema, the only kind Keyspace narrows, and one whose
+// Capacity is negative or above 65536.
+//
+// RefreshSchema and RefreshMetadata deliver a Schema event of each keyspace
+// whose schema their publication changed, since no server event may report
+// what they found: event.ChangeDropped or event.ChangeCreated of
+// event.ObjectKeyspace for a keyspace dropped or added, and
+// event.ChangeSchemaRefreshed for one changed.
 //
 // The subscription's Events channel closes when the subscription is closed
 // and when the session shuts down; event.Subscription.Err then reports

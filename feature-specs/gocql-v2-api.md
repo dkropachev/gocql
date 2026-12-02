@@ -2030,14 +2030,14 @@ func (s *Session) Closed() bool
 // package event
 type Kind uint8
 const (KindUnknown Kind = iota; KindTopology; KindStatus; KindSchema; KindControl; KindClientRoute; KindPool; KindOverflow)
-type Filter struct { Keyspace string; Kinds []Kind; Capacity int } // Kinds may not name KindOverflow, which every subscription receives
+type Filter struct { Keyspace string; Kinds []Kind; Capacity int } // Kinds may not name KindOverflow, which every subscription receives; a Keyspace needs KindSchema in non-empty Kinds
 type Event struct {
     Kind Kind
     Generation uint64
     Address netip.AddrPort
     HostID cql.UUID // Topology, Status, Pool and Control; REMOVED_NODE from the previous snapshot; the correlation key
     Datacenter, Rack string // Topology, Status and Pool: from the snapshot that knew the host, REMOVED_NODE included
-    Change Change // typed string: ChangeNewNode, ChangeUp, ChangeCreated, ChangePoolUp and ChangePoolDown (Pool), ChangeRoutesUpdated (ClientRoute), ChangeSchemaComplete, ChangeTopologyComplete, ...
+    Change Change // typed string: ChangeNewNode, ChangeUp, ChangeCreated, ChangePoolUp and ChangePoolDown (Pool), ChangeRoutesUpdated (ClientRoute), ChangeSchemaComplete, ChangeSchemaRefreshed (a refresh changed the keyspace), ChangeTopologyComplete, ...
     ObjectKind ObjectKind // typed string: ObjectKeyspace, ObjectTable, ObjectView, ...
     Keyspace, Object string // Object: a table, view, type, function or aggregate, by internal name
     ArgumentTypes []string  // function/aggregate argument types
@@ -2079,6 +2079,10 @@ func (m *Snapshot) TableIndexes(keyspace, table string) []*Index // sorted by na
 func (m *Snapshot) TableViews(keyspace, table string) []*View // sorted by name, copies only them
 func (m *Snapshot) Mode() Mode
 func (m *Snapshot) SchemaLoaded(keyspace string) bool // ModeFull and the keyspace held: a failed lookup means absent
+func (m *Snapshot) Loads(keyspace string) bool // mode and config.Metadata.Keyspaces load it, held or not
+func (m *Snapshot) FunctionBySignature(keyspace, sig string) (*Function, bool) // sig as FunctionSignatures lists it
+func (m *Snapshot) AggregateBySignature(keyspace, sig string) (*Aggregate, bool)
+func Signature(name string, argTypes ...string) string // "merge(map<text,int>,int)", the key of a function or aggregate
 func (m *Snapshot) Keyspace(string) (*Keyspace, bool)
 func (m *Snapshot) Replication(keyspace string) (Replication, bool) // without the schema
 func (m *Snapshot) Index(keyspace, name string) (*Index, bool)
@@ -2175,7 +2179,8 @@ type HostSnapshot struct {
     HostID cql.UUID
     Enabled, Connected, Up bool
 }
-type TokenRange struct { Start, End int64; Replicas []Replica }
+type TokenRange struct { Start, End int64; Replicas []Replica } // (Start, End], Start < End: never wraps
+func (r TokenRange) Contains(token int64) bool
 ```
 
 ConfigBuilder.WithMetadata's Metadata.Mode selects how much schema a session

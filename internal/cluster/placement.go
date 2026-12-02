@@ -208,7 +208,7 @@ func (s *Core) PublishTabletFeedback(p *InternalV2PeripheralState, updates map[I
 	}
 	changed := next != old
 	if changed {
-		p.InternalSnapshot.Store(next)
+		p.storeSnapshot(next)
 	}
 	p.InternalMu.Unlock()
 	p.publishMu.Unlock()
