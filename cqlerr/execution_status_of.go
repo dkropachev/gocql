@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
 	"strings"
 	"time"
 
@@ -105,20 +104,10 @@ func ExecutionStatusOf(err error) ExecutionStatus {
 type AttemptFailure struct {
 	// Err is the attempt's error.
 	Err error
-	// Address is the host:port the attempt was sent to, or the socket path
-	// of a Unix socket connection, which is why it is text.
-	Address string
-	// AddrPort is Address as an IP address and port, as in
-	// routing.AttemptStart.AddrPort, and the zero AddrPort for a Unix socket
-	// connection or an attempt without a connection.
-	AddrPort netip.AddrPort
-	// Datacenter and Rack are the location of the host the attempt was sent
-	// to, as in routing.AttemptStart, and empty when the host has not
-	// reported one.
-	Datacenter, Rack string
-	// HostID is the ID of the host the attempt was sent to, as in
-	// routing.AttemptStart.HostID.
-	HostID cql.UUID
+	// Node is the host the attempt was sent to, as in
+	// routing.AttemptStart.Node, and the zero Node for an attempt without a
+	// connection.
+	cql.Node
 	// ShardID is the shard of the connection the attempt was sent on, set
 	// only when the host is shard-aware, as in routing.AttemptStart.ShardID.
 	ShardID cql.Option[uint32]

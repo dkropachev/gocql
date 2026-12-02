@@ -624,8 +624,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		conn := s.privateStorage.reservation.InternalConn
 		hostID := conn.InternalHostID()
 		started := time.Now()
-		location := conn.InternalLocation()
-		start := routing.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, HostID: hostID, ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Routing: request.routing}
+		start := routing.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing}
 		var end context.Context
 		if request.InternalLogical.observesAttempts() {
 			end = request.InternalLogical.startAttempt(start)
@@ -653,8 +652,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		s.privateStorage.mu.Lock()
 		s.privateStorage.info.Result.Attempts++
 		s.privateStorage.info.Result.AttemptLatency += event.Latency
-		s.privateStorage.info.Result.HostID = event.HostID
-		s.privateStorage.info.Result.Address, s.privateStorage.info.Result.AddrPort = event.Address, event.AddrPort
+		s.privateStorage.info.Result.Node = event.Node
 		s.privateStorage.info.Result.AchievedConsistency = cql.Some(consistency)
 
 		// Warnings and custom payload describe the latest attempt, including

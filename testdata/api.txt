@@ -581,6 +581,12 @@ package cql
 	func cql.NewTimeUUIDAt(t time.Time) cql.TimeUUID
 	func cql.NilAsUnset() cql.StructOption
 	var cql.NoParams cql.EmptyParams
+	type cql.Node struct
+		cql.Node field AddrPort net/netip.AddrPort
+		cql.Node field Address string
+		cql.Node field Datacenter string
+		cql.Node field Rack string
+		cql.Node field HostID cql.UUID
 	func cql.NonNull[T any](v T) cql.Nullable[T]
 	func cql.NullAsError() cql.StructOption
 	type cql.NullDecoder[T any] interface
@@ -659,8 +665,11 @@ package cql
 		cql.ProtocolError method (*T) Unwrap() error
 	func cql.RandomUUID() cql.UUID
 	type cql.Result struct
-		cql.Result field Address string
+		cql.Result field Node cql.Node
 		cql.Result field AddrPort net/netip.AddrPort
+		cql.Result field Address string
+		cql.Result field Datacenter string
+		cql.Result field Rack string
 		cql.Result field HostID cql.UUID
 		cql.Result field Attempts int
 		cql.Result field AttemptLatency time.Duration
@@ -1004,8 +1013,9 @@ package cqlerr
 	func cqlerr.AttemptAs[T error](err error) (T, bool)
 	type cqlerr.AttemptFailure struct
 		cqlerr.AttemptFailure field Err error
-		cqlerr.AttemptFailure field Address string
+		cqlerr.AttemptFailure field Node cql.Node
 		cqlerr.AttemptFailure field AddrPort net/netip.AddrPort
+		cqlerr.AttemptFailure field Address string
 		cqlerr.AttemptFailure field Datacenter string
 		cqlerr.AttemptFailure field Rack string
 		cqlerr.AttemptFailure field HostID cql.UUID
@@ -1764,10 +1774,11 @@ package metadata
 
 package metrics
 	type metrics.Host struct
+		metrics.Host field Node cql.Node
+		metrics.Host field AddrPort net/netip.AddrPort
 		metrics.Host field Address string
 		metrics.Host field Datacenter string
 		metrics.Host field Rack string
-		metrics.Host field AddrPort net/netip.AddrPort
 		metrics.Host field HostID cql.UUID
 		metrics.Host field Attempts uint64
 		metrics.Host field Errors uint64
@@ -1830,10 +1841,11 @@ package observe
 		observe.PrepareEvent field Started time.Time
 		observe.PrepareEvent field Statement string
 		observe.PrepareEvent field Keyspace string
+		observe.PrepareEvent field Node cql.Node
+		observe.PrepareEvent field AddrPort net/netip.AddrPort
 		observe.PrepareEvent field Address string
 		observe.PrepareEvent field Datacenter string
 		observe.PrepareEvent field Rack string
-		observe.PrepareEvent field AddrPort net/netip.AddrPort
 		observe.PrepareEvent field HostID cql.UUID
 		observe.PrepareEvent field ShardID cql.Option[uint32]
 		observe.PrepareEvent field SessionID cql.UUID
@@ -1846,10 +1858,11 @@ package observe
 		observe.PrepareStart field Started time.Time
 		observe.PrepareStart field Statement string
 		observe.PrepareStart field Keyspace string
+		observe.PrepareStart field Node cql.Node
+		observe.PrepareStart field AddrPort net/netip.AddrPort
 		observe.PrepareStart field Address string
 		observe.PrepareStart field Datacenter string
 		observe.PrepareStart field Rack string
-		observe.PrepareStart field AddrPort net/netip.AddrPort
 		observe.PrepareStart field HostID cql.UUID
 		observe.PrepareStart field ShardID cql.Option[uint32]
 		observe.PrepareStart field SessionID cql.UUID
@@ -1898,12 +1911,13 @@ package retry
 		retry.Attempt field Err error
 		retry.Attempt field AttemptStart routing.AttemptStart
 		retry.Attempt field Started time.Time
+		retry.Attempt field Node cql.Node
+		retry.Attempt field AddrPort net/netip.AddrPort
 		retry.Attempt field Address string
 		retry.Attempt field Datacenter string
 		retry.Attempt field Rack string
-		retry.Attempt field AddrPort net/netip.AddrPort
-		retry.Attempt field Routing routing.Info
 		retry.Attempt field HostID cql.UUID
+		retry.Attempt field Routing routing.Info
 		retry.Attempt field ShardID cql.Option[uint32]
 		retry.Attempt field RequestID uint64
 		retry.Attempt field SessionID cql.UUID
@@ -1970,12 +1984,13 @@ package routing
 		routing.AttemptEvent field Finished time.Time
 		routing.AttemptEvent field AttemptStart routing.AttemptStart
 		routing.AttemptEvent field Started time.Time
+		routing.AttemptEvent field Node cql.Node
+		routing.AttemptEvent field AddrPort net/netip.AddrPort
 		routing.AttemptEvent field Address string
 		routing.AttemptEvent field Datacenter string
 		routing.AttemptEvent field Rack string
-		routing.AttemptEvent field AddrPort net/netip.AddrPort
-		routing.AttemptEvent field Routing routing.Info
 		routing.AttemptEvent field HostID cql.UUID
+		routing.AttemptEvent field Routing routing.Info
 		routing.AttemptEvent field ShardID cql.Option[uint32]
 		routing.AttemptEvent field RequestID uint64
 		routing.AttemptEvent field SessionID cql.UUID
@@ -1991,12 +2006,13 @@ package routing
 		routing.AttemptEvent method (T) Outcome() string
 	type routing.AttemptStart struct
 		routing.AttemptStart field Started time.Time
+		routing.AttemptStart field Node cql.Node
+		routing.AttemptStart field AddrPort net/netip.AddrPort
 		routing.AttemptStart field Address string
 		routing.AttemptStart field Datacenter string
 		routing.AttemptStart field Rack string
-		routing.AttemptStart field AddrPort net/netip.AddrPort
-		routing.AttemptStart field Routing routing.Info
 		routing.AttemptStart field HostID cql.UUID
+		routing.AttemptStart field Routing routing.Info
 		routing.AttemptStart field ShardID cql.Option[uint32]
 		routing.AttemptStart field RequestID uint64
 		routing.AttemptStart field SessionID cql.UUID

@@ -1321,8 +1321,7 @@ func (s *InternalSessionRuntime) beginAttempt(request *InternalExecutionRequest,
 	if !request.InternalLogical.observesAttempts() {
 		return started, nil
 	}
-	location := conn.InternalLocation()
-	end := request.InternalLogical.startAttempt(routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing})
+	end := request.InternalLogical.startAttempt(routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing})
 	return started, end
 }
 
@@ -1334,8 +1333,7 @@ func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionReques
 	if request.InternalLogical != nil {
 		requestID = request.InternalLogical.id
 	}
-	location := conn.InternalLocation()
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing}, Err: err, CQLTraceID: responseTraceID(response)}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing}, Err: err, CQLTraceID: responseTraceID(response)}
 	event.Finished = time.Now()
 	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event)
@@ -1889,8 +1887,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 			response, attemptErr := outcome.response, outcome.err
 			aggregate.Attempts = startedCount
 			aggregate.AttemptLatency += outcome.event.Latency
-			aggregate.HostID = outcome.event.HostID
-			aggregate.Address, aggregate.AddrPort = outcome.event.Address, outcome.event.AddrPort
+			aggregate.Node = outcome.event.Node
 			aggregate.AchievedConsistency = cql.Some(outcome.consistency)
 			if response != nil {
 				mergeResponseResult(&aggregate, response, cql.CQLTraceRef{HostID: outcome.event.HostID, Page: outcome.event.Page, Attempt: outcome.event.Attempt, Failed: attemptErr != nil, Speculative: outcome.event.Speculative})

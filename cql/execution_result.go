@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/netip"
 	"slices"
 	"strconv"
 	"time"
@@ -23,16 +22,9 @@ import (
 // The zero Result is empty: no warnings, CQL traces or custom payload.
 type Result struct {
 	diag *resultDiagnostics
-	// Address is the host:port of the connection the last completed attempt
-	// used, the coordinator HostID names, or the socket path of a Unix
-	// socket connection.
-	Address string
-	// AddrPort is Address as an IP address and port, for a metric or span
-	// attribute without parsing; the zero AddrPort for a Unix socket
-	// connection.
-	AddrPort netip.AddrPort
-	// HostID is the host ID of the coordinator of the last completed attempt.
-	HostID UUID
+	// Node is the coordinator of the last completed attempt: its host ID,
+	// its location, and the address of the connection the attempt used.
+	Node
 	// Attempts is the number of attempts started, speculative ones included.
 	Attempts int
 	// AttemptLatency is the sum of the latencies of the completed
@@ -171,12 +163,13 @@ func (r Result) CustomPayloadValue(key string) ([]byte, bool) {
 
 // LogValue implements slog.LogValuer, so a log handler records a Result as
 // a group of its address, host_id, attempts, attempt_latency and
-// fetched_rows; achieved_consistency and speculation_skipped only when set;
+// fetched_rows; datacenter, rack, achieved_consistency and
+// speculation_skipped only when set;
 // and warnings and trace_ids, the IDs of CQLTraces, only when present. The
 // custom payload, which may carry application data, is left out; log
 // CustomPayload explicitly when it is safe to.
 func (r Result) LogValue() slog.Value {
-	attrs := make([]slog.Attr, 0, 9)
+	attrs := make([]slog.Attr, 0, 11)
 	attrs = append(attrs,
 		slog.String("address", r.Address),
 		slog.String("host_id", r.HostID.String()),
@@ -184,6 +177,12 @@ func (r Result) LogValue() slog.Value {
 		slog.Duration("attempt_latency", r.AttemptLatency),
 		slog.Int64("fetched_rows", r.FetchedRows),
 	)
+	if r.Datacenter != "" {
+		attrs = append(attrs, slog.String("datacenter", r.Datacenter))
+	}
+	if r.Rack != "" {
+		attrs = append(attrs, slog.String("rack", r.Rack))
+	}
 	if r.AchievedConsistency.Set {
 		attrs = append(attrs, slog.String("achieved_consistency", r.AchievedConsistency.Value.String()))
 	}
@@ -261,7 +260,7 @@ func cloneResult(result Result) Result {
 	return result
 }
 func mergeResult(dst *Result, src Result) {
-	dst.HostID, dst.Address, dst.AddrPort = src.HostID, src.Address, src.AddrPort
+	dst.Node = src.Node
 	dst.Attempts += src.Attempts
 	dst.AttemptLatency += src.AttemptLatency
 	dst.FetchedRows += src.FetchedRows

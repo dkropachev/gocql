@@ -416,7 +416,9 @@ Each stage of a request has its own answer:
   routing policy picks among them when the request runs, and the built-in
   policy picks a random replica.
 - **After executing**: `Result.HostID` names the host of the attempt that
-  produced the result, and `Result.Attempts` how many attempts ran. The shard
+  produced the result, `Result.Address`, `Datacenter` and `Rack` its
+  connection and location (the fields of the embedded `cql.Node`), and
+  `Result.Attempts` how many attempts ran. The shard
   is not in `Result`: storing it on every call slowed the w64 read path by
   about 7%, so it comes from the observer below. A
   failed call's `*cqlerr.ExecutionError` lists each attempt's host, shard,

@@ -130,8 +130,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		}
 		aggregate.Attempts = attempt
 		aggregate.AttemptLatency += latency
-		aggregate.HostID = conn.InternalHostID()
-		aggregate.Address, aggregate.AddrPort = conn.Address(), conn.AddrPort()
+		aggregate.Node = connNode(conn)
 		aggregate.AchievedConsistency = cql.Some(consistency)
 		mergeResponseResult(&aggregate, response, cql.CQLTraceRef{HostID: aggregate.HostID, Page: int(request.page), Attempt: attempt, Failed: err != nil})
 		trace := responseTraceID(response)
@@ -256,6 +255,13 @@ func connShard(conn *transport.Conn) cql.Option[uint32] {
 	return cql.Option[uint32]{}
 }
 
+// connNode returns the node conn is connected to, as the public structs that
+// embed cql.Node name it: its host ID, its location, and conn's address.
+func connNode(conn *transport.Conn) cql.Node {
+	location := conn.InternalLocation()
+	return cql.Node{HostID: conn.InternalHostID(), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack}
+}
+
 // startDirectAttempt tells the request's observer, on the calling
 // goroutine, that a direct attempt starts, and returns the context for its
 // AttemptEnd hook, nil without one, with the attempt's start. That start excludes routing, as on the general path,
@@ -265,8 +271,7 @@ func connShard(conn *transport.Conn) cql.Option[uint32] {
 func startDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, attempt int, consistency cql.Consistency) (context.Context, time.Time) {
 	l := request.InternalLogical
 	started := time.Now()
-	location := conn.InternalLocation()
-	return l.startAttempt(routing2.AttemptStart{RequestID: l.id, SessionID: l.sessionID(), Page: int(request.page), Attempt: attempt, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Routing: request.routing}), started
+	return l.startAttempt(routing2.AttemptStart{RequestID: l.id, SessionID: l.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing}), started
 }
 
 // endDirectAttempt reports one finished direct attempt to the AttemptEnd
@@ -275,8 +280,7 @@ func startDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn,
 //
 //go:noinline
 func (s *InternalSessionRuntime) endDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, attempt int, consistency cql.Consistency, started time.Time, response *transport.InternalResponsePage, err error, end context.Context) {
-	location := conn.InternalLocation()
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, HostID: conn.InternalHostID(), ShardID: connShard(conn), Address: conn.Address(), AddrPort: conn.AddrPort(), Datacenter: location.Datacenter, Rack: location.Rack, Consistency: consistency, Started: started, Routing: request.routing}, Err: err, CQLTraceID: responseTraceID(response)}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing}, Err: err, CQLTraceID: responseTraceID(response)}
 	event.Finished = time.Now()
 	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event)

@@ -11,6 +11,8 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/metadata"
+	"github.com/scylladb/gocql/v2/metrics"
+	"github.com/scylladb/gocql/v2/observe"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -136,9 +138,11 @@ func TestPlanFunc(t *testing.T) {
 // TestAttemptFailureMirrorsAttemptStart checks that cqlerr.AttemptFailure,
 // which cannot embed AttemptStart because routing imports cqlerr, has each
 // of its fields under the same name and type, so the two cannot drift apart.
-// Started and Routing are the exceptions: AttemptFailure reports the
-// attempt's Latency instead, and its request's routing, the same for every
-// attempt, is the ExecutionError's (Keyspace, Table, StatementKind).
+// The host fields are one: both embed cql.Node, which
+// TestStructsEmbedNode checks. Started and Routing are the exceptions:
+// AttemptFailure reports the attempt's Latency instead, and its request's
+// routing, the same for every attempt, is the ExecutionError's (Keyspace,
+// Table, StatementKind).
 func TestAttemptFailureMirrorsAttemptStart(t *testing.T) {
 	start := reflect.TypeFor[routing.AttemptStart]()
 	failure := reflect.TypeFor[cqlerr.AttemptFailure]()
@@ -157,5 +161,34 @@ func TestAttemptFailureMirrorsAttemptStart(t *testing.T) {
 	}
 	if _, ok := failure.FieldByName("Latency"); !ok {
 		t.Error("cqlerr.AttemptFailure has no Latency")
+	}
+}
+
+// TestStructsEmbedNode checks that each struct that names a node does so by
+// embedding cql.Node rather than with fields of its own, and that cql.Node
+// has no methods, which would be promoted to those structs: a String or a
+// LogValue method would change how each of them prints and logs.
+func TestStructsEmbedNode(t *testing.T) {
+	node := reflect.TypeFor[cql.Node]()
+	if n := node.NumMethod(); n != 0 || reflect.PointerTo(node).NumMethod() != 0 {
+		t.Fatalf("cql.Node has %d methods, want none", n)
+	}
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[routing.AttemptStart](),
+		reflect.TypeFor[observe.PrepareStart](),
+		reflect.TypeFor[cqlerr.AttemptFailure](),
+		reflect.TypeFor[metrics.Host](),
+		reflect.TypeFor[cql.Result](),
+	} {
+		field, ok := typ.FieldByName("Node")
+		if !ok || !field.Anonymous || field.Type != node {
+			t.Errorf("%v does not embed cql.Node", typ)
+			continue
+		}
+		for name := range node.Fields() {
+			if got, _ := typ.FieldByName(name.Name); len(got.Index) != 2 {
+				t.Errorf("%v.%s is not cql.Node's", typ, name.Name)
+			}
+		}
 	}
 }
