@@ -177,7 +177,7 @@ func TestPrepared(t *testing.T) {
 					} else if mode == "excluded" {
 						p.InternalConfig.Metadata.Keyspaces = []string{"ks2"}
 					} else {
-						p.InternalConfig.Metadata.Mode = metadata2.ModeKeyspaces
+						p.InternalConfig.Metadata.Mode = metadata2.ModeReplication
 					}
 					p.InternalMu.Unlock()
 					before := s.Metadata()

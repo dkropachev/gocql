@@ -64,6 +64,22 @@ func (notAllowedError) Error() string { return "gocql: authenticator not allowed
 // Kind returns cqlerr.KindUnauthorized.
 func (notAllowedError) Kind() cqlerr.Kind { return cqlerr.KindUnauthorized }
 
+// ErrNoProvider is wrapped by the error a connection fails with when the
+// server asks it to authenticate and the session has no Provider, set with
+// config.ConfigBuilder.WithAuth. cqlerr.KindOf classifies it as
+// cqlerr.KindUnauthorized, so it ends config.ConfigBuilder.WithConnectRetry's
+// retries at once.
+var ErrNoProvider error = noProviderError{}
+
+type noProviderError struct{}
+
+func (noProviderError) Error() string {
+	return "gocql: server requires authentication; set config.ConfigBuilder.WithAuth"
+}
+
+// Kind returns cqlerr.KindUnauthorized.
+func (noProviderError) Kind() cqlerr.Kind { return cqlerr.KindUnauthorized }
+
 // Exchange is one connection's authentication. The driver calls it from one
 // goroutine at a time, in the order of the server's messages.
 //

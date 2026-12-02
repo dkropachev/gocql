@@ -21,6 +21,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"log/slog"
 	"net"
 	"net/netip"
 	"strings"
@@ -288,6 +289,50 @@ func TestConnectionSetup(t *testing.T) {
 			}
 			if _, shards := p.NextShard(); shards != 0 {
 				t.Fatal("NAT ordinary-port cooldown absent")
+			}
+		})
+
+		// A dialer that cannot honor the chosen source port, as a tunnel
+		// cannot, turns shard-aware port dials off for the dialer's session
+		// after the first one, with one warning.
+		t.Run("DialerIgnoresSource", func(t *testing.T) {
+			host := func() *endpoint.HostInfo {
+				h := new(endpoint.HostInfo)
+				implEndpoint.HostInfoData(h).InternalConnectAddress = net.ParseIP("127.0.0.1")
+				implEndpoint.HostInfoData(h).InternalPort = 9042
+				implEndpoint.HostInfoData(h).InternalHostId = cql.UUID{15: 1}
+				return h
+			}()
+			implEndpoint.InternalHostInfoSetTranslatedConnectionInfo(host, endpoint.InternalTranslatedAddresses{CQL: netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), 9042), ShardAware: netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), 19042)})
+			config := settings.DefaultConfig("localhost")
+			var targeted, ordinary int
+			config.DialHost = func(ctx context.Context, target endpoint2.DialTarget) (net.Conn, error) {
+				if target.ShardID.Set {
+					targeted++
+				} else {
+					ordinary++
+				}
+				a, b := net.Pipe() // not a TCP connection: no source port at all
+				b.Close()
+				return a, nil
+			}
+			var logs bytes.Buffer
+			d := &transport.InternalV2TLSHostDialer{InternalConfig: config.Connectivity(), InternalLogger: slog.New(slog.NewTextHandler(&logs, nil))}
+			for range 3 {
+				result, err := d.DialShard(context.Background(), host, 1, 2)
+				if err != nil {
+					t.Fatal(err)
+				}
+				result.Conn.Close()
+				if transport.DialedHostData(result).InternalShardTarget.Set {
+					t.Fatal("a connection from another source kept its shard target")
+				}
+			}
+			if targeted != 1 || ordinary != 3 {
+				t.Fatalf("shard-aware dials %d, regular dials %d; want 1 and 3", targeted, ordinary)
+			}
+			if n := strings.Count(logs.String(), "does not honor the source port"); n != 1 {
+				t.Fatalf("logged the warning %d times, want once:\n%s", n, logs.String())
 			}
 		})
 	})

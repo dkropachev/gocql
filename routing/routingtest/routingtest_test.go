@@ -144,7 +144,7 @@ func isRotation(got, want []cql.UUID) bool {
 
 // TestTokenRangesMatchReplicas checks that TokenRanges finds the placement
 // Replicas finds: a vnode keyspace's ring for a table the snapshot does not
-// hold, under ModeFull and ModeKeyspaces, and for an empty table; and that
+// hold, under ModeFull and ModeReplication, and for an empty table; and that
 // a tablet keyspace rejects both an empty table and a table it does not
 // hold with a ValidationError that wraps ErrNoTable.
 func TestTokenRangesMatchReplicas(t *testing.T) {
@@ -154,7 +154,7 @@ func TestTokenRangesMatchReplicas(t *testing.T) {
 		c.TokenRanges["tks"] = c.TokenRanges["ks"]
 		return c
 	}
-	for _, mode := range []metadata.Mode{metadata.ModeFull, metadata.ModeKeyspaces} {
+	for _, mode := range []metadata.Mode{metadata.ModeFull, metadata.ModeReplication} {
 		c := tablets(cluster())
 		c.Mode = mode
 		m := mustSnapshot(t, c)
@@ -181,7 +181,7 @@ func TestTokenRangesMatchReplicas(t *testing.T) {
 				t.Fatalf("%v: TokenRanges(tks, %q) = %v, want a ValidationError wrapping ErrNoTable", mode, table, err)
 			}
 		}
-		// Under ModeKeyspaces a tablet table is not loaded, so neither is
+		// Under ModeReplication a tablet table is not loaded, so neither is
 		// its placement.
 		_, _, err := m.TokenRanges("tks", "t")
 		if loaded := err == nil; loaded != (mode == metadata.ModeFull) {
@@ -199,27 +199,27 @@ func TestTokenRangesMatchReplicas(t *testing.T) {
 }
 
 // TestClusterMode checks that Cluster.Mode sets what the snapshot reports
-// and loads: unset is ModeFull, ModeKeyspaces drops what is in a keyspace,
+// and loads: unset is ModeFull, ModeReplication drops what is in a keyspace,
 // and ModeNone every keyspace and placement.
 func TestClusterMode(t *testing.T) {
 	if m := mustSnapshot(t, cluster()); m.Mode() != metadata.ModeFull || !m.SchemaLoaded("ks") {
 		t.Fatalf("unset Mode: %v, loaded %v", m.Mode(), m.SchemaLoaded("ks"))
 	}
 	c := cluster()
-	c.Mode = metadata.ModeKeyspaces
+	c.Mode = metadata.ModeReplication
 	c.Tables = []routingtest.Table{{Keyspace: "other", Name: "x"}}
 	m := mustSnapshot(t, c)
 	if _, ok := m.Table("ks", "t"); ok || m.SchemaLoaded("ks") {
-		t.Fatal("ModeKeyspaces holds a table")
+		t.Fatal("ModeReplication holds a table")
 	}
 	if _, ok := m.Replication("ks"); !ok {
-		t.Fatal("ModeKeyspaces lost the keyspace")
+		t.Fatal("ModeReplication lost the keyspace")
 	}
 	if _, ok := m.Keyspace("other"); !ok {
-		t.Fatal("ModeKeyspaces lost the keyspace of Tables")
+		t.Fatal("ModeReplication lost the keyspace of Tables")
 	}
 	if routes := slices.Collect(routing.ReplicaRoutes(info, m)); len(routes) != 4 {
-		t.Fatalf("ModeKeyspaces replica routes = %v", routes)
+		t.Fatalf("ModeReplication replica routes = %v", routes)
 	}
 	c = cluster()
 	c.Mode = metadata.ModeNone
@@ -603,7 +603,7 @@ func TestVnodeReplicaShards(t *testing.T) {
 }
 
 // TestReplicaRoutesWithoutTableSchema checks that a vnode keyspace whose
-// tables are not loaded, as under metadata.ModeKeyspaces, still routes by the
+// tables are not loaded, as under metadata.ModeReplication, still routes by the
 // keyspace's ring.
 func TestReplicaRoutesWithoutTableSchema(t *testing.T) {
 	c := cluster()

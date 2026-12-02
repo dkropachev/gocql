@@ -126,6 +126,7 @@ package gocql
 		gocql.Worker method (*T) Wait(ctx context.Context) error
 
 package auth
+	var auth.ErrNoProvider error
 	var auth.ErrNotAllowed error
 	type auth.Exchange interface
 		auth.Exchange method Challenge(ctx context.Context, challenge cql.Nullable[[]byte]) (cql.Nullable[[]byte], error)
@@ -1639,8 +1640,8 @@ package metadata
 	type metadata.Mode uint8
 		metadata.Mode method (T) String() string
 	const metadata.ModeFull metadata.Mode = 0
-	const metadata.ModeKeyspaces metadata.Mode = 1
 	const metadata.ModeNone metadata.Mode = 2
+	const metadata.ModeReplication metadata.Mode = 1
 	func metadata.Name(cqlIdent string) string
 	type metadata.Replica struct
 		metadata.Replica field Host metadata.HostSnapshot

@@ -60,7 +60,7 @@ The driver negotiates no version: every connection speaks the dialect's, and
 The dialect fixes how the driver reads results that differ between Cassandra
 and ScyllaDB ([differences](../server-differences.md)), at no cost per request.
 Because the dialect is part of the configuration, `Build` rejects settings the
-dialect does not support. Protocol 5 has no frame compression, so
+dialect does not support. Protocol 5 compresses frames with LZ4 only, so
 `CassandraV5` with Snappy fails at `Build`; use LZ4 or none.
 
 Every session has the same type, `*gocql.Session`, whatever its dialect, so
@@ -193,10 +193,14 @@ rejects `SourcePorts` and a `ShardAwarePort` set true with a
 none resolves, resolving the contact points again in each round and
 waiting `policy.Delay(n)` after the nth failed round, until `Delay` declines or
 `Connect`'s context ends; rejected credentials, an authenticator class
-`auth.Password` does not allow (`auth.ErrNotAllowed`), an invalid request and a
-`cqlerr.ServerMismatchError` end it at once. `Build` asks the policy for
-`Delay(1)` once, rejects a negative delay, and the first retry waits that
-answer. Without it `Connect` tries once.
+`auth.Password` does not allow (`auth.ErrNotAllowed`), a server that asks for
+authentication from a session without `WithAuth` (`auth.ErrNoProvider`), an
+invalid request and a `cqlerr.ServerMismatchError` end it at once. `Build`
+asks the policy for `Delay(1)` once, rejects a negative delay, and the first
+retry waits that answer. Without it `Connect` tries once. The zero
+`endpoint.Backoff` has no attempt limit, so bound the retries with
+`MaxAttempts` or a deadline on `Connect`'s context:
+`WithConnectRetry(endpoint.Backoff{Max: 10 * time.Second, MaxAttempts: 10})`.
 `Socket.Linger` and `Metadata.ServerTimeout` round a fraction of their unit, a
 second and a millisecond, up.
 
@@ -211,6 +215,11 @@ context for the preceding execution to drain.
 setup. Besides the network and resolved address to dial (`Network`,
 `DialAddress`), the target names the endpoint dialed (`Kind`, an `endpoint.PortKind`) and the address translator's answer for
 it (`Endpoint`, whose host may be a DNS name). Hooks honor context cancellation and the selected endpoint/source.
+A dialer that cannot open the connection from `DialTarget.LocalAddress`, such
+as a SOCKS, SSH or other tunnel, cannot reach a shard through a shard-aware
+port: the first such dial logs a warning, and the session dials only the
+regular port from then on. `WithPool(config.PerShard{ShardAwarePort:
+cql.Some(false)})` skips shard-aware ports from the start.
 `endpoint.Resolver`, `endpoint.Translator`, `HostFilter` and `ReconnectPolicy` are
 independent extension points. Synchronous callbacks must be prompt and must
 not reenter blocking Close/Wait.
@@ -253,6 +262,11 @@ var id cql.UUID
 ```go
 b.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.HostID == id })
 ```
+
+The filter sees a node's identity and locality (addresses, host ID,
+datacenter, rack, release version, shard count), not its state: `Enabled` is
+always true there, `Connected` always false, and `Up` is whatever it was when
+the driver last saw the node.
 
 ```{toctree}
 :maxdepth: 1

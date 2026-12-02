@@ -72,11 +72,12 @@ and underscores, such as a quoted identifier.
 | Mode | Loads | Routing |
 | --- | --- | --- |
 | `metadata.ModeFull`, the default | every keyspace with its tables, views, types, functions, aggregates and indexes | token- and tablet-aware |
-| `metadata.ModeKeyspaces` | keyspaces and their replication, without what they hold | token-aware for vnode keyspaces; a tablet keyspace's tables are not routed to their replicas |
+| `metadata.ModeReplication` | keyspaces and their replication, without what they hold | token-aware for vnode keyspaces; a tablet keyspace's tables are not routed to their replicas |
 | `metadata.ModeNone` | no schema | by locality only |
 
 `config.Metadata.Keyspaces` narrows the schema the session loads to some
-keyspaces. A lookup that reports false therefore cannot by itself tell an
+keyspaces; `Build` adds the session keyspace (`WithKeyspace`) to a non-empty
+list, so its tables still route to their replicas. A lookup that reports false therefore cannot by itself tell an
 object that does not exist from one the session does not load.
 `Snapshot.SchemaLoaded(ks)` is true when the snapshot holds the whole schema
 of the keyspace, so that a failed `Table` lookup in it means the table did

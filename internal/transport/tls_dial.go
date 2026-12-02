@@ -63,7 +63,22 @@ type InternalV2TLSHostDialer struct {
 	InternalConfig connectivity.Config
 	mu             sync.Mutex
 	allTLS         atomic.Bool
+	// sourceIgnored is set once the dialer returned a connection from
+	// another source than a shard-aware port dial chose, as a SOCKS, SSH or
+	// other tunnel dialer does: the session then dials the regular port
+	// only, instead of opening and closing a connection each time.
+	sourceIgnored atomic.Bool
 }
+
+// sourceIgnoredError is the error raw returns when the dialer did not honor
+// DialTarget.LocalAddress: the UnsupportedSettingError it wraps, marked so
+// the shard-aware port dial can tell it apart.
+type sourceIgnoredError struct {
+	err *connectivity.UnsupportedSettingError
+}
+
+func (e *sourceIgnoredError) Error() string { return e.err.Error() }
+func (e *sourceIgnoredError) Unwrap() error { return e.err }
 
 // tlsHostKey names a node for the fallback and session cache bookkeeping:
 // its host ID, or its address before the driver has learned the ID.
@@ -320,7 +335,7 @@ func (d *InternalV2TLSHostDialer) raw(ctx context.Context, target endpoint.DialT
 		a, ok := c.LocalAddr().(*net.TCPAddr)
 		if !ok || (target.LocalAddress.Port() != 0 && a.Port != int(target.LocalAddress.Port())) || (!target.LocalAddress.Addr().IsUnspecified() && a.AddrPort().Addr().Unmap() != target.LocalAddress.Addr().Unmap()) {
 			c.Close()
-			return nil, &connectivity.UnsupportedSettingError{Setting: "WithDialer", Reason: "the dialer did not honor the selected source " + target.LocalAddress.String()}
+			return nil, &sourceIgnoredError{err: &connectivity.UnsupportedSettingError{Setting: "WithDialer", Reason: "the dialer did not honor the selected source " + target.LocalAddress.String()}}
 		}
 	}
 	if err = InternalApplyV2SocketOptions(c, d.InternalConfig, target.Network); err != nil {
@@ -500,7 +515,7 @@ func (d *InternalV2TLSHostDialer) dialWith(ctx context.Context, host *implEndpoi
 	var err error
 	var selectedShard cql.Option[uint32]
 	dialed := target
-	if shards > 0 && d.InternalConfig.Pool.AdvancedShardAwareness.Enabled && d.InternalConfig.Pool.ConnectionsPerHost == 0 {
+	if shards > 0 && d.InternalConfig.Pool.AdvancedShardAwareness.Enabled && d.InternalConfig.Pool.ConnectionsPerHost == 0 && !d.sourceIgnored.Load() {
 		if shard < 0 || shard >= shards {
 			return nil, cqltype.TypeValidation("shard", "target out of range")
 		}
@@ -541,6 +556,13 @@ func (d *InternalV2TLSHostDialer) dialWith(ctx context.Context, host *implEndpoi
 				}
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
+				}
+				if _, ok := errors.AsType[*sourceIgnoredError](err); ok {
+					if d.sourceIgnored.CompareAndSwap(false, true) && d.InternalLogger != nil {
+						d.InternalLogger.Warn("the dialer does not honor the source port a shard-aware port dial chooses; dialing the regular port only for this session; set config.PerShard.ShardAwarePort to false to skip shard-aware ports",
+							logging.KeyHost, snapshot.Address.String(), logging.Err(err))
+					}
+					break
 				}
 				if !isLocalAddrInUseErr(err) {
 					break

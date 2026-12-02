@@ -82,7 +82,7 @@ type Cluster struct {
 	Generation uint64
 	// Mode is the metadata.Mode the snapshot reports and loads, as
 	// config.Metadata.Mode sets it for a session; the zero Mode is
-	// metadata.ModeFull. Under metadata.ModeKeyspaces the snapshot holds
+	// metadata.ModeFull. Under metadata.ModeReplication the snapshot holds
 	// the keyspaces of Keyspaces and Tables without their tables, views,
 	// types, functions, aggregates and indexes, and without Tablets, as a
 	// session does, so a vnode keyspace's tables are placed by its
@@ -173,8 +173,8 @@ func NewSnapshot(c Cluster) (*metadata.Snapshot, error) {
 		for t, r := range c.Tablets {
 			state.InternalTablets[implRouting.InternalMetadataTable{InternalKeyspace: t.Keyspace, InternalTable: t.Name}] = spans(r)
 		}
-	case metadata.ModeKeyspaces:
-		// A session under ModeKeyspaces loads keyspaces without what is
+	case metadata.ModeReplication:
+		// A session under ModeReplication loads keyspaces without what is
 		// in them.
 		for name, ks := range state.InternalKeyspaces {
 			state.InternalKeyspaces[name] = &metadata.Keyspace{Name: ks.Name, Replication: ks.Replication, DurableWrites: ks.DurableWrites}

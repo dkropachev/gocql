@@ -109,7 +109,7 @@ func (s *Core) reconcileV2PreparedScope(ctx context.Context, keyspace string) er
 		if absent {
 			s.privateStorage.InternalMetadataDescriber.InternalMetadata.privateStorage.InternalKeyspaceMetadata.InternalRemoveKeyspace(keyspace)
 		} else {
-			if config.Metadata.Mode == metadata2.ModeKeyspaces {
+			if config.Metadata.Mode == metadata2.ModeReplication {
 				schema = minimal
 			}
 			s.privateStorage.InternalMetadataDescriber.InternalMetadata.privateStorage.InternalKeyspaceMetadata.InternalSet(keyspace, schema)

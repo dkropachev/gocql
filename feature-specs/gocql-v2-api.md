@@ -2178,7 +2178,7 @@ func (r Route) WithShardID(shard cql.Option[uint32]) Route
 // View.SynchronousUpdates its synchronous_updates.
 // Keyspace.ToCQL builds statements from the metadata; Keyspace.ServerCQL is
 // the server's DESCRIBE output, when it gave one.
-type Mode /* ModeFull (zero, default), ModeKeyspaces, ModeNone */
+type Mode /* ModeFull (zero, default), ModeReplication, ModeNone */
 
 // package metrics
 // Fields may be added later; read them by name and do not compare snapshots whole.
@@ -2217,7 +2217,8 @@ func (r TokenRange) Contains(token int64) bool
 
 ConfigBuilder.WithMetadata's Metadata.Mode selects how much schema a session
 loads (ModeFull when unset); topology always loads. Metadata.Keyspaces limits
-schema to the named keyspaces.
+schema to the named keyspaces, and Build adds the WithKeyspace keyspace to a
+non-empty list.
 
 metadata.Snapshot exposes immutable snapshots, with full existing schema
 features: keyspaces, replication, tables, columns, ordered keys, UDTs, views,
@@ -2397,7 +2398,7 @@ type Metadata struct {
 }
 type SchemaChange struct {
     Wait          SchemaChangeWait // zero: SchemaChangeWaitRefresh
-    Poll, Timeout time.Duration    // 0: 200ms, 60s
+    Poll, Timeout time.Duration    // 0: 200ms, 60s; Build rejects Poll > Timeout
 }
 type Startup struct{ ApplicationName, ApplicationVersion, ClientID, CQLVersion string } // CQLVersion "": 3.0.0
 type Pool interface{ /* sealed: PerShard, PerHost */ }
@@ -2621,13 +2622,14 @@ type Exchange interface {
     Close()
 }
 var ErrNotAllowed error // KindUnauthorized: the server's class is not allowed
+var ErrNoProvider error // KindUnauthorized: the server asks for authentication and WithAuth is not set
 func Password(username, password string, allowed ...string) Provider // none allowed: any authenticator class
 func PasswordFunc(get func(ctx context.Context) (user, password string, err error), allowed ...string) Provider // get per connection
 ```
 
 A `Provider.Start` error that `cqlerr.KindOf` classifies as
 `KindUnauthorized`, such as one wrapping `auth.ErrNotAllowed`, ends
-`WithConnectRetry` at once; any other error is retried as a connection
+`WithConnectRetry` at once, as does `auth.ErrNoProvider`; any other error is retried as a connection
 failure.
 
 The context-aware endpoint.Dialer contract applies to all new connections.

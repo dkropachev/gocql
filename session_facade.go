@@ -379,7 +379,7 @@ func (s *Session) RefreshMetadata(ctx context.Context) (*metadata.Snapshot, erro
 // leaves the topology and the other keyspaces as they are, so it costs
 // less than RefreshMetadata after a schema change the session has not seen
 // an event for yet. It loads what config.Metadata.Mode loads: under
-// metadata.ModeKeyspaces only the keyspace's options, and nothing under
+// metadata.ModeReplication only the keyspace's options, and nothing under
 // metadata.ModeNone or for a keyspace config.Metadata.Keyspaces leaves out,
 // for which it returns the current snapshot. ctx bounds the wait; the
 // queries themselves use the configured metadata timeout.
@@ -422,7 +422,7 @@ func (s *Session) RefreshSchema(ctx context.Context, keyspace string) (*metadata
 // the current snapshot without a query. A keyspace the snapshot does not
 // hold is a cql.ValidationError that wraps cqlerr.ErrNoKeyspace, and a
 // table of a tablet keyspace it does not hold, as under
-// metadata.ModeKeyspaces, one that wraps cqlerr.ErrNoTable: the session
+// metadata.ModeReplication, one that wraps cqlerr.ErrNoTable: the session
 // keys a table's tablets by its schema. It returns cqlerr.ErrClosed once
 // the session closes, and the latest snapshot beside any error but a closed
 // session's.
