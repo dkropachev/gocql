@@ -80,8 +80,10 @@ an explicit binding state and is invalid in results.
 Dynamic values (`cql.DynamicParams`, `cql.DynamicRows`, `cql.Value`)
 support metadata-driven applications. Scalar constructors such as `cql.TextValue("a")` return a
 `Value` with no error, so a parameter list is written inline; an invalid
-payload, such as a `TextValue` that is not UTF-8 or a `TimestampValue` of a
-`time.Time` outside the millisecond range, fails when it is bound.
+payload, such as a `TextValue` that is not UTF-8, an `InetValue` of the zero
+`netip.Addr`, a `DurationValue` of mixed signs or a `TimestampValue` of a
+`time.Time` outside the millisecond range, makes a failed `Value` whose `Err`
+returns a `cql.ValidationError`, as binding it does.
 `TimeOfDayValue` builds a time value and `TimestampValue` a timestamp from a
 `time.Time`, as `Value.TimeOfDay` and `Value.Time` read them; `DateValue`
 takes a `Date`, which `Value.Date` returns and `DateFromTime` converts from a
@@ -118,7 +120,9 @@ the key and value types and the entries, each a `ValueEntry`, which is
 type and the members. `UDTValue` may name some of the fields, in any order;
 the others bind NULL. These constructors, `EmptyValue`, and the type constructors return no error
 either: a value or type they cannot build, such as a list of an element of
-another type, a UDT with a repeated field name or `ScalarType(cql.KindList)`,
+another type, a set with a repeated element or a map with a repeated key
+(compared as encoded bytes; a Go map cannot decode either), a UDT with a
+repeated field name or `ScalarType(cql.KindList)`,
 is invalid, of `KindInvalid`, and binding it, its accessors and
 `ValueAs` fail with the reason, which `Value.Err` and `DataType.Err` return
 (nil for a valid value or type, `NullValue` and `UnsetValue`) and `String`
@@ -144,7 +148,17 @@ copying them. `ParseDecimal` reads a decimal as `Decimal.String` prints it, and
 `Decimal.Rat` returns its exact value. `ParseUUID`, `UUIDFromBytes`, the
 `TimeUUID` constructors, `ParseDate`, `ParseTimeOfDay`, `ParseTimestamp`,
 `ParseDuration`, `ParseVarint`, `ParseDecimal`, `VarintFromBytes` and
-`Duration.TimeDuration` fail with a `cql.ValidationError`. `Duration.TimeDuration` and
+`Duration.TimeDuration` fail with a `cql.ValidationError`; `MustParseDate`,
+`MustParseTimeOfDay`, `MustParseTimestamp`, `MustParseDuration`,
+`MustParseVarint` and `MustParseDecimal` panic with it instead.
+`ParseTimestamp` also reads the milliseconds-since-epoch form, such as
+`"1767323045123"`, and truncates a finer fraction to the millisecond, so a
+`Timestamp` field reads the RFC 3339 text `encoding/json` writes for a
+`time.Time`. A codec fails to encode a value its column cannot hold, such as
+text that is not UTF-8 or an int out of a smallint's range, with a
+`cql.ValidationError` of `Field` `"value"`, and to decode a cell body that is
+not a value of its type, such as a boolean byte other than 0 or 1, with a
+`cql.ProtocolError`. `Duration.TimeDuration` and
 `DurationFromTimeDuration` convert a duration without months or days to and
 from `time.Duration`. `DateFromTime`, which takes the calendar date in the
 time's own location, and `TimestampFromTime` do not fail: a time outside the

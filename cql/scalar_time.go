@@ -5,7 +5,6 @@ package cql
 
 import (
 	"errors"
-	"fmt"
 	"math"
 	"math/bits"
 	"time"
@@ -33,7 +32,7 @@ var DateCodec Codec[Date] = scalarCodec[Date]{name: "DateCodec", kind: KindDate,
 var TimeOfDayCodec Codec[TimeOfDay] = scalarCodec[TimeOfDay]{name: "TimeOfDayCodec", kind: KindTime,
 	encode: func(w *ValueWriter, v TimeOfDay) error {
 		if int64(v) < 0 || int64(v) >= nanosecondsPerDay {
-			return errors.New("gocql: time outside one day")
+			return invalidValue("time %d is outside one day", int64(v))
 		}
 		return w.Uint64(uint64(v))
 	},
@@ -49,7 +48,7 @@ var TimeOfDayCodec Codec[TimeOfDay] = scalarCodec[TimeOfDay]{name: "TimeOfDayCod
 			}
 		}
 		if v >= uint64(nanosecondsPerDay) {
-			return 0, errors.New("gocql: time outside one day")
+			return 0, malformedValue("time %d is outside one day", v)
 		}
 		return TimeOfDay(v), nil
 	},
@@ -171,7 +170,7 @@ var TimeDurationCodec Codec[time.Duration] = scalarCodec[time.Duration]{name: "T
 			return 0, err
 		}
 		if d.Months != 0 || d.Days != 0 {
-			return 0, fmt.Errorf("gocql: duration %s has months or days, which time.Duration cannot hold; decode it into cql.Duration", d)
+			return 0, invalidValue("duration %s has months or days, which time.Duration cannot hold; decode it into cql.Duration", d)
 		}
 		return time.Duration(d.Nanoseconds), nil
 	},
@@ -210,7 +209,7 @@ func durationSignsValid(v Duration) bool {
 }
 func encodeDuration(w *ValueWriter, v Duration) error {
 	if !durationSignsValid(v) {
-		return errors.New("gocql: duration components must have compatible signs")
+		return invalidValue("duration components %d, %d and %d have mixed signs", v.Months, v.Days, v.Nanoseconds)
 	}
 	values := [3]uint64{(uint64(int64(v.Months)) << 1) ^ uint64(int64(v.Months)>>63), (uint64(int64(v.Days)) << 1) ^ uint64(int64(v.Days)>>63), (uint64(v.Nanoseconds) << 1) ^ uint64(v.Nanoseconds>>63)}
 	size := 0
@@ -327,11 +326,11 @@ func decodeDuration(r ValueReader) (Duration, error) {
 // durationFromComponents is shared by buffered and incremental decoding.
 func durationFromComponents(months, days, nanos int64) (Duration, error) {
 	if months < math.MinInt32 || months > math.MaxInt32 || days < math.MinInt32 || days > math.MaxInt32 {
-		return Duration{}, errors.New("gocql: duration months or days overflow int32")
+		return Duration{}, malformedValue("duration months or days overflow int32")
 	}
 	v := Duration{Months: int32(months), Days: int32(days), Nanoseconds: nanos}
 	if !durationSignsValid(v) {
-		return Duration{}, errors.New("gocql: duration components must have compatible signs")
+		return Duration{}, malformedValue("duration components %d, %d and %d have mixed signs", v.Months, v.Days, v.Nanoseconds)
 	}
 	return v, nil
 }

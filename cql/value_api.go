@@ -145,13 +145,18 @@ func decodeValue[T any](value encodedValue, decoder Decoder[T]) (T, error) {
 // NullDecoder rule, so a non-nullable decoder fails with ErrNull. It fails
 // for an untyped Value, such as NullValue(), and with ErrReleased for a
 // decoded value whose response was released. The result does not borrow v.
+// On failure it returns the zero T, never a partly decoded one.
 func ValueAs[T any](v Value, dec Decoder[T]) (T, error) {
 	var zero T
 	encoded, err := encodeValueOwned(v.Type(), ValueCodec, v)
 	if err != nil {
 		return zero, err
 	}
-	return decodeValue(encoded, dec)
+	out, err := decodeValue(encoded, dec)
+	if err != nil {
+		return zero, err
+	}
+	return out, nil
 }
 
 // ValueOf encodes v with enc as a value of type t and returns it as a
@@ -160,8 +165,10 @@ func ValueAs[T any](v Value, dec Decoder[T]) (T, error) {
 // v. A value enc encodes as NULL is a NULL Value of t.
 //
 // As the other Value constructors do, it defers its error: a value enc
-// cannot encode as t, or one it encodes as UNSET, returns a Value whose Err
-// reports why, which binding it and every accessor also return.
+// cannot encode as t, one it encodes as UNSET, or a set or map whose
+// encoding repeats an element or key, as SetValue and MapValue reject,
+// returns a Value whose Err reports why, which binding it and every
+// accessor also return.
 func ValueOf[T any](t DataType, enc Encoder[T], v T) Value {
 	encoded, err := encodeValueOwned(t, enc, v)
 	if err != nil {
@@ -169,6 +176,11 @@ func ValueOf[T any](t DataType, enc Encoder[T], v T) Value {
 	}
 	if encoded.state == CellUnset {
 		return failedValue(typeValidation("value", "unset is not a value"))
+	}
+	if encoded.state == CellPresent {
+		if err := repeatedMember(t, encoded.body); err != nil {
+			return failedValue(err)
+		}
 	}
 	return builtValue(decodeValue(encoded, ValueCodec))
 }

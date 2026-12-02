@@ -56,13 +56,9 @@ func (c nullableDecoder[T]) detachValue(dst *Nullable[T]) {
 	}
 }
 
-func (c emptyCodec[T]) detachValue(dst *MaybeEmpty[T]) {
+func (c emptyDecoder[T]) detachValue(dst *MaybeEmpty[T]) {
 	if !dst.Empty {
-		decoder := c.decoder
-		if decoder == nil {
-			decoder = c.base
-		}
-		detachValue(decoder, &dst.Value)
+		detachValue(c.base, &dst.Value)
 	}
 }
 

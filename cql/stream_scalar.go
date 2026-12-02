@@ -18,7 +18,6 @@ package cql
 
 import (
 	"encoding/binary"
-	"fmt"
 	"io"
 	"math"
 	"net/netip"
@@ -120,7 +119,7 @@ func streamIntFrom(base streamScalarCodec[int64]) streamScalarCodec[int] {
 				return 0, err
 			}
 			if int64(int(v)) != v {
-				return 0, fmt.Errorf("gocql: bigint %d overflows int", v)
+				return 0, invalidValue("bigint %d overflows int", v)
 			}
 			return int(v), nil
 		},
@@ -263,7 +262,7 @@ var (
 	StreamTimeOfDay = streamFixed(KindTime, 8, func(b []byte) (TimeOfDay, error) {
 		v := binary.BigEndian.Uint64(b)
 		if v >= uint64(nanosecondsPerDay) {
-			return 0, typeValidation("time", "outside one day")
+			return 0, malformedValue("time %d is outside one day", v)
 		}
 		return TimeOfDay(v), nil
 	})
@@ -280,7 +279,7 @@ var (
 		var v TimeUUID
 		copy(v[:], b)
 		if UUID(v).Version() != 1 {
-			return TimeUUID{}, typeValidation("timeuuid", "must have version 1")
+			return TimeUUID{}, malformedValue("timeuuid must have version 1, got %d", UUID(v).Version())
 		}
 		return v, nil
 	})
@@ -376,7 +375,7 @@ func (p streamBytesPlan) DecodeInto(r *StreamValueReader, dst *[]byte) error {
 		n, err := r.Read(b)
 		if text {
 			if e := validator.write(b[:n]); e != nil {
-				return r.fail(e)
+				return r.fail(malformedText(e))
 			}
 		}
 		b = b[n:]
@@ -389,7 +388,7 @@ func (p streamBytesPlan) DecodeInto(r *StreamValueReader, dst *[]byte) error {
 	}
 	if text {
 		if err := validator.finish(); err != nil {
-			return r.fail(err)
+			return r.fail(malformedText(err))
 		}
 	}
 	return r.RequireEnd()
@@ -550,7 +549,7 @@ func streamFailure(path string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("gocql: %s: %w", path, err)
+	return nestedErr(err, "%s", path)
 }
 
 func (c streamScalarCodec[T]) Reset(dst *T) {

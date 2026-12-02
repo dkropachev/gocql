@@ -235,7 +235,7 @@ func TestMemberError(t *testing.T) {
 		is   error
 	}{
 		// The second member is null, which a Text cannot hold.
-		"NullMember": {[]byte{0, 0, 0, 4, 0, 0, 0, 7, 0xff, 0xff, 0xff, 0xff}, "gocql: member [1]: gocql: cannot decode NULL text into cql.Text", nil},
+		"NullMember": {[]byte{0, 0, 0, 4, 0, 0, 0, 7, 0xff, 0xff, 0xff, 0xff}, "gocql: member [1]: cannot decode NULL text into cql.Text", nil},
 		// The second member claims one byte the body does not have.
 		"TruncatedMember": {[]byte{0, 0, 0, 4, 0, 0, 0, 7, 0, 0, 0, 1}, "gocql: member [1]: ", io.ErrUnexpectedEOF},
 	} {

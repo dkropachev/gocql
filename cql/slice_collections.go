@@ -3,10 +3,6 @@
 
 package cql
 
-import (
-	"fmt"
-)
-
 // Collection codecs and decoder-only constructors use the same eager decoders.
 // They allocate result slices unless DecodeInto finds enough capacity. Elements
 // may borrow page storage; Clone recursively detaches them.
@@ -160,7 +156,7 @@ func (c sequenceDecoder[T]) DecodeInto(r ValueReader, dst *[]T) error {
 			err = decodeResolved(dec.element, dec.elementInto, child, &out[i])
 		}
 		if err != nil {
-			return fmt.Errorf("gocql: element %d: %w", i, err)
+			return nestedErr(err, "element %d", i)
 		}
 	}
 	*dst = out
@@ -277,14 +273,14 @@ func (c mapDecoder[K, V]) DecodeInto(r ValueReader, dst *[]Entry[K, V]) error {
 			err = decodeResolved(dec.key, dec.keyInto, kr, &out[i].Key)
 		}
 		if err != nil {
-			return fmt.Errorf("gocql: map key %d: %w", i, err)
+			return nestedErr(err, "map key %d", i)
 		}
 		vr, err := validatedChild(&cursor, vt)
 		if err == nil {
 			err = decodeResolved(dec.value, dec.valueInto, vr, &out[i].Value)
 		}
 		if err != nil {
-			return fmt.Errorf("gocql: map value %d: %w", i, err)
+			return nestedErr(err, "map value %d", i)
 		}
 	}
 	*dst = out

@@ -5,7 +5,6 @@ package cql
 
 import (
 	"encoding"
-	"errors"
 	"slices"
 	"unicode/utf8"
 )
@@ -51,7 +50,7 @@ func TextMarshalerCodec[T any, PT interface {
 				return err
 			}
 			if err := validTextBytes(text, w.Type().Kind() == KindASCII); err != nil {
-				return err
+				return invalidText(err)
 			}
 			_, err = w.Write(text)
 			return err
@@ -99,13 +98,13 @@ func BinaryMarshalerCodec[T any, PT interface {
 func validTextBytes(b []byte, ascii bool) error {
 	if !ascii {
 		if !utf8.Valid(b) {
-			return errors.New("gocql: invalid UTF-8")
+			return errInvalidUTF8
 		}
 		return nil
 	}
 	for _, c := range b {
 		if c >= utf8.RuneSelf {
-			return errors.New("gocql: invalid ASCII")
+			return errInvalidASCII
 		}
 	}
 	return nil
@@ -162,7 +161,7 @@ func (c funcScalarCodec[T]) Decode(r ValueReader) (T, error) {
 	}
 	if c.text {
 		if err := validTextBytes(b, r.typ.Kind() == KindASCII); err != nil {
-			return zero, err
+			return zero, malformedText(err)
 		}
 	}
 	return c.decode(r.typ, b)

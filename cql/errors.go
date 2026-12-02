@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"sync"
 
 	"github.com/scylladb/gocql/v2/internal/link"
@@ -244,6 +245,59 @@ func (e *ProtocolError) Error() string {
 // Unwrap returns Err.
 func (e *ProtocolError) Unwrap() error { return e.Err }
 
+// Text content errors, which invalidText wraps when a value is encoded and
+// malformedText when a cell is decoded.
+var (
+	errInvalidUTF8   = errors.New("invalid UTF-8")
+	errInvalidASCII  = errors.New("invalid ASCII")
+	errTruncatedUTF8 = errors.New("truncated UTF-8")
+)
+
+// invalidValue is the ValidationError of a value that its codec or
+// constructor cannot encode, such as an int out of range for a smallint
+// column, or of a valid cell that the destination cannot hold, such as a
+// bigint too large for an int.
+//
+//go:noinline
+func invalidValue(format string, args ...any) error {
+	return typeValidation("value", format, args...)
+}
+
+// malformedValue is the ProtocolError of a cell body that is not a value of
+// its type, such as a boolean other than 0 or 1 or an int of three bytes.
+//
+//go:noinline
+func malformedValue(format string, args ...any) error {
+	return &ProtocolError{Stage: "value", Offset: -1, Err: fmt.Errorf(format, args...)}
+}
+
+// isTextContent reports whether err is one of the text content errors.
+func isTextContent(err error) bool {
+	return err == errInvalidUTF8 || err == errInvalidASCII || err == errTruncatedUTF8 //nolint:errorlint // the unwrapped sentinels validateText returns
+}
+
+// invalidText wraps a text content error of a value being encoded in a
+// ValidationError; it returns any other error, nil included, as it is.
+//
+//go:noinline
+func invalidText(err error) error {
+	if isTextContent(err) {
+		return &ValidationError{Field: "value", Err: err}
+	}
+	return err
+}
+
+// malformedText wraps a text content error of a decoded cell in a
+// ProtocolError; it returns any other error, nil included, as it is.
+//
+//go:noinline
+func malformedText(err error) error {
+	if isTextContent(err) {
+		return &ProtocolError{Stage: "value", Offset: -1, Err: err}
+	}
+	return err
+}
+
 // columnError names column index of a codec failure at stage. An error that
 // already is a CodecError names its column and is returned as it is.
 //
@@ -262,6 +316,29 @@ func columnError(stage CodecStage, index int, name string, err error) error {
 	return &CodecError{Err: err, Column: name, Stage: stage, Index: index}
 }
 
+// nestedError is the failure of a part of a value or mapping, such as
+// "element 2" of a list or "map key 0": Unwrap returns the part's error,
+// and Error names the part before it with one gocql: prefix, though the
+// part's error has its own.
+type nestedError struct {
+	err  error
+	part string
+}
+
+func (e *nestedError) Error() string {
+	return "gocql: " + e.part + ": " + strings.TrimPrefix(e.err.Error(), "gocql: ")
+}
+
+func (e *nestedError) Unwrap() error { return e.err }
+
+// nestedErr is the nestedError of err in the part that format and args
+// name.
+//
+//go:noinline
+func nestedErr(err error, format string, args ...any) error {
+	return &nestedError{err: err, part: fmt.Sprintf(format, args...)}
+}
+
 // memberError is the failure of a member of a tuple or UDT value: its path,
 // such as "[1]" or ".street", and the error. The CodecError of the column
 // that holds the value reports it with Path set.
@@ -271,7 +348,9 @@ type memberError struct {
 	stage CodecStage // the member's stage, such as "compile" for a lazily compiled codec
 }
 
-func (e *memberError) Error() string { return fmt.Sprintf("gocql: member %s: %v", e.path, e.err) }
+func (e *memberError) Error() string {
+	return "gocql: member " + e.path + ": " + strings.TrimPrefix(e.err.Error(), "gocql: ")
+}
 
 func (e *memberError) Unwrap() error { return e.err }
 

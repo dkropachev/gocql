@@ -17,8 +17,6 @@
 package cql
 
 import (
-	"fmt"
-
 	"github.com/scylladb/gocql/v2/internal/wire"
 )
 
@@ -154,10 +152,10 @@ func (p *streamValidationPlan) skip(r *StreamValueReader, allowNull bool) error 
 		return r.rawSkip(nil)
 	case KindText, KindASCII:
 		validator := newTextValidation(p.typ.Kind() == KindASCII)
-		if err := r.rawSkip(validator.write); err != nil {
+		if err := r.rawSkip(func(b []byte) error { return malformedText(validator.write(b)) }); err != nil {
 			return err
 		}
-		return r.failIf(validator.finish())
+		return r.failIf(malformedText(validator.finish()))
 	case KindList, KindSet, KindMap:
 		minimum := int64(4)
 		if p.typ.Kind() == KindMap {
@@ -183,7 +181,7 @@ func (p *streamValidationPlan) skip(r *StreamValueReader, allowNull bool) error 
 				break
 			} // Missing suffix is null in protocol records.
 			if err := r.child(f.typ, f, true, func(c *StreamValueReader) error { return f.skip(c, true) }); err != nil {
-				return fmt.Errorf("gocql: record field %d: %w", i, err)
+				return nestedErr(err, "record field %d", i)
 			}
 		}
 	case KindVector:
@@ -204,7 +202,7 @@ func (p *streamValidationPlan) skip(r *StreamValueReader, allowNull bool) error 
 				}
 			}
 			if err := r.childBody(p.element.typ, CellPresent, size, p.element, func(c *StreamValueReader) error { return p.element.skip(c, false) }); err != nil {
-				return fmt.Errorf("gocql: vector element %d: %w", i, err)
+				return nestedErr(err, "vector element %d", i)
 			}
 		}
 	default:

@@ -269,8 +269,11 @@ func (c derivedCodec[T]) Decode(r ValueReader) (T, error) {
 	if err != nil {
 		return v, err
 	}
-	err = compiled.c.decode(r, unsafe.Pointer(&v))
-	return v, err
+	if err := compiled.c.decode(r, unsafe.Pointer(&v)); err != nil {
+		var zero T
+		return zero, err
+	}
+	return v, nil
 }
 
 func (c derivedCodec[T]) Clone(v T) T {

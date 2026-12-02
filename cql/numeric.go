@@ -4,7 +4,6 @@
 package cql
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -50,7 +49,7 @@ func varintFromCanonical(b Bytes) (Varint, error) {
 		return Varint{}, err
 	}
 	if b.Len() == 0 {
-		return Varint{}, errors.New("gocql: varint requires at least one byte")
+		return Varint{}, malformedValue("varint requires at least one byte")
 	}
 	var first byte
 	seen := false
@@ -237,6 +236,10 @@ func ParseVarint(s string) (Varint, error) {
 	return v, nil
 }
 
+// MustParseVarint is ParseVarint that panics with its error, for
+// package-level variables and constants in tests.
+func MustParseVarint(s string) Varint { return must(ParseVarint(s)) }
+
 // varintBytes returns v's bytes as a read-only view of its string.
 func varintBytes(v Varint) Bytes {
 	if len(v.b) == 0 {
@@ -351,6 +354,10 @@ func (d Decimal) String() string {
 	}
 	return fmt.Sprintf("%s%sE%+d", sign, mantissa, adjusted)
 }
+
+// MustParseDecimal is ParseDecimal that panics with its error, for
+// package-level variables and constants in tests.
+func MustParseDecimal(s string) Decimal { return must(ParseDecimal(s)) }
 
 // MarshalText returns the decimal as String does.
 func (d Decimal) MarshalText() ([]byte, error) { return []byte(d.String()), nil }

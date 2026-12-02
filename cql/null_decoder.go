@@ -151,7 +151,7 @@ func (c byteSliceCodec) DecodeNull(t DataType) ([]byte, error) { return c.Decode
 func (c convertDecoder[A, B]) DecodeNull(t DataType) (A, error) { return c.Decode(nullReader(t)) }
 
 // DecodeNull asks the wrapped decoder.
-func (c emptyCodec[T]) DecodeNull(t DataType) (MaybeEmpty[T], error) {
+func (c emptyDecoder[T]) DecodeNull(t DataType) (MaybeEmpty[T], error) {
 	return c.Decode(nullReader(t))
 }
 
