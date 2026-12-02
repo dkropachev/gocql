@@ -94,7 +94,9 @@ Unset, it allows 1 MiB per row, in either mode; a grown destination keeps its
 capacity for later rows, so a stream of similar rows allocates on its first
 rows only. A value that would exceed the budget fails the row with
 `cql.StreamCapacityError`, inside a `cql.CodecError` naming the column, before
-writing that value body; its `BudgetBytes` is the budget. Earlier fields may
+writing that value body. Its `Required` and `Available` count elements of
+`ElementBytes` bytes each, `BudgetBytes` is the row's whole budget and
+`UsedBytes` how much of it earlier values of the row had spent. Earlier fields may
 already have changed. For rows larger than 1 MiB, raise the budget, or seed
 the outer slice slots and each nested slice's capacity before the first
 NextInto. `cql.Some(0)` disallows growth, for a stream whose seeded
@@ -146,11 +148,13 @@ transform budgets are the fields of the `execopt.IncrementalLimits` that
 takes its default.
 The `MaxFrameBytes`, `MaxDecompressedBytes` and `MaxMetadataDepth` fields of
 `config.Limits`, which the configuration builder's `WithLimits` sets, bound
-response sizes and nesting. A limit error is terminal. `stream.Result()` reports the delivered rows and
-the attempts, and `stream.OutputStarted()` whether a row reached caller
+response sizes and nesting. A limit error is terminal. `stream.Result()` reports the attempts
+and, in `FetchedRows`, the rows of every page received, which can exceed the
+rows `NextInto` delivered when iteration stopped early;
+`stream.OutputStarted()` reports whether a row reached caller
 storage, so that a failed stream may have left a partial row there.
-`stream.All(&dst)` needs a non-nil `dst`: a nil one is yielded as a
-`cql.ValidationError`.
+`stream.All(nil)` allocates one destination and decodes every row into it,
+reusing its storage, so copy what must outlive the iteration.
 
 Lists, sets, and maps decode NULL as empty, matching buffered decoding, while
 preserving the destination's capacity. `cql.StreamNullable` preserves the

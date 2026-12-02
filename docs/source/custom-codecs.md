@@ -126,6 +126,7 @@ type CompiledStreamValue[T any] interface {
 }
 type StreamRowDecoder[R any] interface {
     Compile(Columns) (CompiledStreamRow[R], error)
+    Reset(*R)
 }
 type CompiledStreamRow[R any] interface {
     Reset(*R)
@@ -166,9 +167,9 @@ Clone retained values explicitly.
 
 Streaming plans write into caller storage. `Reset` clears logical
 values while preserving mapped buffers and nested capacity. It runs before
-decoding each row or value. `StreamDecoder.Reset` resets a field the result
-does not select, such as a struct field of a UDT field the server lacks,
-without a compiled database type. Use `cql.StreamRowReader.ReadColumn` with a checked child plan. Do not adapt a
+decoding each row or value. `StreamDecoder.Reset` and `StreamRowDecoder.Reset`
+reset a field the result does not select, such as a struct field of a UDT
+field the server lacks, without a compiled database type or columns. Use `cql.StreamRowReader.ReadColumn` with a checked child plan. Do not adapt a
 buffered decoder by accumulating an entire streamed cell.
 
 A streaming decoder that fills a slice makes room for its elements with
@@ -181,7 +182,31 @@ they share one budget per row. A decoder that does not use it must report
 `cql.StreamCapacityError` when caller capacity is insufficient rather than
 grow payload buffers. Only a true
 `NextInto` publishes a complete row; a failure can leave earlier destination
-fields changed. See [streaming](statements/streaming.md) for cursor ownership,
+fields changed.
+
+A scalar stream decoder that keeps no compiled state and does not reuse the
+destination's storage needs only its decode function:
+`cql.StreamScalarDecoder` checks the column's kind at `Compile`, fails a NULL
+cell with an error matching `cql.ErrNull` (a struct mapping reads it as the
+zero value unless `NullAsError` or `notnull` applies), resets to the zero
+value, and fails when the function leaves bytes unread:
+
+<!-- snippet
+type Cents int64
+-->
+```go
+var streamCents = cql.StreamScalarDecoder([]cql.Kind{cql.KindBigInt},
+    func(r *cql.StreamValueReader, dst *Cents) error {
+        v, err := r.Uint64()
+        *dst = Cents(int64(v))
+        return err
+    })
+```
+
+`cql.DecodeStreamRow` checks a `StreamRowDecoder` without a cluster: it
+compiles the decoder against columns typed as the given `Value`s are, then
+resets the destination and decodes the row into it, as `cql.DecodeRow` does
+for a buffered `RowDecoder`. See [streaming](statements/streaming.md) for cursor ownership,
 receive modes and complete caller-storage examples.
 
 For request observations, set the `Request` or `Attempt` hook of

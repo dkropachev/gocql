@@ -127,6 +127,8 @@ func (d *countStreamDecoder) Compile(columns cql.Columns) (cql.CompiledStreamRow
 	d.compiles.Add(1)
 	return cql.StreamOneColumn(cql.StreamByteSlice).Compile(columns)
 }
+
+func (d *countStreamDecoder) Reset(dst *[]byte) { *dst = (*dst)[:0] }
 func errorExtensions(frame []byte) []byte {
 	extension := make([]byte, 16)
 	extension[15] = 7

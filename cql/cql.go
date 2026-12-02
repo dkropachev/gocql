@@ -62,7 +62,8 @@
 // mapping names the Go field in GoField. CheckMapping reports such an
 // error without columns, for an init function or a unit test, and DecodeRow
 // decodes one row of Values with any RowDecoder, as a result row decodes,
-// for a test or an example without a cluster. They use the struct's
+// for a test or an example without a cluster, as DecodeStreamRow does with
+// a StreamRowDecoder. They use the struct's
 // FieldMapper, which cmd/cqlgen generates, or else reflect the struct once.
 // A type that maps as one value with a codec of its own implements
 // CodecProvider.

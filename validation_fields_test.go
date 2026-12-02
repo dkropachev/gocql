@@ -52,6 +52,7 @@ var documentedValidationFields = []string{
 	"WithSocket",
 	"WithStartup",
 	"WithTLS",
+	"batch kind",
 	"compression",
 	"consistency",
 	"decoder",

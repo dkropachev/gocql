@@ -307,33 +307,33 @@ func streamScalarValidation[T any](typ DataType, codec StreamDecoder[T]) (func(*
 func compileStreamScalarValidation(t DataType) (func(*StreamValueReader) error, error) {
 	switch t.Kind() {
 	case KindBoolean:
-		return streamScalarValidation(t, StreamBool)
+		return streamScalarValidation(t, streamBool)
 	case KindTinyInt:
-		return streamScalarValidation(t, StreamInt8)
+		return streamScalarValidation(t, streamInt8)
 	case KindSmallInt:
-		return streamScalarValidation(t, StreamInt16)
+		return streamScalarValidation(t, streamInt16)
 	case KindInt:
-		return streamScalarValidation(t, StreamInt32)
+		return streamScalarValidation(t, streamInt32)
 	case KindBigInt, KindCounter:
-		return streamScalarValidation(t, StreamInt64)
+		return streamScalarValidation(t, streamInt64)
 	case KindFloat:
-		return streamScalarValidation(t, StreamFloat32)
+		return streamScalarValidation(t, streamFloat32)
 	case KindDouble:
-		return streamScalarValidation(t, StreamFloat64)
+		return streamScalarValidation(t, streamFloat64)
 	case KindDate:
-		return streamScalarValidation(t, StreamDate)
+		return streamScalarValidation(t, streamDate)
 	case KindTime:
-		return streamScalarValidation(t, StreamTimeOfDay)
+		return streamScalarValidation(t, streamTimeOfDay)
 	case KindTimestamp:
-		return streamScalarValidation(t, StreamTimestamp)
+		return streamScalarValidation(t, streamTimestamp)
 	case KindDuration:
-		return streamScalarValidation(t, StreamDuration)
+		return streamScalarValidation(t, streamDuration)
 	case KindUUID:
-		return streamScalarValidation(t, StreamUUID)
+		return streamScalarValidation(t, streamUUID)
 	case KindTimeUUID:
-		return streamScalarValidation(t, StreamTimeUUID)
+		return streamScalarValidation(t, streamTimeUUID)
 	case KindInet:
-		return streamScalarValidation(t, StreamAddr)
+		return streamScalarValidation(t, streamAddr)
 	// Variable-byte types have specialized incremental validation in skip.
 	case KindBlob, KindCustom, KindVarint, KindDecimal, KindText, KindASCII:
 		return nil, nil

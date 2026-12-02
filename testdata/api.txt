@@ -285,7 +285,9 @@ package cql
 	var cql.AddrCodec cql.Codec[net/netip.Addr]
 	func cql.AllowMissingFields() cql.StructOption
 	type cql.BatchKind uint8
+		cql.BatchKind method (T) MarshalText() (text []byte, err error)
 		cql.BatchKind method (T) String() string
+		cql.BatchKind method (*T) UnmarshalText(text []byte) error
 	var cql.BigIntType cql.DataType
 	func cql.BigIntValue(n int64) cql.Value
 	func cql.BinaryMarshalerCodec[T any, PT interface{*T; encoding.BinaryMarshaler; encoding.BinaryUnmarshaler}]() cql.Codec[T]
@@ -448,6 +450,7 @@ package cql
 	var cql.DecimalType cql.DataType
 	func cql.DecimalValue(n cql.Decimal) cql.Value
 	func cql.DecodeRow[R any](dec cql.RowDecoder[R], columns ...cql.ValueField) (R, error)
+	func cql.DecodeStreamRow[R any](dec cql.StreamRowDecoder[R], dst *R, columns ...cql.ValueField) error
 	type cql.Decoder[T any] interface
 		cql.Decoder method CheckType(cql.DataType) error
 		cql.Decoder method Clone(T) T
@@ -630,6 +633,7 @@ package cql
 		cql.ParamWriter method (*T) WriteParam[T any](encoder cql.Encoder[T], value T) error
 	func cql.Params[P any](fields ...cql.InputField[P]) cql.ParamEncoder[P]
 	func cql.ParamsOf[P any](opts ...cql.StructOption) cql.ParamEncoder[P]
+	func cql.ParseBatchKind(s string) (cql.BatchKind, error)
 	func cql.ParseConsistency(s string) (cql.Consistency, error)
 	func cql.ParseDataType(s string) (cql.DataType, error)
 	func cql.ParseDate(s string) (cql.Date, error)
@@ -666,6 +670,7 @@ package cql
 		cql.Result method (T) CQLTraces() []cql.CQLTraceRef
 		cql.Result method (T) CustomPayload() []cql.PayloadEntry
 		cql.Result method (T) CustomPayloadValue(key string) ([]byte, bool)
+		cql.Result method (T) LogValue() log/slog.Value
 		cql.Result method (T) Warnings() []string
 	func cql.ReuseBuffers() cql.StructOption
 	func cql.Row[R any](fields ...cql.OutputField[R]) cql.RowDecoder[R]
@@ -712,7 +717,9 @@ package cql
 	type cql.StreamCapacityError struct
 		cql.StreamCapacityError field Required int64
 		cql.StreamCapacityError field Available int64
+		cql.StreamCapacityError field ElementBytes int64
 		cql.StreamCapacityError field BudgetBytes int64
+		cql.StreamCapacityError field UsedBytes int64
 		cql.StreamCapacityError method (*T) Error() string
 	type cql.StreamCell struct
 		cql.StreamCell field Type cql.DataType
@@ -748,12 +755,14 @@ package cql
 	func cql.StreamRow[R any](fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
 	type cql.StreamRowDecoder[R any] interface
 		cql.StreamRowDecoder method Compile(cql.Columns) (cql.CompiledStreamRow[R], error)
+		cql.StreamRowDecoder method Reset(*R)
 	func cql.StreamRowOf[R any](opts ...cql.StructOption) cql.StreamRowDecoder[R]
 	type cql.StreamRowReader struct
 		cql.StreamRowReader method (*T) Context() context.Context
 		cql.StreamRowReader method (*T) ReadColumn[T any](plan cql.CompiledStreamValue[T], dst *T) error
 		cql.StreamRowReader method (*T) SkipColumn() error
 	func cql.StreamRowWithReset[R any](reset func(*R), fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
+	func cql.StreamScalarDecoder[T any](kinds []cql.Kind, decode func(r *cql.StreamValueReader, dst *T) error) cql.StreamDecoder[T]
 	func cql.StreamSelect[P, R any](text string, params cql.ParamEncoder[P], rows cql.StreamRowDecoder[R]) cql.StreamStatement[P, R]
 	func cql.StreamSet[T any](child cql.StreamDecoder[T]) cql.StreamDecoder[[]T]
 	func cql.StreamSlice[T any](child cql.StreamDecoder[T]) cql.StreamDecoder[[]T]

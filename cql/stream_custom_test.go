@@ -69,6 +69,7 @@ func (nilStreamValue) Reset(*int32)                                         {}
 type nilStreamRows struct{}
 
 func (nilStreamRows) Compile(Columns) (CompiledStreamRow[int32], error) { return nil, nil }
+func (nilStreamRows) Reset(*int32)                                      {}
 
 type nilBufferedRows struct{}
 

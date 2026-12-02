@@ -24,7 +24,7 @@ type streamStringCodec struct{}
 type streamStringPlan struct{ bytes streamBytesPlan }
 
 func (streamStringCodec) Compile(t DataType) (CompiledStreamValue[string], error) {
-	p, err := StreamTextBytes.Compile(t)
+	p, err := streamTextBytes.Compile(t)
 	if err != nil {
 		return nil, err
 	}
@@ -66,13 +66,13 @@ type streamTimePlan struct {
 
 func (streamTimeCodec) Compile(t DataType) (CompiledStreamValue[time.Time], error) {
 	if t.Kind() == KindDate {
-		p, err := StreamDate.Compile(t)
+		p, err := streamDate.Compile(t)
 		if err != nil {
 			return nil, err
 		}
 		return streamTimePlan{date: p}, nil
 	}
-	p, err := StreamTimestamp.Compile(t)
+	p, err := streamTimestamp.Compile(t)
 	if err != nil {
 		return nil, err
 	}
@@ -129,13 +129,13 @@ type streamTimeDurationPlan struct {
 
 func (streamTimeDurationCodec) Compile(t DataType) (CompiledStreamValue[time.Duration], error) {
 	if t.Kind() == KindTime {
-		p, err := StreamTimeOfDay.Compile(t)
+		p, err := streamTimeOfDay.Compile(t)
 		if err != nil {
 			return nil, err
 		}
 		return streamTimeDurationPlan{time: p}, nil
 	}
-	p, err := StreamDuration.Compile(t)
+	p, err := streamDuration.Compile(t)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +182,7 @@ type streamDecimalValueCodec struct{}
 type streamDecimalValuePlan struct{ parts streamDecimalPlan }
 
 func (streamDecimalValueCodec) Compile(t DataType) (CompiledStreamValue[Decimal], error) {
-	p, err := StreamDecimalParts.Compile(t)
+	p, err := streamDecimalParts.Compile(t)
 	if err != nil {
 		return nil, err
 	}

@@ -101,7 +101,7 @@ type streamInetIPPlan struct {
 }
 
 func (streamInetIPCodec) Compile(t DataType) (CompiledStreamValue[net.IP], error) {
-	p, err := StreamAddr.Compile(t)
+	p, err := streamAddr.Compile(t)
 	if err != nil {
 		return nil, err
 	}

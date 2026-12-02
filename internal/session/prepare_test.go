@@ -162,3 +162,9 @@ func (d valueStreamRows) Compile(columns cql.Columns) (cql.CompiledStreamRow[[]b
 	}
 	return cql.StreamRowWithReset(d.reset, fields...).Compile(columns)
 }
+
+func (d valueStreamRows) Reset(dst *[]byte) {
+	if d.reset != nil {
+		d.reset(dst)
+	}
+}

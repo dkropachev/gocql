@@ -435,14 +435,14 @@ func (c streamOneColumn[T]) Reset(dst *T) {
 	}
 }
 
-// Reset resets dst with the row decoder's Reset method, which the built-in
-// row decoders have, or zeroes it.
+// Reset resets dst with the row decoder's Reset method, or zeroes it for a
+// nil decoder.
 func (c streamRecordCodec[R]) Reset(dst *R) {
 	if dst == nil {
 		return
 	}
-	if r, ok := c.decoder.(interface{ Reset(*R) }); ok {
-		r.Reset(dst)
+	if c.decoder != nil {
+		c.decoder.Reset(dst)
 		return
 	}
 	var zero R

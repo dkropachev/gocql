@@ -18,6 +18,7 @@ func (d *pageValidationDecoder) Compile(columns cql.Columns) (cql.CompiledStream
 	plan, err := cql.StreamOneColumn(cql.StreamByteSlice).Compile(columns)
 	return pageValidationPlan{decoder: d, plan: plan}, err
 }
+func (d *pageValidationDecoder) Reset(dst *[]byte) { *dst = (*dst)[:0] }
 func (p pageValidationPlan) Reset(dst *[]byte) {
 	p.decoder.resets++
 	p.plan.Reset(dst)
