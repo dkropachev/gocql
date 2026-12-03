@@ -900,7 +900,7 @@ func describeSocket(s *implSettings.Config) string {
 		fields = append(fields, fmt.Sprintf("Nagle:%t", !s.NoDelay))
 	}
 	if s.ChosenSocketOptions&implSettings.SocketKeepalive != 0 {
-		fields = append(fields, "Keepalive:"+durationOr(s.SocketKeepalive, "off"))
+		fields = append(fields, "Keepalive:"+s.SocketKeepalive.String())
 	}
 	if s.Linger.Set && s.Linger.Value > 0 {
 		fields = append(fields, fmt.Sprintf("Linger:%v", s.Linger.Value))

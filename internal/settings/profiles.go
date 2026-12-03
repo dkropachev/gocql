@@ -5,6 +5,7 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"math"
 	"time"
 
@@ -92,7 +93,36 @@ func (p Profile) ValidateProfile() error {
 	if err := routing.OptionsError(p.Routing); err != nil {
 		return err
 	}
+	if err := RetryError("WithDefaults.RetryPolicy", p.Retry); err != nil {
+		return err
+	}
 	return SpeculationError(p.Speculation)
+}
+
+// RetryError reports a retry policy that implements cql.Validator and
+// rejects itself, as retry.Backoff does a negative delay, as a
+// cql.ValidationError whose Field is field unless it is one already.
+func RetryError(field string, policy retry.Policy) error {
+	switch b := policy.(type) {
+	case nil:
+		return nil
+	case *retry.Backoff:
+		if b == nil {
+			return nil
+		}
+	}
+	v, ok := policy.(cql.Validator)
+	if !ok {
+		return nil
+	}
+	err := v.Validate()
+	if err == nil {
+		return nil
+	}
+	if _, ok := errors.AsType[*cql.ValidationError](err); ok {
+		return err
+	}
+	return &cql.ValidationError{Field: field, Err: err}
 }
 
 // SpeculationError reports a speculation policy the driver refuses before

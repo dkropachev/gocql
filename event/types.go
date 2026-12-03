@@ -91,7 +91,7 @@ func (k Kind) String() string {
 	case KindControl:
 		return "control"
 	case KindClientRoute:
-		return "client route"
+		return "client_route"
 	case KindPool:
 		return "pool"
 	case KindOverflow:

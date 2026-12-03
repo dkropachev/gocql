@@ -4,6 +4,7 @@
 package retry
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"time"
 
@@ -37,19 +38,41 @@ const (
 // bounds the attempts.
 //
 // The zero Backoff wraps Safe{} with delays from 100ms up to 2s, with
-// jitter.
+// jitter. Build, Session.CompileOptions and Prepared.With reject a negative
+// Min or Max, through Validate, with a cql.ValidationError.
+//
+// It differs from endpoint.Backoff, the reconnect policy, in its zero
+// values: that one defaults to 1s up to 32s, and its zero MaxAttempts means
+// no limit. This one has no MaxAttempts, since Policy limits the attempts,
+// as Safe.MaxAttempts does, where zero is Safe's default of 3.
 type Backoff struct {
 	// Policy decides whether and where to retry; nil is Safe{}.
 	Policy Policy
-	// Min is the delay before the first retry; zero or less is 100ms.
+	// Min is the delay before the first retry; zero is 100ms. Negative is
+	// rejected.
 	Min time.Duration
-	// Max caps the delay; zero or less is 2s. A Max below Min waits Min
-	// every time.
+	// Max caps the delay; zero is 2s. A Max below Min waits Min
+	// every time. Negative is rejected.
 	Max time.Duration
 	// NoJitter waits the computed delay exactly. By default the delay is
 	// drawn at random from half the computed one up to it, so that requests
 	// that failed together do not retry together.
 	NoJitter bool
+}
+
+// Validate implements cql.Validator: it rejects a negative Min or Max, and
+// reports the error of a Policy that implements cql.Validator.
+func (b Backoff) Validate() error {
+	if b.Min < 0 {
+		return fmt.Errorf("retry: Backoff.Min must not be negative, got %v", b.Min)
+	}
+	if b.Max < 0 {
+		return fmt.Errorf("retry: Backoff.Max must not be negative, got %v", b.Max)
+	}
+	if v, ok := b.Policy.(interface{ Validate() error }); ok {
+		return v.Validate()
+	}
+	return nil
 }
 
 // Decide implements Policy: it returns Policy's decision for a, with the
@@ -70,7 +93,7 @@ func (b Backoff) Decide(a Attempt) Decision {
 // delay returns the wait after the attempt-th failed attempt, 1-based.
 func (b Backoff) delay(attempt int) time.Duration {
 	lo, hi := b.Min, b.Max
-	if lo <= 0 {
+	if lo <= 0 { // negative only outside Build, which rejects it
 		lo = defaultBackoffMin
 	}
 	if hi <= 0 {

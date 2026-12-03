@@ -331,7 +331,7 @@ func readOptions(consistency cql.Consistency) execopt.Options {
 		Consistency:  cql.Some(consistency),
 		Idempotent:   cql.Some(true),
 		CQLTrace:     cql.Some(false),
-		Speculation:  retry.NoSpeculation{},
+		SpeculationPolicy:  retry.NoSpeculation{},
 		SessionHooks: cql.Some(false),
 	}
 }

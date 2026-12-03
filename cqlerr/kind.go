@@ -94,7 +94,7 @@ func (k Kind) String() string {
 	case KindOverloaded:
 		return "overloaded"
 	case KindRateLimited:
-		return "rate limited"
+		return "rate_limited"
 	case KindInvalid:
 		return "invalid"
 	case KindUnauthorized:

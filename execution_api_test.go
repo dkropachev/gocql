@@ -50,6 +50,9 @@ func TestPreparedRouting(t *testing.T) {
 		t.Fatalf("Routing with options = %+v, want LOCAL_ONE pinned to %s", info, host)
 	}
 	// A Partition gives the request its table and token.
+	if _, err := f.s.CompileOptions(execopt.Options{RetryPolicy: retry.Backoff{Min: -time.Second}}); !isValidationField(err, "RetryPolicy") {
+		t.Fatalf("CompileOptions of a Backoff with a negative Min = %v, want a ValidationError of RetryPolicy", err)
+	}
 	part, err := f.s.CompileOptions(execopt.Options{Partition: cql.Some(routing.Partition{Table: "other", Token: 42})})
 	if err != nil {
 		t.Fatal(err)
@@ -684,7 +687,7 @@ func TestPreparedWith(t *testing.T) {
 
 	// A view that speculates a statement that is not idempotent fails every
 	// call, and its Worker, before sending.
-	speculate := execopt.Options{Speculation: retry.FixedSpeculation{After: time.Hour, MaxAttempts: 2}}
+	speculate := execopt.Options{SpeculationPolicy: retry.FixedSpeculation{After: time.Hour, MaxAttempts: 2}}
 	futile := f.p.With(speculate)
 	before = len(f.srv.sent())
 	if _, _, err := futile.One(f.ctx, gridKey, &dst); !errors.As(err, new(*cql.ValidationError)) || len(f.srv.sent()) != before {
@@ -725,7 +728,7 @@ func TestPreparedWith(t *testing.T) {
 		t.Fatalf("Err of a valid view = %v", err)
 	}
 	// A FixedSpeculation without a positive After is refused when compiled.
-	hedge := execopt.Options{Speculation: retry.FixedSpeculation{MaxAttempts: 3}, Idempotent: cql.Some(true)}
+	hedge := execopt.Options{SpeculationPolicy: retry.FixedSpeculation{MaxAttempts: 3}, Idempotent: cql.Some(true)}
 	if _, err := f.s.CompileOptions(hedge); err == nil {
 		t.Fatal("CompileOptions with a zero FixedSpeculation.After succeeded")
 	} else if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "FixedSpeculation.After" {
@@ -739,7 +742,7 @@ func TestPreparedWith(t *testing.T) {
 		return err
 	})
 	sent("NoSpeculation view.One", cql.ConsistencyLocalQuorum, 2, func() error {
-		_, _, err := f.p.With(execopt.Options{Speculation: retry.NoSpeculation{}}).One(f.ctx, gridKey, &dst)
+		_, _, err := f.p.With(execopt.Options{SpeculationPolicy: retry.NoSpeculation{}}).One(f.ctx, gridKey, &dst)
 		return err
 	})
 }
@@ -818,7 +821,7 @@ func TestSessionDefaults(t *testing.T) {
 	runtimeFor(s).InternalSetProfile(resolved.DefaultProfile)
 	d := s.Defaults()
 	if d.PageSize != 10 || d.Consistency != cql.Some(cql.ConsistencyLocalOne) || d.ExecutionTimeout != cql.Some(3*time.Second) ||
-		d.PageTimeout != cql.Some(30*time.Second) || d.Prefetch != cql.Some(true) || d.Retry == nil || d.RoutingPolicy == nil || d.Speculation == nil {
+		d.PageTimeout != cql.Some(30*time.Second) || d.Prefetch != cql.Some(true) || d.RetryPolicy == nil || d.RoutingPolicy == nil || d.SpeculationPolicy == nil {
 		t.Fatalf("Session.Defaults() = %+v, want page size 10, LOCAL_ONE, 3s and every other default set", d)
 	}
 	// The defaults validate as defaults and as a call's options, and

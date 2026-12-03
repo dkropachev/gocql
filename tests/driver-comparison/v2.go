@@ -54,7 +54,7 @@ func connect(hosts []string) (adapter, error) {
 			PageTimeout: cql.Some(10 * time.Second),
 			PageSize:    32,
 			Prefetch:    cql.Some(false),
-			Retry:       retry.Safe{MaxAttempts: 1},
+			RetryPolicy: retry.Safe{MaxAttempts: 1},
 			Routing:     policy,
 		}) // no speculation: the default
 	if *metadataRefresh > 0 {

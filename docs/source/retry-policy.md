@@ -1,6 +1,6 @@
 # Retry policy
 
-A retry policy, the `Retry` of `execopt.Options`, is a `retry.Policy`: `Decide(retry.Attempt) retry.Decision`.
+A retry policy, the `RetryPolicy` of `execopt.Options`, is a `retry.Policy`: `Decide(retry.Attempt) retry.Decision`.
 The driver's default is `retry.Safe{MaxAttempts: 3}`; set another for the
 session with `config.Builder.WithDefaults`, and read it back with
 `Session.Defaults`. `retry.Attempt` carries the failed attempt's error
@@ -76,9 +76,9 @@ lost its connection proves nothing about
 the statement, so a write that reached these options by mistake would be
 applied twice.
 
-`execopt.Options.Retry == nil` inherits the session's default retry policy. Use
-`execopt.Options{Retry: retry.NeverRetry{}}` to stop after the first failed attempt without
-replacing other settings. In the session's defaults a nil `Retry` keeps
+`execopt.Options.RetryPolicy == nil` inherits the session's default retry policy. Use
+`execopt.Options{RetryPolicy: retry.NeverRetry{}}` to stop after the first failed attempt without
+replacing other settings. In the session's defaults a nil `RetryPolicy` keeps
 `retry.Safe{MaxAttempts: 3}`, and `retry.NeverRetry{}` disables retries.
 
 `retry.Safe` bounds the page's attempts (`MaxAttempts`, the first included;

@@ -99,7 +99,7 @@ takes no options.
   in a few slots on the view, keyed by the call's compiled options, so a warm
   call allocates nothing, also when one set of options is shared by many
   views. The view shares the preparation and its pool, so it is
-  not a new row. A view whose `execopt.Options.Speculation` names a policy for
+  not a new row. A view whose `execopt.Options.SpeculationPolicy` names a policy for
   a statement that cannot speculate (conditional, or not idempotent) fails
   every call, its `Worker` included, with a `cql.ValidationError` before
   sending, so `With` keeps its one-result form.

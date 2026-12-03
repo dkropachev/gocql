@@ -226,7 +226,7 @@ type Policy interface {
 }
 
 // NeverRetry stops after the first failed attempt. Set
-// execopt.Options.Retry to NeverRetry{} to disable retries for an execution
+// execopt.Options.RetryPolicy to NeverRetry{} to disable retries for an execution
 // while nil inherits the session's policy.
 //
 // It has no fields; its zero value is ready to use.

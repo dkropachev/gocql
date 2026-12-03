@@ -124,20 +124,22 @@ func Off() cql.Option[time.Duration] { return cql.Some(time.Duration(0)) }
 // Socket is the TCP socket options of every connection, as
 // Builder.WithSocket sets. The zero Socket is the default.
 //
-// An option set to another value than its default is required: a
-// connection from WithDialer that does not expose its control, directly or
-// through an Unwrap() net.Conn method, fails to open with a
-// cqlerr.UnsupportedSettingError. An unset option, or one set to its
-// default (Keepalive zero, Nagle false), is applied best-effort: such a
-// connection keeps the OS's setting.
+// An option that differs from its default (a positive Keepalive, Nagle
+// true) is required: a connection from WithDialer that does not expose its
+// control, directly or through an Unwrap() net.Conn method, fails to open
+// with a cqlerr.UnsupportedSettingError. An option at its default
+// (Keepalive zero, Nagle false) is applied best-effort: such a connection
+// keeps the OS's setting.
 type Socket struct {
 	// LocalAddress is the source address of every connection. The zero
 	// Addr means any. It requires TCP: endpoint.DefaultDialer fails a
 	// dial on another network with a cqlerr.UnsupportedSettingError.
 	LocalAddress netip.Addr
 	// Keepalive, when positive, enables TCP keepalive probes with its
-	// period. Unset or zero is off, best-effort.
-	Keepalive cql.Option[time.Duration]
+	// period. Zero is the driver's default, off, applied best-effort. Build
+	// rejects a negative Keepalive: there is no value that forces the
+	// probes off.
+	Keepalive time.Duration
 	// Linger, when positive, sets SO_LINGER, so closing a connection waits
 	// up to that long for unsent data to go out. SO_LINGER counts whole
 	// seconds: a fraction of a second rounds up, so 1500ms lingers for 2s.
@@ -147,9 +149,9 @@ type Socket struct {
 	// ReceiveBuffer and SendBuffer set SO_RCVBUF and SO_SNDBUF in bytes;
 	// zero keeps the OS's.
 	ReceiveBuffer, SendBuffer int
-	// Nagle turns Nagle's algorithm on or off; off sets TCP_NODELAY. Unset
-	// is off, best-effort.
-	Nagle cql.Option[bool]
+	// Nagle, when true, leaves Nagle's algorithm on. False, the default,
+	// sets TCP_NODELAY, best-effort.
+	Nagle bool
 	// ResetOnClose sets SO_LINGER to zero, so closing a connection resets
 	// it, sending RST and dropping unsent data, instead of closing it
 	// normally. False keeps the OS's behavior, or Linger's.
@@ -162,8 +164,8 @@ func applySocket(settings *implSettings.Config, s Socket) error {
 	invalid := func(format string, args ...any) error {
 		return &cql.ValidationError{Field: "WithSocket", Err: fmt.Errorf(format, args...)}
 	}
-	if s.Keepalive.Set && s.Keepalive.Value < 0 {
-		return invalid("Socket.Keepalive must not be negative, got %v", s.Keepalive.Value)
+	if s.Keepalive < 0 {
+		return invalid("Socket.Keepalive must not be negative, got %v", s.Keepalive)
 	}
 	linger := implSettings.CeilDuration(s.Linger, time.Second)
 	switch {
@@ -179,8 +181,8 @@ func applySocket(settings *implSettings.Config, s Socket) error {
 		return invalid("Socket.SendBuffer must not be negative, got %d", s.SendBuffer)
 	}
 	settings.LocalAddress = s.LocalAddress
-	settings.NoDelay = !s.Nagle.Value
-	settings.SocketKeepalive = s.Keepalive.Value
+	settings.NoDelay = !s.Nagle
+	settings.SocketKeepalive = s.Keepalive
 	settings.Linger = cql.Option[time.Duration]{}
 	if s.Linger > 0 {
 		settings.Linger = cql.Some(linger)
@@ -189,10 +191,10 @@ func applySocket(settings *implSettings.Config, s Socket) error {
 	}
 	settings.ReceiveBuffer, settings.SendBuffer = s.ReceiveBuffer, s.SendBuffer
 	settings.ChosenSocketOptions = 0
-	if s.Nagle.Set {
+	if s.Nagle {
 		settings.ChosenSocketOptions |= implSettings.SocketNoDelay
 	}
-	if s.Keepalive.Set {
+	if s.Keepalive > 0 {
 		settings.ChosenSocketOptions |= implSettings.SocketKeepalive
 	}
 	return nil

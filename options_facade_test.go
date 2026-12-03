@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func (snapshotRouting) Fallback(routing.Info, *metadata.Snapshot) routing.Plan {
 func TestPublicOptionsSnapshot(t *testing.T) {
 	payload := []byte("original")
 	want := execopt.Options{
-		Retry: retry.Safe{MaxAttempts: 7}, Speculation: retry.NoSpeculation{},
+		RetryPolicy: retry.Safe{MaxAttempts: 7}, SpeculationPolicy: retry.NoSpeculation{},
 		RoutingPolicy:    snapshotRouting{"own"},
 		CustomPayload:    []cql.PayloadEntry{{Key: "key", Value: payload}},
 		ExecutionTimeout: cql.Some(time.Second), PageTimeout: cql.Some(2 * time.Second),
@@ -135,17 +136,21 @@ func roundTripOptions(t *testing.T, o execopt.Options) execopt.Options {
 func TestPublicOptionFields(t *testing.T) {
 	// Every execution default is a field of execopt.Options, which
 	// config.Builder.WithDefaults takes and Session.Defaults returns.
-	// The engine names the policy Routing; the public field is RoutingPolicy,
-	// since every other public Routing is a routing.Info.
+	// The engine names the policies Routing, Retry and Speculation; the
+	// public fields are RoutingPolicy, RetryPolicy and SpeculationPolicy,
+	// since every other public Routing is a routing.Info, and Retry and
+	// Speculation name the hook and the per-attempt value types.
 	publicName := func(name string) string {
-		if name == "Routing" {
-			return "RoutingPolicy"
+		switch name {
+		case "Routing", "Retry", "Speculation":
+			return name + "Policy"
 		}
 		return name
 	}
 	internalName := func(name string) string {
-		if name == "RoutingPolicy" {
-			return "Routing"
+		switch name {
+		case "RoutingPolicy", "RetryPolicy", "SpeculationPolicy":
+			return strings.TrimSuffix(name, "Policy")
 		}
 		return name
 	}

@@ -326,7 +326,7 @@ func (s *Session) Metadata() *metadata.Snapshot { return s.internal().Metadata()
 // (config.Builder.WithDefaults), which every execution starts from,
 // with every field that can be a default set: Consistency,
 // SerialConsistency, ExecutionTimeout, PageTimeout, AttemptTimeout,
-// PageSize, Prefetch, Retry, RoutingPolicy and Speculation, and
+// PageSize, Prefetch, RetryPolicy, RoutingPolicy and SpeculationPolicy, and
 // CQLTraceSampler when the session has one. Idempotent is left unset:
 // config.Builder.WithDefaultIdempotence chooses the session's, which
 // DefaultIdempotence reports; carry it to a derived configuration with

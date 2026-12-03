@@ -882,7 +882,7 @@ func TestSession(t *testing.T) {
 			c := config.New(testDialect, "unix:"+socketFiles[0]).
 				WithStartup(config.Startup{CQLVersion: *flagCQL}).
 				WithSchemaChange(config.SchemaChange{Poll: 200 * time.Millisecond, Timeout: 2 * time.Minute}).
-				WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), ExecutionTimeout: cql.Some(*flagTimeout), Retry: retry.Safe{MaxAttempts: max(1, *flagRetry+1)}}).
+				WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), ExecutionTimeout: cql.Some(*flagTimeout), RetryPolicy: retry.Safe{MaxAttempts: max(1, *flagRetry+1)}}).
 				WithPool(config.PerHost{Connections: 1}).
 				WithDiscovery(false).
 				WithReconnect(unixSocketNoReconnect{}).

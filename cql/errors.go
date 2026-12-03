@@ -131,8 +131,10 @@ func (e *ValidationError) Unwrap() error { return e.Err }
 // calls Validate once on each such value it holds and fails with its error,
 // as a *ValidationError whose Field names the setter, such as "WithAuth" or
 // "WithAddressTranslator", unless the error is a *ValidationError already.
-// auth.Password, auth.PasswordFunc, endpoint.MapTranslator and
-// endpoint.MapAddrPortTranslator implement it.
+// auth.Password, auth.PasswordFunc, endpoint.MapTranslator,
+// endpoint.MapAddrPortTranslator and retry.Backoff implement it. A retry
+// policy is checked in the execution defaults, at Build, with the Field
+// "WithDefaults.RetryPolicy", and in execopt.Options, with "RetryPolicy".
 type Validator interface {
 	// Validate reports why the value cannot work, or nil.
 	Validate() error
