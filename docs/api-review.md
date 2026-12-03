@@ -2035,3 +2035,10 @@ earlier pass and give the new argument.
 | Finding | Change |
 |---|---|
 | #181 normalised table flags in `Equal`, `SameSchema` and `Diff` but tested three flag values only, and the `TableFlags` doc did not say the comparison normalises. | `TestTableFlagsNormalizedAllCombinations` checks all 256 x 256 flag pairs for `Equal`, `SameSchema` and `Diff` against an independent oracle; the `TableFlags` doc states the normalisation. No API change. |
+
+## Twenty-second review pass (2026-12-03): cycles on #180
+
+| Finding | Change |
+|---|---|
+| The `Prepared` nil-`dst` table said `One` decodes nothing, but it decodes the row into a new `R` it discards, so a decode error is still returned. | The table row and the `One` doc say so. |
+| `TestClusterMode` did not check that `ModeNone` reports `CoverageNone` for a keyspace the cluster does not name, as the `Mode` doc claims. | The test asserts it for a named and an unnamed keyspace. |
