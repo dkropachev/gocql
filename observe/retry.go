@@ -18,6 +18,11 @@ import "github.com/scylladb/gocql/v2/retry"
 // out, which fails the request with a cql.ValidationError, is in both as
 // the policy returned it.
 //
+// RetryEvent embeds retry.Attempt, so its Kind and ExecutionStatus are
+// methods, called e.Kind() and e.ExecutionStatus(), where RequestEvent,
+// AttemptEvent and PrepareEvent hold them as fields, read e.Kind. Err, and
+// the attempt's other fields, are promoted as fields.
+//
 // The driver fills it; its zero value is empty.
 type RetryEvent struct {
 	// Attempt is the failed attempt, as the retry policy saw it. Its fields

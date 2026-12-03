@@ -750,6 +750,8 @@ func TestBuilder(t *testing.T) {
 		} {
 			if _, err := b.Build(); err == nil {
 				t.Errorf("%s: Build accepted a negative duration", name)
+			} else if want := strings.Replace(name, "Heartbeat", "Heartbeat.", 1); strings.HasPrefix(name, "Heartbeat") && !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: Build error %q does not name %s", name, err, want)
 			}
 		}
 	})
@@ -806,7 +808,7 @@ func TestBuilder(t *testing.T) {
 		}
 		s = mustBuildConfig(t, New(ScyllaV4, "h")).String()
 		for _, want := range []string{"connect retry=none reconnect=Backoff{Min:1s Max:32s jitter}", "dialer=default resolver=default host filter=false",
-			"read stall timeout=none write stall timeout=none", "execution timeout=none", "attempt timeout=none", "prepared cache=1000"} {
+			"read stall timeout=none write stall timeout=none", "execution timeout=none", "attempt timeout=none", "prepared cache=1000", "retry=retry.Safe speculation=none routing=built-in"} {
 			if !strings.Contains(s, want) || strings.Contains(s, "socket=") {
 				t.Errorf("String() = %q, want it to contain %q and no socket", s, want)
 			}
@@ -1017,6 +1019,8 @@ func TestBuilder(t *testing.T) {
 			"DefaultsConsistency":                {New(ScyllaV4, "h").WithDefaults(execopt.Options{Consistency: cql.Some(cql.Consistency(99))}), "WithDefaults.Consistency", "unknown"},
 			"DefaultsRetryBackoffMin":            {New(ScyllaV4, "h").WithDefaults(execopt.Options{RetryPolicy: retry.Backoff{Min: -time.Second}}), "WithDefaults.RetryPolicy", "Backoff.Min must not be negative"},
 			"DefaultsRetryBackoffMax":            {New(ScyllaV4, "h").WithDefaults(execopt.Options{RetryPolicy: &retry.Backoff{Max: -time.Second}}), "WithDefaults.RetryPolicy", "Backoff.Max must not be negative"},
+			"ReconnectBackoffMax":                {New(ScyllaV4, "h").WithReconnect(endpoint.Backoff{Max: -time.Second}), "WithReconnect", "Backoff.Max must not be negative"},
+			"ConnectRetryBackoffMin":             {New(ScyllaV4, "h").WithConnectRetry(endpoint.Backoff{Min: -time.Second}), "WithConnectRetry", "Backoff.Min must not be negative"},
 			"DefaultsSerialConsistency":          {New(ScyllaV4, "h").WithDefaults(execopt.Options{SerialConsistency: cql.Some(cql.ConsistencyQuorum)}), "WithDefaults.SerialConsistency", "SERIAL"},
 		} {
 			t.Run(name, func(t *testing.T) {
@@ -1114,12 +1118,20 @@ func TestBuilder(t *testing.T) {
 			&retry.FixedSpeculation{},
 		} {
 			var invalid *cql.ValidationError
-			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{SpeculationPolicy: policy}).Build(); !errors.As(err, &invalid) || invalid.Field != "FixedSpeculation.After" {
-				t.Errorf("Builder.Build with %#v = %v, want a cql.ValidationError of FixedSpeculation.After", policy, err)
+			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{SpeculationPolicy: policy}).Build(); !errors.As(err, &invalid) || invalid.Field != "WithDefaults.SpeculationPolicy" {
+				t.Errorf("Builder.Build with %#v = %v, want a cql.ValidationError of WithDefaults.SpeculationPolicy", policy, err)
 			}
 		}
 		if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{SpeculationPolicy: retry.FixedSpeculation{After: time.Nanosecond}}).Build(); err != nil {
 			t.Errorf("a positive After: %v", err)
+		}
+		var nilPolicy *retry.FixedSpeculation
+		if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{SpeculationPolicy: nilPolicy}).Build(); err != nil {
+			t.Errorf("a nil *FixedSpeculation: %v", err)
+		}
+		var invalid *cql.ValidationError
+		if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{SpeculationPolicy: invalidSpeculation{}}).Build(); !errors.As(err, &invalid) || invalid.Field != "WithDefaults.SpeculationPolicy" {
+			t.Errorf("a validating SpeculationPolicy = %v, want a cql.ValidationError of WithDefaults.SpeculationPolicy", err)
 		}
 	})
 
@@ -1458,3 +1470,9 @@ func (forwardingPolicy) Validate(*metadata.Snapshot) error { return nil }
 
 // embeddedBuiltin wraps a built-in policy by embedding it.
 type embeddedBuiltin struct{ *routing.Builtin }
+
+// invalidSpeculation is a SpeculationPolicy that rejects itself.
+type invalidSpeculation struct{}
+
+func (invalidSpeculation) Delay(retry.Speculation) (time.Duration, bool) { return 0, false }
+func (invalidSpeculation) Validate() error                               { return errors.New("invalid") }

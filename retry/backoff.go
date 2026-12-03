@@ -51,7 +51,8 @@ type Backoff struct {
 	// Min is the delay before the first retry; zero is 100ms. Negative is
 	// rejected.
 	Min time.Duration
-	// Max caps the delay; zero is 2s. A Max below Min waits Min
+	// Max caps the delay; zero is 2s, or Min when that is larger, so a
+	// Min above 2s waits Min every time. A Max below Min also waits Min
 	// every time. Negative is rejected.
 	Max time.Duration
 	// NoJitter waits the computed delay exactly. By default the delay is

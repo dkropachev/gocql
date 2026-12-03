@@ -37,3 +37,11 @@ func TestFixedSpeculation(t *testing.T) {
 		}
 	}
 }
+
+func TestFixedSpeculationValidate(t *testing.T) {
+	for after, wantErr := range map[time.Duration]bool{-time.Second: true, 0: true, time.Nanosecond: false} {
+		if err := (retry.FixedSpeculation{After: after}).Validate(); (err != nil) != wantErr {
+			t.Errorf("FixedSpeculation{After: %v}.Validate() = %v, want error %t", after, err, wantErr)
+		}
+	}
+}

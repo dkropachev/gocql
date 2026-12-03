@@ -24,8 +24,10 @@ every `d` until `n` attempts of the page have started, as v1's
 `SimpleSpeculativeExecution` did; a `MaxAttempts` of zero means two, one
 speculative attempt. `After` must be positive: execution defaults or
 `execopt.Options` whose `FixedSpeculation` leaves it zero fails with a
-`cql.ValidationError` (`Field` `"FixedSpeculation.After"`), since it would
-start every attempt at once. One that validation does not see, such as a
+`cql.ValidationError` (`Field` `"SpeculationPolicy"`, or
+`"WithDefaults.SpeculationPolicy"` in the defaults), since it would
+start every attempt at once. Any `SpeculationPolicy` that implements
+`cql.Validator` is checked the same way. One that validation does not see, such as a
 `FixedSpeculation` a `SpeculationPolicyFunc` calls, starts no attempt when
 its `After` is zero or negative. Use `time.Nanosecond` to hedge at once.
 `retry.SpeculationPolicyFunc` makes a policy from a function:

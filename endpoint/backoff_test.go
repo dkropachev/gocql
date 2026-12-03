@@ -25,6 +25,7 @@ func TestBackoff(t *testing.T) {
 		{"ZeroBoundsAreDefault", Backoff{NoJitter: true}, 1, time.Second, true},
 		{"ZeroCapIs32s", Backoff{NoJitter: true}, 100, 32 * time.Second, true},
 		{"MaxBelowMin", Backoff{Min: 2 * time.Second, Max: time.Second, NoJitter: true}, 5, 2 * time.Second, true},
+		{"ZeroMaxMinAboveDefault", Backoff{Min: time.Minute, NoJitter: true}, 5, time.Minute, true},
 		{"WithinAttempts", Backoff{Min: time.Second, MaxAttempts: 2, NoJitter: true}, 2, 2 * time.Second, true},
 		{"PastAttempts", Backoff{Min: time.Second, MaxAttempts: 2, NoJitter: true}, 3, 0, false},
 		{"HugeMax", Backoff{Min: time.Second, Max: 1<<63 - 1, NoJitter: true}, 200, 1<<63 - 1, true},
@@ -51,5 +52,20 @@ func TestBackoff(t *testing.T) {
 	}
 	if got, _ := (Backoff{Min: -time.Second}).Delay(Reconnect{Attempt: 1}); got >= 0 {
 		t.Fatalf("a negative Min gave %v, want a negative delay", got)
+	}
+}
+
+// TestBackoffValidate checks that a negative Min or Max is rejected and that
+// the zero Backoff and a positive one are valid.
+func TestBackoffValidate(t *testing.T) {
+	for name, b := range map[string]Backoff{"Min": {Min: -time.Millisecond}, "Max": {Max: -time.Millisecond}} {
+		if err := b.Validate(); err == nil {
+			t.Errorf("%s: Validate() = nil, want an error", name)
+		}
+	}
+	for name, b := range map[string]Backoff{"zero": {}, "positive": {Min: time.Millisecond, Max: time.Second}, "max<min": {Min: time.Second, Max: time.Millisecond}} {
+		if err := b.Validate(); err != nil {
+			t.Errorf("%s: Validate() = %v, want nil", name, err)
+		}
 	}
 }

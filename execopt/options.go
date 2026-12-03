@@ -71,9 +71,11 @@ import (
 // "PageSize", "Now",
 // "Target", "Partition.Table" or "CustomPayload". RoutingPolicy and SpeculationPolicy fail with their
 // policy's own cql.ValidationError, such as that of a routing.NewPolicy
-// option or of a retry.FixedSpeculation whose After is not positive. A
-// RetryPolicy that implements cql.Validator, such as a retry.Backoff with a
-// negative Min, fails with Field "RetryPolicy".
+// option. A RetryPolicy or SpeculationPolicy that implements cql.Validator,
+// such as a retry.Backoff with a negative Min or a retry.FixedSpeculation
+// whose After is not positive, fails with Field "RetryPolicy" or
+// "SpeculationPolicy" (in the session's defaults, "WithDefaults.RetryPolicy"
+// or "WithDefaults.SpeculationPolicy").
 type Options struct { //nolint:govet // field order is the reading order of the API spec, not memory layout
 	// Consistency replaces the default consistency level when set.
 	Consistency cql.Option[cql.Consistency]
