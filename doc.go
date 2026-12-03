@@ -57,7 +57,7 @@
 //	execopt   per-execution options
 //	cqlerr    the errors the driver returns
 //	routing   host selection policies
-//	retry     retry policies
+//	retry     retry and speculation policies
 //	observe   hooks that watch requests and attempts
 //	endpoint  dialing, DNS, address translation and reconnection
 //	auth      authentication
