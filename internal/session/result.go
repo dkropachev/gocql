@@ -201,7 +201,10 @@ func (p *Page[R]) Close() error {
 	if p == nil || p.privateStorage.response == nil {
 		return nil
 	}
-	if !p.privateStorage.cursor.current() {
+	// A closed page released its query, which another goroutine may be
+	// reusing already: until that execution begins the cursor still looks
+	// current, and the query's cancel would finish the new execution.
+	if p.privateStorage.closed || !p.privateStorage.cursor.current() {
 		return p.Err()
 	}
 	if p.privateStorage.cancel != nil {
@@ -289,6 +292,9 @@ type prefetchJob struct {
 type rowsImpl[R any] struct {
 	privateStorage rowsStorage[R]
 	gen            atomic.Uint64 // the generation handles must carry to use it
+	// released is set once the rows closed and gave their query back. Close
+	// reads it without the lock, which a blocked NextInto may hold.
+	released atomic.Bool
 }
 
 func (r *rowsImpl[R]) NextInto(dst *R) bool {
@@ -417,7 +423,10 @@ func (r *rowsImpl[R]) Close() error {
 	if r == nil {
 		return nil
 	}
-	if !r.privateStorage.cursor.current() {
+	// Closed rows released their query, which another goroutine may be
+	// reusing already: until that execution begins the cursor still looks
+	// current, and the query's cancel would finish the new execution.
+	if !r.privateStorage.cursor.current() || r.released.Load() {
 		return r.Err()
 	}
 	if r.privateStorage.cancel != nil {
@@ -433,6 +442,7 @@ func (r *rowsImpl[R]) closeLocked() {
 		return
 	}
 	r.privateStorage.closed = true
+	r.released.Store(true)
 	r.privateStorage.valid = false
 	if r.privateStorage.page != nil {
 		if err := r.privateStorage.page.Close(); r.privateStorage.err == nil {

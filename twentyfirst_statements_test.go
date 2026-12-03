@@ -384,3 +384,64 @@ func TestPages(t *testing.T) {
 		})
 	}
 }
+
+// TestClosedHandleReuse checks that closing a page or rows again, after
+// they released their pooled query, leaves alone the execution another
+// goroutine runs on that query meanwhile. The window is narrow; the session
+// package's TestPage/Close/AgainLeavesTheQueryAlone pins it down.
+func TestClosedHandleReuse(t *testing.T) {
+	f := newShortPageFixture(t)
+	opts, err := f.s.CompileOptions(execopt.Options{PageSize: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for g := range 4 {
+		wg.Go(func() {
+			for range 100 {
+				var got string
+				if g%2 == 0 {
+					page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, 3, opts)
+					if err != nil {
+						errs <- err
+						return
+					}
+					rows, err := Collect(page.All(nil))
+					if err == nil {
+						err = page.Close()
+					}
+					if err != nil {
+						errs <- err
+						return
+					}
+					got = joinRows(rows)
+				} else {
+					r, err := f.p.Run(f.ctx, gridKey, opts)
+					if err != nil {
+						errs <- err
+						return
+					}
+					rows, err := Collect(r.All(nil))
+					if err == nil {
+						err = r.Close()
+					}
+					if err != nil {
+						errs <- err
+						return
+					}
+					got = joinRows(rows)
+				}
+				if want := map[bool]string{true: "abc", false: "abcdefgh"}[g%2 == 0]; got != want {
+					errs <- errors.New("rows " + got + ", want " + want)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+}

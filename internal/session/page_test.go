@@ -88,6 +88,31 @@ func TestPage(t *testing.T) {
 				t.Fatal("rows release count", releases.Load())
 			}
 		})
+
+		// A closed handle gave its pooled query back, and the query's cancel
+		// would finish the execution another goroutine runs on it before its
+		// generation shows: closing again must not cancel.
+		t.Run("AgainLeavesTheQueryAlone", func(t *testing.T) {
+			var cancels atomic.Int32
+			p := testPage(t, "value")
+			PageData(p).cancel = func() { cancels.Add(1) }
+			_ = p.Close()
+			_ = p.Close()
+			if cancels.Load() != 1 {
+				t.Fatal("page cancels", cancels.Load())
+			}
+			cancels.Store(0)
+			rows := newRows[cql.Bytes]()
+			RowsData(rows).page = testPage(t)
+			RowsData(rows).ctx = context.Background()
+			RowsData(rows).cancel = func() { cancels.Add(1) }
+			_ = rows.Close()
+			after := cancels.Load()
+			_ = rows.Close()
+			if cancels.Load() != after {
+				t.Fatal("rows cancelled again on a second Close")
+			}
+		})
 	})
 
 	t.Run("NextInto", func(t *testing.T) {
