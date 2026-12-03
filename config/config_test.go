@@ -1476,3 +1476,13 @@ type invalidSpeculation struct{}
 
 func (invalidSpeculation) Delay(retry.Speculation) (time.Duration, bool) { return 0, false }
 func (invalidSpeculation) Validate() error                               { return errors.New("invalid") }
+
+// TestNilBackoffPointerIsValidationError checks that a nil *endpoint.Backoff,
+// whose value-receiver methods would panic, fails Build under both setters.
+func TestNilBackoffPointerIsValidationError(t *testing.T) {
+	var nilBackoff *endpoint.Backoff
+	_, err := New(ScyllaV4, "h").WithReconnect(nilBackoff).Build()
+	wantField(t, "WithReconnect", err, "WithReconnect", "nil *endpoint.Backoff")
+	_, err = New(ScyllaV4, "h").WithConnectRetry(nilBackoff).Build()
+	wantField(t, "WithConnectRetry", err, "WithConnectRetry", "nil *endpoint.Backoff")
+}

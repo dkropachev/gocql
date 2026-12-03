@@ -205,6 +205,10 @@ func validatePlugins(settings *implSettings.Config, tlsSource endpoint.TLSSource
 		{settings.Conviction, "WithConviction"},
 		{tlsSource, "WithTLS"},
 	} {
+		if b, ok := plugin.value.(*endpoint.Backoff); ok && b == nil {
+			// Its value-receiver Validate and Delay would panic.
+			return &cql.ValidationError{Field: plugin.setter, Err: errors.New("a nil *endpoint.Backoff; pass endpoint.Backoff{} or nil")}
+		}
 		v, ok := plugin.value.(cql.Validator)
 		if !ok {
 			continue
@@ -570,9 +574,10 @@ func (b *Builder) WithClientRoutes(routes ...ClientRoute) *Builder {
 // The policy is asked with endpoint.ReconnectHost, the node and the
 // failure that led to the attempt. Build asks it once for attempt 1 and
 // rejects a negative delay, and calls the policy's Validate once when it
-// implements cql.Validator. A nil policy restores the default.
-// endpoint.ReconnectFunc adapts a function; to never reconnect, pass one
-// that declines:
+// implements cql.Validator. A nil policy restores the default; a nil
+// *endpoint.Backoff fails Build with a cql.ValidationError, as for
+// WithConnectRetry. endpoint.ReconnectFunc adapts a function; to never
+// reconnect, pass one that declines:
 //
 //	endpoint.ReconnectFunc(func(endpoint.Reconnect) (time.Duration, bool) { return 0, false })
 //
@@ -606,9 +611,10 @@ func (b *Builder) WithReconnect(policy endpoint.ReconnectPolicy) *Builder {
 // cqlerr.ServerMismatchError. Build asks the policy once for attempt 1, as
 // for WithReconnect, and rejects a negative delay with a cql.ValidationError
 // whose Field is "WithConnectRetry"; Connect's first retry waits that answer.
-// A negative delay later gives up, as false does. nil, the default, tries
-// once; WithReconnect, which reopens the connections of a session that is
-// running, does not apply to Connect.
+// A negative delay later gives up, as false does. A nil *endpoint.Backoff
+// fails Build with a cql.ValidationError. nil, the default, tries once;
+// WithReconnect, which reopens the connections of a session that is running,
+// does not apply to Connect.
 //
 // Bound the retries with an attempt limit or a Connect deadline:
 //
