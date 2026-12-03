@@ -328,11 +328,11 @@ func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRe
 // its rate.
 func readOptions(consistency cql.Consistency) execopt.Options {
 	return execopt.Options{
-		Consistency:  cql.Some(consistency),
-		Idempotent:   cql.Some(true),
-		CQLTrace:     cql.Some(false),
-		SpeculationPolicy:  retry.NoSpeculation{},
-		SessionHooks: cql.Some(false),
+		Consistency:       cql.Some(consistency),
+		Idempotent:        cql.Some(true),
+		CQLTrace:          cql.Some(false),
+		SpeculationPolicy: retry.NoSpeculation{},
+		SessionHooks:      cql.Some(false),
 	}
 }
 
