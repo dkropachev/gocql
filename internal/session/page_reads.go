@@ -14,7 +14,8 @@ import (
 
 // ReadPage reads up to pageSize rows of the statement from state, fetching
 // pages of pageSize rows less those already read until it has pageSize rows
-// or the result is complete, so that the short and empty pages ScyllaDB returns are filled.
+// or the result is complete, so that the short and empty pages ScyllaDB
+// returns are filled.
 // The rows are owned copies. next resumes after the last row returned. A
 // failure returns the rows of the pages read in full before it, with the
 // state that fetches the failed page again, so that rows and next stay

@@ -330,9 +330,9 @@ func TestBuiltinUsesLocality(t *testing.T) {
 	}
 }
 
-// TestPlanFor checks that routing.RoutesFor puts the picked route first and
+// TestRoutesFor checks that routing.RoutesFor puts the picked route first and
 // returns each route once, and rejects a nil policy.
-func TestPlanFor(t *testing.T) {
+func TestRoutesFor(t *testing.T) {
 	m := mustSnapshot(t, cluster())
 	p := routing.Concat(routing.SingleTarget(metadata.Target{HostID: cql.UUID{15: 2}}), routing.PlanFunc(func(routing.Info, *metadata.Snapshot) routing.Plan { return routing.HostPlan(m) }))
 	got, err := routing.RoutesFor(p, info, m)
