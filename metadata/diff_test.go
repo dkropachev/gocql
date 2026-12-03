@@ -153,3 +153,39 @@ func TestTableOptionsEqualValue(t *testing.T) {
 		t.Error("TableOptions.Equal compared wrongly")
 	}
 }
+
+// TestTableFlagsNormalized checks that a table built by hand with the zero
+// Flags equals one the loader marked TableCompound, while real compact
+// storage still differs.
+func TestTableFlagsNormalized(t *testing.T) {
+	zero := diffKeyspace("ks")
+	compound := diffKeyspace("ks")
+	compound.Tables["events"].Flags = metadata.TableCompound
+	if !zero.Tables["events"].Equal(compound.Tables["events"]) || !compound.Tables["events"].Equal(zero.Tables["events"]) {
+		t.Error("zero-Flags table is not Equal to a compound one")
+	}
+	if !zero.Tables["events"].SameSchema(compound.Tables["events"]) {
+		t.Error("zero-Flags table does not have the SameSchema of a compound one")
+	}
+	if d := metadata.Diff(zero, compound, metadata.DiffOptions{}); len(d) != 0 {
+		t.Errorf("Diff of zero and compound flags = %v, want none", d)
+	}
+
+	for _, flags := range []metadata.TableFlags{metadata.TableDense, metadata.TableDense | metadata.TableCompound, metadata.TableCounter} {
+		other := diffKeyspace("ks")
+		other.Tables["events"].Flags = flags
+		if zero.Tables["events"].Equal(other.Tables["events"]) {
+			t.Errorf("zero Flags Equal to %v", flags)
+		}
+		if d := metadata.Diff(zero, other, metadata.DiffOptions{}); len(d) == 0 {
+			t.Errorf("Diff of zero and %v reports nothing", flags)
+		}
+	}
+	dense := diffKeyspace("ks")
+	dense.Tables["events"].Flags = metadata.TableDense
+	denseCompound := diffKeyspace("ks")
+	denseCompound.Tables["events"].Flags = metadata.TableDense | metadata.TableCompound
+	if dense.Tables["events"].Equal(denseCompound.Tables["events"]) {
+		t.Error("dense and dense|compound compare Equal")
+	}
+}
