@@ -22,8 +22,10 @@ import (
 // A nil dst, where a call takes one, means the following:
 //
 //	Call             nil dst
-//	One              reports whether a row exists, decoding nothing; rejected
-//	                 with a cql.ValidationError on a conditional statement
+//	One              reports whether a row exists, decoding it into a new R
+//	                 that it discards, so a decode error is still returned;
+//	                 rejected with a cql.ValidationError on a conditional
+//	                 statement
 //	Each             decodes each row into a new R that fn may keep
 //	All              yields a new R per row that the loop may keep
 //	Rows.All         yields a new R per row that the loop may keep
@@ -94,9 +96,9 @@ func (p *Prepared[P, R]) Apply(ctx context.Context, value P, options ...execopt.
 // One decodes the first row into dst, reporting whether a row exists. Further
 // rows are ignored; if none exists dst is cleared. Borrowed fields are detached
 // before return, while built-in owning fields retain reusable destination
-// buffers. The result stays valid after the call. With a nil dst, One only
-// reports whether a row exists; on a conditional statement, which always
-// returns a row, a nil dst is rejected with a cql.ValidationError before
+// buffers. The result stays valid after the call. With a nil dst, One decodes
+// the row into a new R it discards and so only reports whether a row exists; on a
+// conditional statement, which always returns a row, a nil dst is rejected with a cql.ValidationError before
 // anything is sent: use Apply. On a conditional statement the reported
 // found is therefore always true when One returns no error, whether or not
 // the statement applied: it says the server returned the [applied] row,

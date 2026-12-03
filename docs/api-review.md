@@ -2037,3 +2037,10 @@ earlier pass and give the new argument.
 | The README's two snippets both wrote `app.users`, once with an `int` id and once with a `uuid`, and neither said which table it assumes. Run against a live node, both work on their own tables. | The struct-mapping snippet uses `app.accounts`; the README and the quick start name the schema each snippet assumes. |
 | The README slimming dropped the summary of what a `Result` reports. | `statements/index.md` names its coordinator, attempt counts, latency, consistency, warnings, traces and payload. |
 | The `doc.go` package map said `retry` holds retry policies; it holds the speculation policies too, as the README says. | The row reads "retry and speculation policies". |
+
+## Twenty-second review pass (2026-12-03): cycles on #180
+
+| Finding | Change |
+|---|---|
+| The `Prepared` nil-`dst` table said `One` decodes nothing, but it decodes the row into a new `R` it discards, so a decode error is still returned. | The table row and the `One` doc say so. |
+| `TestClusterMode` did not check that `ModeNone` reports `CoverageNone` for a keyspace the cluster does not name, as the `Mode` doc claims. | The test asserts it for a named and an unnamed keyspace. |
