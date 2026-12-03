@@ -133,7 +133,7 @@ type InternalClusterSettings struct {
 	Hosts          []string
 	privateStorage clusterSettingsStorage
 	// ConnectRetryFirst, when set, is ConnectRetry's answer for the first
-	// retry, which config.ConfigBuilder.Build asked for once.
+	// retry, which config.Builder.Build asked for once.
 	ConnectRetryFirst settings.ReconnectProbe
 	// The time to wait for frames before flushing the frames connection to Cassandra.
 	// Can help reduce syscall overhead by making less calls to write. Set to 0 to
@@ -473,7 +473,7 @@ func (cfg *InternalClusterSettings) Validate() error {
 		return cqltype.TypeValidation("NumConns", "must not be negative")
 	}
 
-	// The session sets Port from config.ConfigBuilder.WithPort, whose Build
+	// The session sets Port from config.Builder.WithPort, whose Build
 	// checks it against the contact points; settings made without it
 	// default to the CQL port.
 	if cfg.Port == 0 {

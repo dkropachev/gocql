@@ -42,17 +42,17 @@ func (failingValidator) DialContext(context.Context, endpoint.DialTarget) (net.C
 func (failingValidator) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
 	return nil, nil
 }
-func (failingValidator) Delay(int) (time.Duration, bool)          { return time.Second, true }
-func (failingValidator) AddFailure(endpoint.ConvictionEvent) bool { return true }
-func (failingValidator) Reset(endpoint.ConvictionEvent)           {}
-func (failingValidator) TLSConfig() *tls.Config                   { return &tls.Config{} }
+func (failingValidator) Delay(endpoint.Reconnect) (time.Duration, bool) { return time.Second, true }
+func (failingValidator) AddFailure(endpoint.ConvictionEvent) bool       { return true }
+func (failingValidator) Reset(endpoint.ConvictionEvent)                 {}
+func (failingValidator) TLSConfig() *tls.Config                         { return &tls.Config{} }
 
 // TestBuildValidatesPlugins checks that Build calls Validate on every
 // plugged-in cql.Validator and names the setter in the error's Field, unless
 // the error is a ValidationError already.
 func TestBuildValidatesPlugins(t *testing.T) {
 	bad := failingValidator{err: errors.New("broken plugin")}
-	for setter, b := range map[string]*ConfigBuilder{
+	for setter, b := range map[string]*Builder{
 		"WithAddressTranslator": New(ScyllaV4, "h").WithAddressTranslator(bad),
 		"WithDialer":            New(ScyllaV4, "h").WithDialer(bad),
 		"WithResolver":          New(ScyllaV4, "h").WithResolver(bad),
@@ -162,7 +162,8 @@ func TestConnectRetryProbedAtBuild(t *testing.T) {
 	_, err := New(ScyllaV4, "h").WithConnectRetry(endpoint.Backoff{Min: -time.Second}).Build()
 	wantField(t, "negative Min", err, "WithConnectRetry", "negative delay")
 	calls := 0
-	c := mustBuildConfig(t, New(ScyllaV4, "h").WithConnectRetry(endpoint.ReconnectFunc(func(attempt int) (time.Duration, bool) {
+	c := mustBuildConfig(t, New(ScyllaV4, "h").WithConnectRetry(endpoint.ReconnectFunc(func(r endpoint.Reconnect) (time.Duration, bool) {
+		attempt := r.Attempt
 		calls++
 		return time.Duration(attempt) * time.Second, true
 	}))).settings

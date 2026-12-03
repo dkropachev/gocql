@@ -15,41 +15,98 @@ import (
 
 // ReconnectPolicy decides how long to wait before reconnecting to a node.
 type ReconnectPolicy interface {
-	// Delay returns the wait before a node's attempt-th reconnection, 1-based
-	// and counted since the node was last marked down, or false to give up
-	// until the node is reported up again: attempt 1 starts Delay(1) after
-	// the driver first sees the node down, attempt n Delay(n) after attempt
-	// n-1, and the count starts again once the node is up. The driver checks
-	// for down nodes once a second, or every Delay(1) when that is shorter,
-	// so a wait can be longer by up to that period. A negative delay also
-	// gives up, and is logged. The driver calls Delay from several goroutines,
-	// at each reconnection, and config.ConfigBuilder.Build calls it once with
+	// Delay returns the wait before the reconnection r describes, or false
+	// to give up.
+	//
+	// Under config.Builder.WithReconnect, r.Source is ReconnectHost
+	// and r.Attempt counts a node's reconnections, 1-based, since the node
+	// was last marked down; false gives up until the node is reported up
+	// again. Attempt 1 starts its delay after the driver first sees the node
+	// down, attempt n its delay after attempt n-1, and the count starts
+	// again once the node is up. The driver checks for down nodes once a
+	// second, or every first delay when that is shorter, so a wait can be
+	// longer by up to that period. A node's pool that lost some of its
+	// connections is refilled the same way. A negative delay also gives up,
+	// and is logged. The driver calls Delay from several goroutines, at each
+	// reconnection, and config.Builder.Build calls it once with
 	// attempt 1: a negative delay there fails Build with a validation error,
 	// and false means down nodes are not reconnected at all. A policy that
 	// always returns false turns reconnection off.
 	//
-	// config.ConfigBuilder.WithConnectRetry uses a policy for Connect instead:
-	// attempt counts its failed rounds of contact points. Build calls that
-	// policy's Delay(1) once too, rejects a negative delay, and Connect's
-	// first retry uses that answer.
-	Delay(attempt int) (time.Duration, bool)
+	// config.Builder.WithConnectRetry uses a policy for Connect
+	// instead: r.Source is ReconnectConnect, r.Attempt counts its failed
+	// rounds of contact points and r.Host is zero. Build calls that policy's
+	// Delay once too, with attempt 1, rejects a negative delay, and
+	// Connect's first retry uses that answer, so the policy sees r.Err, the
+	// failed round's error, from attempt 2 on.
+	Delay(r Reconnect) (time.Duration, bool)
+}
+
+// ReconnectSource names what a ReconnectPolicy is asked about: a node
+// (config.Builder.WithReconnect) or Connect's contact points
+// (WithConnectRetry). The zero ReconnectSource is ReconnectHost. Later
+// releases may add values, so a switch over them needs a default case.
+type ReconnectSource uint8
+
+const (
+	// ReconnectHost is the reconnection of a node, or the refill of its
+	// pool, under config.Builder.WithReconnect.
+	ReconnectHost ReconnectSource = iota
+	// ReconnectConnect is a retry of Connect's contact points under
+	// config.Builder.WithConnectRetry.
+	ReconnectConnect
+)
+
+// String returns the reconnect source name, or ReconnectSource(n) for a
+// value it does not define.
+func (s ReconnectSource) String() string {
+	switch s {
+	case ReconnectHost:
+		return "host"
+	case ReconnectConnect:
+		return "connect"
+	default:
+		return fmt.Sprintf("ReconnectSource(%d)", uint8(s))
+	}
+}
+
+// Reconnect describes a reconnection a ReconnectPolicy is asked to delay.
+//
+// The driver fills it. Its zero value is not one the driver passes:
+// Attempt is at least 1. config.Builder.Build's own call carries
+// Attempt 1 and Source, with no Host and no Err.
+type Reconnect struct {
+	// Err is the failure that led to this attempt: Connect's last round
+	// under ReconnectConnect, and the node's last failed connection, or
+	// its pool's last failed fill, under ReconnectHost. It is nil when
+	// there is none yet, as for a node's first attempt after it was
+	// reported down, and in Build's call, whose answer Connect's first
+	// retry uses.
+	Err error
+	// Host is the node to reconnect, detached and read-only, under
+	// ReconnectHost; it is zero under ReconnectConnect and in Build's call.
+	Host metadata.HostSnapshot
+	// Attempt is the attempt the delay comes before, 1-based.
+	Attempt int
+	// Source names which setter's policy is asked.
+	Source ReconnectSource
 }
 
 // ReconnectFunc adapts a function to ReconnectPolicy, for
-// config.ConfigBuilder.WithReconnect and WithConnectRetry:
+// config.Builder.WithReconnect and WithConnectRetry:
 //
-//	endpoint.ReconnectFunc(func(attempt int) (time.Duration, bool) {
-//		return min(time.Duration(attempt)*time.Second, 10*time.Second), true
+//	endpoint.ReconnectFunc(func(r endpoint.Reconnect) (time.Duration, bool) {
+//		return min(time.Duration(r.Attempt)*time.Second, 10*time.Second), true
 //	})
 //
 // A nil ReconnectFunc panics when called.
-type ReconnectFunc func(attempt int) (time.Duration, bool)
+type ReconnectFunc func(r Reconnect) (time.Duration, bool)
 
 // Delay calls f.
-func (f ReconnectFunc) Delay(attempt int) (time.Duration, bool) { return f(attempt) }
+func (f ReconnectFunc) Delay(r Reconnect) (time.Duration, bool) { return f(r) }
 
 // Backoff is an exponential ReconnectPolicy: attempt n waits Min doubled n-1
-// times, capped at Max, for config.ConfigBuilder.WithReconnect and
+// times, capped at Max, for config.Builder.WithReconnect and
 // WithConnectRetry. The zero Backoff is the default reconnect policy,
 //
 //	endpoint.Backoff{}
@@ -74,9 +131,10 @@ type Backoff struct {
 	NoJitter bool
 }
 
-// Delay returns the wait before the attempt-th attempt, 1-based, and false
-// past MaxAttempts.
-func (b Backoff) Delay(attempt int) (time.Duration, bool) {
+// Delay returns the wait before r.Attempt, 1-based, and false past
+// MaxAttempts. It reads only r.Attempt.
+func (b Backoff) Delay(r Reconnect) (time.Duration, bool) {
+	attempt := r.Attempt
 	if b.MaxAttempts > 0 && attempt > b.MaxAttempts {
 		return 0, false
 	}
@@ -117,7 +175,7 @@ func (b Backoff) bounds() (minDelay, maxDelay time.Duration) {
 // every dial, from many goroutines, and copies the result; it must be fast and
 // must not return nil. Connections already open keep the configuration they
 // were dialed with. Pass a source as config.TLS.Source to
-// config.ConfigBuilder.WithTLS; config.TLSFileSource is a ready-made one. Use
+// config.Builder.WithTLS; config.TLSFileSource is a ready-made one. Use
 // config.TLS.Config for a fixed configuration. A source that also reports
 // its failures implements ReportingTLSSource.
 type TLSSource interface {

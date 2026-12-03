@@ -28,6 +28,7 @@ import (
 	"context"
 	"net"
 
+	"github.com/scylladb/gocql/v2/auth"
 	"github.com/scylladb/gocql/v2/cql"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 )
@@ -55,9 +56,14 @@ type DialedHost struct {
 
 type DialedHostStorage struct {
 	InternalValidateTarget func(context.Context) error
-	InternalTargetEpoch    uint64
-	InternalSharderEpoch   uint64
-	InternalShardTarget    cql.Option[uint32]
+	// InternalAuthStart is what the connection's auth.Provider learns of
+	// it, with Authenticator left for the handshake to fill: the dial
+	// target, the TLS state and whether it fell back to plaintext. Nil,
+	// as from a legacy HostDialer, names only the host.
+	InternalAuthStart    *auth.StartInfo
+	InternalTargetEpoch  uint64
+	InternalSharderEpoch uint64
+	InternalShardTarget  cql.Option[uint32]
 }
 
 func DialedHostData(v *DialedHost) *DialedHostStorage { return &v.privateStorage }

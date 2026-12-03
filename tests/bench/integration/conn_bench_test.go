@@ -42,7 +42,7 @@ func BenchmarkConn(b *testing.B) {
 	b.Run("RoutingKey", func(b *testing.B) {
 		const workers = 16
 		ctx := context.Background()
-		session := createV2Session(b, func(cfg *config.ConfigBuilder) {
+		session := createV2Session(b, func(cfg *config.Builder) {
 			policy := routing.NewPolicy(routing.Options{FixedReplicaOrder: true, NoLeaderAware: true})
 			editDefaults(cfg.WithPool(config.PerHost{Connections: 1}), func(o *execopt.Options) { o.RoutingPolicy = policy })
 		})
@@ -79,7 +79,7 @@ func BenchmarkConn(b *testing.B) {
 	b.Run("Stress", func(b *testing.B) {
 		const workers = 16
 		ctx := context.Background()
-		session := createV2Session(b, func(cfg *config.ConfigBuilder) { cfg.WithPool(config.PerHost{Connections: 1}) })
+		session := createV2Session(b, func(cfg *config.Builder) { cfg.WithPool(config.PerHost{Connections: 1}) })
 		defer session.Close()
 		table := testTableName(b)
 		if err := v2CreateTable(ctx, session, fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (id int primary key)", table)); err != nil {

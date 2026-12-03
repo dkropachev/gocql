@@ -83,7 +83,7 @@ table, ok := session.Metadata().Table("app", metadata.Name(`"Events"`)) // looks
 ```
 
 `config.Metadata.Keyspaces` and `event.Filter.Keyspace` take internal names
-too. `config.ConfigBuilder.Build` and `Session.Subscribe` reject a name
+too. `config.Builder.Build` and `Session.Subscribe` reject a name
 with a character no keyspace name has, anything but ASCII letters, digits
 and underscores, such as a quoted identifier.
 

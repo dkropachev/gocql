@@ -29,6 +29,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	"github.com/scylladb/gocql/v2/endpoint"
 	"github.com/scylladb/gocql/v2/internal/connectivity"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
@@ -528,6 +529,7 @@ func (pool *InternalHostConnPool) InternalScheduleTypedRepair() {
 	pool.InternalRepairScheduled = true
 	attempt := pool.reconnectAttempt
 	pool.reconnectAttempt++
+	lastErr := pool.lastFillErr
 	pool.InternalMu.Unlock()
 	policy := config.Reconnect
 	if policy == nil {
@@ -538,7 +540,8 @@ func (pool *InternalHostConnPool) InternalScheduleTypedRepair() {
 		return
 	}
 	// User policy calls run outside all pool/picker locks.
-	delay, again := policy.Delay(attempt + 1)
+	snapshot, _ := implEndpoint.SnapshotHost(pool.InternalHost)
+	delay, again := policy.Delay(endpoint.Reconnect{Attempt: attempt + 1, Host: snapshot, Err: lastErr, Source: endpoint.ReconnectHost})
 	if delay < 0 {
 		again = false
 		pool.logger().Warn("reconnect policy returned a negative delay; stopping reconnection")

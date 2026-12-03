@@ -8,7 +8,7 @@ import "time"
 // Options configures NewPolicy.
 //
 // Invalid options, such as a negative Remote.MaxHostsPerDC or a
-// LatencyOptions field out of range, fail config.ConfigBuilder.Build,
+// LatencyOptions field out of range, fail config.Builder.Build,
 // gocql.Session.CompileOptions and the policy's
 // Validate with a cql.ValidationError whose Field names the option, such as
 // "Options.Remote.MaxHostsPerDC" or "Options.Latency.ExclusionThreshold",
@@ -23,7 +23,7 @@ import "time"
 //
 // The zero Options is the session's default policy: token-aware, with
 // replicas shuffled per request and leader-aware for strongly consistent
-// tables, in the session's local datacenter (config.ConfigBuilder's
+// tables, in the session's local datacenter (config.Builder's
 // WithLocalDatacenter) or, without one, over every datacenter.
 type Options struct {
 	// Datacenter and Rack name the local datacenter and rack. Replicas there
@@ -32,9 +32,9 @@ type Options struct {
 	// rack, as does a Datacenter equal to the session's; a Rack without a
 	// Datacenter is a rack of the session's local datacenter, and Validate
 	// fails when the session has none. Prefer
-	// config.ConfigBuilder.WithLocalDatacenter and WithLocalRack for the
+	// config.Builder.WithLocalDatacenter and WithLocalRack for the
 	// session's default policy: a default policy, as is or wrapped, whose
-	// Datacenter or Rack differs from them fails config.ConfigBuilder.Build,
+	// Datacenter or Rack differs from them fails config.Builder.Build,
 	// and without them its Datacenter and Rack become the session's
 	// locality, which per-call policies share.
 	Datacenter, Rack string

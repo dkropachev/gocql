@@ -34,6 +34,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/transport"
 
 	"github.com/scylladb/gocql/v2/cql"
+	publicEndpoint "github.com/scylladb/gocql/v2/endpoint"
 	"github.com/scylladb/gocql/v2/internal/endpoint"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	implPool "github.com/scylladb/gocql/v2/internal/pool"
@@ -85,9 +86,13 @@ type testReconnect struct {
 	pool  *implPool.InternalHostConnPool
 }
 
-func (p *testReconnect) Delay(attempt int) (time.Duration, bool) {
+func (p *testReconnect) Delay(r publicEndpoint.Reconnect) (time.Duration, bool) {
+	attempt := r.Attempt
 	if p.pool != nil {
 		p.pool.InternalTransportState()
+	}
+	if r.Source != publicEndpoint.ReconnectHost {
+		attempt = -attempt // a pool repair asks as WithReconnect does
 	}
 	p.calls <- attempt
 	return 5 * time.Millisecond, p.again
@@ -98,7 +103,7 @@ type longRepairPolicy struct {
 	again bool
 }
 
-func (p *longRepairPolicy) Delay(int) (time.Duration, bool) {
+func (p *longRepairPolicy) Delay(publicEndpoint.Reconnect) (time.Duration, bool) {
 	p.calls.Add(1)
 	return time.Hour, p.again
 }

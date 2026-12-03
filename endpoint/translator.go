@@ -59,7 +59,7 @@ func (fn TranslatorFunc) Translate(ctx context.Context, peer Peer, addr netip.Ad
 // as "10.0.0.10", or a DNS name, such as "node1.db.example.com"; a name is
 // resolved on every dial and, as for any Address, is the name a TLS
 // connection to the node sends and verifies in place of its IP address. A
-// value names no port, which stays the node's: config.ConfigBuilder.Build
+// value names no port, which stays the node's: config.Builder.Build
 // rejects an empty value and one with a port, such as "10.0.0.10:9043",
 // through the translator's Validate, a cql.Validator method; use
 // MapAddrPortTranslator to change ports. An IP addrs does not map is dialed
@@ -129,7 +129,7 @@ func (m mapTranslator) Translate(_ context.Context, _ Peer, addr netip.AddrPort,
 // unmapped that cannot be reached costs each connection a failed dial
 // before it falls back to the CQL port; map it too, or turn the
 // shard-aware port off with config.PerShard's ShardAwarePort.
-// config.ConfigBuilder.Build rejects a value with an empty host, a host with
+// config.Builder.Build rejects a value with an empty host, a host with
 // a port, or port 0 through the translator's Validate, a cql.Validator
 // method. IPv4-mapped IPv6 keys are taken as IPv4. The map is copied, so
 // later changes to addrs do not reach the translator.
@@ -210,7 +210,7 @@ func (k PortKind) String() string {
 // address or a DNS name, and a port.
 //
 // The driver resolves a DNS name once on every dial, through the session's
-// resolver (config.ConfigBuilder.WithResolver) and within its DNS timeout
+// resolver (config.Builder.WithResolver) and within its DNS timeout
 // (WithDNSTimeout), as it resolves client route host names, and dials the
 // first address it gets; while the name still resolves to the address a
 // node's connections were dialed on, new connections keep that address. A

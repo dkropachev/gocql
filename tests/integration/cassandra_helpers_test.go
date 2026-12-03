@@ -14,6 +14,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	"github.com/scylladb/gocql/v2/endpoint"
 	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	"github.com/scylladb/gocql/v2/metadata"
@@ -374,4 +375,4 @@ func (cassandraVarintInt64) Clone(v int64) int64 { return v }
 
 type cassandraReconnect struct{}
 
-func (cassandraReconnect) Delay(attempt int) (time.Duration, bool) { return time.Second, true }
+func (cassandraReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) { return time.Second, true }

@@ -201,7 +201,7 @@ func (b *Batch) Apply(ctx context.Context, options ...execopt.CompiledOptions) (
 const MaxBatchStatements = implCluster.MaxBatchStatements
 
 // Connect opens a session with cfg, which must come from
-// config.ConfigBuilder.Build. The config's dialect fixes the protocol version
+// config.Builder.Build. The config's dialect fixes the protocol version
 // and the database: Connect fails when the cluster does not speak that
 // version, or is not that database (cqlerr.ServerMismatchError). The zero
 // Config is rejected with a *cql.ValidationError. ctx bounds only connecting:

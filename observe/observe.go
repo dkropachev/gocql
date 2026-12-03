@@ -4,7 +4,7 @@
 // Package observe lets an application watch every request, attempt and
 // PREPARE a session runs, from the client side, through the functions of a
 // Hooks.
-// config.ConfigBuilder.WithHooks installs Hooks for the session, and
+// config.Builder.WithHooks installs Hooks for the session, and
 // execopt.Options.Hooks adds Hooks to an execution, joined after the
 // session's; Join combines several. Changes of the cluster and of the
 // session's connection pools, such as a host going down, are events instead:

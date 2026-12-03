@@ -14,7 +14,7 @@ import (
 // describeStatement records request's resolved idempotence, statement kind, batch
 // kind, batch size, keyspace and table in the ExecutionError in err, and adds its
 // statement when the session reports statements in errors
-// (ConfigBuilder.WithErrorStatementText): its CQL text cut to the configured
+// (Builder.WithErrorStatementText): its CQL text cut to the configured
 // limit, and for a batch its first statement. Bound values are never added.
 // An error that already names a statement keeps it.
 func (rt *InternalSessionRuntime) describeStatement(err error, request *InternalExecutionRequest) {

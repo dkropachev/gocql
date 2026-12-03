@@ -3,7 +3,7 @@
 Speculation starts another attempt of a request on the next host of its plan
 when the first one is slow, and returns whichever answers first. It is off by
 default. Set the `Speculation` of the session's execution defaults
-(`config.ConfigBuilder.WithDefaults`) to a `retry.SpeculationPolicy`;
+(`config.Builder.WithDefaults`) to a `retry.SpeculationPolicy`;
 `retry.NoSpeculation{}` turns it off. `Delay` receives a
 `retry.Speculation` and returns how long to wait before starting another
 attempt and whether to start one at all. The `Speculation` holds the attempts of
@@ -79,7 +79,7 @@ it is absent.
 A request speculates only when it is idempotent and known to be ordinary.
 Mark a statement idempotent with `Statement.WithIdempotent(true)`, which its prepared
 statement, workers and batch members carry, or every ordinary statement with
-`config.ConfigBuilder.WithDefaultIdempotence(true)`; `execopt.Options.Idempotent`, when
+`config.Builder.WithDefaultIdempotence(true)`; `execopt.Options.Idempotent`, when
 set, overrides both for one execution. A statement is classified when it is
 prepared or bound: one read
 with `cql.CASDecoder`, or an INSERT, UPDATE, DELETE or BATCH with `IF` in its

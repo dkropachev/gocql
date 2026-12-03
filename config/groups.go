@@ -18,7 +18,7 @@ import (
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
-// TLS is how a session encrypts its connections, as ConfigBuilder.WithTLS
+// TLS is how a session encrypts its connections, as Builder.WithTLS
 // sets. Set exactly one of Config and Source to turn TLS on; the zero TLS
 // turns it off, and Build rejects a TLS that sets other fields without
 // either, or both.
@@ -63,7 +63,12 @@ type TLS struct {
 	// falling back at all. Plaintext connections opened earlier stay until
 	// they close. An attacker on the network can still downgrade a node
 	// that has not yet answered TLS, so turn it off once the rollout is
-	// done. False: a TLS session never dials in plaintext.
+	// done. Everything a downgraded connection sends travels in cleartext,
+	// statements and their values included; credentials too, from a custom
+	// auth.Provider that sends them on such a connection, which
+	// auth.StartInfo.Downgraded marks. auth.Password and auth.PasswordFunc
+	// refuse it, so with them a node still on plaintext stays unreachable
+	// until it answers TLS. False: a TLS session never dials in plaintext.
 	Fallback bool
 }
 
@@ -107,7 +112,7 @@ func applyTLS(settings *implSettings.Config, t TLS) error {
 // cql.Option[time.Duration] whose set zero turns something off while unset
 // keeps a default: Heartbeat.Interval (no heartbeats), Metadata.Refresh (no
 // periodic reloads), Metadata.ServerTimeout (no USING TIMEOUT),
-// Socket.Keepalive (no TCP keepalive probes), ConfigBuilder.WithLogRateLimit
+// Builder.WithLogRateLimit
 // (no collapsing of repeated log records), and execopt.Options
 // ExecutionTimeout and PageTimeout (no limit):
 //
@@ -117,19 +122,21 @@ func applyTLS(settings *implSettings.Config, t TLS) error {
 func Off() cql.Option[time.Duration] { return cql.Some(time.Duration(0)) }
 
 // Socket is the TCP socket options of every connection, as
-// ConfigBuilder.WithSocket sets. The zero Socket is the default.
+// Builder.WithSocket sets. The zero Socket is the default.
 //
-// An option that is set is required: a connection from WithDialer that does
-// not expose its control, directly or through an Unwrap() net.Conn method,
-// fails to open with a cqlerr.UnsupportedSettingError. An unset option keeps
-// its default, applied best-effort: such a connection keeps the OS's setting.
+// An option set to another value than its default is required: a
+// connection from WithDialer that does not expose its control, directly or
+// through an Unwrap() net.Conn method, fails to open with a
+// cqlerr.UnsupportedSettingError. An unset option, or one set to its
+// default (Keepalive zero, Nagle false), is applied best-effort: such a
+// connection keeps the OS's setting.
 type Socket struct {
 	// LocalAddress is the source address of every connection. The zero
 	// Addr means any. It requires TCP: endpoint.DefaultDialer fails a
 	// dial on another network with a cqlerr.UnsupportedSettingError.
 	LocalAddress netip.Addr
-	// Keepalive enables TCP keepalive probes with its period; a set zero
-	// (Off) turns them off. Unset is off, best-effort.
+	// Keepalive, when positive, enables TCP keepalive probes with its
+	// period. Unset or zero is off, best-effort.
 	Keepalive cql.Option[time.Duration]
 	// Linger, when positive, sets SO_LINGER, so closing a connection waits
 	// up to that long for unsent data to go out. SO_LINGER counts whole
@@ -192,7 +199,7 @@ func applySocket(settings *implSettings.Config, s Socket) error {
 }
 
 // Heartbeat is how a session checks its idle connections, as
-// ConfigBuilder.WithHeartbeat sets. The zero Heartbeat is the default.
+// Builder.WithHeartbeat sets. The zero Heartbeat is the default.
 // Build rejects a negative duration.
 type Heartbeat struct {
 	// Interval is how often an idle connection sends a CQL OPTIONS request.
@@ -203,7 +210,7 @@ type Heartbeat struct {
 }
 
 // Metadata is what cluster metadata a session loads and how, as
-// ConfigBuilder.WithMetadata sets. The zero Metadata is the default.
+// Builder.WithMetadata sets. The zero Metadata is the default.
 type Metadata struct {
 	// Keyspaces limits schema metadata to these keyspaces. A name is exact
 	// and case-sensitive, as stored in system_schema: a keyspace created as
@@ -212,7 +219,7 @@ type Metadata struct {
 	// character no keyspace name has, anything but ASCII letters, digits and
 	// underscores, such as a quoted identifier, and any name under
 	// metadata.ModeNone, which loads no schema. Build adds the session
-	// keyspace (ConfigBuilder.WithKeyspace) when it is not among them, so its
+	// keyspace (Builder.WithKeyspace) when it is not among them, so its
 	// tables route to their replicas. Empty means all.
 	Keyspaces []string
 	// IgnoreEvents stops listening for these server events:
@@ -324,7 +331,7 @@ func applyMetadata(settings *implSettings.Config, m Metadata) error {
 }
 
 // SchemaChange is what a statement that changes the schema waits for
-// before it returns, as ConfigBuilder.WithSchemaChange sets. The zero
+// before it returns, as Builder.WithSchemaChange sets. The zero
 // SchemaChange is the default.
 type SchemaChange struct {
 	// Wait chooses what such a statement waits for: agreement and then a
@@ -390,7 +397,7 @@ func applySchemaChange(settings *implSettings.Config, s SchemaChange) error {
 }
 
 // Startup is what a session reports about itself in each connection's
-// STARTUP message, as ConfigBuilder.WithStartup sets. The zero Startup is
+// STARTUP message, as Builder.WithStartup sets. The zero Startup is
 // the default.
 type Startup struct {
 	// ApplicationName and ApplicationVersion name the application. Build

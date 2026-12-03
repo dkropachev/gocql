@@ -29,7 +29,7 @@ func policyLocality(config settings.Config) (datacenter, rack string) {
 // configuration sets none with WithLocalDatacenter, before any pool opens,
 // whatever the shape of the default routing policy. A default policy that
 // names a datacenter (policyLocality) gives it, and its rack when
-// WithLocalRack sets none; config.ConfigBuilder.Build rejected one that
+// WithLocalRack sets none; config.Builder.Build rejected one that
 // conflicts with WithLocalDatacenter or WithLocalRack. Otherwise it is
 // inferred from the hosts that init discovered: the one datacenter every
 // contact point the discovered hosts match is in, or the cluster's only
@@ -103,6 +103,6 @@ func (s *Core) inferLocalDatacenter(contacts []*implEndpoint.HostInfo, control *
 	p.InternalMu.Lock()
 	p.InternalConfig.LocalDatacenter = dc
 	p.InternalMu.Unlock()
-	s.logger().Info("inferred the local datacenter from the contact points; set config.ConfigBuilder.WithLocalDatacenter to choose it", "datacenter", dc)
+	s.logger().Info("inferred the local datacenter from the contact points; set config.Builder.WithLocalDatacenter to choose it", "datacenter", dc)
 	return nil
 }

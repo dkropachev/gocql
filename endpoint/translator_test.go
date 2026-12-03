@@ -13,7 +13,7 @@ import (
 )
 
 // TestMapTranslatorsValidate checks that the map translators' Validate, a
-// cql.Validator method config.ConfigBuilder.Build calls, rejects values
+// cql.Validator method config.Builder.Build calls, rejects values
 // that cannot be dialed and accepts bare hosts.
 func TestMapTranslatorsValidate(t *testing.T) {
 	ip := netip.MustParseAddr("192.0.2.1")

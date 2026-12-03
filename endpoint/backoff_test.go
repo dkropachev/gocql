@@ -30,7 +30,7 @@ func TestBackoff(t *testing.T) {
 		{"HugeMax", Backoff{Min: time.Second, Max: 1<<63 - 1, NoJitter: true}, 200, 1<<63 - 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, again := tc.b.Delay(tc.attempt)
+			got, again := tc.b.Delay(Reconnect{Attempt: tc.attempt})
 			if got != tc.want || again != tc.again {
 				t.Fatalf("Delay(%d) = %v, %v; want %v, %v", tc.attempt, got, again, tc.want, tc.again)
 			}
@@ -42,14 +42,14 @@ func TestBackoff(t *testing.T) {
 		for attempt := 1; attempt <= 10; attempt++ {
 			full := min(time.Second<<(attempt-1), 32*time.Second)
 			for range 20 {
-				got, again := b.Delay(attempt)
+				got, again := b.Delay(Reconnect{Attempt: attempt})
 				if !again || got < full/2 || got >= full {
 					t.Fatalf("%+v.Delay(%d) = %v, %v; want [%v, %v)", b, attempt, got, again, full/2, full)
 				}
 			}
 		}
 	}
-	if got, _ := (Backoff{Min: -time.Second}).Delay(1); got >= 0 {
+	if got, _ := (Backoff{Min: -time.Second}).Delay(Reconnect{Attempt: 1}); got >= 0 {
 		t.Fatalf("a negative Min gave %v, want a negative delay", got)
 	}
 }

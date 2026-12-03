@@ -60,7 +60,7 @@ func TestPool(t *testing.T) {
 				cause := errors.New("injected data connection failure")
 				policy := &testConviction{cause: cause, verdict: verdict}
 				var dials atomic.Int32
-				cfg := newFixtureConfig(getClusterHosts()[:1], 0, func(c *config.ConfigBuilder) {
+				cfg := newFixtureConfig(getClusterHosts()[:1], 0, func(c *config.Builder) {
 					c.WithDiscovery(false).
 						WithPool(config.PerHost{Connections: 1}).
 						WithReconnect(noReconnect{}).

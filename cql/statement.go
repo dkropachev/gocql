@@ -45,7 +45,7 @@ type Statement[P, R any] struct {
 	// executed to another host only when it is set. Prepared statements,
 	// their queries and batch members carry it; a batch is idempotent when
 	// every member is. The session's default idempotence
-	// (config.ConfigBuilder.WithDefaultIdempotence) marks every ordinary
+	// (config.Builder.WithDefaultIdempotence) marks every ordinary
 	// statement idempotent, and execopt.Options.Idempotent overrides both
 	// for one execution.
 	Idempotent bool

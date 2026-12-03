@@ -29,7 +29,7 @@ import (
 	"github.com/scylladb/gocql/v2/routing"
 )
 
-func mustBuildConfig(t *testing.T, b *ConfigBuilder) Config {
+func mustBuildConfig(t *testing.T, b *Builder) Config {
 	t.Helper()
 	c, err := b.Build()
 	if err != nil {
@@ -90,7 +90,7 @@ func withoutRouting(o execopt.Options) execopt.Options {
 	return o
 }
 
-func TestConfigBuilder(t *testing.T) {
+func TestBuilder(t *testing.T) {
 	t.Run("DefaultsMatchDriverDefaults", func(t *testing.T) {
 		got := *mustBuildConfig(t, New(ScyllaV4, "10.0.0.1")).settings
 		want := implSettings.DefaultConfig("10.0.0.1")
@@ -201,7 +201,7 @@ func TestConfigBuilder(t *testing.T) {
 	t.Run("LocalityConflict", func(t *testing.T) {
 		keep := func(*metadata.Snapshot, metadata.HostSnapshot) bool { return true }
 		dc2 := routing.NewPolicy(routing.Options{Datacenter: "dc2"})
-		for name, b := range map[string]*ConfigBuilder{
+		for name, b := range map[string]*Builder{
 			"datacenter":         New(ScyllaV4, "h").WithLocalDatacenter("dc1").WithDefaults(execopt.Options{RoutingPolicy: dc2}),
 			"wrapped datacenter": New(ScyllaV4, "h").WithLocalDatacenter("dc1").WithDefaults(execopt.Options{RoutingPolicy: routing.FilterHosts(dc2, keep)}),
 			"rack":               New(ScyllaV4, "h").WithLocalRack("r1").WithDefaults(execopt.Options{RoutingPolicy: routing.NewPolicy(routing.Options{Rack: "r2"})}),
@@ -211,7 +211,7 @@ func TestConfigBuilder(t *testing.T) {
 				t.Errorf("%s: Build = %v, want a ValidationError of WithDefaults.RoutingPolicy", name, err)
 			}
 		}
-		for name, b := range map[string]*ConfigBuilder{
+		for name, b := range map[string]*Builder{
 			"same datacenter": New(ScyllaV4, "h").WithLocalDatacenter("dc2").WithLocalRack("r1").WithDefaults(execopt.Options{RoutingPolicy: dc2}),
 			"policy only":     New(ScyllaV4, "h").WithDefaults(execopt.Options{RoutingPolicy: routing.Prefer(dc2, metadata.Route.Usable)}),
 			"session only":    New(ScyllaV4, "h").WithLocalDatacenter("dc1"),
@@ -223,7 +223,7 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("NoContactPoints", func(t *testing.T) {
-		for setter, b := range map[string]*ConfigBuilder{"New": New(ScyllaV4), "WithContactPoints": New(ScyllaV4, "h").WithContactPoints()} {
+		for setter, b := range map[string]*Builder{"New": New(ScyllaV4), "WithContactPoints": New(ScyllaV4, "h").WithContactPoints()} {
 			_, err := b.Build()
 			if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != setter || !strings.Contains(err.Error(), "WithContactPoints") {
 				t.Fatalf("Build without contact points = %v, want a %s ValidationError naming WithContactPoints", err, setter)
@@ -395,7 +395,7 @@ func TestConfigBuilder(t *testing.T) {
 		translator := endpoint.TranslatorFunc(func(_ context.Context, _ endpoint.Peer, addr netip.AddrPort, _ endpoint.PortKind) (endpoint.Address, error) {
 			return endpoint.AddressOf(addr), nil
 		})
-		for name, b := range map[string]*ConfigBuilder{
+		for name, b := range map[string]*Builder{
 			"RoutesFirst":     New(ScyllaV4, "h").WithClientRoutes(routes).WithAddressTranslator(translator),
 			"TranslatorFirst": New(ScyllaV4, "h").WithAddressTranslator(translator).WithClientRoutes(routes),
 		} {
@@ -475,7 +475,7 @@ func TestConfigBuilder(t *testing.T) {
 			t.Fatal("the zero TLS did not turn TLS off")
 		}
 		for name, tc := range map[string]struct {
-			b    *ConfigBuilder
+			b    *Builder
 			want string
 		}{
 			"NoConfig":             {New(ScyllaV4, "h").WithTLS(TLS{Source: staticTLS{}}), "returned no config"},
@@ -515,7 +515,7 @@ func TestConfigBuilder(t *testing.T) {
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithClientRoutes()).settings; c.ClientRoutes != nil {
 			t.Fatal("WithClientRoutes() kept client routes")
 		}
-		for name, b := range map[string]*ConfigBuilder{
+		for name, b := range map[string]*Builder{
 			"EmptyID":    New(ScyllaV4, "h").WithClientRoutes(ClientRoute{Hostname: "a"}),
 			"RepeatedID": New(ScyllaV4, "h").WithClientRoutes(ClientRoute{ConnectionID: "c1"}, ClientRoute{ConnectionID: "c1", Hostname: "b"}),
 		} {
@@ -552,7 +552,7 @@ func TestConfigBuilder(t *testing.T) {
 		if sa := c.Pool.AdvancedShardAwareness; !sa.Enabled || sa.SourcePortStart != 50000 || sa.SourcePortEnd != 60000 {
 			t.Fatalf("source ports: %+v", sa)
 		}
-		for name, b := range map[string]*ConfigBuilder{
+		for name, b := range map[string]*Builder{
 			"BelowPrivileged": New(ScyllaV4, "h").WithPool(PerShard{SourcePorts: PortRange{First: 80, Last: 60000}}),
 			"Reversed":        New(ScyllaV4, "h").WithPool(PerShard{SourcePorts: PortRange{First: 60000, Last: 50000}}),
 			"PortOff":         New(ScyllaV4, "h").WithPool(PerShard{ShardAwarePort: cql.Some(false), SourcePorts: PortRange{First: 50000, Last: 60000}}),
@@ -570,7 +570,7 @@ func TestConfigBuilder(t *testing.T) {
 
 	t.Run("IgnoredSettings", func(t *testing.T) {
 		for name, tc := range map[string]struct {
-			b     *ConfigBuilder
+			b     *Builder
 			field string
 		}{
 			"MetadataKeyspacesModeNone": {New(ScyllaV4, "h").WithMetadata(Metadata{Mode: metadata.ModeNone, Keyspaces: []string{"ks"}}), "WithMetadata"},
@@ -609,7 +609,7 @@ func TestConfigBuilder(t *testing.T) {
 		if c.Pool.ConnectionsPerShard != 1 || c.Pool.ConnectionsPerHost != 0 || !c.Pool.AdvancedShardAwareness.Enabled || c.Pool.MaxExcessPerShard != 2 {
 			t.Fatalf("WithPool(nil): %+v, want the default", c.Pool)
 		}
-		for name, b := range map[string]*ConfigBuilder{
+		for name, b := range map[string]*Builder{
 			"PerHostNegative":   New(ScyllaV4, "h").WithPool(PerHost{Connections: -1}),
 			"MaxExcessNegative": New(ScyllaV4, "h").WithPool(PerShard{MaxExcess: cql.Some(-2)}),
 		} {
@@ -742,7 +742,7 @@ func TestConfigBuilder(t *testing.T) {
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{})).settings; c.KeepaliveInterval != 30*time.Second || c.KeepaliveTimeout != 30*time.Second {
 			t.Fatalf("the zero Heartbeat is not the default: interval %v, timeout %v", c.KeepaliveInterval, c.KeepaliveTimeout)
 		}
-		for name, b := range map[string]*ConfigBuilder{
+		for name, b := range map[string]*Builder{
 			"ConnectTimeout":    New(ScyllaV4, "h").WithConnectTimeout(-time.Second),
 			"DNSTimeout":        New(ScyllaV4, "h").WithDNSTimeout(-time.Second),
 			"HeartbeatTimeout":  New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Timeout: -time.Second}),
@@ -812,7 +812,7 @@ func TestConfigBuilder(t *testing.T) {
 			}
 		}
 		s = mustBuildConfig(t, New(ScyllaV4, "h").WithConnectRetry(endpoint.Backoff{MaxAttempts: 3}).
-			WithReconnect(endpoint.ReconnectFunc(func(int) (time.Duration, bool) { return time.Second, true })).
+			WithReconnect(endpoint.ReconnectFunc(func(endpoint.Reconnect) (time.Duration, bool) { return time.Second, true })).
 			WithDialer(secretDialer{token: "t"}).WithResolver(net.DefaultResolver).WithHostFilter(func(metadata.HostSnapshot) bool { return true }).
 			WithSocket(Socket{LocalAddress: netip.MustParseAddr("10.0.0.1"), Nagle: cql.Some(true), Keepalive: cql.Some(15 * time.Second), ResetOnClose: true, ReceiveBuffer: 1024, SendBuffer: 2048})).String()
 		for _, want := range []string{"connect retry=Backoff{Min:1s Max:32s MaxAttempts:3 jitter} reconnect=endpoint.ReconnectFunc",
@@ -834,6 +834,36 @@ func TestConfigBuilder(t *testing.T) {
 				t.Errorf("String() = %q, want it to contain %q", s, want)
 			}
 		}
+		// The settings printed only when they differ from the defaults: none
+		// by default, each one that is set, and no client ID.
+		s = mustBuildConfig(t, New(ScyllaV4, "h")).String()
+		for _, absent := range []string{"metadata options=", "schema change=", "limits=", "startup=", "log rate limit=", "error statement text=", "config report=", "timestamps=", "hooks="} {
+			if strings.Contains(s, absent) {
+				t.Errorf("default String() = %q, want no %q", s, absent)
+			}
+		}
+		s = mustBuildConfig(t, New(ScyllaV4, "h").
+			WithMetadata(Metadata{Keyspaces: []string{"app"}, IgnoreEvents: []event.Kind{event.KindSchema}, Refresh: Off(), ServerTimeout: Off()}).
+			WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitNone, Hosts: SchemaAgreementAllHosts, Poll: time.Second, Timeout: 10 * time.Second}).
+			WithLimits(Limits{MaxFrameBytes: 1 << 20, MaxOrphanedStreams: 7}).
+			WithStartup(Startup{ApplicationName: "shop", ApplicationVersion: "1.2", ClientID: "secret-id", CQLVersion: "3.4.0"}).
+			WithLogRateLimit(Off()).WithErrorStatementText(100).WithConfigReport(false).
+			WithTimestampGenerator(ServerTimestamps).
+			WithHooks(observe.Hooks{RequestEnd: func(context.Context, observe.RequestEvent) {}})).String()
+		for _, want := range []string{
+			"metadata options=Metadata{Keyspaces:[app] IgnoreEvents:[schema] Refresh:off ServerTimeout:off}",
+			"schema change=SchemaChange{Wait:none Hosts:all Poll:1s Timeout:10s}",
+			"limits=Limits{MaxFrameBytes:1048576 MaxOrphanedStreams:7}",
+			`startup=Startup{ApplicationName:"shop" ApplicationVersion:"1.2" ClientID:set CQLVersion:"3.4.0"}`,
+			"log rate limit=off error statement text=100 config report=false timestamps=custom hooks=true",
+		} {
+			if !strings.Contains(s, want) || strings.Contains(s, "secret-id") {
+				t.Errorf("String() = %q, want it to contain %q and no client ID", s, want)
+			}
+		}
+		if s := mustBuildConfig(t, New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitAgreement})).String(); !strings.Contains(s, "schema change=SchemaChange{Wait:agreement}") {
+			t.Errorf("String() = %q, want the agreement wait", s)
+		}
 		if s := mustBuildConfig(t, New(ScyllaV4, "h").WithDialer(endpoint.DefaultDialer{})).String(); !strings.Contains(s, "dialer=default") {
 			t.Errorf("String() = %q, want dialer=default for DefaultDialer", s)
 		}
@@ -851,7 +881,7 @@ func TestConfigBuilder(t *testing.T) {
 		secrets := []string{"secret-password", "secret-user", "secret-cert-bytes", "secret-key", "secret-server-name", "secret-route-id", "secret-proxy", "secret-dialer-token", "secret-translator"}
 		tlsConfig := &tls.Config{ServerName: "secret-server-name", Certificates: []tls.Certificate{{Certificate: [][]byte{[]byte("secret-cert-bytes")}, PrivateKey: "secret-key"}}}
 		dialer := secretDialer{token: "secret-dialer-token"}
-		for name, b := range map[string]*ConfigBuilder{
+		for name, b := range map[string]*Builder{
 			"TLS":       New(ScyllaV4, "h").WithTLS(TLS{Config: tlsConfig}),
 			"TLSSource": New(ScyllaV4, "h").WithTLS(TLS{Source: staticTLS{config: tlsConfig}}),
 			"Everything": New(ScyllaV4, "h").WithAuth(auth.Password("secret-user", "secret-password")).WithTLS(TLS{Config: tlsConfig}).WithDialer(dialer).
@@ -923,7 +953,7 @@ func TestConfigBuilder(t *testing.T) {
 		if c.Linger != cql.Some(2*time.Second) || c.Metadata.ServerTimeout != cql.Some(2*time.Millisecond) {
 			t.Errorf("Socket.Linger 1.5s, Metadata.ServerTimeout 1.5ms = %v, %v; want 2s and 2ms", c.Linger, c.Metadata.ServerTimeout)
 		}
-		retryPolicy := endpoint.ReconnectFunc(func(int) (time.Duration, bool) { return 0, false })
+		retryPolicy := endpoint.ReconnectFunc(func(endpoint.Reconnect) (time.Duration, bool) { return 0, false })
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithConnectRetry(retryPolicy)).settings; c.ConnectRetry == nil {
 			t.Error("WithConnectRetry did not reach the settings")
 		}
@@ -936,7 +966,7 @@ func TestConfigBuilder(t *testing.T) {
 	// chose an invalid value, and the limit it broke.
 	t.Run("SettersRejectInvalidValues", func(t *testing.T) {
 		for name, tc := range map[string]struct {
-			b      *ConfigBuilder
+			b      *Builder
 			setter string
 			limit  string
 		}{
@@ -1029,7 +1059,7 @@ func TestConfigBuilder(t *testing.T) {
 			policy := routing.NewPolicy(options)
 			var invalid *cql.ValidationError
 			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{RoutingPolicy: policy}).Build(); !errors.As(err, &invalid) || invalid.Field != field {
-				t.Errorf("ConfigBuilder.Build with %+v = %v, want a cql.ValidationError of %s", options, err, field)
+				t.Errorf("Builder.Build with %+v = %v, want a cql.ValidationError of %s", options, err, field)
 			}
 			if err := policy.Validate(nil); !errors.As(err, &invalid) || invalid.Field != field {
 				t.Errorf("Validate with %+v = %v, want a cql.ValidationError of %s", options, err, field)
@@ -1070,7 +1100,7 @@ func TestConfigBuilder(t *testing.T) {
 		} {
 			var invalid *cql.ValidationError
 			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{RoutingPolicy: test.policy}).Build(); !errors.As(err, &invalid) || invalid.Field != test.field {
-				t.Errorf("ConfigBuilder.Build with %T = %v, want a cql.ValidationError of %s", test.policy, err, test.field)
+				t.Errorf("Builder.Build with %T = %v, want a cql.ValidationError of %s", test.policy, err, test.field)
 			}
 		}
 	})
@@ -1085,7 +1115,7 @@ func TestConfigBuilder(t *testing.T) {
 		} {
 			var invalid *cql.ValidationError
 			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{Speculation: policy}).Build(); !errors.As(err, &invalid) || invalid.Field != "FixedSpeculation.After" {
-				t.Errorf("ConfigBuilder.Build with %#v = %v, want a cql.ValidationError of FixedSpeculation.After", policy, err)
+				t.Errorf("Builder.Build with %#v = %v, want a cql.ValidationError of FixedSpeculation.After", policy, err)
 			}
 		}
 		if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{Speculation: retry.FixedSpeculation{After: time.Nanosecond}}).Build(); err != nil {
@@ -1109,7 +1139,7 @@ func TestConfigBuilder(t *testing.T) {
 	})
 
 	t.Run("ContactPoints", func(t *testing.T) {
-		for name, b := range map[string]*ConfigBuilder{
+		for name, b := range map[string]*Builder{
 			"HostNames":          New(ScyllaV4, "a.example", "b.example:9042"),
 			"IPv6":               New(ScyllaV4, "::1", "[::2]:9042", "fe80::1%eth0"),
 			"MixedPorts":         New(ScyllaV4, "a:19042", "b:19043"),
@@ -1123,7 +1153,7 @@ func TestConfigBuilder(t *testing.T) {
 			t.Run(name, func(t *testing.T) { mustBuildConfig(t, b) })
 		}
 		for name, tc := range map[string]struct {
-			b      *ConfigBuilder
+			b      *Builder
 			setter string
 		}{
 			"PortNotNumber":   {New(ScyllaV4, "h:abc"), "New"},
@@ -1147,7 +1177,7 @@ func TestConfigBuilder(t *testing.T) {
 
 	t.Run("PortInference", func(t *testing.T) {
 		for name, tc := range map[string]struct {
-			b    *ConfigBuilder
+			b    *Builder
 			port uint16
 		}{
 			"CommonPort":      {New(ScyllaV4, "a:19042", "[::1]:19042"), 19042},
@@ -1198,6 +1228,15 @@ func TestConfigBuilder(t *testing.T) {
 		if !idempotent.settings.DefaultProfile.Idempotent || idempotent.Defaults().Idempotent.Set || !strings.Contains(idempotent.String(), "default idempotence=true") {
 			t.Fatal("WithDefaultIdempotence(true) was not kept, or Defaults sets Idempotent")
 		}
+		// DefaultIdempotence reads it back, so a derived configuration
+		// carries it across as the connecting guide shows.
+		if !idempotent.DefaultIdempotence() || plain.DefaultIdempotence() || (Config{}).DefaultIdempotence() {
+			t.Fatal("DefaultIdempotence does not report WithDefaultIdempotence")
+		}
+		derived := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(idempotent.Defaults()).WithDefaultIdempotence(idempotent.DefaultIdempotence()))
+		if !derived.DefaultIdempotence() || !strings.Contains(derived.String(), "default idempotence=true") {
+			t.Fatal("the derived configuration lost the default idempotence")
+		}
 		if mustBuildConfig(t, New(ScyllaV4, "h").WithDefaultIdempotence(true).WithDefaultIdempotence(false)).settings.DefaultProfile.Idempotent {
 			t.Fatal("WithDefaultIdempotence(false) did not replace true")
 		}
@@ -1227,7 +1266,7 @@ type countingReconnect struct {
 	again bool
 }
 
-func (p *countingReconnect) Delay(int) (time.Duration, bool) {
+func (p *countingReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) {
 	p.calls++
 	return p.delay, p.again
 }
@@ -1236,7 +1275,7 @@ func (p *countingReconnect) Delay(int) (time.Duration, bool) {
 // reconnection off.
 type declineReconnect struct{}
 
-func (declineReconnect) Delay(int) (time.Duration, bool) { return 0, false }
+func (declineReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) { return 0, false }
 
 type fixedSpeculation struct{ delay time.Duration }
 
@@ -1249,10 +1288,10 @@ func codecTestMust[T any](v T, err error) T {
 	return v
 }
 
-// TestConfigBuilderClone specializes a clone and checks that neither the
+// TestBuilderClone specializes a clone and checks that neither the
 // clone nor the base sees the other's later settings, slices and maps
 // included.
-func TestConfigBuilderClone(t *testing.T) {
+func TestBuilderClone(t *testing.T) {
 	base := New(ScyllaV4, "a", "b").WithKeyspace("ks").WithMetadata(Metadata{Keyspaces: []string{"ks"}, IgnoreEvents: []event.Kind{event.KindStatus}}).
 		WithClientRoutes(ClientRoute{ConnectionID: "c1"}).
 		WithDefaults(execopt.Options{PageSize: 7})
@@ -1272,8 +1311,8 @@ func TestConfigBuilderClone(t *testing.T) {
 	if b.DefaultProfile.PageSize != 7 || c.DefaultProfile.PageSize != 7 {
 		t.Fatalf("page sizes %d and %d, want the base's 7 in both", b.DefaultProfile.PageSize, c.DefaultProfile.PageSize)
 	}
-	if _, err := new(ConfigBuilder).Clone().Build(); err == nil {
-		t.Fatal("Build accepted the clone of a zero ConfigBuilder")
+	if _, err := new(Builder).Clone().Build(); err == nil {
+		t.Fatal("Build accepted the clone of a zero Builder")
 	}
 }
 
@@ -1281,7 +1320,8 @@ func TestConfigBuilderClone(t *testing.T) {
 // probes it once.
 func TestReconnectFunc(t *testing.T) {
 	var calls []int
-	policy := endpoint.ReconnectFunc(func(attempt int) (time.Duration, bool) {
+	policy := endpoint.ReconnectFunc(func(r endpoint.Reconnect) (time.Duration, bool) {
+		attempt := r.Attempt
 		calls = append(calls, attempt)
 		return time.Duration(attempt) * time.Second, true
 	})
@@ -1289,8 +1329,25 @@ func TestReconnectFunc(t *testing.T) {
 	if !slices.Equal(calls, []int{1}) || c.ReconnectFirst != (implSettings.ReconnectProbe{Delay: time.Second, Again: true, Set: true}) {
 		t.Fatalf("calls %v, probe %+v; want one call for attempt 1", calls, c.ReconnectFirst)
 	}
-	if d, ok := c.Reconnect.Delay(3); d != 3*time.Second || !ok {
+	if d, ok := c.Reconnect.Delay(endpoint.Reconnect{Attempt: 3}); d != 3*time.Second || !ok {
 		t.Fatalf("Delay(3) = %v, %v", d, ok)
+	}
+	// Build's probes name the setter whose policy they ask, with no host
+	// and no error.
+	var probes []endpoint.Reconnect
+	probe := endpoint.ReconnectFunc(func(r endpoint.Reconnect) (time.Duration, bool) {
+		probes = append(probes, r)
+		return time.Second, true
+	})
+	mustBuildConfig(t, New(ScyllaV4, "h").WithReconnect(probe).WithConnectRetry(probe))
+	want := []endpoint.Reconnect{{Attempt: 1, Source: endpoint.ReconnectHost}, {Attempt: 1, Source: endpoint.ReconnectConnect}}
+	if !slices.Equal(probes, want) {
+		t.Fatalf("probes %+v, want %+v", probes, want)
+	}
+	for s, name := range map[endpoint.ReconnectSource]string{endpoint.ReconnectHost: "host", endpoint.ReconnectConnect: "connect", 9: "ReconnectSource(9)"} {
+		if s.String() != name {
+			t.Errorf("%d.String() = %q, want %q", uint8(s), s.String(), name)
+		}
 	}
 }
 
@@ -1357,7 +1414,7 @@ func TestSchemaAgreementHosts(t *testing.T) {
 // point cannot honor fails Build with an UnsupportedSettingError naming the
 // setter to drop.
 func TestUnixSocketSettingErrors(t *testing.T) {
-	for setter, b := range map[string]*ConfigBuilder{
+	for setter, b := range map[string]*Builder{
 		"WithDiscovery": New(ScyllaV4, "unix:/var/lib/scylla/cql.m").WithDiscovery(true),
 		"WithTLS":       New(ScyllaV4, "unix:/var/lib/scylla/cql.m").WithTLS(TLS{Config: &tls.Config{ServerName: "node"}}),
 		"WithSocket":    New(ScyllaV4, "unix:/var/lib/scylla/cql.m").WithSocket(Socket{LocalAddress: netip.MustParseAddr("127.0.0.1")}),

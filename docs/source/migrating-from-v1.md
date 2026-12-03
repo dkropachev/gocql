@@ -31,7 +31,7 @@ packages are named `gocql`.
   builder; `Build` validates every setting and returns an immutable
   `config.Config`. Per-request defaults (consistency, timeouts, paging, retry,
   routing, speculation) are an `execopt.Options` passed to
-  `ConfigBuilder.WithDefaults`, and per-call overrides another
+  `Builder.WithDefaults`, and per-call overrides another
   `execopt.Options`. A zero duration means the default for a
   bound the driver always applies, such as `WithConnectTimeout`, and off for
   an optional one, such as `WithReadStallTimeout`.
@@ -95,7 +95,7 @@ defer session.Close()
 | `cluster.ProtoVersion` | the dialect passed to `config.New` |
 | `cluster.Keyspace` | `WithKeyspace(name)` |
 | `cluster.Consistency`, `SerialConsistency`, `PageSize`, `Timeout` | `WithDefaults(execopt.Options{...})` with `Consistency`, `SerialConsistency`, `PageSize`, `AttemptTimeout` and `PageTimeout`. v1's `Timeout` bounded each attempt, one request frame, which failed with `ErrTimeoutNoResponse` and went to the retry policy; `AttemptTimeout` does the same and is off by default. `PageTimeout` (30s by default) bounds a page, its retries included, and ends it with `cqlerr.ErrRequestTimeout`, which is not retried. `ExecutionTimeout` instead bounds the whole execution, every page and the time between pages included |
-| `cluster.DefaultIdempotence` | `config.ConfigBuilder.WithDefaultIdempotence(true)`: every ordinary statement is idempotent unless `execopt.Options.Idempotent` says otherwise |
+| `cluster.DefaultIdempotence` | `config.Builder.WithDefaultIdempotence(true)`: every ordinary statement is idempotent unless `execopt.Options.Idempotent` says otherwise |
 | `cluster.ConnectTimeout` | `WithConnectTimeout(d)`; zero keeps the 5s default |
 | `cluster.WriteTimeout`, `cluster.ReadTimeout` | `WithWriteStallTimeout(d)` and `WithReadStallTimeout(d)`, which drop a connection whose socket accepts or delivers no bytes for d. They are not request timeouts: v1's `Timeout` is the `AttemptTimeout` of `WithDefaults`, under its `PageTimeout` |
 | limits on frame sizes, metadata depth and paging state (none in v1) | `WithLimits(config.Limits{...})`; a zero field keeps its default |
@@ -108,7 +108,7 @@ defer session.Close()
 | `cluster.Compressor` | `WithCompression(config.LZ4Compression)` or `config.SnappyCompression` |
 | `cluster.PoolConfig.HostSelectionPolicy` | the default policy is token-aware; `WithLocalDatacenter(dc)` and `WithLocalRack(rack)` set its locality, and `routing.NewPolicy(routing.Options{...})` as the `RoutingPolicy` of `WithDefaults`, or of `execopt.Options` for some calls, changes the rest; see [load balancing](load-balancing.md) |
 | `cluster.RetryPolicy` | the `Retry` of `WithDefaults(execopt.Options{...})`, for example `retry.Safe{MaxAttempts: n}` with n attempts in all; nil is the default, and `retry.NeverRetry{}` disables retries; see [retries](retry-policy.md) |
-| `cluster.ReconnectionPolicy` | `WithReconnect(endpoint.ReconnectPolicy)`, or `endpoint.ReconnectFunc` for a function; its `Delay(attempt)` counts from 1, where v1's `GetInterval(currentRetry)` counted from 0. `WithReconnect(nil)` is the default, `endpoint.Backoff{}`; `endpoint.Backoff` with other bounds and `MaxAttempts` replaces v1's `ExponentialReconnectionPolicy`, and a policy whose `Delay` returns false never reconnects |
+| `cluster.ReconnectionPolicy` | `WithReconnect(endpoint.ReconnectPolicy)`, or `endpoint.ReconnectFunc` for a function; its `Delay(endpoint.Reconnect)` gets the attempt, counted from 1, where v1's `GetInterval(currentRetry)` counted from 0, together with the node and the last error. `WithReconnect(nil)` is the default, `endpoint.Backoff{}`; `endpoint.Backoff` with other bounds and `MaxAttempts` replaces v1's `ExponentialReconnectionPolicy`, and a policy whose `Delay` returns false never reconnects |
 | `cluster.ConvictionPolicy` | `WithConviction(endpoint.ConvictionPolicy)`; the default is `endpoint.SimpleConvictionPolicy{}` |
 | `cluster.HostFilter` | `WithHostFilter(func(metadata.HostSnapshot) bool)`; to connect to one node by host ID, keep `host.HostID == id` |
 | `cluster.AddressTranslator` | `WithAddressTranslator(endpoint.Translator)`, or `endpoint.MapTranslator(map[netip.Addr]string)` for a table from advertised IPs to IPs or DNS names, without ports (`Build` rejects a value with one); `Translate` is asked for the one endpoint a dial opens, its `endpoint.PortKind` saying which (`PortCQL`, `PortTLS`, `PortShardAware`, `PortShardAwareTLS`), and returns an `endpoint.Address`, `endpoint.AddressOf(addr)` for an address unchanged, whose host may be a DNS name: the driver resolves it once per dial and verifies TLS against it |
@@ -141,7 +141,7 @@ defer session.Close()
 | `cluster.FrameHeaderObserver`, `cluster.StreamObserver`, `cluster.ConnectObserver` | no equivalent: `WithHooks(observe.Hooks{...})` observes requests and attempts, and `WithLogger` logs connection events |
 
 Settings v1 spread over `ClusterConfig` fields are all builder methods in
-v2; `go doc github.com/scylladb/gocql/v2/config.ConfigBuilder` lists them with
+v2; `go doc github.com/scylladb/gocql/v2/config.Builder` lists them with
 their defaults. See [connecting](connecting/index.md).
 
 ## Queries
@@ -329,7 +329,7 @@ them and returns owned rows with nothing to close. See
 | `session.ExecuteBatch(batch)` | `batch.Exec(ctx)`: the batch sends itself on its members' session |
 | `session.ExecuteBatchCAS(batch, dest...)`, `MapExecuteBatchCAS` | `batch.Apply(ctx)` for the applied flag alone; `batch.RunConditional(ctx, cql.CASDecoder(decoder))` for the rows |
 | `query.ScanCAS(dest...)`, `MapScanCAS` | a statement whose `Rows` is `cql.CASDecoder(decoder)`, read with `One`; `CASRow.Applied` reports the outcome |
-| `batch.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker in each member's CQL, bound like any parameter; a batch has no timestamp field, and `execopt.Options` none either. Without one, the BATCH carries the session timestamp generator's value (`config.ConfigBuilder.WithTimestampGenerator`) |
+| `batch.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker in each member's CQL, bound like any parameter; a batch has no timestamp field, and `execopt.Options` none either. Without one, the BATCH carries the session timestamp generator's value (`config.Builder.WithTimestampGenerator`) |
 | `batch.DefaultTimestamp(false)` | `WithTimestampGenerator(config.ServerTimestamps)` for the session, so the server assigns the write time; per batch, a `USING TIMESTAMP ?` marker in each member |
 
 `Exec` and `batch.Exec` reject a statement or batch known to be conditional,
@@ -379,7 +379,7 @@ prepared metadata. See [batches](statements/batches.md) and
 | `gocql.ErrKeyspaceDoesNotExist` | removed: a schema refresh treats a keyspace the server no longer has as dropped; a missing keyspace is `cqlerr.ErrNoKeyspace` |
 | `RequestErrWriteTimeout.WriteType`, `RequestErrWriteFailure.WriteType` (strings) | `cqlerr.WriteType` constants (`cqlerr.WriteTypeSimple`, `WriteTypeBatchLog`, `WriteTypeCAS`, ...); its `String` returns the server's name; a type the driver does not know is `WriteTypeUnknown` |
 | `ErrorMap` keyed by an address string | `cqlerr.ErrorMap` keyed by `netip.Addr`, an IPv4 replica by its 4-byte address, with a `cqlerr.FailureReason` for each replica in place of the raw code |
-| `gocql.ErrNoHosts` | `ConfigBuilder.Build` rejects an empty contact point list with a `*cql.ValidationError` |
+| `gocql.ErrNoHosts` | `Builder.Build` rejects an empty contact point list with a `*cql.ValidationError` |
 
 A failed execution returns a `*cqlerr.ExecutionError` that lists every attempt.
 `cqlerr.KindOf` groups errors by cause, and `cqlerr.ExecutionStatusOf` reports
@@ -389,7 +389,7 @@ whether a retry could apply a write twice. See [errors](errors.md).
 
 | v1 | v2 |
 | --- | --- |
-| `gocql.TokenAwareHostPolicy(gocql.DCAwareRoundRobinPolicy(dc))` | the default policy with `config.ConfigBuilder.WithLocalDatacenter(dc)`, or `routing.NewPolicy(routing.Options{Datacenter: dc})` |
+| `gocql.TokenAwareHostPolicy(gocql.DCAwareRoundRobinPolicy(dc))` | the default policy with `config.Builder.WithLocalDatacenter(dc)`, or `routing.NewPolicy(routing.Options{Datacenter: dc})` |
 | `gocql.TokenAwareHostPolicy(fallback, gocql.ShuffleReplicas())` | the default: replicas are shuffled unless `routing.Options.FixedReplicaOrder` is set |
 | `gocql.DCAwareRoundRobinPolicy(dc)` without token awareness | `routing.Options{Datacenter: dc, NoTokenAware: true}` |
 | `gocql.DCAwareRoundRobinPolicy` with remote failover (`HostPolicyOptionDisableDCFailover` not set) | `routing.Options{Remote: routing.RemoteOptions{Allow: true}}`; `LOCAL_*` requests stay local unless `Remote.ForLocalConsistency` is set, and `Remote.MaxHostsPerDC` caps the remote hosts per datacenter |

@@ -24,7 +24,7 @@ import (
 )
 
 // Config is a validated, immutable session configuration. Build one with
-// New and ConfigBuilder.Build; gocql.Connect rejects the zero Config with a
+// New and Builder.Build; gocql.Connect rejects the zero Config with a
 // cql.ValidationError.
 // Build snapshots configuration values. Callbacks and provider objects remain
 // shared and must support concurrent use. A Config can be reused for many sessions.
@@ -32,8 +32,16 @@ type Config struct {
 	settings *implSettings.Config
 }
 
-// ConfigBuilder assembles a Config. Settings that are not chosen keep the
+// Builder assembles a Config. Settings that are not chosen keep the
 // driver's behavior; when a setting is chosen again, the last call wins.
+// Each setter changes b and returns b, so calls chain; it does not copy. To
+// derive several configurations from one base, Clone it first, or every
+// derived one changes the base and the others:
+//
+//	base := config.New(config.ScyllaV4, "10.0.0.1").WithKeyspace("app")
+//	a, err := base.Clone().WithKeyspace("tenant_a").Build()
+//	b, err := base.Clone().WithKeyspace("tenant_b").Build()
+//
 // Setters only store values; Build validates the final configuration, and a
 // cql.ValidationError it returns names the setter to fix in its Field.
 // A zero duration or size follows one rule. A bound the driver always
@@ -49,9 +57,9 @@ type Config struct {
 // The timeouts set here bound connections, lookups and metadata requests; a
 // request's own time limits are execution defaults, the ExecutionTimeout and
 // PageTimeout of the execopt.Options WithDefaults sets.
-// A ConfigBuilder is not safe for concurrent use. Start one with New: Build
-// rejects a zero ConfigBuilder with a cql.ValidationError.
-type ConfigBuilder struct {
+// A Builder is not safe for concurrent use. Start one with New: Build
+// rejects a zero Builder with a cql.ValidationError.
+type Builder struct {
 	defaults        execopt.Options
 	pool            Pool
 	startup         Startup
@@ -78,16 +86,16 @@ type ConfigBuilder struct {
 // it cannot parse, such as a comma-separated list passed as one string, with
 // a cql.ValidationError whose Field is "New" (or "WithContactPoints" once
 // that replaced them).
-func New(dialect Dialect, contactPoints ...string) *ConfigBuilder {
-	return &ConfigBuilder{settings: implSettings.DefaultConfig(contactPoints...), dialect: dialect, started: true}
+func New(dialect Dialect, contactPoints ...string) *Builder {
+	return &Builder{settings: implSettings.DefaultConfig(contactPoints...), dialect: dialect, started: true}
 }
 
 // Clone returns an independent copy of the builder, so a shared base can be
 // specialized without changing it: settings chosen on the copy do not reach
 // b, and those chosen on b later do not reach the copy. Providers, policies
 // and callbacks stay shared, as in a Config. The clone of a zero
-// ConfigBuilder is zero too, and Build rejects it.
-func (b *ConfigBuilder) Clone() *ConfigBuilder {
+// Builder is zero too, and Build rejects it.
+func (b *Builder) Clone() *Builder {
 	c := *b
 	c.settings = b.settings.Snapshot()
 	c.defaults.CustomPayload = slices.Clone(b.defaults.CustomPayload)
@@ -102,9 +110,9 @@ func (b *ConfigBuilder) Clone() *ConfigBuilder {
 // setting the dialect does not support wraps a cqlerr.UnsupportedSettingError
 // in it. Later calls on the builder do not affect
 // the returned Config.
-func (b *ConfigBuilder) Build() (Config, error) {
+func (b *Builder) Build() (Config, error) {
 	if !b.started {
-		return Config{}, &cql.ValidationError{Field: "config", Err: errors.New("zero ConfigBuilder; start one with config.New")}
+		return Config{}, &cql.ValidationError{Field: "config", Err: errors.New("zero Builder; start one with config.New")}
 	}
 	server, protocol, ok := implSettings.DialectSpec(uint8(b.dialect))
 	if !ok {
@@ -220,7 +228,7 @@ func validatePlugins(settings *implSettings.Config, tlsSource endpoint.TLSSource
 // WithClientRoutes is set; name no port in them, or set WithPort to theirs.
 // WithPort(0) clears the chosen port: Build infers it again from the contact
 // points, as without WithPort. Default 0, inferred.
-func (b *ConfigBuilder) WithPort(port uint16) *ConfigBuilder {
+func (b *Builder) WithPort(port uint16) *Builder {
 	if port == 0 {
 		b.settings.Port = 9042 // the default, which Build replaces by the contact points' common port
 	} else {
@@ -233,7 +241,7 @@ func (b *ConfigBuilder) WithPort(port uint16) *ConfigBuilder {
 // WithContactPoints replaces all contact points, using the same address syntax
 // as New. Build requires at least one and rejects one it cannot parse, such
 // as a port that is not a number from 1 to 65535.
-func (b *ConfigBuilder) WithContactPoints(contactPoints ...string) *ConfigBuilder {
+func (b *Builder) WithContactPoints(contactPoints ...string) *Builder {
 	b.settings.ContactPoints = append([]string(nil), contactPoints...)
 	b.settings.ContactPointsSetter = "WithContactPoints"
 	return b
@@ -248,7 +256,7 @@ func (b *ConfigBuilder) WithContactPoints(contactPoints ...string) *ConfigBuilde
 // as it does in Metadata.Keyspaces, with a cql.ValidationError whose Field is
 // "WithKeyspace". When WithMetadata limits the schema to Metadata.Keyspaces,
 // Build adds this keyspace to them. Default none.
-func (b *ConfigBuilder) WithKeyspace(name string) *ConfigBuilder {
+func (b *Builder) WithKeyspace(name string) *Builder {
 	b.settings.Keyspace = name
 	return b
 }
@@ -257,7 +265,7 @@ func (b *ConfigBuilder) WithKeyspace(name string) *ConfigBuilder {
 // implements cql.Validator, as auth.Password does. Without it, a server that
 // asks a connection to authenticate fails it with an error wrapping
 // auth.ErrNoProvider, which WithConnectRetry does not retry. Default none.
-func (b *ConfigBuilder) WithAuth(provider auth.Provider) *ConfigBuilder {
+func (b *Builder) WithAuth(provider auth.Provider) *Builder {
 	b.settings.Auth = provider
 	return b
 }
@@ -274,7 +282,7 @@ func (b *ConfigBuilder) WithAuth(provider auth.Provider) *ConfigBuilder {
 // field without either, and the field that is wrong is named in the
 // cql.ValidationError's message, its Field being "WithTLS". Default
 // plaintext.
-func (b *ConfigBuilder) WithTLS(tls TLS) *ConfigBuilder {
+func (b *Builder) WithTLS(tls TLS) *Builder {
 	if tls.Config != nil {
 		tls.Config = implSettings.InternalCloneV2TLSConfig(tls.Config)
 	}
@@ -287,7 +295,7 @@ func (b *ConfigBuilder) WithTLS(tls TLS) *ConfigBuilder {
 // CassandraV4 both support. CassandraV5's protocol v5 compresses with LZ4
 // only, so Build rejects SnappyCompression there with a cql.ValidationError
 // wrapping a cqlerr.UnsupportedSettingError. Default NoCompression.
-func (b *ConfigBuilder) WithCompression(compression Compression) *ConfigBuilder {
+func (b *Builder) WithCompression(compression Compression) *Builder {
 	b.settings.Compression = uint8(compression)
 	return b
 }
@@ -296,7 +304,7 @@ func (b *ConfigBuilder) WithCompression(compression Compression) *ConfigBuilder 
 // A zero field keeps the driver's default for that limit; Build rejects a
 // negative one, or one above its maximum. Each call replaces the complete
 // limits setting. Default the zero Limits.
-func (b *ConfigBuilder) WithLimits(limits Limits) *ConfigBuilder {
+func (b *Builder) WithLimits(limits Limits) *Builder {
 	all := implSettings.DefaultConfig()
 	defaults := all.Limits
 	pick := func(set, def int64) int64 {
@@ -335,7 +343,7 @@ func (b *ConfigBuilder) WithLimits(limits Limits) *ConfigBuilder {
 // connection afterwards; a wrapper that hides the control of an option that
 // is set fails the connection with a cqlerr.UnsupportedSettingError. A custom dialer may wrap
 // endpoint.DefaultDialer.
-func (b *ConfigBuilder) WithDialer(dialer endpoint.Dialer) *ConfigBuilder {
+func (b *Builder) WithDialer(dialer endpoint.Dialer) *Builder {
 	b.settings.Dialer = dialer
 	return b
 }
@@ -346,7 +354,7 @@ func (b *ConfigBuilder) WithDialer(dialer endpoint.Dialer) *ConfigBuilder {
 // its context, which the resolver must honour. Build calls its Validate once
 // when it implements cql.Validator, and fails with a cql.ValidationError
 // whose Field is "WithResolver". Default net.DefaultResolver.
-func (b *ConfigBuilder) WithResolver(resolver endpoint.Resolver) *ConfigBuilder {
+func (b *Builder) WithResolver(resolver endpoint.Resolver) *Builder {
 	b.settings.DNSResolver = resolver
 	return b
 }
@@ -359,14 +367,14 @@ func (b *ConfigBuilder) WithResolver(resolver endpoint.Resolver) *ConfigBuilder 
 // TCP_NODELAY, no keepalive, and the OS's linger and buffers. Build rejects a
 // negative field, and the field that is wrong is named in the
 // cql.ValidationError's message, its Field being "WithSocket".
-func (b *ConfigBuilder) WithSocket(socket Socket) *ConfigBuilder {
+func (b *Builder) WithSocket(socket Socket) *Builder {
 	b.socket = socket
 	return b
 }
 
 // WithConnectTimeout bounds opening one connection. Zero is the default.
 // Default 5s.
-func (b *ConfigBuilder) WithConnectTimeout(d time.Duration) *ConfigBuilder {
+func (b *Builder) WithConnectTimeout(d time.Duration) *Builder {
 	if d == 0 {
 		d = implSettings.DefaultConfig().ConnectTimeout
 	}
@@ -375,7 +383,7 @@ func (b *ConfigBuilder) WithConnectTimeout(d time.Duration) *ConfigBuilder {
 }
 
 // WithDNSTimeout bounds one name lookup. Zero is the default. Default 5s.
-func (b *ConfigBuilder) WithDNSTimeout(d time.Duration) *ConfigBuilder {
+func (b *Builder) WithDNSTimeout(d time.Duration) *Builder {
 	if d == 0 {
 		d = implSettings.DefaultConfig().DNSTimeout
 	}
@@ -389,7 +397,7 @@ func (b *ConfigBuilder) WithDNSTimeout(d time.Duration) *ConfigBuilder {
 // limit is the PageTimeout and ExecutionTimeout of the execution defaults
 // (WithDefaults) and of its execopt.Options.
 // Default none.
-func (b *ConfigBuilder) WithReadStallTimeout(d time.Duration) *ConfigBuilder {
+func (b *Builder) WithReadStallTimeout(d time.Duration) *Builder {
 	b.settings.ReadTimeout = d
 	return b
 }
@@ -398,7 +406,7 @@ func (b *ConfigBuilder) WithReadStallTimeout(d time.Duration) *ConfigBuilder {
 // bounds a stalled socket, not a request: a request's time limit is the
 // PageTimeout and ExecutionTimeout of the execution defaults (WithDefaults)
 // and of its execopt.Options. Default none.
-func (b *ConfigBuilder) WithWriteStallTimeout(d time.Duration) *ConfigBuilder {
+func (b *Builder) WithWriteStallTimeout(d time.Duration) *Builder {
 	b.settings.WriteTimeout = d
 	return b
 }
@@ -408,7 +416,7 @@ func (b *ConfigBuilder) WithWriteStallTimeout(d time.Duration) *ConfigBuilder {
 // Heartbeat is the default: an OPTIONS request every 30s, answered within
 // 30s. WithHeartbeat(config.Heartbeat{Interval: config.Off()}) turns
 // heartbeats off.
-func (b *ConfigBuilder) WithHeartbeat(h Heartbeat) *ConfigBuilder {
+func (b *Builder) WithHeartbeat(h Heartbeat) *Builder {
 	defaults := implSettings.DefaultConfig()
 	b.settings.KeepaliveInterval = defaults.KeepaliveInterval
 	if h.Interval.Set {
@@ -430,7 +438,7 @@ func (b *ConfigBuilder) WithHeartbeat(h Heartbeat) *ConfigBuilder {
 // to it do not reach the builder. Build rejects a negative field, and the
 // field that is wrong is named in the cql.ValidationError's message, its
 // Field being "WithPool".
-func (b *ConfigBuilder) WithPool(pool Pool) *ConfigBuilder {
+func (b *Builder) WithPool(pool Pool) *Builder {
 	switch p := pool.(type) {
 	case *PerShard:
 		if p == nil {
@@ -452,7 +460,7 @@ func (b *ConfigBuilder) WithPool(pool Pool) *ConfigBuilder {
 // WithDiscovery chooses whether the session discovers and connects to the
 // cluster's nodes (true) or connects only to the contact points (false).
 // Default true, except for a Unix socket, where it is false unless chosen.
-func (b *ConfigBuilder) WithDiscovery(on bool) *ConfigBuilder {
+func (b *Builder) WithDiscovery(on bool) *Builder {
 	b.discoveryChosen = true
 	b.settings.Metadata.InitialDiscovery = on
 	return b
@@ -484,7 +492,7 @@ func (b *ConfigBuilder) WithDiscovery(on bool) *ConfigBuilder {
 // surrounding whitespace, which no datacenter has, with a
 // cql.ValidationError whose Field is "WithLocalDatacenter". Default none:
 // inferred.
-func (b *ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder {
+func (b *Builder) WithLocalDatacenter(dc string) *Builder {
 	b.settings.LocalDatacenter = dc
 	return b
 }
@@ -499,7 +507,7 @@ func (b *ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder {
 // differs from rack fails Build with a cql.ValidationError whose Field is
 // "WithDefaults.RoutingPolicy", as WithLocalDatacenter describes. Default none:
 // every rack of the local datacenter is local.
-func (b *ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder {
+func (b *Builder) WithLocalRack(rack string) *Builder {
 	b.settings.LocalRack = rack
 	return b
 }
@@ -525,7 +533,7 @@ func (b *ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder {
 // execopt.Options.RoutingPolicy, still use the node.
 //
 // Default all nodes.
-func (b *ConfigBuilder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *ConfigBuilder {
+func (b *Builder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *Builder {
 	b.settings.HostFilter = keep
 	return b
 }
@@ -538,7 +546,7 @@ func (b *ConfigBuilder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *C
 // endpoint.MapTranslator and MapAddrPortTranslator do, failing with a
 // cql.ValidationError whose Field is "WithAddressTranslator". Default
 // identity.
-func (b *ConfigBuilder) WithAddressTranslator(translator endpoint.Translator) *ConfigBuilder {
+func (b *Builder) WithAddressTranslator(translator endpoint.Translator) *Builder {
 	b.settings.AddressTranslator = translator
 	return b
 }
@@ -550,23 +558,25 @@ func (b *ConfigBuilder) WithAddressTranslator(translator endpoint.Translator) *C
 // ScyllaDB has client routes: Build with a Cassandra dialect fails with a
 // cql.ValidationError wrapping a cqlerr.UnsupportedSettingError. Default
 // none.
-func (b *ConfigBuilder) WithClientRoutes(routes ...ClientRoute) *ConfigBuilder {
+func (b *Builder) WithClientRoutes(routes ...ClientRoute) *Builder {
 	b.routes = append([]ClientRoute(nil), routes...)
 	return b
 }
 
 // WithReconnect sets the delay between attempts to reopen a node's
 // connections; see endpoint.ReconnectPolicy for how the driver calls it.
-// Build calls Delay(1) once and rejects a negative delay, and calls the
-// policy's Validate once when it implements cql.Validator. A nil policy
-// restores the default. endpoint.ReconnectFunc adapts a function; to never
-// reconnect, pass one that declines:
+// The policy is asked with endpoint.ReconnectHost, the node and the
+// failure that led to the attempt. Build asks it once for attempt 1 and
+// rejects a negative delay, and calls the policy's Validate once when it
+// implements cql.Validator. A nil policy restores the default.
+// endpoint.ReconnectFunc adapts a function; to never reconnect, pass one
+// that declines:
 //
-//	endpoint.ReconnectFunc(func(int) (time.Duration, bool) { return 0, false })
+//	endpoint.ReconnectFunc(func(endpoint.Reconnect) (time.Duration, bool) { return 0, false })
 //
 // Default endpoint.Backoff{}: jittered backoff from 1s to 32s, without an
 // attempt limit.
-func (b *ConfigBuilder) WithReconnect(policy endpoint.ReconnectPolicy) *ConfigBuilder {
+func (b *Builder) WithReconnect(policy endpoint.ReconnectPolicy) *Builder {
 	if policy == nil {
 		policy = implSettings.DefaultReconnect()
 	}
@@ -576,9 +586,12 @@ func (b *ConfigBuilder) WithReconnect(policy endpoint.ReconnectPolicy) *ConfigBu
 
 // WithConnectRetry retries opening the session's first connection, the
 // control connection gocql.Connect opens to a contact point, when every
-// contact point failed: after the nth failed round, Connect waits
-// policy.Delay(n) and tries again, until Delay declines or Connect's context
-// ends. Each round resolves the contact points again, so a host name that
+// contact point failed: after the nth failed round, Connect waits the delay
+// policy.Delay returns for endpoint.Reconnect{Attempt: n, Err: the round's
+// error, Source: endpoint.ReconnectConnect} and tries again, until Delay
+// declines or Connect's context ends; a policy can give up on an error it
+// knows will not pass, such as a host name that does not exist. The first
+// retry waits the answer Build got, with no Err. Each round resolves the contact points again, so a host name that
 // did not resolve, or now resolves to other addresses, is looked up afresh,
 // and a round where none resolves is retried like one where none answers.
 // A failure no retry can fix ends Connect at once: rejected
@@ -588,8 +601,8 @@ func (b *ConfigBuilder) WithReconnect(policy endpoint.ReconnectPolicy) *ConfigBu
 // violation (cqlerr.KindInvalid, cqlerr.KindProtocol), a closed session
 // (cqlerr.KindClosed), a canceled or expired context (cqlerr.KindCanceled),
 // including an auth.Provider's own context.DeadlineExceeded, and a
-// cqlerr.ServerMismatchError. Build calls Delay(1) once, as for
-// WithReconnect, and rejects a negative delay with a cql.ValidationError
+// cqlerr.ServerMismatchError. Build asks the policy once for attempt 1, as
+// for WithReconnect, and rejects a negative delay with a cql.ValidationError
 // whose Field is "WithConnectRetry"; Connect's first retry waits that answer.
 // A negative delay later gives up, as false does. nil, the default, tries
 // once; WithReconnect, which reopens the connections of a session that is
@@ -602,7 +615,7 @@ func (b *ConfigBuilder) WithReconnect(policy endpoint.ReconnectPolicy) *ConfigBu
 // The zero endpoint.Backoff has no attempt limit, so with
 // context.Background a cluster that never answers keeps Connect waiting
 // forever.
-func (b *ConfigBuilder) WithConnectRetry(policy endpoint.ReconnectPolicy) *ConfigBuilder {
+func (b *Builder) WithConnectRetry(policy endpoint.ReconnectPolicy) *Builder {
 	b.settings.ConnectRetry = policy
 	return b
 }
@@ -613,7 +626,7 @@ func (b *ConfigBuilder) WithConnectRetry(policy endpoint.ReconnectPolicy) *Confi
 // connection fails to dial it. Build calls its Validate once when it
 // implements cql.Validator, and fails with a cql.ValidationError whose Field
 // is "WithConviction".
-func (b *ConfigBuilder) WithConviction(policy endpoint.ConvictionPolicy) *ConfigBuilder {
+func (b *Builder) WithConviction(policy endpoint.ConvictionPolicy) *Builder {
 	b.settings.Conviction = policy
 	return b
 }
@@ -626,7 +639,7 @@ func (b *ConfigBuilder) WithConviction(policy endpoint.ConvictionPolicy) *Config
 // Build rejects a value it cannot use, and the field that is wrong is named
 // in the cql.ValidationError's message, its Field being "WithMetadata".
 // Discovery is WithDiscovery's.
-func (b *ConfigBuilder) WithMetadata(metadata Metadata) *ConfigBuilder {
+func (b *Builder) WithMetadata(metadata Metadata) *Builder {
 	metadata.Keyspaces = slices.Clone(metadata.Keyspaces)
 	metadata.IgnoreEvents = slices.Clone(metadata.IgnoreEvents)
 	b.metadata = metadata
@@ -640,7 +653,7 @@ func (b *ConfigBuilder) WithMetadata(metadata Metadata) *ConfigBuilder {
 // 200ms for up to 60s. Build rejects a value it cannot use, and the field that
 // is wrong is named in the cql.ValidationError's message, its Field being
 // "WithSchemaChange".
-func (b *ConfigBuilder) WithSchemaChange(change SchemaChange) *ConfigBuilder {
+func (b *Builder) WithSchemaChange(change SchemaChange) *Builder {
 	b.schemaChange = change
 	return b
 }
@@ -656,7 +669,7 @@ func (b *ConfigBuilder) WithSchemaChange(change SchemaChange) *ConfigBuilder {
 // Cassandra, is never used.
 // Build rejects an empty name or a nil partitioner. Default the built-in
 // partitioners only.
-func (b *ConfigBuilder) WithPartitioner(name string, partitioner routing.TokenPartitioner) *ConfigBuilder {
+func (b *Builder) WithPartitioner(name string, partitioner routing.TokenPartitioner) *Builder {
 	if b.settings.Partitioners == nil {
 		b.settings.Partitioners = make(map[string]routing.TokenPartitioner)
 	}
@@ -668,7 +681,7 @@ func (b *ConfigBuilder) WithPartitioner(name string, partitioner routing.TokenPa
 // same CQL again reuses the cached statement. Unset n keeps the default, and
 // a set zero, cql.Some(0), turns the cache off: every Session.Prepare
 // prepares anew. Build rejects a negative n. Default 1000.
-func (b *ConfigBuilder) WithPreparedCacheSize(n cql.Option[int]) *ConfigBuilder {
+func (b *Builder) WithPreparedCacheSize(n cql.Option[int]) *Builder {
 	b.settings.PreparedCacheSize = n.Or(implSettings.DefaultConfig().PreparedCacheSize)
 	return b
 }
@@ -685,7 +698,7 @@ func (b *ConfigBuilder) WithPreparedCacheSize(n cql.Option[int]) *ConfigBuilder 
 // one, declared or inferred (cql.UnknownStatement), and a counter write take
 // no generated timestamp. A statement that names its own timestamp with
 // USING TIMESTAMP keeps it.
-func (b *ConfigBuilder) WithTimestampGenerator(next func() time.Time) *ConfigBuilder {
+func (b *Builder) WithTimestampGenerator(next func() time.Time) *Builder {
 	if next == nil {
 		b.settings.Timestamps = implSettings.DriverTimestamps()
 		return b
@@ -701,7 +714,7 @@ func (b *ConfigBuilder) WithTimestampGenerator(next func() time.Time) *ConfigBui
 }
 
 // ServerTimestamps returns the zero time.Time on every call, so, passed to
-// ConfigBuilder.WithTimestampGenerator, it sends no client timestamp and the
+// Builder.WithTimestampGenerator, it sends no client timestamp and the
 // server assigns each write's timestamp when it applies it.
 func ServerTimestamps() time.Time { return time.Time{} }
 
@@ -711,7 +724,7 @@ func ServerTimestamps() time.Time { return time.Time{} }
 // restores the defaults: no application or client ID, CQL "3.0.0". Build
 // rejects an application version without a name, with a cql.ValidationError
 // whose Field is "WithStartup".
-func (b *ConfigBuilder) WithStartup(startup Startup) *ConfigBuilder {
+func (b *Builder) WithStartup(startup Startup) *Builder {
 	b.startup = startup
 	return b
 }
@@ -729,7 +742,7 @@ func (b *ConfigBuilder) WithStartup(startup Startup) *ConfigBuilder {
 //
 // Records at Info and above are rate-limited per message and host (see
 // WithLogRateLimit); handler panics are contained.
-func (b *ConfigBuilder) WithLogger(logger *slog.Logger) *ConfigBuilder {
+func (b *Builder) WithLogger(logger *slog.Logger) *Builder {
 	b.settings.Logger = logger
 	return b
 }
@@ -740,7 +753,7 @@ func (b *ConfigBuilder) WithLogger(logger *slog.Logger) *ConfigBuilder {
 // records are never limited. Unset window keeps the default, and Off(), a
 // set zero, turns the limit off, so every record reaches the logger; Build
 // rejects a negative window. Default 10s.
-func (b *ConfigBuilder) WithLogRateLimit(window cql.Option[time.Duration]) *ConfigBuilder {
+func (b *Builder) WithLogRateLimit(window cql.Option[time.Duration]) *Builder {
 	b.settings.LogRateLimit = window.Or(implSettings.DefaultConfig().LogRateLimit)
 	return b
 }
@@ -750,7 +763,7 @@ func (b *ConfigBuilder) WithLogRateLimit(window cql.Option[time.Duration]) *Conf
 // installed; to install several, combine them with observe.Join. An
 // execution's execopt.Options.Hooks runs with them, the PREPAREs its
 // request sends included. The zero Hooks observes nothing. Default none.
-func (b *ConfigBuilder) WithHooks(hooks observe.Hooks) *ConfigBuilder {
+func (b *Builder) WithHooks(hooks observe.Hooks) *Builder {
 	b.settings.Hooks = hooks
 	return b
 }
@@ -760,7 +773,7 @@ func (b *ConfigBuilder) WithHooks(hooks observe.Hooks) *ConfigBuilder {
 // connection, following docs/driver-config-schema.json. The report carries no
 // credentials, TLS material, addresses or host names, and its version field
 // changes only on an incompatible change. Default true.
-func (b *ConfigBuilder) WithConfigReport(on bool) *ConfigBuilder {
+func (b *Builder) WithConfigReport(on bool) *Builder {
 	b.settings.ReportConfiguration = on
 	return b
 }
@@ -775,14 +788,18 @@ func (b *ConfigBuilder) WithConfigReport(on bool) *ConfigBuilder {
 // CQL text are, which is why it is off by default: error messages end up in
 // logs and reports that may not be cleared for application data. Zero turns
 // it off; a few hundred bytes identify most statements. Default 0.
-func (b *ConfigBuilder) WithErrorStatementText(maxBytes int) *ConfigBuilder {
+func (b *Builder) WithErrorStatementText(maxBytes int) *Builder {
 	b.settings.ErrorStatementBytes = maxBytes
 	return b
 }
 
-// String lists the effective settings. Credentials and TLS material are not
-// printed, and a custom dialer, resolver or reconnect policy is named by its
-// type only.
+// String lists the effective settings. It always prints the connection,
+// pool and execution settings; the socket options, the rest of Metadata,
+// SchemaChange, Limits, Startup, the log rate limit, error statement text,
+// the configuration report, a custom timestamp generator and hooks only when
+// they differ from the defaults. Credentials, TLS material and the startup
+// client ID are not printed, and a custom dialer, resolver or reconnect
+// policy is named by its type only.
 func (c Config) String() string {
 	if c.settings == nil {
 		return "config.Config{}"
@@ -821,6 +838,7 @@ func (c Config) String() string {
 	if p := s.DefaultProfile; p != nil {
 		fmt.Fprintf(&w, " consistency=%v page timeout=%s execution timeout=%s attempt timeout=%s page size=%d default idempotence=%t", p.Consistency, durationOr(p.PageTimeout, "none"), durationOr(p.ExecutionTimeout, "none"), durationOr(p.AttemptTimeout, "none"), p.PageSize, p.Idempotent)
 	}
+	w.WriteString(describeOptions(s))
 	return w.String()
 }
 
@@ -911,7 +929,7 @@ func (c Config) Dialect() Dialect {
 }
 
 // Keyspace returns the session keyspace the Config was built with
-// (ConfigBuilder.WithKeyspace), or "" when none was set and for the zero
+// (Builder.WithKeyspace), or "" when none was set and for the zero
 // Config. Session.Keyspace reports the same for the session the Config
 // opened.
 func (c Config) Keyspace() string {

@@ -85,7 +85,7 @@ func (f PlanFunc) Fallback(info Info, snapshot *metadata.Snapshot) Plan {
 // requests without building a plan, as the built-in policy does; a policy
 // without a cheap first route leaves it nil, or uses PlanFunc. Funcs
 // implements Validator, whose Validate fails with a *cql.ValidationError
-// when FallbackFunc is nil, so that config.ConfigBuilder.Build and
+// when FallbackFunc is nil, so that config.Builder.Build and
 // gocql.Session.CompileOptions reject it. Like PlanFunc, it does not
 // implement HostSelector; wrap it in FilterHosts to route to, and open pools
 // for, only some hosts.
@@ -134,7 +134,7 @@ func (f Funcs) configError() error {
 // request with the policy, and again for the next snapshot; while Validate
 // fails, so do the requests the policy would route. Connect fails when it
 // fails for the session's default policy, the Routing of
-// config.ConfigBuilder.WithDefaults.
+// config.Builder.WithDefaults.
 type Validator interface {
 	// Validate checks the policy against a snapshot.
 	Validate(*metadata.Snapshot) error
@@ -187,8 +187,8 @@ type Learner interface {
 // NewPolicy builds the default token- and tablet-aware policy with options;
 // the session builds the policy itself when it first uses it. Invalid
 // options are reported, as a cql.ValidationError naming the field, by
-// config.ConfigBuilder.Build for session defaults
-// (config.ConfigBuilder.WithDefaults) that use the policy, by
+// config.Builder.Build for session defaults
+// (config.Builder.WithDefaults) that use the policy, by
 // gocql.Session.CompileOptions for an
 // execopt.Options.RoutingPolicy set to it, and by its Validate, which also checks that the
 // local datacenter and rack have eligible hosts.
@@ -200,7 +200,7 @@ func NewPolicy(options Options) *Builtin {
 // it names one, unless target.AnyShardFallback lets a request use another
 // shard of the host. Its Validate checks that target is an eligible host. A
 // target with a zero HostID, or with AnyShardFallback and no ShardID, fails
-// config.ConfigBuilder.Build, gocql.Session.CompileOptions and Validate with
+// config.Builder.Build, gocql.Session.CompileOptions and Validate with
 // a cql.ValidationError whose Field is "SingleTarget.HostID" or
 // "SingleTarget.ShardID", whether the policy is used as is or wrapped; so do
 // a target that is not an eligible host and a shard the host lacks, at
@@ -314,7 +314,7 @@ func RouteTo(snapshot *metadata.Snapshot, target metadata.Target) (metadata.Rout
 // each route once. A request that pins a host (info.Target) follows that
 // host alone, whatever the policy. It returns Validate's error, as the
 // request would fail with, and a cql.ValidationError for a nil p, for a p
-// that config.ConfigBuilder.Build would reject, such as one wrapping a
+// that config.Builder.Build would reject, such as one wrapping a
 // NewPolicy given invalid options, or in a program that links no session. It builds the whole plan, so it suits
 // tests, diagnostics and tools that show where a request goes, not a
 // request's hot path; to learn a token's replicas, call
@@ -449,7 +449,7 @@ func (b *Builtin) policy() Policy {
 
 // configError reports the error of the options NewPolicy was given, or of
 // the target SingleTarget was given, which
-// config.ConfigBuilder.Build and gocql.Session.CompileOptions report for a
+// config.Builder.Build and gocql.Session.CompileOptions report for a
 // policy that wraps b too, and a nil b, which a policy that embeds a nil
 // *Builtin promotes.
 func (b *Builtin) configError() error {

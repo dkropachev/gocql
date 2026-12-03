@@ -745,11 +745,17 @@ func TestTypedConn(t *testing.T) {
 		if err := applyV2SocketOptions(opaque, config, "tcp"); err != nil {
 			t.Fatal("the default NODELAY failed on a TCP wrapper without controls", err)
 		}
+		// NODELAY chosen at its default stays best-effort; Nagle chosen on
+		// is required.
 		chosen := config
 		chosen.ChosenSocketOptions = settings.SocketNoDelay
+		if err := applyV2SocketOptions(opaque, chosen, "tcp"); err != nil {
+			t.Fatal("NODELAY chosen at its default failed on a TCP wrapper without controls", err)
+		}
+		chosen.NoDelay = false
 		err := applyV2SocketOptions(opaque, chosen, "tcp")
 		if _, ok := errors.AsType[*settings.UnsupportedSettingError](err); !ok {
-			t.Fatal("TCP wrapper silently ignored a chosen NODELAY", err)
+			t.Fatal("TCP wrapper silently ignored Nagle chosen on", err)
 		}
 		forwarding := &forwardingTCP{TCPConn: tcp}
 		for _, value := range []bool{true, false} {

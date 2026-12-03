@@ -153,7 +153,7 @@ page state. Explicit paging is the pages column only.
   from each request, and an option would mean compiling options per request.
   Zero uses the resolved page size. Unpaged execution is the page size
   `cql.Unpaged`, as an option, as that argument or as a session default
-  (`config.ConfigBuilder.WithDefaults`); all three are `int`. Prefetch, in `execopt.Options`, is a `cql.Option[bool]`:
+  (`config.Builder.WithDefaults`); all three are `int`. Prefetch, in `execopt.Options`, is a `cql.Option[bool]`:
   unset keeps the default, and a set value turns prefetch on or off.
 - The none column (`Exec`, `UnpreparedExec`, `Batch.Exec`) rejects a statement
   or batch the driver knows to be conditional with a `cql.ValidationError`

@@ -22,7 +22,7 @@ import (
 func TestWaitMetadata(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	session := createV2Session(t, func(c *config.ConfigBuilder) {
+	session := createV2Session(t, func(c *config.Builder) {
 		c.WithSchemaChange(config.SchemaChange{Wait: config.SchemaChangeWaitNone})
 	})
 	defer session.Close()

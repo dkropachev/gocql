@@ -63,7 +63,7 @@ func (p Profile) OnePageTimeout() time.Duration {
 
 // ValidateProfile checks the profile. A cql.ValidationError names the
 // execopt.Options field that chose the invalid value after WithDefaults,
-// as config.ConfigBuilder.WithDefaults documents.
+// as config.Builder.WithDefaults documents.
 func (p Profile) ValidateProfile() error {
 	if !InternalValidConsistency(p.Consistency) {
 		return cqltype.TypeValidation("WithDefaults.Consistency", "unknown consistency %v", p.Consistency)

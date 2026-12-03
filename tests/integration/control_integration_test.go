@@ -22,4 +22,4 @@ func (d unixSocketDialer) DialContext(ctx context.Context, target endpoint.DialT
 
 type unixSocketNoReconnect struct{}
 
-func (unixSocketNoReconnect) Delay(int) (time.Duration, bool) { return 0, false }
+func (unixSocketNoReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) { return 0, false }

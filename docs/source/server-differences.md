@@ -17,10 +17,10 @@ names both dialects and matches `errors.ErrUnsupported`:
 
 | Setting | Works with | On another dialect |
 |---|---|---|
-| `config.ConfigBuilder.WithClientRoutes` | `ScyllaV4` | `config.ConfigBuilder.Build` fails |
-| `config.Metadata.ServerTimeout` with a positive duration | `ScyllaV4` | `config.ConfigBuilder.Build` fails |
-| `config.PerShard` with `ShardAwarePort` set true, or with `SourcePorts` | `ScyllaV4` | `config.ConfigBuilder.Build` fails |
-| `config.SnappyCompression` | `ScyllaV4`, `CassandraV4` | `config.ConfigBuilder.Build` fails: protocol v5 compresses with LZ4 only |
+| `config.Builder.WithClientRoutes` | `ScyllaV4` | `config.Builder.Build` fails |
+| `config.Metadata.ServerTimeout` with a positive duration | `ScyllaV4` | `config.Builder.Build` fails |
+| `config.PerShard` with `ShardAwarePort` set true, or with `SourcePorts` | `ScyllaV4` | `config.Builder.Build` fails |
+| `config.SnappyCompression` | `ScyllaV4`, `CassandraV4` | `config.Builder.Build` fails: protocol v5 compresses with LZ4 only |
 | `execopt.Options.Target` with a `ShardID` | `ScyllaV4` | `Session.CompileOptions` and the execution fail |
 | `execopt.Options.Now` | `CassandraV5` | `Session.CompileOptions` and the execution fail |
 
@@ -39,7 +39,7 @@ node.
 
 The driver routes by `int64` tokens: Murmur3 (the default on Cassandra and the
 only partitioner on ScyllaDB) and ScyllaDB's CDC partitioner, plus any
-`int64` partitioner added with `config.ConfigBuilder.WithPartitioner`. A
+`int64` partitioner added with `config.Builder.WithPartitioner`. A
 Cassandra cluster that uses `RandomPartitioner` or `ByteOrderedPartitioner`
 has wider tokens, and `gocql.Connect` to it fails with an error that names the
 invalid token.

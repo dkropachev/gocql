@@ -9,7 +9,7 @@ OpenTelemetry, records what the driver did, in your own tracing system.
 Set `execopt.Options.CQLTrace` and the cluster records a trace session of every
 attempt in `system_traces`. To trace a sample of the traffic instead, give
 the session's defaults a sampler, the `CQLTraceSampler` of `execopt.Options`
-passed to `config.ConfigBuilder.WithDefaults`, or set it on some executions: the
+passed to `config.Builder.WithDefaults`, or set it on some executions: the
 driver asks it once per request, with the caller's context and the request's
 `routing.Info`, and
 traces the request when it returns true. `Result.CQLTraces` lists the
@@ -171,7 +171,7 @@ hooks := observe.Hooks{
 cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithHooks(hooks).Build()
 ```
 
-Set the hooks for the session with `config.ConfigBuilder.WithHooks`.
+Set the hooks for the session with `config.Builder.WithHooks`.
 To run several, such as a tracer and a metrics exporter, combine them with
 `observe.Join`: each start hook of the result calls the same hook of every
 argument in order and each end hook in reverse order, so a span the first

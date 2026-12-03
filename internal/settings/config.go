@@ -187,7 +187,7 @@ func (c ClientTimestamps) Mode() TimestampMode { return c.mode }
 func (c ClientTimestamps) Generator() func() (int64, bool) { return c.next }
 
 // Validate checks the final settings. A cql.ValidationError names, in its
-// Field, the config.ConfigBuilder setter that chose the invalid value, and
+// Field, the config.Builder setter that chose the invalid value, and
 // says the limit it broke.
 func (config Config) Validate() error {
 	path, err := config.UnixContact()
@@ -525,14 +525,15 @@ func (config *Config) ProbeReconnect() error {
 		policy ReconnectPolicy
 		probe  *ReconnectProbe
 		setter string
+		source endpoint.ReconnectSource
 	}{
-		{config.Reconnect, &config.ReconnectFirst, "WithReconnect"},
-		{config.ConnectRetry, &config.ConnectRetryFirst, "WithConnectRetry"},
+		{config.Reconnect, &config.ReconnectFirst, "WithReconnect", endpoint.ReconnectHost},
+		{config.ConnectRetry, &config.ConnectRetryFirst, "WithConnectRetry", endpoint.ReconnectConnect},
 	} {
 		if p.policy == nil || p.probe.Set {
 			continue
 		}
-		delay, again := p.policy.Delay(1)
+		delay, again := p.policy.Delay(endpoint.Reconnect{Attempt: 1, Source: p.source})
 		if delay < 0 {
 			return cqltype.TypeValidation(p.setter, "Delay(1) returned a negative delay, %v", delay)
 		}

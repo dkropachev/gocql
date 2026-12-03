@@ -10,7 +10,7 @@ import (
 )
 
 // Limits caps what a session accepts from servers and keeps for paging, as
-// ConfigBuilder.WithLimits sets. A zero field keeps the driver's default for
+// Builder.WithLimits sets. A zero field keeps the driver's default for
 // that limit, so the zero Limits is the defaults.
 type Limits struct {
 	// MaxFrameBytes caps a received frame's size, at most 2 GiB - 1.

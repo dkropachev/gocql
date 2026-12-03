@@ -5,15 +5,16 @@ package auth
 
 import (
 	"context"
+	"crypto/tls"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
-	"github.com/scylladb/gocql/v2/metadata"
+	"github.com/scylladb/gocql/v2/endpoint"
 )
 
 // Authenticator classes that servers name when they ask a connection to
-// authenticate: the authenticator argument of Provider.Start, and the
-// classes Password may allow.
+// authenticate: StartInfo.Authenticator, and the classes Password may
+// allow.
 const (
 	// PasswordAuthenticator is Cassandra's and ScyllaDB's password
 	// authenticator.
@@ -31,29 +32,54 @@ const (
 // Connections open concurrently, so Start must be safe for concurrent use.
 //
 // A Provider that can tell its settings are wrong before any connection may
-// implement cql.Validator, which config.ConfigBuilder.Build calls once; an
+// implement cql.Validator, which config.Builder.Build calls once; an
 // error that is not a cql.ValidationError already is reported as one whose
 // Field is "WithAuth".
 type Provider interface {
-	// Start begins the exchange for a connection to host, whose server named
-	// its authenticator class in authenticator, and returns the exchange and
-	// the initial response, null when there is none.
+	// Start begins the exchange for the connection info describes, and
+	// returns the exchange and the initial response, null when there is
+	// none.
 	//
 	// An error fails the connection. One that cqlerr.KindOf classifies as
 	// cqlerr.KindUnauthorized, such as one that wraps ErrNotAllowed, also
-	// ends config.ConfigBuilder.WithConnectRetry's retries at once, since
+	// ends config.Builder.WithConnectRetry's retries at once, since
 	// trying again cannot help, as does one it classifies as
 	// cqlerr.KindInvalid, cqlerr.KindProtocol, cqlerr.KindClosed or
 	// cqlerr.KindCanceled. A credential fetch that fails on its own deadline
 	// with context.DeadlineExceeded is KindCanceled, so it ends the retries
 	// too. Any other error is retried as a connection failure.
-	Start(ctx context.Context, host metadata.HostSnapshot, authenticator string) (Exchange, cql.Nullable[[]byte], error)
+	Start(ctx context.Context, info StartInfo) (Exchange, cql.Nullable[[]byte], error)
+}
+
+// StartInfo describes the connection a Provider authenticates. The driver
+// fills it for each connection; fields may be added to it.
+//
+// Its zero value names no authenticator class and no target, on a plaintext
+// connection that did not fall back from TLS.
+type StartInfo struct {
+	// TLS is the connection's TLS state after its handshake, or nil on a
+	// plaintext connection. It is the driver's copy: do not change it.
+	TLS *tls.ConnectionState
+	// Authenticator is the authenticator class the server named, such as
+	// PasswordAuthenticator.
+	Authenticator string
+	// Target is the connection's dial target, as the session's dialer
+	// received it: the host, the endpoint dialed, whose host is the DNS
+	// name the address translator returned, such as a Kerberos provider
+	// builds its service principal from, the port kind and the shard.
+	Target endpoint.DialTarget
+	// Downgraded is set when the session has TLS configured with
+	// config.TLS.Fallback and this connection fell back to plaintext
+	// because the node did not answer TLS, so TLS is nil. Credentials sent
+	// on it travel in cleartext; Password and PasswordFunc refuse it.
+	Downgraded bool
 }
 
 // ErrNotAllowed is wrapped by the error Password and PasswordFunc return when
-// the server asks for an authenticator class they do not allow, so the
+// the server asks for an authenticator class they do not allow, or when the
+// connection fell back from TLS to plaintext (StartInfo.Downgraded), so the
 // credentials are not sent. cqlerr.KindOf classifies it as
-// cqlerr.KindUnauthorized, so it ends config.ConfigBuilder.WithConnectRetry's
+// cqlerr.KindUnauthorized, so it ends config.Builder.WithConnectRetry's
 // retries. A Provider of its own may wrap it for the same effect.
 var ErrNotAllowed error = notAllowedError{}
 
@@ -66,15 +92,15 @@ func (notAllowedError) Kind() cqlerr.Kind { return cqlerr.KindUnauthorized }
 
 // ErrNoProvider is wrapped by the error a connection fails with when the
 // server asks it to authenticate and the session has no Provider, set with
-// config.ConfigBuilder.WithAuth. cqlerr.KindOf classifies it as
-// cqlerr.KindUnauthorized, so it ends config.ConfigBuilder.WithConnectRetry's
+// config.Builder.WithAuth. cqlerr.KindOf classifies it as
+// cqlerr.KindUnauthorized, so it ends config.Builder.WithConnectRetry's
 // retries at once.
 var ErrNoProvider error = noProviderError{}
 
 type noProviderError struct{}
 
 func (noProviderError) Error() string {
-	return "gocql: server requires authentication; set config.ConfigBuilder.WithAuth"
+	return "gocql: server requires authentication; set config.Builder.WithAuth"
 }
 
 // Kind returns cqlerr.KindUnauthorized.

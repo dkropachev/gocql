@@ -441,7 +441,11 @@ type InternalHostConnPool struct {
 	// returns: cqlerr.ErrConnectionClosed when the host's pool closed, as
 	// on the host's removal, so that the request can move to another host,
 	// and cqlerr.ErrClosed when the session closed. Guarded by InternalMu.
-	closeErr     error
+	closeErr error
+	// lastFillErr is the error the last fill stopped with, nil when it
+	// filled the pool: the Err of the reconnect policy's next call.
+	// Guarded by InternalMu.
+	lastFillErr  error
 	InternalHost *implEndpoint.HostInfo
 	// InternalCounters counts the attempts sent on the pool's connections
 	// and the connections it opens, for Session.HostMetrics. The policy
@@ -766,6 +770,7 @@ func (pool *InternalHostConnPool) fillingStopped(err error) {
 	pool.InternalMu.Lock()
 	count, missing := pool.InternalConnPicker.Size()
 	if !pool.InternalClosed {
+		pool.lastFillErr = err
 		pool.emptyErr = nil
 		if count == 0 {
 			pool.emptyErr = err

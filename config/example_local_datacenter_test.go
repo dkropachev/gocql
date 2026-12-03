@@ -13,7 +13,7 @@ import (
 // route to dc2 instead: execopt.Options.RoutingPolicy replaces the session's
 // policy for them, and every other setting stays the session's. The policy
 // names its own datacenter, so the session's does not apply to it.
-func ExampleConfigBuilder_WithLocalDatacenter() {
+func ExampleBuilder_WithLocalDatacenter() {
 	cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
 		WithLocalDatacenter("dc1").
 		Build()

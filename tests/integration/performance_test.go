@@ -45,7 +45,7 @@ func TestPerformance(t *testing.T) {
 		}
 		runtime.GC()
 		initial := mem().HeapAlloc
-		cfg := createV2Cluster(func(c *config.ConfigBuilder) {
+		cfg := createV2Cluster(func(c *config.Builder) {
 			c.WithPool(config.PerHost{Connections: 8}).WithHeartbeat(config.Heartbeat{Interval: config.Off()}).WithMetadata(config.Metadata{Refresh: config.Off()})
 		})
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
@@ -324,7 +324,7 @@ func TestPerformance(t *testing.T) {
 		if e := os.WriteFile(filepath.Join(outputDir, "counter-calibration.json"), append(calibrationBytes, '\n'), 0644); e != nil {
 			t.Fatal(e)
 		}
-		cfg := createV2Cluster(func(c *config.ConfigBuilder) {
+		cfg := createV2Cluster(func(c *config.Builder) {
 			c.WithPool(config.PerShard{Connections: 1, ShardAwarePort: cql.Some(true), SourcePorts: config.PortRange{First: 32768, Last: 65535}}).
 				WithHeartbeat(config.Heartbeat{Interval: cql.Some(30 * time.Second), Timeout: 30 * time.Second}).
 				WithMetadata(config.Metadata{Refresh: config.Off()})

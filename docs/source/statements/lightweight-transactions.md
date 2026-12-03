@@ -46,7 +46,7 @@ result columns, or an unprepared one whose first word is SELECT, at any
 consistency. To run a SERIAL read only to complete the Paxos rounds in
 progress on its partition, call `One(ctx, value, nil)`.
 
-The session's default idempotence (`config.ConfigBuilder.WithDefaultIdempotence`) does not mark a conditional statement, a SERIAL
+The session's default idempotence (`config.Builder.WithDefaultIdempotence`) does not mark a conditional statement, a SERIAL
 read or a counter write: replaying one could apply it twice. The statement's
 own `Idempotent` or `execopt.Options.Idempotent` still does.
 

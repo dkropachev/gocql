@@ -55,7 +55,7 @@ func TestPaging(t *testing.T) {
 		// The reads below run at ONE and QUORUM. Writes at the default QUORUM
 		// leave a replica that a ONE read can reach before it has every row
 		// (W+R must exceed RF), so the fixture is written at ALL.
-		session := createV2SessionFromConfig(createV2ClusterWithout(fixtureConsistency, func(c *config.ConfigBuilder) {
+		session := createV2SessionFromConfig(createV2ClusterWithout(fixtureConsistency, func(c *config.Builder) {
 			editDefaults(c, func(o *execopt.Options) { o.Consistency = cql.Some(cql.ConsistencyAll) })
 		}), t, false)
 		defer session.Close()
@@ -275,7 +275,7 @@ func TestPaging(t *testing.T) {
 	})
 
 	t.Run("Stream", func(t *testing.T) {
-		cfg := mustBuild(t, createV2Cluster(func(c *config.ConfigBuilder) {
+		cfg := mustBuild(t, createV2Cluster(func(c *config.Builder) {
 			c.WithPool(config.PerHost{Connections: 1}).WithHeartbeat(config.Heartbeat{Interval: config.Off()}).WithMetadata(config.Metadata{Refresh: config.Off()})
 		}))
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)

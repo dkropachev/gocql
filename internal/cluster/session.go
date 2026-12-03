@@ -315,7 +315,7 @@ func (s *Core) connectControlOnce() ([]*implEndpoint.HostInfo, error) {
 }
 
 // connectControlRetrying opens the control connection, asking policy for
-// the delay before each new attempt (config.ConfigBuilder.WithConnectRetry).
+// the delay before each new attempt (config.Builder.WithConnectRetry).
 // Each attempt resolves the contact points again, and failing to resolve any
 // is retried like failing to dial them. An error no retry can fix, rejected
 // credentials or a configuration the cluster refuses, ends the attempts at
@@ -335,7 +335,7 @@ func (s *Core) connectControlRetrying(policy endpoint2.ReconnectPolicy) ([]*impl
 		if first := s.privateStorage.InternalCfg.ConnectRetryFirst; attempt == 1 && first.Set {
 			delay, again = first.Delay, first.Again
 		} else {
-			delay, again = policy.Delay(attempt)
+			delay, again = policy.Delay(endpoint2.Reconnect{Attempt: attempt, Err: err, Source: endpoint2.ReconnectConnect})
 		}
 		if !again || delay < 0 {
 			return nil, err

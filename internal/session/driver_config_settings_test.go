@@ -54,7 +54,7 @@ func (reportRetry) Decide(retry.Attempt) retry.Decision { return retry.Decision{
 
 type reportReconnect struct{}
 
-func (reportReconnect) Delay(int) (time.Duration, bool) { return time.Second, true }
+func (reportReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) { return time.Second, true }
 
 // connectReport connects a session with the default settings, changed by
 // edit, to a fake server and returns the DRIVER_CONFIG its control connection
@@ -98,7 +98,7 @@ func connectReport(t *testing.T, edit func(*settings.Config)) string {
 }
 
 // TestDriverConfigReportFromSettings connects sessions with the settings
-// config.ConfigBuilder produces (config's tests pin which setter sets which
+// config.Builder produces (config's tests pin which setter sets which
 // field; this package may not import config) and checks that the
 // DRIVER_CONFIG they send conforms to docs/driver-config-schema.json, reports
 // what was chosen and carries no secret. Every key the schema defines must be
@@ -149,7 +149,7 @@ func TestDriverConfigReportFromSettings(t *testing.T) {
 		},
 		{
 			name: "Tuned",
-			// The fields the ConfigBuilder setters WithAuth, WithDialer,
+			// The fields the Builder setters WithAuth, WithDialer,
 			// WithConnectTimeout, WithReadStallTimeout, WithWriteStallTimeout,
 			// WithSocket (Nagle on, Keepalive, ReceiveBuffer, SendBuffer,
 			// Linger), WithPool(PerHost), WithLimits (MaxRequestsPerConnection,

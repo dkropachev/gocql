@@ -778,6 +778,17 @@ func TestSessionDefaults(t *testing.T) {
 	if d.Idempotent.Set {
 		t.Fatalf("Session.Defaults().Idempotent = %+v, want unset", d.Idempotent)
 	}
+	// DefaultIdempotence reports it instead.
+	if s.DefaultIdempotence() || new(Session).DefaultIdempotence() {
+		t.Fatal("DefaultIdempotence = true, want the default false")
+	}
+	idempotent := *resolved.DefaultProfile
+	idempotent.Idempotent = true
+	runtimeFor(s).InternalSetProfile(&idempotent)
+	if !s.DefaultIdempotence() {
+		t.Fatal("DefaultIdempotence = false for an idempotent default profile")
+	}
+	runtimeFor(s).InternalSetProfile(resolved.DefaultProfile)
 	// Unpaged defaults keep their prefetch, which an unpaged result ignores,
 	// and still compile as a call's options.
 	unpagedCfg, err := config.New(config.ScyllaV4, "127.0.0.1").WithDefaults(execopt.Options{PageSize: cql.Unpaged}).Build()

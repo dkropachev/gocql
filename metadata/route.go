@@ -59,7 +59,7 @@ func (r Route) Usable() bool {
 }
 
 // Enabled reports whether the session's host filter
-// (config.ConfigBuilder.WithHostFilter) accepts the route's host, as the
+// (config.Builder.WithHostFilter) accepts the route's host, as the
 // latest snapshot that indexed the host has it. routing.HostPlan,
 // ReplicaPlan, ReplicaRoutes and RouteTo return routes to hosts the filter
 // rejects, and to hosts that are down, too; a request does not take a route to a host the

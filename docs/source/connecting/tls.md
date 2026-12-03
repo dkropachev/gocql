@@ -1,6 +1,6 @@
 # TLS
 
-`config.ConfigBuilder.WithTLS` takes a `config.TLS`, which holds every TLS
+`config.Builder.WithTLS` takes a `config.TLS`, which holds every TLS
 setting: the configuration, as a fixed `Config` or a `Source` that can change,
 and the per-node `Identity`, `Port` and `Fallback` described below. Set exactly
 one of `Config` and `Source`; the zero `TLS` is plaintext, and each call
@@ -119,6 +119,14 @@ plaintext again, and once every node has, the session stops falling back.
 Plaintext connections opened earlier stay until they close. Someone on the
 network can still force plaintext to a node that has not yet answered TLS, so
 turn the fallback off once the rollout is done.
+
+Everything a downgraded connection sends travels in cleartext, statements
+and their values included, and so would credentials. `auth.Password` and
+`auth.PasswordFunc` therefore refuse a connection that fell back: it fails
+with an error wrapping `auth.ErrNotAllowed`, so with password authentication
+a node still on plaintext stays unreachable until it answers TLS. A custom
+`auth.Provider` sees the fallback in `auth.StartInfo.Downgraded` and decides
+for itself.
 
 ```go
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1").

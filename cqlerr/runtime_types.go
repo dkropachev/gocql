@@ -36,7 +36,7 @@ var (
 // The driver returns it filled in; its zero value is an error without detail.
 type SchemaChangedError struct {
 	// Statement is the statement's CQL text when the session was
-	// configured with config.ConfigBuilder.WithErrorStatementText, cut to
+	// configured with config.Builder.WithErrorStatementText, cut to
 	// that setting's limit as ExecutionError.Statement is, and empty
 	// otherwise. Error does not print it; the ExecutionError that holds this
 	// error names the statement under the same setting.

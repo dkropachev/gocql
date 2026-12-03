@@ -46,7 +46,7 @@ type rotatingTLS struct{ current atomic.Pointer[tls.Config] }
 func (r *rotatingTLS) TLSConfig() *tls.Config { return r.current.Load() }
 
 // Replace the whole TLS configuration of running sessions.
-func ExampleConfigBuilder_WithTLS_source() {
+func ExampleBuilder_WithTLS_source() {
 	source := &rotatingTLS{}
 	source.current.Store(&tls.Config{MinVersion: tls.VersionTLS13})
 	cfg, err := config.New(config.ScyllaV4, "192.168.1.1").WithTLS(config.TLS{Source: source}).Build()

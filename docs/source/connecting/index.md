@@ -2,7 +2,7 @@
 
 A `config.Config` is built, never written by hand. Package
 `github.com/scylladb/gocql/v2/config` holds the configuration API:
-`config.New(dialect, contactPoints...)` returns a `ConfigBuilder`, and each method sets one setting; settings you do
+`config.New(dialect, contactPoints...)` returns a `Builder`, and each method sets one setting; settings you do
 not choose keep the driver's behavior, and when a setting is chosen again the
 last call wins. Setters only store values. `Build` validates the final configuration and
 returns an immutable `Config` or the first validation error. A later setting
@@ -31,6 +31,25 @@ rejects a contact point it cannot parse, such as `"h:abc"`, and one that holds a
 comma or whitespace, such as `"h1,h2"`: pass each contact point as its own
 argument. A single absolute path, optionally prefixed with `unix:`, connects to a
 Unix socket: no host discovery is then filled in unless chosen.
+
+## Reusing a configuration
+
+Each setter changes the builder it is called on and returns it, so calls
+chain; it does not copy. Two configurations derived from one builder share
+it, and the last setter wins for both. Test helpers and per-tenant
+configurations that start from a shared base call `Clone` first:
+
+```go
+base := config.New(config.ScyllaV4, "10.0.0.1").WithKeyspace("app")
+tenantA, err := base.Clone().WithKeyspace("tenant_a").Build()
+if err != nil {
+	return err
+}
+tenantB, err := base.Clone().WithKeyspace("tenant_b").Build()
+```
+
+A built `Config` is immutable: one can open any number of sessions, and
+`gocql.Connect` can be called with it again after a session closed.
 
 ## Dialects
 
@@ -87,9 +106,10 @@ default. Where zero would be a value of its own, the field is a `cql.Option`:
 reloads, `Heartbeat{Interval: config.Off()}` sends no
 heartbeats (`config.Off()` is `cql.Some(time.Duration(0))`, a set zero),
 `Socket{ResetOnClose: true}` resets connections on close, `Metadata{Mode: metadata.ModeNone}` loads no schema, and
-`Socket{Nagle: cql.Some(true)}` turns Nagle's algorithm on. A set `Socket`
-option is required of a custom dialer's connection, an unset one is applied
-best-effort. `SchemaChange.Wait` chooses what a schema change waits for before
+`Socket{Nagle: cql.Some(true)}` turns Nagle's algorithm on. A `Socket`
+option set to another value than its default is required of a custom dialer's
+connection; an unset one, or one set to its default, such as `Nagle:
+cql.Some(false)`, is applied best-effort. `SchemaChange.Wait` chooses what a schema change waits for before
 it returns: the zero value and default, `config.SchemaChangeWaitRefresh`,
 agreement among the nodes and then a metadata reload, `SchemaChangeWaitAgreement`, agreement alone, or `SchemaChangeWaitNone`, nothing.
 Agreement skips hosts that are down unless `SchemaChange.Hosts`
@@ -146,12 +166,18 @@ default, false, leaves each statement's own mark.
 `Config.Defaults` and `Session.Defaults` return the defaults with every field
 that can be a default set, so a configuration can start from another's. They
 are meant for `WithDefaults`: compiled as call options, every field they set
-overrides the value a `Prepared.With` view sets.
+overrides the value a `Prepared.With` view sets. They leave `Idempotent`
+unset, since `WithDefaultIdempotence` chooses it; `Config.DefaultIdempotence`
+and `Session.DefaultIdempotence` report it, so carry it across too, or the
+derived configuration stops retrying and speculating ordinary statements:
 
 ```go
 defaults := session.Defaults()
 defaults.PageSize = 1000
-cfg, err := config.New(config.ScyllaV4, "10.0.0.1").WithDefaults(defaults).Build()
+cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
+	WithDefaults(defaults).
+	WithDefaultIdempotence(session.DefaultIdempotence()).
+	Build()
 ```
 
 To change settings for some executions only, set the matching
@@ -199,8 +225,13 @@ waiting `policy.Delay(n)` after the nth failed round, until `Delay` declines or
 `auth.Password` does not allow (`auth.ErrNotAllowed`), a server that asks for
 authentication from a session without `WithAuth` (`auth.ErrNoProvider`), an
 invalid request and a `cqlerr.ServerMismatchError` end it at once. `Build`
-asks the policy for `Delay(1)` once, rejects a negative delay, and the first
-retry waits that answer. Without it `Connect` tries once. The zero
+asks the policy once for attempt 1, rejects a negative delay, and the first
+retry waits that answer. The policy receives an `endpoint.Reconnect`: its
+`Attempt`, its `Err`, the failed round's error from attempt 2 on, so a
+policy can give up on one that will not pass, and `Source`
+`endpoint.ReconnectConnect`; under
+`WithReconnect` the `Source` is `endpoint.ReconnectHost` and `Host` is the
+node. Without it `Connect` tries once. The zero
 `endpoint.Backoff` has no attempt limit, so bound the retries with
 `MaxAttempts` or a deadline on `Connect`'s context:
 `WithConnectRetry(endpoint.Backoff{Max: 10 * time.Second, MaxAttempts: 10})`.
@@ -259,7 +290,7 @@ from `session.Metadata().Hosts()`, keep only that node with `WithHostFilter`;
 the contact points still serve discovery:
 
 <!-- snippet
-var b *config.ConfigBuilder
+var b *config.Builder
 var id cql.UUID
 -->
 ```go

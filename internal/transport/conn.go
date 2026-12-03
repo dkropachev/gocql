@@ -233,6 +233,7 @@ type Conn struct {
 	typedWriter                               *submissionWriter
 	eventDone                                 chan struct{}
 	InternalValidateTarget                    func(context.Context) error
+	authStart                                 *auth.StartInfo // nil names only InternalHost
 	InternalStreamBudget                      *protocol.StreamMetadataBudget
 	eventQueue                                chan connEvent
 	sharedChanged                             chan struct{}

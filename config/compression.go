@@ -12,7 +12,7 @@ import (
 )
 
 // Compression is the frame compression a connection negotiates, set by
-// ConfigBuilder.WithCompression. The zero Compression is NoCompression. Later
+// Builder.WithCompression. The zero Compression is NoCompression. Later
 // releases may add values, so a switch over them needs a default case.
 type Compression uint8
 

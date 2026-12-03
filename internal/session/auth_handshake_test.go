@@ -155,7 +155,7 @@ func TestAuthHandshake(t *testing.T) {
 					name:    "NoAuthenticatorConfigured",
 					auth:    nil,
 					reply:   success,
-					wantErr: fmt.Sprintf("set config.ConfigBuilder.WithAuth (authenticator %q)", testAuthClass),
+					wantErr: fmt.Sprintf("set config.Builder.WithAuth (authenticator %q)", testAuthClass),
 				},
 				{
 					name:    "AuthenticatorClassNotAllowed",

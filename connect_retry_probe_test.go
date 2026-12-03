@@ -16,7 +16,7 @@ import (
 )
 
 // TestConnectRetryUsesBuildProbe checks that Connect's first retry waits
-// the delay config.ConfigBuilder.Build asked the connect-retry policy for,
+// the delay config.Builder.Build asked the connect-retry policy for,
 // without asking for attempt 1 again, and asks for later attempts as usual.
 func TestConnectRetryUsesBuildProbe(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -28,7 +28,8 @@ func TestConnectRetryUsesBuildProbe(t *testing.T) {
 
 	var mu sync.Mutex
 	var attempts []int
-	policy := endpoint.ReconnectFunc(func(attempt int) (time.Duration, bool) {
+	policy := endpoint.ReconnectFunc(func(r endpoint.Reconnect) (time.Duration, bool) {
+		attempt := r.Attempt
 		mu.Lock()
 		defer mu.Unlock()
 		attempts = append(attempts, attempt)

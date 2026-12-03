@@ -145,4 +145,4 @@ func (p *testConviction) Reset(e endpoint.ConvictionEvent) {
 
 type noReconnect struct{}
 
-func (noReconnect) Delay(int) (time.Duration, bool) { return 0, false }
+func (noReconnect) Delay(endpoint.Reconnect) (time.Duration, bool) { return 0, false }

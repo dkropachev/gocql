@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/endpoint"
 	implEndpoint "github.com/scylladb/gocql/v2/internal/endpoint"
 	logging "github.com/scylladb/gocql/v2/internal/logging"
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
@@ -53,7 +54,7 @@ func (s *Core) reconnectTypedDownedHosts(policy implSettings.ReconnectPolicy, in
 					schedule.up(id)
 					continue
 				}
-				due, negative := schedule.due(id, now)
+				due, negative := schedule.due(id, host, now)
 				if negative {
 					warnNegative(host)
 				}
@@ -66,8 +67,8 @@ func (s *Core) reconnectTypedDownedHosts(policy implSettings.ReconnectPolicy, in
 				if !s.poolable(host) {
 					continue // a request that routes there opens its pool
 				}
-				_ = s.privateStorage.InternalPool.InternalAddHost(host) // the pool logs its failures
-				if schedule.attempted(id, now) {
+				err := s.privateStorage.InternalPool.InternalAddHost(host) // the pool logs its failures
+				if schedule.attempted(id, host, err, now) {
 					warnNegative(host)
 				}
 			}
@@ -101,24 +102,26 @@ func (r *reconnectSchedule) up(id cql.UUID) { delete(r.hosts, id) }
 // first time it sees the host down it schedules attempt 1 policy.Delay(1)
 // later instead; negative reports that the policy gave a negative delay
 // then, which stops the host's reconnection.
-func (r *reconnectSchedule) due(id cql.UUID, now time.Time) (due, negative bool) {
+func (r *reconnectSchedule) due(id cql.UUID, host *implEndpoint.HostInfo, now time.Time) (due, negative bool) {
 	state, seen := r.hosts[id]
 	if !seen {
-		return false, r.schedule(id, state, now)
+		return false, r.schedule(id, host, nil, state, now)
 	}
 	return !state.stopped && !now.Before(state.next), false
 }
 
-// attempted records that the host id was reconnected at now and schedules
-// its next attempt; it reports whether the policy gave a negative delay.
-func (r *reconnectSchedule) attempted(id cql.UUID, now time.Time) (negative bool) {
+// attempted records that the host id was reconnected at now, failing with
+// err, and schedules its next attempt; it reports whether the policy gave a
+// negative delay.
+func (r *reconnectSchedule) attempted(id cql.UUID, host *implEndpoint.HostInfo, err error, now time.Time) (negative bool) {
 	state := r.hosts[id]
 	state.attempt++
-	return r.schedule(id, state, now)
+	return r.schedule(id, host, err, state, now)
 }
 
-func (r *reconnectSchedule) schedule(id cql.UUID, state reconnectState, now time.Time) (negative bool) {
-	delay, again := r.policy.Delay(state.attempt + 1)
+func (r *reconnectSchedule) schedule(id cql.UUID, host *implEndpoint.HostInfo, err error, state reconnectState, now time.Time) (negative bool) {
+	snapshot, _ := implEndpoint.SnapshotHost(host)
+	delay, again := r.policy.Delay(endpoint.Reconnect{Attempt: state.attempt + 1, Host: snapshot, Err: err, Source: endpoint.ReconnectHost})
 	state.stopped = !again || delay < 0
 	state.next = now.Add(max(delay, time.Millisecond))
 	r.hosts[id] = state

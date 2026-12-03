@@ -7,7 +7,7 @@ import (
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
 )
 
-// ClientRoute is one client connection of ConfigBuilder.WithClientRoutes. It
+// ClientRoute is one client connection of Builder.WithClientRoutes. It
 // is a plain record; its zero value names no connection, which Build rejects.
 type ClientRoute struct {
 	// ConnectionID is the client connection ID the cluster publishes routes

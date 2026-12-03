@@ -185,8 +185,8 @@ func newSessionCache() *sessionCache {
 // withSessionCache returns the fixture client TLS with cache installed, wrapped
 // for the fixture's per-host verification. verify, when set, runs after the
 // fixture's chain and identity checks.
-func withSessionCache(cache tls.ClientSessionCache, verify func(tls.ConnectionState) error) func(*config.ConfigBuilder) {
-	return func(b *config.ConfigBuilder) {
+func withSessionCache(cache tls.ClientSessionCache, verify func(tls.ConnectionState) error) func(*config.Builder) {
+	return func(b *config.Builder) {
 		// Preserve fixture roots, mutual TLS identity, and verifier callbacks.
 		base := fixtureClientTLS()
 		base.ClientSessionCache = cache
@@ -240,7 +240,7 @@ func TestSession(t *testing.T) {
 		// page alias is released. Session close drains idle storage without invalidating
 		// retained delivered pages, and a late lease cannot repopulate the closed cache.
 		t.Run("PageCacheOwnership", func(t *testing.T) {
-			cfg := mustBuild(t, createV2Cluster(func(c *config.ConfigBuilder) {
+			cfg := mustBuild(t, createV2Cluster(func(c *config.Builder) {
 				c.WithPool(config.PerHost{Connections: 1}).WithHeartbeat(config.Heartbeat{Interval: config.Off()}).WithMetadata(config.Metadata{Refresh: config.Off()})
 			}))
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -469,9 +469,9 @@ func TestSession(t *testing.T) {
 
 			// A mod rewrites the contact points the previous one produced and
 			// returns the option that makes them resolvable.
-			type clusterMod func(contactPoints []string) ([]string, func(*config.ConfigBuilder))
+			type clusterMod func(contactPoints []string) ([]string, func(*config.Builder))
 
-			OneDNSPerNode := func(contactPoints []string) ([]string, func(*config.ConfigBuilder)) {
+			OneDNSPerNode := func(contactPoints []string) ([]string, func(*config.Builder)) {
 				r := newMockDNSResolver()
 				var dnsRecords []string
 				for id, host := range contactPoints {
@@ -479,20 +479,20 @@ func TestSession(t *testing.T) {
 					dnsRecords = append(dnsRecords, dns)
 					r.Update(dns, MustIP(host))
 				}
-				return dnsRecords, func(c *config.ConfigBuilder) { c.WithResolver(r) }
+				return dnsRecords, func(c *config.Builder) { c.WithResolver(r) }
 			}
 
-			OneDNSPerCluster := func(contactPoints []string) ([]string, func(*config.ConfigBuilder)) {
+			OneDNSPerCluster := func(contactPoints []string) ([]string, func(*config.Builder)) {
 				r := newMockDNSResolver()
 				var hostIPs []net.IP
 				for _, host := range contactPoints {
 					hostIPs = append(hostIPs, MustIP(host))
 				}
 				r.Update("cluster.local", hostIPs...)
-				return []string{"cluster.local"}, func(c *config.ConfigBuilder) { c.WithResolver(r) }
+				return []string{"cluster.local"}, func(c *config.Builder) { c.WithResolver(r) }
 			}
 
-			OneDNSPerClusterFirstBroken := func(contactPoints []string) ([]string, func(*config.ConfigBuilder)) {
+			OneDNSPerClusterFirstBroken := func(contactPoints []string) ([]string, func(*config.Builder)) {
 				r := newMockDNSResolver()
 				var hostIPs []net.IP
 				for _, host := range contactPoints {
@@ -500,10 +500,10 @@ func TestSession(t *testing.T) {
 				}
 				hostIPs[0] = MustIP("0.0.0.0")
 				r.Update("cluster.local", hostIPs...)
-				return []string{"cluster.local"}, func(c *config.ConfigBuilder) { c.WithResolver(r) }
+				return []string{"cluster.local"}, func(c *config.Builder) { c.WithResolver(r) }
 			}
 
-			WithAddressTranslator := func(contactPoints []string) ([]string, func(*config.ConfigBuilder)) {
+			WithAddressTranslator := func(contactPoints []string) ([]string, func(*config.Builder)) {
 				// Advertise every node under a shifted address and translate it back.
 				toAddresses := map[netip.Addr]netip.Addr{}
 				knownAddresses := map[netip.Addr]bool{}
@@ -534,7 +534,7 @@ func TestSession(t *testing.T) {
 					}
 					panic("failed to translate address")
 				})
-				return clusterHosts, func(c *config.ConfigBuilder) { c.WithAddressTranslator(translator) }
+				return clusterHosts, func(c *config.Builder) { c.WithAddressTranslator(translator) }
 			}
 
 			testCases := []struct {
@@ -566,9 +566,9 @@ func TestSession(t *testing.T) {
 			for _, tc := range testCases {
 				t.Run(tc.name, func(t *testing.T) {
 					contactPoints := getClusterHosts()
-					var opts []func(*config.ConfigBuilder)
+					var opts []func(*config.Builder)
 					for _, mod := range tc.clusterMods {
-						var opt func(*config.ConfigBuilder)
+						var opt func(*config.Builder)
 						contactPoints, opt = mod(contactPoints)
 						opts = append(opts, opt)
 					}
@@ -856,7 +856,7 @@ func TestSession(t *testing.T) {
 		// and prevents an infinite loop of connection retries.
 		t.Run("Timeout", func(t *testing.T) {
 			t.Parallel()
-			cfg := mustBuild(t, newFixtureConfig([]string{"127.0.0.1"}, 0, func(b *config.ConfigBuilder) { b.WithPort(1) }))
+			cfg := mustBuild(t, newFixtureConfig([]string{"127.0.0.1"}, 0, func(b *config.Builder) { b.WithPort(1) }))
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			start := time.Now()
@@ -959,7 +959,7 @@ func TestSession(t *testing.T) {
 	//
 	//nolint:paralleltest // mutates shared HostInfo state via handleNodeDown()
 	t.Run("Reconnect", func(t *testing.T) {
-		cfg := createV2Cluster(func(c *config.ConfigBuilder) { c.WithReconnect(cassandraReconnect{}) })
+		cfg := createV2Cluster(func(c *config.Builder) { c.WithReconnect(cassandraReconnect{}) })
 		session := createV2SessionFromConfig(cfg, t, false)
 		defer session.Close()
 		host := (*implSession.Session)(session).Data().InternalHostSource.InternalGetHostsList()[0]

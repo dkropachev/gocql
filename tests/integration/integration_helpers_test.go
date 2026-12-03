@@ -45,24 +45,24 @@ const (
 )
 
 // createV2Cluster starts a fixture config for the integration cluster.
-func createV2Cluster(opts ...func(*config.ConfigBuilder)) *config.ConfigBuilder {
+func createV2Cluster(opts ...func(*config.Builder)) *config.Builder {
 	return newFixtureConfig(getClusterHosts(), 0, opts...)
 }
 
 // createV2ClusterWithout starts a fixture config that leaves out skip, for a
 // test that chooses those settings itself.
-func createV2ClusterWithout(skip fixtureParts, opts ...func(*config.ConfigBuilder)) *config.ConfigBuilder {
+func createV2ClusterWithout(skip fixtureParts, opts ...func(*config.Builder)) *config.Builder {
 	return newFixtureConfig(getClusterHosts(), skip, opts...)
 }
 
 // newFixtureConfig applies the integration flags, except skip, to a config
 // of the suite's dialect for hosts, then opts.
-func newFixtureConfig(hosts []string, skip fixtureParts, opts ...func(*config.ConfigBuilder)) *config.ConfigBuilder {
+func newFixtureConfig(hosts []string, skip fixtureParts, opts ...func(*config.Builder)) *config.Builder {
 	return newFixtureConfigFor(testDialect, hosts, skip, opts...)
 }
 
 // newFixtureConfigFor is newFixtureConfig for dialect.
-func newFixtureConfigFor(dialect config.Dialect, hosts []string, skip fixtureParts, opts ...func(*config.ConfigBuilder)) *config.ConfigBuilder {
+func newFixtureConfigFor(dialect config.Dialect, hosts []string, skip fixtureParts, opts ...func(*config.Builder)) *config.Builder {
 	b := config.New(dialect, hosts...)
 	if skip&fixtureProtocol == 0 {
 		b.WithStartup(config.Startup{CQLVersion: *flagCQL})
@@ -106,7 +106,7 @@ func newFixtureConfigFor(dialect config.Dialect, hosts []string, skip fixturePar
 
 // editDefaults replaces b's execution defaults with those defaults changed
 // by edit, deriving them from the ones b builds with config.Config.Defaults.
-func editDefaults(b *config.ConfigBuilder, edit func(*execopt.Options)) *config.ConfigBuilder {
+func editDefaults(b *config.Builder, edit func(*execopt.Options)) *config.Builder {
 	cfg, err := b.Build()
 	if err != nil {
 		panic(fmt.Errorf("derive the execution defaults: %w", err))
@@ -200,20 +200,20 @@ func fixtureTLSConfig(base *tls.Config) *tls.Config {
 	return fixtureTLS
 }
 
-func createV2Session(t testing.TB, opts ...func(*config.ConfigBuilder)) *gocql.Session {
+func createV2Session(t testing.TB, opts ...func(*config.Builder)) *gocql.Session {
 	t.Helper()
 	return createV2SessionFromConfig(createV2Cluster(opts...), t, false)
 }
 
 // createV2SessionWithout opens a fixture session that leaves out skip, for a
 // test whose options choose those settings.
-func createV2SessionWithout(t testing.TB, skip fixtureParts, opts ...func(*config.ConfigBuilder)) *gocql.Session {
+func createV2SessionWithout(t testing.TB, skip fixtureParts, opts ...func(*config.Builder)) *gocql.Session {
 	t.Helper()
 	return createV2SessionFromConfig(createV2ClusterWithout(skip, opts...), t, false)
 }
 
 // mustBuild builds b or fails the test.
-func mustBuild(t testing.TB, b *config.ConfigBuilder) config.Config {
+func mustBuild(t testing.TB, b *config.Builder) config.Config {
 	t.Helper()
 	cfg, err := b.Build()
 	if err != nil {
@@ -222,7 +222,7 @@ func mustBuild(t testing.TB, b *config.ConfigBuilder) config.Config {
 	return cfg
 }
 
-func createV2SessionFromConfig(b *config.ConfigBuilder, t testing.TB, tabletsDisabled bool) *gocql.Session {
+func createV2SessionFromConfig(b *config.Builder, t testing.TB, tabletsDisabled bool) *gocql.Session {
 	t.Helper()
 	keyspace := fixtureKeyspace("")
 	if tabletsDisabled {

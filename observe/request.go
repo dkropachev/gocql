@@ -96,7 +96,7 @@ type Hooks struct {
 	// without a Request hook, as for Attempt and Retry; for Session.Prepare
 	// it is the caller's context. A request's PREPARE reaches the hooks
 	// that observe its execution, as its Attempt and Retry hooks do, and
-	// Session.Prepare's the session's (config.ConfigBuilder.WithHooks). The
+	// Session.Prepare's the session's (config.Builder.WithHooks). The
 	// context it returns is passed to PrepareEnd; a nil one keeps the
 	// context Prepare was given.
 	Prepare func(ctx context.Context, start PrepareStart) context.Context
