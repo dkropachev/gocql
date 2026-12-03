@@ -2038,9 +2038,22 @@ earlier pass and give the new argument.
 | The README slimming dropped the summary of what a `Result` reports. | `statements/index.md` names its coordinator, attempt counts, latency, consistency, warnings, traces and payload. |
 | The `doc.go` package map said `retry` holds retry policies; it holds the speculation policies too, as the README says. | The row reads "retry and speculation policies". |
 
+## Twenty-second review pass (2026-12-03): cycles on #181
+
+| Finding | Change |
+|---|---|
+| #181 normalised table flags in `Equal`, `SameSchema` and `Diff` but tested three flag values only, and the `TableFlags` doc did not say the comparison normalises. | `TestTableFlagsNormalizedAllCombinations` checks all 256 x 256 flag pairs for `Equal`, `SameSchema` and `Diff` against an independent oracle; the `TableFlags` doc states the normalisation. No API change. |
+
 ## Twenty-second review pass (2026-12-03): cycles on #180
 
 | Finding | Change |
 |---|---|
 | The `Prepared` nil-`dst` table said `One` decodes nothing, but it decodes the row into a new `R` it discards, so a decode error is still returned. | The table row and the `One` doc say so. |
 | `TestClusterMode` did not check that `ModeNone` reports `CoverageNone` for a keyspace the cluster does not name, as the `Mode` doc claims. | The test asserts it for a named and an unnamed keyspace. |
+
+## Twenty-second review pass (2026-12-03): cycles on #184
+
+| Finding | Change |
+|---|---|
+| The `ReadPage` rename left over-long lines in the facade doc, `doc.go` and the paging guide. | The lines are re-wrapped. |
+| `TestReadPage` checked the `"pageSize"` `Field` of a count out of range but not that the call is not executed, and its loop variable and the `routingtest` `TestPlan` messages still said `n` and `Plan`. | It asserts `cqlerr.NotExecuted`; the names and messages say `pageSize` and `RoutesFor`. |

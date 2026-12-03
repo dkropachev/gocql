@@ -90,11 +90,10 @@
 // Prepared.Run returns Rows to iterate with NextInto and close, and
 // Prepared.RunPage returns one Page from a saved cql.PageState with a page size
 // argument; each handle holds a pooled query until it is closed.
-// Prepared.ReadPage reads up to pageSize owned rows from a saved state, filling the
-// short pages ScyllaDB returns, and Prepared.Pages ranges over pages with
-// prefetch. Borrowed
-// fields of a Rows or Page row expire on advancement or Close unless a
-// PageLease from Retain keeps their page.
+// Prepared.ReadPage reads up to pageSize owned rows from a saved state,
+// filling the short pages ScyllaDB returns, and Prepared.Pages ranges over
+// pages with prefetch. Borrowed fields of a Rows or Page row expire on
+// advancement or Close unless a PageLease from Retain keeps their page.
 //
 // Prepared.Worker creates a reusable execution owned by one goroutine, a
 // Worker. It takes the defaults of the view it was made from, or the
