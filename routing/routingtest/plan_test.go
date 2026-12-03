@@ -112,25 +112,25 @@ func TestPlan(t *testing.T) {
 		ids = append(ids, r.HostID()[15])
 	}
 	if len(ids) != 4 || ids[0] != 2 || slices.Contains(ids[1:], 2) || !sameHosts(ids, []byte{1, 2, 3, 4}) {
-		t.Fatalf("Plan = %v, want host 2 first and once, then the others", ids)
+		t.Fatalf("RoutesFor = %v, want host 2 first and once, then the others", ids)
 	}
 
 	c := cluster()
 	c.LocalDatacenter = "x"
 	missing := mustSnapshot(t, c)
 	if _, err := routing.RoutesFor(routing.NewPolicy(routing.Options{}), info, missing); err == nil {
-		t.Fatal("Plan of a policy that fails Validate succeeded")
+		t.Fatal("RoutesFor of a policy that fails Validate succeeded")
 	}
 	// A pinned request skips the policy, its Validate included.
 	pinned := info
 	pinned.Target = cql.Some(metadata.Target{HostID: cql.UUID{15: 3}})
 	routes, err = routing.RoutesFor(routing.NewPolicy(routing.Options{}), pinned, missing)
 	if err != nil || len(routes) != 1 || routes[0].HostID()[15] != 3 {
-		t.Fatalf("Plan of a pinned request = %v, %v; want host 3 alone", routes, err)
+		t.Fatalf("RoutesFor of a pinned request = %v, %v; want host 3 alone", routes, err)
 	}
 	var invalid *cql.ValidationError
 	if _, err := routing.RoutesFor(nil, info, m); !errors.As(err, &invalid) || invalid.Field != "RoutesFor.p" {
-		t.Fatalf("Plan of a nil policy = %v, want a cql.ValidationError of RoutesFor.p", err)
+		t.Fatalf("RoutesFor of a nil policy = %v, want a cql.ValidationError of RoutesFor.p", err)
 	}
 }
 

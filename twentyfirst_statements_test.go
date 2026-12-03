@@ -283,10 +283,10 @@ func TestReadPage(t *testing.T) {
 	if _, _, _, err := f.p.ReadPage(f.ctx, 9, cql.PageState{}, 5); !errors.Is(err, cqlerr.ErrPagingNoProgress) {
 		t.Fatalf("ReadPage without progress = %v, want ErrPagingNoProgress", err)
 	}
-	for _, n := range []int{0, -1, cql.Unpaged + 1} {
+	for _, pageSize := range []int{0, -1, cql.Unpaged + 1} {
 		var verr *cql.ValidationError
-		if _, st, _, err := f.p.ReadPage(f.ctx, gridKey, next, n); !errors.As(err, &verr) || verr.Field != "pageSize" || !st.Equal(next) {
-			t.Fatalf("ReadPage(n=%d) = %v, %v", n, st, err)
+		if _, st, _, err := f.p.ReadPage(f.ctx, gridKey, next, pageSize); !errors.As(err, &verr) || verr.Field != "pageSize" || !st.Equal(next) || cqlerr.ExecutionStatusOf(err) != cqlerr.NotExecuted {
+			t.Fatalf("ReadPage(pageSize=%d) = %v, %v; want a not-executed ValidationError of pageSize and the state back", pageSize, st, err)
 		}
 	}
 	opts, err := f.s.CompileOptions(execopt.Options{})
