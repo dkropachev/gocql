@@ -45,6 +45,8 @@ package gocql
 		gocql.Prepared method (*T) Exec(ctx context.Context, value P, options ...execopt.CompiledOptions) (cql.Result, error)
 		gocql.Prepared method (*T) Info() gocql.PreparedInfo
 		gocql.Prepared method (*T) One(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error)
+		gocql.Prepared method (*T) Pages(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) iter.Seq2[gocql.Page[R], error]
+		gocql.Prepared method (*T) ReadPage(ctx context.Context, value P, state cql.PageState, n int, options ...execopt.CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error)
 		gocql.Prepared method (*T) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error)
 		gocql.Prepared method (*T) Run(ctx context.Context, value P, options ...execopt.CompiledOptions) (gocql.Rows[R], error)
 		gocql.Prepared method (*T) RunFrom(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) (gocql.Rows[R], error)
@@ -81,9 +83,9 @@ package gocql
 		gocql.Rows method (T) Columns() cql.Columns
 		gocql.Rows method (T) Err() error
 		gocql.Rows method (T) NextInto(dst *R) bool
+		gocql.Rows method (T) PageStart() cql.PageState
 		gocql.Rows method (T) Result() cql.Result
 		gocql.Rows method (T) Retain() (*gocql.PageLease, error)
-		gocql.Rows method (T) State() cql.PageState
 	type gocql.Session struct
 		gocql.Session method (*T) AwaitSchemaAgreement(ctx context.Context) (cql.UUID, error)
 		gocql.Session method (*T) Close() error
@@ -575,6 +577,7 @@ package cql
 	func cql.MaybeEmptyDecoder[T any](base cql.Decoder[T]) cql.Decoder[cql.MaybeEmpty[T]]
 	func cql.MaybeEmptyEncoder[T any](base cql.Encoder[T]) cql.Encoder[cql.MaybeEmpty[T]]
 	func cql.MinTimeUUID(t time.Time) cql.TimeUUID
+	func cql.MustParseBatchKind(s string) cql.BatchKind
 	func cql.MustParseConsistency(s string) cql.Consistency
 	func cql.MustParseDataType(s string) cql.DataType
 	func cql.MustParseDate(s string) cql.Date
@@ -631,15 +634,14 @@ package cql
 	type cql.PageState struct
 		cql.PageState method (T) Complete() bool
 		cql.PageState method (T) Cursor() string
+		cql.PageState method (T) Equal(q cql.PageState) bool
 		cql.PageState method (T) Format(f fmt.State, verb rune)
 		cql.PageState method (T) IsZero() bool
 		cql.PageState method (T) LogValue() log/slog.Value
-		cql.PageState method (T) MarshalBinary() ([]byte, error)
-		cql.PageState method (T) MarshalText() ([]byte, error)
 		cql.PageState method (T) More() bool
+		cql.PageState method (T) NextCursor() string
+		cql.PageState method (T) NextSealedCursor(key []byte, bind ...[]byte) string
 		cql.PageState method (T) SealedCursor(key []byte, bind ...[]byte) string
-		cql.PageState method (*T) UnmarshalBinary(data []byte) error
-		cql.PageState method (*T) UnmarshalText(text []byte) error
 	type cql.Pair[A any, B any] struct
 		cql.Pair field First A
 		cql.Pair field Second B

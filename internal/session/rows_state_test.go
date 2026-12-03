@@ -74,7 +74,7 @@ func TestRowsStateResume(t *testing.T) {
 		var states []cql.PageState
 		for rows.NextInto(&row) {
 			got = append(got, string(row))
-			states = append(states, rows.State())
+			states = append(states, rows.PageStart())
 		}
 		if len(got) != 3 || !pageStateIs(states[0], "") || !pageStateIs(states[1], "") || !pageStateIs(states[2], "p2") {
 			t.Fatalf("prefetch %d: rows %q, states %v", prefetch, got, states)
@@ -83,7 +83,7 @@ func TestRowsStateResume(t *testing.T) {
 			t.Fatalf("prefetch %d: rows ended without the p3 error", prefetch)
 		}
 		_ = rows.Close()
-		resume := rows.State()
+		resume := rows.PageStart()
 		if !pageStateIs(resume, "p3") {
 			t.Fatalf("prefetch %d: State after the error = %v, want p3", prefetch, resume)
 		}
@@ -91,8 +91,8 @@ func TestRowsStateResume(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !pageStateIs(rows.State(), "p3") {
-			t.Fatalf("prefetch %d: RunFrom State = %v, want p3", prefetch, rows.State())
+		if !pageStateIs(rows.PageStart(), "p3") {
+			t.Fatalf("prefetch %d: RunFrom State = %v, want p3", prefetch, rows.PageStart())
 		}
 		got = got[:0]
 		for rows.NextInto(&row) {
@@ -101,8 +101,8 @@ func TestRowsStateResume(t *testing.T) {
 		if err := rows.Close(); err != nil || len(got) != 1 || got[0] != "d" {
 			t.Fatalf("prefetch %d: resumed rows %q, %v", prefetch, got, err)
 		}
-		if !rows.State().Complete() {
-			t.Fatalf("prefetch %d: State after the last row = %v, want complete", prefetch, rows.State())
+		if !rows.PageStart().Complete() {
+			t.Fatalf("prefetch %d: State after the last row = %v, want complete", prefetch, rows.PageStart())
 		}
 		cancel()
 		_ = peers[0].Close()
@@ -129,12 +129,12 @@ func TestRunFromStartAndComplete(t *testing.T) {
 	for rows.NextInto(&row) {
 		n++
 	}
-	if err := rows.Close(); err != nil || n != 4 || !rows.State().Complete() {
-		t.Fatalf("RunFrom(start) read %d rows, %v, State %v", n, err, rows.State())
+	if err := rows.Close(); err != nil || n != 4 || !rows.PageStart().Complete() {
+		t.Fatalf("RunFrom(start) read %d rows, %v, State %v", n, err, rows.PageStart())
 	}
 	rows, err = p.RunFrom(ctx, 1, cqltype.CompletePageState(), CompiledOptions{})
-	if err != nil || rows.NextInto(&row) || !rows.State().Complete() {
-		t.Fatalf("RunFrom(complete) = %v, State %v", err, rows.State())
+	if err != nil || rows.NextInto(&row) || !rows.PageStart().Complete() {
+		t.Fatalf("RunFrom(complete) = %v, State %v", err, rows.PageStart())
 	}
 	InternalRuntimeFor(s).config.Limits.MaxPagingStateBytes = 16
 	if _, err := p.RunFrom(ctx, 1, cqltype.PageStateOwned(make([]byte, 17)), CompiledOptions{}); !errors.Is(err, cqlerr.ErrPagingStateLimit) {

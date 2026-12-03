@@ -111,15 +111,15 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// unpaged result has no next page, so a Prefetch laid under or over
 	// cql.Unpaged, the session's, a view's or the call's, is ignored.
 	PageSize int
-	// Prefetch, when set, chooses whether Rows, Each and All request the
-	// next page as soon as a page arrives (true), so they hold at most two
+	// Prefetch, when set, chooses whether Rows, Each, All and Pages request
+	// the next page as soon as a page arrives (true), so they hold at most two
 	// response pages, one of them in flight, or only when the current one
-	// is consumed (false). Unset keeps the default, true. Each and All
-	// that stop early, by the callback's error or by leaving the loop,
-	// cancel the page in flight and discard it. Elsewhere, in Exec, Apply,
-	// One, RunPage, the batch calls and streams, it is ignored, and so it
-	// is when the resolved PageSize is cql.Unpaged, which leaves no next
-	// page.
+	// is consumed (false). Unset keeps the default, true. Each, All and
+	// Pages that stop early, by the callback's error or by leaving the
+	// loop, cancel the page in flight and discard it. Elsewhere, in Exec,
+	// Apply, One, RunPage, ReadPage, the batch calls and streams, it is
+	// ignored, and so it is when the resolved PageSize is cql.Unpaged,
+	// which leaves no next page.
 	Prefetch cql.Option[bool]
 	// Idempotent, when set, replaces the statement's cql.Statement.Idempotent
 	// and the session's default idempotence

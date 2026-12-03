@@ -89,17 +89,19 @@ func (w *Worker[P, R]) All(ctx context.Context, value P, dst *R) iter.Seq2[*R, e
 
 // Run returns a cursor that fetches continuation pages as needed. Close the
 // cursor before reusing the worker. Borrowed fields expire on advancement or
-// Close unless a retained PageLease pins their page.
+// Close unless a retained PageLease pins their page. A failed Run returns
+// rows whose Err is its error and whose PageStart is the start state.
 func (w *Worker[P, R]) Run(ctx context.Context, value P) (Rows[R], error) {
 	rows, err := w.internal().Run(ctx, value)
-	return Rows[R](rows), err
+	return rowsResult(rows, err, cql.PageState{})
 }
 
 // RunPage executes one page, resuming from state. The zero cql.PageState
 // begins the first page, and a complete state returns an empty page whose State is complete,
 // without encoding value or sending a request. Page.State remains available
 // after Close; close the page before reusing w. State resumes after the whole
-// page, so read it to the end, as Prepared.RunPage describes.
+// page, so read it to the end, as Prepared.RunPage describes. A failed
+// RunPage returns a page whose Err is its error and whose State is state.
 // pageSize is this page's size: zero uses the worker's resolved page size, so
 // a page size that changes per request needs no new options. With
 // cql.Unpaged the page is the whole result: the response is bounded by the
@@ -108,10 +110,10 @@ func (w *Worker[P, R]) Run(ctx context.Context, value P) (Rows[R], error) {
 func (w *Worker[P, R]) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int) (Page[R], error) {
 	size, err := pageSize32(pageSize)
 	if err != nil {
-		return Page[R]{}, err
+		return pageResult[R](nil, err, state)
 	}
-	page, err := w.internal().RunPage(ctx, value, cql.PageState(state), size)
-	return Page[R](implSession.InternalPageHandle(page)), err
+	page, err := w.internal().RunPage(ctx, value, state, size)
+	return pageResult(page, err, state)
 }
 
 // Close stops the worker permanently and returns at once. It may be called

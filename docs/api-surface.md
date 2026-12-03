@@ -40,7 +40,7 @@ another dialect, before anything is sent. See `docs/server-differences.md`.
    callers whose position must outlive the call: a paginated endpoint that
    hands the client a cursor, or a long scan that checkpoints and resumes after
    a restart. The other shapes page under the hood; of them, `Rows` exposes
-   the state of the page it is reading (`Rows.State`), which
+   the state of the page it is reading (`Rows.PageStart`), which
    `Prepared.RunFrom`, an exception below, resumes from.
 
 ## The grid
@@ -291,8 +291,16 @@ removes boilerplate from a common call without adding a way to execute.
   no preparation; one that runs often is still prepared.
 - `Prepared.RunFrom` is the shared many-rows `Run` started at a saved page
   state instead of the first page, and takes the shared row's options form.
-  It resumes a scan from `Rows.State` or `Page.State` after an error or a
+  It resumes a scan from `Rows.PageStart` or `Page.State` after an error or a
   restart with `Run`'s prefetch, which a loop of `RunPage` calls loses.
+- `Prepared.ReadPage` is the shared pages cell, `RunPage`, filled: it fetches
+  again until it has the rows asked for or the result is complete, so the
+  short and empty pages ScyllaDB returns do not reach a paginated endpoint,
+  and it returns owned rows with nothing to close. It takes the shared row's
+  options form.
+- `Prepared.Pages` is the shared pages cell as an iterator, `RunPage` in a
+  loop with `Run`'s prefetch, for a loop that works or checkpoints page by
+  page. It takes the shared row's options form.
 
 ## Current deviations
 

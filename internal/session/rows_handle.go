@@ -99,12 +99,26 @@ func (r Rows[R]) Info() cql.Result {
 	return cql.Result{}
 }
 
-// State returns the paging state at the start of the page being read,
+// InternalFailedRows returns the handle a call that took state returns with
+// err: it has no rows, Err and Close return err, Info returns err's result,
+// and PageStart returns state, so a scan that checkpoints it resumes where
+// the failed call would have started rather than treating the scan as
+// complete.
+func InternalFailedRows[R any](err error, state cql.PageState) Rows[R] {
+	impl := new(rowsImpl[R])
+	impl.privateStorage.err = err
+	impl.privateStorage.pageState = state
+	impl.privateStorage.info = InternalExecutionErrorResult(err)
+	impl.privateStorage.closed = true
+	return newRowsHandle(impl)
+}
+
+// PageStart returns the paging state at the start of the page being read,
 // which resumes the execution at that page: the start state, or the state
 // passed to RunFrom, while the first page is read, and complete once every
 // row was read. It stays valid after an error and after Close. The zero Rows
 // returns a complete state; a stale handle returns the start state.
-func (r Rows[R]) State() cql.PageState {
+func (r Rows[R]) PageStart() cql.PageState {
 	if impl := r.live(); impl != nil {
 		return impl.State()
 	}

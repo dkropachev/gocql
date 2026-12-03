@@ -535,8 +535,8 @@ func (p *Prepared[P, R]) Run(ctx context.Context, value P, options CompiledOptio
 // RunFrom binds value and executes the statement from state, as Run does
 // from the first page: the rows start at the page state names and fetch
 // the pages after it, prefetching as Run does. It resumes a scan from
-// Rows.State or Page.State, for example after an error or a restart. A
-// complete state returns rows that have none, whose State is complete,
+// Rows.PageStart or Page.State, for example after an error or a restart. A
+// complete state returns rows that have none, whose PageStart is complete,
 // without taking a pooled query or sending a request, after the same
 // checks as RunPage makes. RunFrom is safe for concurrent use; each Rows is
 // not.

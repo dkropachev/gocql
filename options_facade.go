@@ -77,6 +77,13 @@ func pageSizeRange() error {
 	return implSession.InternalNotSent(&cql.ValidationError{Field: "pageSize", Err: errors.New("must not be negative or above cql.Unpaged")})
 }
 
+// readPageSizeRange is the error of a ReadPage row count out of range.
+//
+//go:noinline
+func readPageSizeRange() error {
+	return implSession.InternalNotSent(&cql.ValidationError{Field: "n", Err: errors.New("must be positive and at most cql.Unpaged")})
+}
+
 // tooManyStreamWorkerOptions is the error of a PreparedStream.Worker call
 // given more than one StreamOptions.
 //

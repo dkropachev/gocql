@@ -132,8 +132,11 @@ next iteration, and `break` releases the execution. An error is yielded once.
 consistency are not available; use `Each` or `Run` when they matter.
 `prepared.Run(ctx, input)` returns `Rows` for pull iteration, and
 `prepared.RunPage(ctx, input, state, pageSize)` returns one `Page` for explicit
-paging, such as a paginated endpoint that hands its client a cursor. Both hold
-one of the statement's pooled queries until closed; `Session.Close` stops
+paging, such as a paginated endpoint that hands its client a cursor;
+`prepared.ReadPage(ctx, input, state, n)` fills a page of `n` owned rows
+across the short pages ScyllaDB returns, with nothing to close, and
+`prepared.Pages(ctx, input, state)` ranges over pages with prefetch. `Rows`
+and `Page` hold one of the statement's pooled queries until closed; `Session.Close` stops
 handles still open, and a handle dropped without Close releases its query once
 collected.
 

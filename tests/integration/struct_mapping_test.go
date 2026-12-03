@@ -469,11 +469,7 @@ func TestStructMapping(t *testing.T) {
 					break
 				}
 				// Resume from a page state saved as a cursor, as a client would.
-				cursor, err := next.MarshalText()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if state, err = cql.ParsePageState(string(cursor)); err != nil {
+				if state, err = cql.ParsePageState(next.Cursor()); err != nil {
 					t.Fatal(err)
 				}
 				if pages > len(want) {

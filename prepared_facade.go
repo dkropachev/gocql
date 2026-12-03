@@ -149,42 +149,48 @@ func preparedAll[P, R any](p *Prepared[P, R], ctx context.Context, value P, dst 
 // one of the statement's pooled queries until they are closed: close them,
 // including on early termination. Session.Close stops rows still open, and
 // rows dropped without Close release their query once the garbage collector
-// finds them. Run is safe for concurrent use; each Rows is not. At most one
+// finds them. A failed Run returns rows whose Err is its error and whose
+// PageStart is the start state, not the zero Rows, whose PageStart is
+// complete. Run is safe for concurrent use; each Rows is not. At most one
 // execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) Run(ctx context.Context, value P, options ...execopt.CompiledOptions) (Rows[R], error) {
 	o, ok := oneOption(options)
 	if !ok {
-		return Rows[R]{}, tooManyOptionsUnsent()
+		return rowsResult(implSession.Rows[R]{}, tooManyOptionsUnsent(), cql.PageState{})
 	}
 	rows, err := p.internal().Run(ctx, value, o)
-	return Rows[R](rows), err
+	return rowsResult(rows, err, cql.PageState{})
 }
 
 // RunFrom returns a cursor over the rows from the page state names on, as
 // Run does from the first page: it prefetches the pages after it as Run
-// does. It resumes a scan from a state kept from Rows.State or Page.State,
-// after an error or a restart; the statement and value must be those the
-// state came from. A complete state returns rows that have none, whose State
-// is complete, without sending a request. The rows hold one of the
+// does. It resumes a scan from a state kept from Rows.PageStart or
+// Page.State, after an error or a restart; the statement and value must be
+// those the state came from. A complete state returns rows that have none,
+// whose PageStart is complete, without sending a request. A failed RunFrom
+// returns rows whose Err is its error and whose PageStart is state, so a
+// scan that checkpoints PageStart after the call resumes from state again. The rows hold one of the
 // statement's pooled queries until they are closed, as Run's do. RunFrom is
 // safe for concurrent use; each Rows is not. At most one
 // execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) RunFrom(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) (Rows[R], error) {
 	o, ok := oneOption(options)
 	if !ok {
-		return Rows[R]{}, tooManyOptionsUnsent()
+		return rowsResult(implSession.Rows[R]{}, tooManyOptionsUnsent(), state)
 	}
 	rows, err := p.internal().RunFrom(ctx, value, state, o)
-	return Rows[R](rows), err
+	return rowsResult(rows, err, state)
 }
 
 // RunPage executes one page, resuming from state, as Worker.RunPage does with
 // pageSize: zero uses the resolved page size and cql.Unpaged requests the
-// whole result. It serves stateless pagination from concurrent handlers: keep
+// whole result. ReadPage fills a page that ScyllaDB returned short, and
+// Pages iterates pages with prefetch. It serves stateless pagination from concurrent handlers: keep
 // Page.State, not the page, or its Cursor string. A complete state returns an
 // empty page whose State is complete, without sending a request, so a client
-// that sends the last cursor back reads no rows rather than an error.
-// Page.State resumes after the whole page, not after the last row read, so
+// that sends the last cursor back reads no rows rather than an error. A
+// failed RunPage returns a page whose Err is its error and whose State is
+// state. Page.State resumes after the whole page, not after the last row read, so
 // request the page size you will serve and read the page to the end; rows
 // left unread, which Page.Remaining counts, are skipped by the next page. The
 // page holds one of the statement's pooled queries until it is closed, as
@@ -193,14 +199,90 @@ func (p *Prepared[P, R]) RunFrom(ctx context.Context, value P, state cql.PageSta
 func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int, options ...execopt.CompiledOptions) (Page[R], error) {
 	size, err := pageSize32(pageSize)
 	if err != nil {
-		return Page[R]{}, err
+		return pageResult[R](nil, err, state)
 	}
 	o, ok := oneOption(options)
 	if !ok {
-		return Page[R]{}, tooManyOptionsUnsent()
+		return pageResult[R](nil, tooManyOptionsUnsent(), state)
 	}
-	page, err := p.internal().RunPage(ctx, value, cql.PageState(state), size, o)
-	return Page[R](implSession.InternalPageHandle(page)), err
+	page, err := p.internal().RunPage(ctx, value, state, size, o)
+	return pageResult(page, err, state)
+}
+
+// ReadPage reads up to n rows from state for a paginated endpoint and
+// returns them with the state after the last of them. ScyllaDB can return a
+// page shorter than requested, or empty, while more rows remain; ReadPage
+// fills the page, fetching again for the rows still missing, until it has n
+// rows or the result is complete. The server never returns more rows than a
+// request asks for, so next resumes exactly after the last row returned and
+// no row is skipped. The rows are owned copies, with borrowed fields
+// detached, and there is nothing to close. res adds up the results of every
+// fetch. Each page received counts against the session's paging history
+// limits, as for Each, so a server that keeps returning pages without
+// progress fails the call.
+//
+// A complete state returns no rows and a complete next without sending a
+// request, so a client that sends the last cursor back reads nothing. A
+// failure returns the rows of the pages read in full before it and the
+// state that fetches the failed page again, so rows and next stay
+// consistent. Hand next to the client with NextSealedCursor, which is empty
+// once next is complete:
+//
+//	state, err := cql.OpenPageState(key, r.FormValue("cursor"), uid)
+//	items, next, _, err := listItems.ReadPage(ctx, uid, state, 50)
+//	cursor := next.NextSealedCursor(key, uid)
+//
+// n must be positive and at most cql.Unpaged; any other n is rejected with a
+// cql.ValidationError whose Field is "n". ReadPage is safe for concurrent
+// use. At most one execopt.CompiledOptions may be passed.
+func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageState, n int, options ...execopt.CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error) {
+	if n <= 0 || n > cql.Unpaged {
+		err = readPageSizeRange()
+		return nil, state, implSession.InternalExecutionErrorResult(err), err
+	}
+	o, ok := oneOption(options)
+	if !ok {
+		err = tooManyOptionsUnsent()
+		return nil, state, implSession.InternalExecutionErrorResult(err), err
+	}
+	return p.internal().ReadPage(ctx, value, state, int32(n), o)
+}
+
+// Pages iterates the pages of the statement from state, each of the page
+// size the options resolve to, as RunPage returns them, for a loop that
+// works or checkpoints page by page:
+//
+//	for page, err := range listItems.Pages(ctx, v, state) {
+//		if err != nil {
+//			return page.State(), err // fetches the failed page again
+//		}
+//		for item, err := range page.All(nil) { ... }
+//		save(page.State())
+//	}
+//
+// Unlike a loop over RunPage, Pages prefetches as Run does: unless
+// execopt.Options.Prefetch is false, it requests the next page, on another
+// of the statement's pooled queries, while the loop body reads the current
+// one. Each page is closed when the loop body returns for it; its State,
+// after the whole page, stays available. A failure is yielded once, with a
+// page whose State fetches the failed page again, and ends the iteration.
+// Each page received counts against the session's paging history limits, as
+// for Each. Breaking out of the loop cancels and discards the page fetched
+// ahead. A complete state yields no page. Pages is safe for concurrent use;
+// each loop is not. At most one execopt.CompiledOptions may be passed.
+func (p *Prepared[P, R]) Pages(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) iter.Seq2[Page[R], error] {
+	return func(yield func(Page[R], error) bool) {
+		o, ok := oneOption(options)
+		if !ok {
+			yield(pageResult[R](nil, tooManyOptionsUnsent(), state))
+			return
+		}
+		for page, err := range p.internal().Pages(ctx, value, state, o) {
+			if !yield(Page[R](implSession.InternalPageHandle(page)), err) {
+				return
+			}
+		}
+	}
 }
 
 // Worker creates a reusable execution of the statement, owned by one
@@ -236,7 +318,8 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 }
 
 // With returns a view of p whose calls use defaults in place of the session
-// defaults: Exec, One, Each, All, Run, RunPage and Routing, and Worker.
+// defaults: Exec, One, Each, All, Run, RunFrom, RunPage, ReadPage, Pages and
+// Routing, and Worker.
 // Options passed to a call are laid over defaults field by field, as defaults
 // are laid over the session's defaults: each field the call's options set
 // wins, and the fields they leave unset keep the view's. A view that

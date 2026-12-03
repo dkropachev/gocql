@@ -327,9 +327,8 @@ func (p PageState) More() bool { return p.kind == 1 }
 func (p PageState) Complete() bool { return p.kind == 2 }
 
 // IsZero reports whether this is the start state, the zero PageState:
-// neither More nor Complete. A PageState holds a slice, so
-// it cannot be compared with ==. The json ",omitzero" option uses IsZero, so
-// it leaves a start cursor out.
+// neither More nor Complete. A PageState holds a slice, so it cannot be
+// compared with ==; Equal compares two states.
 func (p PageState) IsZero() bool { return p.kind == 0 }
 
 func completePageState() PageState { return PageState{kind: 2} }
@@ -346,9 +345,9 @@ func (p PageState) Format(f fmt.State, verb rune) {
 }
 
 // LogValue implements slog.LogValuer so that logging a state never shows its
-// token: log/slog prefers MarshalText, which carries the token, to Format,
-// so without it a text or JSON handler would log the cursor. It logs the
-// string Format prints, "start", "complete" or "more(<n> bytes)".
+// token and reads the same in every handler, which would otherwise print it
+// with %+v or as an empty JSON object. It logs the string Format prints,
+// "start", "complete" or "more(<n> bytes)".
 func (p PageState) LogValue() slog.Value { return slog.StringValue(p.hidden()) }
 
 // hidden is the form Format and LogValue print, without the token.
@@ -363,67 +362,68 @@ func (p PageState) hidden() string {
 	}
 }
 
-// MarshalBinary encodes the whole state, start and completion included. The
-// start state encodes as empty, so an absent cursor starts paging; any other
-// state is one byte for its kind, then a continuation's token. UnmarshalBinary
-// reads it back. The encoding carries the token, so it needs the same care
-// before it reaches an untrusted client.
-func (p PageState) MarshalBinary() ([]byte, error) {
+// appendBinary appends the whole state to b, start and completion included:
+// nothing for the start state, so an absent cursor starts paging, and
+// otherwise one byte for its kind, then a continuation's token. parseBinary
+// reads it back. Cursor and SealedCursor encode it.
+func (p PageState) appendBinary(b []byte) []byte {
 	if p.kind == 0 {
-		return []byte{}, nil
+		return b
 	}
-	b := make([]byte, 1, 1+len(p.token))
-	b[0] = p.kind
+	b = append(b, p.kind)
 	if p.kind == 1 {
 		b = append(b, p.token...)
 	}
-	return b, nil
+	return b
 }
 
-// UnmarshalBinary decodes a state MarshalBinary encoded, copying its token:
+// parseBinary decodes a state appendBinary encoded, copying its token:
 // empty input is the start state. Any other input is rejected with a
 // ValidationError.
-func (p *PageState) UnmarshalBinary(data []byte) error {
+func parseBinary(data []byte) (PageState, error) {
 	switch {
 	case len(data) == 0:
-		*p = PageState{}
+		return PageState{}, nil
 	case data[0] == 1:
-		*p = pageStateFromToken(data[1:])
+		return pageStateFromToken(data[1:]), nil
 	case data[0] == 2 && len(data) == 1:
-		*p = completePageState()
+		return completePageState(), nil
 	case data[0] == 2:
-		return typeValidation("page state", "token after a complete state")
+		return PageState{}, typeValidation("page state", "token after a complete state")
 	default:
-		return typeValidation("page state", "unknown kind %d", data[0])
+		return PageState{}, typeValidation("page state", "unknown kind %d", data[0])
 	}
-	return nil
 }
 
-// MarshalText encodes the state as the unpadded URL-safe base64 of its
-// MarshalBinary encoding, fit for a URL or JSON cursor. The start state
-// encodes as empty text.
-func (p PageState) MarshalText() ([]byte, error) {
-	b, _ := p.MarshalBinary()
-	return base64.RawURLEncoding.AppendEncode(nil, b), nil
-}
-
-// Cursor returns the state as an opaque string, the MarshalText form, which
-// ParsePageState reads back: the start state is the empty string, and a
+// Cursor returns the state as an opaque string, which ParsePageState reads
+// back: the unpadded URL-safe base64 of one byte for the state's kind, then
+// a continuation's token. The start state is the empty string, and a
 // complete state round-trips as complete, so a client that sends it back
 // gets an empty, complete page from RunPage. The cursor carries the server's
-// token: hand an untrusted client SealedCursor instead.
+// token: hand an untrusted client SealedCursor instead. PageState has no
+// MarshalText, so encoding/json does not write the token of a PageState
+// field by itself: put the cursor of your choice in a string field.
 func (p PageState) Cursor() string {
-	text, _ := p.MarshalText()
-	return string(text)
+	return base64.RawURLEncoding.EncodeToString(p.appendBinary(nil))
 }
 
-// UnmarshalText decodes a state MarshalText encoded. Empty text is the start
-// state, so a request without a cursor starts paging. Any other input is
-// rejected with a ValidationError.
-func (p *PageState) UnmarshalText(text []byte) error {
-	b, err := base64.RawURLEncoding.AppendDecode(nil, text)
-	if err != nil {
-		return &ValidationError{Field: "page state", Err: err}
+// NextCursor returns Cursor when the state has a next page, and the empty
+// string otherwise, so that an endpoint hands out a cursor only when there
+// is more to read: a complete state, whose cursor would cost the client an
+// empty round trip, and the start state both return "". The empty string
+// parses back to the start state, so the client must take "" to mean that
+// paging ended, not send it back. NextSealedCursor is its sealed form.
+func (p PageState) NextCursor() string {
+	if !p.More() {
+		return ""
 	}
-	return p.UnmarshalBinary(b)
+	return p.Cursor()
+}
+
+// Equal reports whether p and q are the same state: both the start, both
+// complete, or continuations with the same token. A PageState holds a slice,
+// so it cannot be compared with ==. A scan that checkpoints once per page
+// compares the state of its rows with the last one it saved.
+func (p PageState) Equal(q PageState) bool {
+	return p.kind == q.kind && bytes.Equal(p.token, q.token)
 }
