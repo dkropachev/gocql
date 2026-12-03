@@ -85,8 +85,8 @@ func TestWithoutSession(t *testing.T) {
 	if _, ok := routing.HostPlan(nil).Next(); ok {
 		t.Error("HostPlan found a route without a session")
 	}
-	if _, err := routing.PlanFor(p, routing.Info{}, nil); err == nil {
-		t.Error("PlanFor succeeded without a session")
+	if _, err := routing.RoutesFor(p, routing.Info{}, nil); err == nil {
+		t.Error("RoutesFor succeeded without a session")
 	}
 	if _, ok := routing.RouteTo(nil, metadata.Target{HostID: cql.UUID{1}}); ok {
 		t.Error("RouteTo found a route without a session")

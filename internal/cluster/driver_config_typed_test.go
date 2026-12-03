@@ -94,6 +94,31 @@ func TestDriverConfigTypedReport(t *testing.T) {
 		}
 	})
 
+	t.Run("SocketReportsConfiguredValues", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			noDelay   bool
+			keepalive time.Duration
+		}{
+			{"BothOff", false, 0},
+			{"NagleOffKeepaliveOn", true, 20 * time.Second},
+			{"NagleOnKeepaliveOn", false, time.Second},
+			{"NoDelayKeepaliveOff", true, 0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				typed := settings.DefaultConfig("127.0.0.1")
+				typed.NoDelay, typed.SocketKeepalive = tc.noDelay, tc.keepalive
+				conn := typed.Connectivity()
+				// The legacy settings always say keep-alive on and no-delay on;
+				// the typed configuration must win.
+				got := buildConnectionReport(InternalNewClusterSettings("127.0.0.1"), &conn).Socket
+				if got.TCPNoDelay != tc.noDelay || got.KeepAlive != (tc.keepalive > 0) {
+					t.Fatalf("socket = %+v, want no-delay %v keep-alive %v", got, tc.noDelay, tc.keepalive > 0)
+				}
+			})
+		}
+	})
+
 	t.Run("OrphanBound", func(t *testing.T) {
 		cfg := InternalNewClusterSettings("127.0.0.1")
 		if got := buildConnectionReport(cfg, nil).Requests.Orphaned; got == nil || got.Max != transport.InternalDefaultOrphanBudget {

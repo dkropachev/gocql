@@ -366,7 +366,7 @@ func (p *Prepared[P, R]) Routing(value P, options CompiledOptions) (routing2.Inf
 }
 
 // Plan returns the routes an execution of the statement with value and
-// options would try, in order, as routing.PlanFor builds them, under the
+// options would try, in order, as routing.RoutesFor builds them, under the
 // routing policy the execution would use: the call's, else the view's
 // defaults', else the session's. A request that pins a host follows that
 // host alone.

@@ -12,19 +12,20 @@ import (
 	"github.com/scylladb/gocql/v2/internal/paging"
 )
 
-// ReadPage reads up to n rows of the statement from state, fetching pages of
-// n rows less those already read until it has n rows or the result is
-// complete, so that the short and empty pages ScyllaDB returns are filled.
+// ReadPage reads up to pageSize rows of the statement from state, fetching
+// pages of pageSize rows less those already read until it has pageSize rows
+// or the result is complete, so that the short and empty pages ScyllaDB
+// returns are filled.
 // The rows are owned copies. next resumes after the last row returned. A
 // failure returns the rows of the pages read in full before it, with the
 // state that fetches the failed page again, so that rows and next stay
 // consistent. Each page received is checked against the session's paging
-// history limits, as Each checks it. n must be positive.
-func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageState, n int32, options CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error) {
+// history limits, as Each checks it. pageSize must be positive.
+func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageState, pageSize int32, options CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error) {
 	var history paging.InternalPagingHistory
 	first, tracked := true, false
 	for {
-		page, err := p.RunPage(ctx, value, state, n-int32(len(rows)), options)
+		page, err := p.RunPage(ctx, value, state, pageSize-int32(len(rows)), options)
 		if err != nil {
 			mergeReadResult(&res, InternalExecutionErrorResult(err), first)
 			return rows, state, res, err
@@ -43,7 +44,7 @@ func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageSt
 			rows = append(rows, *row)
 		}
 		next = page.State()
-		if !next.More() || len(rows) >= int(n) {
+		if !next.More() || len(rows) >= int(pageSize) {
 			return rows, next, res, nil
 		}
 		if !tracked {

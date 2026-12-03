@@ -47,7 +47,7 @@ package gocql
 		gocql.Prepared method (*T) One(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error)
 		gocql.Prepared method (*T) Pages(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) iter.Seq2[gocql.Page[R], error]
 		gocql.Prepared method (*T) Plan(value P, options ...execopt.CompiledOptions) ([]metadata.Route, error)
-		gocql.Prepared method (*T) ReadPage(ctx context.Context, value P, state cql.PageState, n int, options ...execopt.CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error)
+		gocql.Prepared method (*T) ReadPage(ctx context.Context, value P, state cql.PageState, pageSize int, options ...execopt.CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error)
 		gocql.Prepared method (*T) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error)
 		gocql.Prepared method (*T) Run(ctx context.Context, value P, options ...execopt.CompiledOptions) (gocql.Rows[R], error)
 		gocql.Prepared method (*T) RunFrom(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) (gocql.Rows[R], error)
@@ -2223,7 +2223,6 @@ package routing
 		routing.PartitionKey method (T) WriteTo(w io.Writer) (int64, error)
 	type routing.Plan interface
 		routing.Plan method Next() (metadata.Route, bool)
-	func routing.PlanFor(p routing.Policy, info routing.Info, snapshot *metadata.Snapshot) ([]metadata.Route, error)
 	type routing.PlanFunc func(routing.Info, *metadata.Snapshot) routing.Plan
 		routing.PlanFunc method (T) Fallback(info routing.Info, snapshot *metadata.Snapshot) routing.Plan
 		routing.PlanFunc method (T) Pick(routing.Info, *metadata.Snapshot) (metadata.Route, bool)
@@ -2244,6 +2243,7 @@ package routing
 	func routing.ReplicaRoutes(info routing.Info, snapshot *metadata.Snapshot) iter.Seq[metadata.Route]
 	func routing.RouteTo(snapshot *metadata.Snapshot, target metadata.Target) (metadata.Route, bool)
 	func routing.Routes(plan routing.Plan) iter.Seq[metadata.Route]
+	func routing.RoutesFor(p routing.Policy, info routing.Info, snapshot *metadata.Snapshot) ([]metadata.Route, error)
 	func routing.SingleTarget(target metadata.Target) *routing.Builtin
 	type routing.TokenPartitioner interface
 		routing.TokenPartitioner method Token(routing.PartitionKey) (int64, error)

@@ -32,7 +32,7 @@ func TestRouteUsable(t *testing.T) {
 	}
 	builtin := routing.NewPolicy(routing.Options{})
 	policy := routing.PlanFunc(func(info routing.Info, m *metadata.Snapshot) routing.Plan {
-		routes, err := routing.PlanFor(builtin, info, m)
+		routes, err := routing.RoutesFor(builtin, info, m)
 		if err != nil {
 			t.Error(err)
 		}
@@ -99,11 +99,11 @@ func (pickHost) Pick(_ routing.Info, m *metadata.Snapshot) (metadata.Route, bool
 	return routing.RouteTo(m, metadata.Target{HostID: cql.UUID{15: 2}})
 }
 
-// TestPlan checks that routing.PlanFor follows a session's order: Validate, Pick, then
+// TestPlan checks that routing.RoutesFor follows a session's order: Validate, Pick, then
 // Fallback without the picked route, and a pinned host alone.
 func TestPlan(t *testing.T) {
 	m := mustSnapshot(t, cluster())
-	routes, err := routing.PlanFor(pickHost{routing.NewPolicy(routing.Options{})}, info, m)
+	routes, err := routing.RoutesFor(pickHost{routing.NewPolicy(routing.Options{})}, info, m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,19 +118,19 @@ func TestPlan(t *testing.T) {
 	c := cluster()
 	c.LocalDatacenter = "x"
 	missing := mustSnapshot(t, c)
-	if _, err := routing.PlanFor(routing.NewPolicy(routing.Options{}), info, missing); err == nil {
+	if _, err := routing.RoutesFor(routing.NewPolicy(routing.Options{}), info, missing); err == nil {
 		t.Fatal("Plan of a policy that fails Validate succeeded")
 	}
 	// A pinned request skips the policy, its Validate included.
 	pinned := info
 	pinned.Target = cql.Some(metadata.Target{HostID: cql.UUID{15: 3}})
-	routes, err = routing.PlanFor(routing.NewPolicy(routing.Options{}), pinned, missing)
+	routes, err = routing.RoutesFor(routing.NewPolicy(routing.Options{}), pinned, missing)
 	if err != nil || len(routes) != 1 || routes[0].HostID()[15] != 3 {
 		t.Fatalf("Plan of a pinned request = %v, %v; want host 3 alone", routes, err)
 	}
 	var invalid *cql.ValidationError
-	if _, err := routing.PlanFor(nil, info, m); !errors.As(err, &invalid) || invalid.Field != "PlanFor.p" {
-		t.Fatalf("Plan of a nil policy = %v, want a cql.ValidationError of PlanFor.p", err)
+	if _, err := routing.RoutesFor(nil, info, m); !errors.As(err, &invalid) || invalid.Field != "RoutesFor.p" {
+		t.Fatalf("Plan of a nil policy = %v, want a cql.ValidationError of RoutesFor.p", err)
 	}
 }
 

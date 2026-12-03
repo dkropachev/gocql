@@ -2001,3 +2001,20 @@ earlier pass and give the new argument.
 | The heartbeat errors named only `WithHeartbeat`. | They name `Heartbeat.Interval` and `Heartbeat.Timeout`, as the other group setters name their fields. |
 | `retry.Backoff{Min: 5s}` with `Max` zero was said to use the default `Max` of 2s and wait a constant delay. | Not a code change: the cap was already the larger of the default and `Min`, so the delay is `Min` every time, as for `endpoint.Backoff`. The `Max` docs say so and tests pin it (`TestBackoffZeroMaxAboveDefault`). |
 | `observe.RetryEvent` embeds `retry.Attempt`, so `Kind` and `ExecutionStatus` are methods where the other events have fields. | Documented on `RetryEvent`; no field change. |
+
+## Twenty-second review pass (2026-12-03): stale leftovers
+
+| Finding | Change |
+|---|---|
+| `docs/source/connecting/index.md` named a nil `Retry` in `execopt.Options`; the field is `RetryPolicy`. `server-differences.md` said `cqlerr.KindOf(err)` "reports rate limited". | Both name the real identifiers: `RetryPolicy`, and `cqlerr.KindRateLimited` (`"rate_limited"`). No other stale `Options.Retry`, `Options.Speculation` or socket-option names remain in `docs/`, `README.md`, `doc.go` or `examples/`. |
+| The driver-config report's legacy `buildSocketReport` comment said keep-alive cannot be disabled, and nothing said which report a session gets. | Every session built from a `config.Config` has a typed configuration, whose report (`buildTypedSocketReport`) already gives the configured `Socket.Nagle` and `Socket.Keepalive`; the legacy report is the fallback for internal callers and its comment now says so. A test pins that the typed values win over the legacy ones. |
+| `Worker` and `Prepared.Worker` said "options are fixed" and did not say that `Worker` has no `RunFrom`, `ReadPage` or `Pages`. | They say the options are the view's defaults when the worker was created and point to `Prepared` for resuming and the paging helpers. |
+| The `Collect` warning about a non-nil `dst` sat mid-paragraph. | It opens with "WARNING" and says exactly what is returned: the rows before the shared one, whose borrowed fields may already be overwritten. No API change. |
+
+## Twenty-second review pass (2026-12-03): leftovers
+
+| Finding | Change |
+|---|---|
+| `Prepared.ReadPage` named its row count `n`, where `RunPage` and `Worker.RunPage` name theirs `pageSize`. | Renamed `pageSize`, in the facade, the internal implementation and the guides. A count out of range is a `ValidationError` whose `Field` is `"pageSize"` (was `"n"`). The doc says `pageSize` must be positive, unlike `RunPage`'s zero. `Worker` and `PreparedStream` have no `ReadPage`. |
+| `routing.PlanFor` returned `[]metadata.Route`, though the `*Plan` builders (`HostPlan`, `ReplicaPlan`, `RouteTo`) return a `routing.Plan`. **Breaking.** | Renamed `routing.RoutesFor`, beside `ReplicaRoutes`; the `ValidationError` field is `"RoutesFor.p"`. The `Prepared.Plan` doc, the load balancing guide, package layout, API spec and tests follow. |
+| `event.Event` declares `Kind`, its discriminator, late. | Not moved: putting `Kind` first adds padding that `fieldalignment` rejects (288 bytes against 280). The `Event` doc names `Kind` as the discriminator instead. `Incomplete` already sits beside `Kind` after `Generation`, as the smallest layout needs. |

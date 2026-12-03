@@ -14,7 +14,7 @@
 // A program that imports it links the engine behind the built-in policies,
 // so a routing.NewPolicy or routing.SingleTarget policy routes over its
 // snapshots as it would in a session, and so do routing.HostPlan,
-// routing.ReplicaPlan and routing.ReplicaRoutes, and routing.PlanFor
+// routing.ReplicaPlan and routing.ReplicaRoutes, and routing.RoutesFor
 // returns the routes a session would try for a request under a policy.
 //
 // A snapshot's routes have no connection pool. Their metadata.Route.Usable

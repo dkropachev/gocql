@@ -898,10 +898,10 @@ func (p *Prepared[P, R]) All(context.Context, P, *R, ...execopt.CompiledOptions)
 func (p *Prepared[P, R]) Run(context.Context, P, ...execopt.CompiledOptions) (Rows[R], error)                // holds a pooled query until closed
 func (p *Prepared[P, R]) RunPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) (Page[R], error) // 0..cql.Unpaged
 func (p *Prepared[P, R]) RunFrom(context.Context, P, cql.PageState, ...execopt.CompiledOptions) (Rows[R], error) // Run from a saved state, with prefetch
-func (p *Prepared[P, R]) ReadPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) ([]R, cql.PageState, Result, error) // up to n owned rows across short pages
+func (p *Prepared[P, R]) ReadPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) ([]R, cql.PageState, Result, error) // up to pageSize owned rows across short pages
 func (p *Prepared[P, R]) Pages(context.Context, P, cql.PageState, ...execopt.CompiledOptions) iter.Seq2[Page[R], error] // RunPage loop with prefetch
 func (p *Prepared[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error)
-func (p *Prepared[P, R]) Plan(P, ...execopt.CompiledOptions) ([]metadata.Route, error) // routing.PlanFor of Routing under the call's, view's or session's policy
+func (p *Prepared[P, R]) Plan(P, ...execopt.CompiledOptions) ([]metadata.Route, error) // routing.RoutesFor of Routing under the call's, view's or session's policy
 func (p *Prepared[P, R]) With(execopt.Options) *Prepared[P, R] // a view with its own defaults, compiled on p's session (error via Err), sharing the preparation and pool; call options are laid over them field by field
 func (p *Prepared[P, R]) Err() error // the cql.ValidationError every call of a view whose defaults cannot run fails with, or nil
 
@@ -1731,7 +1731,7 @@ func PlanOf(routes ...metadata.Route) Plan                         // a plan of 
 func HostPlan(*metadata.Snapshot) Plan                             // every host once, to any shard, lazily, from a host that rotates per call; filtered-out and down hosts included
 func ReplicaPlan(Info, *metadata.Snapshot) Plan                    // Info's replicas, lazily, from the snapshot's own placement, in placement order
 func ReplicaRoutes(Info, *metadata.Snapshot) iter.Seq[metadata.Route] // ReplicaPlan's routes, allocation-free, for Pick
-func PlanFor(Policy, Info, *metadata.Snapshot) ([]metadata.Route, error) // the routes a session tries: Validate, Pick, Fallback, de-duplicated; pins honoured
+func RoutesFor(Policy, Info, *metadata.Snapshot) ([]metadata.Route, error) // the routes a session tries: Validate, Pick, Fallback, de-duplicated; pins honoured
 func RouteTo(*metadata.Snapshot, metadata.Target) (metadata.Route, bool) // false: no such host; AnyShardFallback: a missing shard routes to any
 func FilterPlan(Plan, keep func(metadata.Route) bool) Plan         // lazy
 func ConcatPlans(plans ...Plan) Plan                               // each plan in turn, lazily, skipping repeated routes

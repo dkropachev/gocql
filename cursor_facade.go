@@ -327,17 +327,20 @@ func (r *RowStream[R]) OutputStarted() bool {
 // Prepared.All, Rows.All or Page.All, and its execution is released when
 // Collect returns.
 //
-// Pass a nil dst to that All, so that each yielded row is an owned copy:
-// with a dst, every row is decoded into dst and its borrowed fields, such as
-// cql.Text and cql.Bytes values, and slices it reused, alias the response or
-// the next row, so the collected rows would share storage. Collect detects
-// that case, a row yielded through the same pointer as the row before it,
-// and stops there with a cql.ValidationError for "dst", returning the rows
-// read before it. A result of one row has no row before it to compare, so a
-// shared dst is not detected there: the one collected row still aliases the
-// response, which the call releases when Collect returns. Collect does not apply to RowStream.All, which always
-// decodes into the caller's storage: copy what each row needs inside the
-// loop instead.
+// WARNING: pass a nil dst to that All. With a non-nil dst, every row is
+// decoded into dst, the same pointer each time, and its borrowed fields, such
+// as cql.Text and cql.Bytes values, and slices it reused, alias the response
+// or the next row, so collected rows would share storage. Collect detects a
+// row yielded through the same pointer as the row before it and stops there
+// with a cql.ValidationError for "dst". It returns only the rows before that
+// one, so a result of two rows with a dst yields one row and the error, and
+// even that row's borrowed fields may already have been overwritten by the
+// row that triggered the error. A result of one row has no row before it to
+// compare, so there the shared dst is not detected: the one collected row
+// still aliases the response, which the call releases when Collect returns.
+//
+// Collect does not apply to RowStream.All, which always decodes into the
+// caller's storage: copy what each row needs inside the loop instead.
 //
 //	users, err := gocql.Collect(listUsers.All(ctx, cql.NoParams, nil))
 func Collect[R any](seq iter.Seq2[*R, error]) ([]R, error) {

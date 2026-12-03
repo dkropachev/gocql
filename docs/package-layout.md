@@ -259,7 +259,7 @@ documented methods.
   `observe.Hooks.Attempt` hook takes with it and `AttemptEvent` embeds, the built-in policy
   constructors (`NewPolicy`, `SingleTarget`) and the `*Builtin` they return,
   and the functions a custom policy picks with (`PlanOf`, `HostPlan`,
-  `ReplicaPlan`, `FilterHosts`, `PlanFor`, the `Funcs` and `PlanFunc` adapters, and
+  `ReplicaPlan`, `FilterHosts`, `RoutesFor`, the `Funcs` and `PlanFunc` adapters, and
   `Forward`, which a wrapper embeds to forward the optional interfaces). The built-in policies are the session's: `NewPolicy`
   returns a `*Builtin` that builds the session's policy on first use, and
   invalid options fail `config.Builder.Build`, `Session.CompileOptions`

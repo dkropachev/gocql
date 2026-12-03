@@ -224,11 +224,11 @@ func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageSta
 	return pageResult(page, err, state)
 }
 
-// ReadPage reads up to n rows from state for a paginated endpoint and
+// ReadPage reads up to pageSize rows from state for a paginated endpoint and
 // returns them with the state after the last of them. ScyllaDB can return a
 // page shorter than requested, or empty, while more rows remain; ReadPage
-// fills the page, fetching again for the rows still missing, until it has n
-// rows or the result is complete. The server never returns more rows than a
+// fills the page, fetching again for the rows still missing, until it has
+// pageSize rows or the result is complete. The server never returns more rows than a
 // request asks for, so next resumes exactly after the last row returned and
 // no row is skipped. The rows are owned copies, with borrowed fields
 // detached, and there is nothing to close. res adds up the results of every
@@ -247,11 +247,12 @@ func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageSta
 //	items, next, _, err := listItems.ReadPage(ctx, uid, state, 50)
 //	cursor := next.NextSealedCursor(key, uid)
 //
-// n must be positive and at most cql.Unpaged; any other n is rejected with a
-// cql.ValidationError whose Field is "n". ReadPage is safe for concurrent
+// Unlike RunPage's, pageSize must be positive, since zero would mean no rows
+// and cql.Unpaged is the most it may be; any other pageSize is rejected with a
+// cql.ValidationError whose Field is "pageSize". ReadPage is safe for concurrent
 // use. At most one execopt.CompiledOptions may be passed.
-func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageState, n int, options ...execopt.CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error) {
-	if n <= 0 || n > cql.Unpaged {
+func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageState, pageSize int, options ...execopt.CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error) {
+	if pageSize <= 0 || pageSize > cql.Unpaged {
 		err = readPageSizeRange()
 		return nil, state, implSession.InternalExecutionErrorResult(err), err
 	}
@@ -260,7 +261,7 @@ func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageSt
 		err = tooManyOptionsUnsent()
 		return nil, state, implSession.InternalExecutionErrorResult(err), err
 	}
-	return p.internal().ReadPage(ctx, value, state, int32(n), o)
+	return p.internal().ReadPage(ctx, value, state, int32(pageSize), o)
 }
 
 // Pages iterates the pages of the statement from state, each of the page
@@ -301,9 +302,11 @@ func (p *Prepared[P, R]) Pages(ctx context.Context, value P, state cql.PageState
 }
 
 // Worker creates a reusable execution of the statement, owned by one
-// goroutine, with fixed options. It also provides cursors and explicit
-// paging. Close it when the goroutine is done with it. Its options are the
-// defaults of a view made by With, or else the session defaults: write
+// goroutine. It provides Run and RunPage, but not RunFrom, ReadPage or Pages:
+// use Prepared for resuming from a page state and for those paging helpers.
+// Close it when the goroutine is done with it. Its options are the defaults of
+// the view, as made by With, or else the session defaults, as they were when
+// Worker was called: write
 // p.With(options).Worker() for a worker with options of its own. A view
 // whose defaults cannot run, such as defaults that speculate a statement
 // that cannot, fails Worker with its cql.ValidationError, the error Err
@@ -333,7 +336,7 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 }
 
 // Plan returns the routes, in order, that an execution of the statement
-// with value and options would try, without executing it: routing.PlanFor
+// with value and options would try, without executing it: routing.RoutesFor
 // of what Routing reports, under the routing policy the execution would
 // use, the options' execopt.Options.RoutingPolicy, else the view's defaults', else
 // the session's, over the session's current metadata.Snapshot. A request
