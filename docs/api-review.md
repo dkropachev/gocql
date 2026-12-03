@@ -2030,6 +2030,12 @@ earlier pass and give the new argument.
 | The typed driver-config test named its Nagle-on case `BothOff`, beside names that read the setting as Nagle. | `NagleOnKeepaliveOff` and `NagleOffKeepaliveOff`. |
 | `retry.FixedSpeculation.Validate` is promoted to a type that embeds it, so a policy with its own `Delay` and a zero embedded `After` fails validation. | Documented on the type and on `Validate`; no behavior change. |
 
+## Twenty-second review pass (2026-12-03): cycles on #181
+
+| Finding | Change |
+|---|---|
+| #181 normalised table flags in `Equal`, `SameSchema` and `Diff` but tested three flag values only, and the `TableFlags` doc did not say the comparison normalises. | `TestTableFlagsNormalizedAllCombinations` checks all 256 x 256 flag pairs for `Equal`, `SameSchema` and `Diff` against an independent oracle; the `TableFlags` doc states the normalisation. No API change. |
+
 ## Twenty-second review pass (2026-12-03): cycles on #180
 
 | Finding | Change |
@@ -2044,3 +2050,10 @@ earlier pass and give the new argument.
 | `WithReconnect` or `WithConnectRetry` with a nil `*endpoint.Backoff` panicked in `Build`: the new value-receiver `Validate` (and the `Delay(1)` probe) ran on a nil pointer. | `Build` fails with a `cql.ValidationError` of `Field` `"WithReconnect"` or `"WithConnectRetry"`; both docs say so, and a test pins it. |
 | `Config.String`'s `retry=`, `speculation=` and `routing=` fields, the `Heartbeat.Timeout` message and a pointer `FixedSpeculation` in `CompileOptions` had no test, nor did the documented promotion of `FixedSpeculation.Validate` to a type that embeds it. | Tests for each. |
 | The `cql.Validator` doc and the feature spec did not list `endpoint.Backoff` and `retry.FixedSpeculation`, nor the `"SpeculationPolicy"` and `"WithDefaults.SpeculationPolicy"` Fields. | Both name them. |
+
+## Twenty-second review pass (2026-12-03): cycles on #184
+
+| Finding | Change |
+|---|---|
+| The `ReadPage` rename left over-long lines in the facade doc, `doc.go` and the paging guide. | The lines are re-wrapped. |
+| `TestReadPage` checked the `"pageSize"` `Field` of a count out of range but not that the call is not executed, and its loop variable and the `routingtest` `TestPlan` messages still said `n` and `Plan`. | It asserts `cqlerr.NotExecuted`; the names and messages say `pageSize` and `RoutesFor`. |

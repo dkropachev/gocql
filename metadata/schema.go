@@ -285,6 +285,10 @@ type Table struct {
 // table that is not dense, whose schema columns no CREATE TABLE statement
 // recreates. A static compact table without counters reports no flags at
 // all, so it loads as the zero TableFlags and ToCQL cannot tell it apart.
+//
+// Table.Equal, Table.SameSchema and Diff compare flags after setting
+// TableCompound on flags that do not describe compact storage, so a table
+// with the zero Flags equals the same table with TableCompound.
 type TableFlags uint8
 
 const (

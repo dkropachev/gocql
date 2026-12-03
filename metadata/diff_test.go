@@ -189,3 +189,31 @@ func TestTableFlagsNormalized(t *testing.T) {
 		t.Error("dense and dense|compound compare Equal")
 	}
 }
+
+// TestTableFlagsNormalizedAllCombinations checks Equal, SameSchema and Diff
+// over every pair of flag values against an independent oracle: two flag
+// sets compare equal when they are identical, or when neither describes
+// compact storage and they differ at most in TableCompound.
+func TestTableFlagsNormalizedAllCombinations(t *testing.T) {
+	const all = 1 << 8
+	noCompact := func(f metadata.TableFlags) bool {
+		return f == 0 || (f.Has(metadata.TableCompound) && !f.Has(metadata.TableDense))
+	}
+	for a := 0; a < all; a++ {
+		for b := 0; b < all; b++ {
+			fa, fb := metadata.TableFlags(a), metadata.TableFlags(b)
+			want := fa == fb || (noCompact(fa) && noCompact(fb) && fa|metadata.TableCompound == fb|metadata.TableCompound)
+			x, y := diffKeyspace("ks"), diffKeyspace("ks")
+			x.Tables["events"].Flags, y.Tables["events"].Flags = fa, fb
+			if got := x.Tables["events"].Equal(y.Tables["events"]); got != want {
+				t.Fatalf("Equal(%v, %v) = %v, want %v", fa, fb, got, want)
+			}
+			if got := x.Tables["events"].SameSchema(y.Tables["events"]); got != want {
+				t.Fatalf("SameSchema(%v, %v) = %v, want %v", fa, fb, got, want)
+			}
+			if got := len(metadata.Diff(x, y, metadata.DiffOptions{})) == 0; got != want {
+				t.Fatalf("Diff(%v, %v) empty = %v, want %v", fa, fb, got, want)
+			}
+		}
+	}
+}
