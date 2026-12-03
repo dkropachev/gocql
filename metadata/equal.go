@@ -178,6 +178,15 @@ func (t *Type) Equal(other *Type) bool {
 	return t.sameType(other, true)
 }
 
+// SameSchema reports whether t and other describe the same user-defined
+// type structure, as Equal does, but for Type.Keyspace, the name of the
+// keyspace that holds the type, which it ignores, so that a type matches
+// the same type in a keyspace of another name, such as a staging copy. Two
+// nil types are the same, and nil never matches non-nil.
+func (t *Type) SameSchema(other *Type) bool {
+	return t.sameType(other, false)
+}
+
 // sameType compares t and other as Equal does, leaving out their keyspaces'
 // names unless keyspace is set.
 func (t *Type) sameType(other *Type, keyspace bool) bool {
@@ -197,6 +206,15 @@ func (t *Type) sameType(other *Type, keyspace bool) bool {
 // functions are equal, and nil never equals non-nil.
 func (f *Function) Equal(other *Function) bool {
 	return f.sameFunction(other, true)
+}
+
+// SameSchema reports whether f and other describe the same user-defined
+// function, as Equal does, but for Function.Keyspace, the name of the
+// keyspace that holds the function, which it ignores, so that a function
+// matches the same function in a keyspace of another name. Two nil
+// functions are the same, and nil never matches non-nil.
+func (f *Function) SameSchema(other *Function) bool {
+	return f.sameFunction(other, false)
 }
 
 // sameFunction compares f and other as Equal does, leaving out their
@@ -223,6 +241,15 @@ func (f *Function) sameFunction(other *Function, keyspace bool) bool {
 // non-nil.
 func (a *Aggregate) Equal(other *Aggregate) bool {
 	return a.sameAggregate(other, true)
+}
+
+// SameSchema reports whether a and other describe the same user-defined
+// aggregate, as Equal does, but for the names of the keyspaces that hold
+// the aggregate and its state and final functions, which it ignores, so
+// that an aggregate matches the same aggregate in a keyspace of another
+// name. Two nil aggregates are the same, and nil never matches non-nil.
+func (a *Aggregate) SameSchema(other *Aggregate) bool {
+	return a.sameAggregate(other, false)
 }
 
 // sameAggregate compares a and other as Equal does, leaving out their

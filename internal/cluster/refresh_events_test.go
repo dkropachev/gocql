@@ -60,8 +60,8 @@ func TestRefreshEvents(t *testing.T) {
 	got := drain(sub)
 	want := []event.Event{
 		{Kind: event.KindSchema, Change: event.ChangeSchemaRefreshed, Keyspace: "changed", Generation: 2},
-		{Kind: event.KindSchema, Change: event.ChangeCreated, ObjectKind: event.ObjectKeyspace, Keyspace: "created", Generation: 2},
-		{Kind: event.KindSchema, Change: event.ChangeDropped, ObjectKind: event.ObjectKeyspace, Keyspace: "dropped", Generation: 2},
+		{Kind: event.KindSchema, Change: event.ChangeCreated, ObjectKind: metadata.ObjectKeyspace, Keyspace: "created", Generation: 2},
+		{Kind: event.KindSchema, Change: event.ChangeDropped, ObjectKind: metadata.ObjectKeyspace, Keyspace: "dropped", Generation: 2},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("events %v, want %v", got, want)

@@ -362,7 +362,7 @@ func (s *Core) publishV2TopologyEvents(prev *routing.MetadataSnapshot) {
 
 // topologyEvent is the Topology event of change of host.
 func topologyEvent(change event.Change, host metadata.HostSnapshot, generation uint64) event.Event {
-	return event.Event{Kind: event.KindTopology, Change: change, Address: host.RPCAddress, HostID: host.HostID, Datacenter: host.Datacenter, Rack: host.Rack, Generation: generation}
+	return event.Event{Kind: event.KindTopology, Change: change, Node: host.Node, ServerAddress: host.RPCAddress, Generation: generation}
 }
 
 // noteServerTopology records the host of a server NEW_NODE or REMOVED_NODE
@@ -407,38 +407,38 @@ func (s *Core) publishV2EventMode(source oldevents.Event, invalidate, deliver bo
 	case *oldevents.TopologyChangeEvent:
 		e.Kind = event.KindTopology
 		e.Change = event.Change(v.Change)
-		e.Address = eventV2Address(v.Host, v.Port)
+		e.ServerAddress = eventV2Address(v.Host, v.Port)
 	case *oldevents.StatusChangeEvent:
 		e.Kind = event.KindStatus
 		e.Change = event.Change(v.Change)
-		e.Address = eventV2Address(v.Host, v.Port)
+		e.ServerAddress = eventV2Address(v.Host, v.Port)
 	case *oldevents.SchemaChangeKeyspaceEvent:
 		e.Kind = event.KindSchema
-		e.ObjectKind = event.ObjectKeyspace
+		e.ObjectKind = metadata.ObjectKeyspace
 		e.Change = event.Change(v.Change)
 		e.Keyspace = v.Keyspace
 	case *oldevents.SchemaChangeTableEvent:
 		e.Kind = event.KindSchema
-		e.ObjectKind = event.ObjectTable
+		e.ObjectKind = metadata.ObjectTable
 		e.Change = event.Change(v.Change)
 		e.Keyspace = v.Keyspace
 		e.Object = v.Table
 	case *oldevents.SchemaChangeTypeEvent:
 		e.Kind = event.KindSchema
-		e.ObjectKind = event.ObjectType
+		e.ObjectKind = metadata.ObjectType
 		e.Change = event.Change(v.Change)
 		e.Keyspace = v.Keyspace
 		e.Object = v.TypeName
 	case *oldevents.SchemaChangeFunctionEvent:
 		e.Kind = event.KindSchema
-		e.ObjectKind = event.ObjectFunction
+		e.ObjectKind = metadata.ObjectFunction
 		e.Change = event.Change(v.Change)
 		e.Keyspace = v.Keyspace
 		e.Object = v.Function
 		e.ArgumentTypes = v.Arguments
 	case *oldevents.SchemaChangeAggregateEvent:
 		e.Kind = event.KindSchema
-		e.ObjectKind = event.ObjectAggregate
+		e.ObjectKind = metadata.ObjectAggregate
 		e.Change = event.Change(v.Change)
 		e.Keyspace = v.Keyspace
 		e.Object = v.Aggregate
@@ -454,7 +454,10 @@ func (s *Core) publishV2EventMode(source oldevents.Event, invalidate, deliver bo
 	case *oldevents.ControlConnectionRecreatedEvent:
 		e.Kind = event.KindControl
 		e.Change = event.ChangeReconnected
-		e.Address = eventV2Address(v.NewHost.Host, v.NewHost.Port)
+		e.AddrPort = eventV2Address(v.NewHost.Host, v.NewHost.Port)
+		if e.AddrPort.IsValid() {
+			e.Address = e.AddrPort.String()
+		}
 		e.HostID, _ = cql.ParseUUID(v.NewHost.HostID)
 	default:
 		return
@@ -465,7 +468,7 @@ func (s *Core) publishV2EventMode(source oldevents.Event, invalidate, deliver bo
 		p.InternalPublicationRevision++
 		p.bumpSchemaEpochLocked(e.Keyspace)
 		p.schemaGeneration.Add(1)
-		if e.ObjectKind == event.ObjectKeyspace {
+		if e.ObjectKind == metadata.ObjectKeyspace {
 			if e.Change == "DROPPED" {
 				p.schemaDropped[e.Keyspace] = true
 			}
@@ -475,7 +478,7 @@ func (s *Core) publishV2EventMode(source oldevents.Event, invalidate, deliver bo
 		}
 		if e.Change == "DROPPED" && s.privateStorage.InternalMetadataDescriber != nil {
 			md := s.privateStorage.InternalMetadataDescriber.InternalMetadata
-			if e.ObjectKind == event.ObjectKeyspace {
+			if e.ObjectKind == metadata.ObjectKeyspace {
 				md.privateStorage.InternalKeyspaceMetadata.InternalRemoveKeyspace(e.Keyspace)
 			} else {
 				md.privateStorage.InternalKeyspaceMetadata.InternalUpdateKeyspace(e.Keyspace, func(ks *metadata.Keyspace) {
@@ -508,20 +511,22 @@ func (s *Core) publishV2EventMode(source oldevents.Event, invalidate, deliver bo
 	if !deliver {
 		return
 	}
-	if e.ObjectKind == event.ObjectTable && isV2View(e.Keyspace, e.Object, s.Metadata(), prev) {
-		e.ObjectKind = event.ObjectView
+	if e.ObjectKind == metadata.ObjectTable && isV2View(e.Keyspace, e.Object, s.Metadata(), prev) {
+		e.ObjectKind = metadata.ObjectView
 	}
-	if e.HostID == (cql.UUID{}) && e.Address.IsValid() {
+	if e.HostID == (cql.UUID{}) && e.ServerAddress.IsValid() {
 		snapshots := []*routing.MetadataSnapshot{s.Metadata(), prev}
 		if e.Change == event.ChangeRemovedNode {
 			// The ring update has already dropped a removed node.
 			snapshots[0], snapshots[1] = prev, snapshots[0]
 		}
-		if host, ok := eventHost(e.Address, snapshots...); ok {
-			e.HostID = host.HostID
-			if e.Kind == event.KindTopology || e.Kind == event.KindStatus {
-				e.Datacenter, e.Rack = host.Datacenter, host.Rack
-			}
+		if host, ok := eventHost(e.ServerAddress, snapshots...); ok {
+			e.Node = host.Node
+		}
+	}
+	if e.Kind == event.KindControl && e.HostID != (cql.UUID{}) {
+		if host, ok := s.Metadata().Host(e.HostID); ok {
+			e.Node = host.Node
 		}
 	}
 	p.InternalMu.Lock()
@@ -610,9 +615,9 @@ func (s *Core) publishV2RefreshEvents(prev *routing.MetadataSnapshot, keyspace s
 		case was == is:
 			continue
 		case is == nil:
-			e.Change, e.ObjectKind = event.ChangeDropped, event.ObjectKeyspace
+			e.Change, e.ObjectKind = event.ChangeDropped, metadata.ObjectKeyspace
 		case was == nil:
-			e.Change, e.ObjectKind = event.ChangeCreated, event.ObjectKeyspace
+			e.Change, e.ObjectKind = event.ChangeCreated, metadata.ObjectKeyspace
 		case was.Equal(is):
 			continue
 		default:

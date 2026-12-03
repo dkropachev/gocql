@@ -34,7 +34,7 @@ func TestHostMetricsSurvivePool(t *testing.T) {
 		InternalNumConns:      1,
 	}
 	defer p.Close()
-	snapshot := metadata.HostSnapshot{HostID: id, Address: netip.MustParseAddrPort("127.0.0.7:9042"), Datacenter: "dc1", Rack: "r1", Enabled: true, Up: true}
+	snapshot := metadata.HostSnapshot{HostID: id, Address: "127.0.0.7:9042", AddrPort: netip.MustParseAddrPort("127.0.0.7:9042"), Datacenter: "dc1", Rack: "r1", Enabled: true, Up: true}
 
 	hp := p.InternalEnsureHost(&host)
 	hp.InternalCounters.Attempts.Add(3)
@@ -52,7 +52,7 @@ func TestHostMetricsSurvivePool(t *testing.T) {
 	p.InternalRemoveHost(id)
 	snapshot.Up = false
 	got := p.AppendHostMetrics(nil, []metadata.HostSnapshot{snapshot})
-	want := metrics.Host{HostID: id, Address: "127.0.0.7:9042", AddrPort: snapshot.Address, Datacenter: "dc1", Rack: "r1", Enabled: true, Attempts: 3, Errors: 1, ConnectAttempts: 2, Prepares: 4, Reprepares: 2, PrepareErrors: 1, Orphans: 1}
+	want := metrics.Host{HostID: id, Address: "127.0.0.7:9042", AddrPort: snapshot.AddrPort, Datacenter: "dc1", Rack: "r1", Enabled: true, Attempts: 3, Errors: 1, ConnectAttempts: 2, Prepares: 4, Reprepares: 2, PrepareErrors: 1, Orphans: 1}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("down host = %+v, want %+v", got, want)
 	}

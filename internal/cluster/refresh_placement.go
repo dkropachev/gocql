@@ -56,16 +56,16 @@ func tabletsStatement() binding.Statement[cql.UUID, tabletRow] {
 	}
 }
 
-// LoadPlacement reads the tablets of keyspace.table from system.tablets over
+// RefreshPlacement reads the tablets of keyspace.table from system.tablets over
 // the control connection and publishes them as the table's whole placement,
 // replacing what the session learned of it from responses. It returns the
 // snapshot after the publication. A keyspace that does not use tablets is
-// placed by the snapshot's token ring already: LoadPlacement returns the
+// placed by the snapshot's token ring already: RefreshPlacement returns the
 // current snapshot without a query. A keyspace the snapshot does not hold
 // wraps cqlerr.ErrNoKeyspace, and a table or view of a tablet keyspace it
 // does not hold, cqlerr.ErrNoTable, since the session keys tablets by the
 // table's schema.
-func (s *Core) LoadPlacement(ctx context.Context, keyspace, table string) (*routing.MetadataSnapshot, error) {
+func (s *Core) RefreshPlacement(ctx context.Context, keyspace, table string) (*routing.MetadataSnapshot, error) {
 	if ctx == nil {
 		return nil, cqltype.TypeValidation("context", "nil context")
 	}

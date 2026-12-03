@@ -98,7 +98,7 @@ func TestHostConnPool(t *testing.T) {
 				default:
 					t.Fatalf("no Pool %s event", want)
 				}
-				if e.Kind != event.KindPool || e.Change != want || e.HostID != implEndpoint.InternalHostInfoHostUUID(host) || e.Address != addr {
+				if e.Kind != event.KindPool || e.Change != want || e.HostID != implEndpoint.InternalHostInfoHostUUID(host) || e.AddrPort != addr || e.Address != addr.String() {
 					t.Fatalf("event %+v, want Pool %s of %s at %s", e, want, implEndpoint.InternalHostInfoHostUUID(host), addr)
 				}
 				if want == event.ChangePoolDown && e.Generation != f.session.Metadata().Generation() {

@@ -47,7 +47,7 @@ func TestDebouncedStatusEvents(t *testing.T) {
 	for len(got) < 2 {
 		select {
 		case e := <-sub.Events():
-			got = append(got, e.Address.Addr().String()+" "+string(e.Change))
+			got = append(got, e.ServerAddress.Addr().String()+" "+string(e.Change))
 		case <-time.After(time.Second):
 			t.Fatalf("events %v, want two", got)
 		}
@@ -137,7 +137,7 @@ func TestIncompleteTopologyEvent(t *testing.T) {
 	}
 	fail.Store(false)
 	e := nextEvent(t, sub, event.KindTopology)
-	if e.Change != event.ChangeTopologyComplete || e.Incomplete || e.Address.IsValid() {
+	if e.Change != event.ChangeTopologyComplete || e.Incomplete || e.Address != "" || e.ServerAddress.IsValid() {
 		t.Fatalf("event %+v, want a ChangeTopologyComplete once a refresh succeeded", e)
 	}
 	if s.Peripheral().incompleteTopology.Load() {

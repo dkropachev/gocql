@@ -367,9 +367,9 @@ func (m *MetadataSnapshot) HostByAddr(addr netip.AddrPort) (HostSnapshot, bool) 
 	return HostByAddr(SnapshotData(m).InternalHosts, addr)
 }
 
-// HostByAddr returns the host of hosts whose Address, RPCAddress or
+// HostByAddr returns the host of hosts whose AddrPort, RPCAddress or
 // BroadcastAddress matches addr, preferring them in that order. With a
-// non-zero port, an Address or RPCAddress matches when its IP and port do,
+// non-zero port, an AddrPort or RPCAddress matches when its IP and port do,
 // and BroadcastAddress, which has no port, never does; with port zero, any
 // of them matches by IP alone. IPs compare with IPv4-mapped IPv6 addresses
 // unmapped.
@@ -382,7 +382,7 @@ func HostByAddr(hosts []HostSnapshot, addr netip.AddrPort) (HostSnapshot, bool) 
 		return a.Addr().Unmap() == ip && (port == 0 || a.Port() == port)
 	}
 	for _, match := range [...]func(*HostSnapshot) bool{
-		func(h *HostSnapshot) bool { return matches(h.Address) },
+		func(h *HostSnapshot) bool { return matches(h.AddrPort) },
 		func(h *HostSnapshot) bool { return matches(h.RPCAddress) },
 		func(h *HostSnapshot) bool { return port == 0 && h.BroadcastAddress.Unmap() == ip },
 	} {

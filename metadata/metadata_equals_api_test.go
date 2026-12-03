@@ -171,7 +171,7 @@ func TestMetadataEqualsAPI(t *testing.T) {
 				},
 				"columns":         func(m *metadata.Table) { delete(m.Columns, "pk") },
 				"ordered columns": func(m *metadata.Table) { m.OrderedColumns = m.OrderedColumns[:1] },
-				"flags":           func(m *metadata.Table) { m.Flags = nil },
+				"flags":           func(m *metadata.Table) { m.Flags = 0 },
 				"extensions":      func(m *metadata.Table) { m.Extensions = nil },
 			}
 
@@ -238,10 +238,10 @@ func TestMetadataEqualsAPI(t *testing.T) {
 						m.OrderedColumns = []*metadata.Column{m.OrderedColumns[1], m.OrderedColumns[0]}
 					},
 				},
-				{name: "flags", mutate: func(m *metadata.Table) { m.Flags = []string{"dense"} }},
+				{name: "flags", mutate: func(m *metadata.Table) { m.Flags = metadata.TableDense }},
 				{
 					name:   "options",
-					mutate: func(m *metadata.Table) { m.Options.GCGrace = 0 },
+					mutate: func(m *metadata.Table) { m.Options.GCGrace.Set = !m.Options.GCGrace.Set },
 				},
 				{
 					name:   "extension value",

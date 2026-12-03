@@ -49,7 +49,7 @@ func TestHostConnPool(t *testing.T) {
 						if !errors.Is(err, cause) {
 							t.Fatal("failure replaced", err)
 						}
-						if snapshot.HostID != id || snapshot.Address.String() != "127.0.0.7:9042" || snapshot.Datacenter != "dc1" || snapshot.Rack != "r2" || !snapshot.Up || snapshot.Shards != 4 || !snapshot.Enabled || snapshot.Connected {
+						if snapshot.HostID != id || snapshot.Address != "127.0.0.7:9042" || snapshot.AddrPort.String() != "127.0.0.7:9042" || snapshot.Datacenter != "dc1" || snapshot.Rack != "r2" || !snapshot.Up || snapshot.Shards != 4 || !snapshot.Enabled || snapshot.Connected {
 							t.Fatalf("lost host context: %+v", snapshot)
 						}
 						return convict

@@ -9,6 +9,12 @@ import "fmt"
 // tablets) loads in every mode. The zero Mode is ModeFull, the default.
 // Later releases may add values, so a switch over them needs a default
 // case.
+//
+// Mode and Coverage share their three names but not their order: the zero
+// Mode loads the most (ModeFull) and the zero Coverage the least
+// (CoverageNone), so that the zero Mode is the default and the zero
+// Coverage, the one a nil Snapshot reports, claims nothing. Compare them by name, never by number: ModeFull < ModeNone, but
+// CoverageNone < CoverageFull.
 type Mode uint8
 
 // The metadata modes.
@@ -49,7 +55,8 @@ func (m Mode) String() string {
 
 // Coverage is how much of a keyspace a session loads, as Snapshot.Coverage
 // reports it, whether or not the keyspace exists. The zero Coverage is
-// CoverageNone. Later releases may add values, so a switch over them needs
+// CoverageNone, so its values run in the opposite order to Mode's, as Mode
+// describes. Later releases may add values, so a switch over them needs
 // a default case.
 type Coverage uint8
 

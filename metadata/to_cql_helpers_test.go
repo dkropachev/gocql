@@ -330,7 +330,7 @@ func TestToCQLHelpers(t *testing.T) {
 			PerPartitionRateLimit: map[string]string{"max_writes_per_second": "100"},
 			PaxosGrace:            cql.Option[time.Duration]{Value: 864000 * time.Second, Set: true},
 			Other:                 map[string]string{"scylla_encryption_options": "{'cipher_algorithm': 'AES', 'secret_key_strength': 128}", "comment": "'forged'"},
-			GCGrace:               10 * 24 * time.Hour,
+			GCGrace:               cql.Some(10 * 24 * time.Hour),
 			DefaultTTL:            90 * time.Second,
 			MemtableFlushPeriod:   1500 * time.Millisecond,
 			Comment:               "real",
@@ -488,7 +488,7 @@ func TestToCQLHelpers(t *testing.T) {
 
 		opts := TableOptions{
 			Comment:     "hi",
-			GCGrace:     864000 * time.Second,
+			GCGrace:     cql.Some(864000 * time.Second),
 			Caching:     map[string]string{"keys": "ALL"},
 			Compaction:  map[string]string{"class": "SizeTieredCompactionStrategy"},
 			Compression: map[string]string{"sstable_compression": "LZ4Compressor"},

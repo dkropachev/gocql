@@ -27,7 +27,7 @@
 // the ring in order, so a full table scan reads each range with
 // "token(pk) > Start AND token(pk) <= End", and TokenRange.Contains tells
 // whether a range holds a token. A tablet table's list is complete only once
-// the session knows every tablet; gocql.Session.LoadPlacement loads them.
+// the session knows every tablet; gocql.Session.RefreshPlacement loads them.
 //
 // Function and aggregate overloads are keyed by their signature, as
 // Signature builds it from a name and argument types; FunctionBySignature

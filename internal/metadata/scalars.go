@@ -186,3 +186,35 @@ func (v2MetadataExtensions) DecodeNull(cql.DataType) (map[string][]byte, error) 
 func (v2MetadataExtensions) Clone(v map[string][]byte) map[string][]byte {
 	return cloneV2Extensions(v)
 }
+
+// v2MetadataTableFlags reads system_schema.tables.flags, a set of flag
+// names, as metadata.TableFlags. A name it does not know is skipped.
+type v2MetadataTableFlags struct{}
+
+func (v2MetadataTableFlags) CheckType(t cql.DataType) error { return v2MetadataStrings{}.CheckType(t) }
+func (v2MetadataTableFlags) Decode(r cql.ValueReader) (metadata.TableFlags, error) {
+	names, err := v2MetadataStrings{}.Decode(r)
+	if err != nil {
+		return 0, err
+	}
+	return v2TableFlags(names), nil
+}
+func (v2MetadataTableFlags) Clone(v metadata.TableFlags) metadata.TableFlags { return v }
+
+// v2TableFlags returns the flags the server spells names.
+func v2TableFlags(names []string) metadata.TableFlags {
+	var flags metadata.TableFlags
+	for _, name := range names {
+		switch name {
+		case "compound":
+			flags |= metadata.TableCompound
+		case "dense":
+			flags |= metadata.TableDense
+		case "super":
+			flags |= metadata.TableSuper
+		case "counter":
+			flags |= metadata.TableCounter
+		}
+	}
+	return flags
+}

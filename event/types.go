@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/metadata"
 )
 
 // Kind classifies an Event. The zero Kind is KindUnknown. Later releases may
@@ -45,7 +46,7 @@ const (
 	// Schema events of a keyspace lacked is published. A refresh,
 	// gocql.Session.RefreshSchema or RefreshMetadata, that changes a
 	// keyspace in the published snapshot delivers one too: ChangeDropped or
-	// ChangeCreated of ObjectKeyspace for a keyspace it found dropped or
+	// ChangeCreated of metadata.ObjectKeyspace for a keyspace it found dropped or
 	// new, and ChangeSchemaRefreshed for one whose schema it found changed.
 	KindSchema
 	// KindControl reports that the control connection reconnected to
@@ -118,8 +119,8 @@ const (
 	// ChangeTopologyComplete is a Topology event the driver sends after
 	// Topology events marked Incomplete, once a retried ring refresh
 	// published the topology they lacked: a snapshot of its Generation or
-	// later holds their changes. It names no node: its Address and HostID
-	// are zero.
+	// later holds their changes. It names no node: its Node and
+	// ServerAddress are zero.
 	ChangeTopologyComplete Change = "TOPOLOGY_COMPLETE"
 	// ChangeUp is a Status event for a node that came up.
 	ChangeUp Change = "UP"
@@ -181,65 +182,54 @@ const (
 	ChangePublicationResync Change = "PUBLICATION_RESYNC"
 )
 
-// ObjectKind is the kind of object a Schema event changed. The zero
-// ObjectKind is empty, as on every event that is not a Schema event. Later
-// releases may add values, so a switch over them needs a default case.
-type ObjectKind string
-
-const (
-	// ObjectKeyspace is a keyspace change.
-	ObjectKeyspace ObjectKind = "KEYSPACE"
-	// ObjectTable is a table change. It may also be a materialized view
-	// change: the server reports a view as a table, and the driver names it
-	// ObjectView only when a snapshot holds the view. A view change arrives
-	// as ObjectTable under metadata.ModeReplication or metadata.ModeNone, for a
-	// keyspace config.Metadata.Keyspaces leaves out, and in an Incomplete
-	// event whose snapshot does not hold the view yet.
-	ObjectTable ObjectKind = "TABLE"
-	// ObjectView is a materialized view change. The server reports a view as
-	// a table; the driver names it a view when the metadata snapshot of the
-	// event, or the one before it for a drop, holds a view of that name.
-	ObjectView ObjectKind = "VIEW"
-	// ObjectType is a user-defined type change.
-	ObjectType ObjectKind = "TYPE"
-	// ObjectFunction is a user-defined function change.
-	ObjectFunction ObjectKind = "FUNCTION"
-	// ObjectAggregate is a user-defined aggregate change.
-	ObjectAggregate ObjectKind = "AGGREGATE"
-)
-
 // Event is one cluster change delivered to a Subscription.
 //
 // The driver fills it; its zero value is empty, of KindUnknown.
 type Event struct {
-	// Address is the node's address as the server reports it for a
-	// Topology or Status event, metadata.HostSnapshot.RPCAddress, before any
-	// translation; the address the driver connected to for a Control event;
-	// and the address the driver connects to, HostSnapshot.Address, for a
-	// Pool event. Look the event's host up by HostID, with
-	// metadata.Snapshot.Host; metadata.Snapshot.HostByAddr finds a host by
-	// any of these addresses, for an event whose HostID is zero.
-	Address netip.AddrPort
+	// Node is the node of a Topology, Status or Pool event, or the new
+	// control host of a Control event, as the metadata snapshot holds it:
+	// its HostID, the Address and AddrPort the driver connects to, as
+	// metadata.HostSnapshot has them, and its Datacenter and Rack. For a
+	// REMOVED_NODE event it comes from the snapshot before the removal,
+	// since no later snapshot holds the host. The driver finds the node of
+	// a Topology or Status event by its ServerAddress, so it is set behind
+	// an address translator, client routes or a Unix socket too. It is the
+	// zero Node for the other kinds, and its fields are zero when the
+	// driver does not know the node; a Control event whose host no
+	// snapshot holds yet has only its HostID and the address the driver
+	// connected to. HostID is the key that correlates an event with
+	// metadata.Snapshot.Host and with other events of the node: a node's
+	// address can change.
+	cql.Node
+	// ServerAddress is the node's address as the server reports it in a
+	// Topology or Status event, metadata.HostSnapshot.RPCAddress, before
+	// any translation, and the zero AddrPort for the other kinds and for
+	// ChangeTopologyComplete. metadata.Snapshot.HostByAddr finds a host by
+	// it, for an event whose HostID is zero.
+	ServerAddress netip.AddrPort
 	// Change is what happened, as the server names it, or as the driver
 	// does for a Control or Overflow event.
 	Change Change
 	// ObjectKind is what a Schema event changed, and empty otherwise and
-	// for ChangeSchemaComplete and ChangeSchemaRefreshed.
-	ObjectKind ObjectKind
+	// for ChangeSchemaComplete and ChangeSchemaRefreshed. It is one of
+	// metadata.ObjectKeyspace, ObjectTable, ObjectView, ObjectType,
+	// ObjectFunction and ObjectAggregate; no event names
+	// metadata.ObjectIndex, since the server reports an index change as a
+	// change of its table. ObjectTable may also be a materialized view
+	// change: the server reports a view as a table, and the driver names it
+	// metadata.ObjectView only when the metadata snapshot of the event, or
+	// the one before it for a drop, holds a view of that name. A view change
+	// arrives as ObjectTable under metadata.ModeReplication or
+	// metadata.ModeNone, for a keyspace config.Metadata.Keyspaces leaves
+	// out, and in an Incomplete event whose snapshot does not hold the view
+	// yet.
+	ObjectKind metadata.ObjectKind
 	// Keyspace is the keyspace a Schema event concerns.
 	Keyspace string
 	// Object names the changed table, view, type, function or aggregate of
 	// a Schema event, and is empty for a keyspace. It is the server's
 	// internal name, as metadata.Snapshot lookups take it.
 	Object string
-	// Datacenter and Rack are the location of the node of a Topology,
-	// Status or Pool event, as metadata.HostSnapshot reports it, taken from
-	// the snapshot that knew the host: for a REMOVED_NODE event the one
-	// before the removal, since no later snapshot holds the host. They are
-	// empty for other kinds and when the driver does not know the node's
-	// location, as for a Topology or Status event whose HostID is zero. A
-	// subscriber reads them instead of looking the host up in a snapshot.
-	Datacenter, Rack string
 	// ArgumentTypes lists the argument types of a changed function or
 	// aggregate, and is nil otherwise.
 	ArgumentTypes []string
@@ -259,17 +249,6 @@ type Event struct {
 	// holds that keyspace. An Overflow event's is at least the highest
 	// generation among the events it replaced.
 	Generation uint64
-	// HostID is the node of a Topology, Status or Pool event, or the new
-	// control host of a Control event, and zero when the driver does not
-	// know the node's ID. A REMOVED_NODE event takes it from the metadata
-	// before the removal. The driver finds the node of a Topology or Status
-	// event by the address the server reports, so it is set behind an
-	// address translator, client routes or a Unix socket too. It is the key
-	// that correlates an event with metadata.Snapshot.Host and with other
-	// events of the node: a node's Address can change, and a Pool event's is
-	// the address the driver connects to, which a translator can make differ
-	// from the address the server reports.
-	HostID cql.UUID
 	// Kind classifies the event.
 	Kind Kind
 	// Incomplete reports a Schema or Topology event whose metadata refresh
@@ -283,7 +262,9 @@ type Event struct {
 // String describes the event on one line: its kind and change, then what
 // it concerns, its generation and whether it is Incomplete, such as
 // "schema UPDATED TABLE app.events gen=42" or
-// "pool POOL_DOWN 10.0.0.1:9042 host=7a1d... gen=7".
+// "pool POOL_DOWN 10.0.0.1:9042 host=7a1d... gen=7". The node's Address
+// comes first; a ServerAddress that differs from its AddrPort follows as
+// "server=10.0.0.5:9042".
 func (e Event) String() string {
 	var b strings.Builder
 	b.WriteString(e.Kind.String())
@@ -302,13 +283,16 @@ func (e Event) String() string {
 		if e.Object != "" {
 			name += "." + e.Object
 		}
-		if e.ObjectKind == ObjectFunction || e.ObjectKind == ObjectAggregate || e.ArgumentTypes != nil {
+		if e.ObjectKind == metadata.ObjectFunction || e.ObjectKind == metadata.ObjectAggregate || e.ArgumentTypes != nil {
 			name += "(" + strings.Join(e.ArgumentTypes, ",") + ")"
 		}
 		add(name)
 	}
-	if e.Address.IsValid() {
-		add(e.Address.String())
+	if e.Address != "" {
+		add(e.Address)
+	}
+	if e.ServerAddress.IsValid() && e.ServerAddress != e.AddrPort {
+		add("server=" + e.ServerAddress.String())
 	}
 	if e.HostID != (cql.UUID{}) {
 		add("host=" + e.HostID.String())

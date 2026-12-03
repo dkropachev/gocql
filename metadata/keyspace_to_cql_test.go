@@ -340,7 +340,7 @@ func TestKeyspaceToCQL(t *testing.T) {
 							"home": col("home", "frozen<addr>", ColumnKindRegular),
 						},
 						PartitionKey: []*Column{col("id", "uuid", ColumnKindPartitionKey)},
-						Options:      TableOptions{GCGrace: 864000 * time.Second},
+						Options:      TableOptions{GCGrace: cql.Some(864000 * time.Second)},
 					},
 				},
 				Indexes: map[string]*Index{
@@ -872,7 +872,7 @@ func TestKeyspaceToCQLScyllaOptions(t *testing.T) {
 		TombstoneGC:         map[string]string{"mode": "repair"},
 		PaxosGrace:          cql.Some(time.Hour),
 		Other:               map[string]string{"scylla_encryption_options": "{'key_provider': 'LocalFileSystemKeyProviderFactory'}"},
-		GCGrace:             864000 * time.Second,
+		GCGrace:             cql.Some(864000 * time.Second),
 		MemtableFlushPeriod: 2 * time.Second,
 		DefaultTTL:          time.Minute,
 	}

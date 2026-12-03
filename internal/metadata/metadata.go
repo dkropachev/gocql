@@ -109,7 +109,6 @@ func InternalCloneV2Table(t *metadata.Table) *metadata.Table {
 	v.PartitionKey = columns.list(t.PartitionKey)
 	v.ClusteringColumns = columns.list(t.ClusteringColumns)
 	v.OrderedColumns = columns.list(t.OrderedColumns)
-	v.Flags = append([]string(nil), t.Flags...)
 	v.Options = cloneV2TableOptions(t.Options)
 	return &v
 }
@@ -260,6 +259,28 @@ func InternalV2SchemaColumn[R, V any](name string, decoder cql.Decoder[V], field
 		}, nil
 	}}
 }
+
+// v2SchemaOptionColumn is InternalV2SchemaColumn for a cql.Option field: a
+// non-NULL value sets it, and a NULL or missing column leaves it unset.
+func v2SchemaOptionColumn[R, V any](name string, decoder cql.Decoder[V], field func(*R) *cql.Option[V]) InternalV2SchemaField[R] {
+	return InternalV2SchemaField[R]{name: name, compile: func(typ cql.DataType) (func(*R, *cql.RowReader) error, error) {
+		nullable := cql.NullableDecoder(decoder)
+		if err := nullable.CheckType(typ); err != nil {
+			return nil, err
+		}
+		return func(row *R, reader *cql.RowReader) error {
+			v, err := reader.ReadColumn(nullable)
+			if err != nil {
+				return err
+			}
+			if v.Valid {
+				*field(row) = cql.Some(v.Value)
+			}
+			return nil
+		}, nil
+	}}
+}
+
 func InternalV2RequiredSchemaColumn[R, V any](name string, decoder cql.Decoder[V], field func(*R) *V) InternalV2SchemaField[R] {
 	return InternalV2SchemaField[R]{name: name, required: true, compile: func(typ cql.DataType) (func(*R, *cql.RowReader) error, error) {
 		if err := decoder.CheckType(typ); err != nil {
@@ -416,19 +437,21 @@ func v2DecodeTableMetadata(keyspace string) cql.RowDecoder[metadata.Table] {
 	return InternalV2SchemaRows[metadata.Table]{initialize: func() *metadata.Table { return &metadata.Table{Keyspace: keyspace} }, InternalFields: []InternalV2SchemaField[metadata.Table]{
 		InternalV2RequiredSchemaColumn("id", codec.UUID, func(r *metadata.Table) *cql.UUID { return &r.ID }),
 		InternalV2RequiredSchemaColumn("table_name", InternalV2MetadataText{}, func(r *metadata.Table) *string { return &r.Name }),
-		InternalV2SchemaColumn("flags", v2MetadataStrings{}, func(r *metadata.Table) *[]string { return &r.Flags }),
+		InternalV2SchemaColumn("flags", v2MetadataTableFlags{}, func(r *metadata.Table) *metadata.TableFlags { return &r.Flags }),
 		InternalV2SchemaColumn("extensions", v2MetadataExtensions{}, func(r *metadata.Table) *map[string][]byte { return &r.Extensions }),
-		InternalV2SchemaColumn("bloom_filter_fp_chance", codec.Float64, func(r *metadata.Table) *float64 { return &r.Options.BloomFilterFPChance }),
+		v2SchemaOptionColumn("dclocal_read_repair_chance", codec.Float64, func(r *metadata.Table) *cql.Option[float64] { return &r.Options.DCLocalReadRepairChance }),
+		v2SchemaOptionColumn("read_repair_chance", codec.Float64, func(r *metadata.Table) *cql.Option[float64] { return &r.Options.ReadRepairChance }),
+		v2SchemaOptionColumn("bloom_filter_fp_chance", codec.Float64, func(r *metadata.Table) *cql.Option[float64] { return &r.Options.BloomFilterFPChance }),
 		InternalV2SchemaColumn("caching", v2MetadataStringMap{}, func(r *metadata.Table) *map[string]string { return &r.Options.Caching }),
 		InternalV2SchemaColumn("comment", InternalV2MetadataText{}, func(r *metadata.Table) *string { return &r.Options.Comment }),
 		InternalV2SchemaColumn("compaction", v2MetadataStringMap{}, func(r *metadata.Table) *map[string]string { return &r.Options.Compaction }),
 		InternalV2SchemaColumn("compression", v2MetadataStringMap{}, func(r *metadata.Table) *map[string]string { return &r.Options.Compression }),
-		InternalV2SchemaColumn("crc_check_chance", codec.Float64, func(r *metadata.Table) *float64 { return &r.Options.CRCCheckChance }),
+		v2SchemaOptionColumn("crc_check_chance", codec.Float64, func(r *metadata.Table) *cql.Option[float64] { return &r.Options.CRCCheckChance }),
 		InternalV2SchemaColumn("default_time_to_live", v2MetadataDuration{unit: time.Second}, func(r *metadata.Table) *time.Duration { return &r.Options.DefaultTTL }),
-		InternalV2SchemaColumn("gc_grace_seconds", v2MetadataDuration{unit: time.Second}, func(r *metadata.Table) *time.Duration { return &r.Options.GCGrace }),
-		InternalV2SchemaColumn("max_index_interval", InternalV2MetadataInt{}, func(r *metadata.Table) *int { return &r.Options.MaxIndexInterval }),
+		v2SchemaOptionColumn("gc_grace_seconds", v2MetadataDuration{unit: time.Second}, func(r *metadata.Table) *cql.Option[time.Duration] { return &r.Options.GCGrace }),
+		v2SchemaOptionColumn("max_index_interval", InternalV2MetadataInt{}, func(r *metadata.Table) *cql.Option[int] { return &r.Options.MaxIndexInterval }),
 		InternalV2SchemaColumn("memtable_flush_period_in_ms", v2MetadataDuration{unit: time.Millisecond}, func(r *metadata.Table) *time.Duration { return &r.Options.MemtableFlushPeriod }),
-		InternalV2SchemaColumn("min_index_interval", InternalV2MetadataInt{}, func(r *metadata.Table) *int { return &r.Options.MinIndexInterval }),
+		v2SchemaOptionColumn("min_index_interval", InternalV2MetadataInt{}, func(r *metadata.Table) *cql.Option[int] { return &r.Options.MinIndexInterval }),
 		InternalV2SchemaColumn("speculative_retry", InternalV2MetadataText{}, func(r *metadata.Table) *string { return &r.Options.SpeculativeRetry }),
 	}}
 }
@@ -495,19 +518,19 @@ func v2DecodeViewMetadata(keyspace string) cql.RowDecoder[metadata.View] {
 		InternalV2RequiredSchemaColumn("include_all_columns", codec.Bool, func(r *metadata.View) *bool { return &r.IncludeAllColumns }),
 		InternalV2RequiredSchemaColumn("where_clause", InternalV2MetadataText{}, func(r *metadata.View) *string { return &r.WhereClause }),
 		InternalV2SchemaColumn("extensions", v2MetadataExtensions{}, func(r *metadata.View) *map[string][]byte { return &r.Extensions }),
-		InternalV2SchemaColumn("dclocal_read_repair_chance", codec.Float64, func(r *metadata.View) *float64 { return &r.Options.DCLocalReadRepairChance }),
-		InternalV2SchemaColumn("read_repair_chance", codec.Float64, func(r *metadata.View) *float64 { return &r.Options.ReadRepairChance }),
-		InternalV2SchemaColumn("bloom_filter_fp_chance", codec.Float64, func(r *metadata.View) *float64 { return &r.Options.BloomFilterFPChance }),
+		v2SchemaOptionColumn("dclocal_read_repair_chance", codec.Float64, func(r *metadata.View) *cql.Option[float64] { return &r.Options.DCLocalReadRepairChance }),
+		v2SchemaOptionColumn("read_repair_chance", codec.Float64, func(r *metadata.View) *cql.Option[float64] { return &r.Options.ReadRepairChance }),
+		v2SchemaOptionColumn("bloom_filter_fp_chance", codec.Float64, func(r *metadata.View) *cql.Option[float64] { return &r.Options.BloomFilterFPChance }),
 		InternalV2SchemaColumn("caching", v2MetadataStringMap{}, func(r *metadata.View) *map[string]string { return &r.Options.Caching }),
 		InternalV2SchemaColumn("comment", InternalV2MetadataText{}, func(r *metadata.View) *string { return &r.Options.Comment }),
 		InternalV2SchemaColumn("compaction", v2MetadataStringMap{}, func(r *metadata.View) *map[string]string { return &r.Options.Compaction }),
 		InternalV2SchemaColumn("compression", v2MetadataStringMap{}, func(r *metadata.View) *map[string]string { return &r.Options.Compression }),
-		InternalV2SchemaColumn("crc_check_chance", codec.Float64, func(r *metadata.View) *float64 { return &r.Options.CRCCheckChance }),
+		v2SchemaOptionColumn("crc_check_chance", codec.Float64, func(r *metadata.View) *cql.Option[float64] { return &r.Options.CRCCheckChance }),
 		InternalV2SchemaColumn("default_time_to_live", v2MetadataDuration{unit: time.Second}, func(r *metadata.View) *time.Duration { return &r.Options.DefaultTTL }),
-		InternalV2SchemaColumn("gc_grace_seconds", v2MetadataDuration{unit: time.Second}, func(r *metadata.View) *time.Duration { return &r.Options.GCGrace }),
-		InternalV2SchemaColumn("max_index_interval", InternalV2MetadataInt{}, func(r *metadata.View) *int { return &r.Options.MaxIndexInterval }),
+		v2SchemaOptionColumn("gc_grace_seconds", v2MetadataDuration{unit: time.Second}, func(r *metadata.View) *cql.Option[time.Duration] { return &r.Options.GCGrace }),
+		v2SchemaOptionColumn("max_index_interval", InternalV2MetadataInt{}, func(r *metadata.View) *cql.Option[int] { return &r.Options.MaxIndexInterval }),
 		InternalV2SchemaColumn("memtable_flush_period_in_ms", v2MetadataDuration{unit: time.Millisecond}, func(r *metadata.View) *time.Duration { return &r.Options.MemtableFlushPeriod }),
-		InternalV2SchemaColumn("min_index_interval", InternalV2MetadataInt{}, func(r *metadata.View) *int { return &r.Options.MinIndexInterval }),
+		v2SchemaOptionColumn("min_index_interval", InternalV2MetadataInt{}, func(r *metadata.View) *cql.Option[int] { return &r.Options.MinIndexInterval }),
 		InternalV2SchemaColumn("speculative_retry", InternalV2MetadataText{}, func(r *metadata.View) *string { return &r.Options.SpeculativeRetry }),
 	}}
 }

@@ -2,11 +2,12 @@ package cql
 
 import "net/netip"
 
-// Node names the node an attempt, a PREPARE, a result or a set of counters
-// belongs to. routing.AttemptStart, observe.PrepareStart,
-// cqlerr.AttemptFailure, metrics.Host and Result embed it, so that each
-// names its node with the same fields, read through promotion, as
-// attempt.Address or result.HostID.
+// Node names the node an attempt, a PREPARE, a result, a set of counters,
+// a metadata host or an event belongs to. routing.AttemptStart,
+// observe.PrepareStart, cqlerr.AttemptFailure, metrics.Host, Result,
+// metadata.HostSnapshot and event.Event embed it, so that each names its
+// node with the same fields, read through promotion, as attempt.Address or
+// host.AddrPort.
 //
 // Node has no methods, so that embedding it adds none to the struct that
 // does.

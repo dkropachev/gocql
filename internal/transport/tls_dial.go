@@ -87,7 +87,7 @@ func tlsHostKey(host metadata.HostSnapshot) string {
 	if !host.HostID.IsZero() {
 		return host.HostID.String()
 	}
-	return host.Address.String()
+	return host.Address
 }
 
 // answeredTLS reports whether the node keyed key, or every known node, has
@@ -449,7 +449,7 @@ func (d *InternalV2TLSHostDialer) dial(ctx context.Context, host *implEndpoint.H
 	if path, e := connectivity.UnixContact(d.InternalConfig); e != nil {
 		return nil, e
 	} else if path != "" {
-		snapshot.Address = netip.AddrPort{}
+		snapshot.Address, snapshot.AddrPort = path, netip.AddrPort{}
 		if d.InternalUnixHostID != nil {
 			if local := d.InternalUnixHostID(); !local.IsZero() && !snapshot.HostID.IsZero() && local != snapshot.HostID {
 				return nil, &connectivity.UnsupportedSettingError{Setting: d.InternalConfig.ContactSetter, Reason: "a Unix socket contact point reaches only its local node, not another one"}
@@ -551,7 +551,7 @@ func (d *InternalV2TLSHostDialer) dialWith(ctx context.Context, host *implEndpoi
 				ip := d.InternalConfig.LocalAddress
 				if !ip.IsValid() {
 					ip = netip.IPv4Unspecified()
-					if snapshot.Address.Addr().Is6() {
+					if snapshot.AddrPort.Addr().Is6() {
 						ip = netip.IPv6Unspecified()
 					}
 				}
@@ -569,7 +569,7 @@ func (d *InternalV2TLSHostDialer) dialWith(ctx context.Context, host *implEndpoi
 				if _, ok := errors.AsType[*sourceIgnoredError](err); ok {
 					if d.sourceIgnored.CompareAndSwap(false, true) && d.InternalLogger != nil {
 						d.InternalLogger.Warn("the dialer does not honor the source port a shard-aware port dial chooses; dialing the regular port only for this session; set config.PerShard.ShardAwarePort to false to skip shard-aware ports",
-							logging.KeyHost, snapshot.Address.String(), logging.Err(err))
+							logging.KeyHost, snapshot.Address, logging.Err(err))
 					}
 					break
 				}
@@ -611,7 +611,7 @@ func (d *InternalV2TLSHostDialer) dialWith(ctx context.Context, host *implEndpoi
 	}
 	if tlsConfig != nil {
 		tlsConfig = d.connectionTLS(tlsConfig, dialed, tlsAddress)
-		if tlsConfig.ServerName == "" && !tlsConfig.InsecureSkipVerify && !snapshot.Address.IsValid() {
+		if tlsConfig.ServerName == "" && !tlsConfig.InsecureSkipVerify && !snapshot.AddrPort.IsValid() {
 			c.Close()
 			return nil, cqltype.TypeValidation("TLS identity", "missing logical host name")
 		}

@@ -25,7 +25,7 @@ func TestObjectToCQL(t *testing.T) {
 			"home": col("home", "frozen<addr>", ColumnKindRegular),
 		},
 		PartitionKey: []*Column{col("id", "uuid", ColumnKindPartitionKey)},
-		Options:      TableOptions{GCGrace: 864000 * time.Second},
+		Options:      TableOptions{GCGrace: cql.Some(864000 * time.Second)},
 	}
 	typ := &Type{Keyspace: "ks", Name: "addr", FieldNames: []string{"street", "zip"}, FieldTypes: []string{"text", "int"}}
 	index := &Index{Name: "users_by_home", Keyspace: "ks", Table: "users", Options: map[string]string{"target": "home"}}

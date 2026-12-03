@@ -111,16 +111,16 @@ func (s *Snapshot) Host(id cql.UUID) (HostSnapshot, bool) {
 	return s.src.Host(id)
 }
 
-// HostByAddr returns the host at addr: the host whose Address, RPCAddress or
-// BroadcastAddress matches it, checked in that order across all hosts, so a
-// host the driver connects to at addr wins over one that only advertises
-// it. With a non-zero port, addr matches an Address or RPCAddress of that
+// HostByAddr returns the host at addr: the host whose AddrPort, RPCAddress
+// or BroadcastAddress matches it, checked in that order across all hosts, so
+// a host the driver connects to at addr wins over one that only advertises
+// it. With a non-zero port, addr matches an AddrPort or RPCAddress of that
 // IP and port; BroadcastAddress has no port, so it never matches then.
 // With port zero, as for the IP of a trace, which records
 // BroadcastAddress, addr matches any of the three by IP alone. IPs are
 // compared with IPv4-mapped IPv6 addresses unmapped, on both sides. An
-// event.Event names its host by HostID, which Host looks up; its Address
-// is for an event whose host the snapshot does not hold.
+// event.Event names its host by HostID, which Host looks up; its
+// ServerAddress is for an event whose host the snapshot does not hold.
 func (s *Snapshot) HostByAddr(addr netip.AddrPort) (HostSnapshot, bool) {
 	if s.empty() || !addr.Addr().IsValid() {
 		return HostSnapshot{}, false
@@ -511,7 +511,7 @@ func (s *Snapshot) ParseType(keyspace, schemaType string) (cql.DataType, error) 
 // snapshot has one. A tablet table does only once the snapshot holds every
 // one of its tablets, which the session learns from the responses to its
 // requests, so a tablet table's ranges are often incomplete: a token outside
-// them has no known replicas. gocql.Session.LoadPlacement loads them all.
+// them has no known replicas. gocql.Session.RefreshPlacement loads them all.
 //
 // No range wraps around the ring: each has Start < End, and the range of a
 // token ring that would wrap from its last token to its first comes as two,

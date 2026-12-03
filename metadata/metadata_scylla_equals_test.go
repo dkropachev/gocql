@@ -150,15 +150,15 @@ func populatedTableMetadataOptions() *metadata.TableOptions {
 		SpeculativeRetry:        "99p",
 		Comment:                 "a table",
 		Partitioner:             "org.apache.cassandra.dht.Murmur3Partitioner",
-		GCGrace:                 864000 * time.Second,
-		MaxIndexInterval:        2048,
+		GCGrace:                 cql.Some(864000 * time.Second),
+		MaxIndexInterval:        cql.Some(2048),
 		MemtableFlushPeriod:     time.Millisecond,
-		MinIndexInterval:        128,
-		ReadRepairChance:        0.1,
-		BloomFilterFPChance:     0.01,
+		MinIndexInterval:        cql.Some(128),
+		ReadRepairChance:        cql.Some(0.1),
+		BloomFilterFPChance:     cql.Some(0.01),
 		DefaultTTL:              time.Minute,
-		DCLocalReadRepairChance: 0.2,
-		CRCCheckChance:          0.9,
+		DCLocalReadRepairChance: cql.Some(0.2),
+		CRCCheckChance:          cql.Some(0.9),
 		InMemory:                true,
 		TombstoneGC:             map[string]string{"mode": "repair"},
 		PerPartitionRateLimit:   map[string]string{"max_writes_per_second": "100"},
@@ -194,7 +194,7 @@ func populatedTableMetadata() *metadata.Table {
 			"ck": clustering,
 		},
 		OrderedColumns: []*metadata.Column{partitionKey, clustering},
-		Flags:          []string{"compound"},
+		Flags:          metadata.TableCompound,
 		Extensions:     map[string][]byte{"scylla_encryption_options": []byte("blob")},
 		Options:        *populatedTableMetadataOptions(),
 		Version:        cql.UUID{3},
@@ -226,7 +226,6 @@ func deepCopyTableMetadata(src *metadata.Table) *metadata.Table {
 		col := *c
 		dst.OrderedColumns[i] = &col
 	}
-	dst.Flags = append([]string(nil), src.Flags...)
 	dst.Extensions = make(map[string][]byte, len(src.Extensions))
 	for k, v := range src.Extensions {
 		dst.Extensions[k] = v

@@ -14,14 +14,17 @@ import (
 //
 // The driver fills it; its zero value is empty.
 type HostSnapshot struct {
-	// Address is the address and port the driver connects to, after
-	// config.Builder.WithAddressTranslator and client routes, or the
-	// zero AddrPort for a host reached over a Unix socket.
-	Address netip.AddrPort
+	// Node is the host's ID, location and the address the driver connects
+	// to, after config.Builder.WithAddressTranslator and client
+	// routes: Address is its host:port, or the socket path of a host
+	// reached over a Unix socket, whose AddrPort is the zero AddrPort.
+	// HostID is the host's ID, as its system.local and system.peers rows
+	// name it; Datacenter and Rack are its location, as it advertises it.
+	cql.Node
 	// RPCAddress is the address and port the host advertises for CQL
 	// clients, as system.local and system.peers report them, before any
 	// translation. Topology and status events name a host by this address:
-	// event.Event.Address carries it. It equals Address when nothing
+	// event.Event.ServerAddress carries it. It equals AddrPort when nothing
 	// translates the host's address.
 	RPCAddress netip.AddrPort
 	// BroadcastAddress is the address the host advertises to other nodes,
@@ -29,8 +32,6 @@ type HostSnapshot struct {
 	// system_traces records a coordinator and the nodes it reached by this
 	// address. It is the zero Addr when not known.
 	BroadcastAddress netip.Addr
-	// Datacenter and Rack are the host's location, as it advertises it.
-	Datacenter, Rack string
 	// ReleaseVersion is the server version the host reports in the
 	// release_version column of system.local or system.peers, such as
 	// "3.0.8" for ScyllaDB, which reports a Cassandra-compatible version
@@ -42,9 +43,6 @@ type HostSnapshot struct {
 	// ShardingIgnoreMSB is how many most significant token bits the host
 	// ignores when mapping a token to a shard.
 	ShardingIgnoreMSB uint8
-	// HostID is the host's ID, as its system.local and system.peers rows
-	// name it.
-	HostID cql.UUID
 	// SchemaVersion is the schema version the host reported when the
 	// session last read the cluster's topology, and the zero UUID when not
 	// known. It is stale: a schema change does not update it, nor does a

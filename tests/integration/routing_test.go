@@ -266,7 +266,7 @@ func TestRouting(t *testing.T) {
 			editDefaults(cluster, func(o *execopt.Options) { o.RoutingPolicy = rr })
 			// we'll filter out the second host
 			filtered := clusterHosts[1]
-			cluster.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.Address.Addr().String() != filtered })
+			cluster.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.AddrPort.Addr().String() != filtered })
 			session := createV2SessionFromConfig(cluster, t, false)
 			defer session.Close()
 
@@ -277,7 +277,7 @@ func TestRouting(t *testing.T) {
 			}
 			tests.AssertEqual(t, "eligible routing hosts", len(clusterHosts)-1, len(targets))
 			for _, host := range session.Metadata().Hosts() {
-				if host.Address.Addr().String() == filtered && (host.Enabled || targets[host.HostID]) {
+				if host.AddrPort.Addr().String() == filtered && (host.Enabled || targets[host.HostID]) {
 					t.Fatalf("filtered host remains eligible: %+v", host)
 				}
 			}
@@ -299,7 +299,7 @@ func TestRouting(t *testing.T) {
 			editDefaults(cluster, func(o *execopt.Options) { o.RoutingPolicy = rr })
 			// we'll filter out the second host
 			filtered := clusterHosts[1]
-			cluster.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.Address.Addr().String() != filtered })
+			cluster.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.AddrPort.Addr().String() != filtered })
 			session := createV2SessionFromConfig(cluster, t, false)
 			defer session.Close()
 
@@ -310,7 +310,7 @@ func TestRouting(t *testing.T) {
 			}
 			tests.AssertEqual(t, "eligible routing hosts", len(clusterHosts)-1, len(targets))
 			for _, host := range session.Metadata().Hosts() {
-				if host.Address.Addr().String() == filtered && (host.Enabled || targets[host.HostID]) {
+				if host.AddrPort.Addr().String() == filtered && (host.Enabled || targets[host.HostID]) {
 					t.Fatalf("filtered host remains eligible: %+v", host)
 				}
 			}

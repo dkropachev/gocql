@@ -382,7 +382,7 @@ func TestSession(t *testing.T) {
 			attempt := r.Attempt
 			asked = append(asked, attempt)
 			// The policy sees each round's error, and no host.
-			if r.Source != endpoint2.ReconnectConnect || !hasType[*cqlerr.ConnectError](r.Err) || r.Host.Address.IsValid() {
+			if r.Source != endpoint2.ReconnectConnect || !hasType[*cqlerr.ConnectError](r.Err) || r.Host.AddrPort.IsValid() {
 				t.Errorf("Delay(%+v), want ReconnectConnect with the round's ConnectError and no host", r)
 			}
 			return 0, attempt < 3

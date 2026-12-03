@@ -29,7 +29,7 @@ func TestNodeEventHostID(t *testing.T) {
 	t.Parallel()
 	addr := netip.MustParseAddrPort("127.0.10.1:9042")
 	id := cql.NewRandomUUID()
-	prev := routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []routing.HostSnapshot{{Address: addr, RPCAddress: addr, HostID: id, Datacenter: "dc1", Rack: "r1"}}})
+	prev := routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []routing.HostSnapshot{{AddrPort: addr, RPCAddress: addr, HostID: id, Datacenter: "dc1", Rack: "r1"}}})
 
 	for _, tc := range []struct {
 		source oldevents.Event
@@ -68,8 +68,8 @@ func TestNodeEventHostIDTranslated(t *testing.T) {
 	id, other, unix := cql.NewRandomUUID(), cql.NewRandomUUID(), cql.NewRandomUUID()
 	m := routing.NewMetadataSnapshot(routing.SnapshotState{InternalHosts: []routing.HostSnapshot{
 		// The translator maps the other host to this host's server address.
-		{Address: rpc, RPCAddress: netip.MustParseAddrPort("127.0.10.9:9042"), HostID: other},
-		{Address: netip.MustParseAddrPort("10.1.0.1:19042"), RPCAddress: rpc, BroadcastAddress: netip.MustParseAddr("127.0.20.1"), HostID: id},
+		{AddrPort: rpc, RPCAddress: netip.MustParseAddrPort("127.0.10.9:9042"), HostID: other},
+		{Address: "10.1.0.1:19042", AddrPort: netip.MustParseAddrPort("10.1.0.1:19042"), RPCAddress: rpc, BroadcastAddress: netip.MustParseAddr("127.0.20.1"), HostID: id},
 		{RPCAddress: netip.MustParseAddrPort("127.0.10.3:9042"), HostID: unix},
 	}})
 
@@ -80,8 +80,10 @@ func TestNodeEventHostIDTranslated(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.emitV2NodeEvent(&oldevents.StatusChangeEvent{Change: "UP", Host: net.ParseIP("127.0.10.1"), Port: 9042}, m, false, 0)
-	if got := <-sub.Events(); got.HostID != id || got.Address != rpc {
-		t.Errorf("translated host: got %v at %v, want %v at %v", got.HostID, got.Address, id, rpc)
+	// The event names the node as the snapshot holds it, at the address
+	// the driver connects to, and keeps the server's address apart.
+	if got := <-sub.Events(); got.HostID != id || got.ServerAddress != rpc || got.Address != "10.1.0.1:19042" || got.AddrPort != netip.MustParseAddrPort("10.1.0.1:19042") {
+		t.Errorf("translated host: got %v at %q (server %v), want %v at 10.1.0.1:19042 (server %v)", got.HostID, got.Address, got.ServerAddress, id, rpc)
 	}
 	for _, tc := range []struct {
 		addr string

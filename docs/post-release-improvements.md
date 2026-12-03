@@ -405,3 +405,29 @@ shape of every `err` attribute in JSON output from a string to an object,
 which breaks log pipelines that index the string, so it needs an explicit
 decision. Deferred by the twenty-first API review pass; an opt-in wrapper or
 a decision to accept the JSON change would bring it back.
+## A shared Relation for tables and views
+
+`metadata.Table` and `metadata.View` both declare `Columns`, `Extensions`,
+`Keyspace`, `Name`, `PartitionKey`, `ClusteringColumns`, `OrderedColumns`,
+`Options`, `ID` and `Version`, and a Schema event's `metadata.ObjectTable`
+may name a view, so a handler that needs only the columns looks the object
+up as a table and then as a view. A `metadata.Relation` struct holding those
+fields, embedded in both (as `cql.Node` is in the node types), with a
+`Snapshot.Relation(keyspace, name)` lookup for either, would remove the
+double lookup and let helpers take one type. Field reads and keyed literals
+would not change; unkeyed literals and reflection would. Deferred by the
+twenty-first API review pass: compact and legacy tables are the only users
+that gain much, and the shape is worth settling with the per-object
+`ToCQL` and `Diff` code, which treat tables and views apart.
+
+## DiffSnapshots
+
+Catching up after an Overflow event or `ChangeSchemaRefreshed` means
+calling `metadata.Diff` per keyspace on two snapshots, each `Keyspace`
+lookup deep-copying the keyspace, and comparing `Hosts()` by `HostID` by
+hand. A `metadata.DiffSnapshots(a, b *Snapshot, opts DiffOptions)
+[]SchemaDiff`, with `SchemaDiff` gaining a `Keyspace` field and optionally
+host additions and removals, would compare the snapshots' own schema
+without copying; the session already computes the same differences for
+its refresh and topology events. Deferred by the twenty-first API review
+pass as a compatible addition.

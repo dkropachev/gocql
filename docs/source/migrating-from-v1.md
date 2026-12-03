@@ -410,18 +410,20 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | a missing table, telling "dropped" from "not loaded" | `session.Metadata().Coverage(ks)`: under `metadata.CoverageFull`, a failed `Table` lookup in a keyspace `Replication(ks)` finds means the table does not exist; `Mode()` is the metadata mode |
 | `session.KeyspaceMetadata` with a quoted name such as `"MyTable"` | lookups take the internal name, `MyTable`; `metadata.Name(cqlIdent)` converts a CQL identifier, and `metadata.Ident(name)` turns an internal name back into one, quoted only when it must be |
 | `gocql.ColumnPartitionKey`, `ColumnClusteringKey`, `ColumnRegular`, `ColumnCompact`, `ColumnStatic` | `metadata.ColumnKindPartitionKey`, `ColumnKindClusteringKey`, `ColumnKindRegular`, `ColumnKindCompact`, `ColumnKindStatic` |
-| `HostInfo.HostID()` | `metadata.HostSnapshot.HostID` |
+| `HostInfo.HostID()` | `metadata.HostSnapshot.HostID`, through its embedded `cql.Node` |
+| `HostInfo.ConnectAddressAndPort()`, `DataCenter()`, `Rack()` | `metadata.HostSnapshot.Address` (host:port text, or the socket path of a Unix socket host), `AddrPort` (a `netip.AddrPort`), `Datacenter`, `Rack`, all from the embedded `cql.Node` |
 | `HostInfo.Tokens()` | `session.Metadata().HostTokens(hostID)`, sorted `int64` tokens |
 | `HostInfo.Version()`, `SchemaVersion()` | `metadata.HostSnapshot.ReleaseVersion`, the `release_version` text, and `SchemaVersion`, a `cql.UUID` read with the topology, stale after DDL; `Session.AwaitSchemaAgreement` returns the current agreed version |
 | `HostInfo.ClusterName()` | `session.Metadata().ClusterName()` |
-| `ViewMetadata.ReadRepairChance`, `DcLocalReadRepairChance` | `metadata.View.Options.ReadRepairChance`, `DCLocalReadRepairChance` |
+| `ViewMetadata.ReadRepairChance`, `DcLocalReadRepairChance` | `metadata.View.Options.ReadRepairChance`, `DCLocalReadRepairChance`, each a `cql.Option[float64]`, unset on servers without the option |
 | `ViewMetadata.KeyspaceName`, `ViewName`, `BaseTableName` | `metadata.View.Keyspace`, `Name`, `BaseTable`, as `metadata.Table` names them |
 | `IndexMetadata.KeyspaceName`, `TableName` | `metadata.Index.Keyspace`, `Table` |
 | `IndexMetadata.Options["target"]` | `metadata.Index.Target`, the indexed column, and `TargetKind` (column, keys, values, entries, full); `Options` still holds the server's text |
 | `IndexMetadata.Columns`, `PartitionKey`, `ClusteringColumns`, `OrderedColumns` | `metadata.Index.BackingView`, ScyllaDB's view that stores the index; nil on Cassandra |
-| `TableMetadata.Equals` and the other metadata `Equals` methods | `Equal`, which compares IDs and schema versions too; `Table`, `View`, `Index` and `Keyspace` have `SameSchema` to compare the structure alone, and `metadata.Diff` lists what differs |
-| `TableMetadataOptions.GcGraceSeconds`, `MemtableFlushPeriodInMs`, `DefaultTimeToLive` | `metadata.TableOptions.GCGrace`, `MemtableFlushPeriod`, `DefaultTTL`, each a `time.Duration` |
-| `TableMetadataOptions.DcLocalReadRepairChance`, `BloomFilterFpChance`, `CrcCheckChance` | `metadata.TableOptions.DCLocalReadRepairChance`, `BloomFilterFPChance`, `CRCCheckChance` |
+| `TableMetadata.Equals` and the other metadata `Equals` methods | `Equal`, which compares IDs and schema versions too; `Table`, `View`, `Index`, `Keyspace`, `Type`, `Function`, `Aggregate` and `Column` have `SameSchema` to compare the structure alone, and `metadata.Diff` lists what differs |
+| `TableMetadataOptions.GcGraceSeconds`, `MemtableFlushPeriodInMs`, `DefaultTimeToLive` | `metadata.TableOptions.GCGrace`, a `cql.Option[time.Duration]`, and `MemtableFlushPeriod`, `DefaultTTL`, each a `time.Duration` |
+| `TableMetadataOptions.DcLocalReadRepairChance`, `BloomFilterFpChance`, `CrcCheckChance`, `MinIndexInterval`, `MaxIndexInterval` | `metadata.TableOptions.DCLocalReadRepairChance`, `BloomFilterFPChance`, `CRCCheckChance`, `MinIndexInterval`, `MaxIndexInterval`, each a `cql.Option`: the loader sets them, and `ToCQL` leaves an unset one to the server default instead of writing zero |
+| `TableMetadata.Flags` (`[]string`) | `metadata.Table.Flags`, a `metadata.TableFlags` bit set: `Flags.Has(metadata.TableDense)`; `ToCQL` writes `WITH COMPACT STORAGE` for a dense table |
 | ScyllaDB table extensions (`tombstone_gc`, `paxos_grace_seconds`, `per_partition_rate_limit`, `scylla_encryption_options`) read from raw bytes | `metadata.TableOptions.TombstoneGC`, `PaxosGrace`, `PerPartitionRateLimit`, and `Other` (CQL literal text); a view's `synchronous_updates` is `metadata.View.SynchronousUpdates`; `ToCQL` writes them all |
 | `ColumnMetadata.ClusteringOrder` (string) and `Order` (`ASC`/`DESC`) | `metadata.Column.ClusteringOrder`, a `metadata.ColumnOrder`: `ColumnOrderAsc`, `ColumnOrderDesc`, or `ColumnOrderNone` for a column that is not a clustering column |
 | `TableMetadata.ID`, `ViewMetadata.ID`, `BaseTableID` | `metadata.Table.ID`, `View.ID`, `View.BaseTableID`, and ScyllaDB's schema versions `Table.Version` and `View.Version`, all `cql.UUID` |

@@ -519,7 +519,7 @@ func (b *Builder) WithLocalRack(rack string) *Builder {
 //	b.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.HostID == id })
 //
 // keep sees a node's identity and locality, as its HostSnapshot fields
-// Address, RPCAddress, BroadcastAddress, HostID, Datacenter, Rack,
+// Address, AddrPort, RPCAddress, BroadcastAddress, HostID, Datacenter, Rack,
 // ReleaseVersion and Shards report them. Its state is not meaningful there:
 // Enabled is always true, Connected always false, and Up whatever it was
 // when the driver last saw the node.
