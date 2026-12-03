@@ -2049,3 +2049,11 @@ earlier pass and give the new argument.
 |---|---|
 | The `ReadPage` rename left over-long lines in the facade doc, `doc.go` and the paging guide. | The lines are re-wrapped. |
 | `TestReadPage` checked the `"pageSize"` `Field` of a count out of range but not that the call is not executed, and its loop variable and the `routingtest` `TestPlan` messages still said `n` and `Plan`. | It asserts `cqlerr.NotExecuted`; the names and messages say `pageSize` and `RoutesFor`. |
+
+## Twenty-second review pass (2026-12-03): cycles on #187
+
+| Finding | Change |
+|---|---|
+| The promoted-`Validate` behavior of `retry.FixedSpeculation` that #187 documented had no test. | `TestFixedSpeculationValidatePromoted` pins it: an embedding type fails with a zero `After` though it overrides `Delay`, and its own `Validate` takes precedence. |
+| The `cql.DecodeRow` doc had one over-long line. | Re-wrapped. |
+| A `Twenty-second review pass: metadata` row put `dense\|compound` in a code span unescaped, so GitHub split the row into an extra cell. | The pipe is escaped. |
