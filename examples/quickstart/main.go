@@ -21,9 +21,9 @@ import (
 // User maps a row of quickstart.users by column name: ParamsOf binds its
 // fields and RowOf decodes into them.
 type User struct {
-	ID    int32
 	Name  string
 	Email string
+	ID    int32
 }
 
 func main() {
@@ -61,7 +61,7 @@ func run(ctx context.Context, hosts []string) error {
 	if err != nil {
 		return err
 	}
-	for _, u := range []User{{1, "Ada", "ada@example.com"}, {2, "Grace", "grace@example.com"}} {
+	for _, u := range []User{{ID: 1, Name: "Ada", Email: "ada@example.com"}, {ID: 2, Name: "Grace", Email: "grace@example.com"}} {
 		if _, err := insert.Exec(ctx, u); err != nil {
 			return err
 		}

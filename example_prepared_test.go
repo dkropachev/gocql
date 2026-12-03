@@ -112,8 +112,8 @@ func ExamplePrepared_Exec() {
 	}
 	defer session.Close()
 	type user struct {
-		ID   int32
 		Name string
+		ID   int32
 	}
 	insert, err := session.Prepare(ctx, cql.Write("INSERT INTO example.users (id, name) VALUES (?, ?)",
 		cql.ParamsOf[user]()))
