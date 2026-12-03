@@ -227,6 +227,10 @@ func TestClusterMode(t *testing.T) {
 	if m.Mode() != metadata.ModeNone || len(m.KeyspaceNames()) != 0 {
 		t.Fatalf("ModeNone: %v, keyspaces %v", m.Mode(), m.KeyspaceNames())
 	}
+	// The Mode's coverage holds for a keyspace the cluster does not name too.
+	if m.Coverage("ks") != metadata.CoverageNone || m.Coverage("unnamed") != metadata.CoverageNone {
+		t.Fatalf("ModeNone coverage: ks %v, unnamed %v", m.Coverage("ks"), m.Coverage("unnamed"))
+	}
 	if _, err := m.Replicas("ks", "t", 42); !errors.Is(err, cqlerr.ErrNoKeyspace) {
 		t.Fatalf("ModeNone Replicas = %v", err)
 	}
