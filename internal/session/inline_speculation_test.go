@@ -377,7 +377,7 @@ func TestSpeculationInput(t *testing.T) {
 	}
 }
 
-// Options.Speculation replaces the profile's policy, nil keeps it, and
+// Options.SpeculationPolicy replaces the profile's policy, nil keeps it, and
 // retry.NoSpeculation removes it so no scheduler is allocated.
 func TestSpeculationOverride(t *testing.T) {
 	var seen []retry.Speculation

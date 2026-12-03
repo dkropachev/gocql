@@ -69,6 +69,9 @@ func (b Backoff) Validate() error {
 	if b.Max < 0 {
 		return fmt.Errorf("retry: Backoff.Max must not be negative, got %v", b.Max)
 	}
+	if nested, ok := b.Policy.(*Backoff); ok && nested == nil {
+		return nil
+	}
 	if v, ok := b.Policy.(interface{ Validate() error }); ok {
 		return v.Validate()
 	}
