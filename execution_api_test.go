@@ -153,9 +153,9 @@ func TestPreparedPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := routing.PlanFor(f.s.Defaults().RoutingPolicy, info, f.s.Metadata())
+	want, err := routing.RoutesFor(f.s.Defaults().RoutingPolicy, info, f.s.Metadata())
 	if err != nil || len(want) == 0 {
-		t.Fatalf("PlanFor = %v, %v; want routes", want, err)
+		t.Fatalf("RoutesFor = %v, %v; want routes", want, err)
 	}
 	ids := func(routes []metadata.Route) []cql.UUID {
 		var out []cql.UUID
