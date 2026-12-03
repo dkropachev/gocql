@@ -135,10 +135,11 @@ func (w *Worker[P, R]) Close() error {
 
 // Wait waits until the worker's last execution has drained: accepted writes,
 // attempts in flight and observer callbacks. It returns ctx.Err() if ctx ends
-// first. Wait after Close when code that follows must not race those
-// callbacks, for example before tearing down state an observe.Hooks uses.
-// Unlike Session.Wait, which before Close returns nil at once, it waits for
-// the worker's executions whether or not Close was called.
+// first. Unlike Session.Wait, which is meaningful only after Close and
+// returns nil at once before it, Wait waits for the worker's executions
+// whether or not Close was called. Wait after Close when code that follows
+// must not race those callbacks, for example before tearing down state an
+// observe.Hooks uses.
 func (w *Worker[P, R]) Wait(ctx context.Context) error { return w.internal().Wait(ctx) }
 
 // StreamWorker owns reusable state for streaming into caller storage, which

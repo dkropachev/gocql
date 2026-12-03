@@ -94,8 +94,10 @@ type Cluster struct {
 	// session does, so a vnode keyspace's tables are placed by its
 	// TokenRanges and a tablet keyspace's are not placed. Under
 	// metadata.ModeNone it holds no keyspace and no placement.
-	// metadata.Snapshot.Loads reports true for every keyspace but under
-	// metadata.ModeNone, as for a session without config.Metadata.Keyspaces.
+	// metadata.Snapshot.Coverage reports the coverage the Mode implies for
+	// every keyspace, named or not (CoverageFull, CoverageReplication or, under
+	// metadata.ModeNone, CoverageNone), as for a session whose
+	// config.Metadata.Keyspaces is empty.
 	Mode metadata.Mode
 }
 

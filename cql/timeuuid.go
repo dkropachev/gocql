@@ -65,17 +65,17 @@ func TimeUUIDFromBytes(b []byte) (TimeUUID, error) {
 
 // ParseTimeUUID parses a UUID and checks that it has version 1. It fails
 // with a ValidationError.
-func ParseTimeUUID(input string) (TimeUUID, error) {
-	u, err := ParseUUID(input)
+func ParseTimeUUID(s string) (TimeUUID, error) {
+	u, err := ParseUUID(s)
 	if err != nil {
-		return TimeUUID{}, typeValidation("timeuuid", "%q is not 32 hexadecimal digits", input)
+		return TimeUUID{}, typeValidation("timeuuid", "%q is not 32 hexadecimal digits", s)
 	}
 	return TimeUUIDFromUUID(u)
 }
 
 // MustParseTimeUUID is ParseTimeUUID that panics on error.
-func MustParseTimeUUID(input string) TimeUUID {
-	u, err := ParseTimeUUID(input)
+func MustParseTimeUUID(s string) TimeUUID {
+	u, err := ParseTimeUUID(s)
 	if err != nil {
 		panic(err)
 	}

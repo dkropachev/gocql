@@ -53,10 +53,10 @@ const (
 
 // ParseUUID parses a 32 digit hexadecimal number (that might contain hyphens)
 // representing a UUID. It fails with a ValidationError.
-func ParseUUID(input string) (UUID, error) {
+func ParseUUID(s string) (UUID, error) {
 	var u UUID
 	j := 0
-	for _, r := range input {
+	for _, r := range s {
 		switch {
 		case r == '-' && j&1 == 0:
 			continue
@@ -67,19 +67,19 @@ func ParseUUID(input string) (UUID, error) {
 		case r >= 'A' && r <= 'F' && j < 32:
 			u[j/2] |= byte(r-'A'+10) << uint(4-j&1*4)
 		default:
-			return UUID{}, typeValidation("uuid", "%q is not 32 hexadecimal digits", input)
+			return UUID{}, typeValidation("uuid", "%q is not 32 hexadecimal digits", s)
 		}
 		j += 1
 	}
 	if j != 32 {
-		return UUID{}, typeValidation("uuid", "%q is not 32 hexadecimal digits", input)
+		return UUID{}, typeValidation("uuid", "%q is not 32 hexadecimal digits", s)
 	}
 	return u, nil
 }
 
 // MustParseUUID is ParseUUID that panics on error.
-func MustParseUUID(input string) UUID {
-	uuid, err := ParseUUID(input)
+func MustParseUUID(s string) UUID {
+	uuid, err := ParseUUID(s)
 	if err != nil {
 		panic(err)
 	}
@@ -87,14 +87,14 @@ func MustParseUUID(input string) UUID {
 }
 
 // UUIDFromBytes converts a raw byte slice to a UUID. It fails with a
-// ValidationError unless input has 16 bytes.
-func UUIDFromBytes(input []byte) (UUID, error) {
+// ValidationError unless b has 16 bytes.
+func UUIDFromBytes(b []byte) (UUID, error) {
 	var u UUID
-	if len(input) != 16 {
-		return u, typeValidation("uuid", "%d bytes, want 16", len(input))
+	if len(b) != 16 {
+		return u, typeValidation("uuid", "%d bytes, want 16", len(b))
 	}
 
-	copy(u[:], input)
+	copy(u[:], b)
 	return u, nil
 }
 
@@ -381,8 +381,10 @@ func (u UUID) Variant() int {
 	return VariantFuture
 }
 
-// Version extracts the version of this UUID variant. The RFC 4122 describes
-// five kinds of UUIDs.
+// Version returns the UUID's version, the number in its version nibble (the
+// high four bits of byte 6): 1 is time-based and 4 is random, among the five
+// kinds RFC 4122 defines, and RFC 9562 adds 6, 7 and 8. It does not check the
+// variant, so it reports the nibble of any value, the zero UUID's 0 included.
 func (u UUID) Version() int {
 	return int(u[6] & 0xF0 >> 4)
 }

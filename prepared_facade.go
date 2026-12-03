@@ -16,8 +16,22 @@ import (
 
 // Prepared is an immutable typed statement prepared on a session. Share it
 // between goroutines and call Exec, Apply, One, Each or All for ordinary
-// executions, or Run or RunPage for a handle the caller closes. A Prepared has no Close
-// obligation.
+// executions, Run, RunFrom or RunPage for a handle the caller closes, or
+// ReadPage or Pages to read pages. A Prepared has no Close obligation.
+//
+// A nil dst, where a call takes one, means the following:
+//
+//	Call             nil dst
+//	One              reports whether a row exists, decoding nothing; rejected
+//	                 with a cql.ValidationError on a conditional statement
+//	Each             decodes each row into a new R that fn may keep
+//	All              yields a new R per row that the loop may keep
+//	Rows.All         yields a new R per row that the loop may keep
+//	Rows.NextInto    ends iteration with a cql.ValidationError, as Rows.Err
+//	                 returns it
+//
+// The new R of a nil dst has its borrowed fields detached; it costs
+// allocations that a reused dst avoids.
 //
 // Each call ends in options ...execopt.CompiledOptions. The variadic is Go's
 // form of an optional parameter: omit it for the session defaults, as in
@@ -339,7 +353,7 @@ func (p *Prepared[P, R]) Plan(value P, options ...execopt.CompiledOptions) ([]me
 
 // With returns a view of p whose calls use defaults in place of the session
 // defaults: Exec, Apply, One, Each, All, Run, RunFrom, RunPage, ReadPage,
-// Pages, Routing and Plan, and Worker. With compiles defaults on p's session, as
+// Pages, Routing, Plan and Worker. With compiles defaults on p's session, as
 // Session.CompileOptions does, once, where the view is made; code that
 // holds only a Prepared can thus make a view, and a compile error is the
 // view's Err. Options passed to a call are laid over defaults field by field,
@@ -372,7 +386,7 @@ func (p *Prepared[P, R]) Plan(value P, options ...execopt.CompiledOptions) ([]me
 // session's. The error is the one Session.CompileOptions returns, or a
 // cql.ValidationError. Err, Routing and Worker, which send nothing, return
 // it as it is; the calls that execute, Exec, Apply, One, Each, All, Run,
-// RunFrom and RunPage, return a cqlerr.ExecutionError around it whose status
+// RunFrom, RunPage, ReadPage and Pages, return a cqlerr.ExecutionError around it whose status
 // says nothing was sent. Check Err where the view is made, at startup,
 // rather than at its first call. Speculation that comes from the session's
 // defaults is not checked: each execution reports why it did not speculate

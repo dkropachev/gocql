@@ -252,14 +252,14 @@ type paramField[P, V any] struct {
 	loc   fieldLocation
 }
 
-// Param maps a named bind marker with codec from the value returned by get.
-func Param[P, V any](name string, codec Encoder[V], get func(P) V) ParamField[P] {
-	return paramField[P, V]{loc: fieldLocation{name: name}, codec: codec, get: get}
+// Param maps a named bind marker with encoder from the value returned by get.
+func Param[P, V any](name string, encoder Encoder[V], get func(P) V) ParamField[P] {
+	return paramField[P, V]{loc: fieldLocation{name: name}, codec: encoder, get: get}
 }
 
-// ParamAt maps a zero-based bind marker with codec from get.
-func ParamAt[P, V any](index int, codec Encoder[V], get func(P) V) ParamField[P] {
-	return paramField[P, V]{loc: fieldLocation{index: index, positional: true}, codec: codec, get: get}
+// ParamAt maps a zero-based bind marker with encoder from get.
+func ParamAt[P, V any](index int, encoder Encoder[V], get func(P) V) ParamField[P] {
+	return paramField[P, V]{loc: fieldLocation{index: index, positional: true}, codec: encoder, get: get}
 }
 
 func (f paramField[P, V]) location() fieldLocation { return f.loc }
@@ -591,15 +591,15 @@ type columnField[R, V any] struct {
 	resolved bool
 }
 
-// Column maps the named result column with codec into the address returned by field.
+// Column maps the named result column with decoder into the address returned by field.
 // The accessor must return a non-nil address within the destination and must not retain it.
-func Column[R, V any](name string, codec Decoder[V], field func(*R) *V) ColumnField[R] {
-	return columnField[R, V]{loc: fieldLocation{name: name}, codec: codec, field: field}
+func Column[R, V any](name string, decoder Decoder[V], field func(*R) *V) ColumnField[R] {
+	return columnField[R, V]{loc: fieldLocation{name: name}, codec: decoder, field: field}
 }
 
-// ColumnAt maps the zero-based result column with codec into field.
-func ColumnAt[R, V any](index int, codec Decoder[V], field func(*R) *V) ColumnField[R] {
-	return columnField[R, V]{loc: fieldLocation{index: index, positional: true}, codec: codec, field: field}
+// ColumnAt maps the zero-based result column with decoder into field.
+func ColumnAt[R, V any](index int, decoder Decoder[V], field func(*R) *V) ColumnField[R] {
+	return columnField[R, V]{loc: fieldLocation{index: index, positional: true}, codec: decoder, field: field}
 }
 func (f columnField[R, V]) location() fieldLocation { return f.loc }
 func (f columnField[R, V]) compile(typ DataType) (ColumnField[R], error) {
@@ -893,11 +893,11 @@ type compiledMappedParams[A, B any] struct {
 	mapValue func(A) (B, error)
 }
 
-// ConvertParams adapts an encoder for B to input A by converting each A to a B
-// with mapValue before encoding it. An error from mapValue fails the encode
+// ConvertParams adapts the params encoder for B to input A by converting each
+// A to a B with mapValue before encoding it. An error from mapValue fails the encode
 // with a CodecError whose Index is -1, as it is not of one parameter.
-func ConvertParams[A, B any](codec ParamEncoder[B], mapValue func(A) (B, error)) ParamEncoder[A] {
-	return mappedParams[A, B]{codec: codec, mapValue: mapValue}
+func ConvertParams[A, B any](params ParamEncoder[B], mapValue func(A) (B, error)) ParamEncoder[A] {
+	return mappedParams[A, B]{codec: params, mapValue: mapValue}
 }
 func (c mappedParams[A, B]) Compile(columns Columns) (CompiledParams[A], error) {
 	if c.codec == nil || c.mapValue == nil {
@@ -929,15 +929,15 @@ type compiledMappedRow[A, B any] struct {
 	cloneValue func(B) B
 }
 
-// ConvertRows decodes A rows with codec and converts each to a B with
+// ConvertRows decodes A rows with rows and converts each to a B with
 // mapValue. An error from mapValue fails the decode with a CodecError whose
 // Index is -1, as it is not of one column. cloneValue must recursively detach
 // borrowed data in B. When it is nil, each row's A is detached with
-// codec.Clone before mapValue converts it, so a B never borrows and Clone
+// rows.Clone before mapValue converts it, so a B never borrows and Clone
 // returns it as it is; that costs a copy of every row, which a cloneValue
 // that copies only what B keeps avoids.
-func ConvertRows[A, B any](codec RowDecoder[A], mapValue func(A) (B, error), cloneValue func(B) B) RowDecoder[B] {
-	return mappedRows[A, B]{codec: codec, mapValue: mapValue, cloneValue: cloneValue}
+func ConvertRows[A, B any](rows RowDecoder[A], mapValue func(A) (B, error), cloneValue func(B) B) RowDecoder[B] {
+	return mappedRows[A, B]{codec: rows, mapValue: mapValue, cloneValue: cloneValue}
 }
 func (c mappedRows[A, B]) Clone(value B) B {
 	// Without cloneValue, a decoded B holds no borrowed storage.
