@@ -28,9 +28,24 @@ and other callback errors are returned and reported to observers as failures.
 `Result.FetchedRows` counts rows fetched in response pages, which may exceed the number
 of callback invocations after early stopping.
 
+Build a statement with a constructor: `cql.Select(text, params, rows)` for a
+read, `cql.Write(text, params)` for a statement without results, or
+`cql.NewStatement(text, params, rows)` for anything else. Go infers the
+statement's type arguments from the codecs. A statement without results has
+the row type `cql.EmptyRow`; `cql.Write(text, cql.NoParams)` builds one with
+neither parameters nor results, such as DDL, and
+`session.UnpreparedCommand(ctx, text)` runs one once without preparing it.
+Pass `cql.NoParams` for a statement without bind markers, both to build it and
+as the value of each call, such as `prepared.Run(ctx, cql.NoParams)`: it is
+the `cql.EmptyParams` value and its own encoder. `Select` marks the statement
+idempotent, as `WithIdempotent(true)` does for any statement, and rejects at
+preparation or execution a statement whose CQL is not a `SELECT`.
+`session.Prepare(ctx, statement)` prepares it and validates its codecs
+against server metadata. Parameters are copied on admission.
+
 `prepared.Run(ctx, input)` returns `Rows` for pull iteration and
 `prepared.RunPage(ctx, input, state, pageSize)` one `Page` for explicit paging.
-Each handle holds one of the statement's pooled queries until it is closed.
+Each handle holds one of the statement's pooled queries until it is closed. `Session.Close` stops handles still open, and a handle dropped without `Close` releases its query once collected.
 
 For manual cursor lifetimes, explicit paging, or a worker that runs one
 statement repeatedly and benefits from skipping the pool hand-off, create one `Worker` per goroutine
@@ -240,3 +255,26 @@ field named `ts`, or, for `?`, one tagged `cql:"[timestamp]"`, the name the
 server gives it (see Markers the server names, above). A request-specific payload is compiled into a fresh options value and
 passed to a one-shot call. Context deadlines
 provide request-specific time limits independently of compiled options.
+
+## Workers
+
+A goroutine that runs one statement many times can own a reusable `Worker`:
+`prepared.Worker()`, or `prepared.With(options).Worker()`, keeps parameter
+buffers and resolved options across executions and skips the one-shot calls'
+pool hand-off, which saves about 2 to 4 percent of client CPU at high
+concurrency. Several workers can share one preparation. A worker has the
+statement's `Exec`, `Apply`, `One`, `Each`, `All`, `Run` and `RunPage`, without
+per-call options; `Run` returns typed rows: check `Rows.Err()` after iteration
+and close the rows. `RunPage` takes the page size as an argument, so a size
+that changes per request needs no new options; zero uses the resolved page
+size, and `cql.Unpaged` requests the whole result in one response.
+
+A worker call while a `Rows` or `Page` of that worker is open, or while another
+goroutine's call runs, returns `cqlerr.ErrBusy`. Close the worker when the
+goroutine finishes with `defer worker.Close()`. Close returns at once;
+transport writes and callbacks still in flight drain in the background. Call
+`worker.Wait(ctx)` after Close only when the following code must not overlap
+those callbacks. A worker dropped without `Close` is closed once the garbage
+collector finds it unreachable, but close workers explicitly: collection timing
+is unspecified. Do not keep workers in a `sync.Pool`: one the pool drops stays
+open until it is closed.

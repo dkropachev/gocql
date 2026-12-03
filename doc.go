@@ -23,6 +23,43 @@
  */
 
 // Package gocql implements the typed Cassandra and ScyllaDB native protocol API.
+// A complete program connects, prepares a statement once and runs it:
+//
+//	cfg, err := config.New(config.ScyllaV4, "127.0.0.1:9042").Build()
+//	if err != nil {
+//		return err
+//	}
+//	session, err := gocql.Connect(ctx, cfg)
+//	if err != nil {
+//		return err
+//	}
+//	defer session.Close()
+//	byID, err := session.Prepare(ctx, cql.Select("SELECT name FROM app.users WHERE id = ?",
+//		cql.OneParamOf[int32](), cql.OneColumnOf[string]()))
+//	if err != nil {
+//		return err
+//	}
+//	var name string
+//	found, _, err := byID.One(ctx, 42, &name)
+//
+// Most programs import gocql, config and cql. The other packages are
+// imported when a program uses what they hold:
+//
+//	gocql     Connect, Session, Prepared, Worker, Batch
+//	config    the session configuration and its builder
+//	cql       statements, types, values, codecs and consistency levels
+//	execopt   per-execution options
+//	cqlerr    the errors the driver returns
+//	routing   host selection policies
+//	retry     retry policies
+//	observe   hooks that watch requests and attempts
+//	endpoint  dialing, DNS, address translation and reconnection
+//	auth      authentication
+//	metadata  the topology and schema a session knows
+//	metrics   session and host counters
+//	event     cluster events from Session.Subscribe
+//	cqltrace  server-side CQL traces
+//
 // Connect opens a validated config.Config as a Session of a Dialect, the database
 // and native protocol version the caller connects to: [config.ScyllaV4],
 // [config.CassandraV4] or [config.CassandraV5]. The driver negotiates no
