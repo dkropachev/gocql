@@ -16,7 +16,8 @@ local node with:
 go run ./examples/quickstart -hosts 127.0.0.1:9042
 ```
 
-Its first steps, in short:
+Its first steps, in short, against a table
+`app.users (id int PRIMARY KEY, name text)`:
 
 <!-- snippet
 var user struct{ Name string }

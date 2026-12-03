@@ -12,9 +12,9 @@ go get github.com/scylladb/gocql/v2@v2.0.0-rc.1
 
 The complete program [`examples/quickstart`](examples/quickstart/main.go)
 creates a keyspace and a table, inserts rows and reads them back; run it with
-`go run ./examples/quickstart -hosts 127.0.0.1:9042`. Its core, with `gocql`,
+`go run ./examples/quickstart -hosts 127.0.0.1:9042`. Its core assumes `gocql`,
 `config` and `cql` imported from `github.com/scylladb/gocql/v2` and its
-subpackages:
+subpackages, and a table `app.users (id int PRIMARY KEY, name text)`:
 
 ```go
 // The dialect names the database and protocol version: ScyllaV4,
@@ -64,7 +64,8 @@ return err
 Structs map by column name: `cql.ParamsOf` binds a struct's fields and
 `cql.RowOf` decodes a row into one, each field to the column its `cql` tag
 names, or its name in snake_case. `cmd/cqlgen` generates the same mapping as
-source:
+source. This snippet assumes a table
+`app.accounts (id uuid PRIMARY KEY, name text, email text, tags list<text>)`:
 
 <!-- snippet
 var id cql.UUID
