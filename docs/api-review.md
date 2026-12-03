@@ -1958,7 +1958,7 @@ earlier pass and give the new argument.
 
 | Finding | Change |
 |---|---|
-| `Table.Flags` documents that the zero value is a compound table, and the loader sets `TableCompound` on every table without COMPACT STORAGE, but `Table.Equal`, `Table.SameSchema` and `Diff` compared `Flags` literally: a table built by hand with zero `Flags` differed from the same table loaded, and `Diff` reported a spurious `Flags` change. | The three compare flags normalised: flags that do not describe compact storage count as having `TableCompound`. Real differences (dense, `dense|compound`, counter-only) still differ (`TestTableFlagsNormalized`). |
+| `Table.Flags` documents that the zero value is a compound table, and the loader sets `TableCompound` on every table without COMPACT STORAGE, but `Table.Equal`, `Table.SameSchema` and `Diff` compared `Flags` literally: a table built by hand with zero `Flags` differed from the same table loaded, and `Diff` reported a spurious `Flags` change. | The three compare flags normalised: flags that do not describe compact storage count as having `TableCompound`. Real differences (dense, `dense\|compound`, counter-only) still differ (`TestTableFlagsNormalized`). |
 
 
 ## Twenty-second review pass (2026-12-03): doc nits
