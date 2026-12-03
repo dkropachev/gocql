@@ -80,7 +80,7 @@ type User struct {
 }
 
 insert, err := session.Prepare(ctx, cql.Write(
-    "INSERT INTO app.users (id, name, email, tags) VALUES (?, ?, ?, ?)",
+    "INSERT INTO app.accounts (id, name, email, tags) VALUES (?, ?, ?, ?)",
     cql.ParamsOf[User]()))
 if err != nil { return err }
 if _, err := insert.Exec(ctx, User{ID: id, Name: "Ada", Email: "ada@example.com"}); err != nil {
@@ -88,7 +88,7 @@ if _, err := insert.Exec(ctx, User{ID: id, Name: "Ada", Email: "ada@example.com"
 }
 
 byID, err := session.Prepare(ctx, cql.Select(
-    "SELECT id, name, email, tags FROM app.users WHERE id = ?",
+    "SELECT id, name, email, tags FROM app.accounts WHERE id = ?",
     cql.OneParamOf[cql.UUID](), cql.RowOf[User]()))
 if err != nil { return err }
 var user User
