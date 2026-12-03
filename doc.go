@@ -41,6 +41,12 @@
 //	}
 //	var name string
 //	found, _, err := byID.One(ctx, 42, &name)
+//	if err != nil {
+//		return err
+//	}
+//	if found {
+//		fmt.Println(name)
+//	}
 //
 // Most programs import gocql, config and cql. The other packages are
 // imported when a program uses what they hold:

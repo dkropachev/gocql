@@ -58,6 +58,12 @@ func (NoSpeculation) Delay(Speculation) (time.Duration, bool) { return 0, false 
 // attempt at once; to hedge at once, say so with time.Nanosecond. The zero
 // FixedSpeculation is therefore not a usable policy: its Delay starts no
 // attempt.
+//
+// Validate is promoted to a type that embeds FixedSpeculation, so a policy
+// that embeds it and overrides Delay with its own delay is still validated
+// against the embedded After: with a zero After it fails validation, though
+// its own Delay never reads it. Such a type defines its own Validate, which
+// takes precedence over the promoted one.
 type FixedSpeculation struct {
 	// After is the wait before each additional attempt. It must be
 	// positive.
@@ -69,7 +75,9 @@ type FixedSpeculation struct {
 }
 
 // Validate implements cql.Validator: it rejects an After that is not
-// positive.
+// positive. A type that embeds FixedSpeculation inherits it, and so is
+// rejected for a zero After even when it overrides Delay; it defines its own
+// Validate to say otherwise.
 func (f FixedSpeculation) Validate() error {
 	if f.After <= 0 {
 		return fmt.Errorf("retry: FixedSpeculation.After must be positive, got %v; use time.Nanosecond to hedge at once", f.After)

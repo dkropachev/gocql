@@ -179,6 +179,11 @@ tag or a `CQLFields` method that no longer matches the struct's tags, without
 a cluster; it looks inside `CASRows`, `PairRows`, `PairParams`,
 `ConvertRows` and `ConvertParams`, and returns nil for a custom decoder.
 
+For a unit test that needs no cluster, `cql.EncodeParams(enc, markers, v)`
+runs a parameter encoder over the bind-marker `cql.Columns` and returns one
+`cql.ValueField` per marker, and `cql.DecodeRow(dec, columns...)` runs a row
+decoder over `cql.ValueField`s named and typed as the result columns are.
+
 ```{toctree}
 :maxdepth: 1
 
