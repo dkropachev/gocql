@@ -515,7 +515,7 @@ func TestPaging(t *testing.T) {
 // pagingRunStream runs ps once with options. The stream query is closed when
 // the test ends, after the deferred closes of its streams.
 func pagingRunStream[P, R any](ctx context.Context, t testing.TB, s *gocql.Session, ps *gocql.PreparedStream[P, R], value P, incremental bool, options execopt.Options) (*gocql.RowStream[R], error) {
-	q, err := ps.With(bindOptions(s, options)).Worker(streamOptions(incremental))
+	q, err := ps.With(options).Worker(streamOptions(incremental))
 	if err != nil {
 		return nil, err
 	}

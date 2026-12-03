@@ -163,7 +163,7 @@ func (b *ConfigBuilder) Build() (Config, error) {
 }
 
 // localityConflict returns the cql.ValidationError, Field
-// "WithDefaults.Routing", of a default routing policy whose own
+// "WithDefaults.RoutingPolicy", of a default routing policy whose own
 // routing.Options.Datacenter or Rack, as a routing.NewPolicy given as is or
 // wrapped names them, differs from the session's WithLocalDatacenter or
 // WithLocalRack: the session would open its pools in one datacenter and
@@ -171,10 +171,10 @@ func (b *ConfigBuilder) Build() (Config, error) {
 func localityConflict(settings *implSettings.Config, profile *implSettings.Profile) error {
 	dc, rack := implRouting.PolicyLocality(profile.Routing)
 	if dc != "" && settings.LocalDatacenter != "" && dc != settings.LocalDatacenter {
-		return &cql.ValidationError{Field: "WithDefaults.Routing", Err: fmt.Errorf("the policy's Options.Datacenter %q differs from WithLocalDatacenter %q; set the local datacenter in one place", dc, settings.LocalDatacenter)}
+		return &cql.ValidationError{Field: "WithDefaults.RoutingPolicy", Err: fmt.Errorf("the policy's Options.Datacenter %q differs from WithLocalDatacenter %q; set the local datacenter in one place", dc, settings.LocalDatacenter)}
 	}
 	if rack != "" && settings.LocalRack != "" && rack != settings.LocalRack {
-		return &cql.ValidationError{Field: "WithDefaults.Routing", Err: fmt.Errorf("the policy's Options.Rack %q differs from WithLocalRack %q; set the local rack in one place", rack, settings.LocalRack)}
+		return &cql.ValidationError{Field: "WithDefaults.RoutingPolicy", Err: fmt.Errorf("the policy's Options.Rack %q differs from WithLocalRack %q; set the local rack in one place", rack, settings.LocalRack)}
 	}
 	return nil
 }
@@ -469,7 +469,7 @@ func (b *ConfigBuilder) WithDiscovery(on bool) *ConfigBuilder {
 // routing.Options.Datacenter, as a routing.NewPolicy given as is or wrapped
 // in routing.Forward, FilterHosts, Prefer or as Concat's first policy names
 // it, differs from dc fails Build with a cql.ValidationError whose Field is
-// "WithDefaults.Routing"; without WithLocalDatacenter, that datacenter, and
+// "WithDefaults.RoutingPolicy"; without WithLocalDatacenter, that datacenter, and
 // its Options.Rack unless WithLocalRack is set, becomes the session's
 // locality, which per-call policies and metadata.Snapshot.Locality see.
 //
@@ -497,7 +497,7 @@ func (b *ConfigBuilder) WithLocalDatacenter(dc string) *ConfigBuilder {
 // datacenter. Build rejects a name with surrounding whitespace, as
 // WithLocalDatacenter does. A default policy whose own routing.Options.Rack
 // differs from rack fails Build with a cql.ValidationError whose Field is
-// "WithDefaults.Routing", as WithLocalDatacenter describes. Default none:
+// "WithDefaults.RoutingPolicy", as WithLocalDatacenter describes. Default none:
 // every rack of the local datacenter is local.
 func (b *ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder {
 	b.settings.LocalRack = rack
@@ -522,7 +522,7 @@ func (b *ConfigBuilder) WithLocalRack(rack string) *ConfigBuilder {
 // connected to a node but leave it out of the routes and pools of one
 // policy, wrap that policy in routing.FilterHosts instead; the control
 // connection, discovery and other policies, such as an
-// execopt.Options.Routing, still use the node.
+// execopt.Options.RoutingPolicy, still use the node.
 //
 // Default all nodes.
 func (b *ConfigBuilder) WithHostFilter(keep func(metadata.HostSnapshot) bool) *ConfigBuilder {

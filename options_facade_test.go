@@ -35,7 +35,7 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 	payload := []byte("original")
 	want := execopt.Options{
 		Retry: retry.Safe{MaxAttempts: 7}, Speculation: retry.NoSpeculation{},
-		Routing:          snapshotRouting{"own"},
+		RoutingPolicy:    snapshotRouting{"own"},
 		CustomPayload:    []cql.PayloadEntry{{Key: "key", Value: payload}},
 		ExecutionTimeout: cql.Some(time.Second), PageTimeout: cql.Some(2 * time.Second),
 		Prefetch: cql.Some(false), PageSize: 5, Now: cql.Some(time.Unix(456, 0).UTC()),
@@ -61,10 +61,10 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 			t.Fatalf("SerialConsistency %v = %v, want a SerialConsistency cql.ValidationError", level, err)
 		}
 	}
-	if _, err := compileOptions(execopt.Options{Routing: routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: -1}})}); err == nil {
+	if _, err := compileOptions(execopt.Options{RoutingPolicy: routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: -1}})}); err == nil {
 		t.Fatal("a routing policy with invalid options was accepted")
 	}
-	if _, err := compileOptions(execopt.Options{Routing: routing.FilterHosts(routing.NewPolicy(routing.Options{}), nil)}); err == nil {
+	if _, err := compileOptions(execopt.Options{RoutingPolicy: routing.FilterHosts(routing.NewPolicy(routing.Options{}), nil)}); err == nil {
 		t.Fatal("FilterHosts with a nil keep was accepted")
 	}
 	sampled := 0
@@ -135,10 +135,24 @@ func roundTripOptions(t *testing.T, o execopt.Options) execopt.Options {
 func TestPublicOptionFields(t *testing.T) {
 	// Every execution default is a field of execopt.Options, which
 	// config.ConfigBuilder.WithDefaults takes and Session.Defaults returns.
+	// The engine names the policy Routing; the public field is RoutingPolicy,
+	// since every other public Routing is a routing.Info.
+	publicName := func(name string) string {
+		if name == "Routing" {
+			return "RoutingPolicy"
+		}
+		return name
+	}
+	internalName := func(name string) string {
+		if name == "RoutingPolicy" {
+			return "Routing"
+		}
+		return name
+	}
 	options, internalProfile := reflect.TypeFor[execopt.Options](), reflect.TypeFor[implSettings.Profile]()
 	for i := range internalProfile.NumField() {
 		if f := internalProfile.Field(i); f.IsExported() {
-			if _, ok := options.FieldByName(f.Name); !ok {
+			if _, ok := options.FieldByName(publicName(f.Name)); !ok {
 				t.Errorf("%s has no field %s", options, f.Name)
 			}
 		}
@@ -152,7 +166,7 @@ func TestPublicOptionFields(t *testing.T) {
 		for i := range internal.NumField() {
 			f := internal.Field(i)
 			if f.IsExported() {
-				if _, ok := public.FieldByName(f.Name); !ok {
+				if _, ok := public.FieldByName(publicName(f.Name)); !ok {
 					t.Errorf("%s is missing %s", public, f.Name)
 				}
 			}
@@ -162,7 +176,7 @@ func TestPublicOptionFields(t *testing.T) {
 			if !f.IsExported() {
 				continue
 			}
-			if _, ok := internal.FieldByName(f.Name); !ok {
+			if _, ok := internal.FieldByName(internalName(f.Name)); !ok {
 				t.Errorf("%s is missing %s", internal, f.Name)
 			}
 		}
@@ -252,12 +266,12 @@ func TestTooManyOptions(t *testing.T) {
 
 // TestPreparedStreamWith checks that With on a PreparedStream view lays its
 // defaults over the view's, keeping the fields the new defaults leave unset,
-// and that a combination that fails is kept by later views and fails
+// and that defaults With cannot compile are kept by later views and fail
 // Worker before the handle is touched.
 func TestPreparedStreamWith(t *testing.T) {
 	ps := new(PreparedStream[cql.EmptyParams, cql.EmptyRow])
-	a := codecTestMust(compileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7}))
-	b := codecTestMust(compileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)}))
+	a := execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7}
+	b := execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)}
 	view := ps.With(a).With(b)
 	internal := (*implSession.PreparedStream[cql.EmptyParams, cql.EmptyRow])(view)
 	if err := internal.DefaultsError(); err != nil {
@@ -266,22 +280,18 @@ func TestPreparedStreamWith(t *testing.T) {
 	if got := internal.Defaults().Values(); got.Consistency != cql.Some(cql.ConsistencyOne) || got.PageSize != 7 {
 		t.Fatalf("With(a).With(b) defaults = %+v, want b's consistency and a's page size", got)
 	}
-	s1, _, _ := runtimeTestSession(t, 0)
-	s2, _, _ := runtimeTestSession(t, 0)
-	own := s1.MustCompileOptions(execopt.Options{PageSize: cql.Unpaged})
-	foreign := s2.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
-	bad := ps.With(own).With(foreign)
+	bad := ps.With(a).With(execopt.Options{PageSize: -1})
 	_, err := bad.Worker()
 	// Worker sends nothing: the view's error is the bare ValidationError
 	// Err returns, not an ExecutionError around it.
 	if _, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
-		t.Fatalf("Worker of another session's options over a stream view = %v, want no ExecutionError", err)
+		t.Fatalf("Worker of a stream view with a negative page size = %v, want no ExecutionError", err)
 	}
 	if !errors.Is(bad.Err(), err) || ps.Err() != nil || view.Err() != nil {
 		t.Fatalf("Err of the stream views = %v, %v, %v, want nil, nil, %v", ps.Err(), view.Err(), bad.Err(), err)
 	}
-	if !isValidationField(err, "options") {
-		t.Fatalf("Worker of another session's options over a stream view = %v, want a ValidationError of options", err)
+	if !isValidationField(err, "PageSize") {
+		t.Fatalf("Worker of a stream view with a negative page size = %v, want a ValidationError of PageSize", err)
 	}
 	if _, again := bad.With(b).Worker(); !errors.Is(again, err) {
 		t.Fatalf("With on a broken stream view dropped its error: %v", again)

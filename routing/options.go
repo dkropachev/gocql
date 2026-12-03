@@ -43,7 +43,7 @@ type Options struct {
 	Remote RemoteOptions
 	// Latency configures latency-aware routing. A policy learns latencies
 	// from the attempts it routes, so build it once and share it, as the
-	// session's default or a compiled execopt.Options.Routing: one built
+	// session's default or a compiled execopt.Options.RoutingPolicy: one built
 	// per call starts from nothing each time and learns nothing.
 	Latency LatencyOptions
 	// NoTokenAware routes a request without regard to the replicas of its

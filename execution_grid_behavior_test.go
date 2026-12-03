@@ -201,11 +201,7 @@ func gridQuery[R any](ctx context.Context, s *Session, statement cql.Statement[i
 	if err != nil {
 		return nil, err
 	}
-	o, err := s.CompileOptions(options)
-	if err != nil {
-		return nil, err
-	}
-	return p.With(o).Worker()
+	return p.With(options).Worker()
 }
 
 // gridShared prepares statement and compiles options for it.

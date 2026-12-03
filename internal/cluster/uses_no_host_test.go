@@ -34,8 +34,8 @@ func TestUsesNoHost(t *testing.T) {
 	none := routing.EngineOf(usesNoneSelector{publicRouting.Forward{Policy: publicRouting.NewPolicy(publicRouting.Options{})}})
 	if err := usesNoHost(none, snapshot); err == nil {
 		t.Fatal("a policy that uses no host passed")
-	} else if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithDefaults.Routing" {
-		t.Fatalf("usesNoHost = %v, want a ValidationError of WithDefaults.Routing", err)
+	} else if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithDefaults.RoutingPolicy" {
+		t.Fatalf("usesNoHost = %v, want a ValidationError of WithDefaults.RoutingPolicy", err)
 	}
 	if err := usesNoHost(routing.EngineOf(publicRouting.NewPolicy(publicRouting.Options{})), snapshot); err != nil {
 		t.Fatalf("the default policy: %v", err)

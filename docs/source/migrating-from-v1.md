@@ -106,7 +106,7 @@ defer session.Close()
 | `cluster.Authenticator = gocql.PasswordAuthenticator{...}` | `WithAuth(auth.Password(user, password))`; v1's `AllowedAuthenticators` follow the password, `auth.Password(user, password, allowed...)`, with constants such as `auth.PasswordAuthenticator` for the classes, and as in v1 none allows any. A class not allowed fails with an error wrapping `auth.ErrNotAllowed`, which `WithConnectRetry` does not retry. `auth.PasswordFunc(get, allowed...)` asks `get` for the credentials of every connection, for rotating them; `get` should serve cached credentials, since a session opens many connections at once. An empty username fails `Build` for `Password` and the connection for `PasswordFunc`. Other mechanisms implement `auth.Provider` |
 | `cluster.SslOpts` | `WithTLS(config.TLS{Config: tlsConfig})`; `config.LoadTLSFiles(base, config.TLSFiles{CertFile, KeyFile, CAFile})` reads v1's `CertPath`, `KeyPath` and `CaPath`, and `config.TLS{Source: files}` with a source from `config.NewTLSFileSource` reloads them. v1 skipped verification unless `EnableHostVerification` was set; v2 verifies by default: without a `ServerName` each connection checks that the node's certificate names its IP address, so a node certificate without its IP address needs the base's `ServerName` set to a name it carries, or `TLS.Identity` returning a `VerifyName` per node, or `ChainOnly` to check the chain alone. `InsecureSkipVerify` reproduces v1's default and is not recommended |
 | `cluster.Compressor` | `WithCompression(config.LZ4Compression)` or `config.SnappyCompression` |
-| `cluster.PoolConfig.HostSelectionPolicy` | the default policy is token-aware; `WithLocalDatacenter(dc)` and `WithLocalRack(rack)` set its locality, and `routing.NewPolicy(routing.Options{...})` as the `Routing` of `WithDefaults`, or of `execopt.Options` for some calls, changes the rest; see [load balancing](load-balancing.md) |
+| `cluster.PoolConfig.HostSelectionPolicy` | the default policy is token-aware; `WithLocalDatacenter(dc)` and `WithLocalRack(rack)` set its locality, and `routing.NewPolicy(routing.Options{...})` as the `RoutingPolicy` of `WithDefaults`, or of `execopt.Options` for some calls, changes the rest; see [load balancing](load-balancing.md) |
 | `cluster.RetryPolicy` | the `Retry` of `WithDefaults(execopt.Options{...})`, for example `retry.Safe{MaxAttempts: n}` with n attempts in all; nil is the default, and `retry.NeverRetry{}` disables retries; see [retries](retry-policy.md) |
 | `cluster.ReconnectionPolicy` | `WithReconnect(endpoint.ReconnectPolicy)`, or `endpoint.ReconnectFunc` for a function; its `Delay(attempt)` counts from 1, where v1's `GetInterval(currentRetry)` counted from 0. `WithReconnect(nil)` is the default, `endpoint.Backoff{}`; `endpoint.Backoff` with other bounds and `MaxAttempts` replaces v1's `ExponentialReconnectionPolicy`, and a policy whose `Delay` returns false never reconnects |
 | `cluster.ConvictionPolicy` | `WithConviction(endpoint.ConvictionPolicy)`; the default is `endpoint.SimpleConvictionPolicy{}` |
@@ -172,7 +172,8 @@ selectName, err := session.Prepare(ctx, cql.Select(
 if err != nil {
 	return err
 }
-// Prepare once and keep selectName; compile options once too, and keep
+// Prepare once and keep selectName: preparing per request recompiles its
+// mappings and starts a new query pool. Compile options once too, and keep
 // them with the session.
 one, err := session.CompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
 if err != nil {
@@ -190,7 +191,7 @@ if !found {
 
 | v1 | v2 |
 | --- | --- |
-| `session.Query(stmt, values...)` | `session.Prepare(ctx, cql.Select(text, params, rows))` (or `cql.Write`, `cql.NewStatement`) once, then calls on the `*Prepared` |
+| `session.Query(stmt, values...)` | `session.Prepare(ctx, cql.Select(text, params, rows))` (or `cql.Write`, `cql.NewStatement`) once, then calls on the `*Prepared`; keep the handle: a repeated `Prepare` skips the PREPARE round trip through the session's cache, but still compiles the statement's mappings and returns a handle with a new, empty pool of queries |
 | `query.Exec()` | `prepared.Exec(ctx, params)`; `session.UnpreparedExec(ctx, statement, params)` for one-off text, or `session.UnpreparedCommand(ctx, text)` for text without bind markers such as DDL |
 | `query.Scan(&a, &b)` | `prepared.One(ctx, params, &row)`; `found` is false instead of `gocql.ErrNotFound` |
 | `iter := query.Iter(); for iter.Scan(&a) {...}; iter.Close()` | `prepared.Each(ctx, params, &dst, fn)`, `for row, err := range prepared.All(ctx, params, &dst)`, or `rows, err := prepared.Run(ctx, params)` with `rows.NextInto(&row)`, `rows.Err()` and `rows.Close()` |
@@ -224,9 +225,10 @@ declare: the driver infers it, and reports it as `PreparedInfo.StatementKind` an
 `retry.Attempt.Routing.StatementKind`. Reading a SELECT through `cql.CASDecoder` fails
 before it is sent.
 
-One-shot calls take `execopt.CompiledOptions`, from `session.CompileOptions`,
-and `prepared.With(options)` makes them a statement's defaults; compile them
-once and reuse them. A goroutine that runs a statement in a loop can own a `*gocql.Worker`
+One-shot calls take `execopt.CompiledOptions`, from `session.CompileOptions`;
+compile them once and reuse them. `prepared.With(options)` takes
+`execopt.Options`, compiles them on the statement's session and makes them a
+statement's defaults, with any error in the view's `Err`. A goroutine that runs a statement in a loop can own a `*gocql.Worker`
 from `prepared.Worker()`, or `prepared.With(options).Worker()` with options of its own. See [statements](statements/index.md).
 
 ### Struct mapping
@@ -327,6 +329,8 @@ them and returns owned rows with nothing to close. See
 | `session.ExecuteBatch(batch)` | `batch.Exec(ctx)`: the batch sends itself on its members' session |
 | `session.ExecuteBatchCAS(batch, dest...)`, `MapExecuteBatchCAS` | `batch.Apply(ctx)` for the applied flag alone; `batch.RunConditional(ctx, cql.CASDecoder(decoder))` for the rows |
 | `query.ScanCAS(dest...)`, `MapScanCAS` | a statement whose `Rows` is `cql.CASDecoder(decoder)`, read with `One`; `CASRow.Applied` reports the outcome |
+| `batch.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker in each member's CQL, bound like any parameter; a batch has no timestamp field, and `execopt.Options` none either. Without one, the BATCH carries the session timestamp generator's value (`config.ConfigBuilder.WithTimestampGenerator`) |
+| `batch.DefaultTimestamp(false)` | `WithTimestampGenerator(config.ServerTimestamps)` for the session, so the server assigns the write time; per batch, a `USING TIMESTAMP ?` marker in each member |
 
 `Exec` and `batch.Exec` reject a statement or batch known to be conditional,
 since only the rows say whether it applied. The driver finds a conditional

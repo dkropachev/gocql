@@ -199,7 +199,7 @@ func usesNoHost(policy routing.RoutingPolicy, m *routing.MetadataSnapshot) error
 	if enabled == 0 {
 		return nil
 	}
-	return cqltype.TypeValidation("WithDefaults.Routing", "the default routing policy validates but uses none of the %d hosts the host filter accepts", enabled)
+	return cqltype.TypeValidation("WithDefaults.RoutingPolicy", "the default routing policy validates but uses none of the %d hosts the host filter accepts", enabled)
 }
 
 func (s *Core) ConfigureV2Peripheral(config settings.Config) {

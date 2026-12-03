@@ -46,7 +46,7 @@ var documentedValidationFields = []string{
 	"WithConnectRetry",
 	"WithContactPoints",
 	"WithConviction",
-	"WithDefaults.Routing",
+	"WithDefaults.RoutingPolicy",
 	"WithDefaults.Target",
 	"WithDialer",
 	"WithKeyspace",

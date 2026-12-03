@@ -79,6 +79,30 @@ func (p *PreparedStream[P, R]) With(defaults CompiledOptions) *PreparedStream[P,
 	return &v
 }
 
+// WithValues returns p.With of values compiled on p's session, as
+// Prepared.WithValues does.
+func (p *PreparedStream[P, R]) WithValues(values Options, err error) *PreparedStream[P, R] {
+	if p == nil {
+		return nil
+	}
+	var compiled CompiledOptions
+	if err == nil && p.defaultsErr == nil {
+		var state *InternalPreparedState
+		if p.prepared != nil {
+			state = p.prepared.privateStorage.InternalState
+		}
+		compiled, err = compileValues(state, values)
+	}
+	if err == nil {
+		return p.With(compiled)
+	}
+	v := *p
+	if v.defaultsErr == nil {
+		v.defaultsErr = err
+	}
+	return &v
+}
+
 // DefaultsError returns why the defaults given to With cannot be used, an
 // error Worker fails with, or nil.
 func (p *PreparedStream[P, R]) DefaultsError() error {

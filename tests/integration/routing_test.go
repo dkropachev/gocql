@@ -91,7 +91,7 @@ func TestRouting(t *testing.T) {
 				handle := v2UnavailableHostsRouting{Policy: policy, oneHost: oneHost}
 				ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 				var row cql.DynamicRow
-				_, queryErr := session.UnpreparedEach(ctx, hostIDStatement, cql.EmptyParams{}, &row, func(*cql.DynamicRow) error { return nil }, bindOptions(session, execopt.Options{Routing: handle}))
+				_, queryErr := session.UnpreparedEach(ctx, hostIDStatement, cql.EmptyParams{}, &row, func(*cql.DynamicRow) error { return nil }, bindOptions(session, execopt.Options{RoutingPolicy: handle}))
 				if ctx.Err() != nil {
 					t.Errorf("policy %d oneHost=%t hung when every host was down: %v", i, oneHost, queryErr)
 				}
@@ -263,7 +263,7 @@ func TestRouting(t *testing.T) {
 			}
 			cluster := newFixtureConfig(clusterHosts[:1], 0)
 			rr := routing.NewPolicy(routing.Options{NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true})
-			editDefaults(cluster, func(o *execopt.Options) { o.Routing = rr })
+			editDefaults(cluster, func(o *execopt.Options) { o.RoutingPolicy = rr })
 			// we'll filter out the second host
 			filtered := clusterHosts[1]
 			cluster.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.Address.Addr().String() != filtered })
@@ -296,7 +296,7 @@ func TestRouting(t *testing.T) {
 			}
 			cluster := createV2Cluster()
 			rr := routing.NewPolicy(routing.Options{NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true})
-			editDefaults(cluster, func(o *execopt.Options) { o.Routing = rr })
+			editDefaults(cluster, func(o *execopt.Options) { o.RoutingPolicy = rr })
 			// we'll filter out the second host
 			filtered := clusterHosts[1]
 			cluster.WithHostFilter(func(host metadata.HostSnapshot) bool { return host.Address.Addr().String() != filtered })

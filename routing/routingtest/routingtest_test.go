@@ -516,7 +516,7 @@ func TestLocalityValidationFields(t *testing.T) {
 		{"own rack", routing.Options{Datacenter: "b", Rack: "r9"}, badRack, "Options.Rack"},
 		{"rack without datacenter", routing.Options{Rack: "r1"}, none, "Options.Rack"},
 		{"session rack without datacenter", routing.Options{}, rackOnly, "WithLocalRack"},
-		{"no snapshot", routing.Options{}, nil, "Routing"},
+		{"no snapshot", routing.Options{}, nil, "RoutingPolicy"},
 	} {
 		err := routing.NewPolicy(test.options).Validate(test.m)
 		var v *cql.ValidationError

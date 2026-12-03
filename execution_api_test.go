@@ -99,7 +99,7 @@ func TestPreparedStreamRouting(t *testing.T) {
 		t.Fatalf("PreparedStream.Routing = %+v, want %+v", got, want)
 	}
 	host := cql.UUID{15: 1}
-	quorum := f.s.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum)})
+	quorum := execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum)}
 	pinned := f.s.MustCompileOptions(execopt.Options{Target: cql.Some(metadata.Target{HostID: host})})
 	info, err := f.ps.With(quorum).Routing(gridKey, pinned)
 	if err != nil {
@@ -115,7 +115,6 @@ func TestPreparedStreamRouting(t *testing.T) {
 	foreign := other.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
 	for name, call := range map[string]func() error{
 		"call options": func() error { _, err := f.ps.Routing(gridKey, foreign); return err },
-		"view":         func() error { _, err := f.ps.With(quorum).With(foreign).Routing(gridKey); return err },
 	} {
 		err := call()
 		if !isValidationField(err, "options") {
@@ -124,6 +123,11 @@ func TestPreparedStreamRouting(t *testing.T) {
 		if _, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
 			t.Errorf("%s of another session: %v is an ExecutionError, but Routing sends nothing", name, err)
 		}
+	}
+	if _, err := f.ps.With(quorum).With(execopt.Options{PageSize: -1}).Routing(gridKey); !isValidationField(err, "PageSize") {
+		t.Errorf("Routing of a stream view With could not compile = %v, want a ValidationError of PageSize", err)
+	} else if _, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
+		t.Errorf("Routing of a stream view With could not compile = %v is an ExecutionError, but Routing sends nothing", err)
 	}
 	if _, err := new(PreparedStream[int32, []byte]).Routing(gridKey); !errors.As(err, new(*cql.ValidationError)) {
 		t.Fatalf("zero PreparedStream.Routing = %v, want a cql.ValidationError", err)
@@ -335,7 +339,7 @@ func TestPreparedStreamSessionDefaults(t *testing.T) {
 	if defaults.Prefetch != cql.Some(true) {
 		t.Fatalf("Session.Defaults().Prefetch = %+v, want cql.Some(true)", defaults.Prefetch)
 	}
-	w, err := f.ps.With(f.s.MustCompileOptions(defaults)).Worker()
+	w, err := f.ps.With(defaults).Worker()
 	if err != nil {
 		t.Fatalf("Worker of a view with the session's defaults: %v", err)
 	}
@@ -363,7 +367,7 @@ func TestPreparedStreamSessionDefaults(t *testing.T) {
 // cqlerr.ErrBusy.
 func TestRowStreamAll(t *testing.T) {
 	f := newLifetimeFixture(t)
-	w, err := f.ps.With(f.s.MustCompileOptions(gridOptions)).Worker()
+	w, err := f.ps.With(gridOptions).Worker()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +462,7 @@ func TestRowStreamAll(t *testing.T) {
 
 	// With no growth allowed, the R All(nil) allocates has no capacity, so
 	// the first row that needs some fails.
-	exact, err := f.ps.With(f.s.MustCompileOptions(gridOptions)).Worker(execopt.StreamOptions{MaxGrowBytes: cql.Some(0)})
+	exact, err := f.ps.With(gridOptions).Worker(execopt.StreamOptions{MaxGrowBytes: cql.Some(0)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -494,9 +498,10 @@ func isValidationField(err error, field string) bool {
 // share p's preparation and pool, and a Worker of a view takes its defaults.
 func TestPreparedWith(t *testing.T) {
 	f := newLifetimeFixture(t)
-	quorum := f.s.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7})
-	one := f.s.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
-	view := f.p.With(quorum)
+	quorumValues := execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7}
+	oneValues := execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)}
+	one := f.s.MustCompileOptions(oneValues)
+	view := f.p.With(quorumValues)
 	var dst []byte
 	sent := func(what string, want cql.Consistency, wantPageSize int32, call func() error) {
 		t.Helper()
@@ -537,14 +542,14 @@ func TestPreparedWith(t *testing.T) {
 	// With on a view lays its options over the view's defaults, so the
 	// view's page size stays; With on p replaces them whole.
 	sent("view.With(one).Run", cql.ConsistencyOne, 7, func() error {
-		rows, err := view.With(one).Run(f.ctx, gridKey)
+		rows, err := view.With(oneValues).Run(f.ctx, gridKey)
 		if err != nil {
 			return err
 		}
 		return rows.Close()
 	})
 	sent("p.With(one).Run", cql.ConsistencyOne, 5000, func() error {
-		rows, err := f.p.With(one).Run(f.ctx, gridKey)
+		rows, err := f.p.With(oneValues).Run(f.ctx, gridKey)
 		if err != nil {
 			return err
 		}
@@ -571,7 +576,7 @@ func TestPreparedWith(t *testing.T) {
 	}
 	// A Prefetch over an unpaged view is ignored: an unpaged result has no
 	// next page.
-	unpaged := f.p.With(f.s.MustCompileOptions(execopt.Options{PageSize: cql.Unpaged}))
+	unpaged := f.p.With(execopt.Options{PageSize: cql.Unpaged})
 	prefetch := f.s.MustCompileOptions(execopt.Options{Prefetch: cql.Some(true)})
 	if _, _, err := unpaged.One(f.ctx, gridKey, &dst, prefetch); err != nil {
 		t.Fatalf("unpaged view with a prefetch: %v", err)
@@ -583,33 +588,43 @@ func TestPreparedWith(t *testing.T) {
 	defer w.Close()
 	sent("view.Worker().One", cql.ConsistencyQuorum, 7, func() error { _, _, err := w.One(f.ctx, gridKey, &dst); return err })
 
-	// With given options another session compiled makes a view whose calls,
-	// Routing and Worker fail before sending.
+	// With given options Session.CompileOptions rejects makes a view whose
+	// calls, Routing and Worker fail before sending, with Err set.
+	invalid := unpaged.With(execopt.Options{PageSize: -1})
+	if err := invalid.Err(); !isValidationField(err, "PageSize") {
+		t.Fatalf("Err of a view given a negative page size = %v, want a ValidationError of PageSize", err)
+	}
+	if _, err := invalid.Worker(); !isValidationField(err, "PageSize") {
+		t.Fatalf("Worker of a view given a negative page size = %v, want a ValidationError of PageSize", err)
+	}
+	if _, err := invalid.Routing(gridKey); !isValidationField(err, "PageSize") {
+		t.Fatalf("Routing of a view given a negative page size = %v, want a ValidationError of PageSize", err)
+	}
+	before := len(f.srv.sent())
+	if _, _, err := invalid.One(f.ctx, gridKey, &dst); !isValidationField(err, "PageSize") || len(f.srv.sent()) != before {
+		t.Fatalf("One on a view given a negative page size = %v, sent %d; want a ValidationError of PageSize before sending", err, len(f.srv.sent())-before)
+	}
+	if err := invalid.With(quorumValues).Err(); !isValidationField(err, "PageSize") {
+		t.Fatalf("a view of an invalid view = %v, want its ValidationError of PageSize", err)
+	}
+	if err := f.p.With(execopt.Options{Now: cql.Some(time.Unix(1<<40, 0))}).Err(); !isValidationField(err, "Now") {
+		t.Fatalf("Err of a view given a Now out of range = %v, want a ValidationError of Now", err)
+	}
+	// Call options another session compiled still fail the call.
 	other, _, _ := runtimeTestSession(t, 0)
 	defer func() { _ = other.Close() }()
 	foreign := other.MustCompileOptions(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)})
-	invalid := unpaged.With(foreign)
-	if _, err := invalid.Worker(); !isValidationField(err, "options") {
-		t.Fatalf("Worker of a view given another session's options = %v, want a ValidationError of options", err)
-	}
-	if _, err := invalid.Routing(gridKey); !isValidationField(err, "options") {
-		t.Fatalf("Routing of a view given another session's options = %v, want a ValidationError of options", err)
-	}
-	before := len(f.srv.sent())
-	if _, _, err := invalid.One(f.ctx, gridKey, &dst); !isValidationField(err, "options") || len(f.srv.sent()) != before {
-		t.Fatalf("One on a view given another session's options = %v, sent %d; want a ValidationError of options before sending", err, len(f.srv.sent())-before)
-	}
 	if _, _, err := view.One(f.ctx, gridKey, &dst, foreign); !isValidationField(err, "options") || len(f.srv.sent()) != before {
 		t.Fatalf("One on a view given another session's call options = %v, sent %d; want a ValidationError of options before sending", err, len(f.srv.sent())-before)
 	}
-	if _, _, err := new(Prepared[int32, []byte]).With(quorum).One(f.ctx, gridKey, &dst); !errors.As(err, new(*cql.ValidationError)) {
+	if _, _, err := new(Prepared[int32, []byte]).With(quorumValues).One(f.ctx, gridKey, &dst); !errors.As(err, new(*cql.ValidationError)) {
 		t.Fatalf("One on a view of a zero Prepared = %v, want a cql.ValidationError", err)
 	}
 
 	// A view that speculates a statement that is not idempotent fails every
 	// call, and its Worker, before sending.
 	speculate := execopt.Options{Speculation: retry.FixedSpeculation{After: time.Hour, MaxAttempts: 2}}
-	futile := f.p.With(f.s.MustCompileOptions(speculate))
+	futile := f.p.With(speculate)
 	before = len(f.srv.sent())
 	if _, _, err := futile.One(f.ctx, gridKey, &dst); !errors.As(err, new(*cql.ValidationError)) || len(f.srv.sent()) != before {
 		t.Fatalf("One on a view speculating a non-idempotent statement = %v, sent %d; want a cql.ValidationError before sending", err, len(f.srv.sent())-before)
@@ -659,11 +674,11 @@ func TestPreparedWith(t *testing.T) {
 	// speculation off is not checked.
 	speculate.Idempotent = cql.Some(true)
 	sent("speculating idempotent view.One", cql.ConsistencyLocalQuorum, 2, func() error {
-		_, _, err := f.p.With(f.s.MustCompileOptions(speculate)).One(f.ctx, gridKey, &dst)
+		_, _, err := f.p.With(speculate).One(f.ctx, gridKey, &dst)
 		return err
 	})
 	sent("NoSpeculation view.One", cql.ConsistencyLocalQuorum, 2, func() error {
-		_, _, err := f.p.With(f.s.MustCompileOptions(execopt.Options{Speculation: retry.NoSpeculation{}})).One(f.ctx, gridKey, &dst)
+		_, _, err := f.p.With(execopt.Options{Speculation: retry.NoSpeculation{}}).One(f.ctx, gridKey, &dst)
 		return err
 	})
 }
@@ -742,7 +757,7 @@ func TestSessionDefaults(t *testing.T) {
 	runtimeFor(s).InternalSetProfile(resolved.DefaultProfile)
 	d := s.Defaults()
 	if d.PageSize != 10 || d.Consistency != cql.Some(cql.ConsistencyLocalOne) || d.ExecutionTimeout != cql.Some(3*time.Second) ||
-		d.PageTimeout != cql.Some(30*time.Second) || d.Prefetch != cql.Some(true) || d.Retry == nil || d.Routing == nil || d.Speculation == nil {
+		d.PageTimeout != cql.Some(30*time.Second) || d.Prefetch != cql.Some(true) || d.Retry == nil || d.RoutingPolicy == nil || d.Speculation == nil {
 		t.Fatalf("Session.Defaults() = %+v, want page size 10, LOCAL_ONE, 3s and every other default set", d)
 	}
 	// The defaults validate as defaults and as a call's options, and

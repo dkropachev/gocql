@@ -145,7 +145,7 @@ type Validator interface {
 // to its local datacenter. The session opens connection pools only for the
 // hosts the session's default policy uses; a policy that does not implement
 // HostSelector uses every host. A request routed by another policy, such as
-// an execopt.Options.Routing, to a host that has no pool opens the host's
+// an execopt.Options.RoutingPolicy, to a host that has no pool opens the host's
 // pool when it gets there, and waits for it, bounded by its context and the
 // connect timeout, when its plan has no route with a connection.
 //
@@ -174,7 +174,7 @@ func usesHost(p Policy, m *metadata.Snapshot, h metadata.HostSnapshot) bool {
 // Learner is implemented by a Policy that learns from attempts, such as one
 // that tracks latency. The session calls Learn with the outcome of every
 // attempt of the requests the policy routes, as the session's default policy
-// or an execopt.Options.Routing, on the goroutine that ran the attempt, as
+// or an execopt.Options.RoutingPolicy, on the goroutine that ran the attempt, as
 // soon as the attempt ends. Learn must be cheap and must not block: the
 // request waits for it before it retries or returns, and a panic in it is
 // recovered and logged.
@@ -190,7 +190,7 @@ type Learner interface {
 // config.ConfigBuilder.Build for session defaults
 // (config.ConfigBuilder.WithDefaults) that use the policy, by
 // gocql.Session.CompileOptions for an
-// execopt.Options.Routing set to it, and by its Validate, which also checks that the
+// execopt.Options.RoutingPolicy set to it, and by its Validate, which also checks that the
 // local datacenter and rack have eligible hosts.
 func NewPolicy(options Options) *Builtin {
 	return &Builtin{options: options}
@@ -469,7 +469,7 @@ func (b *Builtin) configError() error {
 
 // errNoSession is what a built-in policy reports in a program without a
 // session.
-var errNoSession = &cql.ValidationError{Field: "Routing", Err: errors.New("the built-in policies need a session")}
+var errNoSession = &cql.ValidationError{Field: "RoutingPolicy", Err: errors.New("the built-in policies need a session")}
 
 // Validate checks the policy against a snapshot: that the local datacenter
 // and rack, or the single target, have eligible hosts. In a program without a

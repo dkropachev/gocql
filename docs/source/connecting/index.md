@@ -116,7 +116,7 @@ its default while unset, and a set zero turns it off. So a value left unset in a
 variable or a file can be passed as is. `Build` rejects a negative duration.
 A nil provider or policy restores
 the driver's default: `WithReconnect(nil)` the default backoff,
-`endpoint.Backoff{}`, and a nil `Retry` or `Routing` in `execopt.Options`
+`endpoint.Backoff{}`, and a nil `Retry` or `RoutingPolicy` in `execopt.Options`
 keeps the default, `retry.Safe{MaxAttempts: 3}` or the default routing policy. Turning a policy off takes
 an explicit value: `retry.NeverRetry{}`, or a reconnect policy (`endpoint.ReconnectFunc` adapts a function) whose `Delay` returns
 false. `endpoint.Backoff` is a ready-made exponential policy, with an attempt
@@ -159,8 +159,8 @@ To change settings for some executions only, set the matching
 
 ```go
 reads, err := session.CompileOptions(execopt.Options{
-	Consistency: cql.Some(cql.ConsistencyOne),
-	Routing:     routing.NewPolicy(routing.Options{Datacenter: "dc2"}),
+	Consistency:   cql.Some(cql.ConsistencyOne),
+	RoutingPolicy: routing.NewPolicy(routing.Options{Datacenter: "dc2"}),
 })
 ```
 

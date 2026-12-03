@@ -54,7 +54,7 @@ func comparable(c implSettings.Config) implSettings.Config {
 func TestConfigReadBack(t *testing.T) {
 	var zero Config
 	built := mustBuildConfig(t, New(ScyllaV4, "h")).Defaults()
-	if d := zero.Defaults(); d.Routing == nil || !reflect.DeepEqual(withoutRouting(d), withoutRouting(built)) {
+	if d := zero.Defaults(); d.RoutingPolicy == nil || !reflect.DeepEqual(withoutRouting(d), withoutRouting(built)) {
 		t.Fatalf("zero Config: defaults %+v, want the driver's %+v", d, built)
 	}
 	cfg := mustBuildConfig(t, New(ScyllaV4, "h").
@@ -65,10 +65,10 @@ func TestConfigReadBack(t *testing.T) {
 		ExecutionTimeout: cql.Some(time.Duration(0)), PageTimeout: cql.Some(30 * time.Second), AttemptTimeout: cql.Some(time.Duration(0)), PageSize: 7,
 		Prefetch: cql.Some(true), Retry: retry.NeverRetry{}, Speculation: retry.NoSpeculation{},
 	}
-	if d.Routing == nil {
+	if d.RoutingPolicy == nil {
 		t.Fatal("Defaults() has no routing policy")
 	}
-	d.Routing = nil
+	d.RoutingPolicy = nil
 	if !reflect.DeepEqual(d, want) {
 		t.Fatalf("Defaults() = %+v, want %+v", d, want)
 	}
@@ -86,7 +86,7 @@ func TestConfigReadBack(t *testing.T) {
 // withoutRouting returns o without its routing policy, which DefaultConfig
 // makes anew on every call.
 func withoutRouting(o execopt.Options) execopt.Options {
-	o.Routing = nil
+	o.RoutingPolicy = nil
 	return o
 }
 
@@ -202,18 +202,18 @@ func TestConfigBuilder(t *testing.T) {
 		keep := func(*metadata.Snapshot, metadata.HostSnapshot) bool { return true }
 		dc2 := routing.NewPolicy(routing.Options{Datacenter: "dc2"})
 		for name, b := range map[string]*ConfigBuilder{
-			"datacenter":         New(ScyllaV4, "h").WithLocalDatacenter("dc1").WithDefaults(execopt.Options{Routing: dc2}),
-			"wrapped datacenter": New(ScyllaV4, "h").WithLocalDatacenter("dc1").WithDefaults(execopt.Options{Routing: routing.FilterHosts(dc2, keep)}),
-			"rack":               New(ScyllaV4, "h").WithLocalRack("r1").WithDefaults(execopt.Options{Routing: routing.NewPolicy(routing.Options{Rack: "r2"})}),
+			"datacenter":         New(ScyllaV4, "h").WithLocalDatacenter("dc1").WithDefaults(execopt.Options{RoutingPolicy: dc2}),
+			"wrapped datacenter": New(ScyllaV4, "h").WithLocalDatacenter("dc1").WithDefaults(execopt.Options{RoutingPolicy: routing.FilterHosts(dc2, keep)}),
+			"rack":               New(ScyllaV4, "h").WithLocalRack("r1").WithDefaults(execopt.Options{RoutingPolicy: routing.NewPolicy(routing.Options{Rack: "r2"})}),
 		} {
 			_, err := b.Build()
-			if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithDefaults.Routing" {
-				t.Errorf("%s: Build = %v, want a ValidationError of WithDefaults.Routing", name, err)
+			if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithDefaults.RoutingPolicy" {
+				t.Errorf("%s: Build = %v, want a ValidationError of WithDefaults.RoutingPolicy", name, err)
 			}
 		}
 		for name, b := range map[string]*ConfigBuilder{
-			"same datacenter": New(ScyllaV4, "h").WithLocalDatacenter("dc2").WithLocalRack("r1").WithDefaults(execopt.Options{Routing: dc2}),
-			"policy only":     New(ScyllaV4, "h").WithDefaults(execopt.Options{Routing: routing.Prefer(dc2, metadata.Route.Usable)}),
+			"same datacenter": New(ScyllaV4, "h").WithLocalDatacenter("dc2").WithLocalRack("r1").WithDefaults(execopt.Options{RoutingPolicy: dc2}),
+			"policy only":     New(ScyllaV4, "h").WithDefaults(execopt.Options{RoutingPolicy: routing.Prefer(dc2, metadata.Route.Usable)}),
 			"session only":    New(ScyllaV4, "h").WithLocalDatacenter("dc1"),
 		} {
 			if _, err := b.Build(); err != nil {
@@ -370,7 +370,7 @@ func TestConfigBuilder(t *testing.T) {
 			"WithDefaults PageSize 5000":                                                 p.PageSize == 5000,
 			"WithDefaults Prefetch one":                                                  p.Prefetch == 1,
 			"WithDefaults Retry retry.Safe{MaxAttempts: 3}":                              p.Retry == retry.Safe{MaxAttempts: 3},
-			"WithDefaults Routing token-aware":                                           p.Routing != nil,
+			"WithDefaults RoutingPolicy token-aware":                                     p.Routing != nil,
 			"WithDefaults Speculation none":                                              p.Speculation == nil,
 		} {
 			if !ok {
@@ -1003,7 +1003,7 @@ func TestConfigBuilder(t *testing.T) {
 		c := mustBuildConfig(t, New(ScyllaV4, "h").WithReconnect(declineReconnect{}).WithReconnect(nil).
 			WithConviction(endpoint.SimpleConvictionPolicy{}).WithConviction(nil).
 			WithDialer(secretDialer{}).WithDialer(nil).
-			WithDefaults(execopt.Options{Retry: retry.NeverRetry{}, Routing: routing.SingleTarget(metadata.Target{})}).WithDefaults(execopt.Options{})).settings
+			WithDefaults(execopt.Options{Retry: retry.NeverRetry{}, RoutingPolicy: routing.SingleTarget(metadata.Target{})}).WithDefaults(execopt.Options{})).settings
 		if !implSettings.IsDefaultReconnect(c.Reconnect) || c.Conviction != nil || c.Dialer != nil {
 			t.Fatalf("nil did not restore the default: reconnect %T, conviction %T, dialer %T", c.Reconnect, c.Conviction, c.Dialer)
 		}
@@ -1028,7 +1028,7 @@ func TestConfigBuilder(t *testing.T) {
 			field, options := test.field, test.options
 			policy := routing.NewPolicy(options)
 			var invalid *cql.ValidationError
-			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{Routing: policy}).Build(); !errors.As(err, &invalid) || invalid.Field != field {
+			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{RoutingPolicy: policy}).Build(); !errors.As(err, &invalid) || invalid.Field != field {
 				t.Errorf("ConfigBuilder.Build with %+v = %v, want a cql.ValidationError of %s", options, err, field)
 			}
 			if err := policy.Validate(nil); !errors.As(err, &invalid) || invalid.Field != field {
@@ -1040,7 +1040,7 @@ func TestConfigBuilder(t *testing.T) {
 			{Remote: routing.RemoteOptions{Allow: true, MaxHostsPerDC: 1, ForLocalConsistency: true}},
 			{Latency: routing.LatencyOptions{Enabled: true, ExclusionThreshold: 3, RetryPeriod: time.Second}},
 		} {
-			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{Routing: routing.NewPolicy(options)}).Build(); err != nil {
+			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{RoutingPolicy: routing.NewPolicy(options)}).Build(); err != nil {
 				t.Errorf("valid options %+v: %v", options, err)
 			}
 		}
@@ -1069,7 +1069,7 @@ func TestConfigBuilder(t *testing.T) {
 			{"Funcs.FallbackFunc", routing.Funcs{}},
 		} {
 			var invalid *cql.ValidationError
-			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{Routing: test.policy}).Build(); !errors.As(err, &invalid) || invalid.Field != test.field {
+			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{RoutingPolicy: test.policy}).Build(); !errors.As(err, &invalid) || invalid.Field != test.field {
 				t.Errorf("ConfigBuilder.Build with %T = %v, want a cql.ValidationError of %s", test.policy, err, test.field)
 			}
 		}
@@ -1202,7 +1202,7 @@ func TestConfigBuilder(t *testing.T) {
 			t.Fatal("WithDefaultIdempotence(false) did not replace true")
 		}
 		c := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne), SerialConsistency: cql.Some(cql.ConsistencySerial), Prefetch: cql.Some(false)})).Defaults()
-		if c.Consistency != cql.Some(cql.ConsistencyOne) || c.SerialConsistency != cql.Some(cql.ConsistencySerial) || c.Prefetch != cql.Some(false) || c.Routing == nil {
+		if c.Consistency != cql.Some(cql.ConsistencyOne) || c.SerialConsistency != cql.Some(cql.ConsistencySerial) || c.Prefetch != cql.Some(false) || c.RoutingPolicy == nil {
 			t.Fatalf("defaults = %+v", c)
 		}
 	})

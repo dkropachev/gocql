@@ -5,6 +5,7 @@ package session
 
 import (
 	"context"
+	"reflect"
 	"sync"
 	"sync/atomic"
 
@@ -381,6 +382,41 @@ func (p *Prepared[P, R]) With(defaults CompiledOptions) *Prepared[P, R] {
 		v.privateStorage.defaultsErr = viewSpeculationError(s.InternalState.InternalSession, layered, s.kind, s.idempotent)
 	}
 	return v
+}
+
+// WithValues returns p.With of values compiled on p's session, as
+// Session.CompileOptions compiles them. A values error, such as the public
+// form's conversion failed with, or a compile error makes a view whose
+// DefaultsError is that error, unless p's own DefaultsError is set, which
+// the view keeps.
+func (p *Prepared[P, R]) WithValues(values Options, err error) *Prepared[P, R] {
+	if p == nil {
+		return nil
+	}
+	var compiled CompiledOptions
+	if err == nil && p.privateStorage.defaultsErr == nil {
+		compiled, err = compileValues(p.privateStorage.InternalState, values)
+	}
+	if err == nil {
+		return p.With(compiled)
+	}
+	v := p.With(CompiledOptions{})
+	if v.privateStorage.defaultsErr == nil {
+		v.privateStorage.defaultsErr = err
+	}
+	return v
+}
+
+// compileValues compiles values on the session of state, or without a
+// session for the zero Prepared, whose calls fail anyway.
+func compileValues(state *InternalPreparedState, values Options) (CompiledOptions, error) {
+	if state == nil || state.InternalSession == nil {
+		if reflect.ValueOf(&values).Elem().IsZero() {
+			return CompiledOptions{}, nil
+		}
+		return NewCompiledOptions(nil, values)
+	}
+	return InternalCompileOptions(state.InternalSession, values)
 }
 
 // DefaultsError returns why the defaults given to With cannot run the
