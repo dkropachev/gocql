@@ -1512,3 +1512,24 @@ func TestHeartbeatNegativeTimeoutMessage(t *testing.T) {
 		t.Errorf("a negative Timeout = %v, want a WithHeartbeat error naming Heartbeat.Timeout", err)
 	}
 }
+
+// ownDelaySpeculation embeds FixedSpeculation and replaces Delay, so it has
+// the promoted Validate; withOwnValidate also replaces Validate.
+type ownDelaySpeculation struct{ retry.FixedSpeculation }
+
+func (ownDelaySpeculation) Delay(retry.Speculation) (time.Duration, bool) { return time.Second, true }
+
+type withOwnValidate struct{ ownDelaySpeculation }
+
+func (withOwnValidate) Validate() error { return nil }
+
+// TestEmbeddedFixedSpeculationValidation checks the documented rule: a type
+// embedding FixedSpeculation is validated against the embedded After through
+// the promoted Validate until it defines its own.
+func TestEmbeddedFixedSpeculationValidation(t *testing.T) {
+	_, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{SpeculationPolicy: ownDelaySpeculation{}}).Build()
+	wantField(t, "promoted Validate", err, "WithDefaults.SpeculationPolicy", "After must be positive")
+	if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{SpeculationPolicy: withOwnValidate{}}).Build(); err != nil {
+		t.Errorf("its own Validate = %v, want nil", err)
+	}
+}

@@ -2036,3 +2036,11 @@ earlier pass and give the new argument.
 |---|---|
 | The `Prepared` nil-`dst` table said `One` decodes nothing, but it decodes the row into a new `R` it discards, so a decode error is still returned. | The table row and the `One` doc say so. |
 | `TestClusterMode` did not check that `ModeNone` reports `CoverageNone` for a keyspace the cluster does not name, as the `Mode` doc claims. | The test asserts it for a named and an unnamed keyspace. |
+
+## Twenty-second review pass (2026-12-03): cycles on #186
+
+| Finding | Change |
+|---|---|
+| `WithReconnect` or `WithConnectRetry` with a nil `*endpoint.Backoff` panicked in `Build`: the new value-receiver `Validate` (and the `Delay(1)` probe) ran on a nil pointer. | `Build` fails with a `cql.ValidationError` of `Field` `"WithReconnect"` or `"WithConnectRetry"`; both docs say so, and a test pins it. |
+| `Config.String`'s `retry=`, `speculation=` and `routing=` fields, the `Heartbeat.Timeout` message and a pointer `FixedSpeculation` in `CompileOptions` had no test, nor did the documented promotion of `FixedSpeculation.Validate` to a type that embeds it. | Tests for each. |
+| The `cql.Validator` doc and the feature spec did not list `endpoint.Backoff` and `retry.FixedSpeculation`, nor the `"SpeculationPolicy"` and `"WithDefaults.SpeculationPolicy"` Fields. | Both name them. |
