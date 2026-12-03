@@ -2002,6 +2002,13 @@ earlier pass and give the new argument.
 | `retry.Backoff{Min: 5s}` with `Max` zero was said to use the default `Max` of 2s and wait a constant delay. | Not a code change: the cap was already the larger of the default and `Min`, so the delay is `Min` every time, as for `endpoint.Backoff`. The `Max` docs say so and tests pin it (`TestBackoffZeroMaxAboveDefault`). |
 | `observe.RetryEvent` embeds `retry.Attempt`, so `Kind` and `ExecutionStatus` are methods where the other events have fields. | Documented on `RetryEvent`; no field change. |
 
+## Twenty-second review pass (2026-12-03): cycles on #185
+
+| Finding | Change |
+|---|---|
+| `Worker` and `Prepared.Worker` said to use `Prepared` "for resuming from a page state", but `Worker.RunPage` takes a page state and resumes. Only `RunFrom` (resuming a cursor), `ReadPage` and `Pages` are missing. | Both docs say `RunPage` resumes from a page state and name the three absent calls. |
+| `TestCollect` did not pin the documented one-row case, where a shared `dst` goes unnoticed. The `BuildSocketReport` test comment said gocql has no socket configuration surface. | `TestCollect` asserts the one-row result; the comment says the legacy report is the fallback and points to `SocketReportsConfiguredValues`. No API change. |
+
 ## Twenty-second review pass (2026-12-03): stale leftovers
 
 | Finding | Change |
