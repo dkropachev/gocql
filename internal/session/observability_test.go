@@ -132,13 +132,13 @@ func TestSpeculationLoserHostMetrics(t *testing.T) {
 	for _, h := range s.HostMetrics(nil) {
 		attempts += h.Attempts
 		errs += h.Errors
-		canceled += h.Canceled
-		timeouts += h.Timeouts
+		canceled += h.ErrorsOf(cqlerr.KindCanceled)
+		timeouts += h.ErrorsOf(cqlerr.KindTimeout)
 	}
 	if attempts != 2 || errs != 1 || canceled != 1 || timeouts != 0 {
 		t.Fatalf("hosts counted %d attempts, %d errors, %d canceled, %d timeouts; want 2, 1, 1, 0", attempts, errs, canceled, timeouts)
 	}
-	if after := s.Metrics(); after.Errors != before.Errors || after.Canceled != before.Canceled {
+	if after := s.Metrics(); after.Errors != before.Errors || after.ErrorsOf(cqlerr.KindCanceled) != before.ErrorsOf(cqlerr.KindCanceled) {
 		t.Fatalf("session counted the loser as an execution error: before %+v, after %+v", before, after)
 	}
 }

@@ -103,8 +103,8 @@ func ExampleBoundValues_Format() {
 }
 
 // span and tracer are the methods of an OpenTelemetry trace.Span and
-// trace.Tracer the hooks below use. With the OpenTelemetry API,
-// tracer.Start is
+// trace.Tracer the hooks below use, and spanFromContext is
+// trace.SpanFromContext. With the OpenTelemetry API, tracer.Start is
 //
 //	tracer.Start(ctx, name, trace.WithSpanKind(trace.SpanKindClient))
 //
@@ -120,13 +120,6 @@ type tracer interface {
 	Start(ctx context.Context, name string) (context.Context, span)
 }
 
-// requestSpan and attemptSpan are the private context keys under which the
-// hooks below keep the spans they started.
-type (
-	requestSpan struct{}
-	attemptSpan struct{}
-)
-
 // Hooks that trace a sample of requests in OpenTelemetry spans, and each
 // attempt in a child span of its request's, so a retry or a speculative
 // attempt shows as one more child. Request starts the request's span and
@@ -136,20 +129,18 @@ type (
 // are built once and keep no state of their own per request: the span
 // travels in the context.
 //
-// A start hook that skips a request, here one the sampler leaves out,
-// returns the context it was given, and its end hook then receives that
-// context, which carries the caller's span: trace.SpanFromContext in the
-// end hook would end the application's own span, such as its HTTP
-// request's. The hooks therefore keep the span they start under a private
-// key as well, and an end hook ends only a span it finds there.
+// A start hook that skips a request or an attempt, here one the sampler
+// leaves out, returns nil, and the driver then does not call its end hook:
+// the end hooks only ever see a context their start hook returned, so the
+// span they read from it is their own, never the caller's. The sampler
+// decides by the request's ID, which the attempts carry too, so an
+// attempt is traced exactly when its request is.
 func Example_openTelemetry() {
-	var otel tracer                             // otel.Tracer("gocql")
-	var sampled func(observe.RequestStart) bool // the application's sampler
-	end := func(ctx context.Context, key any, err error) {
-		s, ok := ctx.Value(key).(span)
-		if !ok {
-			return // the start hook skipped it
-		}
+	var otel tracer                                // otel.Tracer("gocql")
+	var spanFromContext func(context.Context) span // trace.SpanFromContext
+	var sampled func(requestID uint64) bool        // the application's sampler
+	end := func(ctx context.Context, err error) {
+		s := spanFromContext(ctx)
 		if err != nil {
 			s.RecordError(err)
 		}
@@ -157,33 +148,31 @@ func Example_openTelemetry() {
 	}
 	hooks := observe.Hooks{
 		Request: func(ctx context.Context, start observe.RequestStart) context.Context {
-			if !sampled(start) {
-				return ctx
+			if !sampled(start.RequestID) {
+				return nil // RequestEnd is not called
 			}
 			ctx, s := otel.Start(ctx, "cql.request")
 			s.SetAttribute("db.system.name", "scylladb")
 			s.SetAttribute("db.query.text", start.Statement)
 			s.SetAttribute("db.namespace", start.Routing.Keyspace)
-			return context.WithValue(ctx, requestSpan{}, s)
+			return ctx
 		},
 		RequestEnd: func(ctx context.Context, e observe.RequestEvent) {
-			if s, ok := ctx.Value(requestSpan{}).(span); ok {
-				s.SetAttribute("gocql.pages", e.Pages)
-			}
-			end(ctx, requestSpan{}, e.Err)
+			spanFromContext(ctx).SetAttribute("gocql.pages", e.Pages)
+			end(ctx, e.Err)
 		},
 		Attempt: func(ctx context.Context, start routing.AttemptStart) context.Context {
-			if ctx.Value(requestSpan{}) == nil {
-				return ctx // the request is not traced
+			if !sampled(start.RequestID) {
+				return nil // AttemptEnd is not called
 			}
 			ctx, s := otel.Start(ctx, "cql.attempt")
 			s.SetAttribute("server.address", start.AddrPort.Addr().String())
 			s.SetAttribute("server.port", start.AddrPort.Port())
 			s.SetAttribute("gocql.speculative", start.Speculative)
-			return context.WithValue(ctx, attemptSpan{}, s)
+			return ctx
 		},
 		AttemptEnd: func(ctx context.Context, e routing.AttemptEvent) {
-			end(ctx, attemptSpan{}, e.Err)
+			end(ctx, e.Err)
 		},
 	}
 	cfg, err := config.New(config.ScyllaV4, "localhost:9042").WithHooks(hooks).Build()

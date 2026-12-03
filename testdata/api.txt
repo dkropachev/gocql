@@ -696,6 +696,8 @@ package cql
 		cql.Result field Rack string
 		cql.Result field RequestID uint64
 		cql.Result field Attempts int
+		cql.Result field Retries int
+		cql.Result field Speculations int
 		cql.Result field AttemptLatency time.Duration
 		cql.Result field FetchedRows int64
 		cql.Result field AchievedConsistency cql.Option[cql.Consistency]
@@ -1853,8 +1855,6 @@ package metrics
 		metrics.Host field Rack string
 		metrics.Host field Attempts uint64
 		metrics.Host field Errors uint64
-		metrics.Host field Canceled uint64
-		metrics.Host field Timeouts uint64
 		metrics.Host field ConnectAttempts uint64
 		metrics.Host field ConnectErrors uint64
 		metrics.Host field Prepares uint64
@@ -1870,20 +1870,18 @@ package metrics
 		metrics.Host field Enabled bool
 		metrics.Host field ShardAwarePort bool
 		metrics.Host method (T) All() iter.Seq2[metrics.Series, float64]
+		metrics.Host method (T) ErrorsOf(kind cqlerr.Kind) uint64
 	type metrics.Series struct
 		metrics.Series field Name string
 		metrics.Series field Help string
+		metrics.Series field Label string
+		metrics.Series field LabelValue string
 		metrics.Series field Counter bool
-		metrics.Series field ByKind bool
-		metrics.Series field Kind cqlerr.Kind
 	type metrics.Snapshot struct
-		metrics.Snapshot field ErrorsByKind map[cqlerr.Kind]uint64
 		metrics.Snapshot field Requests uint64
 		metrics.Snapshot field Pages uint64
 		metrics.Snapshot field Attempts uint64
 		metrics.Snapshot field Errors uint64
-		metrics.Snapshot field Canceled uint64
-		metrics.Snapshot field Timeouts uint64
 		metrics.Snapshot field Retries uint64
 		metrics.Snapshot field Speculations uint64
 		metrics.Snapshot field Orphans uint64
@@ -1903,6 +1901,7 @@ package observe
 		observe.BatchStatement field Statement string
 		observe.BatchStatement field Values observe.BoundValues
 	type observe.BoundValues struct
+		observe.BoundValues method (T) All() iter.Seq2[cql.ColumnSpec, cql.ValueReader]
 		observe.BoundValues method (T) At(i int) (cql.ColumnSpec, cql.ValueReader)
 		observe.BoundValues method (T) Format(w io.Writer, redact func(cql.ColumnSpec) bool) error
 		observe.BoundValues method (T) Len() int
@@ -2014,6 +2013,7 @@ package observe
 		observe.RetryEvent field Applied retry.Decision
 		observe.RetryEvent method (T) ExecutionStatus() cqlerr.ExecutionStatus
 		observe.RetryEvent method (T) Kind() cqlerr.Kind
+		observe.RetryEvent method (T) Outcome() string
 		observe.RetryEvent method (T) ReplaySafe() bool
 		observe.RetryEvent method (T) Retryable() bool
 		observe.RetryEvent method (T) StartedCount() int

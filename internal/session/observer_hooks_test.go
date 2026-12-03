@@ -88,9 +88,9 @@ func TestAttemptFields(t *testing.T) {
 		var start routing2.AttemptStart
 		var end routing2.AttemptEvent
 		o := observe.Hooks{
-			Attempt: func(_ context.Context, s routing2.AttemptStart) context.Context {
+			Attempt: func(ctx context.Context, s routing2.AttemptStart) context.Context {
 				start = s
-				return nil
+				return ctx
 			},
 			AttemptEnd: func(_ context.Context, e routing2.AttemptEvent) { end = e },
 		}

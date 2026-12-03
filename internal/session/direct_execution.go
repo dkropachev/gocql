@@ -211,6 +211,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 			conn, miss = next, nextMiss
 		}
 		s.countRetry(request)
+		aggregate.Retries++
 	}
 }
 

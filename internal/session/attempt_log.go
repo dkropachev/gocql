@@ -146,6 +146,8 @@ func (l *attemptLog) merge(err error, result cql.Result) error {
 	status := worseStatus(l.status(), later.ExecutionStatus())
 	merged := later.Result
 	merged.Attempts += len(l.failures)
+	merged.Retries += result.Retries
+	merged.Speculations += result.Speculations
 	return runtimeerrors.NewExecutionError(later.Err, merged, status, failures)
 }
 

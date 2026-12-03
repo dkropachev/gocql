@@ -154,13 +154,14 @@ need only the end hook. The driver skips a nil hook and the work of filling
 its event, so hooks that only need attempts build no request events. Later
 releases add hooks as new fields, so existing `Hooks` keep compiling.
 
-A start hook that skips a request, such as a tracer that samples, returns
-the context it was given, and its end hook then receives the caller's
-context. Reading the span back with `trace.SpanFromContext` there finds the
-caller's own span, such as its HTTP request's, and ending it ends the
-application's span. Keep what a start hook starts under a private context
-key as well, and end only what the end hook finds under it, as
-`observe.Example_openTelemetry` does.
+A start hook that returns nil skips its request, attempt or PREPARE: the
+driver does not call the matching end hook for it. A tracer that samples
+returns nil for what it leaves out, so its end hook only ever receives a
+context its own start hook returned, and `trace.SpanFromContext` there
+finds the span it started, never the caller's own, such as its HTTP
+request's. Skipping a request skips only its `RequestEnd`; its `Attempt`
+hook decides for itself, as `observe.Example_openTelemetry` does by
+sampling on the request ID that both starts carry.
 
 ```go
 hooks := observe.Hooks{
@@ -269,14 +270,21 @@ the session is ready; `Poll` cannot be turned off.
 requests, pages, attempts, errors by kind, retries, speculations, orphaned
 streams, PREPAREs, re-prepares and failed PREPAREs, executions in flight and
 the connections the pools hold.
-`Canceled` and `Timeouts` break two kinds out of `Errors`; they repeat what
-`ErrorsByKind` (or `ErrorsOf`) counts for `cqlerr.KindCanceled` and
-`cqlerr.KindTimeout`, so do not add them to it. `cqlerr.Kinds()` yields
-every kind, to export a series per kind from the first scrape.
+`ErrorsOf` breaks `Errors` down by kind, such as
+`ErrorsOf(cqlerr.KindTimeout)` and `ErrorsOf(cqlerr.KindCanceled)`.
+`cqlerr.Kinds()` yields every kind, to export a series per kind from the
+first scrape. `Retries` counts the retries the driver sent: a retry
+decision it could not carry out is not counted, and neither is re-preparing
+a statement a node no longer knows, which stays within its attempt.
+Each request's own counts are in its `cql.Result`: `Attempts`, `Retries`
+and `Speculations`, which `RequestEnd` hooks read from
+`RequestEvent.Result`, such as to label a latency histogram by whether the
+request was retried.
 `Session.HostMetrics`
 appends a `metrics.Host` per host in the session's metadata, up or down:
 its address, datacenter and rack, whether it is `Up` and `Enabled`, its
-attempts, failed attempts and timeouts, the connections it tried to open and
+attempts and failed attempts, by kind through `Host.ErrorsOf`, so an
+overloaded, rate-limited or unavailable host shows by name, the connections it tried to open and
 those that failed, its PREPAREs, re-prepares and failed PREPAREs, the
 streams its connections orphaned, its shard count, connections and requests
 in flight, so a rise of re-prepares or orphans points at the hosts behind
@@ -294,9 +302,13 @@ poll without allocating; that slice belongs to one goroutine at a time, so a
 collector a registry calls concurrently guards it with a lock.
 
 `Snapshot.All` and `Host.All` yield every counter with a `metrics.Series`
-that names it, says whether it is a counter or a gauge, and, for
-`errors_by_kind`, gives the error kind to label it with, so an exporter
-built on them exports the counters a later release adds without a change.
+that names it, says whether it is a counter or a gauge, and, for a labeled
+series such as `errors_by_kind`, gives the label's name (`Label`, "kind")
+and value (`LabelValue`, such as "timeout"). An exporter that keys each
+series by `Name` and `Label` and adds `LabelValue` to its labels exports
+the counters and labeled series a later release adds without a change.
+Both `All` methods yield `errors_by_kind`, per execution for a `Snapshot`
+and per attempt for a `Host`.
 `metrics.Example_prometheusCollector` exports them through a collector
 shaped like Prometheus's.
 

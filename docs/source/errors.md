@@ -47,8 +47,8 @@ that kind a caller sees are:
 The caller's own context ending, by cancellation or by its deadline, is
 `KindCanceled`, which is not transient: no retry under that context can
 succeed. Its error matches `context.Canceled` or `context.DeadlineExceeded`
-and never `cqlerr.ErrRequestTimeout`. `metrics.Snapshot.Timeouts` counts `KindTimeout`
-only, and `Canceled` the rest, as `routing.AttemptEvent.Kind` and
+and never `cqlerr.ErrRequestTimeout`. `metrics.Snapshot.ErrorsOf` counts `KindTimeout`
+and `KindCanceled` apart, as `routing.AttemptEvent.Kind` and
 `observe.RequestEvent.Kind` tell the two apart.
 
 `cqlerr.Retryable(err)` puts the two questions together: the error is

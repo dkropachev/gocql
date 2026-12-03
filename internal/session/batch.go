@@ -408,9 +408,9 @@ func sendBatchRows[R any](ctx context.Context, s *implCluster.Core, batch *Batch
 // request, its result plans and its iterator. A Batch keeps it, so that a
 // reused batch sent again with RunBatch allocates nothing.
 type batchRows[R any] struct {
+	bound  Bound[R]
 	plans  InternalResultPlanCache[R]
 	holder rowsHolder[R]
-	bound  Bound[R]
 	// gen numbers the executions that used holder, so that a handle kept
 	// from an earlier one is stale. The pooled query each execution runs
 	// on has a generation of its own, which another query can repeat.

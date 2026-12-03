@@ -23,6 +23,7 @@ import (
 	implMetadata "github.com/scylladb/gocql/v2/internal/metadata"
 	model "github.com/scylladb/gocql/v2/internal/model"
 	"github.com/scylladb/gocql/v2/internal/paging"
+	"github.com/scylladb/gocql/v2/internal/pool"
 	routing "github.com/scylladb/gocql/v2/internal/routing"
 	"github.com/scylladb/gocql/v2/internal/schemafence"
 	"github.com/scylladb/gocql/v2/internal/settings"
@@ -103,7 +104,7 @@ type InternalSessionRuntime struct {
 	// statement already prepared, and prepareErrors those that failed.
 	prepares, reprepares, prepareErrors atomic.Uint64
 	// errorKinds counts the failed executions by cqlerr.KindOf.
-	errorKinds [errorKindCount]atomic.Uint64
+	errorKinds pool.ErrorCounts
 	// pooledBusy counts busy queries of prepared statements' one-shot pools.
 	// Close waits for it to reach zero on pooledWake.
 	pooledBusy atomic.Int64
@@ -171,30 +172,7 @@ func (rt *InternalSessionRuntime) sessionDone() <-chan struct{} { return rt.clos
 
 func (rt *InternalSessionRuntime) metricsSnapshot() metrics.Snapshot {
 	m := metrics.Snapshot{Requests: rt.requests.Load(), Pages: rt.pages.Load(), Attempts: rt.attempts.Load(), Errors: rt.errors.Load(), Retries: rt.retries.Load(), Speculations: rt.speculations.Load(), InFlight: int(rt.inflight.Load()), Prepares: rt.prepares.Load(), Reprepares: rt.reprepares.Load(), PrepareErrors: rt.prepareErrors.Load()}
-	for kind := range rt.errorKinds {
-		if n := rt.errorKinds[kind].Load(); n > 0 {
-			if m.ErrorsByKind == nil {
-				m.ErrorsByKind = make(map[cqlerr.Kind]uint64)
-			}
-			m.ErrorsByKind[cqlerr.Kind(kind)] = n
-		}
-	}
-	m.Canceled = m.ErrorsByKind[cqlerr.KindCanceled]
-	m.Timeouts = m.ErrorsByKind[cqlerr.KindTimeout]
-	return m
-}
-
-// errorKindCount bounds the cqlerr.Kind values the metrics count; a later
-// kind past it counts as KindUnknown.
-const errorKindCount = 32
-
-// countErrorKind counts one failed execution of err's kind.
-func (rt *InternalSessionRuntime) countErrorKind(err error) {
-	kind := cqlerr.KindOf(err)
-	if int(kind) >= errorKindCount {
-		kind = cqlerr.KindUnknown
-	}
-	rt.errorKinds[kind].Add(1)
+	return rt.errorKinds.FillSnapshot(m)
 }
 
 // attemptEnded fills the outcome fields of an attempt event from its error,
@@ -683,7 +661,7 @@ func (l *logicalExecution) InternalFinish(result cql.Result, err error) {
 		rt.inflight.Add(-1)
 		if err != nil {
 			rt.errors.Add(1)
-			rt.countErrorKind(err)
+			rt.errorKinds.Add(err)
 		}
 	}
 	if end := l.requestEnd; end != nil {
@@ -729,7 +707,8 @@ func (l *logicalExecution) failPage(started time.Time) {
 }
 
 // startRequest calls the Request hook, if any, with the caller's context,
-// and keeps the start for the RequestEnd hook, if any.
+// and keeps the start for the RequestEnd hook, if any, unless the Request
+// hook returned nil to skip the request.
 func (l *logicalExecution) startRequest(ctx context.Context) {
 	l.observerCtx = ctx
 	request := l.request
@@ -742,14 +721,18 @@ func (l *logicalExecution) startRequest(ctx context.Context) {
 	} else {
 		start.BatchStatements = request.batch.boundStatements()
 	}
+	skipped := false
 	if request := l.hooks.Request; request != nil {
 		l.rt.ObserveSafely(ctx, implCluster.HookRequest, l.id, func() {
-			if observerCtx := request(ctx, start); observerCtx != nil {
+			observerCtx := request(ctx, start)
+			// After the call, so that a panic skips nothing.
+			skipped = observerCtx == nil
+			if !skipped {
 				l.observerCtx = observerCtx
 			}
 		})
 	}
-	if end := l.hooks.RequestEnd; end != nil {
+	if end := l.hooks.RequestEnd; end != nil && !skipped {
 		l.requestEnd = end
 		*l.requestStart = start
 	}
@@ -789,17 +772,17 @@ func (l *logicalExecution) sessionID() cql.UUID {
 
 // startAttempt calls the Attempt hook, if any, and returns the context to
 // pass endAttempt with the completed attempt: nil without an AttemptEnd
-// hook.
+// hook, or when the Attempt hook returned nil to skip the attempt.
 func (l *logicalExecution) startAttempt(start routing2.AttemptStart) context.Context {
 	if l == nil || l.hooks == nil {
 		return nil
 	}
 	ctx := l.observerCtx
 	if attempt := l.hooks.Attempt; attempt != nil {
-		l.rt.ObserveSafely(ctx, implCluster.HookAttempt, l.id, func() {
-			if next := attempt(ctx, start); next != nil {
-				ctx = next
-			}
+		given := ctx
+		l.rt.ObserveSafely(given, implCluster.HookAttempt, l.id, func() {
+			// A panic leaves ctx the context Attempt was given.
+			ctx = attempt(given, start)
 		})
 	}
 	if l.hooks.AttemptEnd == nil {
@@ -1673,8 +1656,11 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 		inflight = append(inflight, inflightAttempt{conn: conn, number: index, consistency: consistency, speculative: speculative, started: time.Now(), miss: miss})
 		request.InternalOwner.retain()
 		s.countAttempt(request, conn, miss)
-		if speculative && request.InternalLogical.tracked() {
-			s.speculations.Add(1)
+		if speculative {
+			aggregate.Speculations++
+			if request.InternalLogical.tracked() {
+				s.speculations.Add(1)
+			}
 		}
 		go func() {
 			defer request.InternalOwner.InternalRelease()
@@ -1909,6 +1895,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 						launchErr = err
 					} else {
 						s.countRetry(request)
+						aggregate.Retries++
 						if err := arm(); err != nil {
 							return specFailed(err)
 						}
@@ -2041,6 +2028,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 				}
 			} else {
 				s.countRetry(request)
+				aggregate.Retries++
 				if err := arm(); err != nil {
 					return specFailed(err)
 				}

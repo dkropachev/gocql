@@ -75,12 +75,7 @@ func (rt *InternalSessionRuntime) countAttemptEnd(request *InternalExecutionRequ
 	}
 	if c := pool.CountersOf(conn); c != nil {
 		c.Errors.Add(1)
-		switch cqlerr.KindOf(err) {
-		case cqlerr.KindCanceled:
-			c.Canceled.Add(1)
-		case cqlerr.KindTimeout:
-			c.Timeouts.Add(1)
-		}
+		c.ErrorKinds.Add(err)
 	}
 }
 
@@ -109,12 +104,14 @@ func (rt *InternalSessionRuntime) startPrepare(ctx context.Context, hooks *obser
 		start = observe.PrepareStart{Started: started, Statement: statement, Keyspace: keyspace, Node: connNode(conn), ShardID: connShard(conn), SessionID: rt.ID(), RequestID: requestID, Reprepare: reprepare}
 		if prepare := hooks.Prepare; prepare != nil {
 			rt.ObserveSafely(ctx, implCluster.HookPrepare, requestID, func() {
-				if next := prepare(ctx, start); next != nil {
-					endCtx = next
-				}
+				// A panic leaves endCtx the context Prepare was given.
+				endCtx = prepare(ctx, start)
 			})
 		}
-		end = hooks.PrepareEnd
+		if endCtx != nil {
+			// A nil context from Prepare skips PrepareEnd.
+			end = hooks.PrepareEnd
+		}
 	}
 	return func(err error) {
 		if err != nil {

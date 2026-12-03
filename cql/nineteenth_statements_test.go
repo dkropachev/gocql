@@ -386,17 +386,17 @@ func TestResultLogValue(t *testing.T) {
 			t.Fatalf("zero Result lacks %s: %v", key, empty)
 		}
 	}
-	for _, key := range []string{"dc", "rack", "achieved_consistency", "speculation_skipped", "warnings", "trace_ids"} {
+	for _, key := range []string{"dc", "rack", "achieved_consistency", "speculation_skipped", "warnings", "trace_ids", "retries", "speculations"} {
 		if _, ok := empty[key]; ok {
 			t.Fatalf("zero Result logs %s: %v", key, empty)
 		}
 	}
-	r := Result{Node: Node{Address: "10.0.0.1:9042", Datacenter: "dc1", Rack: "r1"}, Attempts: 2, FetchedRows: 7,
+	r := Result{Node: Node{Address: "10.0.0.1:9042", Datacenter: "dc1", Rack: "r1"}, Attempts: 4, Retries: 1, Speculations: 2, FetchedRows: 7,
 		AchievedConsistency: Some(ConsistencyQuorum), SpeculationSkipped: SpeculationSkippedConditional}
 	trace := UUID{1}
 	r.setDiagnostics([]string{"slow"}, []CQLTraceRef{{ID: trace}}, []PayloadEntry{{Key: "secret", Value: []byte("v")}})
 	full := logged(r)
-	if full["host"] != "10.0.0.1:9042" || full["dc"] != "dc1" || full["rack"] != "r1" || full["attempts"] != float64(2) || full["fetched_rows"] != float64(7) ||
+	if full["host"] != "10.0.0.1:9042" || full["dc"] != "dc1" || full["rack"] != "r1" || full["attempts"] != float64(4) || full["retries"] != float64(1) || full["speculations"] != float64(2) || full["fetched_rows"] != float64(7) ||
 		full["achieved_consistency"] != "QUORUM" || full["speculation_skipped"] != "conditional" {
 		t.Fatalf("logged %v", full)
 	}

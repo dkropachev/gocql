@@ -89,7 +89,7 @@ func InternalTranslateAddressPort(ctx context.Context, addressTranslator endpoin
 	}
 	translated, err := addressTranslator.Translate(ctx, peer, addr, kind)
 	if err != nil {
-		logger.Debug("address translation failed", "addr", addr.String(), "port_kind", kind.String(), logging.Err(err))
+		logger.Debug("address translation failed", logging.KeyHost, addr.String(), "port_kind", kind.String(), logging.Err(err))
 		return addr, "", err
 	}
 	if translated.Port == 0 {
@@ -104,7 +104,7 @@ func InternalTranslateAddressPort(ctx context.Context, addressTranslator endpoin
 			return addr, "", fmt.Errorf("invalid translated address %q for %q", ip, addr)
 		}
 		newAddr := netip.AddrPortFrom(ip.Unmap(), translated.Port)
-		logger.Debug("translated address", "addr", addr.String(), "translated", newAddr.String())
+		logger.Debug("translated address", logging.KeyHost, addr.String(), "translated", newAddr.String())
 		return newAddr, "", nil
 	}
 	if resolver == nil {
@@ -130,7 +130,7 @@ func InternalTranslateAddressPort(ctx context.Context, addressTranslator endpoin
 	if !chosen.IsValid() {
 		return addr, "", fmt.Errorf("translated host %q for %q resolved to no usable address", host, addr)
 	}
-	logger.Debug("translated address", "addr", addr.String(), "translated", translated.String(), "resolved", chosen.String())
+	logger.Debug("translated address", logging.KeyHost, addr.String(), "translated", translated.String(), "resolved", chosen.String())
 	return chosen, host, nil
 }
 

@@ -36,6 +36,15 @@ type Result struct {
 	RequestID uint64
 	// Attempts is the number of attempts started, speculative ones included.
 	Attempts int
+	// Retries is the number of the Attempts that a retry policy's decision
+	// started again after an earlier one failed, as metrics.Snapshot.Retries
+	// counts them session-wide, and Speculations the number of the Attempts
+	// a speculation policy started beside one still in flight, as
+	// metrics.Snapshot.Speculations counts them. Re-preparing a statement a
+	// node no longer knows stays within its attempt and counts as neither.
+	// Attempts is at least Retries plus Speculations plus the pages fetched;
+	// both are zero for a request that never needed them.
+	Retries, Speculations int
 	// AttemptLatency is the sum of the latencies of the completed
 	// attempts, from sending each to its response, over every page. It is
 	// not the request's wall time: retries add backoff it leaves out, and
@@ -172,13 +181,13 @@ func (r Result) CustomPayloadValue(key string) ([]byte, bool) {
 
 // LogValue implements slog.LogValuer, so a log handler records a Result as
 // a group of its host (Address), host_id, attempts, attempt_latency and
-// fetched_rows; request_id, dc (Datacenter), rack, achieved_consistency and
-// speculation_skipped only when set;
+// fetched_rows; request_id, retries, speculations, dc (Datacenter), rack,
+// achieved_consistency and speculation_skipped only when set;
 // and warnings and trace_ids, the IDs of CQLTraces, only when present. The
 // custom payload, which may carry application data, is left out; log
 // CustomPayload explicitly when it is safe to.
 func (r Result) LogValue() slog.Value {
-	attrs := make([]slog.Attr, 0, 12)
+	attrs := make([]slog.Attr, 0, 14)
 	attrs = append(attrs,
 		slog.String("host", r.Address),
 		slog.String("host_id", r.HostID.String()),
@@ -188,6 +197,12 @@ func (r Result) LogValue() slog.Value {
 	)
 	if r.RequestID != 0 {
 		attrs = append(attrs, slog.Uint64("request_id", r.RequestID))
+	}
+	if r.Retries != 0 {
+		attrs = append(attrs, slog.Int("retries", r.Retries))
+	}
+	if r.Speculations != 0 {
+		attrs = append(attrs, slog.Int("speculations", r.Speculations))
 	}
 	if r.Datacenter != "" {
 		attrs = append(attrs, slog.String("dc", r.Datacenter))
@@ -277,6 +292,8 @@ func mergeResult(dst *Result, src Result) {
 		dst.RequestID = src.RequestID
 	}
 	dst.Attempts += src.Attempts
+	dst.Retries += src.Retries
+	dst.Speculations += src.Speculations
 	dst.AttemptLatency += src.AttemptLatency
 	dst.FetchedRows += src.FetchedRows
 	if src.diag != nil {

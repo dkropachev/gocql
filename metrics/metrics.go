@@ -21,10 +21,12 @@
 package metrics
 
 import (
+	"sync/atomic"
 	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	"github.com/scylladb/gocql/v2/internal/link"
 )
 
 // Snapshot is a copy of a session's counters at one moment.
@@ -37,10 +39,6 @@ import (
 //
 // The zero Snapshot counts nothing.
 type Snapshot struct {
-	// ErrorsByKind counts the executions that ended with an error by
-	// cqlerr.KindOf of the error. It holds only the kinds counted at least
-	// once, and is nil before the first error; ErrorsOf reads one kind.
-	ErrorsByKind map[cqlerr.Kind]uint64
 	// Requests counts executions started, Pages the pages they fetched, the
 	// first included, and Attempts the attempts they sent to nodes,
 	// including retries and speculative attempts. An execution refused
@@ -48,15 +46,19 @@ type Snapshot struct {
 	// are uint64; per-request counts, such as observe.RequestEvent.Pages,
 	// are int.
 	Requests, Pages, Attempts uint64
-	// Errors counts executions that ended with an error. Canceled and
-	// Timeouts break two kinds out of them, and repeat counts ErrorsByKind
-	// also holds, rather than adding to it: Canceled is
+	// Errors counts executions that ended with an error; ErrorsOf breaks
+	// them down by cqlerr.KindOf of the error, such as
 	// ErrorsOf(cqlerr.KindCanceled), the caller's context was canceled or
-	// its own deadline passed, and Timeouts is ErrorsOf(cqlerr.KindTimeout),
-	// the server or the driver gave up waiting.
-	Errors, Canceled, Timeouts uint64
-	// Retries counts attempts the retry policy asked for, and Speculations
-	// the speculative attempts the speculation policy started.
+	// its own deadline passed, and ErrorsOf(cqlerr.KindTimeout), the server
+	// or the driver gave up waiting.
+	Errors uint64
+	// Retries counts the retries the driver sent: the attempts a retry
+	// policy's decision started again, those whose observe.RetryEvent's
+	// Applied is not retry.Stop. A decision the driver could not carry out,
+	// such as one with no host left to try, is not counted, and neither is
+	// the driver re-preparing a statement a node no longer knows, which
+	// stays within its attempt. Speculations counts the speculative
+	// attempts the speculation policy started.
 	Retries, Speculations uint64
 	// Orphans counts requests abandoned while a node may still answer them,
 	// such as attempts sent and then cancelled, including speculative
@@ -101,11 +103,47 @@ type Snapshot struct {
 	// observe.Hooks RequestEnd hook, as Example_prometheus in package observe
 	// does.
 	LatencyP50, LatencyP95, LatencyP99 time.Duration
+	// errorsByKind counts the executions that ended with an error by
+	// cqlerr.KindOf of the error; ErrorsOf reads it.
+	errorsByKind errorCounts
 }
 
 // ErrorsOf returns how many executions ended with an error of kind, as
-// ErrorsByKind counts them.
-func (s Snapshot) ErrorsOf(kind cqlerr.Kind) uint64 { return s.ErrorsByKind[kind] }
+// cqlerr.KindOf reports the error's kind. It is zero for a kind never
+// counted, and for one a later release defines past those this one counts.
+func (s Snapshot) ErrorsOf(kind cqlerr.Kind) uint64 { return s.errorsByKind.of(kind) }
+
+// errorKindCount bounds the cqlerr.Kind values Snapshot and Host count;
+// the session counts a later kind past it as cqlerr.KindUnknown. It is
+// unexported, so a later release may raise it.
+const errorKindCount = 32
+
+// errorCounts counts errors by cqlerr.Kind.
+type errorCounts [errorKindCount]uint64
+
+func (c *errorCounts) of(kind cqlerr.Kind) uint64 {
+	if int(kind) >= len(c) {
+		return 0
+	}
+	return c[kind]
+}
+
+// load copies counts, indexed by kind, into c, as far as both reach.
+func (c *errorCounts) load(counts []atomic.Uint64) {
+	for kind := range min(len(c), len(counts)) {
+		c[kind] = counts[kind].Load()
+	}
+}
+
+func init() {
+	// The Snapshot goes by value, so that filling it does not move it to
+	// the heap.
+	link.Set(link.SnapshotErrorCounts, func(s Snapshot, counts []atomic.Uint64) Snapshot {
+		s.errorsByKind.load(counts)
+		return s
+	})
+	link.Set(link.HostErrorCounts, func(h *Host, counts []atomic.Uint64) { h.errorsByKind.load(counts) })
+}
 
 // Host is a copy of the counters a session keeps for one host, at one
 // moment. The session keeps them by host ID for as long as the host is in
@@ -125,16 +163,16 @@ type Host struct {
 	cql.Node
 	// Attempts counts the attempts sent to the host, retries and
 	// speculative attempts included. Errors counts those of them that
-	// ended with an error, Canceled included; Canceled counts those of
-	// the failures whose error is cqlerr.KindCanceled, such as a
-	// speculative attempt the driver canceled because another one won, or
-	// an attempt cut short by the caller's context; and Timeouts those
-	// whose error is cqlerr.KindTimeout.
+	// ended with an error, and ErrorsOf breaks them down by kind, such as
+	// ErrorsOf(cqlerr.KindCanceled) for a speculative attempt the driver
+	// canceled because another one won or an attempt cut short by the
+	// caller's context, and ErrorsOf(cqlerr.KindOverloaded) for a host
+	// that sheds load.
 	//
-	// These counters count attempts, while Snapshot's Errors, Canceled
-	// and Timeouts count executions: one execution that a retry or a
-	// speculative attempt rescued adds to Errors here and not there.
-	Attempts, Errors, Canceled, Timeouts uint64
+	// These counters count attempts, while Snapshot's Errors and ErrorsOf
+	// count executions: one execution that a retry or a speculative
+	// attempt rescued adds to Errors here and not there.
+	Attempts, Errors uint64
 	// ConnectAttempts counts the connections the session tried to open to
 	// the host, each retry of a failed dial included, and ConnectErrors
 	// those of them that failed: to dial, in TLS, in authentication or in
@@ -189,4 +227,13 @@ type Host struct {
 	// the pool then falls back to the regular port, and reaches the
 	// shards it lacks by chance.
 	ShardAwarePort bool
+	// errorsByKind counts the attempts sent to the host that ended with
+	// an error by cqlerr.KindOf of the error; ErrorsOf reads it.
+	errorsByKind errorCounts
 }
+
+// ErrorsOf returns how many attempts sent to the host ended with an error
+// of kind, as cqlerr.KindOf reports the error's kind. It is zero for a
+// kind never counted, and for one a later release defines past those this
+// one counts.
+func (h Host) ErrorsOf(kind cqlerr.Kind) uint64 { return h.errorsByKind.of(kind) }

@@ -29,3 +29,9 @@ type RetryEvent struct {
 	// Applied is the decision the driver carries out.
 	Applied retry.Decision
 }
+
+// Outcome names how the failed attempt ended, for a metrics label, as
+// routing.AttemptEvent.Outcome does: Kind().String(), the attempt's error's
+// kind, or "ok" for the zero RetryEvent, whose Err is nil. The decision is
+// in Applied, such as Applied.Action.String() for another label.
+func (e RetryEvent) Outcome() string { return outcome(e.Err, e.Kind()) }

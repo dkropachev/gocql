@@ -112,7 +112,7 @@ func InternalResolveInitialEndpoints(resolver endpoint.Resolver, addrs []string,
 		if err != nil {
 			err = fmt.Errorf("failed to resolve endpoint %q: %w", hostaddr, err)
 			errs = append(errs, err)
-			logger.Warn("contact point did not resolve", "contact", hostaddr, logging.Err(err))
+			logger.Warn("contact point did not resolve", logging.KeyHost, hostaddr, logging.Err(err))
 			continue
 		}
 		hosts = append(hosts, resolvedHosts...)

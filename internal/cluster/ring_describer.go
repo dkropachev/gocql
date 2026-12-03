@@ -126,7 +126,7 @@ func getPeersFromQuerySystemPeers(querySystemPeerRows []map[string]any, defaultP
 			return nil, err
 		} else if !isValidPeer(host) {
 			// If it's not a valid peer
-			logger.Warn("ignoring invalid peer, likely a gossip or snitch issue", "peer", host.String())
+			logger.Warn("ignoring invalid peer, likely a gossip or snitch issue", logging.KeyHost, host.String())
 			continue
 		} else if isZeroToken(host) {
 			continue

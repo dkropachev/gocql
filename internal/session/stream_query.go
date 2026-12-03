@@ -140,6 +140,8 @@ func (s *RowStream[R]) mergeBufferedFailure(result cql.Result) {
 	defer p.mu.Unlock()
 	r := &p.info.Result
 	r.Attempts += result.Attempts
+	r.Retries += result.Retries
+	r.Speculations += result.Speculations
 	r.AttemptLatency += result.AttemptLatency
 	if len(refs) > 0 {
 		codec.SetDiagnostics(r, r.Warnings(), slices.Concat(r.CQLTraces(), refs), r.CustomPayload())
@@ -205,6 +207,8 @@ func (s *RowStream[R]) installBufferedPage(response *transport.InternalResponseP
 	prior := p.info.Result
 	p.info.Result = response.Result
 	p.info.Result.Attempts += prior.Attempts
+	p.info.Result.Retries += prior.Retries
+	p.info.Result.Speculations += prior.Speculations
 	p.info.Result.AttemptLatency += prior.AttemptLatency
 	p.info.Result.FetchedRows += prior.FetchedRows
 	if traces := prior.CQLTraces(); len(traces) > 0 {

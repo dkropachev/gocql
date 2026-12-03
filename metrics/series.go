@@ -26,19 +26,23 @@ type Series struct {
 	// Help describes the series in one sentence, for a metrics system's
 	// help text.
 	Help string
+	// Label names the label that tells a labeled series' values apart,
+	// such as "kind" for "errors_by_kind", which yields one value for each
+	// kind cqlerr.Kinds yields, counted or not, so that each labeled series
+	// exists from the first scrape. It is "" for a series with one value.
+	// An exporter keys a series' descriptor by Name and Label, and adds the
+	// label to those it attaches itself, such as a host's address: then
+	// it exports a labeled series a later release adds without a change.
+	Label string
+	// LabelValue is the value of Label for this value of a labeled
+	// series, such as "timeout", the cqlerr.Kind's String for
+	// "errors_by_kind", and "" for a series with one value.
+	LabelValue string
 	// Counter reports a cumulative counter, which only grows while the
 	// session lives; a series that is not one is a gauge, which reports
 	// the present, such as InFlight. A bool, such as Host.Up, is a gauge
 	// of 1 or 0.
 	Counter bool
-	// ByKind reports a series with one value per error kind, Kind, that an
-	// exporter labels with Kind.String(): "errors_by_kind", which yields a
-	// value for every kind cqlerr.Kinds yields, counted or not, so that
-	// each labeled series exists from the first scrape.
-	ByKind bool
-	// Kind is the error kind of a ByKind series' value, and
-	// cqlerr.KindUnknown for any other series.
-	Kind cqlerr.Kind
 }
 
 // The series of a Snapshot, in the order All yields them.
@@ -47,7 +51,7 @@ var (
 	seriesPages         = Series{Name: "pages", Help: "Pages the executions fetched.", Counter: true}
 	seriesAttempts      = Series{Name: "attempts", Help: "Attempts sent to nodes, retries and speculative attempts included.", Counter: true}
 	seriesErrors        = Series{Name: "errors", Help: "Executions that ended with an error.", Counter: true}
-	seriesRetries       = Series{Name: "retries", Help: "Attempts the retry policy asked for.", Counter: true}
+	seriesRetries       = Series{Name: "retries", Help: "Retries the driver sent.", Counter: true}
 	seriesSpeculations  = Series{Name: "speculations", Help: "Speculative attempts started.", Counter: true}
 	seriesOrphans       = Series{Name: "orphans", Help: "Requests abandoned while a node may still answer them.", Counter: true}
 	seriesPrepares      = Series{Name: "prepares", Help: "PREPAREs sent.", Counter: true}
@@ -55,17 +59,17 @@ var (
 	seriesPrepareErrors = Series{Name: "prepare_errors", Help: "PREPAREs that failed.", Counter: true}
 	seriesInFlight      = Series{Name: "in_flight", Help: "Executions started and not yet finished."}
 	seriesConnections   = Series{Name: "connections", Help: "Connections the session's pools hold."}
-	seriesErrorsByKind  = Series{Name: "errors_by_kind", Help: "Executions that ended with an error, by the error's kind.", Counter: true, ByKind: true}
+	seriesErrorsByKind  = Series{Name: "errors_by_kind", Help: "Executions that ended with an error, by the error's kind.", Counter: true, Label: "kind"}
 )
 
 // All yields each of s's counters with the Series that names it: Requests,
 // Pages, Attempts, Errors, Retries, Speculations, Orphans, Prepares,
-// Reprepares, PrepareErrors, InFlight and Connections, then ErrorsByKind as
-// one "errors_by_kind" value for every kind cqlerr.Kinds yields. It leaves
-// out Canceled and Timeouts, which repeat two of the errors_by_kind values,
-// and the latency percentiles, a sample of the last seconds that a metrics
-// system cannot aggregate: chart latency from an observe.Hooks histogram
-// instead. A later release yields the series of the fields it adds.
+// Reprepares, PrepareErrors, InFlight and Connections, then ErrorsOf as
+// one "errors_by_kind" value, labeled "kind", for every kind cqlerr.Kinds
+// yields. It leaves out the latency percentiles, a sample of the last
+// seconds that a metrics system cannot aggregate: chart latency from an
+// observe.Hooks histogram instead. A later release yields the series of the
+// fields it adds.
 func (s Snapshot) All() iter.Seq2[Series, float64] {
 	return func(yield func(Series, float64) bool) {
 		for _, v := range [...]struct {
@@ -89,22 +93,26 @@ func (s Snapshot) All() iter.Seq2[Series, float64] {
 				return
 			}
 		}
-		for kind := range cqlerr.Kinds() {
-			series := seriesErrorsByKind
-			series.Kind = kind
-			if !yield(series, float64(s.ErrorsOf(kind))) {
-				return
-			}
+		yieldErrorsByKind(yield, seriesErrorsByKind, &s.errorsByKind)
+	}
+}
+
+// yieldErrorsByKind yields one value of series, labeled with its kind, for
+// every kind cqlerr.Kinds yields, and reports whether yield asked for more.
+func yieldErrorsByKind(yield func(Series, float64) bool, series Series, counts *errorCounts) bool {
+	for kind := range cqlerr.Kinds() {
+		series.LabelValue = kind.String()
+		if !yield(series, float64(counts.of(kind))) {
+			return false
 		}
 	}
+	return true
 }
 
 // The series of a Host, in the order All yields them.
 var (
 	hostAttempts         = Series{Name: "attempts", Help: "Attempts sent to the host, retries and speculative attempts included.", Counter: true}
 	hostErrors           = Series{Name: "errors", Help: "Attempts sent to the host that ended with an error.", Counter: true}
-	hostCanceled         = Series{Name: "canceled", Help: "Attempts sent to the host that were canceled.", Counter: true}
-	hostTimeouts         = Series{Name: "timeouts", Help: "Attempts sent to the host that timed out.", Counter: true}
 	hostConnectAttempts  = Series{Name: "connect_attempts", Help: "Connections the session tried to open to the host.", Counter: true}
 	hostConnectErrors    = Series{Name: "connect_errors", Help: "Connections to the host that failed to open.", Counter: true}
 	hostPrepares         = Series{Name: "prepares", Help: "PREPAREs sent to the host.", Counter: true}
@@ -119,13 +127,16 @@ var (
 	hostUp               = Series{Name: "up", Help: "1 when the driver considers the host up."}
 	hostEnabled          = Series{Name: "enabled", Help: "1 when the session's host filter accepts the host."}
 	hostShardAwarePort   = Series{Name: "shard_aware_port", Help: "1 when the host's pool opens connections through its shard-aware port."}
+	hostErrorsByKind     = Series{Name: "errors_by_kind", Help: "Attempts sent to the host that ended with an error, by the error's kind.", Counter: true, Label: "kind"}
 )
 
 // All yields each of h's counters with the Series that names it, every
 // numeric and boolean field of Host but its Node, which names the host: an
 // exporter labels the series with the Node's fields it chooses, such as
-// Address and Datacenter. A bool yields 1 for true and 0 for false. A later
-// release yields the series of the fields it adds.
+// Address and Datacenter. A bool yields 1 for true and 0 for false. Then it
+// yields ErrorsOf as one "errors_by_kind" value, labeled "kind", for every
+// kind cqlerr.Kinds yields, as Snapshot.All does. A later release yields the
+// series of the fields it adds.
 func (h Host) All() iter.Seq2[Series, float64] {
 	return func(yield func(Series, float64) bool) {
 		for _, v := range [...]struct {
@@ -134,8 +145,6 @@ func (h Host) All() iter.Seq2[Series, float64] {
 		}{
 			{hostAttempts, float64(h.Attempts)},
 			{hostErrors, float64(h.Errors)},
-			{hostCanceled, float64(h.Canceled)},
-			{hostTimeouts, float64(h.Timeouts)},
 			{hostConnectAttempts, float64(h.ConnectAttempts)},
 			{hostConnectErrors, float64(h.ConnectErrors)},
 			{hostPrepares, float64(h.Prepares)},
@@ -155,6 +164,7 @@ func (h Host) All() iter.Seq2[Series, float64] {
 				return
 			}
 		}
+		yieldErrorsByKind(yield, hostErrorsByKind, &h.errorsByKind)
 	}
 }
 

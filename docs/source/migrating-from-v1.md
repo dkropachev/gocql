@@ -206,7 +206,7 @@ if !found {
 | `query.RetryPolicy(p)` | `execopt.Options{Retry: p}` |
 | `query.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker bound like any parameter; `execopt.Options` has no timestamp field |
 | `query.MapScanCAS(m)`, `query.ScanCAS(...)` for whether a write applied | `prepared.Apply(ctx, params)`, or `session.UnpreparedApply(ctx, statement, params)` for an occasional one, which return `(applied, result, err)`; `prepared.One` with a `cql.CASDecoder` decoder reads the previous values too |
-| `query.Attempts()`, `query.Latency()` | the returned `cql.Result`'s `Attempts` and `AttemptLatency`, the sum of the completed attempts' latencies |
+| `query.Attempts()`, `query.Latency()` | the returned `cql.Result`'s `Attempts` and `AttemptLatency`, the sum of the completed attempts' latencies; `Retries` and `Speculations` say how many of the attempts were retries and speculative attempts |
 | `iter.NumRows()` | `Result.FetchedRows`, the rows fetched over every page; `rows.Result().FetchedRows` on an open `Rows` |
 | `query.Observer(o)` | `execopt.Options{Hooks: o}`, which v2 joins after the session's hooks; add `SessionHooks: cql.Some(false)` for v1's replacement |
 | `iter.Host()` | `Result.HostID`; `rows.Result().HostID` on an open `Rows` |
@@ -432,7 +432,7 @@ whether a retry could apply a write twice. See [errors](errors.md).
 | `session.AwaitSchemaAgreement(ctx)` | `version, err := session.AwaitSchemaAgreement(ctx)`: it also returns the schema version the hosts agreed on |
 | `gocql.ObservedQuery`, `QueryObserver` | the `Request`/`RequestEnd` and `Attempt`/`AttemptEnd` hooks of `observe.Hooks`, and `Prepare`/`PrepareEnd` for PREPAREs; `observe.Join` combines several |
 | `ObservedQuery.Values`, `ObservedBatch.Values` | `observe.RequestStart.Values`, and each `RequestStart.BatchStatements` entry's `Values`: an `observe.BoundValues` view, valid until the request's `RequestEnd` hook returns, whose `Format` can redact columns |
-| `ObservedQuery.Metrics`, per-host query metrics | `Session.HostMetrics`, which appends a `metrics.Host` per host, with its address, datacenter, rack and state: attempts, failures, timeouts, connection attempts and failures, connections and requests in flight |
+| `ObservedQuery.Metrics`, per-host query metrics | `Session.HostMetrics`, which appends a `metrics.Host` per host, with its address, datacenter, rack and state: attempts, failures and their kinds (`Host.ErrorsOf`), connection attempts and failures, connections and requests in flight |
 | `ObservedQuery.End.Sub(ObservedQuery.Start)` as a latency | `observe.RequestEvent.Waited`, the time the request waited for the cluster, without the time spent reading rows between pages |
 | `gocql.ConnectObserver`, `HostStateNotifier` | `session.Subscribe(event.Filter{...})`: `event.KindPool` reports a host's pool connecting (`ChangePoolUp`) or the host marked down (`ChangePoolDown`), `KindStatus` and `KindTopology` the cluster's own events; a DOWN status event makes the session mark the host down, which a `ChangePoolDown` event reports first; each carries the host's `HostID`, `Datacenter` and `Rack` |
 

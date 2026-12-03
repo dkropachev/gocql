@@ -46,11 +46,16 @@ func TestErrorKindMetrics(t *testing.T) {
 			t.Fatalf("cancel: %v (%v)", err, cqlerr.KindOf(err))
 		}
 		m := s.Metrics()
-		if m.Errors != 3 || m.Timeouts != 1 || m.Canceled != 2 {
-			t.Fatalf("Errors %d, Timeouts %d, Canceled %d; want 3, 1, 2", m.Errors, m.Timeouts, m.Canceled)
+		timeouts, canceled := m.ErrorsOf(cqlerr.KindTimeout), m.ErrorsOf(cqlerr.KindCanceled)
+		if m.Errors != 3 || timeouts != 1 || canceled != 2 {
+			t.Fatalf("Errors %d, timeouts %d, canceled %d; want 3, 1, 2", m.Errors, timeouts, canceled)
 		}
-		if len(m.ErrorsByKind) != 2 || m.ErrorsByKind[cqlerr.KindTimeout] != 1 || m.ErrorsByKind[cqlerr.KindCanceled] != 2 {
-			t.Fatalf("ErrorsByKind = %v", m.ErrorsByKind)
+		var total uint64
+		for kind := range cqlerr.Kinds() {
+			total += m.ErrorsOf(kind)
+		}
+		if total != 3 {
+			t.Fatalf("errors by kind sum to %d, want 3", total)
 		}
 	})
 
@@ -89,8 +94,14 @@ func TestErrorKindMetrics(t *testing.T) {
 
 	t.Run("ZeroSnapshot", func(t *testing.T) {
 		rt := new(InternalSessionRuntime)
-		if m := rt.metricsSnapshot(); m.ErrorsByKind != nil || m.Canceled != 0 || m.Timeouts != 0 {
-			t.Fatalf("a runtime without errors: %+v", m)
+		m := rt.metricsSnapshot()
+		for kind := range cqlerr.Kinds() {
+			if m.ErrorsOf(kind) != 0 {
+				t.Fatalf("a runtime without errors counts %v: %+v", kind, m)
+			}
+		}
+		if allocs := testing.AllocsPerRun(100, func() { m = rt.metricsSnapshot() }); allocs != 0 {
+			t.Fatalf("metricsSnapshot allocates %v times", allocs)
 		}
 	})
 }
