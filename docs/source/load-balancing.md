@@ -14,10 +14,11 @@ fail `Builder.Build` and `Session.CompileOptions` with a
 `cql.ValidationError` whose `Field` names the option
 (`Options.Remote.MaxHostsPerDC`, `Options.Latency.ExclusionThreshold`), and
 so does the policy's `Validate`, also when a combinator or a
-`routing.Forward` wraps the policy. `Remote.MaxHostsPerDC` and
-`Remote.ForLocalConsistency` without `Remote.Allow`, and a `Latency` field
-without `Latency.Enabled`, would have no effect and fail the same way, with
-`Field` `Options.Remote.Allow` or `Options.Latency.Enabled`. A local datacenter or rack without eligible
+`routing.Forward` wraps the policy. `Remote.MaxHostsPerDC` with
+`Remote.Fallback` `routing.RemoteNone` would have no effect and fails the
+same way, with `Field` `Options.Remote.Fallback`. `Latency` is a
+`cql.Option`: `cql.Some(routing.LatencyOptions{})` turns latency-aware
+routing on with its defaults, and leaving it unset keeps it off. A local datacenter or rack without eligible
 hosts fails `Validate` with `Field` `Options.Datacenter` or `Options.Rack`
 when the policy names it, and `WithLocalDatacenter` or `WithLocalRack` when
 it comes from the session. `routing.SingleTarget` pins a typed
@@ -29,8 +30,8 @@ host/shard target.
 datacenter, and `WithLocalRack(rack)` optionally its rack. Every built-in policy whose `routing.Options`
 name no `Datacenter` of their own takes it: the session's default, and any
 an execution sets. Such a policy prefers
-replicas in that datacenter and, unless `Remote.Allow` is set, routes only
-there. A `routing.Options` with a `Rack` but no `Datacenter` prefers that
+replicas in that datacenter and, unless `Remote.Fallback` lets a request
+fall back, routes only there. A `routing.Options` with a `Rack` but no `Datacenter` prefers that
 rack of the session's local datacenter, and one whose `Datacenter` is the
 session's, without a `Rack`, keeps the session's rack. The default
 consistency, `LOCAL_QUORUM`, is local to the datacenter of the coordinator,
@@ -70,8 +71,13 @@ metadata.HostSnapshot) bool`, which the session calls with its current
 snapshot and the host with every field a snapshot holds, so a policy reads
 the session's locality from `m.Locality()`; one that does not implement it
 uses every host. The built-in policy uses the hosts of its local datacenter,
-its own `Datacenter` or else the session's, and every host with
-`Remote.Allow` or without a local datacenter;
+its own `Datacenter` or else the session's, and every host when
+`Remote.Fallback` is `routing.RemoteNonLocal` or `routing.RemoteAll`, or
+without a local datacenter. A default `routing.NewPolicy`, given as is,
+with `RemoteNonLocal` at a `LOCAL_*` default consistency opens no pool
+outside the local datacenter, since no request at that consistency falls
+back; a request at another consistency opens the remote host's pool when
+it falls back there;
 `routing.SingleTarget` uses its target's host. `routing.Prefer` uses what
 the policy it wraps uses, whatever routes it reorders,
 `routing.FilterHosts(p, keep)` the hosts `p` uses that
@@ -179,7 +185,10 @@ token)` describes an ordinary request at a session's default levels, with
 from the token each host owns, placing replicas as `SimpleStrategy` does,
 split at the ends of the ring as `Snapshot.TokenRanges` returns them; a
 snapshot rejects ranges whose `Start` is not the `End` of the range before
-them. A `routing.Info` whose `StatementKind` is left at its
+them. A keyspace that `Cluster.TokenRanges` names and `Cluster.Keyspaces`
+lacks is added as a vnode keyspace, whose ring then routes every table name,
+and a `Cluster.Tablets` table and its tablet keyspace are added when
+missing, so ring or tablets alone are enough to test routing. A `routing.Info` whose `StatementKind` is left at its
 zero value, `cql.UnknownStatement`, routes as possibly conditional, in replica
 order without `Pick`. A SERIAL or LOCAL_SERIAL read keeps its own kind,
 `cql.OrdinaryStatement`, but runs a Paxos round, so the built-in policies
@@ -268,10 +277,11 @@ function, or wrapping a policy with a configuration error, such as a
 any request. Excluding hosts is `FilterHosts`'s job:
 
 ```go
-// notDC2 is the default policy, except that it never routes to, nor opens
-// a pool for, a host in dc2.
+// notDC2 falls back from the local datacenter to the others, for requests
+// at any consistency, LOCAL_* included, except that it never routes to, nor
+// opens a pool for, a host in dc2.
 func notDC2() routing.Policy {
-	return routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Allow: true}}), func(_ *metadata.Snapshot, h metadata.HostSnapshot) bool {
+	return routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteAll}}), func(_ *metadata.Snapshot, h metadata.HostSnapshot) bool {
 		return h.Datacenter != "dc2"
 	})
 }
@@ -297,7 +307,17 @@ local := routing.FilterHosts(routing.PlanFunc(func(info routing.Info, m *metadat
 
 `routing.PlanFor(p, info, snapshot)` returns the routes a session would try
 for a request under a policy, validating it first, in a policy's tests as
-in a tool that shows where a request goes.
+in a tool that shows where a request goes. `Prepared.Plan(value, opts...)`
+and `PreparedStream.Plan` do so for a statement under the policy its
+execution would use, the call's, the view's or the session's, and
+`metadata.Route.String` prints a route as `<host ID>/shard3 (dc1/r1)`.
+
+`routing.AttemptStart.Replica` and `cqlerr.AttemptFailure.Replica` report
+whether an attempt's host was a replica of the request's token, and
+`metrics.Host.NonReplicaAttempts` counts, per host, the attempts with a
+token that were not: a rising count means token-aware routing is not
+working, as for a mistyped or unloaded keyspace, an unknown partitioner,
+`NoTokenAware`, `metadata.ModeNone` or a tablet not learned yet.
 
 Built-in routing follows a route to a replica's shard with a route to any shard
 of the same host, except for conditional requests, requests that name a shard
@@ -312,18 +332,40 @@ choose its first target.
 A plan of `routing.NewPolicy` tries, in order: the tablet's leader when
 leader-aware routing applies, the replicas in the local rack (`Rack`), the other
 replicas in the local datacenter (`Datacenter`, else the session's local
-datacenter, or every datacenter without one), the replicas in other datacenters when `Remote.Allow` is set, then the
-hosts that are no replicas in the same tiers: local rack, local datacenter,
-other datacenters. So with `Remote.Allow` a remote replica comes before a local
-host that is no replica. A request at `LOCAL_ONE`, `LOCAL_QUORUM` or
-`LOCAL_SERIAL`, and a conditional one (`routing.Info.Conditional`) whose
-serial consistency, `Info.SerialConsistency`, is `LOCAL_SERIAL`, the
-default, stays in the local datacenter even with `Remote.Allow`, since a
-remote coordinator would count its own datacenter's replicas, unless
-`Remote.ForLocalConsistency` is set. `Remote.MaxHostsPerDC`, when positive,
-caps how many hosts of each other datacenter a plan tries, replicas
-included; it limits plans, not pools: with `Remote.Allow` the session opens
-a pool to every host of the other datacenters. Hosts that are down or have no connection come after
+datacenter, or every datacenter without one), the replicas in other
+datacenters when the request may fall back, then the hosts that are no
+replicas in the same tiers: local rack, local datacenter, other
+datacenters. So when a request falls back, a remote replica comes before a
+local host that is no replica. `Remote.Fallback` says which requests may:
+
+| `Remote.Fallback` | Requests that may fall back to other datacenters |
+|---|---|
+| `routing.RemoteNone` (zero, default) | none |
+| `routing.RemoteNonLocal` | those at a consistency other than `LOCAL_ONE`, `LOCAL_QUORUM` and `LOCAL_SERIAL`, except a conditional one (`routing.Info.Conditional`) whose serial consistency, `Info.SerialConsistency`, is `LOCAL_SERIAL` |
+| `routing.RemoteAll` | every request, `LOCAL_*` ones included |
+
+A remote coordinator counts its own datacenter's replicas for a `LOCAL_*`
+consistency, which is why `RemoteNonLocal` keeps those requests local. The
+session's default consistency is `LOCAL_QUORUM` and its default serial
+consistency `LOCAL_SERIAL`, so `RemoteNonLocal` applies only to requests
+set to another consistency, such as `QUORUM` through `WithDefaults` or a
+call's options; Connect logs a warning when the default policy has
+`RemoteNonLocal` at a `LOCAL_*` default consistency. For datacenter
+failover at the default consistency, use `RemoteAll`:
+
+```go
+cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
+	WithLocalDatacenter("dc1").
+	WithDefaults(execopt.Options{RoutingPolicy: routing.NewPolicy(routing.Options{
+		Remote: routing.RemoteOptions{Fallback: routing.RemoteAll},
+	})}).
+	Build()
+```
+
+`Remote.MaxHostsPerDC`, when positive, caps how many hosts of each other
+datacenter a plan tries, replicas included; it limits plans, not pools:
+when the session pools the other datacenters, it opens a pool to every host
+there. Hosts that are down or have no connection come after
 every reachable host that latency-aware routing does not hold back.
 The replicas of a tier come in an order random per request, or with
 `FixedReplicaOrder` in an order fixed for each replica set; the hosts that are no
@@ -335,7 +377,7 @@ keep the replicas' order and do not rotate the hosts.
   with the hosts.
 - A host the host filter (`config.Builder.WithHostFilter`) skips is in
   no plan, a `SingleTarget` one included, and does not count for `Validate`.
-- With `Latency.Enabled`, a host measured much slower than the fastest is
+- With `Latency` set, a host measured much slower than the fastest is
   tried after every other host until `RetryPeriod` passes.
 - A table with tablets is placed by its tablets, not by the token ring. A
   token no known tablet holds has no replicas, and the plan starts with the
@@ -397,9 +439,9 @@ tries the leader first, ahead of nearer replicas:
   such a read, and so do eventually consistent keyspaces and tablets learned
   over V1, which report no leader.
 - The leader is not preferred when the policy would not otherwise use it: a
-  host the host filter skips, one outside the local datacenter without
-  `Remote.Allow`, or one that is down or has no connection. With
-  `Latency.Enabled`, a leader measured slow is tried last, like any slow
+  host the host filter skips, one outside the local datacenter that the
+  request may not fall back to (`Remote.Fallback`), or one that is down or has no connection. With
+  `Latency` set, a leader measured slow is tried last, like any slow
   host. The plan then
   continues as usual and a replica forwards the request. Retries and
   speculative attempts follow the rest of the plan.
@@ -435,8 +477,9 @@ Each stage of a request has its own answer:
   and any host or shard pinned by the options passed after the value, without
   sending anything; `PreparedStream.Routing(value)` does the same for a
   streaming statement. Pass its token to `Snapshot.Replicas`
-  for the candidate replicas, or the `routing.Info` to `routing.PlanFor`
-  for the routes the policy would try. These are the candidates, not a promise: the
+  for the candidate replicas; `Prepared.Plan(value)` and
+  `PreparedStream.Plan(value)` return the routes the execution's policy, the
+  call's, the view's or the session's, would try. These are the candidates, not a promise: the
   routing policy picks among them when the request runs, and the built-in
   policy picks a random replica.
 - **After executing**: `Result.HostID` names the host of the attempt that

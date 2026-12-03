@@ -11,6 +11,7 @@ import (
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 	"github.com/scylladb/gocql/v2/internal/link"
+	"github.com/scylladb/gocql/v2/metadata"
 	routing2 "github.com/scylladb/gocql/v2/routing"
 )
 
@@ -196,6 +197,22 @@ func (p *PreparedStream[P, R]) Routing(value P, options CompiledOptions) (routin
 		return routing2.Info{}, err
 	}
 	return p.prepared.Routing(value, o)
+}
+
+// Plan returns the routes of an execution of the statement with value and
+// options laid over p's defaults, as Prepared.Plan does.
+func (p *PreparedStream[P, R]) Plan(value P, options CompiledOptions) ([]metadata.Route, error) {
+	if p == nil || p.prepared == nil {
+		return nil, cqltype.TypeValidation("prepared stream", "nil handle")
+	}
+	if p.defaultsErr != nil {
+		return nil, p.defaultsErr
+	}
+	o, err := composeOptions(p.defaults, options)
+	if err != nil {
+		return nil, err
+	}
+	return p.prepared.Plan(value, o)
 }
 
 func (p *PreparedStream[P, R]) BindMarkers() cql.Columns {

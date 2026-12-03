@@ -59,7 +59,7 @@ func NewPartitionKey(components ...[]byte) (PartitionKey, error) {
 }
 
 // Len returns the key's length in bytes.
-func (k PartitionKey) Len() int64 { return k.state.chain.Len() }
+func (k PartitionKey) Len() int { return int(k.state.chain.Len()) }
 
 // ForEach calls fn with the key's bytes, in order, in one or more pieces.
 func (k PartitionKey) ForEach(fn func(cql.Bytes) error) error {

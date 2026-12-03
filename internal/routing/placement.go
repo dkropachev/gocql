@@ -472,6 +472,23 @@ func (m *MetadataSnapshot) placementReplicas(keyspace, table string, token int64
 	return m.legacyPlacementReplicas(ranges, tablet, token), tablet
 }
 
+// IsReplica reports whether host is a replica of the token of the request
+// info describes in m, its tablet's, which l is the lookup of, or its token
+// range's, as routing.AttemptStart.Replica reports it; false for a request
+// without a keyspace, table or token, or whose placement m does not know.
+func (m *MetadataSnapshot) IsReplica(l *InternalTabletLookup, info routing.Info, host cql.UUID) bool {
+	if m == nil || !info.Token.Set || info.Keyspace == "" || info.Table == "" {
+		return false
+	}
+	replicas, _ := m.lookupReplicas(l, info.Keyspace, info.Table, info.Token.Value)
+	for _, r := range replicas {
+		if r.HostID == host {
+			return true
+		}
+	}
+	return false
+}
+
 // lookupReplicas is placementReplicas for a request whose tablet l was
 // looked up in m.
 func (m *MetadataSnapshot) lookupReplicas(l *InternalTabletLookup, keyspace, table string, token int64) ([]Target, *InternalTabletRange) {

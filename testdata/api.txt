@@ -46,6 +46,7 @@ package gocql
 		gocql.Prepared method (*T) Info() gocql.PreparedInfo
 		gocql.Prepared method (*T) One(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error)
 		gocql.Prepared method (*T) Pages(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) iter.Seq2[gocql.Page[R], error]
+		gocql.Prepared method (*T) Plan(value P, options ...execopt.CompiledOptions) ([]metadata.Route, error)
 		gocql.Prepared method (*T) ReadPage(ctx context.Context, value P, state cql.PageState, n int, options ...execopt.CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error)
 		gocql.Prepared method (*T) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error)
 		gocql.Prepared method (*T) Run(ctx context.Context, value P, options ...execopt.CompiledOptions) (gocql.Rows[R], error)
@@ -64,6 +65,7 @@ package gocql
 		gocql.PreparedStream method (*T) Columns() cql.Columns
 		gocql.PreparedStream method (*T) Err() error
 		gocql.PreparedStream method (*T) Info() gocql.PreparedInfo
+		gocql.PreparedStream method (*T) Plan(value P, options ...execopt.CompiledOptions) ([]metadata.Route, error)
 		gocql.PreparedStream method (*T) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error)
 		gocql.PreparedStream method (*T) Statement() cql.StreamStatement[P, R]
 		gocql.PreparedStream method (*T) With(defaults execopt.Options) *gocql.PreparedStream[P, R]
@@ -1058,6 +1060,7 @@ package cqlerr
 		cqlerr.AttemptFailure field ExecutionStatus cqlerr.ExecutionStatus
 		cqlerr.AttemptFailure field Speculative bool
 		cqlerr.AttemptFailure field ShardMiss bool
+		cqlerr.AttemptFailure field Replica bool
 		cqlerr.AttemptFailure field Latency time.Duration
 		cqlerr.AttemptFailure method (T) CQLTrace() (cql.CQLTraceRef, bool)
 		cqlerr.AttemptFailure method (T) String() string
@@ -1725,6 +1728,7 @@ package metadata
 		metadata.Route method (T) Rack() string
 		metadata.Route method (T) ShardID() cql.Option[uint32]
 		metadata.Route method (T) ShardOf(token int64) cql.Option[uint32]
+		metadata.Route method (T) String() string
 		metadata.Route method (T) Target() metadata.Target
 		metadata.Route method (T) Usable() bool
 		metadata.Route method (T) WithShardID(shard cql.Option[uint32]) metadata.Route
@@ -1871,6 +1875,7 @@ package metrics
 		metrics.Host field PrepareErrors uint64
 		metrics.Host field Orphans uint64
 		metrics.Host field OffShardAttempts uint64
+		metrics.Host field NonReplicaAttempts uint64
 		metrics.Host field TabletHints uint64
 		metrics.Host field Connections int
 		metrics.Host field InFlight int
@@ -2012,6 +2017,7 @@ package observe
 		observe.RetryEvent field Consistency cql.Consistency
 		observe.RetryEvent field Speculative bool
 		observe.RetryEvent field ShardMiss bool
+		observe.RetryEvent field Replica bool
 		observe.RetryEvent field InFlight int
 		observe.RetryEvent field AttemptsStarted int
 		observe.RetryEvent field LastRoute bool
@@ -2050,6 +2056,7 @@ package retry
 		retry.Attempt field Consistency cql.Consistency
 		retry.Attempt field Speculative bool
 		retry.Attempt field ShardMiss bool
+		retry.Attempt field Replica bool
 		retry.Attempt field InFlight int
 		retry.Attempt field AttemptsStarted int
 		retry.Attempt field LastRoute bool
@@ -2125,6 +2132,7 @@ package routing
 		routing.AttemptEvent field Consistency cql.Consistency
 		routing.AttemptEvent field Speculative bool
 		routing.AttemptEvent field ShardMiss bool
+		routing.AttemptEvent field Replica bool
 		routing.AttemptEvent field Latency time.Duration
 		routing.AttemptEvent field CQLTraceID cql.Option[cql.UUID]
 		routing.AttemptEvent field ExecutionStatus cqlerr.ExecutionStatus
@@ -2149,6 +2157,7 @@ package routing
 		routing.AttemptStart field Consistency cql.Consistency
 		routing.AttemptStart field Speculative bool
 		routing.AttemptStart field ShardMiss bool
+		routing.AttemptStart field Replica bool
 	type routing.Builtin struct
 		routing.Builtin method (*T) Fallback(info routing.Info, m *metadata.Snapshot) routing.Plan
 		routing.Builtin method (*T) Learn(e routing.AttemptEvent)
@@ -2186,7 +2195,6 @@ package routing
 		routing.Info field Target cql.Option[metadata.Target]
 		routing.Info method (T) Conditional() bool
 	type routing.LatencyOptions struct
-		routing.LatencyOptions field Enabled bool
 		routing.LatencyOptions field ExclusionThreshold float64
 		routing.LatencyOptions field RetryPeriod time.Duration
 	type routing.Learner interface
@@ -2198,7 +2206,7 @@ package routing
 		routing.Options field Datacenter string
 		routing.Options field Rack string
 		routing.Options field Remote routing.RemoteOptions
-		routing.Options field Latency routing.LatencyOptions
+		routing.Options field Latency cql.Option[routing.LatencyOptions]
 		routing.Options field NoTokenAware bool
 		routing.Options field FixedReplicaOrder bool
 		routing.Options field NoLeaderAware bool
@@ -2208,7 +2216,7 @@ package routing
 		routing.Partition field Token int64
 	type routing.PartitionKey struct
 		routing.PartitionKey method (T) ForEach(fn func(cql.Bytes) error) error
-		routing.PartitionKey method (T) Len() int64
+		routing.PartitionKey method (T) Len() int
 		routing.PartitionKey method (T) WriteTo(w io.Writer) (int64, error)
 	type routing.Plan interface
 		routing.Plan method Next() (metadata.Route, bool)
@@ -2221,10 +2229,14 @@ package routing
 		routing.Policy method Fallback(routing.Info, *metadata.Snapshot) routing.Plan
 		routing.Policy method Pick(routing.Info, *metadata.Snapshot) (metadata.Route, bool)
 	func routing.Prefer(p routing.Policy, prefer func(metadata.Route) bool) routing.Policy
+	const routing.RemoteAll routing.RemoteFallback = 2
+	type routing.RemoteFallback uint8
+		routing.RemoteFallback method (T) String() string
+	const routing.RemoteNonLocal routing.RemoteFallback = 1
+	const routing.RemoteNone routing.RemoteFallback = 0
 	type routing.RemoteOptions struct
 		routing.RemoteOptions field MaxHostsPerDC int
-		routing.RemoteOptions field Allow bool
-		routing.RemoteOptions field ForLocalConsistency bool
+		routing.RemoteOptions field Fallback routing.RemoteFallback
 	func routing.ReplicaPlan(info routing.Info, snapshot *metadata.Snapshot) routing.Plan
 	func routing.ReplicaRoutes(info routing.Info, snapshot *metadata.Snapshot) iter.Seq[metadata.Route]
 	func routing.RouteTo(snapshot *metadata.Snapshot, target metadata.Target) (metadata.Route, bool)

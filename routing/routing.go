@@ -141,7 +141,7 @@ type Validator interface {
 }
 
 // HostSelector is implemented by a Policy that routes to only some of the
-// hosts, such as the built-in policy without Remote.Allow, which routes only
+// hosts, such as the built-in policy with Remote.Fallback RemoteNone, which routes only
 // to its local datacenter. The session opens connection pools only for the
 // hosts the session's default policy uses; a policy that does not implement
 // HostSelector uses every host. A request routed by another policy, such as
@@ -501,14 +501,18 @@ func (b *Builtin) Fallback(info Info, m *metadata.Snapshot) Plan {
 }
 
 // Uses reports whether the policy may route to h: for SingleTarget, whether
-// h is its target; for NewPolicy, every host when Remote.Allow is set or no
-// datacenter is local, and otherwise the hosts of the local datacenter, the
-// policy's own Datacenter or else the session's, from m.Locality.
+// h is its target; for NewPolicy, every host when Remote.Fallback is not
+// RemoteNone or no datacenter is local, and otherwise the hosts of the local
+// datacenter, the policy's own Datacenter or else the session's, from
+// m.Locality. Uses does not see a request's consistency, so it reports the
+// remote hosts under RemoteNonLocal, which only requests at a consistency
+// other than LOCAL_* reach; RemoteOptions.Fallback says which pools a
+// session opens.
 func (b *Builtin) Uses(m *metadata.Snapshot, h metadata.HostSnapshot) bool {
 	if b.single {
 		return h.HostID == b.target.HostID
 	}
-	if b.options.Remote.Allow {
+	if b.options.Remote.Fallback != RemoteNone {
 		return true
 	}
 	dc := b.options.Datacenter

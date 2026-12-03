@@ -129,8 +129,14 @@ policy's host, location, LWT, leader, or latency behavior.
 | Latency awareness | Disabled. Optional penalties move slow nodes later; upstream cautions that this can hurt workloads and conflict with LWT optimization. |
 
 Datacenter failover is controlled by the location preference and explicit flag;
-the current implementation does **not** prohibit it merely because regular or
-serial consistency is local. A nonexistent preferred datacenter yields no local
+the current Rust implementation does **not** prohibit it merely because regular
+or serial consistency is local. The Go driver differs: its
+`routing.RemoteOptions.Fallback` is `RemoteNone` (the default, no failover),
+`RemoteNonLocal` (failover only for requests whose consistency is not
+`LOCAL_ONE`, `LOCAL_QUORUM` or `LOCAL_SERIAL`, and for conditional ones not at
+serial consistency `LOCAL_SERIAL`; at the session's `LOCAL_QUORUM` default it
+never applies, and Connect logs a warning) or `RemoteAll` (failover for every
+request, the Rust behavior). A nonexistent preferred datacenter yields no local
 candidates; it does not cause the driver to guess another datacenter. Enabled
 failover can still supply remote candidates. A rack preference is a preference
 within its datacenter and does not forbid other racks there.

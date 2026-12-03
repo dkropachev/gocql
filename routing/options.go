@@ -3,7 +3,12 @@
 
 package routing
 
-import "time"
+import (
+	"fmt"
+	"time"
+
+	"github.com/scylladb/gocql/v2/cql"
+)
 
 // Options configures NewPolicy.
 //
@@ -13,9 +18,9 @@ import "time"
 // Validate with a cql.ValidationError whose Field names the option, such as
 // "Options.Remote.MaxHostsPerDC" or "Options.Latency.ExclusionThreshold",
 // whether the policy is used as is or wrapped in a combinator or a Forward.
-// A RemoteOptions field set without Remote.Allow, or a LatencyOptions field
-// set without Latency.Enabled, would have no effect and is invalid too, with
-// Field "Options.Remote.Allow" or "Options.Latency.Enabled".
+// Remote.MaxHostsPerDC set with Remote.Fallback RemoteNone would have no
+// effect and is invalid too, with Field "Options.Remote.Fallback", as is a
+// Fallback that is not one of the RemoteFallback constants.
 // Validate also fails when the local datacenter or rack has no eligible
 // host, with Field "Options.Datacenter" or "Options.Rack" when the policy
 // names it and "WithLocalDatacenter" or "WithLocalRack" when it comes from
@@ -41,11 +46,13 @@ type Options struct {
 	// Remote configures the fallback to hosts outside the local datacenter.
 	// The zero RemoteOptions keeps requests in the local datacenter.
 	Remote RemoteOptions
-	// Latency configures latency-aware routing. A policy learns latencies
-	// from the attempts it routes, so build it once and share it, as the
-	// session's default or a compiled execopt.Options.RoutingPolicy: one built
-	// per call starts from nothing each time and learns nothing.
-	Latency LatencyOptions
+	// Latency, when set, turns latency-aware routing on with the options
+	// it holds; cql.Some(LatencyOptions{}) takes the defaults. Unset, the
+	// default, turns it off. A policy learns latencies from the attempts it
+	// routes, so build it once and share it, as the session's default or a
+	// compiled execopt.Options.RoutingPolicy: one built per call starts from
+	// nothing each time and learns nothing.
+	Latency cql.Option[LatencyOptions]
 	// NoTokenAware routes a request without regard to the replicas of its
 	// partition. It also turns leader-aware routing off.
 	NoTokenAware bool
@@ -59,10 +66,50 @@ type Options struct {
 	// reported the tablet over the TABLETS_ROUTING_V2_EXPERIMENTAL extension;
 	// requests at ONE or LOCAL_ONE and eventually consistent keyspaces keep
 	// normal replica order. A leader the policy would not otherwise use (host
-	// filter, another datacenter without Remote.Allow, down or unconnected)
-	// is not preferred, and latency-aware routing tries a slow leader last.
-	// Only ScyllaDB has tablets; on Cassandra it has no effect.
+	// filter, another datacenter the request may not fall back to, down or
+	// unconnected) is not preferred, and latency-aware routing tries a slow
+	// leader last. Only ScyllaDB has tablets; on Cassandra it has no effect.
 	NoLeaderAware bool
+}
+
+// RemoteFallback says which requests may fall back to hosts outside the
+// local datacenter. The zero RemoteFallback is RemoteNone.
+type RemoteFallback uint8
+
+// The remote fallbacks.
+const (
+	// RemoteNone keeps every request in the local datacenter. It is the
+	// default.
+	RemoteNone RemoteFallback = iota
+	// RemoteNonLocal lets a request fall back to other datacenters unless
+	// its consistency is LOCAL_ONE, LOCAL_QUORUM or LOCAL_SERIAL, or it is
+	// conditional (Info.Conditional) at LOCAL_SERIAL serial consistency: a
+	// remote coordinator would count the replicas of its own datacenter, not
+	// of the local one. A session's default consistency, LOCAL_QUORUM, stays
+	// local, so it takes effect only for requests at another consistency,
+	// such as QUORUM, set with config.ConfigBuilder.WithDefaults or
+	// execopt.Options.Consistency. It is what v1's
+	// DCAwareRoundRobinPolicy failover did at v1's QUORUM default.
+	RemoteNonLocal
+	// RemoteAll lets every request fall back to other datacenters, LOCAL_*
+	// ones included, which a remote coordinator then serves among the
+	// replicas of its own datacenter.
+	RemoteAll
+)
+
+// String returns the fallback's name, such as "RemoteNonLocal", or
+// RemoteFallback(n) for a value it does not define.
+func (f RemoteFallback) String() string {
+	switch f {
+	case RemoteNone:
+		return "RemoteNone"
+	case RemoteNonLocal:
+		return "RemoteNonLocal"
+	case RemoteAll:
+		return "RemoteAll"
+	default:
+		return fmt.Sprintf("RemoteFallback(%d)", uint8(f))
+	}
 }
 
 // RemoteOptions configures the fallback to hosts outside the local
@@ -71,39 +118,39 @@ type Options struct {
 //
 // The zero RemoteOptions keeps requests in the local datacenter, and the
 // session opens no connection pool to the other datacenters' hosts for a
-// policy that uses none of them. MaxHostsPerDC and ForLocalConsistency
-// require Allow.
+// policy that uses none of them. MaxHostsPerDC requires a Fallback other
+// than RemoteNone.
 type RemoteOptions struct {
 	// MaxHostsPerDC, when positive, is the most hosts of each other
-	// datacenter a plan tries, replicas included, when Allow is set. Zero
-	// tries every one; a negative value is invalid. It limits each
-	// request's plan, not the connection pools: the session still opens a
-	// pool to every host of the other datacenters, since each plan may pick
-	// different ones.
+	// datacenter a plan tries, replicas included, when a request falls
+	// back. Zero tries every one; a negative value is invalid. It limits
+	// each request's plan, not the connection pools: the session still
+	// opens a pool to every host of the other datacenters it may route to,
+	// since each plan may pick different ones.
 	MaxHostsPerDC int
-	// Allow lets requests fall back to hosts outside the local
-	// datacenter. Unless NoTokenAware is set, replicas there are tried
-	// before local hosts that are not replicas. A request at LOCAL_ONE,
-	// LOCAL_QUORUM or LOCAL_SERIAL consistency, or a conditional one
-	// (Info.Conditional) at LOCAL_SERIAL serial consistency, stays in the
-	// local datacenter unless ForLocalConsistency is set: a remote
-	// coordinator would count the replicas of its own datacenter, not of the
-	// local one.
-	Allow bool
-	// ForLocalConsistency lets requests at a LOCAL_* consistency fall back
-	// to other datacenters too, when Allow is set.
-	ForLocalConsistency bool
+	// Fallback says which requests may fall back to hosts outside the
+	// local datacenter. Unless NoTokenAware is set, replicas there are
+	// tried before local hosts that are not replicas.
+	//
+	// Builtin.Uses reports the other datacenters' hosts under RemoteAll
+	// and RemoteNonLocal, so a session whose default policy falls back
+	// keeps pools to them. A default NewPolicy given as is with
+	// RemoteNonLocal at a LOCAL_* default consistency, which no request at
+	// that consistency ever falls back from, opens none: a request at
+	// another consistency that falls back opens the pool of the remote host
+	// it reaches, as a per-call policy does. Connect logs a warning for a
+	// default policy, as is or wrapped, with RemoteNonLocal at a LOCAL_*
+	// default consistency.
+	Fallback RemoteFallback
 }
 
-// LatencyOptions configures latency-aware routing: hosts much slower than
-// the fastest one are tried last for a while. Zero fields take defaults;
-// ExclusionThreshold and RetryPeriod require Enabled. The zero
-// LatencyOptions turns latency-aware routing off.
+// LatencyOptions configures latency-aware routing, which
+// Options.Latency turns on: hosts much slower than the fastest one are
+// tried last for a while. Zero fields take defaults, so the zero
+// LatencyOptions is the default configuration.
 // The driver weighs measurements over 100ms, needs 50 of them before it
 // penalizes a host and recomputes the fastest latency every second.
 type LatencyOptions struct {
-	// Enabled turns latency-aware routing on.
-	Enabled bool
 	// ExclusionThreshold is how many times slower than the fastest host a
 	// host may be before it is tried last. Default 2.
 	ExclusionThreshold float64

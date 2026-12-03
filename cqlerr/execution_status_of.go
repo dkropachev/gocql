@@ -155,6 +155,9 @@ type AttemptFailure struct {
 	// ShardMiss reports that the attempt went to another shard of its host
 	// than the one it was routed to, as routing.AttemptStart.ShardMiss does.
 	ShardMiss bool
+	// Replica reports that the attempt's host is a replica of the request's
+	// token, as routing.AttemptStart.Replica does.
+	Replica bool
 	// Latency is how long the attempt ran: from when it was sent until its
 	// failure arrived or, for an attempt the request stopped waiting for,
 	// until the request gave up on it.

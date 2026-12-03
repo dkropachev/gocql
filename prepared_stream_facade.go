@@ -8,6 +8,7 @@ import (
 	"github.com/scylladb/gocql/v2/execopt"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	implTransport "github.com/scylladb/gocql/v2/internal/transport"
+	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/routing"
 )
 
@@ -67,8 +68,8 @@ func (p *PreparedStream[P, R]) Err() error {
 // the keyspace, table, token and statement kind, and the consistency, serial
 // consistency, host and shard the options resolve to. The options are laid
 // over the defaults of a view made by With, as a worker's are. Pass the
-// token to metadata.Snapshot.Replicas, or the routing.Info to
-// routing.PlanFor, to pick a replica for execopt.Options.Target. Routing
+// token to metadata.Snapshot.Replicas, or call Plan for the routes, to pick
+// a replica for execopt.Options.Target. Routing
 // takes no pooled query and is safe for concurrent use. At most one
 // execopt.CompiledOptions may be passed. A view whose Err is set returns
 // that error, and options another session compiled their
@@ -80,6 +81,17 @@ func (p *PreparedStream[P, R]) Routing(value P, options ...execopt.CompiledOptio
 		return routing.Info{}, tooManyOptions()
 	}
 	return (*implSession.PreparedStream[P, R])(p).Routing(value, o)
+}
+
+// Plan returns the routes, in order, that an execution of the statement
+// with value and options would try, as Prepared.Plan does, with the options
+// laid over the defaults of a view made by With.
+func (p *PreparedStream[P, R]) Plan(value P, options ...execopt.CompiledOptions) ([]metadata.Route, error) {
+	o, ok := oneOption(options)
+	if !ok {
+		return nil, tooManyOptions()
+	}
+	return (*implSession.PreparedStream[P, R])(p).Plan(value, o)
 }
 
 // BindMarkers returns the immutable bind-marker metadata, one column per

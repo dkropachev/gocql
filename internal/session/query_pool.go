@@ -17,7 +17,10 @@ import (
 	"github.com/scylladb/gocql/v2/internal/binding"
 	implCluster "github.com/scylladb/gocql/v2/internal/cluster"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
+	implRouting "github.com/scylladb/gocql/v2/internal/routing"
+	"github.com/scylladb/gocql/v2/internal/settings"
 	"github.com/scylladb/gocql/v2/internal/transport"
+	"github.com/scylladb/gocql/v2/metadata"
 	routing2 "github.com/scylladb/gocql/v2/routing"
 )
 
@@ -358,13 +361,38 @@ func batchMemberColumns() error {
 // options resolve to. It encodes into scratch of its own and takes no pooled
 // query. A closed session returns cqlerr.ErrClosed.
 func (p *Prepared[P, R]) Routing(value P, options CompiledOptions) (routing2.Info, error) {
+	info, _, err := p.routing(value, options)
+	return info, err
+}
+
+// Plan returns the routes an execution of the statement with value and
+// options would try, in order, as routing.PlanFor builds them, under the
+// routing policy the execution would use: the call's, else the view's
+// defaults', else the session's. A request that pins a host follows that
+// host alone.
+func (p *Prepared[P, R]) Plan(value P, options CompiledOptions) ([]metadata.Route, error) {
+	info, policy, err := p.routing(value, options)
+	if err != nil {
+		return nil, err
+	}
+	if policy == nil {
+		// A session without a typed configuration, as Session.Defaults
+		// reports it.
+		policy = settings.DefaultRouting()
+	}
+	return implRouting.EnginePlanRoutes(policy, info, p.privateStorage.InternalState.InternalSession.Metadata())
+}
+
+// routing is Routing, also returning the routing policy the execution
+// would use.
+func (p *Prepared[P, R]) routing(value P, options CompiledOptions) (routing2.Info, implRouting.RoutingPolicy, error) {
 	if p == nil || p.privateStorage.InternalState == nil {
-		return routing2.Info{}, cqltype.TypeValidation("prepared", "nil handle")
+		return routing2.Info{}, nil, cqltype.TypeValidation("prepared", "nil handle")
 	}
 	state := p.privateStorage.InternalState
 	s := state.InternalSession
 	if s.Closed() {
-		return routing2.Info{}, cqlerr.ErrClosed
+		return routing2.Info{}, nil, cqlerr.ErrClosed
 	}
 	info := preparedRouting(state, p.privateStorage.kind)
 	scratch := routingScratch.Get().(*binding.ParameterBuffer)
@@ -375,26 +403,26 @@ func (p *Prepared[P, R]) Routing(value P, options CompiledOptions) (routing2.Inf
 	scratch.Retire()
 	routingScratch.Put(scratch)
 	if err != nil {
-		return routing2.Info{}, err
+		return routing2.Info{}, nil, err
 	}
 	rt := InternalRuntimeFor(s)
 	if err := p.privateStorage.defaultsErr; err != nil {
 		// Routing sends nothing: the view's error is returned as it is.
-		return routing2.Info{}, err
+		return routing2.Info{}, nil, err
 	}
 	options, err = p.callOptions(options)
 	if err != nil {
-		return routing2.Info{}, err
+		return routing2.Info{}, nil, err
 	}
 	if err := options.sessionError(rt); err != nil {
-		return routing2.Info{}, err
+		return routing2.Info{}, nil, err
 	}
 	var resolvedScratch InternalResolvedOptions
 	resolved := options.resolve(rt, &resolvedScratch)
 	if err := fillOptionRouting(&info, rt, resolved); err != nil {
-		return routing2.Info{}, err
+		return routing2.Info{}, nil, err
 	}
-	return info, nil
+	return info, resolved.InternalProfile.Routing, nil
 }
 
 // fillOptionRouting completes info with what resolved options add to an

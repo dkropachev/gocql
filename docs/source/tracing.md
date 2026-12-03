@@ -121,7 +121,8 @@ no allocation to a request.
   code that labels a span or a metric by host can take a `cql.Node` from
   any of them. `ShardMiss` reports an attempt sent to another shard of its
   host than the one it was routed to, because the host's connection to that
-  shard was missing or busy, and the `AttemptEvent`'s `TabletHint` an
+  shard was missing or busy, `Replica` an attempt whose host is a replica
+  of the request's token (false without a token), and the `AttemptEvent`'s `TabletHint` an
   attempt whose response carried a tablet routing hint, so the host was
   not a replica of the request's tablet as far as the driver knew.
 - `Prepare` and `PrepareEnd` are called for each PREPARE the session sends: for
@@ -288,8 +289,9 @@ overloaded, rate-limited or unavailable host shows by name, the connections it t
 those that failed, its PREPAREs, re-prepares and failed PREPAREs, the
 streams its connections orphaned, its shard count, connections and requests
 in flight, so a rise of re-prepares or orphans points at the hosts behind
-it. Three of them tell whether shard- and tablet-aware routing work:
-`OffShardAttempts` counts the attempts that went to another shard than
+it. Four of them tell whether token-, shard- and tablet-aware routing work:
+`NonReplicaAttempts` counts the attempts with a token sent to a host that
+was not a replica of it, `OffShardAttempts` the attempts that went to another shard than
 the one they were routed to, `TabletHints` the responses that corrected
 the driver's tablet map, and `ShardAwarePort` reports whether the pool
 opens its connections through the shard-aware port; it turns false for

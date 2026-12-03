@@ -50,7 +50,7 @@ var gridNonExecution = map[string][]string{
 	},
 	"Worker":   {"Apply", "Close", "Wait"},
 	"Batch":    {"Add", "AddUnprepared", "Len", "Reset", "Size"},
-	"Prepared": {"Apply", "BindMarkers", "Columns", "Err", "Info", "Pages", "ReadPage", "Routing", "RunFrom", "Statement", "With", "Worker"},
+	"Prepared": {"Apply", "BindMarkers", "Columns", "Err", "Info", "Pages", "Plan", "ReadPage", "Routing", "RunFrom", "Statement", "With", "Worker"},
 }
 
 // gridExceptions are the execution methods outside the grid that

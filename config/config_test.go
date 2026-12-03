@@ -1048,12 +1048,10 @@ func TestBuilder(t *testing.T) {
 			options routing.Options
 		}{
 			{"Options.Remote.MaxHostsPerDC", routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: -1}}},
-			{"Options.Remote.Allow", routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: 1}}},
-			{"Options.Remote.Allow", routing.Options{Remote: routing.RemoteOptions{ForLocalConsistency: true}}},
-			{"Options.Latency.ExclusionThreshold", routing.Options{Latency: routing.LatencyOptions{Enabled: true, ExclusionThreshold: 0.5}}},
-			{"Options.Latency.RetryPeriod", routing.Options{Latency: routing.LatencyOptions{Enabled: true, RetryPeriod: -1}}},
-			{"Options.Latency.Enabled", routing.Options{Latency: routing.LatencyOptions{ExclusionThreshold: 0.1}}},
-			{"Options.Latency.Enabled", routing.Options{Latency: routing.LatencyOptions{RetryPeriod: time.Second}}},
+			{"Options.Remote.Fallback", routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: 1}}},
+			{"Options.Remote.Fallback", routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteAll + 1}}},
+			{"Options.Latency.ExclusionThreshold", routing.Options{Latency: cql.Some(routing.LatencyOptions{ExclusionThreshold: 0.5})}},
+			{"Options.Latency.RetryPeriod", routing.Options{Latency: cql.Some(routing.LatencyOptions{RetryPeriod: -1})}},
 		} {
 			field, options := test.field, test.options
 			policy := routing.NewPolicy(options)
@@ -1066,9 +1064,9 @@ func TestBuilder(t *testing.T) {
 			}
 		}
 		for _, options := range []routing.Options{
-			{Latency: routing.LatencyOptions{Enabled: true}},
-			{Remote: routing.RemoteOptions{Allow: true, MaxHostsPerDC: 1, ForLocalConsistency: true}},
-			{Latency: routing.LatencyOptions{Enabled: true, ExclusionThreshold: 3, RetryPeriod: time.Second}},
+			{Latency: cql.Some(routing.LatencyOptions{})},
+			{Remote: routing.RemoteOptions{Fallback: routing.RemoteAll, MaxHostsPerDC: 1}},
+			{Latency: cql.Some(routing.LatencyOptions{ExclusionThreshold: 3, RetryPeriod: time.Second})},
 		} {
 			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{RoutingPolicy: routing.NewPolicy(options)}).Build(); err != nil {
 				t.Errorf("valid options %+v: %v", options, err)

@@ -93,6 +93,7 @@ func (l *attemptLog) record(failure AttemptFailure, request *InternalExecutionRe
 	}
 	if conn != nil {
 		failure.Node, failure.ShardID = connNode(conn), connShard(conn)
+		failure.Replica = request.onReplica(conn)
 	}
 	l.failures = append(l.failures, failure)
 	l.raise(failure.ExecutionStatus)

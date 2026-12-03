@@ -33,7 +33,7 @@ type Info struct {
 	// runs at, or zero when it sends none and the server uses SERIAL. The
 	// built-in policies keep a conditional request at LOCAL_SERIAL in the
 	// local datacenter, as they keep one at a LOCAL_* Consistency, unless
-	// RemoteOptions.ForLocalConsistency is set.
+	// RemoteOptions.Fallback is RemoteAll.
 	SerialConsistency cql.Consistency
 	// StatementKind classifies the statement, or a batch's statements
 	// together. Any StatementKind but OrdinaryStatement is routed as possibly
@@ -119,6 +119,18 @@ type AttemptStart struct {
 	// as one without a token or to a host that is not shard-aware, never
 	// misses. metrics.Host.OffShardAttempts counts them per host.
 	ShardMiss bool
+	// Replica reports that the attempt's host is a replica of the
+	// request's token, of its tablet or its token range, in the session's
+	// metadata when the attempt started. An attempt of a request with a
+	// token that is not on a replica went to a coordinator that does not
+	// own the data: the keyspace or table is not loaded, routing is not
+	// token-aware (Options.NoTokenAware, metadata.ModeNone, a partitioner
+	// the driver does not know), the tablet is not learned yet, the
+	// replicas are down or filtered out, or the policy, or a Target, chose
+	// another host. It is false for a request without a token.
+	// metrics.Host.NonReplicaAttempts counts the attempts with a token
+	// that are not on a replica, per host.
+	Replica bool
 }
 
 // AttemptEvent describes how an attempt ended: the AttemptStart the attempt

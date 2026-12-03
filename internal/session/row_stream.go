@@ -699,7 +699,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 		conn := s.privateStorage.reservation.InternalConn
 		hostID := conn.InternalHostID()
 		started := time.Now()
-		start := routing.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing, ShardMiss: s.privateStorage.shardMiss}
+		start := routing.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing, ShardMiss: s.privateStorage.shardMiss, Replica: request.onReplica(conn)}
 		var end context.Context
 		if request.InternalLogical.observesAttempts() {
 			end = request.InternalLogical.startAttempt(start)

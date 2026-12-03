@@ -238,6 +238,7 @@ func (p *InternalPolicyConnPool) AppendHostMetrics(dst []metrics.Host, hosts []m
 			h.Orphans = c.Orphans.Load()
 			h.OffShardAttempts = c.OffShardAttempts.Load()
 			h.TabletHints = c.TabletHints.Load()
+			h.NonReplicaAttempts = c.NonReplicaAttempts.Load()
 		}
 		if pool == nil {
 			continue
@@ -400,6 +401,7 @@ type HostCounters struct {
 	Prepares, Reprepares, PrepareErrors atomic.Uint64
 	Orphans                             atomic.Uint64
 	OffShardAttempts, TabletHints       atomic.Uint64
+	NonReplicaAttempts                  atomic.Uint64
 	// ErrorKinds counts the attempts Errors counts by cqlerr.KindOf.
 	ErrorKinds ErrorCounts
 }

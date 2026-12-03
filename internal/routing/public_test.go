@@ -195,7 +195,7 @@ func TestApplicationPolicyInterfaces(t *testing.T) {
 func TestTokenPartitionerFunc(t *testing.T) {
 	cells := []model.EncodedCell{routingCell(t, cql.IntType, cql.Int32Codec, int32(7))}
 	var got int64
-	f := routing.TokenPartitionerFunc(func(k routing.PartitionKey) (int64, error) { got = k.Len(); return 9, nil })
+	f := routing.TokenPartitionerFunc(func(k routing.PartitionKey) (int64, error) { got = int64(k.Len()); return 9, nil })
 	token, err := InternalComputeRoutingToken(cells, []int{0}, f)
 	if err != nil || token != cql.Some[int64](9) || got != 4 {
 		t.Fatalf("token %v, %v, key length %d", token, err, got)

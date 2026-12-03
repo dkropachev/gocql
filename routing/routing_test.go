@@ -100,6 +100,20 @@ func TestZeroRoute(t *testing.T) {
 	}
 }
 
+// TestRemoteFallbackString checks the names of the remote fallbacks.
+func TestRemoteFallbackString(t *testing.T) {
+	for f, want := range map[routing.RemoteFallback]string{
+		routing.RemoteNone:     "RemoteNone",
+		routing.RemoteNonLocal: "RemoteNonLocal",
+		routing.RemoteAll:      "RemoteAll",
+		routing.RemoteAll + 1:  "RemoteFallback(3)",
+	} {
+		if got := f.String(); got != want {
+			t.Errorf("%d.String() = %q, want %q", uint8(f), got, want)
+		}
+	}
+}
+
 func TestPlanOf(t *testing.T) {
 	if _, ok := routing.PlanOf().Next(); ok {
 		t.Fatal("an empty plan returned a route")

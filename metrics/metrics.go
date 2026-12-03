@@ -197,6 +197,14 @@ type Host struct {
 	// a token, are not counted. A rising count against Attempts means
 	// shard-aware routing is not working for the host.
 	OffShardAttempts uint64
+	// NonReplicaAttempts counts the attempts with a token, sent to the host
+	// while it was not a replica of the token in the session's metadata, as
+	// routing.AttemptStart.Replica reports it: the request was coordinated
+	// by a host that does not own its data. Attempts without a token are
+	// not counted. A rising count against Attempts means token-aware
+	// routing is not working, as for a mistyped keyspace, a tablet the
+	// driver has not learned yet, or a policy that ignores replicas.
+	NonReplicaAttempts uint64
 	// TabletHints counts the responses from the host that carried a tablet
 	// routing hint: the host was not a replica of the request's tablet, or
 	// the driver's tablet map did not know it, and the driver learned the

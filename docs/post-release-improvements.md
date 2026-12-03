@@ -191,7 +191,7 @@ A built-in policy takes the session's local datacenter when its
 `routing.Options` name none, so in a session with `WithLocalDatacenter` no
 `NewPolicy` options give a policy that routes over every datacenter as one,
 as the default policy does in a session without a local datacenter.
-`Remote.Allow` with `ForLocalConsistency` comes close but still orders the
+`Remote.Fallback` `RemoteAll` comes close but still orders the
 local datacenter first. An `Options.AnyDatacenter` flag would cover the
 rare execution, such as a cross-datacenter maintenance job, that wants it.
 Deferred by the seventeenth API review pass as a compatible addition no
@@ -431,3 +431,31 @@ host additions and removals, would compare the snapshots' own schema
 without copying; the session already computes the same differences for
 its refresh and topology events. Deferred by the twenty-first API review
 pass as a compatible addition.
+## The tablet leader for custom policies
+
+The built-in policy routes a strongly consistent table's requests to the
+tablet's Raft leader first: replica 0 of a tablet learned over
+TABLETS_ROUTING_V2_EXPERIMENTAL. The public API does not say that
+`Snapshot.Replicas` or `routing.ReplicaPlan` lists the leader first, nor
+whether a tablet has one, since a tablet learned over V1 or of an eventually
+consistent keyspace has a replica 0 that is no leader. A policy wrapping the
+built-in one, such as one that skips a slow leader for reads, cannot tell
+the leader from the other replicas. A `Snapshot.Leader(keyspace, table,
+token) (metadata.Replica, bool)` or a `metadata.Replica.Leader` flag, with
+the `Replicas` doc saying the leader comes first when one is known, would
+expose it. Deferred by the twenty-first API review pass: leader-aware
+routing is experimental, and the addition is compatible.
+
+## Cheaper per-key routing of unprepared statements
+
+Routing an unprepared statement to its partition takes
+`Snapshot.Token(keyspace, table, key...)` and then
+`execopt.Options.Partition` with the same keyspace and table, and since the
+token differs per key, a `Session.CompileOptions` per call, which also
+churns the small options cache of a `Prepared.With` view. A
+`routing.PartitionOf(m, keyspace, table, key ...cql.Value) (Partition,
+error)` helper, and a cheap `execopt.CompiledOptions.WithPartition(p)` that
+copies compiled options and validates only the partition, would remove the
+repetition and the per-call compile. Deferred by the twenty-first API review
+pass: the shape of the second part belongs to the execution options, and
+both are compatible additions.

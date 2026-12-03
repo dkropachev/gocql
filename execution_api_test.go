@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -137,6 +138,66 @@ func TestPreparedStreamRouting(t *testing.T) {
 	}
 	if _, err := f.ps.Routing(gridKey); !errors.Is(err, cqlerr.ErrClosed) {
 		t.Fatalf("Routing after Session.Close = %v, want cqlerr.ErrClosed", err)
+	}
+}
+
+// TestPreparedPlan checks that Prepared.Plan and PreparedStream.Plan return
+// the routes under the policy an execution would use: the session's
+// default, a view's, then the call's, and a pinned host alone.
+func TestPreparedPlan(t *testing.T) {
+	f := newLifetimeFixture(t)
+	info, err := f.p.Routing(gridKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := routing.PlanFor(f.s.Defaults().RoutingPolicy, info, f.s.Metadata())
+	if err != nil || len(want) == 0 {
+		t.Fatalf("PlanFor = %v, %v; want routes", want, err)
+	}
+	ids := func(routes []metadata.Route) []cql.UUID {
+		var out []cql.UUID
+		for _, r := range routes {
+			out = append(out, r.HostID())
+		}
+		return out
+	}
+	for name, plan := range map[string]func(...execopt.CompiledOptions) ([]metadata.Route, error){
+		"Prepared":       func(o ...execopt.CompiledOptions) ([]metadata.Route, error) { return f.p.Plan(gridKey, o...) },
+		"PreparedStream": func(o ...execopt.CompiledOptions) ([]metadata.Route, error) { return f.ps.Plan(gridKey, o...) },
+	} {
+		got, err := plan()
+		if err != nil || !slices.Equal(ids(got), ids(want)) {
+			t.Errorf("%s.Plan = %v, %v; want the default policy's %v", name, got, err, want)
+		}
+		host := want[0].HostID()
+		pinned := f.s.MustCompileOptions(execopt.Options{Target: cql.Some(metadata.Target{HostID: host})})
+		if got, err := plan(pinned); err != nil || len(got) != 1 || got[0].HostID() != host {
+			t.Errorf("%s.Plan pinned to %s = %v, %v", name, host, got, err)
+		}
+		if _, err := plan(pinned, pinned); !isValidationField(err, "options") {
+			t.Errorf("%s.Plan with two options = %v, want a ValidationError of options", name, err)
+		}
+	}
+	// A view's policy, and over it the call's, decide the routes.
+	none := execopt.Options{RoutingPolicy: routing.PlanFunc(func(routing.Info, *metadata.Snapshot) routing.Plan { return routing.PlanOf() })}
+	builtin := f.s.MustCompileOptions(execopt.Options{RoutingPolicy: routing.NewPolicy(routing.Options{})})
+	if got, err := f.p.With(none).Plan(gridKey); err != nil || len(got) != 0 {
+		t.Errorf("Plan of a view routing nowhere = %v, %v; want no routes", got, err)
+	}
+	if got, err := f.p.With(none).Plan(gridKey, builtin); err != nil || len(got) == 0 {
+		t.Errorf("Plan of a call's policy over the view's = %v, %v; want routes", got, err)
+	}
+	if got, err := f.ps.With(none).Plan(gridKey); err != nil || len(got) != 0 {
+		t.Errorf("PreparedStream.Plan of a view routing nowhere = %v, %v; want no routes", got, err)
+	}
+	if _, err := new(PreparedStream[int32, []byte]).Plan(gridKey); !errors.As(err, new(*cql.ValidationError)) {
+		t.Fatalf("zero PreparedStream.Plan = %v, want a cql.ValidationError", err)
+	}
+	if err := f.s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.p.Plan(gridKey); !errors.Is(err, cqlerr.ErrClosed) {
+		t.Fatalf("Plan after Session.Close = %v, want cqlerr.ErrClosed", err)
 	}
 }
 

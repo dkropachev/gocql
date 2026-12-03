@@ -292,7 +292,7 @@ func mergeResponseResult(result *cql.Result, response *transport.InternalRespons
 // routingObservesLatency reports whether policy learns from attempt latencies.
 func routingObservesLatency(policy routing.RoutingPolicy) bool {
 	p, ok := policy.(*routing.InternalRoutingPolicy)
-	return ok && p.InternalOptions.Latency.Enabled
+	return ok && p.InternalOptions.Latency.Set
 }
 
 // connShard returns the shard of conn, set when its host is shard-aware.
@@ -319,7 +319,7 @@ func connNode(conn *transport.Conn) cql.Node {
 func startDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, miss bool, attempt int, consistency cql.Consistency) (context.Context, time.Time) {
 	l := request.InternalLogical
 	started := time.Now()
-	return l.startAttempt(routing2.AttemptStart{RequestID: l.id, SessionID: l.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing, ShardMiss: miss}), started
+	return l.startAttempt(routing2.AttemptStart{RequestID: l.id, SessionID: l.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing, ShardMiss: miss, Replica: request.onReplica(conn)}), started
 }
 
 // endDirectAttempt reports one finished direct attempt to the AttemptEnd
@@ -328,7 +328,7 @@ func startDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn,
 //
 //go:noinline
 func (s *InternalSessionRuntime) endDirectAttempt(request *InternalExecutionRequest, conn *transport.Conn, miss bool, attempt int, consistency cql.Consistency, started time.Time, response *transport.InternalResponsePage, err error, end context.Context) {
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing, ShardMiss: miss}, Err: err, CQLTraceID: responseTraceID(response), TabletHint: responseTabletHint(response)}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: request.InternalLogical.id, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: attempt, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Routing: request.routing, ShardMiss: miss, Replica: request.onReplica(conn)}, Err: err, CQLTraceID: responseTraceID(response), TabletHint: responseTabletHint(response)}
 	event.Finished = time.Now()
 	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event)

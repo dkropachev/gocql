@@ -1350,7 +1350,7 @@ func (s *InternalSessionRuntime) beginAttempt(request *InternalExecutionRequest,
 	if !request.InternalLogical.observesAttempts() {
 		return started, nil
 	}
-	end := request.InternalLogical.startAttempt(routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing, ShardMiss: miss})
+	end := request.InternalLogical.startAttempt(routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing, ShardMiss: miss, Replica: request.onReplica(conn)})
 	return started, end
 }
 
@@ -1362,7 +1362,7 @@ func (s *InternalSessionRuntime) attemptOutcome(request *InternalExecutionReques
 	if request.InternalLogical != nil {
 		requestID = request.InternalLogical.id
 	}
-	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing, ShardMiss: miss}, Err: err, CQLTraceID: responseTraceID(response), TabletHint: responseTabletHint(response)}
+	event := routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{RequestID: requestID, SessionID: request.InternalLogical.sessionID(), Page: int(request.page), Attempt: index, Node: connNode(conn), ShardID: connShard(conn), Consistency: consistency, Started: started, Speculative: speculative, Routing: request.routing, ShardMiss: miss, Replica: request.onReplica(conn)}, Err: err, CQLTraceID: responseTraceID(response), TabletHint: responseTabletHint(response)}
 	event.Finished = time.Now()
 	event.Latency = event.Finished.Sub(started)
 	attemptEnded(&event)

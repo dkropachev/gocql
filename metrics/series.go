@@ -120,6 +120,7 @@ var (
 	hostPrepareErrors    = Series{Name: "prepare_errors", Help: "PREPAREs sent to the host that failed.", Counter: true}
 	hostOrphans          = Series{Name: "orphans", Help: "Streams the host's connections abandoned while it may still answer them.", Counter: true}
 	hostOffShardAttempts = Series{Name: "off_shard_attempts", Help: "Attempts sent to another shard of the host than the one they were routed to.", Counter: true}
+	hostNonReplica       = Series{Name: "non_replica_attempts", Help: "Attempts with a token sent to the host while it was not a replica of the token.", Counter: true}
 	hostTabletHints      = Series{Name: "tablet_hints", Help: "Responses from the host that carried a tablet routing hint.", Counter: true}
 	hostConnections      = Series{Name: "connections", Help: "Connections the host's pool holds."}
 	hostInFlight         = Series{Name: "in_flight", Help: "Requests in flight on the host's connections."}
@@ -152,6 +153,7 @@ func (h Host) All() iter.Seq2[Series, float64] {
 			{hostPrepareErrors, float64(h.PrepareErrors)},
 			{hostOrphans, float64(h.Orphans)},
 			{hostOffShardAttempts, float64(h.OffShardAttempts)},
+			{hostNonReplica, float64(h.NonReplicaAttempts)},
 			{hostTabletHints, float64(h.TabletHints)},
 			{hostConnections, float64(h.Connections)},
 			{hostInFlight, float64(h.InFlight)},
