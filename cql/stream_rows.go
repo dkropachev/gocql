@@ -16,25 +16,25 @@
 
 package cql
 
-// StreamOutputField is one column of a streamed row mapping. Only
+// StreamColumnField is one column of a streamed row mapping. Only
 // StreamColumn and StreamColumnAt build one: its method is unexported. It is immutable, never boxes a field value and never retains the
 // application destination supplied later.
-type StreamOutputField[R any] interface {
-	streamDeclaration() *streamOutputField[R]
+type StreamColumnField[R any] interface {
+	streamDeclaration() *streamColumnField[R]
 }
 
-type streamOutputField[R any] struct {
+type streamColumnField[R any] struct {
 	decoder      any // the field's StreamDecoder, for CheckMapping, or nil
 	compile      func(DataType) (streamFieldPlan[R], error)
 	resetMissing func(*R)
 	loc          fieldLocation
 }
 
-func (f *streamOutputField[R]) streamDeclaration() *streamOutputField[R] { return f }
+func (f *streamColumnField[R]) streamDeclaration() *streamColumnField[R] { return f }
 
 // streamDeclarations unwraps fields; a nil field stays nil and fails Compile.
-func streamDeclarations[R any](fields []StreamOutputField[R]) []*streamOutputField[R] {
-	out := make([]*streamOutputField[R], len(fields))
+func streamDeclarations[R any](fields []StreamColumnField[R]) []*streamColumnField[R] {
+	out := make([]*streamColumnField[R], len(fields))
 	for i, f := range fields {
 		if f != nil {
 			out[i] = f.streamDeclaration()
@@ -51,17 +51,17 @@ type streamFieldPlan[R any] struct {
 // StreamColumn maps a named result column into caller storage returned by field.
 // The decoder reuses the field's storage from row to row, growing it within
 // execopt.StreamOptions.MaxGrowBytes.
-func StreamColumn[R, V any](name string, decoder StreamDecoder[V], field func(*R) *V) StreamOutputField[R] {
+func StreamColumn[R, V any](name string, decoder StreamDecoder[V], field func(*R) *V) StreamColumnField[R] {
 	return makeStreamColumn(fieldLocation{name: name}, decoder, field)
 }
 
 // StreamColumnAt maps a zero-based result column into the caller storage
 // returned by field, as StreamColumn does.
-func StreamColumnAt[R, V any](index int, decoder StreamDecoder[V], field func(*R) *V) StreamOutputField[R] {
+func StreamColumnAt[R, V any](index int, decoder StreamDecoder[V], field func(*R) *V) StreamColumnField[R] {
 	return makeStreamColumn(fieldLocation{index: index, positional: true}, decoder, field)
 }
-func makeStreamColumn[R, V any](loc fieldLocation, decoder StreamDecoder[V], field func(*R) *V) StreamOutputField[R] {
-	return &streamOutputField[R]{loc: loc, decoder: decoder, resetMissing: func(dst *R) {
+func makeStreamColumn[R, V any](loc fieldLocation, decoder StreamDecoder[V], field func(*R) *V) StreamColumnField[R] {
+	return &streamColumnField[R]{loc: loc, decoder: decoder, resetMissing: func(dst *R) {
 		if decoder == nil || field == nil {
 			return
 		}
@@ -93,9 +93,9 @@ func makeStreamColumn[R, V any](loc fieldLocation, decoder StreamDecoder[V], fie
 // nullZeroStream makes field reset its destination for a NULL cell instead
 // of failing: a struct mapping's default, unless NullAsError or the notnull
 // tag.
-func nullZeroStream[R any](field StreamOutputField[R]) StreamOutputField[R] {
+func nullZeroStream[R any](field StreamColumnField[R]) StreamColumnField[R] {
 	inner := field.streamDeclaration()
-	return &streamOutputField[R]{loc: inner.loc, decoder: inner.decoder, resetMissing: inner.resetMissing, compile: func(t DataType) (streamFieldPlan[R], error) {
+	return &streamColumnField[R]{loc: inner.loc, decoder: inner.decoder, resetMissing: inner.resetMissing, compile: func(t DataType) (streamFieldPlan[R], error) {
 		plan, err := inner.compile(t)
 		if err != nil {
 			return plan, err
@@ -117,10 +117,10 @@ func nullZeroPlan[R any](plan streamFieldPlan[R]) streamFieldPlan[R] {
 	return plan
 }
 
-// StreamIgnoreColumn skips the named result column, which a StreamRowWithReset
-// mapping must otherwise map, as IgnoreColumn does for RowWithReset.
-func StreamIgnoreColumn[R any](name string) StreamOutputField[R] {
-	return &streamOutputField[R]{loc: fieldLocation{name: name}, resetMissing: func(*R) {}, compile: func(DataType) (streamFieldPlan[R], error) {
+// StreamSkipColumn skips the named result column, which a StreamRowWithReset
+// mapping must otherwise map, as SkipColumn does for RowWithReset.
+func StreamSkipColumn[R any](name string) StreamColumnField[R] {
+	return &streamColumnField[R]{loc: fieldLocation{name: name}, resetMissing: func(*R) {}, compile: func(DataType) (streamFieldPlan[R], error) {
 		return streamFieldPlan[R]{reset: func(*R) {}, decode: func(r *StreamRowReader, _ *R) error { return r.SkipColumn() }}, nil
 	}}
 }
@@ -129,7 +129,7 @@ type streamRowsCodec[R any] struct {
 	err    error // a struct mapping that failed to build (StreamRowOf)
 	reset  func(*R)
 	ignore map[string]bool // columns without a field that are skipped (IgnoreColumns)
-	fields []*streamOutputField[R]
+	fields []*streamColumnField[R]
 	info   structInfo // the struct of StreamRowOf
 	// structMapping maps like buffered struct rows: every column needs a
 	// field, and fields without a column are allowed.
@@ -150,14 +150,14 @@ type streamRowsPlan[R any] struct {
 // must preserve mapped buffer capacity; the fields' decoders reset the
 // fields themselves. Every field needs a column and every column a field,
 // as with RowWithReset. Only a successful NextInto publishes a row.
-func StreamRowWithReset[R any](reset func(*R), fields ...StreamOutputField[R]) StreamRowDecoder[R] {
+func StreamRowWithReset[R any](reset func(*R), fields ...StreamColumnField[R]) StreamRowDecoder[R] {
 	return streamRowsCodec[R]{reset: reset, fields: streamDeclarations(fields)}
 }
 
 // StreamRow maps result columns into caller storage with fields, as
 // StreamRowWithReset(nil, fields...) does: for a row whose fields map all its
 // state, it has no reset to pass. It is the streaming twin of Row.
-func StreamRow[R any](fields ...StreamOutputField[R]) StreamRowDecoder[R] {
+func StreamRow[R any](fields ...StreamColumnField[R]) StreamRowDecoder[R] {
 	return StreamRowWithReset(nil, fields...)
 }
 
@@ -206,7 +206,7 @@ func (c streamRowsCodec[R]) compile(columns Columns, strict bool, options udtOpt
 	if strict && nullZero {
 		mapping, err = udtFieldMapping(columns, locations, udtOptions{allowExtra: extra, allowMissing: missing, label: options.label}, c.info.goField)
 	} else {
-		mapping, err = mapColumnFields(columns, locations, columnPolicy{optional: missing, extra: extra, owner: owner, ignore: c.ignore, skip: "cql.StreamIgnoreColumn"}, &problems)
+		mapping, err = mapColumnFields(columns, locations, columnPolicy{optional: missing, extra: extra, owner: owner, ignore: c.ignore, skip: "cql.StreamSkipColumn"}, &problems)
 	}
 	if err != nil {
 		return nil, err
@@ -371,7 +371,7 @@ func (c streamRecordCodec[R]) Compile(t DataType) (CompiledStreamValue[R], error
 	if builtin, ok := c.decoder.(streamRowsCodec[R]); ok {
 		plan, err = builtin.compile(columns, true, c.options, c.kind == KindUDT)
 	} else if single, ok := c.decoder.(streamOneColumn[R]); ok {
-		composed := streamRowsCodec[R]{fields: []*streamOutputField[R]{StreamColumnAt(0, single.decoder, func(value *R) *R { return value }).streamDeclaration()}}
+		composed := streamRowsCodec[R]{fields: []*streamColumnField[R]{StreamColumnAt(0, single.decoder, func(value *R) *R { return value }).streamDeclaration()}}
 		plan, err = composed.compile(columns, true, c.options, c.kind == KindUDT)
 	} else {
 		plan, err = compileStreamRow(c.decoder, columns)

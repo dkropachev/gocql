@@ -75,10 +75,10 @@ settings where zero is meaningful. It carries consistency, paging, tracing,
 custom payload, idempotence and host/shard targeting. The driver classifies
 each statement as ordinary or conditional; conditional requests send no
 client timestamp, keep a fixed replica order and cannot speculate. A
-statement is conditional when its rows decode through `cql.CASDecoder` or its
+statement is conditional when its rows decode through `cql.CASRows` or its
 CQL is an INSERT, UPDATE, DELETE or BATCH with an `IF` condition, and
 ordinary otherwise; a SELECT or other statement that cannot be conditional
-decoded with `cql.CASDecoder` is rejected before it is sent. The kind is an
+decoded with `cql.CASRows` is rejected before it is sent. The kind is an
 output, reported as `PreparedInfo.StatementKind` and `retry.Attempt.Routing.StatementKind`.
 Server-confirmed conditional metadata takes precedence. `Statement.Idempotent`
 marks a statement safe to run more than once, for speculation and
@@ -120,9 +120,48 @@ infers its markers from the fields' Go types without `WithBindMarkers`.
 right one has it, as in `cql.PairRows(cql.RowOf[User](), cql.OneColumnOf[int64]())`
 for `SELECT id, name, writetime(name)`, the right side takes the trailing columns.
 
+## Markers the server names
+
+A `?` marker outside a column comparison has a name the server gives it,
+which a struct field maps only by that name:
+
+| Clause | Marker name | Go type |
+|---|---|---|
+| `x IN ?` | `in(x)` | a slice of x's type |
+| `USING TTL ?` | `[ttl]` | `int32` |
+| `USING TIMESTAMP ?` | `[timestamp]` | `int64` |
+| `LIMIT ?` | `[limit]` | `int32` |
+| `PER PARTITION LIMIT ?` | `[per_partition_limit]` | `int32` |
+| `INSERT ... JSON ?` | `[json]` | `string` |
+
+A field whose column is `x` also binds `in(x)`, so `IDs []cql.UUID` with
+`cql:"id"` serves `WHERE id IN ?`. For the others, tag a field with the
+name, as in `TTL int32` with `cql:"[ttl]"`; name the marker,
+`USING TTL :ttl`, so that a field of column `ttl` binds it; or, when it is
+the last marker, bind it beside the struct:
+
+```go
+type User struct {
+    ID   cql.UUID
+    Name string
+}
+
+user := User{ID: cql.NewRandomUUID(), Name: "ann"}
+insert, err := session.Prepare(ctx, cql.Write(
+    "INSERT INTO app.users (id, name) VALUES (?, ?) USING TTL ?",
+    cql.PairParams(cql.ParamsOf[User](), cql.OneParamOf[int32]())))
+if err != nil {
+    return err
+}
+_, err = insert.Exec(ctx, cql.Pair[User, int32]{First: user, Second: 3600})
+```
+
+A marker no field maps fails `Prepare` with an error that names these
+fixes.
+
 `cql.CheckMapping(m)` reports a struct mapping's own error, such as a bad
 tag or a `CQLFields` method that no longer matches the struct's tags, without
-a cluster; it looks inside `CASDecoder`, `PairRows`, `PairParams`,
+a cluster; it looks inside `CASRows`, `PairRows`, `PairParams`,
 `ConvertRows` and `ConvertParams`, and returns nil for a custom decoder.
 
 ```{toctree}
@@ -193,9 +232,11 @@ Compiling options snapshots custom payloads and the session's defaults and preco
 parameters. Keep recurring compiled options alongside prepared statements rather
 than rebuilding them per call. A worker's options remain fixed for its lifetime.
 Normal default timestamps already vary per execution. A statement whose
-timestamp comes from application data binds it with a `USING TIMESTAMP ?`
-marker, a parameter like any other, which works with every call, a worker
-included, and costs no compile per request; `execopt.Options` has no timestamp
-field. A request-specific payload is compiled into a fresh options value and
+timestamp comes from application data binds it with a `USING TIMESTAMP :ts`
+marker, which works with every call, a worker included, and costs no compile
+per request; `execopt.Options` has no timestamp field. A positional mapping
+binds a `?` marker there like any other; a mapping by name binds it from a
+field named `ts`, or, for `?`, one tagged `cql:"[timestamp]"`, the name the
+server gives it (see Markers the server names, above). A request-specific payload is compiled into a fresh options value and
 passed to a one-shot call. Context deadlines
 provide request-specific time limits independently of compiled options.

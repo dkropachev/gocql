@@ -461,7 +461,7 @@ func (d *typeDeriver) record(typ types.Type) bool {
 			if v.Embedded() {
 				_, pointer := v.Type().Underlying().(*types.Pointer)
 				inner, isStruct := v.Type().Underlying().(*types.Struct)
-				embed, err := structmap.EmbeddedField(v.Name(), tag, pointer, isStruct)
+				embed, err := structmap.EmbeddedField(v.Name(), tag, pointer, isStruct, d.g.embeddedOwnCodec(v.Type()))
 				if err != nil {
 					return false
 				}

@@ -40,6 +40,21 @@
 // ParseConsistency and ParseUUID return errors. Their MustParseConsistency and
 // MustParseUUID forms panic and are useful for checked program constants.
 //
+// # Names
+//
+// A name's suffix says what it builds. One ending in Rows is, or builds, a
+// RowDecoder of whole rows: PairRows, ConvertRows, CASRows, DynamicRows,
+// MapRows. One ending in Params is, or builds, a ParamEncoder: PairParams,
+// ConvertParams, DynamicParams; EncodeParams runs one. One ending in
+// Decoder, Encoder or Codec works on one value: NullableDecoder,
+// SliceDecoder, UDTDecoder (which takes a RowDecoder of a UDT's fields and
+// returns a value Decoder), CodecOf. The struct mappings ParamsOf, RowOf
+// and StreamRowOf are named for what they return; Param, ParamAt, Column,
+// ColumnAt and SkipColumn are the ParamField and ColumnField of an explicit
+// Params or Row mapping, and StreamColumn and StreamSkipColumn the
+// StreamColumnField of a StreamRow one. The names of codecs and stream
+// decoders follow the Go type they produce (see StreamScalar).
+//
 // # Go and CQL types
 //
 // Each CQL type has a default Go type, which a struct field of that type
@@ -107,7 +122,7 @@
 //	two decoders side by side                 PairRows (ExamplePairRows)
 //	a row checked or computed from another    ConvertRows (ExampleConvertRows)
 //	rows into reused storage                  StreamRowOf with Session.PrepareStream
-//	a conditional write's outcome             CASDecoder, or Apply for applied alone
+//	a conditional write's outcome             CASRows, or Apply for applied alone
 //
 // RowOf, ParamsOf and StreamRowOf never fail: a struct they cannot map, an
 // option they do not apply, or a `codec=` tag they cannot resolve makes the
@@ -147,7 +162,7 @@
 // codecs do not imply it: a UDT's fields are its whole type, so a struct
 // field the UDT lacks is a mismatch to opt in to. A struct mapped as a
 // tuple matches by position, and both options leave it strict. The
-// explicit Row and RowWithReset are strict both ways, and IgnoreColumn
+// explicit Row and RowWithReset are strict both ways, and SkipColumn
 // skips a column; IgnoreColumns skips named columns in RowOf and
 // StreamRowOf.
 //

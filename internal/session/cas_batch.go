@@ -60,7 +60,7 @@ func (r CASBatchRows[X]) Applied() (bool, error) {
 
 // tallyApplied reads the leading [applied] column of every row of response
 // without decoding the others: the batch applied if and only if every row
-// says so. A null [applied] counts as not applied, as CASDecoder decodes it.
+// says so. A null [applied] counts as not applied, as CASRows decodes it.
 func tallyApplied(response *transport.InternalResponsePage) (bool, error) {
 	if response == nil || response.RowCount <= 0 {
 		return false, cqltype.TypeValidation("CASBatchRows", "conditional batch returned no rows")
@@ -126,7 +126,7 @@ func (r CASBatchRows[X]) Info() cql.Result { return r.rows.Info() }
 
 // RunConditionalBatch sends batch as RunBatch does and returns its rows as
 // CASBatchRows, whose Applied reports whether the batch applied. decoder is
-// a CASDecoder, typically the Rows of a member's statement, and must not
+// a CASRows, typically the Rows of a member's statement, and must not
 // be nil: cql.CASApplied reads [applied] alone. A batch
 // whose members are all known not to be conditional is rejected before it is
 // sent.

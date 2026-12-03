@@ -13,10 +13,11 @@ import (
 var _ cql.FieldMapper[Fixture] = Fixture{}
 
 // CQLFields returns the generated mapping of Fixture's fields, which
-// cql.ParamsOf and cql.RowOf use instead of reflection.
+// cql.ParamsOf and cql.RowOf use instead of
+// deriving each field's codec.
 func (Fixture) CQLFields() cql.StructFields[Fixture] {
 	return cql.StructFields[Fixture]{
-		Params: []cql.InputField[Fixture]{
+		Params: []cql.ParamField[Fixture]{
 			cql.Param("bool", cql.BoolCodec, func(v Fixture) bool { return v.Bool }),
 			cql.Param("tiny", cql.Int8Codec, func(v Fixture) int8 { return v.Tiny }),
 			cql.Param("small", cql.Int16Codec, func(v Fixture) int16 { return v.Small }),
@@ -51,7 +52,7 @@ func (Fixture) CQLFields() cql.StructFields[Fixture] {
 			cql.Param("label_hits", cql.MapCodec(cql.StringCodec, cql.IntCodec), func(v Fixture) map[string]int { return *(*map[string]int)(unsafe.Pointer(&v.LabelHits)) }),
 			cql.Param("created_at", cql.TimestampCodec, func(v Fixture) cql.Timestamp { return v.Audit.CreatedAt }),
 		},
-		Columns: []cql.OutputField[Fixture]{
+		Columns: []cql.ColumnField[Fixture]{
 			cql.Column("bool", cql.BoolCodec, func(v *Fixture) *bool { return &v.Bool }),
 			cql.Column("tiny", cql.Int8Codec, func(v *Fixture) *int8 { return &v.Tiny }),
 			cql.Column("small", cql.Int16Codec, func(v *Fixture) *int16 { return &v.Small }),
@@ -92,18 +93,19 @@ func (Fixture) CQLFields() cql.StructFields[Fixture] {
 var _ cql.FieldMapper[Point] = Point{}
 
 // CQLFields returns the generated mapping of Point's fields, which
-// cql.ParamsOf, cql.RowOf and cql.StreamRowOf use instead of reflection.
+// cql.ParamsOf, cql.RowOf and cql.StreamRowOf use instead of
+// deriving each field's codec.
 func (Point) CQLFields() cql.StructFields[Point] {
 	return cql.StructFields[Point]{
-		Params: []cql.InputField[Point]{
+		Params: []cql.ParamField[Point]{
 			cql.Param("x", cql.Int32Codec, func(v Point) int32 { return v.X }),
 			cql.Param("y", cql.Int32Codec, func(v Point) int32 { return v.Y }),
 		},
-		Columns: []cql.OutputField[Point]{
+		Columns: []cql.ColumnField[Point]{
 			cql.Column("x", cql.Int32Codec, func(v *Point) *int32 { return &v.X }),
 			cql.Column("y", cql.Int32Codec, func(v *Point) *int32 { return &v.Y }),
 		},
-		StreamColumns: []cql.StreamOutputField[Point]{
+		StreamColumns: []cql.StreamColumnField[Point]{
 			cql.StreamColumn("x", cql.StreamInt32, func(v *Point) *int32 { return &v.X }),
 			cql.StreamColumn("y", cql.StreamInt32, func(v *Point) *int32 { return &v.Y }),
 		},
@@ -113,10 +115,11 @@ func (Point) CQLFields() cql.StructFields[Point] {
 var _ cql.FieldMapper[StreamFixture] = StreamFixture{}
 
 // CQLFields returns the generated mapping of StreamFixture's fields, which
-// cql.ParamsOf, cql.RowOf and cql.StreamRowOf use instead of reflection.
+// cql.ParamsOf, cql.RowOf and cql.StreamRowOf use instead of
+// deriving each field's codec.
 func (StreamFixture) CQLFields() cql.StructFields[StreamFixture] {
 	return cql.StructFields[StreamFixture]{
-		Params: []cql.InputField[StreamFixture]{
+		Params: []cql.ParamField[StreamFixture]{
 			cql.Param("id", cql.Int32Codec, func(v StreamFixture) int32 { return v.ID }),
 			cql.Param("key", cql.UUIDCodec, func(v StreamFixture) Key { return v.Key }),
 			cql.Param("payload", cql.ByteSliceCodec, func(v StreamFixture) []byte { return v.Payload }),
@@ -127,7 +130,7 @@ func (StreamFixture) CQLFields() cql.StructFields[StreamFixture] {
 			cql.Param("at", cql.TimestampCodec, func(v StreamFixture) cql.Timestamp { return v.At }),
 			cql.Param("addr", cql.AddrCodec, func(v StreamFixture) netip.Addr { return v.Addr }),
 		},
-		Columns: []cql.OutputField[StreamFixture]{
+		Columns: []cql.ColumnField[StreamFixture]{
 			cql.Column("id", cql.Int32Codec, func(v *StreamFixture) *int32 { return &v.ID }),
 			cql.Column("key", cql.UUIDCodec, func(v *StreamFixture) *Key { return &v.Key }),
 			cql.Column("payload", cql.ByteSliceCodec, func(v *StreamFixture) *[]byte { return &v.Payload }),
@@ -138,7 +141,7 @@ func (StreamFixture) CQLFields() cql.StructFields[StreamFixture] {
 			cql.Column("at", cql.TimestampCodec, func(v *StreamFixture) *cql.Timestamp { return &v.At }),
 			cql.Column("addr", cql.AddrCodec, func(v *StreamFixture) *netip.Addr { return &v.Addr }),
 		},
-		StreamColumns: []cql.StreamOutputField[StreamFixture]{
+		StreamColumns: []cql.StreamColumnField[StreamFixture]{
 			cql.StreamColumn("id", cql.StreamInt32, func(v *StreamFixture) *int32 { return &v.ID }),
 			cql.StreamColumn("key", cql.StreamUUID, func(v *StreamFixture) *Key { return &v.Key }),
 			cql.StreamColumn("payload", cql.StreamByteSlice, func(v *StreamFixture) *[]byte { return &v.Payload }),
@@ -155,17 +158,18 @@ func (StreamFixture) CQLFields() cql.StructFields[StreamFixture] {
 var _ cql.FieldMapper[Customer] = Customer{}
 
 // CQLFields returns the generated mapping of Customer's fields, which
-// cql.ParamsOf and cql.RowOf use instead of reflection.
+// cql.ParamsOf and cql.RowOf use instead of
+// deriving each field's codec.
 func (Customer) CQLFields() cql.StructFields[Customer] {
 	return cql.StructFields[Customer]{
-		Params: []cql.InputField[Customer]{
+		Params: []cql.ParamField[Customer]{
 			cql.Param("id", cql.Int32Codec, func(v Customer) int32 { return v.ID }),
 			cql.Param("home", new(Address).CQLCodec(), func(v Customer) Address { return v.Home }),
 			cql.Param("previous", cql.SliceCodec(new(Address).CQLCodec()), func(v Customer) []Address { return v.Previous }),
 			cql.Param("by_name", cql.MapCodec(cql.StringCodec, new(Address).CQLCodec()), func(v Customer) map[string]Address { return v.ByName }),
 			cql.Param("billing", cql.PointerCodec(new(Address).CQLCodec()), func(v Customer) *Address { return v.Billing }),
 		},
-		Columns: []cql.OutputField[Customer]{
+		Columns: []cql.ColumnField[Customer]{
 			cql.Column("id", cql.Int32Codec, func(v *Customer) *int32 { return &v.ID }),
 			cql.Column("home", new(Address).CQLCodec(), func(v *Customer) *Address { return &v.Home }),
 			cql.Column("previous", cql.SliceCodec(new(Address).CQLCodec()), func(v *Customer) *[]Address { return &v.Previous }),
@@ -178,18 +182,19 @@ func (Customer) CQLFields() cql.StructFields[Customer] {
 var _ cql.FieldMapper[Address] = Address{}
 
 // CQLFields returns the generated mapping of Address's fields, which
-// cql.ParamsOf, cql.RowOf and cql.StreamRowOf use instead of reflection.
+// cql.ParamsOf, cql.RowOf and cql.StreamRowOf use instead of
+// deriving each field's codec.
 func (Address) CQLFields() cql.StructFields[Address] {
 	return cql.StructFields[Address]{
-		Params: []cql.InputField[Address]{
+		Params: []cql.ParamField[Address]{
 			cql.Param("street", cql.StringCodec, func(v Address) string { return v.Street }),
 			cql.Param("zip", cql.Int32Codec, func(v Address) int32 { return v.Zip }),
 		},
-		Columns: []cql.OutputField[Address]{
+		Columns: []cql.ColumnField[Address]{
 			cql.Column("street", cql.StringCodec, func(v *Address) *string { return &v.Street }),
 			cql.Column("zip", cql.Int32Codec, func(v *Address) *int32 { return &v.Zip }),
 		},
-		StreamColumns: []cql.StreamOutputField[Address]{
+		StreamColumns: []cql.StreamColumnField[Address]{
 			cql.StreamColumn("street", cql.StreamString, func(v *Address) *string { return &v.Street }),
 			cql.StreamColumn("zip", cql.StreamInt32, func(v *Address) *int32 { return &v.Zip }),
 		},

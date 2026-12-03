@@ -239,31 +239,31 @@ type fieldLocation struct {
 	positional bool
 }
 
-// InputField is constructed with Param or ParamAt; it never boxes a field value.
-type InputField[P any] interface {
+// ParamField is constructed with Param or ParamAt; it never boxes a field value.
+type ParamField[P any] interface {
 	location() fieldLocation
-	compile(DataType) (InputField[P], error)
+	compile(DataType) (ParamField[P], error)
 	encode(*ParamWriter, P) error
 }
 
-type inputField[P, V any] struct {
+type paramField[P, V any] struct {
 	codec Encoder[V]
 	get   func(P) V
 	loc   fieldLocation
 }
 
 // Param maps a named bind marker with codec from the value returned by get.
-func Param[P, V any](name string, codec Encoder[V], get func(P) V) InputField[P] {
-	return inputField[P, V]{loc: fieldLocation{name: name}, codec: codec, get: get}
+func Param[P, V any](name string, codec Encoder[V], get func(P) V) ParamField[P] {
+	return paramField[P, V]{loc: fieldLocation{name: name}, codec: codec, get: get}
 }
 
 // ParamAt maps a zero-based bind marker with codec from get.
-func ParamAt[P, V any](index int, codec Encoder[V], get func(P) V) InputField[P] {
-	return inputField[P, V]{loc: fieldLocation{index: index, positional: true}, codec: codec, get: get}
+func ParamAt[P, V any](index int, codec Encoder[V], get func(P) V) ParamField[P] {
+	return paramField[P, V]{loc: fieldLocation{index: index, positional: true}, codec: codec, get: get}
 }
 
-func (f inputField[P, V]) location() fieldLocation { return f.loc }
-func (f inputField[P, V]) compile(typ DataType) (InputField[P], error) {
+func (f paramField[P, V]) location() fieldLocation { return f.loc }
+func (f paramField[P, V]) compile(typ DataType) (ParamField[P], error) {
 	if f.codec == nil || f.get == nil {
 		return nil, fmt.Errorf("gocql: nil input codec or accessor")
 	}
@@ -274,25 +274,25 @@ func (f inputField[P, V]) compile(typ DataType) (InputField[P], error) {
 	f.codec = codec
 	return f, nil
 }
-func (f inputField[P, V]) encode(w *ParamWriter, value P) error {
+func (f paramField[P, V]) encode(w *ParamWriter, value P) error {
 	return w.WriteParam(f.codec, f.get(value))
 }
 
 type paramsCodec[P any] struct {
 	err      error // a struct mapping that failed to build (ParamsOf)
-	fields   []InputField[P]
+	fields   []ParamField[P]
 	info     structInfo // the struct of ParamsOf
 	optional bool       // fields without a column are skipped (struct mappings)
 }
 type compiledParams[P any] struct {
-	ordered  []InputField[P]
+	ordered  []ParamField[P]
 	ops      []paramOp[P] // ordered, with built-in codecs as direct ops
 	goFields []string     // the Go field of each marker, for a struct mapping
 }
 
 // Params builds a typed parameter encoder from field mappings. Every bind marker must be mapped.
-func Params[P any](fields ...InputField[P]) ParamEncoder[P] {
-	return paramsCodec[P]{fields: append([]InputField[P](nil), fields...)}
+func Params[P any](fields ...ParamField[P]) ParamEncoder[P] {
+	return paramsCodec[P]{fields: append([]ParamField[P](nil), fields...)}
 }
 
 // mapFields resolves names/positions once. Parameters may repeat one named input;
@@ -312,8 +312,8 @@ type columnPolicy struct {
 	// column, or with markers a bind marker, that no field maps.
 	owner string
 	// skip names the field that skips a column in an explicit mapping, for
-	// the error of a column no field maps: cql.IgnoreColumn, or
-	// cql.StreamIgnoreColumn for a streamed row.
+	// the error of a column no field maps: cql.SkipColumn, or
+	// cql.StreamSkipColumn for a streamed row.
 	skip                                    string
 	repeatedNames, optional, extra, markers bool
 }
@@ -328,6 +328,17 @@ func mapColumnFields(columns Columns, locations []fieldLocation, policy columnPo
 	for i := range ordered {
 		ordered[i] = -1
 	}
+	// A field whose column is x also binds the marker of x IN ?, which the
+	// server names in(x), unless a field is named in(x) itself.
+	var named map[string]bool
+	if policy.markers {
+		named = map[string]bool{}
+		for _, l := range locations {
+			if !l.positional {
+				named[l.name] = true
+			}
+		}
+	}
 	for i, location := range locations {
 		matches := 0
 		if !location.positional && location.name == "" {
@@ -336,6 +347,10 @@ func mapColumnFields(columns Columns, locations []fieldLocation, policy columnPo
 		for j := 0; j < columns.Len(); j++ {
 			column, _ := columns.At(j)
 			match := location.positional && location.index == j || !location.positional && location.name == column.Name
+			if !match && !location.positional && policy.markers && !named[column.Name] {
+				inner, ok := inMarkerColumn(column.Name)
+				match = ok && inner == location.name
+			}
 			if !match {
 				continue
 			}
@@ -368,14 +383,16 @@ func mapColumnFields(columns Columns, locations []fieldLocation, policy columnPo
 		}
 		var err error
 		switch {
+		case policy.markers && policy.owner == "":
+			err = fmt.Errorf("bind marker %q has no field; map it with cql.Param(%q, ...) or cql.ParamAt(%d, ...)%s", column.Name, column.Name, i, serverMarkerHint(column.Name, ""))
 		case policy.owner == "":
 			skip := policy.skip
 			if skip == "" {
-				skip = "cql.IgnoreColumn"
+				skip = "cql.SkipColumn"
 			}
 			err = fmt.Errorf("no accessor for the column; map it with a field, or skip it with %s(%q)", skip, column.Name)
 		case policy.markers:
-			err = fmt.Errorf("bind marker %q has no field in %s%s", column.Name, policy.owner, caseHint(column.Name, locations))
+			err = fmt.Errorf("bind marker %q has no field in %s%s%s", column.Name, policy.owner, caseHint(column.Name, locations), serverMarkerHint(column.Name, policy.owner))
 		default:
 			err = fmt.Errorf("result column %q has no field in %s%s; add one, or pass cql.IgnoreColumns(%q) or cql.IgnoreUnknownFields()", column.Name, policy.owner, caseHint(column.Name, locations), column.Name)
 		}
@@ -399,11 +416,50 @@ func caseHint(column string, locations []fieldLocation) string {
 	return ""
 }
 
+// serverMarkers are the names the server gives the ? markers it does not
+// name after a column, with the clause each stands for and the Go type of
+// its value.
+var serverMarkers = map[string]struct{ clause, named, goType string }{
+	"[ttl]":                 {"USING TTL ?", "USING TTL :ttl", "int32"},
+	"[timestamp]":           {"USING TIMESTAMP ?", "USING TIMESTAMP :ts", "int64"},
+	"[limit]":               {"LIMIT ?", "LIMIT :lim", "int32"},
+	"[per_partition_limit]": {"PER PARTITION LIMIT ?", "PER PARTITION LIMIT :ppl", "int32"},
+	"[json]":                {"INSERT ... JSON ?", "JSON :doc", "string"},
+}
+
+// inMarkerColumn returns x for the marker name in(x), which the server
+// gives the marker of x IN ?.
+func inMarkerColumn(name string) (string, bool) {
+	inner, ok := strings.CutPrefix(name, "in(")
+	if !ok {
+		return "", false
+	}
+	return strings.CutSuffix(inner, ")")
+}
+
+// serverMarkerHint returns a hint for a bind marker named by the server
+// rather than after a column, which a struct field maps only when tagged
+// with that name, or "". owner is the struct of a struct mapping, or "".
+func serverMarkerHint(name, owner string) string {
+	if column, ok := inMarkerColumn(name); ok {
+		return fmt.Sprintf(" (the server names the marker of %s IN ? %s, and a field of column %s binds it: add a slice field for %s, tag one `cql:%q`, or name the marker, as in %s IN :%s)", column, name, column, column, name, column, column)
+	}
+	m, ok := serverMarkers[name]
+	if !ok {
+		return ""
+	}
+	pair := ""
+	if owner != "" {
+		pair = fmt.Sprintf(", or, when it is the last marker, bind the struct with cql.PairParams(cql.ParamsOf[%s](), cql.OneParamOf[%s]())", owner, m.goType)
+	}
+	return fmt.Sprintf(" (%s is the server's name for the marker of %s: tag a field `cql:%q`, name the marker, as in %s%s)", name, m.clause, name, m.named, pair)
+}
+
 // checkRepeatedMarkers rejects one named field mapping two bind markers that
 // the server named alike after their column, as it names both markers of
 // WHERE a > ? AND a < ?: the statement never asked for one value twice, so
 // binding one field to both would silently bind the wrong value.
-func checkRepeatedMarkers[P any](columns Columns, mapping []int, fields []InputField[P]) error {
+func checkRepeatedMarkers[P any](columns Columns, mapping []int, fields []ParamField[P]) error {
 	first := map[int]int{}
 	for index, field := range mapping {
 		if field < 0 || fields[field].location().positional {
@@ -464,7 +520,7 @@ func (c paramsCodec[P]) Compile(columns Columns) (CompiledParams[P], error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := compiledParams[P]{ordered: make([]InputField[P], len(mapping))}
+	plan := compiledParams[P]{ordered: make([]ParamField[P], len(mapping))}
 	if c.info.name != "" {
 		plan.goFields = make([]string, len(mapping))
 	}
@@ -515,16 +571,16 @@ func (p compiledParams[P]) Encode(w *ParamWriter, value P) error {
 	return nil
 }
 
-// OutputField contains a typed field address accessor used for decoding and Clone.
-type OutputField[R any] interface {
+// ColumnField contains a typed field address accessor used for decoding and Clone.
+type ColumnField[R any] interface {
 	location() fieldLocation
-	compile(DataType) (OutputField[R], error)
+	compile(DataType) (ColumnField[R], error)
 	decode(*RowReader, *R) error
 	clone(dst, source *R)
 	detachField(*R)
 }
 
-type outputField[R, V any] struct {
+type columnField[R, V any] struct {
 	codec Decoder[V]
 	field func(*R) *V
 	// Set by compile: the codec's optional decode paths, resolved once
@@ -537,16 +593,16 @@ type outputField[R, V any] struct {
 
 // Column maps the named result column with codec into the address returned by field.
 // The accessor must return a non-nil address within the destination and must not retain it.
-func Column[R, V any](name string, codec Decoder[V], field func(*R) *V) OutputField[R] {
-	return outputField[R, V]{loc: fieldLocation{name: name}, codec: codec, field: field}
+func Column[R, V any](name string, codec Decoder[V], field func(*R) *V) ColumnField[R] {
+	return columnField[R, V]{loc: fieldLocation{name: name}, codec: codec, field: field}
 }
 
 // ColumnAt maps the zero-based result column with codec into field.
-func ColumnAt[R, V any](index int, codec Decoder[V], field func(*R) *V) OutputField[R] {
-	return outputField[R, V]{loc: fieldLocation{index: index, positional: true}, codec: codec, field: field}
+func ColumnAt[R, V any](index int, codec Decoder[V], field func(*R) *V) ColumnField[R] {
+	return columnField[R, V]{loc: fieldLocation{index: index, positional: true}, codec: codec, field: field}
 }
-func (f outputField[R, V]) location() fieldLocation { return f.loc }
-func (f outputField[R, V]) compile(typ DataType) (OutputField[R], error) {
+func (f columnField[R, V]) location() fieldLocation { return f.loc }
+func (f columnField[R, V]) compile(typ DataType) (ColumnField[R], error) {
 	if f.codec == nil || f.field == nil {
 		return nil, fmt.Errorf("gocql: nil output codec or accessor")
 	}
@@ -560,7 +616,7 @@ func (f outputField[R, V]) compile(typ DataType) (OutputField[R], error) {
 	f.resolved = true
 	return f, nil
 }
-func (f outputField[R, V]) decode(reader *RowReader, row *R) error {
+func (f columnField[R, V]) decode(reader *RowReader, row *R) error {
 	field := f.field(row)
 	if field == nil {
 		return fmt.Errorf("gocql: output field accessor returned nil")
@@ -577,18 +633,18 @@ func (f outputField[R, V]) decode(reader *RowReader, row *R) error {
 	}
 	return decodeResolved(f.codec, f.into, value, field)
 }
-func (f outputField[R, V]) clone(dst, source *R) {
+func (f columnField[R, V]) clone(dst, source *R) {
 	*f.field(dst) = f.codec.Clone(*f.field(source))
 }
 
 type ignoredField[R any] struct{ loc fieldLocation }
 
-// IgnoreColumn consumes the named result column without storing it.
-func IgnoreColumn[R any](name string) OutputField[R] {
+// SkipColumn consumes the named result column without storing it.
+func SkipColumn[R any](name string) ColumnField[R] {
 	return ignoredField[R]{loc: fieldLocation{name: name}}
 }
 func (f ignoredField[R]) location() fieldLocation                  { return f.loc }
-func (f ignoredField[R]) compile(DataType) (OutputField[R], error) { return f, nil }
+func (f ignoredField[R]) compile(DataType) (ColumnField[R], error) { return f, nil }
 func (f ignoredField[R]) decode(r *RowReader, _ *R) error          { return r.SkipColumn() }
 func (f ignoredField[R]) clone(dst, source *R)                     {}
 
@@ -596,29 +652,29 @@ type rowCodec[R any] struct {
 	err      error // a struct mapping that failed to build (RowOf)
 	reset    func(*R)
 	ignore   map[string]bool // columns without a field that are skipped (IgnoreColumns)
-	fields   []OutputField[R]
+	fields   []ColumnField[R]
 	info     structInfo // the struct of RowOf
 	optional bool       // fields without a column are skipped (struct mappings)
 	extra    bool       // columns without a field are skipped (IgnoreUnknownFields)
 }
 type compiledRow[R any] struct {
 	reset    func(*R)
-	ordered  []OutputField[R]
+	ordered  []ColumnField[R]
 	ops      []rowOp[R] // ordered, with built-in codecs as direct ops
 	goFields []string   // the Go field of each column, for a struct mapping
 }
 
 // Row builds a row decoder from field mappings. Borrowed fields follow the execution lifetime;
 // One detaches them, Each lends them during its callback, and cursors lend them until advancement.
-func Row[R any](fields ...OutputField[R]) RowDecoder[R] {
-	return rowCodec[R]{fields: append([]OutputField[R](nil), fields...)}
+func Row[R any](fields ...ColumnField[R]) RowDecoder[R] {
+	return rowCodec[R]{fields: append([]ColumnField[R](nil), fields...)}
 }
 
 // RowWithReset maps columns into the actual destination after calling reset. The
 // callback clears application state and may preserve owned slices for reuse.
 // Borrowed fields follow the execution's normal lifetime; One detaches them.
-func RowWithReset[R any](reset func(*R), fields ...OutputField[R]) RowDecoder[R] {
-	return rowCodec[R]{fields: append([]OutputField[R](nil), fields...), reset: reset}
+func RowWithReset[R any](reset func(*R), fields ...ColumnField[R]) RowDecoder[R] {
+	return rowCodec[R]{fields: append([]ColumnField[R](nil), fields...), reset: reset}
 }
 func (p compiledRow[R]) preserveDestination() bool { return p.reset != nil }
 
@@ -686,7 +742,7 @@ func (c rowCodec[R]) compile(columns Columns, optional, extra bool) (CompiledRow
 	if err != nil {
 		return nil, err
 	}
-	plan := compiledRow[R]{reset: c.reset, ordered: make([]OutputField[R], len(mapping))}
+	plan := compiledRow[R]{reset: c.reset, ordered: make([]ColumnField[R], len(mapping))}
 	if c.info.name != "" {
 		plan.goFields = make([]string, len(mapping))
 	}
@@ -735,6 +791,15 @@ func (p compiledRow[R]) DecodeInto(reader *RowReader, dst *R) error {
 			}
 		case nullAbsorb:
 			null = reader.nullCellNext()
+		case nullReject:
+			if reader.nullCellNext() {
+				column, _ := reader.columns.At(at)
+				err := columnError(CodecStageDecode, at, column.Name, notNullError{})
+				if p.goFields != nil {
+					err = withGoField(err, p.goFields[i])
+				}
+				return err
+			}
 		}
 		var err error
 		if op.kind == directNone {

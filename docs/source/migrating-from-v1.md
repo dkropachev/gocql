@@ -195,7 +195,7 @@ if !found {
 | `query.Exec()` | `prepared.Exec(ctx, params)`; `session.UnpreparedExec(ctx, statement, params)` for one-off text, or `session.UnpreparedCommand(ctx, text)` for text without bind markers such as DDL |
 | `query.Scan(&a, &b)` | `prepared.One(ctx, params, &row)`; `found` is false instead of `gocql.ErrNotFound` |
 | `iter := query.Iter(); for iter.Scan(&a) {...}; iter.Close()` | `prepared.Each(ctx, params, &dst, fn)`, `for row, err := range prepared.All(ctx, params, &dst)`, or `rows, err := prepared.Run(ctx, params)` with `rows.NextInto(&row)`, `rows.Err()` and `rows.Close()` |
-| `iter.MapScan(m)`, `iter.SliceMap()` | rows decoded with `cql.MapRows`, a `map[string]any` of owned Go values per row, as `MapScan` filled one, so `gocql.Collect(prepared.All(ctx, params, nil))` gives `SliceMap`'s result; or with `cql.DynamicRows`, whose `row.Map()` returns the same map, `row.All()` iterates over the columns, and `row.Get(name)` returns a `cql.Value` |
+| `iter.MapScan(m)`, `iter.SliceMap()` | rows decoded with `cql.MapRows`, a `map[string]any` of owned Go values per row, so `gocql.Collect(prepared.All(ctx, params, nil))` gives `SliceMap`'s shape; or with `cql.DynamicRows`, whose `row.Map()` returns the same map, `row.All()` iterates over the columns, and `row.Get(name)` returns a `cql.Value`. The values have `cql.Value.Any`'s types, not v1's: int is `int32` (v1: `int`), a list or set `[]any` (v1: `[]string` for `list<text>`), a map `[]cql.Entry[any, any]` (v1: `map[string]int`), date `cql.Date` (v1: `time.Time`), varint and decimal `cql.Varint` and `cql.Decimal` (v1: `*big.Int` and `*inf.Dec`), a UDT `map[string]any`, so a ported `m["tags"].([]string)` compiles and then panics. Code that type-asserts reads the row into a struct with `cql.RowOf`, or calls `row.Get(name)` and a typed accessor or `cql.ValueAs` |
 | `query.WithContext(ctx)` | `ctx` is the first argument |
 | `query.Consistency(c)` | `execopt.Options{Consistency: cql.Some(c)}` |
 | `query.SerialConsistency(gocql.LocalSerial)` | `execopt.Options{SerialConsistency: cql.Some(cql.ConsistencyLocalSerial)}` |
@@ -205,7 +205,7 @@ if !found {
 | a time limit for one query other than the default | `execopt.Options{PageTimeout: cql.Some(d)}`, which replaces the default limit on each page (30s by default) for that execution, `ExecutionTimeout: cql.Some(d)` for a limit on the whole execution (none by default), or `AttemptTimeout: cql.Some(d)` for a limit on each attempt, after which the retry policy decides (none by default); `config.Off()`, a set zero, removes any of them |
 | `query.RetryPolicy(p)` | `execopt.Options{Retry: p}` |
 | `query.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker bound like any parameter; `execopt.Options` has no timestamp field |
-| `query.MapScanCAS(m)`, `query.ScanCAS(...)` for whether a write applied | `prepared.Apply(ctx, params)`, or `session.UnpreparedApply(ctx, statement, params)` for an occasional one, which return `(applied, result, err)`; `prepared.One` with a `cql.CASDecoder` decoder reads the previous values too |
+| `query.MapScanCAS(m)`, `query.ScanCAS(...)` for whether a write applied | `prepared.Apply(ctx, params)`, or `session.UnpreparedApply(ctx, statement, params)` for an occasional one, which return `(applied, result, err)`; `prepared.One` with a `cql.CASRows` decoder reads the previous values too |
 | `query.Attempts()`, `query.Latency()` | the returned `cql.Result`'s `Attempts` and `AttemptLatency`, the sum of the completed attempts' latencies; `Retries` and `Speculations` say how many of the attempts were retries and speculative attempts |
 | `iter.NumRows()` | `Result.FetchedRows`, the rows fetched over every page; `rows.Result().FetchedRows` on an open `Rows` |
 | `query.Observer(o)` | `execopt.Options{Hooks: o}`, which v2 joins after the session's hooks; add `SessionHooks: cql.Some(false)` for v1's replacement |
@@ -218,11 +218,11 @@ if !found {
 
 v1 sent a client timestamp with every request. v2 stamps only ordinary
 statements. A statement is conditional when its rows decode through
-`cql.CASDecoder` or its CQL is an INSERT, UPDATE, DELETE or BATCH with an `IF`
+`cql.CASRows` or its CQL is an INSERT, UPDATE, DELETE or BATCH with an `IF`
 condition, and ordinary otherwise, on every server; v1's `Query.IsLWT` knew
 it only from ScyllaDB's prepared metadata. A statement has no kind to
 declare: the driver infers it, and reports it as `PreparedInfo.StatementKind` and
-`retry.Attempt.Routing.StatementKind`. Reading a SELECT through `cql.CASDecoder` fails
+`retry.Attempt.Routing.StatementKind`. Reading a SELECT through `cql.CASRows` fails
 before it is sent.
 
 One-shot calls take `execopt.CompiledOptions`, from `session.CompileOptions`;
@@ -249,9 +249,11 @@ insertUser, err := session.Prepare(ctx, cql.Write(
 ```
 
 An untagged field maps the column named by its name in snake_case, as gocqlx
-maps it: `CreatedAt` is `created_at` and `UserID` is `user_id`. Tag a field
-whose column snake_case does not give, such as `UserIDs` (`user_i_ds`) or a
-column named in one word (`createdat`).
+maps it: `CreatedAt` is `created_at` and `UserID` is `user_id`. Unlike
+gocqlx, an acronym's plural s stays in its word: `UserIDs` is `user_ids`,
+not `user_i_ds`, so a column literally named `user_i_ds` needs a tag. Tag a
+field whose column snake_case does not give, such as a column named in one
+word (`createdat`).
 
 | gocqlx | v2 |
 | --- | --- |
@@ -328,9 +330,9 @@ them and returns owned rows with nothing to close. See
 | `session.NewBatch(gocql.UnloggedBatch)` | `batch := gocql.Batch{Kind: cql.UnloggedBatch}` |
 | `batch.Query(stmt, values...)` | `batch.Add(prepared, params)`, or `batch.AddUnprepared(session, statement, params)` |
 | `session.ExecuteBatch(batch)` | `batch.Exec(ctx)`: the batch sends itself on its members' session |
-| `session.ExecuteBatchCAS(batch, dest...)`, `MapExecuteBatchCAS` | `batch.Apply(ctx)` for the applied flag alone; `batch.RunConditional(ctx, cql.CASDecoder(decoder))` for the rows |
-| `query.ScanCAS(dest...)`, `MapScanCAS` | a statement whose `Rows` is `cql.CASDecoder(decoder)`, read with `One`; `CASRow.Applied` reports the outcome |
-| `batch.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker in each member's CQL, bound like any parameter; a batch has no timestamp field, and `execopt.Options` none either. Without one, the BATCH carries the session timestamp generator's value (`config.Builder.WithTimestampGenerator`) |
+| `session.ExecuteBatchCAS(batch, dest...)`, `MapExecuteBatchCAS` | `batch.Apply(ctx)` for the applied flag alone; `batch.RunConditional(ctx, cql.CASRows(decoder))` for the rows |
+| `query.ScanCAS(dest...)`, `MapScanCAS` | a statement whose `Rows` is `cql.CASRows(decoder)`, read with `One`; `CASRow.Applied` reports the outcome |
+| `batch.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker in each member's CQL, which the server names `[timestamp]`, bound by a field tagged `cql:"[timestamp]"` or a named marker (`USING TIMESTAMP :ts`); a batch has no timestamp field, and `execopt.Options` none either. Without one, the BATCH carries the session timestamp generator's value (`config.Builder.WithTimestampGenerator`) |
 | `batch.DefaultTimestamp(false)` | `WithTimestampGenerator(config.ServerTimestamps)` for the session, so the server assigns the write time; per batch, a `USING TIMESTAMP ?` marker in each member |
 
 `Exec` and `batch.Exec` reject a statement or batch known to be conditional,
@@ -362,7 +364,7 @@ prepared metadata. See [batches](statements/batches.md) and
 | `gocql.Marshal(info, v)`, `gocql.Unmarshal(info, data, &v)` | `cql.ValueOf(typ, cql.CodecOf[T](), v)` and `cql.ValueAs(value, cql.CodecOf[T]())`, through a dynamic `cql.Value` rather than bytes: `CodecOf` derives the codec a struct field of type T maps with |
 | `gocql.UUIDFromBytes` for a timeuuid | `cql.TimeUUIDFromBytes`, which checks it is version 1 |
 | `*T` or `gocql.NullX` for NULL | `cql.NullableCodec` or `cql.Nullable[T]`, and `cql.PointerCodec` for a `*T`, which struct mappings also use; `cql.NonNull(v)` builds a present `Nullable` |
-| NULL scanned into a non-pointer, read as the zero value | the same in `RowOf`, `StreamRowOf` and `CodecOf` fields; `cql.NullAsError()` or a `notnull` tag fails with `cql.ErrNull` instead, and a `cql.Nullable[T]` or `*T` field tells NULL apart. `OneColumnOf[T]` reads it as zero too, and `OneColumn(codec)` fails with `cql.ErrNull` |
+| NULL scanned into a non-pointer, read as the zero value | the same in `RowOf`, `StreamRowOf` and `CodecOf` fields, and `ParamsOf` binds a zero `time.Time` or `cql.TimeUUID` field back as NULL; `cql.NullAsError()` fails with `cql.ErrNull` instead, a `notnull` tag fails for any NULL, a pointer's included, and a `cql.Nullable[T]` or `*T` field tells NULL apart. `OneColumnOf[T]` reads it as zero too, and `OneColumn(codec)` fails with `cql.ErrNull` |
 | `int64` for a counter column | `int64`, with `cql.Int64Codec`; `cql.BigIntValue` binds a counter increment |
 | `gocql.UUID.IsEmpty` | `cql.UUID.IsZero`, and `cql.TimeUUID.IsZero` |
 

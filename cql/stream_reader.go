@@ -514,6 +514,9 @@ type StreamRowReader struct {
 	// (streamNullDecoder): a struct mapping's default, unless NullAsError
 	// or the notnull tag.
 	nullZero bool
+	// notNull makes the next ReadColumn fail for a NULL or missing cell,
+	// whatever its plan: a struct field tagged notnull.
+	notNull bool
 }
 
 // streamNullDecoder marks a built-in stream plan that decodes NULL into a
@@ -646,6 +649,15 @@ func (r *StreamRowReader) column(fn func(*StreamValueReader) error) error {
 func (r *StreamRowReader) ReadColumn[T any](plan CompiledStreamValue[T], dst *T) error {
 	if plan == nil || dst == nil {
 		return typeValidation("stream column", "nil plan or destination")
+	}
+	if r.notNull {
+		r.notNull = false
+		return r.column(func(value *StreamValueReader) error {
+			if value.State() == CellNull {
+				return notNullError{}
+			}
+			return plan.DecodeInto(value, dst)
+		})
 	}
 	if r.nullZero {
 		r.nullZero = false

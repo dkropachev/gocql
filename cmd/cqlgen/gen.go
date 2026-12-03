@@ -449,6 +449,45 @@ func listExports(dir string, args []string, exports map[string]string) error {
 	return scanner.Err()
 }
 
+// embeddedOwnCodec reports whether struct type t has a codec of its own, so
+// that embedded it maps one column named after it rather than being
+// flattened, as package cql decides it: a derived form or Option of package cql, a
+// type convertible to a built-in struct type such as time.Time, a type this
+// run gives a CQLCodec method (-udt), or one that declares a CQLCodec,
+// MarshalText or MarshalBinary method itself, not promoted from a field it
+// embeds.
+func (g *generator) embeddedOwnCodec(t types.Type) bool {
+	t = types.Unalias(t)
+	if _, ok := t.Underlying().(*types.Struct); !ok {
+		return false
+	}
+	named, ok := t.(*types.Named)
+	if !ok {
+		return false
+	}
+	obj := named.Obj()
+	for _, generic := range []string{"Nullable", "MaybeEmpty", "BindValue", "Pair", "Option"} {
+		if _, ok := cqlGeneric(named, generic); ok {
+			return true
+		}
+	}
+	if obj.Pkg() == g.pkg && g.udts[obj.Name()] {
+		return true
+	}
+	for _, b := range g.builtins {
+		if _, ok := b.typ.Underlying().(*types.Struct); ok && types.ConvertibleTo(t, b.typ) {
+			return true
+		}
+	}
+	for _, name := range []string{"CQLCodec", "MarshalText", "MarshalBinary"} {
+		m, index, _ := types.LookupFieldOrMethod(types.NewPointer(named), true, obj.Pkg(), name)
+		if _, ok := m.(*types.Func); ok && len(index) == 1 {
+			return true
+		}
+	}
+	return false
+}
+
 // structFields maps s's fields, and those of the structs it embeds by value,
 // with the rules reflection applies (structmap.EmbeddedField and
 // structmap.ResolveFieldConflicts). The buffered mapping (Params and
@@ -474,7 +513,7 @@ func (g *generator) structFields(s structType) (_ []genField, buffered, stream b
 				t := types.Unalias(v.Type())
 				_, pointer := t.(*types.Pointer)
 				inner, isStruct := t.Underlying().(*types.Struct)
-				embed, err := structmap.EmbeddedField(v.Name(), tag, pointer, isStruct)
+				embed, err := structmap.EmbeddedField(v.Name(), tag, pointer, isStruct, g.embeddedOwnCodec(t))
 				if err != nil {
 					return fmt.Errorf("%s: %w", s.name, err)
 				}
@@ -890,11 +929,11 @@ func writeFieldsMethods(b *bytes.Buffer, typeName, cql string, fields []genField
 	if len(users) == 3 {
 		list = users[0] + ", " + users[1] + " and " + users[2]
 	}
-	fmt.Fprintf(b, "// %s %s instead of reflection.\n", list, verb)
+	fmt.Fprintf(b, "// %s %s instead of\n// deriving each field's codec.\n", list, verb)
 	fmt.Fprintf(b, "func (%s) CQLFields() %s.StructFields[%s] {\n", typeName, cql, typeName)
 	fmt.Fprintf(b, "\treturn %s.StructFields[%s]{\n", cql, typeName)
 	if buffered {
-		fmt.Fprintf(b, "\t\tParams: []%s.InputField[%s]{\n", cql, typeName)
+		fmt.Fprintf(b, "\t\tParams: []%s.ParamField[%s]{\n", cql, typeName)
 		for _, f := range fields {
 			if f.convert.unsafe {
 				fmt.Fprintf(b, "\t\t\t%s.Param(%q, %s, func(v %s) %s { return *(*%s)(unsafe.Pointer(&v.%s)) }),\n",
@@ -913,7 +952,7 @@ func writeFieldsMethods(b *bytes.Buffer, typeName, cql string, fields []genField
 		// A field that only binds parameters leaves Columns nil, so RowOf
 		// reflects and reports it.
 		if columns {
-			fmt.Fprintf(b, "\t\tColumns: []%s.OutputField[%s]{\n", cql, typeName)
+			fmt.Fprintf(b, "\t\tColumns: []%s.ColumnField[%s]{\n", cql, typeName)
 			for _, f := range fields {
 				fmt.Fprintf(b, "\t\t\t%s.Column(%q, %s, %s),\n", cql, f.column, f.decoderSrc, f.accessor(typeName))
 			}
@@ -921,7 +960,7 @@ func writeFieldsMethods(b *bytes.Buffer, typeName, cql string, fields []genField
 		}
 	}
 	if streamed {
-		fmt.Fprintf(b, "\t\tStreamColumns: []%s.StreamOutputField[%s]{\n", cql, typeName)
+		fmt.Fprintf(b, "\t\tStreamColumns: []%s.StreamColumnField[%s]{\n", cql, typeName)
 		for _, f := range fields {
 			fmt.Fprintf(b, "\t\t\t%s.StreamColumn(%q, %s, %s),\n", cql, f.column, f.streamSrc, f.accessor(typeName))
 		}

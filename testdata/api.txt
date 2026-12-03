@@ -338,10 +338,10 @@ package cql
 		cql.Bytes method (T) WriteTo(w io.Writer) (int64, error)
 	var cql.BytesViewCodec cql.Codec[cql.Bytes]
 	var cql.CASApplied cql.RowDecoder[cql.CASRow[cql.EmptyRow]]
-	func cql.CASDecoder[R any](decoder cql.RowDecoder[R]) cql.RowDecoder[cql.CASRow[R]]
 	type cql.CASRow[R any] struct
 		cql.CASRow field Applied bool
 		cql.CASRow field Previous cql.Option[R]
+	func cql.CASRows[R any](decoder cql.RowDecoder[R]) cql.RowDecoder[cql.CASRow[R]]
 	type cql.CQLTraceRef struct
 		cql.CQLTraceRef field ID cql.UUID
 		cql.CQLTraceRef field HostID cql.UUID
@@ -379,8 +379,9 @@ package cql
 	const cql.CodecStageEncode cql.CodecStage = "encode"
 	const cql.CodecStageStreamCompile cql.CodecStage = "stream compile"
 	const cql.CodecStageStreamDecode cql.CodecStage = "stream decode"
-	func cql.Column[R, V any](name string, codec cql.Decoder[V], field func(*R) *V) cql.OutputField[R]
-	func cql.ColumnAt[R, V any](index int, codec cql.Decoder[V], field func(*R) *V) cql.OutputField[R]
+	func cql.Column[R, V any](name string, codec cql.Decoder[V], field func(*R) *V) cql.ColumnField[R]
+	func cql.ColumnAt[R, V any](index int, codec cql.Decoder[V], field func(*R) *V) cql.ColumnField[R]
+	type cql.ColumnField[R any] interface (sealed)
 	type cql.ColumnSpec struct
 		cql.ColumnSpec field Type cql.DataType
 		cql.ColumnSpec field Keyspace string
@@ -515,12 +516,10 @@ package cql
 	var cql.FloatType cql.DataType
 	func cql.FloatValue(n float32) cql.Value
 	var cql.IPCodec cql.Codec[net.IP]
-	func cql.IgnoreColumn[R any](name string) cql.OutputField[R]
 	func cql.IgnoreColumns(names ...string) cql.StructOption
 	func cql.IgnoreUnknownFields() cql.StructOption
 	var cql.InetType cql.DataType
 	func cql.InetValue(a net/netip.Addr) cql.Value
-	type cql.InputField[P any] interface (sealed)
 	var cql.Int16Codec cql.Codec[int16]
 	var cql.Int32Codec cql.Codec[int32]
 	var cql.Int64Codec cql.Codec[int64]
@@ -639,7 +638,6 @@ package cql
 		cql.Option method (T) Get() (T, bool)
 		cql.Option method (T) Or(def T) T
 	const cql.OrdinaryStatement cql.StatementKind = 1
-	type cql.OutputField[R any] interface (sealed)
 	type cql.PageState struct
 		cql.PageState method (T) Complete() bool
 		cql.PageState method (T) Cursor() string
@@ -657,13 +655,14 @@ package cql
 	func cql.PairCodec[A, B any](a cql.Codec[A], b cql.Codec[B]) cql.Codec[cql.Pair[A, B]]
 	func cql.PairParams[A, B any](a cql.ParamEncoder[A], b cql.ParamEncoder[B]) cql.ParamEncoder[cql.Pair[A, B]]
 	func cql.PairRows[A, B any](a cql.RowDecoder[A], b cql.RowDecoder[B]) cql.RowDecoder[cql.Pair[A, B]]
-	func cql.Param[P, V any](name string, codec cql.Encoder[V], get func(P) V) cql.InputField[P]
-	func cql.ParamAt[P, V any](index int, codec cql.Encoder[V], get func(P) V) cql.InputField[P]
+	func cql.Param[P, V any](name string, codec cql.Encoder[V], get func(P) V) cql.ParamField[P]
+	func cql.ParamAt[P, V any](index int, codec cql.Encoder[V], get func(P) V) cql.ParamField[P]
 	type cql.ParamEncoder[P any] interface
 		cql.ParamEncoder method Compile(cql.Columns) (cql.CompiledParams[P], error)
+	type cql.ParamField[P any] interface (sealed)
 	type cql.ParamWriter struct
 		cql.ParamWriter method (*T) WriteParam[T any](encoder cql.Encoder[T], value T) error
-	func cql.Params[P any](fields ...cql.InputField[P]) cql.ParamEncoder[P]
+	func cql.Params[P any](fields ...cql.ParamField[P]) cql.ParamEncoder[P]
 	func cql.ParamsOf[P any](opts ...cql.StructOption) cql.ParamEncoder[P]
 	func cql.ParseBatchKind(s string) (cql.BatchKind, error)
 	func cql.ParseConsistency(s string) (cql.Consistency, error)
@@ -710,7 +709,7 @@ package cql
 		cql.Result method (T) LogValue() log/slog.Value
 		cql.Result method (T) Warnings() []string
 	func cql.ReuseBuffers() cql.StructOption
-	func cql.Row[R any](fields ...cql.OutputField[R]) cql.RowDecoder[R]
+	func cql.Row[R any](fields ...cql.ColumnField[R]) cql.RowDecoder[R]
 	type cql.RowDecoder[R any] interface
 		cql.RowDecoder method Clone(R) R
 		cql.RowDecoder method Compile(cql.Columns) (cql.CompiledRow[R], error)
@@ -718,7 +717,7 @@ package cql
 	type cql.RowReader struct
 		cql.RowReader method (*T) ReadColumn[T any](decoder cql.Decoder[T]) (T, error)
 		cql.RowReader method (*T) SkipColumn() error
-	func cql.RowWithReset[R any](reset func(*R), fields ...cql.OutputField[R]) cql.RowDecoder[R]
+	func cql.RowWithReset[R any](reset func(*R), fields ...cql.ColumnField[R]) cql.RowDecoder[R]
 	func cql.ScalarCodec[T any](kinds []cql.Kind, encode func(*cql.ValueWriter, T) error, decode func(t cql.DataType, b []byte) (T, error)) cql.Codec[T]
 	func cql.ScalarType(kind cql.Kind) cql.DataType
 	func cql.Select[P, R any](text string, params cql.ParamEncoder[P], rows cql.RowDecoder[R]) cql.Statement[P, R]
@@ -727,6 +726,7 @@ package cql
 	func cql.SetEncoder[T any](element cql.Encoder[T]) cql.Encoder[[]T]
 	func cql.SetType(element cql.DataType) cql.DataType
 	func cql.SetValue(element cql.DataType, values ...cql.Value) cql.Value
+	func cql.SkipColumn[R any](name string) cql.ColumnField[R]
 	func cql.SliceCodec[T any](element cql.Codec[T]) cql.Codec[[]T]
 	func cql.SliceDecoder[T any](element cql.Decoder[T]) cql.Decoder[[]T]
 	func cql.SliceEncoder[T any](element cql.Encoder[T]) cql.Encoder[[]T]
@@ -762,8 +762,9 @@ package cql
 		cql.StreamCell field Type cql.DataType
 		cql.StreamCell field Bytes []byte
 		cql.StreamCell field State cql.CellState
-	func cql.StreamColumn[R, V any](name string, decoder cql.StreamDecoder[V], field func(*R) *V) cql.StreamOutputField[R]
-	func cql.StreamColumnAt[R, V any](index int, decoder cql.StreamDecoder[V], field func(*R) *V) cql.StreamOutputField[R]
+	func cql.StreamColumn[R, V any](name string, decoder cql.StreamDecoder[V], field func(*R) *V) cql.StreamColumnField[R]
+	func cql.StreamColumnAt[R, V any](index int, decoder cql.StreamDecoder[V], field func(*R) *V) cql.StreamColumnField[R]
+	type cql.StreamColumnField[R any] interface (sealed)
 	var cql.StreamDate cql.StreamDecoder[cql.Date]
 	var cql.StreamDecimal cql.StreamDecoder[cql.Decimal]
 	var cql.StreamDecimalParts cql.StreamDecoder[cql.DecimalParts]
@@ -776,7 +777,6 @@ package cql
 	var cql.StreamFloat32 cql.StreamDecoder[float32]
 	var cql.StreamFloat64 cql.StreamDecoder[float64]
 	var cql.StreamIP cql.StreamDecoder[net.IP]
-	func cql.StreamIgnoreColumn[R any](name string) cql.StreamOutputField[R]
 	var cql.StreamInt cql.StreamDecoder[int]
 	var cql.StreamInt16 cql.StreamDecoder[int16]
 	var cql.StreamInt32 cql.StreamDecoder[int32]
@@ -788,9 +788,8 @@ package cql
 	func cql.StreamMaybeEmpty[T any](base cql.StreamDecoder[T]) cql.StreamDecoder[cql.MaybeEmpty[T]]
 	func cql.StreamNullable[T any](base cql.StreamDecoder[T]) cql.StreamDecoder[cql.Nullable[T]]
 	func cql.StreamOneColumn[T any](decoder cql.StreamDecoder[T]) cql.StreamRowDecoder[T]
-	type cql.StreamOutputField[R any] interface (sealed)
 	func cql.StreamPointer[T any](base cql.StreamDecoder[T]) cql.StreamDecoder[*T]
-	func cql.StreamRow[R any](fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
+	func cql.StreamRow[R any](fields ...cql.StreamColumnField[R]) cql.StreamRowDecoder[R]
 	type cql.StreamRowDecoder[R any] interface
 		cql.StreamRowDecoder method Compile(cql.Columns) (cql.CompiledStreamRow[R], error)
 		cql.StreamRowDecoder method Reset(*R)
@@ -799,10 +798,11 @@ package cql
 		cql.StreamRowReader method (*T) Context() context.Context
 		cql.StreamRowReader method (*T) ReadColumn[T any](plan cql.CompiledStreamValue[T], dst *T) error
 		cql.StreamRowReader method (*T) SkipColumn() error
-	func cql.StreamRowWithReset[R any](reset func(*R), fields ...cql.StreamOutputField[R]) cql.StreamRowDecoder[R]
+	func cql.StreamRowWithReset[R any](reset func(*R), fields ...cql.StreamColumnField[R]) cql.StreamRowDecoder[R]
 	func cql.StreamScalar[T any](kinds []cql.Kind, decode func(r *cql.StreamValueReader, dst *T) error) cql.StreamDecoder[T]
 	func cql.StreamSelect[P, R any](text string, params cql.ParamEncoder[P], rows cql.StreamRowDecoder[R]) cql.StreamStatement[P, R]
 	func cql.StreamSet[T any](child cql.StreamDecoder[T]) cql.StreamDecoder[[]T]
+	func cql.StreamSkipColumn[R any](name string) cql.StreamColumnField[R]
 	func cql.StreamSlice[T any](child cql.StreamDecoder[T]) cql.StreamDecoder[[]T]
 	type cql.StreamStatement[P any, R any] struct
 		cql.StreamStatement field CQL string
@@ -838,9 +838,9 @@ package cql
 	func cql.StreamVector[T any](child cql.StreamDecoder[T]) cql.StreamDecoder[[]T]
 	var cql.StringCodec cql.Codec[string]
 	type cql.StructFields[P any] struct
-		cql.StructFields field Params []cql.InputField[P]
-		cql.StructFields field Columns []cql.OutputField[P]
-		cql.StructFields field StreamColumns []cql.StreamOutputField[P]
+		cql.StructFields field Params []cql.ParamField[P]
+		cql.StructFields field Columns []cql.ColumnField[P]
+		cql.StructFields field StreamColumns []cql.StreamColumnField[P]
 	type cql.StructOption interface (sealed)
 	type cql.Text struct
 		cql.Text method (T) Bytes() cql.Bytes

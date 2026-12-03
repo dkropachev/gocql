@@ -26,7 +26,7 @@ func TestStructMapping(t *testing.T) {
 			ColumnSpec{Name: "k", Type: rowTestType(t, KindInt)},
 			ColumnSpec{Name: "v", Type: rowTestType(t, KindText)},
 		)
-		plan, err := CASDecoder(RowOf[previous]()).Compile(columns)
+		plan, err := CASRows(RowOf[previous]()).Compile(columns)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,7 +65,7 @@ func TestStructMapping(t *testing.T) {
 			t.Fatalf("not applied with null previous: %+v %v", got, err)
 		}
 	})
-	// CASApplied, CASDecoder with a nil decoder, decodes [applied] and skips
+	// CASApplied, CASRows with a nil decoder, decodes [applied] and skips
 	// the previous row's columns, null or not.
 	t.Run("CASApplied", func(t *testing.T) {
 		columns := NewColumns(
@@ -73,7 +73,7 @@ func TestStructMapping(t *testing.T) {
 			ColumnSpec{Name: "k", Type: rowTestType(t, KindInt)},
 			ColumnSpec{Name: "v", Type: rowTestType(t, KindText)},
 		)
-		for _, decoder := range []RowDecoder[CASRow[EmptyRow]]{CASApplied, CASDecoder[EmptyRow](nil)} {
+		for _, decoder := range []RowDecoder[CASRow[EmptyRow]]{CASApplied, CASRows[EmptyRow](nil)} {
 			for _, cols := range []Columns{columns, NewColumns(ColumnSpec{Name: "[applied]", Type: rowTestType(t, KindBoolean)})} {
 				plan, err := decoder.Compile(cols)
 				if err != nil {
@@ -120,7 +120,7 @@ func TestStructMapping(t *testing.T) {
 				Column("w", StringCodec, func(p *previous) *string { return &p.W }),
 			),
 		} {
-			plan, err := CASDecoder(decoder).Compile(columns)
+			plan, err := CASRows(decoder).Compile(columns)
 			if err != nil {
 				t.Fatal(name, err)
 			}
@@ -490,7 +490,7 @@ func TestStructMapping(t *testing.T) {
 		type generated struct{ ID int64 }
 		called := false
 		fields := StructFields[generated]{
-			Params: []InputField[generated]{Param("id", Int64Codec, func(v generated) int64 { called = true; return v.ID })},
+			Params: []ParamField[generated]{Param("id", Int64Codec, func(v generated) int64 { called = true; return v.ID })},
 		}
 		columns := NewColumns(ColumnSpec{Name: "id", Type: rowTestType(t, KindBigInt)})
 		params, err := generatedParams(fields, targetParams)

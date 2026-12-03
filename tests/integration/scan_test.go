@@ -248,7 +248,7 @@ func TestScan(t *testing.T) {
 				cassandraWrite(t, session, fmt.Sprintf("INSERT INTO %s(foo,bar) VALUES(?,?)", table), cql.TextValue("squares"), cql.IntValue(i*i))
 			}
 			type result struct{ N int32 }
-			decoder := cql.Row(cql.IgnoreColumn[result]("foo"), cql.Column("bar", cql.Int32Codec, func(r *result) *int32 { return &r.N }))
+			decoder := cql.Row(cql.SkipColumn[result]("foo"), cql.Column("bar", cql.Int32Codec, func(r *result) *int32 { return &r.N }))
 			prepared := cassandraPrepared(t, session, cql.Statement[string, result]{CQL: fmt.Sprintf("SELECT * FROM %s WHERE foo=?", table), Params: cql.OneParam(cql.StringCodec), Rows: decoder})
 			rows, err := prepared.Run(context.Background(), "squares")
 			require.NoError(t, err)

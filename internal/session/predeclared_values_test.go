@@ -44,7 +44,7 @@ func TestDriverIgnoresReassignedPredeclaredValues(t *testing.T) {
 	// The engine's CASApplied still decodes [applied].
 	columns := cql.NewColumns(cql.ColumnSpec{Name: "[applied]", Type: cql.BooleanType})
 	if codec.CASApplied == nil || !codec.ConditionalRows(codec.CASApplied) {
-		t.Fatal("the engine's CASApplied is not a CASDecoder decoder")
+		t.Fatal("the engine's CASApplied is not a CASRows decoder")
 	}
 	if _, err := codec.CompileRow(codec.CASApplied, columns); err != nil {
 		t.Errorf("CASApplied: %v", err)

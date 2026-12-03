@@ -66,9 +66,9 @@ var directRows = RowWithReset(func(r *directRow) { r.Owned = r.Owned[:0] },
 	Column("count", Int64Codec, func(r *directRow) *int64 { return &r.Count }),
 	Column("view", BytesViewCodec, func(r *directRow) *Bytes { return &r.View }),
 	Column("owned", ByteSliceCodec, func(r *directRow) *[]byte { return &r.Owned }),
-	IgnoreColumn[directRow]("text"),
-	IgnoreColumn[directRow]("ascii"),
-	IgnoreColumn[directRow]("blob"),
+	SkipColumn[directRow]("text"),
+	SkipColumn[directRow]("ascii"),
+	SkipColumn[directRow]("blob"),
 	Column("skipped", NullableCodec(Int32Codec), func(r *directRow) *Nullable[int32] { return &r.Opt }),
 )
 

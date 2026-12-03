@@ -28,7 +28,9 @@
 // tag has no stream counterpart gets no streaming mapping, so
 // cql.StreamRowOf reports the field. cqlgen prints a warning on stderr for
 // each mapping it leaves to reflection that way. Structs embedded by value
-// are flattened as reflection flattens them.
+// are flattened as reflection flattens them, and one whose type has a codec
+// of its own is one field named after its type, as there. Field names map
+// columns as cql.ParamsOf maps them: UserIDs is user_ids.
 //
 // Usage, in the file that declares the struct:
 //

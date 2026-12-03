@@ -23,11 +23,15 @@ var cqlPkgPath = reflect.TypeFor[Value]().PkgPath()
 
 // recordMember is one mapped field of a record struct.
 type recordMember struct {
-	codec   rcodec
-	name    string // the field's column name, matched against a UDT field
-	goField string // the Go field, such as "main.Address.Zip", for errors
-	offset  uintptr
-	notNull bool // the field's notnull tag
+	codec rcodec
+	// isNull reports whether the field's value stands for NULL (nullValue),
+	// which nullWhat names; nil when no value of its type does.
+	isNull   func(unsafe.Pointer) bool
+	name     string // the field's column name, matched against a UDT field
+	goField  string // the Go field, such as "main.Address.Zip", for errors
+	nullWhat string
+	offset   uintptr
+	notNull  bool // the field's notnull tag
 }
 
 // recordOptions are the options CodecOf applies to the structs it maps by
@@ -82,7 +86,9 @@ func (d *deriver) record(t reflect.Type) (derived, bool, error) {
 		}
 		decodes = decodes && m.decodes
 		noEncode = noEncode || m.noEncode
-		s.members = append(s.members, recordMember{codec: m.codec, name: tag.Column, offset: sf.Offset, notNull: tag.NotNull, goField: t.String() + "." + sf.Name})
+		isNull, what := nullValue(sf.Type, tag.NotNull, defaultCodec(sf.Type, tag, d.options))
+		s.members = append(s.members, recordMember{codec: m.codec, name: tag.Column, offset: sf.Offset, notNull: tag.NotNull, goField: t.String() + "." + sf.Name,
+			isNull: isNull, nullWhat: what})
 		return nil
 	})
 	if err != nil || len(s.members) == 0 {
@@ -214,7 +220,17 @@ func (c recordR) encode(w *ValueWriter, p unsafe.Pointer) error {
 		if field < 0 {
 			err = params.WriteParam(Encoder[struct{}](nullFieldEncoder{}), struct{}{})
 		} else {
-			err = params.WriteParam(c.encs[index], unsafe.Add(p, c.shape.members[field].offset))
+			member := &c.shape.members[field]
+			value := unsafe.Add(p, member.offset)
+			var null bool
+			if null, err = member.checkNull(value); err == nil {
+				if null {
+					// The zero time.Time or TimeUUID.
+					err = params.WriteParam(Encoder[struct{}](nullFieldEncoder{}), struct{}{})
+				} else {
+					err = params.WriteParam(c.encs[index], value)
+				}
+			}
 		}
 		if err != nil {
 			return w.fail(recordMemberError(c.kind, err))
@@ -243,9 +259,11 @@ func (c recordR) decode(r ValueReader, p unsafe.Pointer) error {
 			// A UDT field decodes NULL, and a trailing field the value
 			// predates, as zero. A tuple member's decoder decodes NULL,
 			// and the member stays zero when the decoder rejects it,
-			// unless the notnull tag or NullAsError.
+			// unless NullAsError. Under the notnull tag, either fails.
 			null := v.err == nil && v.state == CellNull
-			if null && c.kind == KindUDT {
+			if null && m.notNull {
+				err = notNullError{}
+			} else if null && c.kind == KindUDT {
 				err = checkBytesAlive(v.Bytes())
 			} else {
 				err = c.codecs[index].decode(v, unsafe.Add(p, m.offset))

@@ -109,7 +109,7 @@ may be nil, clears unmapped application state; it must preserve mapped
 buffers. `cql.StreamRow(fields...)` is `cql.StreamRowWithReset(nil,
 fields...)`. Custom decoders and plans have the same responsibility in their
 `Reset`. Like `RowWithReset`, `cql.StreamRowWithReset` needs a field for
-every result column and a column for every field; `cql.StreamIgnoreColumn`
+every result column and a column for every field; `cql.StreamSkipColumn`
 skips a column.
 
 Only a true NextInto return publishes a complete validated row. Truncation,

@@ -18,7 +18,7 @@ const (
 	// UnknownStatement is a statement not yet classified, such as a
 	// routing.Info a test builds without a kind, which routes as possibly
 	// conditional. The driver classifies every statement it runs: it is
-	// conditional when its Rows is a CASDecoder decoder, or when its CQL is an
+	// conditional when its Rows is a CASRows decoder, or when its CQL is an
 	// INSERT, UPDATE, DELETE or BATCH with an IF outside string literals,
 	// quoted identifiers and comments; otherwise it is ordinary, a SELECT
 	// included. ScyllaDB also reports whether a prepared statement is
@@ -36,7 +36,7 @@ const (
 	// timestamp, tries replicas in a fixed order without shuffling, keeps a
 	// strict shard pin, and never speculates it. Only an INSERT, UPDATE,
 	// DELETE or BATCH can be one: any other statement, a SELECT included,
-	// decoded with CASDecoder is rejected with a ValidationError before it is
+	// decoded with CASRows is rejected with a ValidationError before it is
 	// sent.
 	ConditionalStatement
 )

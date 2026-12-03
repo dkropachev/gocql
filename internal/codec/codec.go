@@ -201,7 +201,7 @@ func PreservesRowDestination[R any](plan cql.CompiledRow[R]) bool {
 	return preservesRowDestination(plan)
 }
 
-// ConditionalRows reports whether decoder is a cql.CASDecoder decoder, which
+// ConditionalRows reports whether decoder is a cql.CASRows decoder, which
 // decodes a conditional statement's result.
 func ConditionalRows(decoder any) bool { return conditionalRows(decoder) }
 

@@ -65,13 +65,16 @@ type directParamField[P any] interface {
 
 // rowOps returns the ops of a row plan's compiled fields. A nullZeroField
 // becomes its field's op, which leaves the field zero for a NULL its
-// decoder rejects.
-func rowOps[R any](ordered []OutputField[R]) []rowOp[R] {
+// decoder rejects, and a notNullField its field's op, which rejects every
+// NULL.
+func rowOps[R any](ordered []ColumnField[R]) []rowOp[R] {
 	ops := make([]rowOp[R], len(ordered))
 	for i, field := range ordered {
 		null := nullStrict
 		if z, ok := field.(nullZeroField[R]); ok {
-			field, null = z.OutputField, nullAbsorb
+			field, null = z.ColumnField, nullAbsorb
+		} else if z, ok := field.(notNullField[R]); ok {
+			field, null = z.ColumnField, nullReject
 		}
 		ops[i] = rowOp[R]{field: field, null: null}
 		if d, ok := field.(directRowField[R]); ok {
@@ -95,10 +98,13 @@ const (
 	nullAbsorb
 	// nullSkip leaves the field zero without decoding: a UDT's fields.
 	nullSkip
+	// nullReject fails without decoding, with an error matching ErrNull:
+	// a struct field tagged notnull.
+	nullReject
 )
 
 // paramOps returns the ops of a parameter plan's compiled fields.
-func paramOps[P any](ordered []InputField[P]) []paramOp[P] {
+func paramOps[P any](ordered []ParamField[P]) []paramOp[P] {
 	ops := make([]paramOp[P], len(ordered))
 	for i, field := range ordered {
 		ops[i] = paramOp[P]{field: field}
@@ -113,7 +119,7 @@ func paramOps[P any](ordered []InputField[P]) []paramOp[P] {
 
 // rowOp is one compiled result field.
 type rowOp[R any] struct {
-	field OutputField[R] // directNone: the field itself
+	field ColumnField[R] // directNone: the field itself
 	// rowError rewrites an error of the direct path in the codec's words
 	// (scalarCodec.rowError); nil keeps it.
 	rowError        func(error) error
@@ -128,7 +134,7 @@ type rowOp[R any] struct {
 
 // directRowOp compiles f, already compiled for its column, into a direct op
 // when its codec is a built-in one, and reports whether it did.
-func (f outputField[R, V]) directRowOp() (rowOp[R], bool) {
+func (f columnField[R, V]) directRowOp() (rowOp[R], bool) {
 	op := rowOp[R]{access: funcPointer(&f.field)}
 	switch c := any(f.codec).(type) {
 	case scalarCodec[V]:
@@ -158,7 +164,7 @@ func (f outputField[R, V]) directRowOp() (rowOp[R], bool) {
 	return op, true
 }
 
-// decodeDirect decodes op's column into dst like outputField.decode, calling
+// decodeDirect decodes op's column into dst like columnField.decode, calling
 // the codec's row decoder statically.
 func (op *rowOp[R]) decodeDirect(reader *RowReader, dst *R) error {
 	access := op.access
@@ -215,7 +221,7 @@ func (op *rowOp[R]) decodeText(reader *RowReader, dst *R, ptr unsafe.Pointer) er
 
 // paramOp is one compiled parameter field.
 type paramOp[P any] struct {
-	field           InputField[P]  // directNone, or a precondition the op does not cover
+	field           ParamField[P]  // directNone, or a precondition the op does not cover
 	get             unsafe.Pointer // the field getter, a func(P) V
 	width           int64          // directInt: the field's width
 	colWidth        int64          // directInt: the column's width, at most width
@@ -237,7 +243,7 @@ func directGet[V, P any](op *paramOp[P], value *P) V {
 
 // directParamOp compiles f, already compiled for its column, into a direct op
 // when its codec is a built-in one, and reports whether it did.
-func (f inputField[P, V]) directParamOp() (paramOp[P], bool) {
+func (f paramField[P, V]) directParamOp() (paramOp[P], bool) {
 	op := paramOp[P]{get: funcPointer(&f.get), field: f}
 	switch c := any(f.codec).(type) {
 	case scalarCodec[V]:

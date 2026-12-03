@@ -203,7 +203,7 @@ func BenchmarkRowsCodec(b *testing.B) {
 		list := ListType(integer)
 		for _, groups := range []int{1, 8, 32} {
 			for _, fragments := range []int{1, 1024} {
-				fields := make([]OutputField[wideRow], 0, groups*4)
+				fields := make([]ColumnField[wideRow], 0, groups*4)
 				specs := make([]ColumnSpec, 0, groups*4)
 				values := make([]Value, 0, groups*4)
 				for i := 0; i < groups; i++ {

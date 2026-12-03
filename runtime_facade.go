@@ -148,7 +148,7 @@ func (b *Batch) Exec(ctx context.Context, options ...execopt.CompiledOptions) (c
 
 // RunConditional sends a conditional batch as one CQL BATCH request of b.Kind
 // and returns its rows as CASBatchRows, whose Applied reports whether the
-// batch applied. decoder is a cql.CASDecoder decoder, typically the Rows of a
+// batch applied. decoder is a cql.CASRows decoder, typically the Rows of a
 // member's statement; it maps the previous values of the columns it names
 // and skips the rest. To read [applied] alone, pass cql.CASApplied (X is
 // then cql.EmptyRow); Apply does that with nothing to close. A nil decoder

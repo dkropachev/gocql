@@ -161,12 +161,12 @@ page state. Explicit paging is the pages column only.
   result columns. A conditional result reports whether the write applied,
   and the none shape cannot return that. The driver infers the kind on every
   server, and the server may mark it, as ScyllaDB does in prepared metadata:
-  a `cql.CASDecoder` decoder, or an INSERT, UPDATE, DELETE or BATCH whose CQL has
+  a `cql.CASRows` decoder, or an INSERT, UPDATE, DELETE or BATCH whose CQL has
   an `IF` outside literals and comments, is conditional. A statement that can
-  never be conditional, such as a SELECT, decoded with `cql.CASDecoder` is
+  never be conditional, such as a SELECT, decoded with `cql.CASRows` is
   rejected with a `cql.ValidationError` before it is sent. Prepare fails
   when PREPARE metadata, where the server returns it, lacks the leading
-  `[applied]` column a `cql.CASDecoder` decoder needs.
+  `[applied]` column a `cql.CASRows` decoder needs.
   The none column also rejects, before sending, a prepared statement whose
   PREPARE metadata has result columns, or an unprepared statement whose
   first word is SELECT: the none shape reads no rows. That holds at every
@@ -226,7 +226,7 @@ and no options.
     `cql.CASApplied` and closes the rows before it returns, so it leaves no
     handle and keeps no pooled query, and it rejects the same batches.
   - Rows: `Batch.RunConditional` → `CASBatchRows[X]`, the pull form
-    of the many-rows column with the decoder fixed to `cql.CASDecoder`: only a
+    of the many-rows column with the decoder fixed to `cql.CASRows`: only a
     conditional batch returns rows. The response is a single page with no
     continuation, so there is no page state and no `Page`. Like
     `Prepared.Run`'s rows, the rows hold a pooled query until they are
@@ -286,7 +286,7 @@ removes boilerplate from a common call without adding a way to execute.
   take the options form of their row. They are the one-row shape of a
   conditional statement, where `One` would report a row that always exists;
   without them, reading whether a write applied meant declaring a
-  `cql.CASDecoder` decoder on the statement. A statement known not to be
+  `cql.CASRows` decoder on the statement. A statement known not to be
   conditional is rejected before it is sent. `Session.UnpreparedApply` is
   the same shape for the throwaway row and takes its options form, so an
   occasional conditional write, such as a lock or a migration marker, needs

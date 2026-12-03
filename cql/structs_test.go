@@ -22,8 +22,8 @@ type valueMapped struct{ At point }
 
 func (valueMapped) CQLFields() cql.StructFields[valueMapped] {
 	return cql.StructFields[valueMapped]{
-		Params:  []cql.InputField[valueMapped]{cql.Param("at", pointCodec, func(v valueMapped) point { return v.At })},
-		Columns: []cql.OutputField[valueMapped]{cql.Column("at", pointCodec, func(v *valueMapped) *point { return &v.At })},
+		Params:  []cql.ParamField[valueMapped]{cql.Param("at", pointCodec, func(v valueMapped) point { return v.At })},
+		Columns: []cql.ColumnField[valueMapped]{cql.Column("at", pointCodec, func(v *valueMapped) *point { return &v.At })},
 	}
 }
 
@@ -31,8 +31,8 @@ type pointerMapped struct{ At point }
 
 func (*pointerMapped) CQLFields() cql.StructFields[pointerMapped] {
 	return cql.StructFields[pointerMapped]{
-		Params:  []cql.InputField[pointerMapped]{cql.Param("at", pointCodec, func(v pointerMapped) point { return v.At })},
-		Columns: []cql.OutputField[pointerMapped]{cql.Column("at", pointCodec, func(v *pointerMapped) *point { return &v.At })},
+		Params:  []cql.ParamField[pointerMapped]{cql.Param("at", pointCodec, func(v pointerMapped) point { return v.At })},
+		Columns: []cql.ColumnField[pointerMapped]{cql.Column("at", pointCodec, func(v *pointerMapped) *point { return &v.At })},
 	}
 }
 

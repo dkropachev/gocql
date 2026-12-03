@@ -21,7 +21,8 @@ var ErrReleased error = errors.New("gocql: borrowed value has been released")
 // ErrNull reports a CQL NULL read into a destination that cannot hold one,
 // such as a Value accessor, a codec the application chose, as in
 // OneColumn(Int64Codec), OneColumnOf[int64] under NullAsError, or a struct
-// field under NullAsError or a `cql:"name,notnull"` tag; OneColumnOf,
+// field under NullAsError or a `cql:"name,notnull"` tag (which rejects
+// NULL for a field of any type, pointer and Nullable included); OneColumnOf,
 // RowOf and StreamRowOf otherwise read NULL into such a destination as its
 // zero value, as v1 did. A codec CodecOf returns is strict, as every Codec
 // is: decoding a NULL its type cannot hold fails with ErrNull. To tell NULL apart, decode it

@@ -61,13 +61,14 @@ var streamNames = sync.OnceValue(func() map[string]bool {
 // built-in default, or for a struct with neither a record of its fields. A
 // type with a CQLCodec method needs a stream decoder: its codec decodes
 // whole values, not streams. The field resets for a NULL its decoder
-// rejects unless its tag has notnull or nullError is set (NullAsError).
-func (s *streamDeriver) field(typ reflect.Type, tag structmap.FieldTag, nullError bool) (func(string, uintptr) StreamOutputField[erasedBase], error) {
+// rejects unless nullError is set (NullAsError), and fails for any NULL
+// when its tag has notnull.
+func (s *streamDeriver) field(typ reflect.Type, tag structmap.FieldTag, nullError bool) (func(string, uintptr) StreamColumnField[erasedBase], error) {
 	stream, codec, err := s.streamTag(typ, tag)
 	if err != nil {
 		return nil, err
 	}
-	var column func(string, uintptr) StreamOutputField[erasedBase]
+	var column func(string, uintptr) StreamColumnField[erasedBase]
 	if codec != "" {
 		var dec StreamDecoder[erasedBase]
 		if dec, err = s.buffered(typ, codec); err == nil {
@@ -78,10 +79,18 @@ func (s *streamDeriver) field(typ reflect.Type, tag structmap.FieldTag, nullErro
 	} else {
 		column, err = s.resolve(typ, stream)
 	}
-	if err != nil || !nullAsZero(tag, nullError) {
-		return column, err
+	if err != nil {
+		return nil, err
 	}
-	return func(name string, offset uintptr) StreamOutputField[erasedBase] {
+	if tag.NotNull {
+		return func(name string, offset uintptr) StreamColumnField[erasedBase] {
+			return notNullStream(column(name, offset))
+		}, nil
+	}
+	if nullError {
+		return column, nil
+	}
+	return func(name string, offset uintptr) StreamColumnField[erasedBase] {
 		return nullZeroStream(column(name, offset))
 	}, nil
 }
@@ -127,7 +136,7 @@ func checkStreamTag(tag structmap.FieldTag) error {
 	return typeValidation("tag", "stream %q is not a built-in stream decoder; a `stream=` tag names one without its Stream prefix, as stream=TextBytes names cql.StreamTextBytes", tag.Stream)
 }
 
-func (s *streamDeriver) resolve(typ reflect.Type, stream string) (func(string, uintptr) StreamOutputField[erasedBase], error) {
+func (s *streamDeriver) resolve(typ reflect.Type, stream string) (func(string, uintptr) StreamColumnField[erasedBase], error) {
 	if _, ok := s.options[typ]; !ok && stream == "" {
 		if hasCQLCodec(typ) || s.codecDerived(typ) {
 			// A type with a CQLCodec method does not map as its layout:
@@ -182,7 +191,7 @@ func (s *streamDeriver) resolve(typ reflect.Type, stream string) (func(string, u
 // record returns the builder of a struct field of type t that decodes a
 // UDT or a tuple, whichever the column is, or false when t has no mapped
 // field.
-func (s *streamDeriver) record(t reflect.Type) (func(string, uintptr) StreamOutputField[erasedBase], bool, error) {
+func (s *streamDeriver) record(t reflect.Type) (func(string, uintptr) StreamColumnField[erasedBase], bool, error) {
 	dec, ok, err := s.recordValue(t)
 	if !ok || err != nil {
 		return nil, ok, err

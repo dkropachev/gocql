@@ -97,7 +97,7 @@ conditional batch applied, send it with
 `applied, result, err := batch.Apply(ctx)`, which leaves
 nothing to close. To read the rows the server returns, use
 `batch.RunConditional(ctx, decoder)`, which takes a
-`cql.CASDecoder` decoder, such as `prepared.Statement().Rows` of a member's
+`cql.CASRows` decoder, such as `prepared.Statement().Rows` of a member's
 statement, or `cql.CASApplied` for `[applied]` alone (a nil
 decoder is a `cql.ValidationError`), and returns
 `CASBatchRows`. Iterate them with

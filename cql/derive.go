@@ -1538,14 +1538,14 @@ func (c setMapR) clone(dst, src unsafe.Pointer) {
 func (c setMapR) detach(unsafe.Pointer) {}
 
 // rParamOf and rColumnOf build the fields of an rcodec at a struct offset.
-func rParamOf(c rcodec) func(string, uintptr) InputField[*erasedBase] {
-	return func(name string, offset uintptr) InputField[*erasedBase] {
+func rParamOf(c rcodec) func(string, uintptr) ParamField[*erasedBase] {
+	return func(name string, offset uintptr) ParamField[*erasedBase] {
 		return rParam{c: c, loc: fieldLocation{name: name}, offset: offset}
 	}
 }
 
-func rColumnOf(c rcodec) func(string, uintptr) OutputField[erasedBase] {
-	return func(name string, offset uintptr) OutputField[erasedBase] {
+func rColumnOf(c rcodec) func(string, uintptr) ColumnField[erasedBase] {
+	return func(name string, offset uintptr) ColumnField[erasedBase] {
 		return rColumn{c: c, loc: fieldLocation{name: name}, offset: offset}
 	}
 }
@@ -1559,7 +1559,7 @@ type rParam struct {
 }
 
 func (f rParam) location() fieldLocation { return f.loc }
-func (f rParam) compile(typ DataType) (InputField[*erasedBase], error) {
+func (f rParam) compile(typ DataType) (ParamField[*erasedBase], error) {
 	c, err := f.c.compile(typ, encDir)
 	if err != nil {
 		return nil, err
@@ -1582,7 +1582,7 @@ type rColumn struct {
 }
 
 func (f rColumn) location() fieldLocation { return f.loc }
-func (f rColumn) compile(typ DataType) (OutputField[erasedBase], error) {
+func (f rColumn) compile(typ DataType) (ColumnField[erasedBase], error) {
 	c, err := f.c.compile(typ, decDir)
 	if err != nil {
 		return nil, err

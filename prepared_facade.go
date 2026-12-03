@@ -67,7 +67,7 @@ func (p *Prepared[P, R]) Exec(ctx context.Context, value P, options ...execopt.C
 // that of the failed execution. A statement known not to be conditional is
 // rejected with a cql.ValidationError before it is sent; run it with Exec.
 // To read the previous values a failed condition returns, decode the row
-// with One and a cql.CASDecoder decoder. Apply is safe for concurrent use. At
+// with One and a cql.CASRows decoder. Apply is safe for concurrent use. At
 // most one execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) Apply(ctx context.Context, value P, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
 	o, ok := oneOption(options)
@@ -87,7 +87,7 @@ func (p *Prepared[P, R]) Apply(ctx context.Context, value P, options ...execopt.
 // found is therefore always true when One returns no error, whether or not
 // the statement applied: it says the server returned the [applied] row,
 // not that the condition held or that a previous row exists. Decode with
-// cql.CASDecoder and read CASRow.Applied and CASRow.Previous for those.
+// cql.CASRows and read CASRow.Applied and CASRow.Previous for those.
 // One is safe for concurrent use with independent destinations. At most one
 // execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) One(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error) {

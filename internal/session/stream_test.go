@@ -1611,10 +1611,10 @@ func TestStream(t *testing.T) {
 							r.InternalConn.InternalR.(*transport.InternalConnReader).InternalConn = &observedConn{Conn: socket, observe: sample}
 							sample()
 							if work.skip {
-								var skips []cql.StreamOutputField[cql.EmptyRow]
+								var skips []cql.StreamColumnField[cql.EmptyRow]
 								for i := range response.InternalColumns.Len() {
 									column, _ := response.InternalColumns.At(i)
-									skips = append(skips, cql.StreamIgnoreColumn[cql.EmptyRow](column.Name))
+									skips = append(skips, cql.StreamSkipColumn[cql.EmptyRow](column.Name))
 								}
 								plan := codecTestMust(cql.StreamRowWithReset(nil, skips...).Compile(response.InternalColumns))
 								var dst cql.EmptyRow

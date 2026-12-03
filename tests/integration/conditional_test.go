@@ -98,7 +98,7 @@ func TestConditional(t *testing.T) {
 		// type mismatch can fail.
 		type modifiedAsInt struct{ Modified int32 }
 		incompatible := cql.Row(cql.Column("last_modified", cql.Int32Codec, func(r *modifiedAsInt) *int32 { return &r.Modified }))
-		invalid, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASRow[modifiedAsInt]]{CQL: deleteCQL, Params: cql.DynamicParams, Rows: cql.CASDecoder(incompatible)})
+		invalid, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASRow[modifiedAsInt]]{CQL: deleteCQL, Params: cql.DynamicParams, Rows: cql.CASRows(incompatible)})
 		if err == nil {
 			rows, e := invalid.Run(context.Background(), []cql.Value{cql.TextValue(title), revValue, cql.TimestampValue((modified + 10000).Time())})
 			defer rows.Close()
@@ -111,7 +111,7 @@ func TestConditional(t *testing.T) {
 		}
 		runCASBatch := func(batch *gocql.Batch, wantApplied bool, wantRows int) {
 			t.Helper()
-			rows, err := batch.RunConditional(context.Background(), cql.CASDecoder(cql.DynamicRows))
+			rows, err := batch.RunConditional(context.Background(), cql.CASRows(cql.DynamicRows))
 			require.NoError(t, err)
 			defer rows.Close()
 			count := 0
@@ -148,18 +148,18 @@ func TestConditional(t *testing.T) {
 		}
 		cassandraBatch(t, session, seed, execopt.Options{})
 		runCASBatch(conditional, false, 2)
-		// CASDecoder rejects ordinary SELECTs and unconditional batches; the former
+		// CASRows rejects ordinary SELECTs and unconditional batches; the former
 		// MapScanCAS silent false result is replaced by validated result metadata.
-		_, err = session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASRow[cql.DynamicRow]]{CQL: fmt.Sprintf("SELECT revid FROM %s WHERE title=?", table), Params: cql.DynamicParams, Rows: cql.CASDecoder(cql.DynamicRows)})
+		_, err = session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASRow[cql.DynamicRow]]{CQL: fmt.Sprintf("SELECT revid FROM %s WHERE title=?", table), Params: cql.DynamicParams, Rows: cql.CASRows(cql.DynamicRows)})
 		require.Error(t, err)
 		for i := 0; i < 2; i++ {
-			rows, err := seed.RunConditional(context.Background(), cql.CASDecoder(cql.DynamicRows))
+			rows, err := seed.RunConditional(context.Background(), cql.CASRows(cql.DynamicRows))
 			rows.Close()
 			require.Error(t, err)
 		}
 		updateCQL := fmt.Sprintf("UPDATE %s SET last_modified=? WHERE title=? AND revid=? IF last_modified=?", table)
 		updateValues := []cql.Value{cql.TimestampValue((modified + 10000).Time()), cql.TextValue("_foo"), cql.TimeUUIDValue(cql.TimeUUID(cassandraUUID("3e4ad2f1-73a4-11e5-9381-29463d90c3f0"))), cql.TimestampValue((modified + 20000).Time())}
-		badDecoder := cql.CASDecoder(cql.OneColumn(cql.BoolCodec))
+		badDecoder := cql.CASRows(cql.OneColumn(cql.BoolCodec))
 		for _, batch := range []bool{false, true} {
 			if batch {
 				b := &gocql.Batch{Kind: cql.LoggedBatch}
@@ -210,7 +210,7 @@ func TestConditional(t *testing.T) {
 		cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(foo varchar,bar varchar,PRIMARY KEY(foo,bar))", table))
 		stmt := fmt.Sprintf("INSERT INTO %s(foo,bar) VALUES(?,?) IF NOT EXISTS", table)
 		values := []cql.Value{cql.TextValue("baz"), cql.TextValue("baz")}
-		ignored := cql.Row(cql.IgnoreColumn[cql.EmptyRow]("foo"), cql.IgnoreColumn[cql.EmptyRow]("bar"))
+		ignored := cql.Row(cql.SkipColumn[cql.EmptyRow]("foo"), cql.SkipColumn[cql.EmptyRow]("bar"))
 		require.True(t, cassandraReadOne(t, session, cassandraCASPrepared(t, session, stmt, ignored), values, execopt.Options{}).Applied)
 		type result struct{ Text cql.Text }
 		for _, selected := range []string{"foo", "bar"} {
@@ -218,7 +218,7 @@ func TestConditional(t *testing.T) {
 			if selected == "foo" {
 				other = "bar"
 			}
-			decoder := cql.Row(cql.Column(selected, cql.TextViewCodec, func(v *result) *cql.Text { return &v.Text }), cql.IgnoreColumn[result](other))
+			decoder := cql.Row(cql.Column(selected, cql.TextViewCodec, func(v *result) *cql.Text { return &v.Text }), cql.SkipColumn[result](other))
 			got := cassandraReadOne(t, session, cassandraCASPrepared(t, session, stmt, decoder), values, execopt.Options{})
 			require.False(t, got.Applied)
 			require.True(t, got.Previous.Set)
