@@ -50,12 +50,12 @@ func connect(hosts []string) (adapter, error) {
 	builder := config.New(config.ScyllaV4, hosts...).
 		WithPool(config.PerShard{Connections: 1, MaxExcess: cql.Some(0)}).
 		WithDefaults(execopt.Options{
-			Consistency: cql.Some(cql.ConsistencyLocalQuorum),
-			PageTimeout: cql.Some(10 * time.Second),
-			PageSize:    32,
-			Prefetch:    cql.Some(false),
-			Retry:       retry.Safe{MaxAttempts: 1},
-			Routing:     policy,
+			Consistency:   cql.Some(cql.ConsistencyLocalQuorum),
+			PageTimeout:   cql.Some(10 * time.Second),
+			PageSize:      32,
+			Prefetch:      cql.Some(false),
+			RetryPolicy:   retry.Safe{MaxAttempts: 1},
+			RoutingPolicy: policy,
 		}) // no speculation: the default
 	if *metadataRefresh > 0 {
 		builder.WithMetadata(config.Metadata{Refresh: cql.Some(*metadataRefresh)})

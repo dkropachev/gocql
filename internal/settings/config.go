@@ -96,7 +96,7 @@ type Config struct {
 	// TLSFallback lets a node that does not answer TLS be dialed in
 	// plaintext until it has once answered TLS.
 	TLSFallback bool
-	// ChosenSocketOptions are the socket options a setter chose. The others
+	// ChosenSocketOptions are the socket options set to a non-default value. The others
 	// are applied best-effort.
 	ChosenSocketOptions connectivity.SocketOptions
 	// Compression is a public config.Compression value (CompressionNone,

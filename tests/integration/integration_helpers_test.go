@@ -126,7 +126,7 @@ func fixtureDefaultsExcept(o *execopt.Options, skip fixtureParts) {
 		o.ExecutionTimeout = cql.Some(*flagTimeout)
 	}
 	if skip&fixtureRetry == 0 {
-		o.Retry = retry.Safe{MaxAttempts: max(1, *flagRetry+1)}
+		o.RetryPolicy = retry.Safe{MaxAttempts: max(1, *flagRetry+1)}
 	}
 }
 
@@ -376,7 +376,7 @@ func v2ReadOne(ctx context.Context, session *gocql.Session, stmt string, values 
 }
 
 func v2CreateTable(ctx context.Context, session *gocql.Session, stmt string) error {
-	options, err := session.CompileOptions(execopt.Options{Idempotent: cql.Some(true), Retry: retry.Safe{MaxAttempts: 4}})
+	options, err := session.CompileOptions(execopt.Options{Idempotent: cql.Some(true), RetryPolicy: retry.Safe{MaxAttempts: 4}})
 	if err != nil {
 		return err
 	}

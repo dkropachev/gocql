@@ -380,7 +380,7 @@ func (p *Prepared[P, R]) Plan(value P, options ...execopt.CompiledOptions) ([]me
 // Defaults that cannot run the statement make a view whose every call fails
 // before anything is sent, whatever options the call passes: defaults
 // Session.CompileOptions would reject, defaults that are not valid laid over
-// the view's, and defaults whose execopt.Options.Speculation names a policy
+// the view's, and defaults whose execopt.Options.SpeculationPolicy names a policy
 // for a statement that cannot speculate, a conditional one or one that is
 // not idempotent by the defaults' Idempotent, the statement's or the
 // session's. The error is the one Session.CompileOptions returns, or a

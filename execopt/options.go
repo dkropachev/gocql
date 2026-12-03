@@ -10,7 +10,7 @@
 // (config.Builder.WithDefaults, laid over the driver's defaults by
 // this rule), and each Options field that is set overrides the matching
 // default: a cql.Option whose Set
-// is true, a non-nil Retry, Speculation, RoutingPolicy or CQLTraceSampler, a
+// is true, a non-nil RetryPolicy, SpeculationPolicy, RoutingPolicy or CQLTraceSampler, a
 // non-empty CustomPayload, and a non-zero PageSize. A field left
 // unset keeps the session's value, so options never reset a setting they do
 // not name. Idempotent, when set, overrides the statement's
@@ -69,9 +69,11 @@ import (
 // whose Field is the Go name of the field: "Consistency",
 // "SerialConsistency", "ExecutionTimeout", "PageTimeout", "AttemptTimeout",
 // "PageSize", "Now",
-// "Target", "Partition.Table" or "CustomPayload". RoutingPolicy and Speculation fail with their
+// "Target", "Partition.Table" or "CustomPayload". RoutingPolicy and SpeculationPolicy fail with their
 // policy's own cql.ValidationError, such as that of a routing.NewPolicy
-// option or of a retry.FixedSpeculation whose After is not positive.
+// option or of a retry.FixedSpeculation whose After is not positive. A
+// RetryPolicy that implements cql.Validator, such as a retry.Backoff with a
+// negative Min, fails with Field "RetryPolicy".
 type Options struct { //nolint:govet // field order is the reading order of the API spec, not memory layout
 	// Consistency replaces the default consistency level when set.
 	Consistency cql.Option[cql.Consistency]
@@ -195,10 +197,10 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// view, a set Partition replaces the view's whole. Target, when set,
 	// still pins the request.
 	Partition cql.Option[routing.Partition]
-	// Retry replaces the default retry policy, retry.Safe{MaxAttempts: 3}
+	// RetryPolicy replaces the default retry policy, retry.Safe{MaxAttempts: 3}
 	// unless the session's defaults choose another; nil keeps it. Use
 	// retry.NeverRetry{} to disable retries.
-	Retry retry.Policy
+	RetryPolicy retry.Policy
 	// RoutingPolicy replaces the default routing policy for the execution; nil
 	// keeps it. The driver's default is routing.NewPolicy(routing.Options{}),
 	// token-aware and preferring config.Builder.WithLocalDatacenter.
@@ -211,14 +213,14 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// for the session's life. A policy with latency-aware routing learns
 	// from the requests it routes, so compile it once and share it.
 	RoutingPolicy routing.Policy
-	// Speculation replaces the default speculation policy, none unless the
+	// SpeculationPolicy replaces the default speculation policy, none unless the
 	// session's defaults choose one; nil keeps it.
 	// Use retry.NoSpeculation{} to disable speculation. Set it on a
 	// statement with Prepared.With to speculate only that statement's
 	// executions, or per call through Session.CompileOptions. A request
 	// that cannot speculate reports why in cql.Result.SpeculationSkipped;
 	// a Prepared.With view whose statement cannot fails its calls.
-	Speculation retry.SpeculationPolicy
+	SpeculationPolicy retry.SpeculationPolicy
 	// Hooks observe the execution as well as the session's hooks
 	// (config.Builder.WithHooks), joined after them as observe.Join
 	// joins them: each start hook calls the session's first, then this
@@ -327,7 +329,7 @@ type IncrementalLimits struct {
 
 func publicOptions(o implSession.Options) Options {
 	v := Options{
-		Retry: o.Retry, Speculation: o.Speculation, RoutingPolicy: implRouting.PublicPolicy(o.Routing),
+		RetryPolicy: o.Retry, SpeculationPolicy: o.Speculation, RoutingPolicy: implRouting.PublicPolicy(o.Routing),
 		CQLTraceSampler: o.CQLTraceSampler, Hooks: o.Hooks,
 		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout, AttemptTimeout: o.AttemptTimeout,
 		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, Target: o.Target, Partition: o.Partition,

@@ -109,10 +109,10 @@ default. Where zero would be a value of its own, the field is a `cql.Option`:
 reloads, `Heartbeat{Interval: config.Off()}` sends no
 heartbeats (`config.Off()` is `cql.Some(time.Duration(0))`, a set zero),
 `Socket{ResetOnClose: true}` resets connections on close, `Metadata{Mode: metadata.ModeNone}` loads no schema, and
-`Socket{Nagle: cql.Some(true)}` turns Nagle's algorithm on. A `Socket`
-option set to another value than its default is required of a custom dialer's
-connection; an unset one, or one set to its default, such as `Nagle:
-cql.Some(false)`, is applied best-effort. `SchemaChange.Wait` chooses what a schema change waits for before
+`Socket{Nagle: true}` turns Nagle's algorithm on. A `Socket`
+option that differs from its default (`Nagle: true`, a positive `Keepalive`)
+is required of a custom dialer's connection; one at its default, such as
+`Nagle: false`, is applied best-effort. `SchemaChange.Wait` chooses what a schema change waits for before
 it returns: the zero value and default, `config.SchemaChangeWaitRefresh`,
 agreement among the nodes and then a metadata reload, `SchemaChangeWaitAgreement`, agreement alone, or `SchemaChangeWaitNone`, nothing.
 Agreement skips hosts that are down unless `SchemaChange.Hosts`
@@ -122,7 +122,7 @@ its `Field` and the field, such as `Socket.Linger`, in its message.
 ```go
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
 	WithTLS(config.TLS{Config: &tls.Config{MinVersion: tls.VersionTLS13}, Port: 9142}).
-	WithSocket(config.Socket{Keepalive: cql.Some(30 * time.Second)}).
+	WithSocket(config.Socket{Keepalive: 30 * time.Second}).
 	WithMetadata(config.Metadata{Keyspaces: []string{"app"}}).
 	WithStartup(config.Startup{ApplicationName: "billing", ApplicationVersion: "1.4.0"}).
 	Build()
