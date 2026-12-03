@@ -67,15 +67,15 @@ type MetadataIO struct {
 	ServerTimeout    Option[time.Duration]
 }
 
-// SocketOptions records which socket options the user chose with a setter.
-// The driver applies its defaults for the others best-effort: a connection
+// SocketOptions records which socket options the user set to a value other
+// than the default. The driver applies the others best-effort: a connection
 // that does not expose the control keeps the OS's behaviour.
 type SocketOptions uint8
 
 const (
-	// SocketNoDelay is set when Socket.Nagle is set.
+	// SocketNoDelay is set when Socket.Nagle is true.
 	SocketNoDelay SocketOptions = 1 << iota
-	// SocketKeepalive is set when Socket.Keepalive is set.
+	// SocketKeepalive is set when Socket.Keepalive is positive.
 	SocketKeepalive
 )
 
@@ -110,7 +110,7 @@ type Config struct {
 	TLSFallback bool
 	// TLSPort, when not zero, replaces each node's CQL port for TLS dials.
 	TLSPort uint16
-	// ChosenSocketOptions are the socket options a setter chose; a connection
+	// ChosenSocketOptions are the socket options set to a non-default value; a connection
 	// that cannot apply one of them fails to open.
 	ChosenSocketOptions SocketOptions
 }

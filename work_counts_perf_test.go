@@ -149,7 +149,7 @@ func TestWorkCountsPerf(t *testing.T) {
 					observer := new(testObserver)
 					options := execopt.Options{Prefetch: cql.Some(false), Idempotent: cql.Some(true)}
 					if enabled {
-						options.Speculation = speculation{}
+						options.SpeculationPolicy = speculation{}
 					}
 					if mode == "default" {
 						options = execopt.Options{}

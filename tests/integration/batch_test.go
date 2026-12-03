@@ -103,7 +103,7 @@ func TestBatch(t *testing.T) {
 			session := createV2SessionFromConfig(createV2ClusterWithout(fixtureRetry|fixtureConsistency, func(cfg *config.Builder) {
 				// The batch below writes at ONE, so the rows are read back at ALL:
 				// a QUORUM read could miss the one replica that took the write.
-				editDefaults(cfg, func(o *execopt.Options) { o.Retry = retryPolicy; o.Consistency = cql.Some(cql.ConsistencyAll) })
+				editDefaults(cfg, func(o *execopt.Options) { o.RetryPolicy = retryPolicy; o.Consistency = cql.Some(cql.ConsistencyAll) })
 			}), t, false)
 			defer session.Close()
 			table := testTableName(t)
@@ -114,7 +114,7 @@ func TestBatch(t *testing.T) {
 			require.Equal(t, retryPolicy, inherited.InternalProfile.Retry)
 			override := sessionTestRetry{action: retry.Next, maxAttempts: 4}
 			observer := new(sessionTestObserver)
-			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}, Retry: override, CQLTrace: cql.Some(true), Hooks: hooksOf(observer)}
+			options := execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: cql.ConsistencyOne, Set: true}, RetryPolicy: override, CQLTrace: cql.Some(true), Hooks: hooksOf(observer)}
 			resolved, err := resolveOptions(session, options)
 			require.NoError(t, err)
 			require.Equal(t, override, resolved.InternalProfile.Retry)

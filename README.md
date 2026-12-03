@@ -220,7 +220,7 @@ off, such as a stall timeout.
 TLS with a `config.TLS` holding a `crypto/tls` config, authentication with
 `auth.Password`, `auth.PasswordFunc` for rotating credentials, or an
 `auth.Provider`, and
-routing/retry/speculation through the `RoutingPolicy`, `Retry` and `Speculation`
+routing/retry/speculation through the `RoutingPolicy`, `RetryPolicy` and `SpeculationPolicy`
 fields of `execopt.Options`: for the whole session with `WithDefaults`, which
 `Session.Defaults` reads back, and per execution.
 Per-execution settings are written as plain `execopt.Options` values (package

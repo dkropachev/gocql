@@ -117,6 +117,9 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 		p.Prefetch = options.Prefetch.Value
 	}
 	if options.Retry != nil {
+		if err := settings.RetryError("RetryPolicy", options.Retry); err != nil {
+			return InternalResolvedOptions{}, err
+		}
 		p.Retry = options.Retry
 	}
 	switch options.Speculation.(type) {

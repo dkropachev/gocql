@@ -58,12 +58,12 @@ func TestConfigReadBack(t *testing.T) {
 		t.Fatalf("zero Config: defaults %+v, want the driver's %+v", d, built)
 	}
 	cfg := mustBuildConfig(t, New(ScyllaV4, "h").
-		WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7, Retry: retry.NeverRetry{}}))
+		WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7, RetryPolicy: retry.NeverRetry{}}))
 	d := cfg.Defaults()
 	want := execopt.Options{
 		Consistency: cql.Some(cql.ConsistencyQuorum), SerialConsistency: cql.Some(cql.ConsistencyLocalSerial),
 		ExecutionTimeout: cql.Some(time.Duration(0)), PageTimeout: cql.Some(30 * time.Second), AttemptTimeout: cql.Some(time.Duration(0)), PageSize: 7,
-		Prefetch: cql.Some(true), Retry: retry.NeverRetry{}, Speculation: retry.NoSpeculation{},
+		Prefetch: cql.Some(true), RetryPolicy: retry.NeverRetry{}, SpeculationPolicy: retry.NoSpeculation{},
 	}
 	if d.RoutingPolicy == nil {
 		t.Fatal("Defaults() has no routing policy")
@@ -75,7 +75,7 @@ func TestConfigReadBack(t *testing.T) {
 	derived := cfg.Defaults()
 	derived.Consistency = cql.Some(cql.ConsistencyOne)
 	again := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(derived)).Defaults()
-	if again.Consistency != cql.Some(cql.ConsistencyOne) || again.PageSize != 7 || again.Retry != (retry.NeverRetry{}) {
+	if again.Consistency != cql.Some(cql.ConsistencyOne) || again.PageSize != 7 || again.RetryPolicy != (retry.NeverRetry{}) {
 		t.Fatalf("derived defaults did not round-trip: %+v", again)
 	}
 	if cfg.Defaults().Consistency != cql.Some(cql.ConsistencyQuorum) {
@@ -776,13 +776,13 @@ func TestBuilder(t *testing.T) {
 
 	t.Run("DisableMethods", func(t *testing.T) {
 		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithMetadata(Metadata{Refresh: Off()}).WithPreparedCacheSize(cql.Some(0)).WithTimestampGenerator(ServerTimestamps).
-			WithConfigReport(false).WithDiscovery(false).WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitNone}).WithPool(PerShard{ShardAwarePort: cql.Some(false)}).WithSocket(Socket{Nagle: cql.Some(true)})).settings
+			WithConfigReport(false).WithDiscovery(false).WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitNone}).WithPool(PerShard{ShardAwarePort: cql.Some(false)}).WithSocket(Socket{Nagle: true})).settings
 		if c.KeepaliveInterval != 0 || c.Metadata.PeriodicRefresh != 0 || c.PreparedCacheSize != 0 || c.Timestamps.Mode() != implSettings.GeneratedTimestampMode ||
 			c.ReportConfiguration || c.Metadata.InitialDiscovery || c.Metadata.AutomaticAgreement || c.Metadata.RefreshAfterAgreement || c.Pool.AdvancedShardAwareness.Enabled || c.NoDelay {
 			t.Fatalf("a disabling setting left its feature on: %+v", c)
 		}
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{Nagle: cql.Some(true)}).WithSocket(Socket{Nagle: cql.Some(false)})).settings; !c.NoDelay || c.ChosenSocketOptions != implSettings.SocketNoDelay {
-			t.Fatal("Socket.Nagle false did not require TCP_NODELAY")
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{Nagle: true}).WithSocket(Socket{Nagle: false})).settings; !c.NoDelay || c.ChosenSocketOptions != 0 {
+			t.Fatal("Socket.Nagle false did not reset to the TCP_NODELAY default")
 		}
 	})
 
@@ -814,7 +814,7 @@ func TestBuilder(t *testing.T) {
 		s = mustBuildConfig(t, New(ScyllaV4, "h").WithConnectRetry(endpoint.Backoff{MaxAttempts: 3}).
 			WithReconnect(endpoint.ReconnectFunc(func(endpoint.Reconnect) (time.Duration, bool) { return time.Second, true })).
 			WithDialer(secretDialer{token: "t"}).WithResolver(net.DefaultResolver).WithHostFilter(func(metadata.HostSnapshot) bool { return true }).
-			WithSocket(Socket{LocalAddress: netip.MustParseAddr("10.0.0.1"), Nagle: cql.Some(true), Keepalive: cql.Some(15 * time.Second), ResetOnClose: true, ReceiveBuffer: 1024, SendBuffer: 2048})).String()
+			WithSocket(Socket{LocalAddress: netip.MustParseAddr("10.0.0.1"), Nagle: true, Keepalive: 15 * time.Second, ResetOnClose: true, ReceiveBuffer: 1024, SendBuffer: 2048})).String()
 		for _, want := range []string{"connect retry=Backoff{Min:1s Max:32s MaxAttempts:3 jitter} reconnect=endpoint.ReconnectFunc",
 			"dialer=config.secretDialer resolver=*net.Resolver host filter=true",
 			"socket=Socket{LocalAddress:10.0.0.1 Nagle:true Keepalive:15s ResetOnClose:true ReceiveBuffer:1024 SendBuffer:2048}"} {
@@ -826,10 +826,10 @@ func TestBuilder(t *testing.T) {
 		// it waits.
 		s = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithPreparedCacheSize(cql.Some(0)).
 			WithReconnect(endpoint.Backoff{Min: 2 * time.Second, Max: time.Second, NoJitter: true}).
-			WithSocket(Socket{Keepalive: Off(), Linger: 1500 * time.Millisecond}).
+			WithSocket(Socket{Keepalive: 30 * time.Second, Linger: 1500 * time.Millisecond}).
 			WithReadStallTimeout(time.Second)).String()
 		for _, want := range []string{"heartbeat=off", "prepared cache=off", "reconnect=Backoff{Min:2s Max:2s no jitter}",
-			"socket=Socket{Keepalive:off Linger:2s}", "read stall timeout=1s write stall timeout=none"} {
+			"socket=Socket{Keepalive:30s Linger:2s}", "read stall timeout=1s write stall timeout=none"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("String() = %q, want it to contain %q", s, want)
 			}
@@ -911,7 +911,7 @@ func TestBuilder(t *testing.T) {
 		addr := netip.MustParseAddr("192.0.2.7")
 		c := mustBuildConfig(t, New(ScyllaV4, "h").
 			WithLimits(Limits{MaxFrameBytes: 1 << 20, MaxDecompressedBytes: 2 << 20, MaxMetadataDepth: 32, MaxPagingStates: 100, MaxPagingStateBytes: 4096, MaxRequestsPerConnection: 128, MaxOrphanedStreams: 3}).
-			WithSocket(Socket{LocalAddress: addr, Keepalive: cql.Some(15 * time.Second), ReceiveBuffer: 1024, SendBuffer: 2048, Linger: 2 * time.Second}).
+			WithSocket(Socket{LocalAddress: addr, Keepalive: 15 * time.Second, ReceiveBuffer: 1024, SendBuffer: 2048, Linger: 2 * time.Second}).
 			WithDNSTimeout(3*time.Second)).settings
 		for name, ok := range map[string]bool{
 			"WithLimits MaxFrameBytes":        c.Limits.MaxFrameBytes == 1<<20,
@@ -945,7 +945,7 @@ func TestBuilder(t *testing.T) {
 			t.Errorf("Socket.ResetOnClose = %+v, want a chosen zero linger", c.Linger)
 		}
 		// Each WithSocket replaces the whole setting.
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{Keepalive: cql.Some(time.Second), ReceiveBuffer: 9}).WithSocket(Socket{})).settings; c.SocketKeepalive != 0 || c.ReceiveBuffer != 0 || c.ChosenSocketOptions != 0 {
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{Keepalive: time.Second, ReceiveBuffer: 9}).WithSocket(Socket{})).settings; c.SocketKeepalive != 0 || c.ReceiveBuffer != 0 || c.ChosenSocketOptions != 0 {
 			t.Errorf("the zero Socket kept earlier choices: %+v", c)
 		}
 		// Units the server or the socket count in round up.
@@ -980,7 +980,7 @@ func TestBuilder(t *testing.T) {
 			"MaxPagingStateBytesNegative":        {New(ScyllaV4, "h").WithLimits(Limits{MaxPagingStateBytes: -1}), "WithLimits", "MaxPagingStateBytes must not be negative"},
 			"DNSTimeoutNegative":                 {New(ScyllaV4, "h").WithDNSTimeout(-time.Second), "WithDNSTimeout", "negative"},
 			"ConnectTimeoutNegative":             {New(ScyllaV4, "h").WithConnectTimeout(-time.Second), "WithConnectTimeout", "negative"},
-			"TCPKeepaliveNegative":               {New(ScyllaV4, "h").WithSocket(Socket{Keepalive: cql.Some(-time.Second)}), "WithSocket", "Socket.Keepalive must not be negative"},
+			"TCPKeepaliveNegative":               {New(ScyllaV4, "h").WithSocket(Socket{Keepalive: -time.Second}), "WithSocket", "Socket.Keepalive must not be negative"},
 			"ReceiveBufferNegative":              {New(ScyllaV4, "h").WithSocket(Socket{ReceiveBuffer: -1}), "WithSocket", "Socket.ReceiveBuffer must not be negative"},
 			"SendBufferNegative":                 {New(ScyllaV4, "h").WithSocket(Socket{SendBuffer: -1}), "WithSocket", "Socket.SendBuffer must not be negative"},
 			"LingerNegative":                     {New(ScyllaV4, "h").WithSocket(Socket{Linger: -time.Second}), "WithSocket", "Socket.Linger must be from 0 to"},
@@ -1015,6 +1015,8 @@ func TestBuilder(t *testing.T) {
 			"DefaultsPageTimeout":                {New(ScyllaV4, "h").WithDefaults(execopt.Options{PageTimeout: cql.Some(-time.Second)}), "WithDefaults.PageTimeout", "negative"},
 			"DefaultsPageSizeOverInt32":          {New(ScyllaV4, "h").WithDefaults(execopt.Options{PageSize: pageSizeOverInt32()}), "WithDefaults.PageSize", "got"},
 			"DefaultsConsistency":                {New(ScyllaV4, "h").WithDefaults(execopt.Options{Consistency: cql.Some(cql.Consistency(99))}), "WithDefaults.Consistency", "unknown"},
+			"DefaultsRetryBackoffMin":            {New(ScyllaV4, "h").WithDefaults(execopt.Options{RetryPolicy: retry.Backoff{Min: -time.Second}}), "WithDefaults.RetryPolicy", "Backoff.Min must not be negative"},
+			"DefaultsRetryBackoffMax":            {New(ScyllaV4, "h").WithDefaults(execopt.Options{RetryPolicy: &retry.Backoff{Max: -time.Second}}), "WithDefaults.RetryPolicy", "Backoff.Max must not be negative"},
 			"DefaultsSerialConsistency":          {New(ScyllaV4, "h").WithDefaults(execopt.Options{SerialConsistency: cql.Some(cql.ConsistencyQuorum)}), "WithDefaults.SerialConsistency", "SERIAL"},
 		} {
 			t.Run(name, func(t *testing.T) {
@@ -1033,7 +1035,7 @@ func TestBuilder(t *testing.T) {
 		c := mustBuildConfig(t, New(ScyllaV4, "h").WithReconnect(declineReconnect{}).WithReconnect(nil).
 			WithConviction(endpoint.SimpleConvictionPolicy{}).WithConviction(nil).
 			WithDialer(secretDialer{}).WithDialer(nil).
-			WithDefaults(execopt.Options{Retry: retry.NeverRetry{}, RoutingPolicy: routing.SingleTarget(metadata.Target{})}).WithDefaults(execopt.Options{})).settings
+			WithDefaults(execopt.Options{RetryPolicy: retry.NeverRetry{}, RoutingPolicy: routing.SingleTarget(metadata.Target{})}).WithDefaults(execopt.Options{})).settings
 		if !implSettings.IsDefaultReconnect(c.Reconnect) || c.Conviction != nil || c.Dialer != nil {
 			t.Fatalf("nil did not restore the default: reconnect %T, conviction %T, dialer %T", c.Reconnect, c.Conviction, c.Dialer)
 		}
@@ -1112,11 +1114,11 @@ func TestBuilder(t *testing.T) {
 			&retry.FixedSpeculation{},
 		} {
 			var invalid *cql.ValidationError
-			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{Speculation: policy}).Build(); !errors.As(err, &invalid) || invalid.Field != "FixedSpeculation.After" {
+			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{SpeculationPolicy: policy}).Build(); !errors.As(err, &invalid) || invalid.Field != "FixedSpeculation.After" {
 				t.Errorf("Builder.Build with %#v = %v, want a cql.ValidationError of FixedSpeculation.After", policy, err)
 			}
 		}
-		if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{Speculation: retry.FixedSpeculation{After: time.Nanosecond}}).Build(); err != nil {
+		if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{SpeculationPolicy: retry.FixedSpeculation{After: time.Nanosecond}}).Build(); err != nil {
 			t.Errorf("a positive After: %v", err)
 		}
 	})
@@ -1206,16 +1208,16 @@ func TestBuilder(t *testing.T) {
 
 	t.Run("DefaultsStoreValues", func(t *testing.T) {
 		speculation := fixedSpeculation{delay: 50 * time.Millisecond}
-		cfg := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(execopt.Options{PageTimeout: cql.Some(2 * time.Second), Speculation: speculation}))
+		cfg := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(execopt.Options{PageTimeout: cql.Some(2 * time.Second), SpeculationPolicy: speculation}))
 		d := cfg.Defaults()
-		if d.PageTimeout != cql.Some(2*time.Second) || d.Speculation != retry.SpeculationPolicy(speculation) {
+		if d.PageTimeout != cql.Some(2*time.Second) || d.SpeculationPolicy != retry.SpeculationPolicy(speculation) {
 			t.Fatalf("defaults = %+v", d)
 		}
-		if delay, ok := d.Speculation.Delay(retry.Speculation{AttemptsStarted: 1}); !ok || delay != 50*time.Millisecond {
+		if delay, ok := d.SpeculationPolicy.Delay(retry.Speculation{AttemptsStarted: 1}); !ok || delay != 50*time.Millisecond {
 			t.Fatalf("Speculation.Delay = %v, %v", delay, ok)
 		}
-		off := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(execopt.Options{Speculation: retry.NoSpeculation{}}))
-		if off.settings.DefaultProfile.Speculation != nil || off.Defaults().Speculation != (retry.NoSpeculation{}) {
+		off := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(execopt.Options{SpeculationPolicy: retry.NoSpeculation{}}))
+		if off.settings.DefaultProfile.Speculation != nil || off.Defaults().SpeculationPolicy != (retry.NoSpeculation{}) {
 			t.Fatalf("retry.NoSpeculation{} kept %v", off.settings.DefaultProfile.Speculation)
 		}
 		plain := mustBuildConfig(t, New(ScyllaV4, "h"))

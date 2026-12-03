@@ -269,11 +269,11 @@ package config
 	const config.SnappyCompression config.Compression = 2
 	type config.Socket struct
 		config.Socket field LocalAddress net/netip.Addr
-		config.Socket field Keepalive cql.Option[time.Duration]
+		config.Socket field Keepalive time.Duration
 		config.Socket field Linger time.Duration
 		config.Socket field ReceiveBuffer int
 		config.Socket field SendBuffer int
-		config.Socket field Nagle cql.Option[bool]
+		config.Socket field Nagle bool
 		config.Socket field ResetOnClose bool
 	type config.Startup struct
 		config.Startup field ApplicationName string
@@ -1559,9 +1559,9 @@ package execopt
 		execopt.Options field CustomPayload []cql.PayloadEntry
 		execopt.Options field Target cql.Option[metadata.Target]
 		execopt.Options field Partition cql.Option[routing.Partition]
-		execopt.Options field Retry retry.Policy
+		execopt.Options field RetryPolicy retry.Policy
 		execopt.Options field RoutingPolicy routing.Policy
-		execopt.Options field Speculation retry.SpeculationPolicy
+		execopt.Options field SpeculationPolicy retry.SpeculationPolicy
 		execopt.Options field Hooks observe.Hooks
 		execopt.Options field SessionHooks cql.Option[bool]
 	type execopt.StreamOptions struct
@@ -2074,6 +2074,7 @@ package retry
 		retry.Backoff field Max time.Duration
 		retry.Backoff field NoJitter bool
 		retry.Backoff method (T) Decide(a retry.Attempt) retry.Decision
+		retry.Backoff method (T) Validate() error
 	type retry.Decision struct
 		retry.Decision field Delay time.Duration
 		retry.Decision field Action retry.Action

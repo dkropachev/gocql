@@ -430,7 +430,7 @@ func (p *Prepared[P, R]) DefaultsError() error {
 }
 
 // viewSpeculationError returns the cql.ValidationError of defaults whose
-// execopt.Options.Speculation names a policy for a statement of kind that cannot
+// execopt.Options.SpeculationPolicy names a policy for a statement of kind that cannot
 // speculate: a conditional statement, or one not idempotent by the defaults'
 // Idempotent, else the statement's, else the profile's. Speculation that
 // comes from a profile is not checked: a profile serves many statements, and

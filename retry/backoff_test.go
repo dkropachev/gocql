@@ -4,6 +4,7 @@
 package retry_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -94,3 +95,33 @@ func TestBackoff(t *testing.T) {
 		}
 	})
 }
+
+// TestBackoffValidate checks that a negative delay is rejected, not replaced
+// by the default, and that the zero Backoff and a positive one are valid.
+func TestBackoffValidate(t *testing.T) {
+	for name, b := range map[string]retry.Backoff{
+		"Min":   {Min: -time.Millisecond},
+		"Max":   {Max: -time.Millisecond},
+		"Inner": {Policy: invalidPolicy{}},
+	} {
+		if err := b.Validate(); err == nil {
+			t.Errorf("%s: Validate() = nil, want an error", name)
+		}
+	}
+	for name, b := range map[string]retry.Backoff{
+		"zero":     {},
+		"positive": {Min: time.Millisecond, Max: time.Second},
+		"max<min":  {Min: time.Second, Max: time.Millisecond},
+	} {
+		if err := b.Validate(); err != nil {
+			t.Errorf("%s: Validate() = %v, want nil", name, err)
+		}
+	}
+}
+
+// invalidPolicy is a retry.Policy that rejects itself.
+type invalidPolicy struct{ retry.Safe }
+
+func (invalidPolicy) Validate() error { return errInvalidPolicy }
+
+var errInvalidPolicy = errors.New("invalid policy")

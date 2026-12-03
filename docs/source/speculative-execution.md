@@ -2,7 +2,7 @@
 
 Speculation starts another attempt of a request on the next host of its plan
 when the first one is slow, and returns whichever answers first. It is off by
-default. Set the `Speculation` of the session's execution defaults
+default. Set the `SpeculationPolicy` of the session's execution defaults
 (`config.Builder.WithDefaults`) to a `retry.SpeculationPolicy`;
 `retry.NoSpeculation{}` turns it off. `Delay` receives a
 `retry.Speculation` and returns how long to wait before starting another
@@ -47,11 +47,11 @@ speculation := retry.SpeculationPolicyFunc(func(s retry.Speculation) (time.Durat
 	return delay, true
 })
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
-	WithDefaults(execopt.Options{Speculation: speculation}).
+	WithDefaults(execopt.Options{SpeculationPolicy: speculation}).
 	Build()
 ```
 
-`execopt.Options.Speculation` replaces the default policy for the executions
+`execopt.Options.SpeculationPolicy` replaces the default policy for the executions
 that carry it, nil keeps the default, and `retry.NoSpeculation{}` turns
 speculation off. To speculate only some statements, leave the defaults without
 a policy and set one on those statements; to exempt a few, do the opposite:
@@ -61,12 +61,12 @@ var speculation retry.SpeculationPolicy
 var lookups, reports *gocql.Prepared[int32, string]
 -->
 ```go
-lookups = lookups.With(execopt.Options{Speculation: speculation}) // every execution of lookups speculates
+lookups = lookups.With(execopt.Options{SpeculationPolicy: speculation}) // every execution of lookups speculates
 if err := lookups.Err(); err != nil {
 	return err // the statement cannot speculate, or the options are invalid
 }
 
-reports = reports.With(execopt.Options{Speculation: retry.NoSpeculation{}}) // executions of reports never speculate
+reports = reports.With(execopt.Options{SpeculationPolicy: retry.NoSpeculation{}}) // executions of reports never speculate
 if err := reports.Err(); err != nil {
 	return err
 }
@@ -94,7 +94,7 @@ speculate or prefetch, whatever their options say.
 A request whose policy is set but that cannot speculate says why in
 `cql.Result.SpeculationSkipped`, on success and in `ExecutionError.Result`:
 `cql.SpeculationSkippedConditional` or `cql.SpeculationSkippedNotIdempotent`.
-A `Prepared.With` view whose `execopt.Options.Speculation` names a policy for a
+A `Prepared.With` view whose `execopt.Options.SpeculationPolicy` names a policy for a
 statement that cannot speculate, by the view's own options, the statement and
 the session's defaults, is a mistake found once: every call of the view, and its
 `Worker`, fails with a `cql.ValidationError` before sending. Speculation that

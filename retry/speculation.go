@@ -32,7 +32,7 @@ type SpeculationPolicyFunc func(Speculation) (time.Duration, bool)
 // Delay calls f.
 func (f SpeculationPolicyFunc) Delay(s Speculation) (time.Duration, bool) { return f(s) }
 
-// NoSpeculation starts no additional attempts. Set execopt.Options.Speculation
+// NoSpeculation starts no additional attempts. Set execopt.Options.SpeculationPolicy
 // to NoSpeculation{} to disable speculation for an execution while nil
 // inherits the session's policy.
 //
@@ -47,7 +47,7 @@ func (NoSpeculation) Delay(Speculation) (time.Duration, bool) { return 0, false 
 // SimpleSpeculativeExecution did with NumAttempts = MaxAttempts-1 and
 // TimeoutDelay = After. A MaxAttempts of zero or less means two.
 //
-// After must be positive. An execopt.Options.Speculation, of a call or of
+// After must be positive. An execopt.Options.SpeculationPolicy, of a call or of
 // the session's defaults (config.Builder.WithDefaults), that holds a FixedSpeculation, or a
 // pointer to one, whose After is zero or negative fails validation with a
 // cql.ValidationError of Field "FixedSpeculation.After". A zero After would start every

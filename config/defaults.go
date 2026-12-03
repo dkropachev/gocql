@@ -134,18 +134,18 @@ func defaultsProfile(o execopt.Options) (implSettings.Profile, error) {
 	if v, ok := o.Prefetch.Get(); ok {
 		p.Prefetch = prefetchPages(v)
 	}
-	if o.Retry != nil {
-		p.Retry = o.Retry
+	if o.RetryPolicy != nil {
+		p.Retry = o.RetryPolicy
 	}
 	if o.RoutingPolicy != nil {
 		p.Routing = implRouting.EngineOf(o.RoutingPolicy)
 	}
-	switch o.Speculation.(type) {
+	switch o.SpeculationPolicy.(type) {
 	case nil:
 	case retry.NoSpeculation, *retry.NoSpeculation:
 		p.Speculation = nil
 	default:
-		p.Speculation = o.Speculation
+		p.Speculation = o.SpeculationPolicy
 	}
 	if o.CQLTraceSampler != nil {
 		p.CQLTraceSampler = o.CQLTraceSampler
@@ -165,16 +165,16 @@ func defaultsOf(p *implSettings.Profile) execopt.Options {
 		AttemptTimeout:    cql.Some(p.AttemptTimeout),
 		PageSize:          int(p.PageSize),
 		Prefetch:          cql.Some(p.Prefetch != 0),
-		Retry:             p.Retry,
+		RetryPolicy:       p.Retry,
 		RoutingPolicy:     implRouting.PublicPolicy(p.Routing),
-		Speculation:       p.Speculation,
+		SpeculationPolicy: p.Speculation,
 		CQLTraceSampler:   p.CQLTraceSampler,
 	}
-	if o.Retry == nil {
-		o.Retry = retry.NeverRetry{}
+	if o.RetryPolicy == nil {
+		o.RetryPolicy = retry.NeverRetry{}
 	}
-	if o.Speculation == nil {
-		o.Speculation = retry.NoSpeculation{}
+	if o.SpeculationPolicy == nil {
+		o.SpeculationPolicy = retry.NoSpeculation{}
 	}
 	return o
 }
