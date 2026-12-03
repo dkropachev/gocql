@@ -242,7 +242,7 @@ func TestFilterHosts(t *testing.T) {
 	m := mustSnapshot(t, cluster())
 	notHost3 := func(_ *metadata.Snapshot, h metadata.HostSnapshot) bool { return h.HostID[15] != 3 }
 	p := routing.FilterHosts(routing.PlanFunc(func(routing.Info, *metadata.Snapshot) routing.Plan { return routing.HostPlan(m) }), notHost3)
-	routes, err := routing.PlanFor(p, info, m)
+	routes, err := routing.RoutesFor(p, info, m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestFilterHosts(t *testing.T) {
 	}
 	// keep rejects every host the wrapped policy uses: Validate fails, so
 	// the policy cannot silently route nowhere.
-	if routes, err := routing.PlanFor(none, info, m); !isField(err, "FilterHosts") || len(routes) != 0 {
+	if routes, err := routing.RoutesFor(none, info, m); !isField(err, "FilterHosts") || len(routes) != 0 {
 		t.Fatalf("FilterHosts of a rejected SingleTarget = %v, %v; want a FilterHosts ValidationError", routes, err)
 	}
 	// The built-in policy's Pick goes to a replica; one keep rejects sends
@@ -277,13 +277,13 @@ func TestFilterHosts(t *testing.T) {
 		if r, ok := builtin.Pick(info, m); ok && r.HostID()[15] == 3 {
 			t.Fatal("Pick routed to a host keep rejects")
 		}
-		routes, err := routing.PlanFor(builtin, info, m)
+		routes, err := routing.RoutesFor(builtin, info, m)
 		if err != nil || len(routes) == 0 || slices.Contains(hostIDs(routes), cql.UUID{15: 3}) {
 			t.Fatalf("built-in plan = %v, %v", hostIDs(routes), err)
 		}
 	}
 	bad := routing.FilterHosts(routing.NewPolicy(routing.Options{Datacenter: "missing"}), notHost3)
-	if _, err := routing.PlanFor(bad, info, m); err == nil {
+	if _, err := routing.RoutesFor(bad, info, m); err == nil {
 		t.Fatal("FilterHosts dropped the wrapped policy's validation")
 	}
 	// keep gets the snapshot, whose locality it may read: a keep of the
@@ -296,7 +296,7 @@ func TestFilterHosts(t *testing.T) {
 		return h.Datacenter == dc
 	}
 	all := routing.FilterHosts(routing.PlanFunc(func(_ routing.Info, m *metadata.Snapshot) routing.Plan { return routing.HostPlan(m) }), inLocal)
-	routes, err = routing.PlanFor(all, info, local)
+	routes, err = routing.RoutesFor(all, info, local)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,25 +330,25 @@ func TestBuiltinUsesLocality(t *testing.T) {
 	}
 }
 
-// TestPlanFor checks that routing.PlanFor puts the picked route first and
+// TestRoutesFor checks that routing.RoutesFor puts the picked route first and
 // returns each route once, and rejects a nil policy.
-func TestPlanFor(t *testing.T) {
+func TestRoutesFor(t *testing.T) {
 	m := mustSnapshot(t, cluster())
 	p := routing.Concat(routing.SingleTarget(metadata.Target{HostID: cql.UUID{15: 2}}), routing.PlanFunc(func(routing.Info, *metadata.Snapshot) routing.Plan { return routing.HostPlan(m) }))
-	got, err := routing.PlanFor(p, info, m)
+	got, err := routing.RoutesFor(p, info, m)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ids := hostIDs(got); len(ids) != 4 || ids[0] != (cql.UUID{15: 2}) {
-		t.Fatalf("PlanFor = %v, want host 2 first, each host once", ids)
+		t.Fatalf("RoutesFor = %v, want host 2 first, each host once", ids)
 	}
 	pinned := info
 	pinned.Target = cql.Some(metadata.Target{HostID: cql.UUID{15: 4}})
-	if routes, err := routing.PlanFor(p, pinned, m); err != nil || len(routes) == 0 || routes[0].HostID() != (cql.UUID{15: 4}) {
-		t.Fatalf("pinned PlanFor = %v, %v", routes, err)
+	if routes, err := routing.RoutesFor(p, pinned, m); err != nil || len(routes) == 0 || routes[0].HostID() != (cql.UUID{15: 4}) {
+		t.Fatalf("pinned RoutesFor = %v, %v", routes, err)
 	}
-	if _, err := routing.PlanFor(nil, info, m); err == nil {
-		t.Fatal("PlanFor of a nil policy succeeded")
+	if _, err := routing.RoutesFor(nil, info, m); err == nil {
+		t.Fatal("RoutesFor of a nil policy succeeded")
 	}
 }
 
@@ -979,8 +979,8 @@ func TestHostPlanRotates(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			for range 50 {
-				if routes, err := routing.PlanFor(policy, info, m); err != nil || !isRotation(hostIDs(routes), hosts) {
-					t.Errorf("concurrent PlanFor = %v, %v", hostIDs(routes), err)
+				if routes, err := routing.RoutesFor(policy, info, m); err != nil || !isRotation(hostIDs(routes), hosts) {
+					t.Errorf("concurrent RoutesFor = %v, %v", hostIDs(routes), err)
 					return
 				}
 			}
@@ -997,7 +997,7 @@ func TestHostPlanRotates(t *testing.T) {
 
 // TestCombinedNilArguments checks that FilterHosts, Prefer and Concat given
 // a nil policy or function, directly or in a combinator they wrap, fail
-// Validate, and so PlanFor, with a cql.ValidationError naming the
+// Validate, and so RoutesFor, with a cql.ValidationError naming the
 // combinator instead of panicking in Pick.
 func TestCombinedNilArguments(t *testing.T) {
 	m := mustSnapshot(t, cluster())
@@ -1036,18 +1036,18 @@ func TestCombinedNilArguments(t *testing.T) {
 		if err := test.policy.(routing.Validator).Validate(m); !errors.As(err, &invalid) || invalid.Field != test.field {
 			t.Errorf("%s: Validate = %v, want a cql.ValidationError of %s", test.name, err, test.field)
 		}
-		if _, err := routing.PlanFor(test.policy, info, m); !errors.As(err, &invalid) {
-			t.Errorf("%s: PlanFor = %v, want a cql.ValidationError", test.name, err)
+		if _, err := routing.RoutesFor(test.policy, info, m); !errors.As(err, &invalid) {
+			t.Errorf("%s: RoutesFor = %v, want a cql.ValidationError", test.name, err)
 		}
 	}
 	if err := routing.Concat(builtin, routing.Prefer(builtin, metadata.Route.Usable)).(routing.Validator).Validate(m); err != nil {
 		t.Fatalf("Validate without nil arguments: %v", err)
 	}
 	// A wrapper that overrides Validate still has the wrapped policy's
-	// configuration error, which PlanFor reports, as the session does.
+	// configuration error, which RoutesFor reports, as the session does.
 	var invalid *cql.ValidationError
-	if _, err := routing.PlanFor(ownValidate{Forward: routing.Forward{Policy: badOptions}}, info, m); !errors.As(err, &invalid) || invalid.Field != "Options.Remote.MaxHostsPerDC" {
-		t.Fatalf("PlanFor of a wrapper overriding Validate = %v, want a cql.ValidationError of Options.Remote.MaxHostsPerDC", err)
+	if _, err := routing.RoutesFor(ownValidate{Forward: routing.Forward{Policy: badOptions}}, info, m); !errors.As(err, &invalid) || invalid.Field != "Options.Remote.MaxHostsPerDC" {
+		t.Fatalf("RoutesFor of a wrapper overriding Validate = %v, want a cql.ValidationError of Options.Remote.MaxHostsPerDC", err)
 	}
 	// A policy that fails against the snapshot, not by its configuration,
 	// is still covered by another policy of a Concat.
@@ -1075,8 +1075,8 @@ func TestFilterHostsRejectingEveryHost(t *testing.T) {
 		return h.Datacenter != dc
 	}
 	p := routing.FilterHosts(routing.NewPolicy(routing.Options{}), notLocal)
-	if routes, err := routing.PlanFor(p, info, m); !isField(err, "FilterHosts") || len(routes) != 0 {
-		t.Fatalf("PlanFor of a FilterHosts rejecting every local host = %v, %v; want a FilterHosts ValidationError", routes, err)
+	if routes, err := routing.RoutesFor(p, info, m); !isField(err, "FilterHosts") || len(routes) != 0 {
+		t.Fatalf("RoutesFor of a FilterHosts rejecting every local host = %v, %v; want a FilterHosts ValidationError", routes, err)
 	}
 	// With remote hosts allowed, keep leaves the other datacenter's.
 	remote := routing.FilterHosts(routing.NewPolicy(routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}}), notLocal)

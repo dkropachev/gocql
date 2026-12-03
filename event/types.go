@@ -185,6 +185,10 @@ const (
 // Event is one cluster change delivered to a Subscription.
 //
 // The driver fills it; its zero value is empty, of KindUnknown.
+//
+// Kind is the discriminator: read it first, since it says which of the other
+// fields are set. It is declared late only because a smaller field order
+// keeps Event at its smallest size.
 type Event struct {
 	// Node is the node of a Topology, Status or Pool event, or the new
 	// control host of a Control event, as the metadata snapshot holds it:

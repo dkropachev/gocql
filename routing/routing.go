@@ -14,11 +14,11 @@
 // of a token's replicas; ReplicaRoutes and RouteTo give it routes, and
 // ConcatPlans, FilterPlan and Routes work on plans. A policy that wraps
 // another one embeds Forward to keep the wrapped policy's validation,
-// learning and host selection. PlanFor returns the routes a session tries
+// learning and host selection. RoutesFor returns the routes a session tries
 // for a request under a policy. In a program that links no session,
 // such as the tests of a policy library that do not import routingtest, the
 // built-in policies find no route and fail validation, those functions
-// return no routes, and PlanFor fails.
+// return no routes, and RoutesFor fails.
 package routing
 
 import (
@@ -307,7 +307,7 @@ func RouteTo(snapshot *metadata.Snapshot, target metadata.Target) (metadata.Rout
 	return r.WithShardID(shard), true
 }
 
-// PlanFor returns the routes a session would try, in order, for the request
+// RoutesFor returns the routes a session would try, in order, for the request
 // info describes under p over snapshot, as the session builds the plan: p's
 // Validate first, when p implements Validator and info pins no host, then
 // the route p.Pick gives, then the routes of p.Fallback without that one,
@@ -319,9 +319,9 @@ func RouteTo(snapshot *metadata.Snapshot, target metadata.Target) (metadata.Rout
 // tests, diagnostics and tools that show where a request goes, not a
 // request's hot path; to learn a token's replicas, call
 // metadata.Snapshot.Replicas.
-func PlanFor(p Policy, info Info, snapshot *metadata.Snapshot) ([]metadata.Route, error) {
+func RoutesFor(p Policy, info Info, snapshot *metadata.Snapshot) ([]metadata.Route, error) {
 	if p == nil {
-		return nil, &cql.ValidationError{Field: "PlanFor.p", Err: errors.New("nil routing.Policy")}
+		return nil, &cql.ValidationError{Field: "RoutesFor.p", Err: errors.New("nil routing.Policy")}
 	}
 	plan, ok := link.Lookup[func(Policy, Info, *metadata.Snapshot) ([]metadata.Route, error)](link.PlanRoutes)
 	if !ok {

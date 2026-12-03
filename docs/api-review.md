@@ -1990,3 +1990,11 @@ earlier pass and give the new argument.
 | No program showed the whole path from an empty cluster to a read. | `examples/quickstart` (a `-hosts` flag) creates a keyspace and table with `UnpreparedCommand`, prepares an insert and selects with `ParamsOf`, `RowOf` and `OneParamOf`, and runs `Exec`, `One`, `Each` and `All` before `Close` and `Wait`; the README and the quick start link it first. It builds with `go build ./...`: the module has no separate `examples` module. |
 | `Prepared` and `Session.Prepare` had no godoc example. | `ExampleSession_Prepare`, `ExamplePrepared_One`, `ExamplePrepared_All` and `ExamplePrepared_Exec` compile against the cluster-free API and have no `// Output`. |
 | The package doc opened with prose about `Connect` and listed no packages. | It opens with a short snippet, checked by `TestDocSnippets`, and a table of the packages with the note that most programs import `gocql`, `config` and `cql`. No exported symbol changed, so `testdata/api.txt` is unchanged. |
+
+## Twenty-second review pass (2026-12-03): leftovers
+
+| Finding | Change |
+|---|---|
+| `Prepared.ReadPage` named its row count `n`, where `RunPage` and `Worker.RunPage` name theirs `pageSize`. | Renamed `pageSize`, in the facade, the internal implementation and the guides. A count out of range is a `ValidationError` whose `Field` is `"pageSize"` (was `"n"`). The doc says `pageSize` must be positive, unlike `RunPage`'s zero. `Worker` and `PreparedStream` have no `ReadPage`. |
+| `routing.PlanFor` returned `[]metadata.Route`, though the `*Plan` builders (`HostPlan`, `ReplicaPlan`, `RouteTo`) return a `routing.Plan`. **Breaking.** | Renamed `routing.RoutesFor`, beside `ReplicaRoutes`; the `ValidationError` field is `"RoutesFor.p"`. The `Prepared.Plan` doc, the load balancing guide, package layout, API spec and tests follow. |
+| `event.Event` declares `Kind`, its discriminator, late. | Not moved: putting `Kind` first adds padding that `fieldalignment` rejects (288 bytes against 280). The `Event` doc names `Kind` as the discriminator instead. `Incomplete` already sits beside `Kind` after `Generation`, as the smallest layout needs. |

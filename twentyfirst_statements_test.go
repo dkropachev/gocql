@@ -285,7 +285,7 @@ func TestReadPage(t *testing.T) {
 	}
 	for _, n := range []int{0, -1, cql.Unpaged + 1} {
 		var verr *cql.ValidationError
-		if _, st, _, err := f.p.ReadPage(f.ctx, gridKey, next, n); !errors.As(err, &verr) || verr.Field != "n" || !st.Equal(next) {
+		if _, st, _, err := f.p.ReadPage(f.ctx, gridKey, next, n); !errors.As(err, &verr) || verr.Field != "pageSize" || !st.Equal(next) {
 			t.Fatalf("ReadPage(n=%d) = %v, %v", n, st, err)
 		}
 	}
