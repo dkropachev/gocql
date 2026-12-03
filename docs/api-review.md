@@ -2035,3 +2035,10 @@ earlier pass and give the new argument.
 | Finding | Change |
 |---|---|
 | Five review cycles on #182 (Kind strings, `Socket.Keepalive` and `Nagle` as plain values, `retry.Backoff` validation, `RetryPolicy` and `SpeculationPolicy`) found the docs, API baselines and the real-dial socket behavior correct. Its tests left four claims unchecked: a negative `Socket.Keepalive` failing Build, a negative `retry.Backoff` in `WithDefaults` (also behind a pointer or nested), a nil `*retry.Backoff` being accepted, and `Prepared.With` reporting a negative `Backoff` through `Err`. | `TestSocketKeepaliveValue`, `TestDefaultsRetryPolicyValidation` and a `TestPreparedWith` case; no behavior change. |
+
+## Twenty-second review pass (2026-12-03): cycles on #180
+
+| Finding | Change |
+|---|---|
+| The `Prepared` nil-`dst` table said `One` decodes nothing, but it decodes the row into a new `R` it discards, so a decode error is still returned. | The table row and the `One` doc say so. |
+| `TestClusterMode` did not check that `ModeNone` reports `CoverageNone` for a keyspace the cluster does not name, as the `Mode` doc claims. | The test asserts it for a named and an unnamed keyspace. |
