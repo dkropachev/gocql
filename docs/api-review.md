@@ -2036,6 +2036,12 @@ earlier pass and give the new argument.
 |---|---|
 | Five review cycles on #182 (Kind strings, `Socket.Keepalive` and `Nagle` as plain values, `retry.Backoff` validation, `RetryPolicy` and `SpeculationPolicy`) found the docs, API baselines and the real-dial socket behavior correct. Its tests left four claims unchecked: a negative `Socket.Keepalive` failing Build, a negative `retry.Backoff` in `WithDefaults` (also behind a pointer or nested), a nil `*retry.Backoff` being accepted, and `Prepared.With` reporting a negative `Backoff` through `Err`. | `TestSocketKeepaliveValue`, `TestDefaultsRetryPolicyValidation` and a `TestPreparedWith` case; no behavior change. |
 
+## Twenty-second review pass (2026-12-03): cycles on #181
+
+| Finding | Change |
+|---|---|
+| #181 normalised table flags in `Equal`, `SameSchema` and `Diff` but tested three flag values only, and the `TableFlags` doc did not say the comparison normalises. | `TestTableFlagsNormalizedAllCombinations` checks all 256 x 256 flag pairs for `Equal`, `SameSchema` and `Diff` against an independent oracle; the `TableFlags` doc states the normalisation. No API change. |
+
 ## Twenty-second review pass (2026-12-03): cycles on #180
 
 | Finding | Change |
