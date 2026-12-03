@@ -22,8 +22,10 @@ import (
 // A nil dst, where a call takes one, means the following:
 //
 //	Call             nil dst
-//	One              reports whether a row exists, decoding nothing; rejected
-//	                 with a cql.ValidationError on a conditional statement
+//	One              reports whether a row exists, decoding it into a new R
+//	                 that it discards, so a decode error is still returned;
+//	                 rejected with a cql.ValidationError on a conditional
+//	                 statement
 //	Each             decodes each row into a new R that fn may keep
 //	All              yields a new R per row that the loop may keep
 //	Rows.All         yields a new R per row that the loop may keep
