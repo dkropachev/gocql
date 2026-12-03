@@ -210,7 +210,7 @@ func (f *fieldDiff) columns(a, b map[string]*Column, aPK, bPK, aCK, bCK, aAll, b
 func diffTable(a, b *Table, opts DiffOptions) []string {
 	var f fieldDiff
 	f.columns(a.Columns, b.Columns, a.PartitionKey, b.PartitionKey, a.ClusteringColumns, b.ClusteringColumns, a.OrderedColumns, b.OrderedColumns)
-	f.add("Flags", a.Flags == b.Flags)
+	f.add("Flags", a.Flags.normalized() == b.Flags.normalized())
 	f.add("Options", opts.IgnoreOptions || a.Options.sameOptions(&b.Options))
 	f.add("Extensions", opts.IgnoreExtensions || maps.EqualFunc(a.Extensions, b.Extensions, bytes.Equal))
 	return f

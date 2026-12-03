@@ -333,6 +333,16 @@ func (f TableFlags) compact() bool {
 	return f.Has(TableDense) || (f != 0 && !f.Has(TableCompound))
 }
 
+// normalized returns f with TableCompound set when the flags do not describe
+// compact storage, so the zero flags of a table built by hand equal the
+// TableCompound the loader sets on a table without COMPACT STORAGE.
+func (f TableFlags) normalized() TableFlags {
+	if !f.compact() {
+		f |= TableCompound
+	}
+	return f
+}
+
 // TableOptions are the options a table was created with.
 //
 // The driver fills it; its zero value is empty.
@@ -743,7 +753,7 @@ func (t *Table) sameSchema(other *Table, keyspace bool) bool {
 		compareColumnsMap(t.Columns, other.Columns, keyspace) &&
 		compareColumnSlices(t.OrderedColumns, other.OrderedColumns, keyspace) &&
 		t.Options.sameOptions(&other.Options) &&
-		t.Flags == other.Flags &&
+		t.Flags.normalized() == other.Flags.normalized() &&
 		maps.EqualFunc(t.Extensions, other.Extensions, bytes.Equal)
 }
 
