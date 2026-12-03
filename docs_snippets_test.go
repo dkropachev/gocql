@@ -14,7 +14,8 @@ import (
 	"testing"
 )
 
-// TestDocSnippets compiles the Go snippets of docs/source, as
+// TestDocSnippets compiles the Go snippets of docs/source and README.md, and
+// the first code block of the package comment in doc.go, as
 // TestClusterExamples runs the examples, so that a renamed or removed symbol
 // fails here instead of in a reader's editor.
 //
@@ -49,6 +50,7 @@ func TestDocSnippets(t *testing.T) {
 		t.Fatal(err)
 	}
 	docs = append(docs, nested...)
+	docs = append(docs, filepath.Join(root, "README.md"))
 
 	if err := os.MkdirAll(filepath.Join(root, "testdata"), 0o755); err != nil {
 		t.Fatal(err)
@@ -83,6 +85,25 @@ func TestDocSnippets(t *testing.T) {
 			}
 			packages = append(packages, "./"+filepath.ToSlash(filepath.Join(must(filepath.Rel(root, dir)), pkg)))
 		}
+	}
+	// The first code block of the package comment in doc.go.
+	docGo := filepath.Join(root, "doc.go")
+	goText, err := os.ReadFile(docGo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := packageDocSnippet(string(goText)); ok {
+		pkg := fmt.Sprintf("s%03d", len(packages))
+		if err := os.Mkdir(filepath.Join(dir, pkg), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := snippetSource(pkg, docGo, "doc.go", 0, s)
+		if err := os.WriteFile(filepath.Join(dir, pkg, "snippet.go"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		packages = append(packages, "./"+filepath.ToSlash(filepath.Join(must(filepath.Rel(root, dir)), pkg)))
+	} else {
+		t.Fatal("doc.go: no code block in the package comment")
 	}
 	if len(packages) < 20 {
 		t.Fatalf("found only %d snippets", len(packages))
@@ -147,6 +168,31 @@ func docSnippets(text string) []docSnippet {
 		out = append(out, s)
 	}
 	return out
+}
+
+// packageDocSnippet returns the first code block of the package comment
+// of a Go file: the lines that start with a tab after the comment marker,
+// up to the first line that does not.
+func packageDocSnippet(src string) (docSnippet, bool) {
+	var s docSnippet
+	var code []string
+	started := false
+	for i, line := range strings.Split(src, "\n") {
+		switch {
+		case strings.HasPrefix(line, "//\t"):
+			if !started {
+				started = true
+				s.line = i + 1
+			}
+			code = append(code, strings.TrimPrefix(line, "//\t"))
+		case started && line == "//":
+			code = append(code, "")
+		case started:
+			s.code = strings.TrimRight(strings.Join(code, "\n"), "\n") + "\n"
+			return s, true
+		}
+	}
+	return s, false
 }
 
 // snippetTopLevel matches the first line of a top-level declaration.

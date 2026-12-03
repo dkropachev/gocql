@@ -6,7 +6,10 @@ A `config.Config` is built, never written by hand. Package
 not choose keep the driver's behavior, and when a setting is chosen again the
 last call wins. Setters only store values. `Build` validates the final configuration and
 returns an immutable `Config` or the first validation error. A later setting
-replaces an earlier one even if it was invalid:
+replaces an earlier one even if it was invalid, and correcting a setting then building
+again clears its error. A nil optional provider removes an override. A zero
+timeout is the default for a bound the driver always applies, such as the
+connect timeout, and turns an optional one off, such as a stall timeout:
 
 ```go
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1", "10.0.0.2").

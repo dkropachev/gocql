@@ -16,6 +16,10 @@ bounded incremental receive through an exclusive connection reservation. The sta
 [`examples/streaming/main.go`](../../../examples/streaming/main.go) program
 creates its schema, checks exact results and backing identity, and runs through
 the normal public package build.
+The example creates and drops its own keyspace, seeds nested blob buffers, and
+exercises worker admission and transport drain. It accepts protocol,
+compression, authentication and verified TLS options; see
+`go run ./examples/streaming -h`.
 
 <!-- snippet
 func consume(Download) {}
@@ -135,6 +139,16 @@ may wait for pool capacity. Both modes disable prefetch/speculation.
 The following receive capability and scratch limits apply to explicit
 **incremental** mode. Default page buffering supports all normal buffered
 protocol/compression combinations.
+
+| Streaming mode | Behavior |
+| --- | --- |
+| Protocol 4, raw or TLS, no compression | Incremental receive into caller storage |
+| Protocol 5, raw or TLS, no compression | Checked segments with bounded staging |
+| Protocol 5, raw or TLS, LZ4 | Bounded segment decompression |
+| Protocol 4, LZ4 or Snappy frame compression | Explicit `StreamCapabilityError` before streaming submission |
+
+Idle receive caching is bounded by 16 MiB in total, 9 MiB per object and 64
+objects per session.
 
 Protocol 4 uncompressed raw/TLS and protocol 5 uncompressed or LZ4 raw/TLS are
 supported. Raw eligible payload reads target caller arrays directly; TLS,
