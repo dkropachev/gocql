@@ -96,7 +96,7 @@ func (p Profile) ValidateProfile() error {
 	if err := RetryError("WithDefaults.RetryPolicy", p.Retry); err != nil {
 		return err
 	}
-	return SpeculationError(p.Speculation)
+	return SpeculationError("WithDefaults.SpeculationPolicy", p.Speculation)
 }
 
 // RetryError reports a retry policy that implements cql.Validator and
@@ -111,6 +111,26 @@ func RetryError(field string, policy retry.Policy) error {
 			return nil
 		}
 	}
+	return validatorError(field, policy)
+}
+
+// SpeculationError reports a speculation policy that implements
+// cql.Validator and rejects itself, as retry.FixedSpeculation does an After
+// that is not positive, which would start every speculative attempt at once,
+// as a cql.ValidationError whose Field is field unless it is one already.
+func SpeculationError(field string, policy retry.SpeculationPolicy) error {
+	switch f := policy.(type) {
+	case nil:
+		return nil
+	case *retry.FixedSpeculation:
+		if f == nil {
+			return nil
+		}
+	}
+	return validatorError(field, policy)
+}
+
+func validatorError(field string, policy any) error {
 	v, ok := policy.(cql.Validator)
 	if !ok {
 		return nil
@@ -123,28 +143,6 @@ func RetryError(field string, policy retry.Policy) error {
 		return err
 	}
 	return &cql.ValidationError{Field: field, Err: err}
-}
-
-// SpeculationError reports a speculation policy the driver refuses before
-// running it: a retry.FixedSpeculation whose After is not positive, which
-// would start every speculative attempt at once.
-func SpeculationError(s retry.SpeculationPolicy) error {
-	var after time.Duration
-	switch f := s.(type) {
-	case retry.FixedSpeculation:
-		after = f.After
-	case *retry.FixedSpeculation:
-		if f == nil {
-			return nil
-		}
-		after = f.After
-	default:
-		return nil
-	}
-	if after <= 0 {
-		return cqltype.TypeValidation("FixedSpeculation.After", "must be positive, got %v; use time.Nanosecond to hedge at once", after)
-	}
-	return nil
 }
 func InternalValidConsistency(c cql.Consistency) bool {
 	return c >= cql.ConsistencyAny && c <= cql.ConsistencyLocalOne

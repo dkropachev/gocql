@@ -160,7 +160,7 @@ func TestClientRouteHostnameIsBare(t *testing.T) {
 // answer for Connect's first retry.
 func TestConnectRetryProbedAtBuild(t *testing.T) {
 	_, err := New(ScyllaV4, "h").WithConnectRetry(endpoint.Backoff{Min: -time.Second}).Build()
-	wantField(t, "negative Min", err, "WithConnectRetry", "negative delay")
+	wantField(t, "negative Min", err, "WithConnectRetry", "must not be negative")
 	calls := 0
 	c := mustBuildConfig(t, New(ScyllaV4, "h").WithConnectRetry(endpoint.ReconnectFunc(func(r endpoint.Reconnect) (time.Duration, bool) {
 		attempt := r.Attempt

@@ -5,6 +5,7 @@ package retry
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/scylladb/gocql/v2/routing"
@@ -47,10 +48,13 @@ func (NoSpeculation) Delay(Speculation) (time.Duration, bool) { return 0, false 
 // SimpleSpeculativeExecution did with NumAttempts = MaxAttempts-1 and
 // TimeoutDelay = After. A MaxAttempts of zero or less means two.
 //
-// After must be positive. An execopt.Options.SpeculationPolicy, of a call or of
-// the session's defaults (config.Builder.WithDefaults), that holds a FixedSpeculation, or a
-// pointer to one, whose After is zero or negative fails validation with a
-// cql.ValidationError of Field "FixedSpeculation.After". A zero After would start every
+// After must be positive. FixedSpeculation implements cql.Validator, and an
+// execopt.Options.SpeculationPolicy that holds one, or a pointer to one,
+// whose After is zero or negative fails validation with a
+// cql.ValidationError of Field "SpeculationPolicy", or
+// "WithDefaults.SpeculationPolicy" in the session's defaults
+// (config.Builder.WithDefaults). Any SpeculationPolicy that implements
+// cql.Validator is validated the same way. A zero After would start every
 // attempt at once; to hedge at once, say so with time.Nanosecond. The zero
 // FixedSpeculation is therefore not a usable policy: its Delay starts no
 // attempt.
@@ -62,6 +66,15 @@ type FixedSpeculation struct {
 	// and the speculative ones; zero or less means two. Every page of a
 	// request starts its count again.
 	MaxAttempts int
+}
+
+// Validate implements cql.Validator: it rejects an After that is not
+// positive.
+func (f FixedSpeculation) Validate() error {
+	if f.After <= 0 {
+		return fmt.Errorf("retry: FixedSpeculation.After must be positive, got %v; use time.Nanosecond to hedge at once", f.After)
+	}
+	return nil
 }
 
 // Delay returns f.After while fewer than f.MaxAttempts attempts of the page

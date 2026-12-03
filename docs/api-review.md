@@ -1991,6 +1991,17 @@ earlier pass and give the new argument.
 | `Prepared` and `Session.Prepare` had no godoc example. | `ExampleSession_Prepare`, `ExamplePrepared_One`, `ExamplePrepared_All` and `ExamplePrepared_Exec` compile against the cluster-free API and have no `// Output`. |
 | The package doc opened with prose about `Connect` and listed no packages. | It opens with a short snippet, checked by `TestDocSnippets`, and a table of the packages with the note that most programs import `gocql`, `config` and `cql`. No exported symbol changed, so `testdata/api.txt` is unchanged. |
 
+## Twenty-second review pass (2026-12-03): validation
+
+| Finding | Change |
+|---|---|
+| `retry.FixedSpeculation{}` failed with `Field` `"FixedSpeculation.After"` through a type switch in the driver, while retry policies validate through `cql.Validator` with `Field` `"RetryPolicy"`. **Breaking** for code matching the old `Field`. | `FixedSpeculation` implements `cql.Validator`; the driver validates any `SpeculationPolicy` that does, and wraps the `Field` as `"SpeculationPolicy"` (`"WithDefaults.SpeculationPolicy"` in the defaults), a nil `*FixedSpeculation` being valid as a nil `*Backoff` is. The `FixedSpeculation`, `execopt.Options` and speculative execution docs say so (`TestFixedSpeculationValidate`, `TestConfigBuilder`, `TestDocumentedValidationFields`). |
+| `endpoint.Backoff` accepted a negative `Max` (and a negative `Min` only gave up at run time), though the `config.Builder` doc says `Build` rejects negative durations. | `endpoint.Backoff.Validate` rejects a negative `Min` or `Max`; `validatePlugins` already checks `WithReconnect` and `WithConnectRetry` (`TestBackoffValidate`, `TestConfigBuilder`). |
+| `Config.String` omitted the default retry, speculation and routing policies. | It prints `retry=`, `speculation=` (`none` when unset) and `routing=` (`default` when unset), named by type as the hooks are. |
+| The heartbeat errors named only `WithHeartbeat`. | They name `Heartbeat.Interval` and `Heartbeat.Timeout`, as the other group setters name their fields. |
+| `retry.Backoff{Min: 5s}` with `Max` zero was said to use the default `Max` of 2s and wait a constant delay. | Not a code change: the cap was already the larger of the default and `Min`, so the delay is `Min` every time, as for `endpoint.Backoff`. The `Max` docs say so and tests pin it (`TestBackoffZeroMaxAboveDefault`). |
+| `observe.RetryEvent` embeds `retry.Attempt`, so `Kind` and `ExecutionStatus` are methods where the other events have fields. | Documented on `RetryEvent`; no field change. |
+
 ## Twenty-second review pass (2026-12-03): stale leftovers
 
 | Finding | Change |

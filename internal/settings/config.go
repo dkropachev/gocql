@@ -235,6 +235,12 @@ func (config Config) Validate() error {
 	if config.CQLVersion == "" {
 		return cqltype.TypeValidation("WithStartup", "Startup.CQLVersion must not be empty")
 	}
+	if config.KeepaliveInterval < 0 {
+		return cqltype.TypeValidation("WithHeartbeat", "Heartbeat.Interval must not be negative, got %v", config.KeepaliveInterval)
+	}
+	if config.KeepaliveTimeout < 0 {
+		return cqltype.TypeValidation("WithHeartbeat", "Heartbeat.Timeout must not be negative, got %v", config.KeepaliveTimeout)
+	}
 	for _, d := range []struct {
 		setter string
 		value  time.Duration
@@ -243,8 +249,6 @@ func (config Config) Validate() error {
 		{"WithConnectTimeout", config.ConnectTimeout},
 		{"WithDNSTimeout", config.DNSTimeout},
 		{"WithWriteStallTimeout", config.WriteTimeout},
-		{"WithHeartbeat", config.KeepaliveInterval},
-		{"WithHeartbeat", config.KeepaliveTimeout},
 		{"WithSocket", config.SocketKeepalive},
 		{"WithMetadata", config.Metadata.PeriodicRefresh},
 		{"WithMetadata", config.Metadata.RequestTimeout},
@@ -266,7 +270,7 @@ func (config Config) Validate() error {
 		}
 	}
 	if config.KeepaliveInterval > 0 && config.KeepaliveTimeout == 0 {
-		return cqltype.TypeValidation("WithHeartbeat", "timeout must be positive when the interval is")
+		return cqltype.TypeValidation("WithHeartbeat", "Heartbeat.Timeout must be positive when Heartbeat.Interval is")
 	}
 	if config.Protocol == 5 && config.Compression == CompressionSnappy {
 		return UnsupportedSetting("WithCompression", "native protocol 5 supports raw or LZ4 segments")

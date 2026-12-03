@@ -800,8 +800,10 @@ func (b *Builder) WithErrorStatementText(maxBytes int) *Builder {
 // SchemaChange, Limits, Startup, the log rate limit, error statement text,
 // the configuration report, a custom timestamp generator and hooks only when
 // they differ from the defaults. Credentials, TLS material and the startup
-// client ID are not printed, and a custom dialer, resolver or reconnect
-// policy is named by its type only.
+// client ID are not printed, and a custom dialer, resolver, reconnect
+// policy or default retry, speculation or routing policy is named by its
+// type only: "retry=retry.Safe", "speculation=none" when there is none and
+// "routing=built-in" for the driver's own, as routing.NewPolicy builds.
 func (c Config) String() string {
 	if c.settings == nil {
 		return "config.Config{}"
@@ -839,6 +841,17 @@ func (c Config) String() string {
 	fmt.Fprintf(&w, " discovery=%t metadata=%v prepared cache=%s", s.Metadata.InitialDiscovery, s.Metadata.Mode, preparedCache)
 	if p := s.DefaultProfile; p != nil {
 		fmt.Fprintf(&w, " consistency=%v page timeout=%s execution timeout=%s attempt timeout=%s page size=%d default idempotence=%t", p.Consistency, durationOr(p.PageTimeout, "none"), durationOr(p.ExecutionTimeout, "none"), durationOr(p.AttemptTimeout, "none"), p.PageSize, p.Idempotent)
+		speculation := "none"
+		if p.Speculation != nil {
+			speculation = describeHook(p.Speculation, nil)
+		}
+		routingPolicy := describeHook(p.Routing, nil)
+		if p.Routing != nil {
+			if _, ok := p.Routing.(*implRouting.InternalRoutingPolicy); ok {
+				routingPolicy = "built-in"
+			}
+		}
+		fmt.Fprintf(&w, " retry=%s speculation=%s routing=%s", describeHook(p.Retry, nil), speculation, routingPolicy)
 	}
 	w.WriteString(describeOptions(s))
 	return w.String()

@@ -114,13 +114,16 @@ func (f ReconnectFunc) Delay(r Reconnect) (time.Duration, bool) { return f(r) }
 // jittered backoff from 1s to 32s without an attempt limit: a zero Min is 1s,
 // a zero Max is 32s and jitter is on unless NoJitter, so setting only
 // MaxAttempts keeps the rest of the default. A Max below Min waits Min every
-// time. A negative Min is a
-// negative delay, which gives up, and which Build rejects under
+// time. With a zero Max and a Min above 32s, the delay is Min every time: the
+// cap is the larger of the default and Min. A negative Min or Max is a
+// negative delay, which Validate rejects, so Build refuses it under
 // WithReconnect and WithConnectRetry alike.
 type Backoff struct {
 	// Min is the delay before the first attempt. Zero is 1s.
 	Min time.Duration
-	// Max caps the delay. Zero is 32s.
+	// Max caps the delay. Zero is 32s, or Min when that is larger, so a
+	// Min above 32s waits Min every time. A Max below Min also waits Min
+	// every time. Negative is rejected.
 	Max time.Duration
 	// MaxAttempts, when positive, gives up after that many attempts: Delay
 	// returns false for a later one. Zero or less never gives up.
@@ -129,6 +132,17 @@ type Backoff struct {
 	// random one from half the computed delay up to it, so that clients
 	// reconnecting together spread out.
 	NoJitter bool
+}
+
+// Validate implements cql.Validator: it rejects a negative Min or Max.
+func (b Backoff) Validate() error {
+	if b.Min < 0 {
+		return fmt.Errorf("endpoint: Backoff.Min must not be negative, got %v", b.Min)
+	}
+	if b.Max < 0 {
+		return fmt.Errorf("endpoint: Backoff.Max must not be negative, got %v", b.Max)
+	}
+	return nil
 }
 
 // Delay returns the wait before r.Attempt, 1-based, and false past

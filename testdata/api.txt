@@ -1398,6 +1398,7 @@ package endpoint
 		endpoint.Backoff field MaxAttempts int
 		endpoint.Backoff field NoJitter bool
 		endpoint.Backoff method (T) Delay(r endpoint.Reconnect) (time.Duration, bool)
+		endpoint.Backoff method (T) Validate() error
 	const endpoint.ConvictionControl endpoint.ConvictionSource = 1
 	type endpoint.ConvictionEvent struct
 		endpoint.ConvictionEvent field Err error
@@ -2084,6 +2085,7 @@ package retry
 		retry.FixedSpeculation field After time.Duration
 		retry.FixedSpeculation field MaxAttempts int
 		retry.FixedSpeculation method (T) Delay(s retry.Speculation) (time.Duration, bool)
+		retry.FixedSpeculation method (T) Validate() error
 	type retry.NeverRetry struct
 		retry.NeverRetry method (T) Decide(retry.Attempt) retry.Decision
 	const retry.Next retry.Action = 2

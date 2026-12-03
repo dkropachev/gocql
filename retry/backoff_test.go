@@ -96,6 +96,18 @@ func TestBackoff(t *testing.T) {
 	})
 }
 
+// TestBackoffZeroMaxAboveDefault checks that a Min above the default Max
+// with Max left zero waits Min every time.
+func TestBackoffZeroMaxAboveDefault(t *testing.T) {
+	b := retry.Backoff{Policy: retry.Safe{MaxAttempts: 100}, Min: 5 * time.Second, NoJitter: true}
+	for attempt := 1; attempt <= 4; attempt++ {
+		a := retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: attempt, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}}
+		if d := b.Decide(a); d.Delay != 5*time.Second {
+			t.Errorf("attempt %d: delay %v, want 5s", attempt, d.Delay)
+		}
+	}
+}
+
 // TestBackoffValidate checks that a negative delay is rejected, not replaced
 // by the default, and that the zero Backoff and a positive one are valid.
 func TestBackoffValidate(t *testing.T) {
