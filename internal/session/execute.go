@@ -488,7 +488,7 @@ func (s *InternalSessionRuntime) prepareHost(ctx, hookCtx context.Context, hooks
 		return nil, s.schemaChanged(state.InternalStatement, cqlerr.SchemaChangedRouting, state.InternalParameters, page.BindColumns())
 	}
 	if info.StatementKind != state.InternalInfo.StatementKind {
-		return nil, s.schemaChanged(state.InternalStatement, cqlerr.SchemaChangedKind, state.InternalParameters, page.BindColumns())
+		return nil, s.schemaChanged(state.InternalStatement, cqlerr.SchemaChangedStatementKind, state.InternalParameters, page.BindColumns())
 	}
 	revision := uint64(1)
 	if flight.previous != nil {
@@ -1493,11 +1493,23 @@ func (s *InternalSessionRuntime) pagePlan(request *InternalExecutionRequest, met
 	if policy == nil {
 		return nil, nil
 	}
-	storage := new(routing.InternalLazyRoutingPlan)
-	if direct && request.query != nil { // the plan lives in the query's storage
-		storage = &request.query.routing
+	if direct {
+		storage := new(routing.InternalLazyRoutingPlan)
+		if request.query != nil { // the plan lives in the query's storage
+			storage = &request.query.routing
+		}
+		return routePlan(policy, request.routing, metadata, storage, tablet)
 	}
-	return routePlan(policy, request.routing, metadata, storage, tablet)
+	// The general path's plan is looked ahead of on a failed attempt, for
+	// retry.Attempt.LastRoute; the lookahead shares the storage's
+	// allocation.
+	g := new(generalPlan)
+	plan, err := routePlan(policy, request.routing, metadata, &g.storage, tablet)
+	if err != nil || plan == nil {
+		return plan, err
+	}
+	g.ahead.plan = plan
+	return &g.ahead, nil
 }
 
 // routePlan returns the plan of the request info describes under policy,
@@ -1971,7 +1983,8 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 				// the cancellation is the cause.
 				return contextEnded()
 			}
-			choice := decideRetry(ctx, request, outcome.conn, outcome.event.ShardMiss, attemptErr, outcome.event.Attempt, outcome.consistency, outcome.event.Started, pageStarted, outcome.event.Speculative, active, startedCount+len(delayed))
+			last := consultsRetryPolicy(request) && lastRoute(plan)
+			choice := decideRetry(ctx, request, outcome.conn, outcome.event.ShardMiss, attemptErr, outcome.event.Attempt, outcome.consistency, outcome.event.Started, pageStarted, outcome.event.Speculative, active, startedCount+len(delayed), last)
 			// next is the connection a Next decision goes to, nextMiss
 			// whether it is to another shard than the request was routed
 			// to. It is chosen now, before a delay, so that a plan with no

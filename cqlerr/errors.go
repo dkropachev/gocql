@@ -38,6 +38,17 @@ import (
 //
 //	if errors.Is(err, cqlerr.CodeOverloaded) { ... }
 //
+// It is a target to match, not a type to extract: errors.As(err, &code) and
+// errors.AsType[ErrorCode](err) find only a bare ErrorCode, never the code
+// of a ServerError. Read the code of the server error err holds with CodeOf:
+//
+//	if code, ok := cqlerr.CodeOf(err); ok { ... }
+//
+// A bare ErrorCode used as an error, as a policy's test may build
+// retry.Attempt{Err: cqlerr.CodeOverloaded}, is classified as a server error
+// of that code whose fields are zero: KindOf, ExecutionStatusOf, Retryable
+// and retry.Safe treat it as they treat such a ServerError.
+//
 // Its values are the native protocol's, so the zero ErrorCode is CodeServer.
 // Servers and later releases may add codes, so a switch over them needs a
 // default case; Error prints a code it does not know in hexadecimal.
@@ -834,9 +845,45 @@ func codeKind(c ErrorCode) Kind {
 	}
 }
 
-// ServerErrorExecutionStatus reports what a request that failed with err may have
-// done on the cluster. It is the single classification of server error codes
-// by execution outcome.
+// CodeOf returns the code of the first server error in err's tree, in the
+// order errors.As searches it: a ServerError's Code, or a bare ErrorCode
+// itself. It reports false when err holds neither. Unlike errors.As into an
+// ErrorCode, which never matches a ServerError, it finds the code whatever
+// type carries it:
+//
+//	if code, ok := cqlerr.CodeOf(err); ok && code == cqlerr.CodeInvalid { ... }
+//
+// For an ExecutionError it reads the error the request stopped with, as
+// errors.As does; an earlier attempt's code is found with AttemptAs or
+// AttemptIs.
+func CodeOf(err error) (ErrorCode, bool) {
+	for err != nil {
+		switch e := err.(type) { //nolint:errorlint // walks the tree itself, as errors.As does
+		case ServerError:
+			return e.Code(), true
+		case ErrorCode:
+			return e, true
+		}
+		switch wrapper := err.(type) { //nolint:errorlint // unwraps one level, as errors.As does
+		case interface{ Unwrap() error }:
+			err = wrapper.Unwrap()
+		case interface{ Unwrap() []error }:
+			for _, inner := range wrapper.Unwrap() {
+				if code, ok := CodeOf(inner); ok {
+					return code, true
+				}
+			}
+			return 0, false
+		default:
+			return 0, false
+		}
+	}
+	return 0, false
+}
+
+// serverErrorExecutionStatus reports what a request that failed with err
+// may have done on the cluster. It and codeExecutionStatus are the single
+// classification of server error codes by execution outcome.
 func serverErrorExecutionStatus(err ServerError) ExecutionStatus {
 	switch e := err.(type) {
 	case *WriteTimeoutError:
@@ -849,7 +896,15 @@ func serverErrorExecutionStatus(err ServerError) ExecutionStatus {
 		}
 		return MaybeExecuted
 	}
-	switch err.Code() {
+	return codeExecutionStatus(err.Code())
+}
+
+// codeExecutionStatus reports what a request that failed with a server error
+// of code may have done on the cluster, when the error carries nothing else
+// to tell: a bare ErrorCode, or a server error of a type that reports no
+// acknowledgements.
+func codeExecutionStatus(code ErrorCode) ExecutionStatus {
+	switch code {
 	case CodeUnavailable, CodeOverloaded, CodeBootstrapping, CodeSyntax,
 		CodeInvalid, CodeUnauthorized, CodeBadCredentials, CodeConfig,
 		CodeProtocol, CodeAlreadyExists, CodeUnprepared, CodeFunctionFailure:

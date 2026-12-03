@@ -26,8 +26,12 @@ type executionStatusReporter interface {
 
 // statusWalk is the state of one ExecutionStatusOf walk over an error tree.
 type statusWalk struct {
-	reporter    executionStatusReporter
-	server      ServerError
+	reporter executionStatusReporter
+	server   ServerError
+	// code is the first bare ErrorCode of the tree, when coded is set and
+	// no ServerError came before it.
+	code        ErrorCode
+	coded       bool
 	notExecuted bool
 }
 
@@ -38,8 +42,15 @@ func (w *statusWalk) visit(err error) bool {
 		w.reporter = reporter // the first one decides
 		return false
 	}
-	if w.server == nil {
-		w.server, _ = err.(ServerError) //nolint:errorlint // one node of a tree walkErrors walks
+	if w.server == nil && !w.coded {
+		// The first server error decides, whether a ServerError or a bare
+		// ErrorCode, which is classified as a server error of that code.
+		switch e := err.(type) { //nolint:errorlint // one node of a tree walkErrors walks
+		case ServerError:
+			w.server = e
+		case ErrorCode:
+			w.code, w.coded = e, true
+		}
 	}
 	if !w.notExecuted {
 		w.notExecuted = unsent(err)
@@ -71,7 +82,9 @@ func unsent(err error) bool {
 // A call that refuses a request before sending it, for example for an
 // invalid argument, returns an ExecutionError reporting NotExecuted.
 // Only the driver's errors report their own status: an error of another
-// package with an ExecutionStatus method is classified as any other.
+// package with an ExecutionStatus method is classified as any other. A bare
+// ErrorCode is classified by its code, as a server error of that code that
+// reports no acknowledgements.
 func ExecutionStatusOf(err error) ExecutionStatus {
 	if err == nil {
 		return Executed
@@ -83,6 +96,8 @@ func ExecutionStatusOf(err error) ExecutionStatus {
 		return w.reporter.ExecutionStatus()
 	case w.server != nil:
 		return serverErrorExecutionStatus(w.server)
+	case w.coded:
+		return codeExecutionStatus(w.code)
 	case w.notExecuted:
 		return NotExecuted
 	default:

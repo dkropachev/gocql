@@ -186,6 +186,11 @@ func (w *kindWalk) visit(err error) bool {
 		w.kind, w.rank = serverKind(server), rankServer
 		return true
 	}
+	if code, ok := err.(ErrorCode); ok { //nolint:errorlint // one node of a tree walkErrors walks
+		// A bare code ranks as the server error of that code.
+		w.kind, w.rank = code.Kind(), rankServer
+		return true
+	}
 	k := sentinelKind(err)
 	if k == KindUnknown {
 		switch typed := err.(type) { //nolint:errorlint // one node of a tree walkErrors walks
@@ -233,7 +238,7 @@ func (w *kindWalk) visit(err error) bool {
 //
 // When err wraps several errors, a cancellation wins over the driver's
 // timeout, that over the caller's deadline, a deadline over a server error,
-// and a server error over the driver's own errors, so a ConnectError whose
+// and a server error, or a bare ErrorCode, over the driver's own errors, so a ConnectError whose
 // host rejected the credentials reports KindUnauthorized. Among the
 // driver's own errors ErrPlacementUnknown, a metadata lookup rather than an
 // answer, ranks last but for connection errors. An error of
@@ -254,16 +259,19 @@ func KindOf(err error) Kind {
 	return w.result()
 }
 
-// RefusedForLoad reports whether the cluster turned err's request away for
-// its load, so that a retry should wait before it adds more: err's Kind is
-// KindOverloaded, KindUnavailable or KindRateLimited, except a
-// bootstrapping node's refusal (CodeBootstrapping, KindOverloaded), which
-// reports the node's state rather than the cluster's load and is worth
-// sending elsewhere at once. KindUnavailable includes ErrPlacementUnknown,
-// for which a wait also helps: the driver is still learning the token's
-// replicas. retry.Backoff delays a retry by this rule, and a retry policy of
-// one's own can use it to choose when to set Decision.Delay.
-func RefusedForLoad(err error) bool {
+// ShouldDelayRetry reports whether a retry after err should wait before it
+// goes: the cluster turned the request away for a condition that time, not
+// another host, clears. That is err's Kind being KindOverloaded or
+// KindRateLimited, a refusal for load, which an immediate retry adds to, or
+// KindUnavailable, too few replicas alive, which a wait gives the failure
+// detector time to settle; KindUnavailable includes ErrPlacementUnknown, for
+// which a wait helps too: the driver is still learning the token's
+// replicas. A bootstrapping node's refusal (CodeBootstrapping,
+// KindOverloaded) is the exception: it reports the node's state, and is
+// worth sending elsewhere at once. retry.Backoff delays a retry by this
+// rule, and a retry policy of one's own can use it to choose when to set
+// Decision.Delay.
+func ShouldDelayRetry(err error) bool {
 	switch KindOf(err) {
 	case KindOverloaded, KindUnavailable, KindRateLimited:
 		return !errors.Is(err, CodeBootstrapping)

@@ -1834,6 +1834,7 @@ type Attempt struct {
     routing.AttemptStart // the failed attempt's Started, Routing, Node (HostID, Address, AddrPort, Datacenter, Rack), ShardID, RequestID, SessionID, Page, Attempt, Target, Consistency, Speculative
     InFlight int // the page's other attempts whose outcome is still pending
     AttemptsStarted int // always set by the driver
+    LastRoute bool // the query plan has no route left: Next would Stop
     Idempotent bool // as resolved, as ExecutionError.Idempotent
     Batch cql.Option[cql.BatchKind]
     Elapsed time.Duration // since the page's first attempt started
@@ -1847,7 +1848,7 @@ func (a Attempt) ReplaySafe() bool
 // an applied schema change whose agreement failed.
 func (a Attempt) Retryable() bool
 func (a Attempt) StartedCount() int // AttemptsStarted, or Attempt+InFlight when it is zero
-type Decision struct { // an invalid decision fails with a ValidationError wrapping Err
+type Decision struct { // an invalid decision fails with a ValidationError naming, not wrapping, Err: KindInvalid
     Action Action
     Consistency cql.Option[cql.Consistency]
     Delay time.Duration
@@ -1860,10 +1861,13 @@ type PolicyFunc func(Attempt) Decision
 // MaxAttempts: attempts, speculative ones included; past its server-error
 // rules it retries only when Attempt.Retryable(). RetryRateLimited: a
 // KindRateLimited attempt moves to Next when Attempt.Retryable(); off: Stop.
+// With Attempt.LastRoute it answers Same instead of Next after an error
+// cqlerr.ShouldDelayRetry reports or ErrTimeoutNoResponse.
 type Safe struct { MaxAttempts int; RetryRateLimited bool }
 type NeverRetry struct{}                     // stops after the first failed attempt
-// Delays Policy's (nil: Safe{}) retries that set no Delay after an
-// Overloaded (not Bootstrapping), Unavailable or RateLimited kind:
+// Delays Policy's (nil: Safe{}) retries that set no Delay after an error
+// cqlerr.ShouldDelayRetry reports, an Overloaded (not Bootstrapping),
+// Unavailable or RateLimited kind:
 // Min*2^(Attempt-1) capped at Max (zero: 100ms, 2s), jittered unless
 // NoJitter; other retries go at once. Attempt counts speculative attempts.
 type Backoff struct { Policy Policy; Min, Max time.Duration; NoJitter bool }
@@ -2575,7 +2579,11 @@ and each server error matches its own code, so
 `errors.Is(err, cqlerr.CodeOverloaded)` works through any wrapper;
 `ErrorCode.Kind()` is the kind `KindOf` reports for the code
 (`KindRateLimited` for `CodeRateLimitReached`), and
-`retry.Safe` classifies server errors by code. `NewOtherServerError`, for
+`retry.Safe` classifies server errors by code. `CodeOf(err) (ErrorCode, bool)`
+reads the first server error's code, since `errors.As` into an `ErrorCode`
+never matches a server error; a bare `ErrorCode` used as an error is
+classified by `KindOf`, `ExecutionStatusOf`, `Retryable` and `retry.Safe` as
+the server error of that code. `NewOtherServerError`, for
 tests, panics for a code the driver always decodes into its own type,
 `CodeRateLimitReached` included: build a `RateLimitReachedError`. Unrecognized future server errors are `OtherServerError` and retain their code
 and message. A read or write failure's `ErrorMap` maps each failed replica's

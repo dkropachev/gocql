@@ -70,10 +70,10 @@ const (
 	// the order of its partition key parameters, its keyspace or table, or
 	// the table's partitioner.
 	SchemaChangedRouting
-	// SchemaChangedKind reports that the server now classifies the
+	// SchemaChangedStatementKind reports that the server now classifies the
 	// statement differently, as conditional or not
 	// (cql.StatementKind).
-	SchemaChangedKind
+	SchemaChangedStatementKind
 	// SchemaChangedDependency reports that a table or user-defined type the
 	// statement depends on changed while a row stream that had already
 	// returned rows still needed it.
@@ -90,7 +90,7 @@ func (r SchemaChangedReason) String() string {
 		return "bound parameters changed"
 	case SchemaChangedRouting:
 		return "partition key, table or partitioner changed"
-	case SchemaChangedKind:
+	case SchemaChangedStatementKind:
 		return "statement kind changed"
 	case SchemaChangedDependency:
 		return "a table or type it depends on changed during a row stream"

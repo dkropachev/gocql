@@ -164,7 +164,8 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		if observe {
 			sent = observed
 		}
-		choice := decideRetry(ctx, request, conn, miss, err, attempt, consistency, sent, first, false, 0, attempt)
+		last := consultsRetryPolicy(request) && s.directLastRoute(request, &plan, pinned)
+		choice := decideRetry(ctx, request, conn, miss, err, attempt, consistency, sent, first, false, 0, attempt, last)
 		// next is the connection a Next decision goes to, nextMiss whether
 		// it is to another shard than the request was routed to. It is
 		// chosen before the delay, so that a plan with no route left stops
@@ -220,17 +221,37 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 // It also reports whether the connection is to another shard than the
 // request was routed to.
 func (s *InternalSessionRuntime) directConn(ctx context.Context, request *InternalExecutionRequest, plan *routing.QueryPlan, pinned bool) (*transport.Conn, bool, error) {
+	if err := s.directPlan(request, plan, pinned); err != nil {
+		return nil, false, err
+	}
+	return s.Core.SelectTypedConnShard(ctx, request.routing, *plan)
+}
+
+// directPlan builds *plan, as directConn uses it, when a continuation page
+// came without one.
+func (s *InternalSessionRuntime) directPlan(request *InternalExecutionRequest, plan *routing.QueryPlan, pinned bool) error {
 	if *plan == nil && request.pinned != nil {
 		p, err := s.pagePlan(request, s.Core.Metadata(), nil, true)
 		if err != nil {
-			return nil, false, err
+			return err
 		}
 		if pinned && p != nil {
 			p = &skipHostPlan{plan: p, host: request.pinned.InternalHostID()}
 		}
 		*plan = p
 	}
-	return s.Core.SelectTypedConnShard(ctx, request.routing, *plan)
+	return nil
+}
+
+// directLastRoute reports whether the plan of a direct page, built as
+// directConn builds it, has no route left after the failed attempt, for
+// retry.Attempt.LastRoute. A plan it cannot build reports false: directConn
+// then fails the retry with the same error.
+func (s *InternalSessionRuntime) directLastRoute(request *InternalExecutionRequest, plan *routing.QueryPlan, pinned bool) bool {
+	if s.directPlan(request, plan, pinned) != nil {
+		return false
+	}
+	return lastRouteLazy(plan)
 }
 
 // skipHostPlan is a retry plan for a page whose first attempt went to a

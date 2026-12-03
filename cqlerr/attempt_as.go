@@ -9,9 +9,9 @@ import "errors"
 // does, and otherwise in the errors of an ExecutionError's Attempts, newest
 // first. An ExecutionError wraps only why the request stopped, so errors.As
 // misses an earlier attempt's error: a request that failed Unavailable and
-// then ran out of its Timeout reports ErrRequestTimeout, and AttemptAs finds
-// the UnavailableError of the attempt before. AttemptIs is its errors.Is
-// counterpart.
+// then ran out of its ExecutionTimeout or PageTimeout reports
+// ErrRequestTimeout, and AttemptAs finds the UnavailableError of the attempt
+// before. AttemptIs is its errors.Is counterpart.
 func AttemptAs[T error](err error) (T, bool) {
 	if found, ok := errors.AsType[T](err); ok {
 		return found, true

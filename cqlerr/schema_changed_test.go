@@ -13,12 +13,12 @@ import (
 func TestSchemaChangedError(t *testing.T) {
 	t.Parallel()
 	for reason, want := range map[SchemaChangedReason]string{
-		0:                       "schema changed",
-		SchemaChangedParameters: "bound parameters changed",
-		SchemaChangedRouting:    "partition key, table or partitioner changed",
-		SchemaChangedKind:       "statement kind changed",
-		SchemaChangedDependency: "a table or type it depends on changed during a row stream",
-		99:                      "SchemaChangedReason(99)",
+		0:                          "schema changed",
+		SchemaChangedParameters:    "bound parameters changed",
+		SchemaChangedRouting:       "partition key, table or partitioner changed",
+		SchemaChangedStatementKind: "statement kind changed",
+		SchemaChangedDependency:    "a table or type it depends on changed during a row stream",
+		99:                         "SchemaChangedReason(99)",
 	} {
 		if got := reason.String(); got != want {
 			t.Errorf("%d: String() = %q, want %q", reason, got, want)

@@ -40,9 +40,23 @@ import (
 // even when marked idempotent. The caller's cancellation or deadline never
 // retries.
 //
+// When Attempt.LastRoute is set, Next would stop: the plan has no other host.
+// Safe then answers Same instead of Next for the failures that time, not
+// another host, can clear: Unavailable, Overloaded and, with
+// RetryRateLimited, a rate-limited attempt, the errors
+// cqlerr.ShouldDelayRetry reports, and an attempt that
+// got no response in its AttemptTimeout (cqlerr.ErrTimeoutNoResponse), all
+// within MaxAttempts. Wrap it in Backoff, which delays the first three, so
+// that the same host is not asked again at once. For the rest it still
+// answers Next, which the driver carries out as Stop: a bootstrapping node
+// stays one for longer than a request waits, a coordinator server error
+// would likely repeat, and a lost connection would be retried on the
+// connection that failed.
+//
 // It recognizes Unavailable, Overloaded, Bootstrapping and a coordinator
 // server error by their code, as errors.Is matches a cqlerr.ErrorCode,
-// whatever type carries it.
+// whatever type carries it, a bare ErrorCode included, which it classifies
+// as the server error of that code.
 //
 // Safe and cqlerr.Retryable, which an application's own retry loop calls on
 // the error a call returns, each accept failures the other rejects. Safe
@@ -89,10 +103,10 @@ func (p Safe) Decide(a Attempt) Decision {
 		if rejected && partialBatch(a) {
 			return Decision{}
 		}
-		return Decision{Action: Next}
+		return onward(a)
 	}
 	if p.RetryRateLimited && a.Kind() == cqlerr.KindRateLimited && a.Retryable() {
-		return Decision{Action: Next}
+		return onward(a)
 	}
 	if read, ok := errors.AsType[*cqlerr.ReadTimeoutError](a.Err); ok && read.Received >= read.BlockFor && !read.DataPresent {
 		// Enough replicas answered, but not the one asked for the data: the
@@ -109,7 +123,7 @@ func (p Safe) Decide(a Attempt) Decision {
 	if a.Idempotent && a.Routing.StatementKind == cql.OrdinaryStatement && errors.Is(a.Err, cqlerr.CodeServer) {
 		return Decision{Action: Next}
 	}
-	if _, ok := errors.AsType[cqlerr.ServerError](a.Err); ok {
+	if _, ok := cqlerr.CodeOf(a.Err); ok {
 		return Decision{}
 	}
 	if _, ok := errors.AsType[*cqlerr.SchemaChangedError](a.Err); ok {
@@ -122,9 +136,20 @@ func (p Safe) Decide(a Attempt) Decision {
 		return Decision{}
 	}
 	if a.Retryable() {
-		return Decision{Action: Next}
+		return onward(a)
 	}
 	return Decision{}
+}
+
+// onward returns Next, or Same when a is the plan's last route and its
+// failure is one time can clear on the same host: an error
+// cqlerr.ShouldDelayRetry reports, or no response within the attempt's
+// timeout.
+func onward(a Attempt) Decision {
+	if a.LastRoute && (cqlerr.ShouldDelayRetry(a.Err) || errors.Is(a.Err, cqlerr.ErrTimeoutNoResponse)) {
+		return Decision{Action: Same}
+	}
+	return Decision{Action: Next}
 }
 
 // partialBatch reports whether a is an attempt of a non-idempotent batch a

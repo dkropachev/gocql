@@ -263,6 +263,79 @@ func TestSafe(t *testing.T) {
 			}
 		}
 	})
+	// On the plan's last route, where Next would stop, Safe retries in place
+	// the failures time can clear on the same host, within MaxAttempts, and
+	// keeps Next, which the driver stops, for the rest.
+	t.Run("LastRoute", func(t *testing.T) {
+		p := retry.Safe{RetryRateLimited: true}
+		for _, tc := range []struct {
+			name       string
+			err        error
+			sent       bool
+			idempotent bool
+			want       retry.Action
+		}{
+			{"Unavailable", &cqlerr.UnavailableError{}, true, false, retry.Same},
+			{"Overloaded", cqlerr.NewOtherServerError(cqlerr.CodeOverloaded, ""), true, false, retry.Same},
+			{"BareOverloaded", cqlerr.CodeOverloaded, true, false, retry.Same},
+			{"RateLimited", &cqlerr.RateLimitReachedError{RejectedByCoordinator: true}, true, false, retry.Same},
+			{"PlacementUnknown", cqlerr.ErrPlacementUnknown, false, false, retry.Same},
+			{"NoResponseIdempotent", cqlerr.ErrTimeoutNoResponse, true, true, retry.Same},
+			{"NoResponseNotIdempotent", cqlerr.ErrTimeoutNoResponse, true, false, retry.Stop},
+			{"Bootstrapping", cqlerr.NewOtherServerError(cqlerr.CodeBootstrapping, ""), true, false, retry.Next},
+			{"CoordinatorServerError", cqlerr.NewOtherServerError(cqlerr.CodeServer, ""), true, true, retry.Next},
+			{"ConnectionLost", cqlerr.ErrConnectionClosed, false, false, retry.Next},
+			{"ReadTimeoutNoData", &cqlerr.ReadTimeoutError{Received: 2, BlockFor: 2}, true, false, retry.Same},
+			{"Syntax", cqlerr.NewOtherServerError(cqlerr.CodeSyntax, ""), true, true, retry.Stop},
+		} {
+			a := attempt(tc.err, tc.sent, tc.idempotent)
+			a.LastRoute = true
+			if got := p.Decide(a); got.Action != tc.want || got.Delay != 0 {
+				t.Errorf("%s: %+v, want %v", tc.name, got, tc.want)
+			}
+			a.Attempt = 3
+			if got := p.Decide(a); got.Action != retry.Stop {
+				t.Errorf("%s at MaxAttempts: %v", tc.name, got.Action)
+			}
+		}
+		// Unlogged batches that may have applied in part still stop.
+		a := attempt(&cqlerr.UnavailableError{}, true, false)
+		a.LastRoute, a.Batch = true, cql.Some(cql.UnloggedBatch)
+		if got := p.Decide(a); got.Action != retry.Stop {
+			t.Errorf("partial batch on the last route: %v", got.Action)
+		}
+		// Backoff delays an in-place retry after Overloaded as it delays
+		// Next.
+		a = attempt(cqlerr.NewOtherServerError(cqlerr.CodeOverloaded, ""), true, false)
+		a.LastRoute = true
+		if got := (retry.Backoff{Min: time.Millisecond, NoJitter: true}).Decide(a); got.Action != retry.Same || got.Delay != time.Millisecond {
+			t.Errorf("Backoff on the last route: %+v, want same after 1ms", got)
+		}
+	})
+
+	// A bare ErrorCode, as a test builds an attempt, is classified as the
+	// server error of that code, not as an unknown transient error.
+	t.Run("BareCode", func(t *testing.T) {
+		for _, tc := range []struct {
+			code       cqlerr.ErrorCode
+			idempotent bool
+			want       retry.Action
+		}{
+			{cqlerr.CodeOverloaded, false, retry.Next},
+			{cqlerr.CodeUnavailable, false, retry.Next},
+			{cqlerr.CodeBootstrapping, false, retry.Next},
+			{cqlerr.CodeServer, true, retry.Next},
+			{cqlerr.CodeServer, false, retry.Stop},
+			{cqlerr.CodeWriteTimeout, true, retry.Stop},
+			{cqlerr.CodeReadTimeout, true, retry.Stop},
+			{cqlerr.CodeSyntax, true, retry.Stop},
+		} {
+			a := retry.Attempt{Err: tc.code, Attempt: 1, Idempotent: tc.idempotent, Routing: routing.Info{StatementKind: cql.OrdinaryStatement}}
+			if got := (retry.Safe{}).Decide(a); got.Action != tc.want {
+				t.Errorf("%v (idempotent %v): %v, want %v", tc.code, tc.idempotent, got.Action, tc.want)
+			}
+		}
+	})
 	t.Run("MaxAttempts", func(t *testing.T) {
 		for _, tc := range []struct{ max, number int }{{0, 3}, {-1, 3}, {1, 1}, {5, 5}} {
 			a := retry.Attempt{Err: &cqlerr.UnavailableError{}, Attempt: tc.number - 1}

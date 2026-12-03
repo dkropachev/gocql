@@ -15,12 +15,13 @@ import (
 )
 
 // A custom policy wraps Safe, so that its replay rules still apply, and
-// backs off before a retry the cluster refused for load (cqlerr.RefusedForLoad),
-// but not before one a bootstrapping node refused.
+// backs off before a retry that a wait helps (cqlerr.ShouldDelayRetry), such
+// as one the cluster refused for load, but not before one a bootstrapping
+// node refused.
 func ExamplePolicyFunc() {
 	policy := retry.PolicyFunc(func(a retry.Attempt) retry.Decision {
 		d := retry.Safe{MaxAttempts: 5}.Decide(a)
-		if d.Action != retry.Stop && cqlerr.RefusedForLoad(a.Err) {
+		if d.Action != retry.Stop && cqlerr.ShouldDelayRetry(a.Err) {
 			d.Delay = 100 * time.Millisecond
 		}
 		return d

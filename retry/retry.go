@@ -99,6 +99,20 @@ type Attempt struct {
 	// zero only in an Attempt a test builds, for which StartedCount falls
 	// back to Attempt+InFlight.
 	AttemptsStarted int
+	// LastRoute reports that the query plan has no route left after the
+	// failed attempt's, so that the driver would carry out Next as Stop
+	// (see Next). It holds, after the first attempt, for a request pinned
+	// to one host (execopt.Options.Target, routing.SingleTarget), and for
+	// one whose plan has no other host, as on a one-node cluster or in a
+	// one-node local datacenter without remote fallback. A policy that
+	// still wants to retry such a request chooses Same; Safe does so for
+	// the failures that time can clear. It is false while the plan has a
+	// route left, even one whose host turns out to have no connection, in
+	// which case Next still stops; for a request the application sent on a
+	// connection of its own, which Next retries on that connection; when
+	// the request has no retry policy; and in an Attempt a test builds
+	// without it.
+	LastRoute bool
 	// Idempotent reports that the request is idempotent as the driver
 	// resolved it, as cqlerr.ExecutionError.Idempotent does:
 	// execopt.Options.Idempotent when set, else the statement's (for a
