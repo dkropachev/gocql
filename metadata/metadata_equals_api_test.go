@@ -171,7 +171,7 @@ func TestMetadataEqualsAPI(t *testing.T) {
 				},
 				"columns":         func(m *metadata.Table) { delete(m.Columns, "pk") },
 				"ordered columns": func(m *metadata.Table) { m.OrderedColumns = m.OrderedColumns[:1] },
-				"flags":           func(m *metadata.Table) { m.Flags = 0 },
+				"flags":           func(m *metadata.Table) { m.Flags = metadata.TableDense },
 				"extensions":      func(m *metadata.Table) { m.Extensions = nil },
 			}
 
