@@ -1959,3 +1959,14 @@ earlier pass and give the new argument.
 | Finding | Change |
 |---|---|
 | `Table.Flags` documents that the zero value is a compound table, and the loader sets `TableCompound` on every table without COMPACT STORAGE, but `Table.Equal`, `Table.SameSchema` and `Diff` compared `Flags` literally: a table built by hand with zero `Flags` differed from the same table loaded, and `Diff` reported a spurious `Flags` change. | The three compare flags normalised: flags that do not describe compact storage count as having `TableCompound`. Real differences (dense, `dense|compound`, counter-only) still differ (`TestTableFlagsNormalized`). |
+
+
+## Twenty-second review pass (2026-12-03): doc nits
+
+| Finding | Change |
+|---|---|
+| The `Prepared` and `With` docs listed the executing calls without `RunFrom`, `ReadPage` and `Pages`. | Both lists name them; `With`'s error paragraph includes `ReadPage` and `Pages`. `PreparedStream` and `StreamWorker` docs had no such drift. |
+| `Session.Wait` and `Worker.Wait` led with what they wait for, burying that `Session.Wait` is a no-op before `Close`. | Both lead with it: `Session.Wait` is meaningful only after `Close` and returns nil at once before it; `Worker.Wait` waits whether or not `Close` was called. |
+| What a nil `dst` means was spread over five docs. | The `Prepared` doc has a table for `One`, `Each`, `All`, `Rows.All` and `Rows.NextInto`, checked against the code. |
+| `config.Config` doc lacked the blank `//` between paragraphs; `UUID.Version` mentioned only RFC 4122's five kinds; `routingtest.Cluster.Mode` named the removed `Snapshot.Loads`. | Paragraph split; `Version` names the version nibble (1 time-based, 4 random, RFC 9562 adds 6, 7, 8); the `Mode` doc names `Snapshot.Coverage` and what it reports. |
+| `Param`, `ParamAt`, `Column`, `ColumnAt`, `ConvertParams`, `ConvertRows`, `TupleEncoder`, `TupleDecoder`, `UDTEncoder` and `UDTDecoder` named their argument `codec`; `ParseUUID`, `MustParseUUID`, `ParseTimeUUID`, `MustParseTimeUUID` and `UUIDFromBytes` named theirs `input`. | Renamed `encoder`, `decoder`, `params`, `rows`, and `s` or `b`. Parameter names are not part of the Go API, so this is not breaking; `testdata/api.txt` is regenerated. |

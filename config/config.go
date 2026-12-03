@@ -26,6 +26,7 @@ import (
 // Config is a validated, immutable session configuration. Build one with
 // New and Builder.Build; gocql.Connect rejects the zero Config with a
 // cql.ValidationError.
+//
 // Build snapshots configuration values. Callbacks and provider objects remain
 // shared and must support concurrent use. A Config can be reused for many sessions.
 type Config struct {
