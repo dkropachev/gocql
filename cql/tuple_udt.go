@@ -39,17 +39,18 @@ type recordEncoder[T any] struct {
 	kind    Kind
 }
 
-// TupleEncoder encodes its parameters as members of one physical tuple cell.
-func TupleEncoder[T any](codec ParamEncoder[T]) Encoder[T] {
-	return recordEncoder[T]{kind: KindTuple, codec: codec}
+// TupleEncoder encodes the parameters of params as members of one physical
+// tuple cell.
+func TupleEncoder[T any](params ParamEncoder[T]) Encoder[T] {
+	return recordEncoder[T]{kind: KindTuple, codec: params}
 }
 
-// UDTEncoder encodes a UDT's fields with codec, matched by name against the
+// UDTEncoder encodes a UDT's fields with params, matched by name against the
 // UDT's metadata, as named by UDTName and relaxed by IgnoreUnknownFields and
 // AllowMissingFields; it rejects other options when it is compiled.
-func UDTEncoder[T any](codec ParamEncoder[T], opts ...StructOption) Encoder[T] {
+func UDTEncoder[T any](params ParamEncoder[T], opts ...StructOption) Encoder[T] {
 	options, err := udtOptionsOf(opts)
-	return recordEncoder[T]{kind: KindUDT, codec: codec, options: options, optErr: err}
+	return recordEncoder[T]{kind: KindUDT, codec: params, options: options, optErr: err}
 }
 func recordColumns(typ DataType, kind Kind) (Columns, error) {
 	if err := validateDataType(typ); err != nil {
@@ -141,21 +142,22 @@ type recordReaderState struct {
 	cursor wire.Cursor
 }
 
-// TupleDecoder consumes tuple members inside one cell without expanding result
-// columns. A missing serialized suffix is passed to member decoders as null.
-func TupleDecoder[T any](codec RowDecoder[T]) Decoder[T] {
-	return recordDecoder[T]{kind: KindTuple, codec: codec}
+// TupleDecoder consumes tuple members inside one cell with rows, without
+// expanding result columns. A missing serialized suffix is passed to member
+// decoders as null.
+func TupleDecoder[T any](rows RowDecoder[T]) Decoder[T] {
+	return recordDecoder[T]{kind: KindTuple, codec: rows}
 }
 
-// UDTDecoder decodes a UDT's fields with codec, matched by name against the
+// UDTDecoder decodes a UDT's fields with rows, matched by name against the
 // UDT's metadata, as named by UDTName and relaxed by IgnoreUnknownFields and
 // AllowMissingFields; it rejects other options when it is compiled. With a
-// Row or RowOf codec, a NULL field, and a trailing field the server left
+// Row or RowOf decoder, a NULL field, and a trailing field the server left
 // out because it was added by ALTER TYPE ADD after the value was written,
 // decodes as the field's zero value.
-func UDTDecoder[T any](codec RowDecoder[T], opts ...StructOption) Decoder[T] {
+func UDTDecoder[T any](rows RowDecoder[T], opts ...StructOption) Decoder[T] {
 	options, err := udtOptionsOf(opts)
-	return recordDecoder[T]{kind: KindUDT, codec: codec, options: options, optErr: err}
+	return recordDecoder[T]{kind: KindUDT, codec: rows, options: options, optErr: err}
 }
 func (c recordDecoder[T]) CheckType(typ DataType) error {
 	perfCheckType()
