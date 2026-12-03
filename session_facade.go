@@ -297,10 +297,11 @@ func (s *Session) AwaitSchemaAgreement(ctx context.Context) (cql.UUID, error) {
 // next row.
 func (s *Session) Close() error { return s.internal().Close() }
 
-// Wait waits until the shutdown Close started has finished: connections are
-// closed, and the callbacks, loop bodies, accepted writes and goroutines that
-// were running have returned. It returns ctx.Err() if ctx ends first, and the
-// shutdown goes on in the background. Before Close, Wait returns nil at once.
+// Wait is meaningful only after Close: before Close, Wait returns nil at
+// once. After it, Wait waits until the shutdown Close started has finished:
+// connections are closed, and the callbacks, loop bodies, accepted writes and
+// goroutines that were running have returned. It returns ctx.Err() if ctx
+// ends first, and the shutdown goes on in the background.
 // Call Wait after Close when code that follows must not race those
 // callbacks, for example before tearing down state an observe.Hooks uses. A
 // callback that blocks holds Wait until ctx ends; calling Wait from a

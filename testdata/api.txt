@@ -379,8 +379,8 @@ package cql
 	const cql.CodecStageEncode cql.CodecStage = "encode"
 	const cql.CodecStageStreamCompile cql.CodecStage = "stream compile"
 	const cql.CodecStageStreamDecode cql.CodecStage = "stream decode"
-	func cql.Column[R, V any](name string, codec cql.Decoder[V], field func(*R) *V) cql.ColumnField[R]
-	func cql.ColumnAt[R, V any](index int, codec cql.Decoder[V], field func(*R) *V) cql.ColumnField[R]
+	func cql.Column[R, V any](name string, decoder cql.Decoder[V], field func(*R) *V) cql.ColumnField[R]
+	func cql.ColumnAt[R, V any](index int, decoder cql.Decoder[V], field func(*R) *V) cql.ColumnField[R]
 	type cql.ColumnField[R any] interface (sealed)
 	type cql.ColumnSpec struct
 		cql.ColumnSpec field Type cql.DataType
@@ -424,8 +424,8 @@ package cql
 	func cql.ConvertCodec[A, B any](base cql.Codec[B], to func(A) (B, error), from func(B) (A, error)) cql.Codec[A]
 	func cql.ConvertDecoder[A, B any](base cql.Decoder[B], from func(B) (A, error)) cql.Decoder[A]
 	func cql.ConvertEncoder[A, B any](base cql.Encoder[B], to func(A) (B, error)) cql.Encoder[A]
-	func cql.ConvertParams[A, B any](codec cql.ParamEncoder[B], mapValue func(A) (B, error)) cql.ParamEncoder[A]
-	func cql.ConvertRows[A, B any](codec cql.RowDecoder[A], mapValue func(A) (B, error), cloneValue func(B) B) cql.RowDecoder[B]
+	func cql.ConvertParams[A, B any](params cql.ParamEncoder[B], mapValue func(A) (B, error)) cql.ParamEncoder[A]
+	func cql.ConvertRows[A, B any](rows cql.RowDecoder[A], mapValue func(A) (B, error), cloneValue func(B) B) cql.RowDecoder[B]
 	const cql.CounterBatch cql.BatchKind = 2
 	var cql.CounterType cql.DataType
 	func cql.CustomType(class string) cql.DataType
@@ -592,9 +592,9 @@ package cql
 	func cql.MustParseDecimal(s string) cql.Decimal
 	func cql.MustParseDuration(s string) cql.Duration
 	func cql.MustParseTimeOfDay(s string) cql.TimeOfDay
-	func cql.MustParseTimeUUID(input string) cql.TimeUUID
+	func cql.MustParseTimeUUID(s string) cql.TimeUUID
 	func cql.MustParseTimestamp(s string) cql.Timestamp
-	func cql.MustParseUUID(input string) cql.UUID
+	func cql.MustParseUUID(s string) cql.UUID
 	func cql.MustParseVarint(s string) cql.Varint
 	var cql.NamedDynamicParams cql.ParamEncoder[[]cql.ValueField]
 	func cql.NewColumns(columns ...cql.ColumnSpec) cql.Columns
@@ -655,8 +655,8 @@ package cql
 	func cql.PairCodec[A, B any](a cql.Codec[A], b cql.Codec[B]) cql.Codec[cql.Pair[A, B]]
 	func cql.PairParams[A, B any](a cql.ParamEncoder[A], b cql.ParamEncoder[B]) cql.ParamEncoder[cql.Pair[A, B]]
 	func cql.PairRows[A, B any](a cql.RowDecoder[A], b cql.RowDecoder[B]) cql.RowDecoder[cql.Pair[A, B]]
-	func cql.Param[P, V any](name string, codec cql.Encoder[V], get func(P) V) cql.ParamField[P]
-	func cql.ParamAt[P, V any](index int, codec cql.Encoder[V], get func(P) V) cql.ParamField[P]
+	func cql.Param[P, V any](name string, encoder cql.Encoder[V], get func(P) V) cql.ParamField[P]
+	func cql.ParamAt[P, V any](index int, encoder cql.Encoder[V], get func(P) V) cql.ParamField[P]
 	type cql.ParamEncoder[P any] interface
 		cql.ParamEncoder method Compile(cql.Columns) (cql.CompiledParams[P], error)
 	type cql.ParamField[P any] interface (sealed)
@@ -672,9 +672,9 @@ package cql
 	func cql.ParseDuration(s string) (cql.Duration, error)
 	func cql.ParsePageState(text string) (cql.PageState, error)
 	func cql.ParseTimeOfDay(s string) (cql.TimeOfDay, error)
-	func cql.ParseTimeUUID(input string) (cql.TimeUUID, error)
+	func cql.ParseTimeUUID(s string) (cql.TimeUUID, error)
 	func cql.ParseTimestamp(s string) (cql.Timestamp, error)
-	func cql.ParseUUID(input string) (cql.UUID, error)
+	func cql.ParseUUID(s string) (cql.UUID, error)
 	func cql.ParseVarint(s string) (cql.Varint, error)
 	type cql.PayloadEntry struct
 		cql.PayloadEntry field Key string
@@ -896,14 +896,14 @@ package cql
 	var cql.TinyIntType cql.DataType
 	func cql.TinyIntValue(n int8) cql.Value
 	func cql.TupleCodec[T any](enc cql.ParamEncoder[T], dec cql.RowDecoder[T]) cql.Codec[T]
-	func cql.TupleDecoder[T any](codec cql.RowDecoder[T]) cql.Decoder[T]
-	func cql.TupleEncoder[T any](codec cql.ParamEncoder[T]) cql.Encoder[T]
+	func cql.TupleDecoder[T any](rows cql.RowDecoder[T]) cql.Decoder[T]
+	func cql.TupleEncoder[T any](params cql.ParamEncoder[T]) cql.Encoder[T]
 	func cql.TupleType(fields ...cql.DataType) cql.DataType
 	func cql.TupleValue(t cql.DataType, values ...cql.Value) cql.Value
 	func cql.Types(opts ...cql.StructOption) cql.StructOption
 	func cql.UDTCodec[T any](enc cql.ParamEncoder[T], dec cql.RowDecoder[T], opts ...cql.StructOption) cql.Codec[T]
-	func cql.UDTDecoder[T any](codec cql.RowDecoder[T], opts ...cql.StructOption) cql.Decoder[T]
-	func cql.UDTEncoder[T any](codec cql.ParamEncoder[T], opts ...cql.StructOption) cql.Encoder[T]
+	func cql.UDTDecoder[T any](rows cql.RowDecoder[T], opts ...cql.StructOption) cql.Decoder[T]
+	func cql.UDTEncoder[T any](params cql.ParamEncoder[T], opts ...cql.StructOption) cql.Encoder[T]
 	func cql.UDTName(keyspace string, name string) cql.StructOption
 	func cql.UDTType(keyspace string, name string, fields ...cql.ColumnSpec) cql.DataType
 	func cql.UDTValue(t cql.DataType, fields ...cql.ValueField) cql.Value
@@ -917,7 +917,7 @@ package cql
 		cql.UUID method (T) Variant() int
 		cql.UUID method (T) Version() int
 	var cql.UUIDCodec cql.Codec[cql.UUID]
-	func cql.UUIDFromBytes(input []byte) (cql.UUID, error)
+	func cql.UUIDFromBytes(b []byte) (cql.UUID, error)
 	var cql.UUIDType cql.DataType
 	func cql.UUIDValue(u cql.UUID) cql.Value
 	const cql.UnknownStatement cql.StatementKind = 0
