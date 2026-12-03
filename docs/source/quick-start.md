@@ -77,7 +77,7 @@ not overlap those callbacks, for example at the end of `main` or of a graceful
 shutdown.
 
 A goroutine that runs one statement many times can own a reusable `Worker`; see
-[workers](statements/index.md#workers). The repository's external-package
+[the Workers section of the statements guide](statements/index.md). The repository's external-package
 `Example` and other `example_*_test.go` files compile against the normal public
 API. The complete `examples/streaming` command creates its own schema and
 validates its results:
