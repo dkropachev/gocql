@@ -14,12 +14,10 @@ into caller storage, which it reuses from row to row. By default it buffers a co
 normal multiplexed connections. `execopt.StreamOptions{Incremental: cql.Some(execopt.IncrementalLimits{})}` selects
 bounded incremental receive through an exclusive connection reservation. The standalone
 [`examples/streaming/main.go`](../../../examples/streaming/main.go) program
-creates its schema, checks exact results and backing identity, and runs through
-the normal public package build.
-The example creates and drops its own keyspace, seeds nested blob buffers, and
-exercises worker admission and transport drain. It accepts protocol,
-compression, authentication and verified TLS options; see
-`go run ./examples/streaming -h`.
+creates and drops its own keyspace, checks exact results and backing identity,
+seeds nested blob buffers, exercises worker admission and transport drain, and
+runs through the normal public package build. It accepts protocol, compression,
+authentication and verified TLS options; see `go run ./examples/streaming -h`.
 
 <!-- snippet
 func consume(Download) {}

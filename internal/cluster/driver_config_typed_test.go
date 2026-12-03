@@ -100,10 +100,10 @@ func TestDriverConfigTypedReport(t *testing.T) {
 			noDelay   bool
 			keepalive time.Duration
 		}{
-			{"BothOff", false, 0},
+			{"NagleOnKeepaliveOff", false, 0},
 			{"NagleOffKeepaliveOn", true, 20 * time.Second},
 			{"NagleOnKeepaliveOn", false, time.Second},
-			{"NoDelayKeepaliveOff", true, 0},
+			{"NagleOffKeepaliveOff", true, 0},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				typed := settings.DefaultConfig("127.0.0.1")

@@ -1997,7 +1997,7 @@ earlier pass and give the new argument.
 |---|---|
 | `retry.FixedSpeculation{}` failed with `Field` `"FixedSpeculation.After"` through a type switch in the driver, while retry policies validate through `cql.Validator` with `Field` `"RetryPolicy"`. **Breaking** for code matching the old `Field`. | `FixedSpeculation` implements `cql.Validator`; the driver validates any `SpeculationPolicy` that does, and wraps the `Field` as `"SpeculationPolicy"` (`"WithDefaults.SpeculationPolicy"` in the defaults), a nil `*FixedSpeculation` being valid as a nil `*Backoff` is. The `FixedSpeculation`, `execopt.Options` and speculative execution docs say so (`TestFixedSpeculationValidate`, `TestConfigBuilder`, `TestDocumentedValidationFields`). |
 | `endpoint.Backoff` accepted a negative `Max` (and a negative `Min` only gave up at run time), though the `config.Builder` doc says `Build` rejects negative durations. | `endpoint.Backoff.Validate` rejects a negative `Min` or `Max`; `validatePlugins` already checks `WithReconnect` and `WithConnectRetry` (`TestBackoffValidate`, `TestConfigBuilder`). |
-| `Config.String` omitted the default retry, speculation and routing policies. | It prints `retry=`, `speculation=` (`none` when unset) and `routing=` (`default` when unset), named by type as the hooks are. |
+| `Config.String` omitted the default retry, speculation and routing policies. | It prints `retry=`, `speculation=` (`none` when unset) and `routing=` (`built-in` when unset), named by type as the hooks are. |
 | The heartbeat errors named only `WithHeartbeat`. | They name `Heartbeat.Interval` and `Heartbeat.Timeout`, as the other group setters name their fields. |
 | `retry.Backoff{Min: 5s}` with `Max` zero was said to use the default `Max` of 2s and wait a constant delay. | Not a code change: the cap was already the larger of the default and `Min`, so the delay is `Min` every time, as for `endpoint.Backoff`. The `Max` docs say so and tests pin it (`TestBackoffZeroMaxAboveDefault`). |
 | `observe.RetryEvent` embeds `retry.Attempt`, so `Kind` and `ExecutionStatus` are methods where the other events have fields. | Documented on `RetryEvent`; no field change. |
@@ -2018,3 +2018,14 @@ earlier pass and give the new argument.
 | `Prepared.ReadPage` named its row count `n`, where `RunPage` and `Worker.RunPage` name theirs `pageSize`. | Renamed `pageSize`, in the facade, the internal implementation and the guides. A count out of range is a `ValidationError` whose `Field` is `"pageSize"` (was `"n"`). The doc says `pageSize` must be positive, unlike `RunPage`'s zero. `Worker` and `PreparedStream` have no `ReadPage`. |
 | `routing.PlanFor` returned `[]metadata.Route`, though the `*Plan` builders (`HostPlan`, `ReplicaPlan`, `RouteTo`) return a `routing.Plan`. **Breaking.** | Renamed `routing.RoutesFor`, beside `ReplicaRoutes`; the `ValidationError` field is `"RoutesFor.p"`. The `Prepared.Plan` doc, the load balancing guide, package layout, API spec and tests follow. |
 | `event.Event` declares `Kind`, its discriminator, late. | Not moved: putting `Kind` first adds padding that `fieldalignment` rejects (288 bytes against 280). The `Event` doc names `Kind` as the discriminator instead. `Incomplete` already sits beside `Kind` after `Generation`, as the smallest layout needs. |
+
+## Twenty-second review pass (2026-12-03): review fixes
+
+| Finding | Change |
+|---|---|
+| The README slimming (#183) dropped the sentence that `cql.EncodeParams` and `cql.DecodeRow` run a mapping over `cql.Value`s, so a unit test needs no cluster. The other dropped README prose (borrow lifetimes, `cql.ReuseBuffers`, `StopIteration`, `All` returning no `Result`) still appears in the statements guide, the paging guide and the facade docs. | The statements guide restores the sentence with the real signatures, `EncodeParams(enc, markers, v)` and `DecodeRow(dec, columns...)`. |
+| The streaming guide said the example creates and drops its own keyspace twice. | The two paragraphs are one. |
+| The `doc.go` package-comment snippet assigned `found` and never used it. | It checks the error and uses `found`. |
+| The `Config.String` row of the #186 pass said `routing=default` when unset; the code prints `built-in`. | The row says `built-in`. |
+| The typed driver-config test named its Nagle-on case `BothOff`, beside names that read the setting as Nagle. | `NagleOnKeepaliveOff` and `NagleOffKeepaliveOff`. |
+| `retry.FixedSpeculation.Validate` is promoted to a type that embeds it, so a policy with its own `Delay` and a zero embedded `After` fails validation. | Documented on the type and on `Validate`; no behavior change. |
