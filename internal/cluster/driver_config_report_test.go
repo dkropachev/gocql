@@ -562,9 +562,10 @@ func TestDriverConfigReport(t *testing.T) {
 	})
 
 	t.Run("BuildSocketReport", func(t *testing.T) {
-		// gocql has no configuration surface for any of these beyond what Go's net
-		// package and clusterSettings.Validate already guarantee; this always
-		// reports the built-in dialer's fixed behavior.
+		// The legacy report, the fallback of a session with no typed
+		// configuration, always reports the legacy dialer's fixed behavior; a
+		// typed session's report follows its Socket options (see
+		// SocketReportsConfiguredValues in driver_config_typed_test.go).
 		want := socketReport{TCPNoDelay: true, KeepAlive: true, ReuseAddress: false}
 		if got := buildSocketReport(); got != want {
 			t.Errorf("buildSocketReport() = %+v, want %+v", got, want)
