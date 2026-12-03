@@ -96,9 +96,9 @@ func (p *Prepared[P, R]) Apply(ctx context.Context, value P, options ...execopt.
 // One decodes the first row into dst, reporting whether a row exists. Further
 // rows are ignored; if none exists dst is cleared. Borrowed fields are detached
 // before return, while built-in owning fields retain reusable destination
-// buffers. The result stays valid after the call. With a nil dst, One only
-// reports whether a row exists; on a conditional statement, which always
-// returns a row, a nil dst is rejected with a cql.ValidationError before
+// buffers. The result stays valid after the call. With a nil dst, One decodes
+// the row into a new R it discards and so only reports whether a row exists; on a
+// conditional statement, which always returns a row, a nil dst is rejected with a cql.ValidationError before
 // anything is sent: use Apply. On a conditional statement the reported
 // found is therefore always true when One returns no error, whether or not
 // the statement applied: it says the server returned the [applied] row,
