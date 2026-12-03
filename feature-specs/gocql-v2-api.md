@@ -937,7 +937,7 @@ Target replaces the view's as a unit. The combination is compiled once and cache
 few atomic slots on the view, keyed by the call's compiled options, so a warm
 call allocates nothing, also when one set of options is shared by many views.
 With on a view lays its options over the view's defaults the same way; With
-on the Prepared that Session.Prepare returned replaces them. A view whose execopt.Options.Speculation names
+on the Prepared that Session.Prepare returned replaces them. A view whose execopt.Options.SpeculationPolicy names
 a policy for a statement that cannot speculate (conditional, or not
 idempotent by the view's options, the statement and the session's defaults) fails every
 call, its Worker included, with a cql.ValidationError before sending;
@@ -1561,10 +1561,10 @@ type Options struct {
     CQLTrace cql.Option[bool]                     // server-side CQL tracing; Some(false) clears a view's
     CustomPayload []cql.PayloadEntry
     Target cql.Option[metadata.Target]            // pins host and shard; laid over a view as a unit
-    Retry retry.Policy                            // nil inherits; retry.NeverRetry{} disables
+    RetryPolicy retry.Policy                      // nil inherits; retry.NeverRetry{} disables
     RoutingPolicy routing.Policy                  // nil inherits; invalid routing.NewPolicy options fail compiling
     CQLTraceSampler func(context.Context, routing.Info) bool // ctx: the caller's; nil inherits; a set CQLTrace wins
-    Speculation retry.SpeculationPolicy           // nil inherits; retry.NoSpeculation{} disables
+    SpeculationPolicy retry.SpeculationPolicy     // nil inherits; retry.NoSpeculation{} disables
     Hooks observe.Hooks                        // joined after the session's hooks
     SessionHooks cql.Option[bool]              // Some(false) leaves the session's observer out
 }
@@ -1773,7 +1773,7 @@ type AttemptStart struct { // here, not in observe, beside AttemptEvent: observe
 // package observe
 type SpeculationPolicy interface { Delay(Speculation) (time.Duration, bool) }
 type SpeculationPolicyFunc func(Speculation) (time.Duration, bool)
-type NoSpeculation struct{} // for execopt.Options.Speculation: disables it
+type NoSpeculation struct{} // for execopt.Options.SpeculationPolicy: disables it
 type FixedSpeculation struct { After time.Duration; MaxAttempts int } // After > 0, validated, and Delay starts none otherwise; attempts of each page, the first included; 0 = 2
 // A negative delay fails the execution with a cql.ValidationError.
 type Speculation struct {
@@ -1885,7 +1885,7 @@ type NeverRetry struct{}                     // stops after the first failed att
 // Unavailable or RateLimited kind:
 // Min*2^(Attempt-1) capped at Max (zero: 100ms, 2s), jittered unless
 // NoJitter; other retries go at once. Attempt counts speculative attempts.
-type Backoff struct { Policy Policy; Min, Max time.Duration; NoJitter bool }
+type Backoff struct { Policy Policy; Min, Max time.Duration; NoJitter bool } // a cql.Validator: negative Min or Max is rejected; zero is 100ms and 2s
 ```
 
 Built-in routing has a concrete configuration surface. The driver's default selects a
@@ -2452,8 +2452,8 @@ type TLS struct { // set exactly one of Config and Source, or nothing
 }
 type Socket struct { // an option set to a non-default value is required, others best-effort
     LocalAddress              netip.Addr
-    Nagle                     cql.Option[bool]          // unset: off
-    Keepalive                 cql.Option[time.Duration] // unset: off
+    Nagle                     bool                      // false: off (TCP_NODELAY)
+    Keepalive                 time.Duration             // positive enables; 0: off
     Linger                    time.Duration             // 0: the OS's
     ResetOnClose              bool                      // SO_LINGER 0
     ReceiveBuffer, SendBuffer int                       // 0: the OS's
