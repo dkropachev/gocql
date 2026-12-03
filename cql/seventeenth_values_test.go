@@ -386,7 +386,7 @@ func TestMarshalerFallback(t *testing.T) {
 	if _, err := ValueAs(ValueOf(TextType, StringCodec, "\xff:a"), c); err == nil {
 		t.Fatal("invalid UTF-8 decoded")
 	}
-	if err := c.CheckType(IntType); err == nil || !strings.Contains(err.Error(), "text, ascii, decimal, varint, uuid, timeuuid, inet or blob") {
+	if err := c.CheckType(IntType); err == nil || !strings.Contains(err.Error(), "text, ascii, decimal, varint, uuid, timeuuid, inet, date, time, timestamp, duration or blob") {
 		t.Fatalf("int column: %v", err)
 	}
 
@@ -399,11 +399,11 @@ func TestMarshalerFallback(t *testing.T) {
 	if raw := chainBytes(t, encodeTestParams(t, textCol, ParamsOf[bound](), bound{V: textOnly{"hi"}})); !bytes.Contains(raw, []byte("hi")) {
 		t.Fatalf("encoded %q", raw)
 	}
-	if _, err := ParamsOf[bound]().Compile(NewColumns(ColumnSpec{Name: "v", Type: BlobType})); err == nil || !strings.Contains(err.Error(), "Unmarshal counterpart") {
+	if _, err := ParamsOf[bound]().Compile(NewColumns(ColumnSpec{Name: "v", Type: BlobType})); err == nil || !strings.Contains(err.Error(), "but not both of a") {
 		t.Fatalf("textOnly as blob: %v", err)
 	}
 	only := marshalerR{typ: reflect.TypeFor[marshaled](), textEnc: true, textDec: true}
-	if _, err := only.compile(BlobType, decDir); err == nil || !strings.Contains(err.Error(), "timeuuid or inet column") {
+	if _, err := only.compile(BlobType, decDir); err == nil || !strings.Contains(err.Error(), "timestamp or duration column") {
 		t.Fatalf("text-only blob: %v", err)
 	}
 	only = marshalerR{typ: reflect.TypeFor[marshaled](), binEnc: true, binDec: true}

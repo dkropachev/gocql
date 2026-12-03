@@ -285,7 +285,7 @@ func TestCodecMatrix(t *testing.T) {
 	asciiStr.emptyDecodes, asciiStr.noEmptyCodec, asciiStr.badValues = true, true, []string{"é"}
 	blob := matrixOf("blob/Bytes", cql.KindBlob, cql.BytesViewCodec, cql.KindText, cql.BorrowBytes([]byte{1, 2, 3}))
 	blob.emptyDecodes, blob.noEmptyCodec, blob.equal = true, true, bytesEq
-	byteSlice := matrixOf("blob/[]byte", cql.KindBlob, cql.ByteSliceCodec, cql.KindText, []byte{1, 2, 3})
+	byteSlice := matrixOf("blob/[]byte", cql.KindBlob, cql.ByteSliceCodec, cql.KindInt, []byte{1, 2, 3})
 	// NULL decodes to nil and an empty blob to []byte{}; the matrix compares
 	// contents, and TestByteSliceNull checks the two apart.
 	byteSlice.emptyDecodes, byteSlice.noEmptyCodec, byteSlice.nullDecodes = true, true, true
@@ -308,7 +308,7 @@ func TestCodecMatrix(t *testing.T) {
 		cql.Duration{Months: math.MinInt32, Days: math.MinInt32, Nanoseconds: math.MinInt64})
 	duration.noEmptyCodec = true
 	duration.badValues = []cql.Duration{{Months: 1, Days: -1}, {Days: -1, Nanoseconds: 1}}
-	timeUUID := matrixOf("timeuuid/TimeUUID", cql.KindTimeUUID, cql.TimeUUIDCodec, cql.KindUUID, cql.MustParseTimeUUID("8a1b8e54-ed6e-11ee-8001-0242ac120002"))
+	timeUUID := matrixOf("timeuuid/TimeUUID", cql.KindTimeUUID, cql.TimeUUIDCodec, cql.KindInet, cql.MustParseTimeUUID("8a1b8e54-ed6e-11ee-8001-0242ac120002"))
 	timeUUID.badValues = []cql.TimeUUID{{}}
 
 	// Every decode path for a scalar, a string, a collection and a tuple;

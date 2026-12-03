@@ -102,6 +102,19 @@ func streamAnyUUID() StreamDecoder[UUID] {
 	return c
 }
 
+// streamAnyTimeUUID is StreamTimeUUID, which also accepts uuid.
+func streamAnyTimeUUID() StreamDecoder[TimeUUID] {
+	c := streamScalarCodec[TimeUUID]{kind: KindTimeUUID, alternative: KindUUID, minimum: 16, maximum: 16}
+	c.decode = func(r *StreamValueReader) (TimeUUID, error) {
+		b := r.shared.scalar[:16]
+		if err := r.readFull(b); err != nil {
+			return TimeUUID{}, err
+		}
+		return timeUUIDOf(r.Type().Kind(), UUID(b))
+	}
+	return c
+}
+
 // streamCounter is StreamInt64, which also accepts counter.
 func streamCounter() StreamDecoder[int64] {
 	c := streamInteger[int64](KindBigInt, 8).(streamScalarCodec[int64])
@@ -255,8 +268,8 @@ var (
 	// StreamUUID decodes uuid and timeuuid into UUID, as UUIDCodec does.
 	StreamUUID StreamDecoder[UUID] = streamUUID
 
-	// StreamTimeUUID decodes timeuuid into TimeUUID, rejecting a UUID that is not
-	// version 1.
+	// StreamTimeUUID decodes timeuuid and uuid into TimeUUID, rejecting a
+	// UUID that is not version 1, as TimeUUIDCodec does.
 	StreamTimeUUID StreamDecoder[TimeUUID] = streamTimeUUID
 
 	// StreamAddr decodes inet into netip.Addr.
@@ -274,7 +287,9 @@ var (
 	// capacity, so a later row can reuse it; unlike ByteSliceCodec, NULL and
 	// an empty blob then read the same. To tell them apart, decode with
 	// StreamNullable(StreamByteSlice), a Nullable[[]byte] field in StreamRowOf,
-	// or StreamEncoded, whose StreamCell carries the cell state.
+	// or StreamEncoded, whose StreamCell carries the cell state. It decodes
+	// text and ascii too, as StreamTextBytes does, as ByteSliceCodec maps
+	// them.
 	StreamByteSlice StreamDecoder[[]byte] = streamBytesCodec{kind: KindBlob}
 
 	// StreamVarintBytes decodes varint into a []byte holding the big-endian
@@ -322,17 +337,10 @@ var (
 		}
 		return TimeOfDay(v), nil
 	})
-	streamDuration = StreamDuration
-	streamUUID     = streamAnyUUID()
-	streamTimeUUID = streamFixed(KindTimeUUID, 16, func(b []byte) (TimeUUID, error) {
-		var v TimeUUID
-		copy(v[:], b)
-		if UUID(v).Version() != 1 {
-			return TimeUUID{}, malformedValue("timeuuid must have version 1, got %d", UUID(v).Version())
-		}
-		return v, nil
-	})
-	streamAddr StreamDecoder[netip.Addr] = streamScalarCodec[netip.Addr]{kind: KindInet, minimum: 4, maximum: 16, decode: func(r *StreamValueReader) (netip.Addr, error) {
+	streamDuration                           = StreamDuration
+	streamUUID                               = streamAnyUUID()
+	streamTimeUUID                           = streamAnyTimeUUID()
+	streamAddr     StreamDecoder[netip.Addr] = streamScalarCodec[netip.Addr]{kind: KindInet, minimum: 4, maximum: 16, decode: func(r *StreamValueReader) (netip.Addr, error) {
 		n := r.Remaining()
 		if n != 4 && n != 16 {
 			return netip.Addr{}, typeValidation("inet", "requires 4 or 16 bytes")
@@ -362,11 +370,14 @@ func (c streamBytesCodec) Compile(t DataType) (CompiledStreamValue[[]byte], erro
 	if err := validateDataType(t); err != nil {
 		return nil, err
 	}
-	if c.kind == KindText {
+	switch {
+	case c.kind == KindText:
 		if err := checkTextType("StreamTextBytes", t); err != nil {
 			return nil, err
 		}
-	} else if t.Kind() != c.kind {
+	case c.kind == KindBlob && textKind(t.Kind()):
+		// StreamByteSlice decodes text and ascii as StreamTextBytes does.
+	case t.Kind() != c.kind:
 		return nil, typeValidation("type", "streaming %s cannot decode %s", c.kind, t)
 	}
 	return streamBytesPlan{typ: t}, nil

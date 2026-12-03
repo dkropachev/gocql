@@ -241,7 +241,7 @@ func holdsGoInt(t reflect.Type) bool {
 		return holdsGoInt(t.Key()) || holdsGoInt(t.Elem())
 	case reflect.Struct:
 		switch {
-		case genericOf(t, nullableName), genericOf(t, bindName):
+		case nullableForm(t), genericOf(t, bindName):
 			return holdsGoInt(t.Field(0).Type)
 		case genericOf(t, pairName):
 			return holdsGoInt(t.Field(0).Type) || holdsGoInt(t.Field(1).Type)
@@ -295,7 +295,7 @@ func defaultType(t reflect.Type) (DataType, bool) {
 		return MapType(key, value), true
 	case reflect.Struct:
 		switch {
-		case genericOf(t, nullableName), genericOf(t, bindName):
+		case nullableForm(t), genericOf(t, bindName):
 			return defaultType(t.Field(0).Type)
 		case genericOf(t, pairName):
 			a, ok := defaultType(t.Field(0).Type)

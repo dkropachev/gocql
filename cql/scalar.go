@@ -549,9 +549,12 @@ var (
 	// UUID as is.
 	UUIDCodec Codec[UUID] = scalarCodec[UUID]{name: "UUIDCodec", kind: KindUUID, alternative: KindTimeUUID, encode: encodeAnyUUID, decode: decodeUUID}
 
-	// TimeUUIDCodec maps timeuuid to TimeUUID, rejecting a UUID that is not
-	// version 1.
-	TimeUUIDCodec Codec[TimeUUID] = scalarCodec[TimeUUID]{name: "TimeUUIDCodec", kind: KindTimeUUID, encode: encodeTimeUUID, decode: decodeTimeUUID}
+	// TimeUUIDCodec maps timeuuid and uuid to TimeUUID, rejecting a UUID
+	// that is not version 1: a version 1 UUID is a valid uuid value, so a
+	// uuid column of time-based IDs binds and reads a TimeUUID. Decoding
+	// another version from a uuid column fails with a ValidationError;
+	// decode such a column into UUID.
+	TimeUUIDCodec Codec[TimeUUID] = scalarCodec[TimeUUID]{name: "TimeUUIDCodec", kind: KindTimeUUID, alternative: KindUUID, encode: encodeTimeUUID, decode: decodeTimeUUID}
 
 	// AddrCodec maps inet to netip.Addr, as a 4- or 16-byte address.
 	AddrCodec Codec[netip.Addr] = scalarCodec[netip.Addr]{name: "AddrCodec", kind: KindInet, encode: encodeInet, decode: decodeInet}
@@ -664,10 +667,20 @@ func decodeTimeUUID(r ValueReader) (TimeUUID, error) {
 	if e != nil {
 		return TimeUUID{}, e
 	}
-	if v.Version() != 1 {
-		return TimeUUID{}, malformedValue("timeuuid must have version 1, got %d", v.Version())
+	return timeUUIDOf(r.Type().Kind(), v)
+}
+
+// timeUUIDOf returns v, decoded from a column of kind k, as a TimeUUID: a
+// timeuuid that is not version 1 is malformed, and a uuid one a value
+// TimeUUID does not hold.
+func timeUUIDOf(k Kind, v UUID) (TimeUUID, error) {
+	switch {
+	case v.Version() == 1:
+		return TimeUUID(v), nil
+	case k == KindUUID:
+		return TimeUUID{}, invalidValue("uuid %s has version %d, and a cql.TimeUUID holds only version 1; decode the column into cql.UUID", v, v.Version())
 	}
-	return TimeUUID(v), nil
+	return TimeUUID{}, malformedValue("timeuuid must have version 1, got %d", v.Version())
 }
 func encodeInet(w *ValueWriter, v netip.Addr) error {
 	if !v.IsValid() || v.Zone() != "" {

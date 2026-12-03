@@ -87,7 +87,7 @@ const (
 	// remote coordinator would count the replicas of its own datacenter, not
 	// of the local one. A session's default consistency, LOCAL_QUORUM, stays
 	// local, so it takes effect only for requests at another consistency,
-	// such as QUORUM, set with config.ConfigBuilder.WithDefaults or
+	// such as QUORUM, set with config.Builder.WithDefaults or
 	// execopt.Options.Consistency. It is what v1's
 	// DCAwareRoundRobinPolicy failover did at v1's QUORUM default.
 	RemoteNonLocal

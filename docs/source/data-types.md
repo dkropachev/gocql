@@ -41,7 +41,7 @@ stream decoders `cql.StreamRowOf` uses.
 
 | CQL type | Default Go type (codec) | Also | Stream decoders |
 | --- | --- | --- | --- |
-| ascii, text | `string` (`StringCodec`) | `cql.Text` (`TextViewCodec`); a text marshaler | `StreamString`, `StreamTextBytes` |
+| ascii, text | `string` (`StringCodec`) | `cql.Text` (`TextViewCodec`); `[]byte`, such as `json.RawMessage` (`ByteSliceCodec`, `TextBytesCodec`); a text marshaler | `StreamString`, `StreamTextBytes`, `StreamByteSlice` |
 | blob | `[]byte` (`ByteSliceCodec`) | `cql.Bytes` (`BytesViewCodec`); `[N]byte` (`ByteArrayCodec`); a binary marshaler | `StreamByteSlice` |
 | boolean | `bool` (`BoolCodec`) | | `StreamBool` |
 | tinyint, smallint, int | `int8`, `int16`, `int32` (`Int8Codec`, `Int16Codec`, `Int32Codec`) | a wider integer type; `cql.Varint`; `*big.Int` | `StreamInt8`, `StreamInt16`, `StreamInt32` |
@@ -50,11 +50,11 @@ stream decoders `cql.StreamRowOf` uses.
 | float | `float32` (`Float32Codec`) | `float64` (`Float64Codec`) | `StreamFloat32`, `StreamFloat64` |
 | double | `float64` (`Float64Codec`) | | `StreamFloat64` |
 | decimal | `cql.Decimal` (`DecimalCodec`) | a text marshaler, such as `*inf.Dec` | `StreamDecimal`, `StreamDecimalParts` |
-| date | `cql.Date` (`DateCodec`) | `time.Time` (`TimestampTimeCodec`) | `StreamDate`, `StreamTimestampTime` |
-| time | `cql.TimeOfDay` (`TimeOfDayCodec`) | `time.Duration` (`TimeDurationCodec`) | `StreamTimeOfDay`, `StreamTimeDuration` |
-| timestamp | `cql.Timestamp` (`TimestampCodec`) | `time.Time` (`TimestampTimeCodec`); `int64` with `codec=TimestampCodec` | `StreamTimestamp`, `StreamTimestampTime` |
-| duration | `cql.Duration` (`DurationCodec`) | `time.Duration` (`TimeDurationCodec`) | `StreamDuration`, `StreamTimeDuration` |
-| uuid | `cql.UUID` (`UUIDCodec`) | `[16]byte`; a text marshaler | `StreamUUID` |
+| date | `cql.Date` (`DateCodec`) | `time.Time` (`TimestampTimeCodec`); a text marshaler, such as `civil.Date` | `StreamDate`, `StreamTimestampTime` |
+| time | `cql.TimeOfDay` (`TimeOfDayCodec`) | `time.Duration` (`TimeDurationCodec`); a text marshaler, such as `civil.Time` | `StreamTimeOfDay`, `StreamTimeDuration` |
+| timestamp | `time.Time` (`TimestampTimeCodec`) | `cql.Timestamp` (`TimestampCodec`); `int64` with `codec=TimestampCodec`; a text marshaler | `StreamTimestampTime`, `StreamTimestamp` |
+| duration | `cql.Duration` (`DurationCodec`) | `time.Duration` (`TimeDurationCodec`); a text marshaler | `StreamDuration`, `StreamTimeDuration` |
+| uuid | `cql.UUID` (`UUIDCodec`) | `cql.TimeUUID` (`TimeUUIDCodec`) for version 1 values; `[16]byte`; a text marshaler | `StreamUUID`, `StreamTimeUUID` |
 | timeuuid | `cql.TimeUUID` (`TimeUUIDCodec`) | `cql.UUID` (`UUIDCodec`); `[16]byte`; a text marshaler | `StreamTimeUUID`, `StreamUUID` |
 | inet | `netip.Addr` (`AddrCodec`) | `net.IP` (`IPCodec`); a text marshaler | `StreamAddr`, `StreamIP` |
 | list, set, vector | `[]T`, `[N]T` (`SliceCodec`) | `ListCodec`, `SetCodec`, `VectorCodec`; `map[T]struct{}` for a set | `StreamSlice`, `StreamList`, `StreamSet`, `StreamVector` |
@@ -65,15 +65,22 @@ stream decoders `cql.StreamRowOf` uses.
 
 A named type maps like the type it is defined from, and `*T`,
 `Nullable[T]`, `MaybeEmpty[T]` and `BindValue[T]` map `T`'s column with
-NULL, an empty value or UNSET as the section on struct fields describes. A
-text marshaler is a type with `MarshalText` and `UnmarshalText` and no other
-codec; a binary marshaler one with `MarshalBinary` and `UnmarshalBinary`.
+NULL, an empty value or UNSET as the section on struct fields describes.
+The `database/sql` nullable types, `sql.Null[T]`, `sql.NullString`,
+`sql.NullInt64`, `sql.NullInt32`, `sql.NullInt16`, `sql.NullFloat64`,
+`sql.NullBool` and `sql.NullTime`, map as `Nullable` of their value, so
+DTOs shared with `database/sql` code need no conversion; `sql.NullByte`
+has no column, since CQL integers are signed. A text marshaler is a type
+with `MarshalText` and `UnmarshalText` and no other codec; a binary
+marshaler one with `MarshalBinary` and `UnmarshalBinary`. A struct
+marshaler, such as `civil.Date`, maps a UDT or a tuple by its fields and
+any other column through its methods, whichever the column is.
 
 ## NULL, empty and zero values
 
 | Go type | NULL decodes as | Zero value binds |
 | --- | --- | --- |
-| `*T`, `Nullable[T]` | nil, invalid | NULL |
+| `*T`, `Nullable[T]`, `sql.Null[T]` and the other `sql.NullXxx` | nil, invalid | NULL |
 | `[]T`, `map[K]V`, `[]byte`, `net.IP`, `*big.Int` | nil | NULL (a non-nil empty one: an empty value) |
 | `BindValue[T]` | `BindNull` | UNSET |
 | `MaybeEmpty[T]` | as `T` | as `T`; `Empty` binds an empty value |
@@ -489,24 +496,32 @@ and `RowOf` the decoder. An option passed alone is still checked strictly.
 An array of bytes, such as a `[32]byte` hash or a type defined from one,
 maps a blob of exactly its length (`cql.ByteArrayCodec`), and one of 16
 bytes a uuid or a timeuuid too, whichever the column is; `cql.UUID` and
-`cql.TimeUUID` map only their own kinds. A field type with no other codec
+`cql.TimeUUID` map both a uuid and a timeuuid, `cql.TimeUUID` only version 1
+values. A `[]byte`, or a type defined from it such as `json.RawMessage`,
+maps a blob or a text or ascii column, whichever the column is. A field type with no other codec
 that has `MarshalText` and `UnmarshalText`, such as `netip.Prefix`, maps a
 text or ascii column through them, and one with `MarshalBinary` and
 `UnmarshalBinary` a blob column, chosen by the column's kind when the
 statement is prepared, as `TextMarshalerCodec` and `BinaryMarshalerCodec`
-map it. The text methods also map a decimal, varint, uuid, timeuuid or
-inet column through the value's canonical text, as v1 converted such
-types: `*inf.Dec` or shopspring's `decimal.Decimal` maps a decimal and
-google/uuid's `UUID` a uuid with no codec of their own. Encoding parses the
-text as `ParseDecimal`, `ParseVarint`, `ParseUUID` or `netip.ParseAddr`
-does; decoding passes `UnmarshalText` a decimal in plain notation, without
-an exponent, a varint in base 10, a uuid in its hyphenated form and an
-address as `netip.Addr` prints it. An `int64` field, or one of a type
-defined from `int64`, tagged `codec=TimestampCodec` maps a timestamp as
-milliseconds since the epoch, as v1 bound an `int64`. A struct with exported fields maps a UDT or a tuple instead, and a
-type defined from a built-in one, such as `type Level int`, maps like it;
-`cql.StreamRowOf` and cmd/cqlgen do not derive the marshaling methods, so
-pass `cql.WithStreamDecoder` or a `codec=` tag there.
+map it. The text methods also map a decimal, varint, uuid, timeuuid,
+inet, date, time, timestamp or duration column through the value's
+canonical text, as v1 converted such types: `*inf.Dec` or shopspring's
+`decimal.Decimal` maps a decimal, google/uuid's `UUID` a uuid and
+`civil.Date` a date with no codec of their own. Encoding parses the text
+as `ParseDecimal`, `ParseVarint`, `ParseUUID`, `netip.ParseAddr`,
+`ParseDate`, `ParseTimeOfDay`, `ParseTimestamp` or `ParseDuration` does;
+decoding passes `UnmarshalText` a decimal in plain notation, without an
+exponent, a varint in base 10, a uuid in its hyphenated form, an address
+as `netip.Addr` prints it, and a date, time, timestamp (RFC 3339 in UTC)
+or duration as `Date`, `TimeOfDay`, `Timestamp` or `Duration` prints it.
+An `int64` field, or one of a type defined from `int64`, tagged
+`codec=TimestampCodec` maps a timestamp as milliseconds since the epoch,
+as v1 bound an `int64`. A struct type with marshaling methods, such as
+`civil.Date`, maps a UDT or a tuple column by its fields and any other
+column through its methods, whatever its fields; a type defined from a
+built-in one, such as `type Level int`, maps like it. `cql.StreamRowOf`
+decodes through the methods with `cql.StreamDecoderOf`, and cmd/cqlgen
+spells such a type as `cql.CodecOf[T]()`.
 
 <!-- snippet
 type Money struct{ Units int64 }

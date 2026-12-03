@@ -28,17 +28,13 @@ import (
 	"cmp"
 	"crypto/rand"
 	"encoding/binary"
-	"net"
-	"sync/atomic"
+	"sync"
 	"time"
 )
 
 // UUID is a 128-bit universally unique identifier, as described in RFC 4122,
 // holding the bytes in network order. The zero UUID is the nil UUID.
 type UUID [16]byte
-
-var hardwareAddr []byte
-var clockSeq uint32
 
 // UUID variants, as Variant reports them.
 const (
@@ -54,31 +50,6 @@ const (
 	// VariantFuture is reserved for future definition.
 	VariantFuture = 7
 )
-
-func init() {
-	if interfaces, err := net.Interfaces(); err == nil {
-		for _, i := range interfaces {
-			if i.Flags&net.FlagLoopback == 0 && len(i.HardwareAddr) > 0 {
-				hardwareAddr = i.HardwareAddr
-				break
-			}
-		}
-	}
-	if hardwareAddr == nil {
-		// If we failed to obtain the MAC address of the current computer,
-		// we will use a randomly generated 6 byte sequence instead and set
-		// the multicast bit as recommended in RFC 4122.
-		hardwareAddr = make([]byte, 6)
-		// crypto/rand.Read never fails; it fills the buffer.
-		_, _ = rand.Read(hardwareAddr)
-		hardwareAddr[0] = hardwareAddr[0] | 0x01
-	}
-
-	// initialize the clock sequence with a random number
-	var clockSeqRand [2]byte
-	_, _ = rand.Read(clockSeqRand[:])
-	clockSeq = uint32(clockSeqRand[1])<<8 | uint32(clockSeqRand[0])
-}
 
 // ParseUUID parses a 32 digit hexadecimal number (that might contain hyphens)
 // representing a UUID. It fails with a ValidationError.
@@ -167,10 +138,9 @@ func getTimestamp(t time.Time) int64 {
 	return min(sec*10_000_000+int64(t.Nanosecond()/100), maxTimeUUIDTicks)
 }
 
-// NewTimeUUID generates a new time based UUID (version 1) using the current
-// time as the timestamp.
+// newTimeUUID is NewTimeUUID as a UUID.
 func newTimeUUID() UUID {
-	return UUID(NewTimeUUIDAt(time.Now()))
+	return timeUUIDGen.now(getTimestamp(time.Now()))
 }
 
 // The min and max clock values for a UUID.
@@ -209,15 +179,106 @@ func maxTimeUUID(t time.Time) UUID {
 }
 
 // NewTimeUUIDAt generates a new time based UUID (version 1) as described
-// in RFC 4122 with timestamp t. Like NewTimeUUID, it takes the next value of
-// this process's clock sequence and the node's MAC address, or a random
-// multicast node when it has none. A version 1 UUID holds times from
-// 15 October 1582 to early in the year 5236; t outside that range
-// saturates to its nearer end, as in MinTimeUUID, MaxTimeUUID and
-// TimeUUIDWith.
+// in RFC 9562 with timestamp t. Like NewTimeUUID, it never returns a UUID
+// it or NewTimeUUID returned before in this process: every UUID carries
+// this process's node, a random 48-bit value with the multicast bit set,
+// chosen on first use, as RFC 9562 recommends in place of a MAC address,
+// and a timestamp and clock sequence the process has not issued together.
+// A timestamp at or up to one second before the last one NewTimeUUIDAt
+// issued is stepped to 100 nanoseconds past it, as the Java driver's
+// Uuids.timeBased steps a repeated time, so calls with one t return UUIDs
+// that hold t, t+100ns, t+200ns and so on, in the order they were made.
+// An earlier t, or one the stepping has moved more than a second past,
+// keeps its timestamp and takes the next clock sequence instead. A version
+// 1 UUID holds times from 15 October 1582 to early in the year 5236; t
+// outside that range saturates to its nearer end, as in MinTimeUUID,
+// MaxTimeUUID and TimeUUIDWith.
 func NewTimeUUIDAt(t time.Time) TimeUUID {
-	clock := atomic.AddUint32(&clockSeq, 1)
-	return TimeUUID(timeUUID(getTimestamp(t), uint16(clock), hardwareAddr))
+	return TimeUUID(timeUUIDGen.at(getTimestamp(t)))
+}
+
+// timeUUIDGen issues the time UUIDs of NewTimeUUID and NewTimeUUIDAt.
+var timeUUIDGen timeUUIDState
+
+// maxTimeUUIDStep is how far past a requested timestamp NewTimeUUIDAt
+// steps a repeated one, in 100-nanosecond ticks: one second.
+const maxTimeUUIDStep = 10_000_000
+
+// timeUUIDState issues version 1 UUIDs that never repeat in the process,
+// with one node.
+//
+// NewTimeUUID's timestamps strictly increase, with one clock sequence,
+// nowClock: a time at or before the last one, lastNow, is stepped past it.
+//
+// NewTimeUUIDAt's come in runs, each with its own clock sequence, never
+// nowClock: within a run the timestamps strictly increase, from low to
+// last. A timestamp at or before last, by at most maxTimeUUIDStep, is
+// stepped past last; any other one before last starts a new run with the
+// next clock sequence. A clock sequence repeats after 16383 runs.
+type timeUUIDState struct {
+	node [6]byte
+	// low and last are the first and last timestamps of NewTimeUUIDAt's
+	// current run, and lastNow NewTimeUUID's last one; each is -1 before
+	// the first UUID.
+	low, last, lastNow int64
+	mu                 sync.Mutex
+	clock, nowClock    uint16
+	ready              bool
+}
+
+// init chooses the node and the clock sequences, on first use, so that
+// importing the package does no work.
+func (s *timeUUIDState) init() {
+	if s.ready {
+		return
+	}
+	var b [10]byte
+	// crypto/rand.Read never fails; it fills the buffer.
+	_, _ = rand.Read(b[:])
+	copy(s.node[:], b[:6])
+	s.node[0] |= 0x01 // the multicast bit: not a MAC address
+	s.nowClock = binary.BigEndian.Uint16(b[6:]) & 0x3FFF
+	s.clock = binary.BigEndian.Uint16(b[8:]) & 0x3FFF
+	if s.clock == s.nowClock {
+		s.clock = (s.clock + 1) & 0x3FFF
+	}
+	s.low, s.last, s.lastNow = -1, -1, -1
+	s.ready = true
+}
+
+// now returns NewTimeUUID's UUID for the current timestamp ticks.
+func (s *timeUUIDState) now(ticks int64) UUID {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.init()
+	if ticks <= s.lastNow && s.lastNow < maxTimeUUIDTicks {
+		ticks = s.lastNow + 1
+	}
+	s.lastNow = ticks
+	return timeUUID(ticks, s.nowClock, s.node[:])
+}
+
+// at returns NewTimeUUIDAt's UUID for the timestamp ticks.
+func (s *timeUUIDState) at(ticks int64) UUID {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.init()
+	switch {
+	case ticks > s.last:
+		if s.low < 0 {
+			s.low = ticks
+		}
+	case ticks >= s.low && s.last-ticks < maxTimeUUIDStep && s.last < maxTimeUUIDTicks:
+		ticks = s.last + 1
+	default:
+		s.clock = (s.clock + 1) & 0x3FFF
+		if s.clock == s.nowClock {
+			s.clock = (s.clock + 1) & 0x3FFF
+		}
+		s.low = ticks
+	}
+	s.last = ticks
+	return timeUUID(ticks, s.clock, s.node[:])
 }
 
 // TimeUUIDWith builds a time based UUID (version 1) as described in RFC
@@ -269,8 +330,7 @@ func (u UUID) String() string {
 
 }
 
-// Bytes returns the raw byte slice for this UUID. A UUID is always 128 bits
-// (16 bytes) long.
+// Bytes returns a copy of the UUID's 16 bytes.
 func (u UUID) Bytes() []byte {
 	return u[:]
 }

@@ -13,6 +13,13 @@ package cql
 // sufficient. The decoded bytes survive response release, including One
 // returning. Use BytesViewCodec to decode without copying. It also reads
 // and writes a custom type (see CustomType) as its opaque bytes.
+//
+// It maps a text or ascii column too, as TextBytesCodec does, validating
+// UTF-8 for text and ASCII for ascii: whichever the column is when the plan
+// compiles, as ByteArrayCodec picks a blob or a uuid. So an untagged []byte
+// field, or a json.RawMessage, the usual type of JSON kept in a text
+// column, maps a blob or a text column with no tag; a
+// `codec=TextBytesCodec` tag still limits one to text.
 var ByteSliceCodec Codec[[]byte] = byteSliceCodec{}
 
 type byteSliceCodec struct{ compiled bool }
@@ -20,8 +27,20 @@ type byteSliceCodec struct{ compiled bool }
 func (byteSliceCodec) CheckType(t DataType) error {
 	perfCheckType()
 
-	return checkBlobType(t)
+	if textKind(t.Kind()) {
+		return nil
+	}
+	if err := checkBlobType(t); err != nil {
+		return codecTypeError("ByteSliceCodec", byteSliceKinds, t)
+	}
+	return nil
 }
+
+// byteSliceKinds are the kinds ByteSliceCodec maps.
+var byteSliceKinds = []Kind{KindBlob, KindCustom, KindText, KindASCII}
+
+// textKind reports whether k is text or ascii.
+func textKind(k Kind) bool { return k == KindText || k == KindASCII }
 
 // checkBlobType accepts a blob or a custom type, which the bytes codecs
 // read as opaque bytes.
@@ -36,6 +55,9 @@ func checkBlobType(t DataType) error {
 var blobKinds = []Kind{KindBlob, KindCustom}
 
 func (c byteSliceCodec) Encode(w *ValueWriter, v []byte) error {
+	if textKind(w.Type().Kind()) {
+		return textBytesCodec{}.Encode(w, v)
+	}
 	if e := c.typeGuard(w.Type()); e != nil {
 		return e
 	}
@@ -54,6 +76,9 @@ func (c byteSliceCodec) compileValueEncoder(t DataType) (Encoder[[]byte], error)
 	if e := c.CheckType(t); e != nil {
 		return nil, e
 	}
+	if textKind(t.Kind()) {
+		return textBytesCodec{}, nil
+	}
 	c.compiled = true
 	return c, nil
 }
@@ -66,8 +91,11 @@ func (c byteSliceCodec) DecodeInto(r ValueReader, dst *[]byte) error {
 	if dst == nil {
 		return typeValidation("destination", "nil blob destination")
 	}
+	if textKind(r.Type().Kind()) {
+		return textBytesCodec{}.DecodeInto(r, dst)
+	}
 	if err := checkBlobType(r.Type()); err != nil {
-		return err
+		return codecTypeError("ByteSliceCodec", byteSliceKinds, r.Type())
 	}
 	if r.err == nil && r.state == CellNull {
 		if err := checkBytesAlive(r.Bytes()); err != nil {
@@ -99,7 +127,7 @@ func sizeBlob(dst *[]byte, n int) {
 	}
 }
 func (byteSliceCodec) decodeColumnInto(r *RowReader, dst *[]byte) error {
-	if column, ok := r.columns.At(r.index); ok && column.Type.Kind() == KindCustom {
+	if column, ok := r.columns.At(r.index); ok && (column.Type.Kind() == KindCustom || textKind(column.Type.Kind())) {
 		value, err := r.nextValue()
 		if err != nil {
 			return err

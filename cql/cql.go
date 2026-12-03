@@ -47,7 +47,7 @@
 // the codec named or, for a field, a `codec=` tag:
 //
 //	CQL type           Default Go type (codec)        Also
-//	ascii, text        string (StringCodec)           Text (TextViewCodec); a TextMarshaler
+//	ascii, text        string (StringCodec)           Text (TextViewCodec); []byte (ByteSliceCodec); a TextMarshaler
 //	blob               []byte (ByteSliceCodec)        Bytes (BytesViewCodec); [N]byte (ByteArrayCodec); a BinaryMarshaler
 //	boolean            bool (BoolCodec)
 //	tinyint            int8 (Int8Codec)               a wider integer type; Varint; *big.Int
@@ -58,11 +58,11 @@
 //	float              float32 (Float32Codec)         float64 (Float64Codec)
 //	double             float64 (Float64Codec)
 //	decimal            Decimal (DecimalCodec)         a TextMarshaler, such as *inf.Dec
-//	date               Date (DateCodec)               time.Time (TimestampTimeCodec)
-//	time               TimeOfDay (TimeOfDayCodec)     time.Duration (TimeDurationCodec)
-//	timestamp          Timestamp (TimestampCodec)     time.Time (TimestampTimeCodec); int64 with codec=TimestampCodec
-//	duration           Duration (DurationCodec)       time.Duration (TimeDurationCodec)
-//	uuid               UUID (UUIDCodec)               [16]byte; a TextMarshaler
+//	date               Date (DateCodec)               time.Time (TimestampTimeCodec); a TextMarshaler
+//	time               TimeOfDay (TimeOfDayCodec)     time.Duration (TimeDurationCodec); a TextMarshaler
+//	timestamp          time.Time (TimestampTimeCodec) Timestamp (TimestampCodec); int64 with codec=TimestampCodec; a TextMarshaler
+//	duration           Duration (DurationCodec)       time.Duration (TimeDurationCodec); a TextMarshaler
+//	uuid               UUID (UUIDCodec)               TimeUUID (TimeUUIDCodec) for version 1; [16]byte; a TextMarshaler
 //	timeuuid           TimeUUID (TimeUUIDCodec)       UUID (UUIDCodec); [16]byte; a TextMarshaler
 //	inet               netip.Addr (AddrCodec)         net.IP (IPCodec); a TextMarshaler
 //	list, set, vector  []T, [N]T (SliceCodec)         ListCodec, SetCodec, VectorCodec; map[T]struct{} for a set
@@ -72,9 +72,13 @@
 //	any                Value (ValueCodec)
 //
 // A named type maps like the type it is defined from, and *T, Nullable[T],
-// MaybeEmpty[T] and BindValue[T] map T's column, as RowOf describes. A type with a CQLCodec method maps with that codec, and a
-// TextMarshaler, a type with MarshalText and UnmarshalText and no other
-// codec, maps through its text. The streaming decoders are named after the
+// MaybeEmpty[T] and BindValue[T] map T's column, as RowOf describes; so
+// do the database/sql nullable types, sql.Null[T], sql.NullString,
+// sql.NullInt64 and the like, as Nullable of their value. A type with a
+// CQLCodec method maps with that codec, and a TextMarshaler, a type with
+// MarshalText and UnmarshalText and no other codec, maps through its text.
+// A struct with such methods, such as civil.Date, maps a UDT or a tuple
+// by its fields and any other column through its methods. The streaming decoders are named after the
 // Go type they fill: StreamString, StreamInt64, StreamTimestampTime and so
 // on, plus StreamTextBytes, StreamVarintBytes and StreamDecimalParts.
 //

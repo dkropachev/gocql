@@ -96,7 +96,7 @@ func TestTextMarshalerFallbackKinds(t *testing.T) {
 	if err := ValueOf(InetType, text, textUUID{"nope"}).Err(); err == nil {
 		t.Fatal("a bad address bound")
 	}
-	if err := ValueOf(BigIntType, text, textUUID{"1"}).Err(); err == nil || !strings.Contains(err.Error(), "decimal, varint, uuid, timeuuid or inet") {
+	if err := ValueOf(BigIntType, text, textUUID{"1"}).Err(); err == nil || !strings.Contains(err.Error(), "decimal, varint, uuid, timeuuid, inet, date, time, timestamp or duration") {
 		t.Fatalf("bigint: %v", err)
 	}
 
