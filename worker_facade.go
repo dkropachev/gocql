@@ -12,8 +12,11 @@ import (
 )
 
 // Worker owns reusable parameters and execution state for one goroutine. It
-// permits one active execution and must not be copied. Options are fixed at
-// creation. Close the worker when done, including when execution fails.
+// permits one active execution and must not be copied. Its options are the
+// defaults of the Prepared view it was made from, as they were when it was
+// created. Close the worker when done, including when execution fails.
+// A Worker has Run and RunPage but no RunFrom, ReadPage or Pages: use Prepared
+// for resuming from a page state and for the paging helpers.
 // Prepared.Exec, One, Each and All manage their own state and are convenient
 // for concurrent request handlers.
 //

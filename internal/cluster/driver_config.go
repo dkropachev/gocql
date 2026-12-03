@@ -675,13 +675,16 @@ func shardAwareEnabled(cfg *InternalClusterSettings, typed *connectivity.Config)
 	return ok
 }
 
-// buildSocketReport describes what gocql's own built-in dialer does with a
-// TCP socket, for a session without a typed configuration; a typed session's
-// dialer sets the options buildTypedSocketReport reports. A user-supplied
-// Dialer/HostDialer can set one up differently; the driver has no way to
-// observe that, so the report always describes the built-in dialer's
-// behavior, per the schema's own framing of these fields as
-// "the effective value ... the OS/platform default".
+// buildSocketReport describes what gocql's own legacy dialer (connConfig's
+// default net.Dialer) does with a TCP socket, for a session without a typed
+// configuration. Every session built from a config.Config has one, and
+// applyTypedConnectionReport replaces this report with
+// buildTypedSocketReport, which reports the configured Socket.Nagle and
+// Socket.Keepalive; this one is the fallback for internal callers only. A
+// user-supplied Dialer/HostDialer can set one up differently; the driver has no
+// way to observe that, so the report describes the legacy dialer's behavior,
+// per the schema's own framing of these fields as "the effective value ... the
+// OS/platform default".
 func buildSocketReport() socketReport {
 	return socketReport{
 		// Go's net package unconditionally disables Nagle's algorithm for every
@@ -689,9 +692,9 @@ func buildSocketReport() socketReport {
 		// gocql never overrides that.
 		TCPNoDelay: true,
 		// cfg.SocketKeepalive can't be negative (see clusterSettings.Validate), and
-		// net.Dialer.KeepAlive == 0 still means "enabled, OS default period" --
-		// there is currently no way to disable keep-alive through gocql's
-		// configuration.
+		// net.Dialer.KeepAlive == 0 still means "enabled, OS default period", so
+		// the legacy dialer cannot disable keep-alive. A typed session can: see
+		// buildTypedSocketReport.
 		KeepAlive: true,
 		// gocql never sets SO_REUSEADDR.
 		ReuseAddress: false,

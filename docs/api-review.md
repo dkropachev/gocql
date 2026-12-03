@@ -1991,6 +1991,15 @@ earlier pass and give the new argument.
 | `Prepared` and `Session.Prepare` had no godoc example. | `ExampleSession_Prepare`, `ExamplePrepared_One`, `ExamplePrepared_All` and `ExamplePrepared_Exec` compile against the cluster-free API and have no `// Output`. |
 | The package doc opened with prose about `Connect` and listed no packages. | It opens with a short snippet, checked by `TestDocSnippets`, and a table of the packages with the note that most programs import `gocql`, `config` and `cql`. No exported symbol changed, so `testdata/api.txt` is unchanged. |
 
+## Twenty-second review pass (2026-12-03): stale leftovers
+
+| Finding | Change |
+|---|---|
+| `docs/source/connecting/index.md` named a nil `Retry` in `execopt.Options`; the field is `RetryPolicy`. `server-differences.md` said `cqlerr.KindOf(err)` "reports rate limited". | Both name the real identifiers: `RetryPolicy`, and `cqlerr.KindRateLimited` (`"rate_limited"`). No other stale `Options.Retry`, `Options.Speculation` or socket-option names remain in `docs/`, `README.md`, `doc.go` or `examples/`. |
+| The driver-config report's legacy `buildSocketReport` comment said keep-alive cannot be disabled, and nothing said which report a session gets. | Every session built from a `config.Config` has a typed configuration, whose report (`buildTypedSocketReport`) already gives the configured `Socket.Nagle` and `Socket.Keepalive`; the legacy report is the fallback for internal callers and its comment now says so. A test pins that the typed values win over the legacy ones. |
+| `Worker` and `Prepared.Worker` said "options are fixed" and did not say that `Worker` has no `RunFrom`, `ReadPage` or `Pages`. | They say the options are the view's defaults when the worker was created and point to `Prepared` for resuming and the paging helpers. |
+| The `Collect` warning about a non-nil `dst` sat mid-paragraph. | It opens with "WARNING" and says exactly what is returned: the rows before the shared one, whose borrowed fields may already be overwritten. No API change. |
+
 ## Twenty-second review pass (2026-12-03): leftovers
 
 | Finding | Change |
