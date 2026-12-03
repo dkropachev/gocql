@@ -2029,3 +2029,9 @@ earlier pass and give the new argument.
 | The `Config.String` row of the #186 pass said `routing=default` when unset; the code prints `built-in`. | The row says `built-in`. |
 | The typed driver-config test named its Nagle-on case `BothOff`, beside names that read the setting as Nagle. | `NagleOnKeepaliveOff` and `NagleOffKeepaliveOff`. |
 | `retry.FixedSpeculation.Validate` is promoted to a type that embeds it, so a policy with its own `Delay` and a zero embedded `After` fails validation. | Documented on the type and on `Validate`; no behavior change. |
+
+## Twenty-second review pass (2026-12-03): cycles on #181
+
+| Finding | Change |
+|---|---|
+| #181 normalised table flags in `Equal`, `SameSchema` and `Diff` but tested three flag values only, and the `TableFlags` doc did not say the comparison normalises. | `TestTableFlagsNormalizedAllCombinations` checks all 256 x 256 flag pairs for `Equal`, `SameSchema` and `Diff` against an independent oracle; the `TableFlags` doc states the normalisation. No API change. |
