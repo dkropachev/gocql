@@ -195,7 +195,7 @@ order without `Pick`. A SERIAL or LOCAL_SERIAL read keeps its own kind,
 route it as they route a conditional statement; `info.Conditional()` reports
 both, for a custom policy that treats conditional statements apart.
 
-`routing.PlanFor(policy, info, m)` returns the routes a session would try,
+`routing.RoutesFor(policy, info, m)` returns the routes a session would try,
 in order: it calls `Validate` first and returns its error, then takes the
 route `Pick` gives and the routes of `Fallback` without that one. Test a
 policy through it rather than through `Fallback` alone, so that a wrong
@@ -305,7 +305,7 @@ local := routing.FilterHosts(routing.PlanFunc(func(info routing.Info, m *metadat
 })
 ```
 
-`routing.PlanFor(p, info, snapshot)` returns the routes a session would try
+`routing.RoutesFor(p, info, snapshot)` returns the routes a session would try
 for a request under a policy, validating it first, in a policy's tests as
 in a tool that shows where a request goes. `Prepared.Plan(value, opts...)`
 and `PreparedStream.Plan` do so for a statement under the policy its

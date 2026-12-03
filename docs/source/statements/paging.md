@@ -67,12 +67,12 @@ as `execopt.Options{PageSize: cql.Unpaged}`, sends no page size, so the
 server returns the whole result in one response; `Prefetch` is then ignored,
 since there is no next page. Keep it for small results. Check iteration errors and close all delivered pages.
 
-For a paginated endpoint, `prepared.ReadPage(ctx, parameters, state, n)`
-reads up to `n` rows in one call and returns them, owned, with the state
+For a paginated endpoint, `prepared.ReadPage(ctx, parameters, state, pageSize)`
+reads up to `pageSize` rows in one call and returns them, owned, with the state
 after the last of them and the `Result`; there is nothing to close. ScyllaDB
 can return a page shorter than requested, or an empty one, while more rows
-remain; `ReadPage` fetches again for the rows still missing until it has `n`
-rows or the result is complete, so an endpoint asked for 50 items returns 50
+remain; `ReadPage` fetches again for the rows still missing until it has
+`pageSize` rows or the result is complete, so an endpoint asked for 50 items returns 50
 unless the result ends first. A failure returns the rows of the pages read
 in full before it, with the state that fetches the failed page again.
 
