@@ -2036,3 +2036,10 @@ earlier pass and give the new argument.
 |---|---|
 | The `Prepared` nil-`dst` table said `One` decodes nothing, but it decodes the row into a new `R` it discards, so a decode error is still returned. | The table row and the `One` doc say so. |
 | `TestClusterMode` did not check that `ModeNone` reports `CoverageNone` for a keyspace the cluster does not name, as the `Mode` doc claims. | The test asserts it for a named and an unnamed keyspace. |
+
+## Twenty-second review pass (2026-12-03): cycles on #184
+
+| Finding | Change |
+|---|---|
+| The `ReadPage` rename left over-long lines in the facade doc, `doc.go` and the paging guide. | The lines are re-wrapped. |
+| `TestReadPage` checked the `"pageSize"` `Field` of a count out of range but not that the call is not executed, and its loop variable and the `routingtest` `TestPlan` messages still said `n` and `Plan`. | It asserts `cqlerr.NotExecuted`; the names and messages say `pageSize` and `RoutesFor`. |
