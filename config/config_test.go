@@ -1486,3 +1486,29 @@ func TestNilBackoffPointerIsValidationError(t *testing.T) {
 	_, err = New(ScyllaV4, "h").WithConnectRetry(nilBackoff).Build()
 	wantField(t, "WithConnectRetry", err, "WithConnectRetry", "nil *endpoint.Backoff")
 }
+
+// TestStringNamesCustomPolicies checks that Config.String names a custom
+// default retry, speculation or routing policy by its type, .
+
+func TestStringNamesCustomPolicies(t *testing.T) {
+	s := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(execopt.Options{
+		RetryPolicy:       retry.Backoff{Min: time.Millisecond},
+		SpeculationPolicy: retry.FixedSpeculation{After: time.Millisecond},
+		RoutingPolicy:     forwardingPolicy{routing.Forward{Policy: routing.NewPolicy(routing.Options{})}},
+	})).String()
+	for _, want := range []string{"retry=retry.Backoff", "speculation=retry.FixedSpeculation", "routing=*routing."} {
+		if !strings.Contains(s, want) {
+			t.Errorf("String() = %q, want it to contain %q", s, want)
+		}
+	}
+}
+
+// TestHeartbeatNegativeTimeoutMessage checks the Field and message of a
+// negative timeout.
+func TestHeartbeatNegativeTimeoutMessage(t *testing.T) {
+	var invalid *cql.ValidationError
+	_, err := New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: -time.Second}).Build()
+	if !errors.As(err, &invalid) || invalid.Field != "WithHeartbeat" || !strings.Contains(err.Error(), "Heartbeat.Timeout must not be negative") {
+		t.Errorf("a negative Timeout = %v, want a WithHeartbeat error naming Heartbeat.Timeout", err)
+	}
+}
