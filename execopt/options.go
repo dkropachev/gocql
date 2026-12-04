@@ -102,7 +102,7 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// connection closes. Set it below PageTimeout, so that a retry fits in
 	// the page's time; PageTimeout and ExecutionTimeout still bound every
 	// attempt. A set zero means no limit. An incremental stream
-	// (StreamOptions.Incremental set) ignores it.
+	// (StreamOptions.Incremental enabled) ignores it.
 	AttemptTimeout cql.Option[time.Duration]
 	// PageSize is the rows per page; zero keeps the default, and
 	// cql.Unpaged requests the whole result in one response. A negative

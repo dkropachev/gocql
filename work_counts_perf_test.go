@@ -282,7 +282,7 @@ func TestWorkCountsPerf(t *testing.T) {
 							}
 						}
 						if kind == "latency" {
-							opts.Latency.Set = true
+							opts.Latency.Enabled = true
 						}
 						policy := routing.NewPolicy(opts)
 						if kind == "latency" {

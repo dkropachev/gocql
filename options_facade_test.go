@@ -38,7 +38,7 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 		RoutingPolicy:    snapshotRouting{"own"},
 		CustomPayload:    []cql.PayloadEntry{{Key: "key", Value: payload}},
 		ExecutionTimeout: cql.Some(time.Second), PageTimeout: cql.Some(2 * time.Second),
-		Prefetch: cql.Some(false), PageSize: 5, 
+		Prefetch: cql.Some(false), PageSize: 5,
 		SerialConsistency: cql.Some(cql.ConsistencySerial), Consistency: cql.Some(cql.ConsistencyOne),
 		Target: cql.Some(metadata.Target{
 			HostID:  cql.MustParseUUID("00112233-4455-4677-8899-aabbccddeeff"),

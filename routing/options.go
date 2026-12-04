@@ -6,7 +6,6 @@ package routing
 import (
 	"fmt"
 	"time"
-
 )
 
 // Options configures NewPolicy.
