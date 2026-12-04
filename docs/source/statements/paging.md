@@ -72,8 +72,8 @@ reads up to `pageSize` rows in one call and returns them, owned, with the state
 after the last of them and the `Result`; there is nothing to close. ScyllaDB
 can return a page shorter than requested, or an empty one, while more rows
 remain; `ReadPage` fetches again for the rows still missing until it has
-`pageSize` rows or the result is complete, so an endpoint asked for 50 items returns 50
-unless the result ends first. A failure returns the rows of the pages read
+`pageSize` rows or the result is complete, so an endpoint asked for 50 items
+returns 50 unless the result ends first. A failure returns the rows of the pages read
 in full before it, with the state that fetches the failed page again.
 
 <!-- snippet

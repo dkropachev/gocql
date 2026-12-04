@@ -230,8 +230,8 @@ func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageSta
 // returns them with the state after the last of them. ScyllaDB can return a
 // page shorter than requested, or empty, while more rows remain; ReadPage
 // fills the page, fetching again for the rows still missing, until it has
-// pageSize rows or the result is complete. The server never returns more rows than a
-// request asks for, so next resumes exactly after the last row returned and
+// pageSize rows or the result is complete. The server never returns more rows
+// than a request asks for, so next resumes exactly after the last row returned and
 // no row is skipped. The rows are owned copies, with borrowed fields
 // detached, and there is nothing to close. res adds up the results of every
 // fetch. Each page received counts against the session's paging history
@@ -251,8 +251,8 @@ func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageSta
 //
 // Unlike RunPage's, pageSize must be positive, since zero would mean no rows
 // and cql.Unpaged is the most it may be; any other pageSize is rejected with a
-// cql.ValidationError whose Field is "pageSize". ReadPage is safe for concurrent
-// use. At most one execopt.CompiledOptions may be passed.
+// cql.ValidationError whose Field is "pageSize". ReadPage is safe for
+// concurrent use. At most one execopt.CompiledOptions may be passed.
 func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageState, pageSize int, options ...execopt.CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error) {
 	if pageSize <= 0 || pageSize > cql.Unpaged {
 		err = readPageSizeRange()
@@ -304,11 +304,11 @@ func (p *Prepared[P, R]) Pages(ctx context.Context, value P, state cql.PageState
 }
 
 // Worker creates a reusable execution of the statement, owned by one
-// goroutine. It provides Run and RunPage, but not RunFrom, ReadPage or Pages:
-// use Prepared for resuming from a page state and for those paging helpers.
-// Close it when the goroutine is done with it. Its options are the defaults of
-// the view, as made by With, or else the session defaults, as they were when
-// Worker was called: write
+// goroutine. It provides Run and RunPage, which resumes from a page state, but
+// not RunFrom, ReadPage or Pages: use Prepared to resume a cursor and for
+// those paging helpers. Close it when the goroutine is done with it. Its
+// options are the defaults of the view, as made by With, or else the session
+// defaults, as they were when Worker was called: write
 // p.With(options).Worker() for a worker with options of its own. A view
 // whose defaults cannot run, such as defaults that speculate a statement
 // that cannot, fails Worker with its cql.ValidationError, the error Err

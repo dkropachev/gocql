@@ -2002,6 +2002,13 @@ earlier pass and give the new argument.
 | `retry.Backoff{Min: 5s}` with `Max` zero was said to use the default `Max` of 2s and wait a constant delay. | Not a code change: the cap was already the larger of the default and `Min`, so the delay is `Min` every time, as for `endpoint.Backoff`. The `Max` docs say so and tests pin it (`TestBackoffZeroMaxAboveDefault`). |
 | `observe.RetryEvent` embeds `retry.Attempt`, so `Kind` and `ExecutionStatus` are methods where the other events have fields. | Documented on `RetryEvent`; no field change. |
 
+## Twenty-second review pass (2026-12-03): cycles on #185
+
+| Finding | Change |
+|---|---|
+| `Worker` and `Prepared.Worker` said to use `Prepared` "for resuming from a page state", but `Worker.RunPage` takes a page state and resumes. Only `RunFrom` (resuming a cursor), `ReadPage` and `Pages` are missing. | Both docs say `RunPage` resumes from a page state and name the three absent calls. |
+| `TestCollect` did not pin the documented one-row case, where a shared `dst` goes unnoticed. The `BuildSocketReport` test comment said gocql has no socket configuration surface. | `TestCollect` asserts the one-row result; the comment says the legacy report is the fallback and points to `SocketReportsConfiguredValues`. No API change. |
+
 ## Twenty-second review pass (2026-12-03): stale leftovers
 
 | Finding | Change |
@@ -2048,3 +2055,10 @@ earlier pass and give the new argument.
 |---|---|
 | The `Prepared` nil-`dst` table said `One` decodes nothing, but it decodes the row into a new `R` it discards, so a decode error is still returned. | The table row and the `One` doc say so. |
 | `TestClusterMode` did not check that `ModeNone` reports `CoverageNone` for a keyspace the cluster does not name, as the `Mode` doc claims. | The test asserts it for a named and an unnamed keyspace. |
+
+## Twenty-second review pass (2026-12-03): cycles on #184
+
+| Finding | Change |
+|---|---|
+| The `ReadPage` rename left over-long lines in the facade doc, `doc.go` and the paging guide. | The lines are re-wrapped. |
+| `TestReadPage` checked the `"pageSize"` `Field` of a count out of range but not that the call is not executed, and its loop variable and the `routingtest` `TestPlan` messages still said `n` and `Plan`. | It asserts `cqlerr.NotExecuted`; the names and messages say `pageSize` and `RoutesFor`. |
