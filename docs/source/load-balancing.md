@@ -378,7 +378,7 @@ keep the replicas' order and do not rotate the hosts.
   with the hosts.
 - A host the host filter (`config.Builder.WithHostFilter`) skips is in
   no plan, a `SingleTarget` one included, and does not count for `Validate`.
-- With `Latency` set, a host measured much slower than the fastest is
+- With `Latency` enabled, a host measured much slower than the fastest is
   tried after every other host until `RetryPeriod` passes.
 - A table with tablets is placed by its tablets, not by the token ring. A
   token no known tablet holds has no replicas, and the plan starts with the
@@ -442,7 +442,7 @@ tries the leader first, ahead of nearer replicas:
 - The leader is not preferred when the policy would not otherwise use it: a
   host the host filter skips, one outside the local datacenter that the
   request may not fall back to (`Remote.Fallback`), or one that is down or has no connection. With
-  `Latency` set, a leader measured slow is tried last, like any slow
+  `Latency` enabled, a leader measured slow is tried last, like any slow
   host. The plan then
   continues as usual and a replica forwards the request. Retries and
   speculative attempts follow the rest of the plan.

@@ -1558,7 +1558,7 @@ type Options struct {
     PageSize int                                  // 0 inherits; cql.Unpaged: whole result; above it rejected; One unset: min(default, 2)
     Prefetch cql.Option[bool]                     // replaces the default prefetch of Rows, Each and All; ignored when unpaged
     Idempotent cql.Option[bool]                   // overrides cql.Statement.Idempotent and WithDefaultIdempotence; not a WithDefaults field
-    Now cql.Option[time.Time]                     // server's now, sent in Unix seconds; outside int32 rejected
+    Now func(routing.NowInfo) time.Time          // server's now per attempt, sent in Unix seconds; nil inherits; outside int32 fails the attempt
     CQLTrace cql.Option[bool]                     // server-side CQL tracing; Some(false) clears a view's
     CustomPayload []cql.PayloadEntry
     Target cql.Option[metadata.Target]            // pins host and shard; laid over a view as a unit

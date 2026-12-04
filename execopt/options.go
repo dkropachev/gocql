@@ -139,7 +139,8 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// Now, when non-nil, is called for every attempt, speculative attempts
 	// and retries included, and each page of a result is fetched by its own
 	// attempts, to get the server's current time for that attempt, which
-	// decides TTL and expiry; nil keeps the session's. The time is sent in
+	// decides TTL and expiry; nil inherits a view's, if any. A session cannot default it:
+	// WithDefaults rejects it. The time is sent in
 	// whole seconds since the Unix epoch, and finer precision is dropped.
 	//
 	// The routing.NowInfo says which attempt it is called for, so that a
