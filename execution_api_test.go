@@ -671,6 +671,9 @@ func TestPreparedWith(t *testing.T) {
 	if err := invalid.With(quorumValues).Err(); !isValidationField(err, "PageSize") {
 		t.Fatalf("a view of an invalid view = %v, want its ValidationError of PageSize", err)
 	}
+	if err := f.p.With(execopt.Options{RetryPolicy: retry.Backoff{Max: -time.Second}}).Err(); !isValidationField(err, "RetryPolicy") {
+		t.Fatalf("With of a Backoff with a negative Max: Err = %v, want a ValidationError of RetryPolicy", err)
+	}
 	if err := f.p.With(execopt.Options{Now: cql.Some(time.Unix(1<<40, 0))}).Err(); !isValidationField(err, "Now") {
 		t.Fatalf("Err of a view given a Now out of range = %v, want a ValidationError of Now", err)
 	}

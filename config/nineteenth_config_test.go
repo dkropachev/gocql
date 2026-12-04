@@ -16,7 +16,9 @@ import (
 	"github.com/scylladb/gocql/v2/auth"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/endpoint"
+	"github.com/scylladb/gocql/v2/execopt"
 	implSettings "github.com/scylladb/gocql/v2/internal/settings"
+	"github.com/scylladb/gocql/v2/retry"
 )
 
 // wantField fails t unless err is a cql.ValidationError for field whose
@@ -169,5 +171,41 @@ func TestConnectRetryProbedAtBuild(t *testing.T) {
 	}))).settings
 	if calls != 1 || c.ConnectRetryFirst != (implSettings.ReconnectProbe{Delay: time.Second, Again: true, Set: true}) {
 		t.Errorf("after Build: %d calls, first %+v; want one call and 1s", calls, c.ConnectRetryFirst)
+	}
+}
+
+// TestSocketKeepaliveValue checks that a positive Keepalive is chosen, zero
+// is the best-effort default, and a negative one fails Build.
+func TestSocketKeepaliveValue(t *testing.T) {
+	if c := mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{Keepalive: 5 * time.Second})).settings; c.SocketKeepalive != 5*time.Second || c.ChosenSocketOptions != implSettings.SocketKeepalive {
+		t.Errorf("Keepalive 5s = %v, chosen %v", c.SocketKeepalive, c.ChosenSocketOptions)
+	}
+	if c := mustBuildConfig(t, New(ScyllaV4, "h").WithSocket(Socket{})).settings; c.SocketKeepalive != 0 || c.ChosenSocketOptions != 0 {
+		t.Errorf("zero Socket = %v, chosen %v, want off and none chosen", c.SocketKeepalive, c.ChosenSocketOptions)
+	}
+	_, err := New(ScyllaV4, "h").WithSocket(Socket{Keepalive: -time.Second}).Build()
+	wantField(t, "negative", err, "WithSocket", "Socket.Keepalive")
+}
+
+// TestDefaultsRetryPolicyValidation checks that Build rejects a retry.Backoff
+// with a negative delay in the defaults, also behind a pointer or nested, and
+// accepts a zero one and a nil pointer.
+func TestDefaultsRetryPolicyValidation(t *testing.T) {
+	for name, p := range map[string]retry.Policy{
+		"Min":     retry.Backoff{Min: -time.Second},
+		"Max":     &retry.Backoff{Max: -time.Second},
+		"nested":  retry.Backoff{Policy: retry.Backoff{Min: -1}},
+		"pointer": &retry.Backoff{Min: -1},
+	} {
+		_, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{RetryPolicy: p}).Build()
+		wantField(t, name, err, "WithDefaults.RetryPolicy", "negative")
+	}
+	var nilBackoff *retry.Backoff
+	for name, p := range map[string]retry.Policy{
+		"zero": retry.Backoff{}, "nil pointer": nilBackoff, "nested nil pointer": retry.Backoff{Policy: nilBackoff},
+	} {
+		if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{RetryPolicy: p}).Build(); err != nil {
+			t.Errorf("%s: Build = %v, want nil", name, err)
+		}
 	}
 }

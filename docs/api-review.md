@@ -2037,6 +2037,12 @@ earlier pass and give the new argument.
 | The typed driver-config test named its Nagle-on case `BothOff`, beside names that read the setting as Nagle. | `NagleOnKeepaliveOff` and `NagleOffKeepaliveOff`. |
 | `retry.FixedSpeculation.Validate` is promoted to a type that embeds it, so a policy with its own `Delay` and a zero embedded `After` fails validation. | Documented on the type and on `Validate`; no behavior change. |
 
+## Twenty-second review pass (2026-12-03): cycles on #182
+
+| Finding | Change |
+|---|---|
+| Five review cycles on #182 (Kind strings, `Socket.Keepalive` and `Nagle` as plain values, `retry.Backoff` validation, `RetryPolicy` and `SpeculationPolicy`) found the docs, API baselines and the real-dial socket behavior correct. Its tests left four claims unchecked: a negative `Socket.Keepalive` failing Build, a negative `retry.Backoff` in `WithDefaults` (also behind a pointer or nested), a nil `*retry.Backoff` being accepted, and `Prepared.With` reporting a negative `Backoff` through `Err`. | `TestSocketKeepaliveValue`, `TestDefaultsRetryPolicyValidation` and a `TestPreparedWith` case; no behavior change. |
+
 ## Twenty-second review pass (2026-12-03): cycles on #181
 
 | Finding | Change |
