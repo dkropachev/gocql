@@ -734,6 +734,14 @@ func TestPreparedWith(t *testing.T) {
 	} else if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "SpeculationPolicy" {
 		t.Fatalf("CompileOptions with a zero After = %v, want a cql.ValidationError of SpeculationPolicy", err)
 	}
+	// A pointer is checked as the value is, and a nil one is not.
+	if _, err := f.s.CompileOptions(execopt.Options{SpeculationPolicy: &retry.FixedSpeculation{}}); err == nil {
+		t.Fatal("CompileOptions with a zero *FixedSpeculation.After succeeded")
+	}
+	var nilSpeculation *retry.FixedSpeculation
+	if _, err := f.s.CompileOptions(execopt.Options{SpeculationPolicy: nilSpeculation}); err != nil {
+		t.Fatalf("CompileOptions with a nil *FixedSpeculation = %v", err)
+	}
 	// The view's own Idempotent makes it eligible, and a view that turns
 	// speculation off is not checked.
 	speculate.Idempotent = cql.Some(true)

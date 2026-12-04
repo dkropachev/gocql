@@ -2390,7 +2390,8 @@ Optional zero durations disable their budget. `Build` parses the contact
 points, rejecting one that holds a comma or whitespace (a list passed as one
 string; `Field` "New" or "WithContactPoints", whichever passed them), calls `Validate` on each plugged-in value that implements
 `cql.Validator`, the auth provider, address translator, dialer, resolver,
-reconnect and connect-retry policies, conviction policy and TLS source,
+reconnect and connect-retry policies, conviction policy and TLS source (a nil
+`*endpoint.Backoff` fails there too, not a panic),
 with the setter as `Field` (`auth.Password` rejects credentials with NUL and
 a blank allowed class, `endpoint.MapTranslator` a value with a port), checks
 `WithKeyspace` like `Metadata.Keyspaces`, and asks the reconnect and
@@ -2683,8 +2684,8 @@ type Reconnect struct {
     Source  ReconnectSource       // ReconnectHost (WithReconnect) or ReconnectConnect (WithConnectRetry)
 }
 type ReconnectSource uint8 // ReconnectHost, ReconnectConnect; String
-type Backoff struct { // a ReconnectPolicy; the zero Backoff is the default
-    Min, Max    time.Duration // 0: 1s, 32s
+type Backoff struct { // a ReconnectPolicy and a cql.Validator: negative Min or Max is rejected; the zero Backoff is the default
+    Min, Max    time.Duration // 0: 1s, 32s; a zero Max is Min when that is larger; Max below Min waits Min
     MaxAttempts int           // 0: unlimited
     NoJitter    bool          // the computed delay, not one from half of it up to it
 }
