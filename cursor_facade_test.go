@@ -333,6 +333,14 @@ func TestCollect(t *testing.T) {
 	if !errors.As(err, &v) || v.Field != "dst" || len(got) != 1 || got[0] != 0 {
 		t.Fatalf("Collect through one destination = %v, %v; want [0] and a dst cql.ValidationError", got, err)
 	}
+	// One row has no row before it to compare, so a shared dst goes unnoticed.
+	one := func(yield func(*int, error) bool) {
+		var dst int
+		yield(&dst, nil)
+	}
+	if got, err = Collect(one); err != nil || len(got) != 1 {
+		t.Fatalf("Collect of one row through a destination = %v, %v; want one row and no error", got, err)
+	}
 	// Values of a zero-size row may share an address without aliasing.
 	empty := func(yield func(*cql.EmptyRow, error) bool) {
 		var row cql.EmptyRow

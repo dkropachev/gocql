@@ -304,11 +304,11 @@ func (p *Prepared[P, R]) Pages(ctx context.Context, value P, state cql.PageState
 }
 
 // Worker creates a reusable execution of the statement, owned by one
-// goroutine. It provides Run and RunPage, but not RunFrom, ReadPage or Pages:
-// use Prepared for resuming from a page state and for those paging helpers.
-// Close it when the goroutine is done with it. Its options are the defaults of
-// the view, as made by With, or else the session defaults, as they were when
-// Worker was called: write
+// goroutine. It provides Run and RunPage, which resumes from a page state, but
+// not RunFrom, ReadPage or Pages: use Prepared to resume a cursor and for
+// those paging helpers. Close it when the goroutine is done with it. Its
+// options are the defaults of the view, as made by With, or else the session
+// defaults, as they were when Worker was called: write
 // p.With(options).Worker() for a worker with options of its own. A view
 // whose defaults cannot run, such as defaults that speculate a statement
 // that cannot, fails Worker with its cql.ValidationError, the error Err

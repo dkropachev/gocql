@@ -1958,7 +1958,7 @@ earlier pass and give the new argument.
 
 | Finding | Change |
 |---|---|
-| `Table.Flags` documents that the zero value is a compound table, and the loader sets `TableCompound` on every table without COMPACT STORAGE, but `Table.Equal`, `Table.SameSchema` and `Diff` compared `Flags` literally: a table built by hand with zero `Flags` differed from the same table loaded, and `Diff` reported a spurious `Flags` change. | The three compare flags normalised: flags that do not describe compact storage count as having `TableCompound`. Real differences (dense, `dense|compound`, counter-only) still differ (`TestTableFlagsNormalized`). |
+| `Table.Flags` documents that the zero value is a compound table, and the loader sets `TableCompound` on every table without COMPACT STORAGE, but `Table.Equal`, `Table.SameSchema` and `Diff` compared `Flags` literally: a table built by hand with zero `Flags` differed from the same table loaded, and `Diff` reported a spurious `Flags` change. | The three compare flags normalised: flags that do not describe compact storage count as having `TableCompound`. Real differences (dense, `dense\|compound`, counter-only) still differ (`TestTableFlagsNormalized`). |
 
 
 ## Twenty-second review pass (2026-12-03): doc nits
@@ -2002,6 +2002,13 @@ earlier pass and give the new argument.
 | `retry.Backoff{Min: 5s}` with `Max` zero was said to use the default `Max` of 2s and wait a constant delay. | Not a code change: the cap was already the larger of the default and `Min`, so the delay is `Min` every time, as for `endpoint.Backoff`. The `Max` docs say so and tests pin it (`TestBackoffZeroMaxAboveDefault`). |
 | `observe.RetryEvent` embeds `retry.Attempt`, so `Kind` and `ExecutionStatus` are methods where the other events have fields. | Documented on `RetryEvent`; no field change. |
 
+## Twenty-second review pass (2026-12-03): cycles on #185
+
+| Finding | Change |
+|---|---|
+| `Worker` and `Prepared.Worker` said to use `Prepared` "for resuming from a page state", but `Worker.RunPage` takes a page state and resumes. Only `RunFrom` (resuming a cursor), `ReadPage` and `Pages` are missing. | Both docs say `RunPage` resumes from a page state and name the three absent calls. |
+| `TestCollect` did not pin the documented one-row case, where a shared `dst` goes unnoticed. The `BuildSocketReport` test comment said gocql has no socket configuration surface. | `TestCollect` asserts the one-row result; the comment says the legacy report is the fallback and points to `SocketReportsConfiguredValues`. No API change. |
+
 ## Twenty-second review pass (2026-12-03): stale leftovers
 
 | Finding | Change |
@@ -2038,6 +2045,12 @@ earlier pass and give the new argument.
 | The README slimming dropped the summary of what a `Result` reports. | `statements/index.md` names its coordinator, attempt counts, latency, consistency, warnings, traces and payload. |
 | The `doc.go` package map said `retry` holds retry policies; it holds the speculation policies too, as the README says. | The row reads "retry and speculation policies". |
 
+## Twenty-second review pass (2026-12-03): cycles on #182
+
+| Finding | Change |
+|---|---|
+| Five review cycles on #182 (Kind strings, `Socket.Keepalive` and `Nagle` as plain values, `retry.Backoff` validation, `RetryPolicy` and `SpeculationPolicy`) found the docs, API baselines and the real-dial socket behavior correct. Its tests left four claims unchecked: a negative `Socket.Keepalive` failing Build, a negative `retry.Backoff` in `WithDefaults` (also behind a pointer or nested), a nil `*retry.Backoff` being accepted, and `Prepared.With` reporting a negative `Backoff` through `Err`. | `TestSocketKeepaliveValue`, `TestDefaultsRetryPolicyValidation` and a `TestPreparedWith` case; no behavior change. |
+
 ## Twenty-second review pass (2026-12-03): cycles on #181
 
 | Finding | Change |
@@ -2051,9 +2064,25 @@ earlier pass and give the new argument.
 | The `Prepared` nil-`dst` table said `One` decodes nothing, but it decodes the row into a new `R` it discards, so a decode error is still returned. | The table row and the `One` doc say so. |
 | `TestClusterMode` did not check that `ModeNone` reports `CoverageNone` for a keyspace the cluster does not name, as the `Mode` doc claims. | The test asserts it for a named and an unnamed keyspace. |
 
+## Twenty-second review pass (2026-12-03): cycles on #186
+
+| Finding | Change |
+|---|---|
+| `WithReconnect` or `WithConnectRetry` with a nil `*endpoint.Backoff` panicked in `Build`: the new value-receiver `Validate` (and the `Delay(1)` probe) ran on a nil pointer. | `Build` fails with a `cql.ValidationError` of `Field` `"WithReconnect"` or `"WithConnectRetry"`; both docs say so, and a test pins it. |
+| `Config.String`'s `retry=`, `speculation=` and `routing=` fields, the `Heartbeat.Timeout` message and a pointer `FixedSpeculation` in `CompileOptions` had no test, nor did the documented promotion of `FixedSpeculation.Validate` to a type that embeds it. | Tests for each. |
+| The `cql.Validator` doc and the feature spec did not list `endpoint.Backoff` and `retry.FixedSpeculation`, nor the `"SpeculationPolicy"` and `"WithDefaults.SpeculationPolicy"` Fields. | Both name them. |
+
 ## Twenty-second review pass (2026-12-03): cycles on #184
 
 | Finding | Change |
 |---|---|
 | The `ReadPage` rename left over-long lines in the facade doc, `doc.go` and the paging guide. | The lines are re-wrapped. |
 | `TestReadPage` checked the `"pageSize"` `Field` of a count out of range but not that the call is not executed, and its loop variable and the `routingtest` `TestPlan` messages still said `n` and `Plan`. | It asserts `cqlerr.NotExecuted`; the names and messages say `pageSize` and `RoutesFor`. |
+
+## Twenty-second review pass (2026-12-03): cycles on #187
+
+| Finding | Change |
+|---|---|
+| The promoted-`Validate` behavior of `retry.FixedSpeculation` that #187 documented had no test. | `TestFixedSpeculationValidatePromoted` pins it: an embedding type fails with a zero `After` though it overrides `Delay`, and its own `Validate` takes precedence. |
+| The `cql.DecodeRow` doc had one over-long line. | Re-wrapped. |
+| A `Twenty-second review pass: metadata` row put `dense\|compound` in a code span unescaped, so GitHub split the row into an extra cell. | The pipe is escaped. |

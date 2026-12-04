@@ -45,3 +45,27 @@ func TestFixedSpeculationValidate(t *testing.T) {
 		}
 	}
 }
+
+type embedsFixed struct{ retry.FixedSpeculation }
+
+func (embedsFixed) Delay(retry.Speculation) (time.Duration, bool) { return time.Second, true }
+
+type embedsFixedOwnValidate struct{ embedsFixed }
+
+func (embedsFixedOwnValidate) Validate() error { return nil }
+
+// TestFixedSpeculationValidatePromoted pins the documented promotion: a type
+// embedding FixedSpeculation inherits Validate and fails with a zero After
+// even when it overrides Delay, unless it defines its own Validate.
+func TestFixedSpeculationValidatePromoted(t *testing.T) {
+	t.Parallel()
+	if err := (embedsFixed{}).Validate(); err == nil {
+		t.Error("embedding type with zero After: Validate = nil, want the promoted error")
+	}
+	if err := (embedsFixed{retry.FixedSpeculation{After: time.Nanosecond}}).Validate(); err != nil {
+		t.Errorf("embedding type with positive After: Validate = %v", err)
+	}
+	if err := (embedsFixedOwnValidate{}).Validate(); err != nil {
+		t.Errorf("own Validate = %v, want it to take precedence", err)
+	}
+}

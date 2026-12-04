@@ -17,8 +17,8 @@ import (
 // are, which reports what Prepare would, and decodes the values through the
 // same row path, so a test or an example can check a RowDecoder, such as
 // RowOf, without a cluster. A NULL column needs a typed NULL Value, such as
-// NullValueOf(TextType): NullValue has no type for its column. Fields the decoder borrows, such as a Text,
-// share storage with the values.
+// NullValueOf(TextType): NullValue has no type for its column. Fields the decoder borrows, such as
+// a Text, share storage with the values.
 func DecodeRow[R any](dec RowDecoder[R], columns ...ValueField) (R, error) {
 	var row R
 	if dec == nil {
