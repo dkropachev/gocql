@@ -859,7 +859,7 @@ func buildTypedLoadBalancingReport(policy routing.RoutingPolicy, config settings
 		distribution = "shuffle"
 	}
 	report := InternalLoadBalancingTokenAwareReport{Type: "token-aware", LoadDistribution: distribution, FallbackToNonPreferredNodes: options.Remote.Fallback != publicRouting.RemoteNone}
-	if options.Latency.Set {
+	if options.Latency.Enabled {
 		report.AdaptiveOrdering = &adaptiveOrderingReport{Signals: []string{"latency"}}
 	}
 	result.Policy = report

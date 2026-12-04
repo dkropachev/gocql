@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
@@ -38,7 +39,7 @@ func TestDialectOnlyOptions(t *testing.T) {
 			accepted: []settings.Config{{Server: settings.ServerScylla, Protocol: 4}, {Server: settings.ServerAny, Protocol: 4}},
 		},
 		"NowInSeconds": {
-			values: Options{Now: cql.Some[int32](10)}, setting: "Now", want: "CassandraV5",
+			values: Options{Now: func(routing2.NowInfo) time.Time { return time.Unix(10, 0) }}, setting: "Now", want: "CassandraV5",
 			rejected: []settings.Config{{Server: settings.ServerScylla, Protocol: 4}, {Server: settings.ServerCassandra, Protocol: 4}, {Server: settings.ServerAny, Protocol: 4}},
 			accepted: []settings.Config{{Server: settings.ServerCassandra, Protocol: 5}},
 		},

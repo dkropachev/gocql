@@ -6,7 +6,6 @@ package gocql
 import (
 	"context"
 	"errors"
-	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -39,7 +38,7 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 		RoutingPolicy:    snapshotRouting{"own"},
 		CustomPayload:    []cql.PayloadEntry{{Key: "key", Value: payload}},
 		ExecutionTimeout: cql.Some(time.Second), PageTimeout: cql.Some(2 * time.Second),
-		Prefetch: cql.Some(false), PageSize: 5, Now: cql.Some(time.Unix(456, 0).UTC()),
+		Prefetch: cql.Some(false), PageSize: 5,
 		SerialConsistency: cql.Some(cql.ConsistencySerial), Consistency: cql.Some(cql.ConsistencyOne),
 		Target: cql.Some(metadata.Target{
 			HostID:  cql.MustParseUUID("00112233-4455-4677-8899-aabbccddeeff"),
@@ -89,23 +88,25 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 	}
 }
 
-// TestOptionsNow checks the validation of the field only the public options
-// can get wrong: a Now whose seconds do not fit in an int32.
+// TestOptionsNow checks that Now reaches the compiled options as the func
+// the caller gave, and that it is not called while compiling: the range of
+// its result is checked for each attempt.
 func TestOptionsNow(t *testing.T) {
-	field := func(err error) string {
-		if v, ok := errors.AsType[*cql.ValidationError](err); ok {
-			return v.Field
-		}
-		return ""
+	calls := 0
+	now := func(i routing.NowInfo) time.Time {
+		calls++
+		return time.Unix(int64(1234+i.Attempt), 0)
 	}
-	for _, now := range []time.Time{time.Unix(math.MaxInt32+1, 0), time.Unix(math.MinInt32-1, 0)} {
-		if _, err := compileOptions(execopt.Options{Now: cql.Some(now)}); field(err) != "Now" {
-			t.Fatalf("Now %v = %v, want a Now ValidationError", now, err)
-		}
+	got := codecTestMust(compileOptions(execopt.Options{Now: now}))
+	if calls != 0 {
+		t.Fatalf("compiling Options called Now %d times, want 0", calls)
 	}
-	got := codecTestMust(compileOptions(execopt.Options{Now: cql.Some(time.Unix(1234, 999))}))
-	if seconds := implSession.CompiledOptions(got).Values().Now; !seconds.Set || seconds.Value != 1234 {
-		t.Fatalf("Now is sent as %+v, want 1234 seconds", seconds)
+	fn := implSession.CompiledOptions(got).Values().Now
+	if fn == nil {
+		t.Fatal("Now is lost by compiling")
+	}
+	if at := fn(routing.NowInfo{Attempt: 2}); !at.Equal(time.Unix(1236, 0)) {
+		t.Fatalf("Now(Attempt 2) = %v, want 1236 seconds", at)
 	}
 }
 

@@ -6,8 +6,6 @@ package routing
 import (
 	"fmt"
 	"time"
-
-	"github.com/scylladb/gocql/v2/cql"
 )
 
 // Options configures NewPolicy.
@@ -46,13 +44,13 @@ type Options struct {
 	// Remote configures the fallback to hosts outside the local datacenter.
 	// The zero RemoteOptions keeps requests in the local datacenter.
 	Remote RemoteOptions
-	// Latency, when set, turns latency-aware routing on with the options
-	// it holds; cql.Some(LatencyOptions{}) takes the defaults. Unset, the
-	// default, turns it off. A policy learns latencies from the attempts it
+	// Latency turns latency-aware routing on when its Enabled is true, with
+	// the options it holds; LatencyOptions{Enabled: true} takes the
+	// defaults. The zero LatencyOptions, the default, leaves it off. A policy learns latencies from the attempts it
 	// routes, so build it once and share it, as the session's default or a
 	// compiled execopt.Options.RoutingPolicy: one built per call starts from
 	// nothing each time and learns nothing.
-	Latency cql.Option[LatencyOptions]
+	Latency LatencyOptions
 	// NoTokenAware routes a request without regard to the replicas of its
 	// partition. It also turns leader-aware routing off.
 	NoTokenAware bool
@@ -146,11 +144,15 @@ type RemoteOptions struct {
 
 // LatencyOptions configures latency-aware routing, which
 // Options.Latency turns on: hosts much slower than the fastest one are
-// tried last for a while. Zero fields take defaults, so the zero
-// LatencyOptions is the default configuration.
+// tried last for a while. Its zero value is off; with Enabled set, zero
+// fields take defaults, so LatencyOptions{Enabled: true} is the default
+// configuration.
 // The driver weighs measurements over 100ms, needs 50 of them before it
 // penalizes a host and recomputes the fastest latency every second.
 type LatencyOptions struct {
+	// Enabled turns latency-aware routing on. The other fields are ignored
+	// while it is false.
+	Enabled bool
 	// ExclusionThreshold is how many times slower than the fastest host a
 	// host may be before it is tried last. Default 2.
 	ExclusionThreshold float64

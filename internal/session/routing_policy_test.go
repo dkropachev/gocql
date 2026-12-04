@@ -103,7 +103,7 @@ func TestRoutingPolicy(t *testing.T) {
 
 	t.Run("Latency", func(t *testing.T) {
 		t.Run("ExplicitThresholdChangesDecision", func(t *testing.T) {
-			policy := codecTestMust(implRouting.NewTunedRoutingPolicy(routing2.Options{Latency: cql.Some(routing2.LatencyOptions{ExclusionThreshold: 3}), NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}, implRouting.InternalLatencyTuning{MinimumSamples: 1})).(*implRouting.InternalRoutingPolicy)
+			policy := codecTestMust(implRouting.NewTunedRoutingPolicy(routing2.Options{Latency: routing2.LatencyOptions{Enabled: true, ExclusionThreshold: 3}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}, implRouting.InternalLatencyTuning{MinimumSamples: 1})).(*implRouting.InternalRoutingPolicy)
 			now := time.Now()
 			for id, value := range map[byte]float64{1: float64(time.Millisecond), 2: float64(2500 * time.Microsecond), 3: float64(3500 * time.Microsecond)} {
 				policy.InternalLatencies.Store(cql.UUID{15: id}, &implRouting.InternalRoutingLatency{InternalValue: value, InternalSamples: 1, InternalUpdated: now})
@@ -122,7 +122,7 @@ func TestRoutingPolicy(t *testing.T) {
 		})
 
 		t.Run("LargePublicationInterval", func(t *testing.T) {
-			policy := codecTestMust(implRouting.NewTunedRoutingPolicy(routing2.Options{Latency: cql.Some(routing2.LatencyOptions{}), NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}, implRouting.InternalLatencyTuning{MinimumSamples: 1, UpdateInterval: time.Duration(1<<63 - 1)})).(*implRouting.InternalRoutingPolicy)
+			policy := codecTestMust(implRouting.NewTunedRoutingPolicy(routing2.Options{Latency: routing2.LatencyOptions{Enabled: true}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}, implRouting.InternalLatencyTuning{MinimumSamples: 1, UpdateInterval: time.Duration(1<<63 - 1)})).(*implRouting.InternalRoutingPolicy)
 			now := time.Now()
 			policy.Learn(routing2.AttemptEvent{AttemptStart: routing2.AttemptStart{HostID: cql.UUID{15: 1}, Started: now}, Latency: time.Millisecond})
 			first := policy.InternalDecisions.Load()
@@ -134,7 +134,7 @@ func TestRoutingPolicy(t *testing.T) {
 
 		t.Run("LargeRetryWholePlan", func(t *testing.T) {
 			period := time.Duration(1<<63 - 1)
-			policy := codecTestMust(implRouting.NewTunedRoutingPolicy(routing2.Options{Latency: cql.Some(routing2.LatencyOptions{RetryPeriod: period}), FixedReplicaOrder: true, NoLeaderAware: true}, implRouting.InternalLatencyTuning{MinimumSamples: 1, UpdateInterval: time.Hour})).(*implRouting.InternalRoutingPolicy)
+			policy := codecTestMust(implRouting.NewTunedRoutingPolicy(routing2.Options{Latency: routing2.LatencyOptions{Enabled: true, RetryPeriod: period}, FixedReplicaOrder: true, NoLeaderAware: true}, implRouting.InternalLatencyTuning{MinimumSamples: 1, UpdateInterval: time.Hour})).(*implRouting.InternalRoutingPolicy)
 			metadata := v2TestMetadata()
 			slow := cql.UUID{15: 1}
 			healthy := cql.UUID{15: 2}
@@ -170,7 +170,7 @@ func TestRoutingPolicy(t *testing.T) {
 		})
 
 		t.Run("ThresholdExpiryAndSamples", func(t *testing.T) {
-			policy := codecTestMust(implRouting.NewTunedRoutingPolicy(routing2.Options{Latency: cql.Some(routing2.LatencyOptions{RetryPeriod: time.Minute}), NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}, implRouting.InternalLatencyTuning{MinimumSamples: 2})).(*implRouting.InternalRoutingPolicy)
+			policy := codecTestMust(implRouting.NewTunedRoutingPolicy(routing2.Options{Latency: routing2.LatencyOptions{Enabled: true, RetryPeriod: time.Minute}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}, implRouting.InternalLatencyTuning{MinimumSamples: 2})).(*implRouting.InternalRoutingPolicy)
 			now := time.Now()
 			for id, value := range map[byte]float64{1: float64(time.Millisecond), 2: float64(2 * time.Millisecond), 3: float64(3 * time.Millisecond), 4: float64(9 * time.Millisecond)} {
 				samples := 2

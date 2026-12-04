@@ -203,8 +203,8 @@ func NewRoutingPolicy(o routing2.Options) (RoutingPolicy, error) {
 	if o.Remote.Fallback == routing2.RemoteNone && o.Remote.MaxHostsPerDC != 0 {
 		return nil, cqltype.TypeValidation("Options.Remote.Fallback", "must be RemoteNonLocal or RemoteAll with Remote.MaxHostsPerDC, which only applies to remote fallback")
 	}
-	if o.Latency.Set {
-		l := &o.Latency.Value
+	if o.Latency.Enabled {
+		l := &o.Latency
 		if l.ExclusionThreshold == 0 {
 			l.ExclusionThreshold = 2
 		}
@@ -772,7 +772,7 @@ func (p *InternalLazyRoutingPlan) InternalPenalty(t Target) bool {
 	if p.InternalNow.Before(sample.nextProbe) {
 		return true
 	}
-	sample.nextProbe = p.InternalNow.Add(p.policy.InternalOptions.Latency.Value.RetryPeriod)
+	sample.nextProbe = p.InternalNow.Add(p.policy.InternalOptions.Latency.RetryPeriod)
 	return false
 }
 
@@ -999,7 +999,7 @@ func (p *InternalLazyRoutingPlan) Next() (Route, bool) {
 	}
 }
 func (p *InternalRoutingPolicy) Learn(e routing2.AttemptEvent) {
-	if !p.InternalOptions.Latency.Set || e.Kind == cqlerr.KindCanceled || !InternalRoutingLatencySample(e.Err) || e.Latency <= 0 {
+	if !p.InternalOptions.Latency.Enabled || e.Kind == cqlerr.KindCanceled || !InternalRoutingLatencySample(e.Err) || e.Latency <= 0 {
 		return
 	}
 	v, found := p.InternalLatencies.Load(e.HostID)
@@ -1019,7 +1019,7 @@ func (p *InternalRoutingPolicy) Learn(e routing2.AttemptEvent) {
 	v.InternalValue += weight * (float64(e.Latency) - v.InternalValue)
 	v.InternalSamples++
 	v.InternalUpdated = now
-	v.nextProbe = now.Add(p.InternalOptions.Latency.Value.RetryPeriod)
+	v.nextProbe = now.Add(p.InternalOptions.Latency.RetryPeriod)
 	value, samples := v.InternalValue, v.InternalSamples
 	v.mu.Unlock()
 	if samples >= p.InternalLatency.MinimumSamples {
@@ -1049,8 +1049,8 @@ func (p *InternalRoutingPolicy) Learn(e routing2.AttemptEvent) {
 	decisions := &InternalRoutingDecisions{InternalSlow: make(map[cql.UUID]time.Time)}
 	for key, v := range p.InternalLatencies.All() {
 		v.mu.Lock()
-		if v.InternalSamples >= p.InternalLatency.MinimumSamples && v.InternalValue > minimum*p.InternalOptions.Latency.Value.ExclusionThreshold {
-			decisions.InternalSlow[key] = v.InternalUpdated.Add(p.InternalOptions.Latency.Value.RetryPeriod)
+		if v.InternalSamples >= p.InternalLatency.MinimumSamples && v.InternalValue > minimum*p.InternalOptions.Latency.ExclusionThreshold {
+			decisions.InternalSlow[key] = v.InternalUpdated.Add(p.InternalOptions.Latency.RetryPeriod)
 		}
 		v.mu.Unlock()
 	}

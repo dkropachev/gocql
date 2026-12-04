@@ -236,7 +236,6 @@ package config
 	func config.New(dialect config.Dialect, contactPoints ...string) *config.Builder
 	func config.NewTLSFileSource(base *crypto/tls.Config, files config.TLSFiles, interval time.Duration) (*config.TLSFileSource, error)
 	const config.NoCompression config.Compression = 0
-	func config.Off() cql.Option[time.Duration]
 	func config.ParseCompression(s string) (config.Compression, error)
 	func config.ParseDialect(s string) (config.Dialect, error)
 	type config.PerHost struct
@@ -1364,12 +1363,13 @@ package cqltrace
 	func cqltrace.Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRef) (cqltrace.Info, error)
 	func cqltrace.FetchAll(ctx context.Context, s *gocql.Session, refs []cql.CQLTraceRef) ([]cqltrace.Info, error)
 	type cqltrace.Fetcher struct
-		cqltrace.Fetcher field MaxWait cql.Option[time.Duration]
-		cqltrace.Fetcher field Poll cql.Option[time.Duration]
-		cqltrace.Fetcher field Settle cql.Option[time.Duration]
-		cqltrace.Fetcher field Consistency cql.Option[cql.Consistency]
 		cqltrace.Fetcher method (T) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRef) (cqltrace.Info, error)
 		cqltrace.Fetcher method (T) FetchAll(ctx context.Context, s *gocql.Session, refs []cql.CQLTraceRef) ([]cqltrace.Info, error)
+	type cqltrace.FetcherOptions struct
+		cqltrace.FetcherOptions field MaxWait cql.Option[time.Duration]
+		cqltrace.FetcherOptions field Poll time.Duration
+		cqltrace.FetcherOptions field Settle cql.Option[time.Duration]
+		cqltrace.FetcherOptions field Consistency cql.Option[cql.Consistency]
 	type cqltrace.Info struct
 		cqltrace.Info field Started time.Time
 		cqltrace.Info field Coordinator net/netip.Addr
@@ -1385,6 +1385,7 @@ package cqltrace
 		cqltrace.Info field Settled bool
 		cqltrace.Info method (T) Nodes() []net/netip.Addr
 		cqltrace.Info method (T) String() string
+	func cqltrace.NewFetcher(options cqltrace.FetcherOptions) (cqltrace.Fetcher, error)
 
 package endpoint
 	type endpoint.Address struct
@@ -1542,6 +1543,7 @@ package execopt
 	type execopt.CompiledOptions struct
 		execopt.CompiledOptions method (T) Values() execopt.Options
 	type execopt.IncrementalLimits struct
+		execopt.IncrementalLimits field Enabled bool
 		execopt.IncrementalLimits field MaxMetadataBytes int
 		execopt.IncrementalLimits field ReadAheadBytes int
 		execopt.IncrementalLimits field MaxTransformBytes int
@@ -1554,7 +1556,7 @@ package execopt
 		execopt.Options field PageSize int
 		execopt.Options field Prefetch cql.Option[bool]
 		execopt.Options field Idempotent cql.Option[bool]
-		execopt.Options field Now cql.Option[time.Time]
+		execopt.Options field Now func(routing.NowInfo) time.Time
 		execopt.Options field CQLTrace cql.Option[bool]
 		execopt.Options field CQLTraceSampler func(context.Context, routing.Info) bool
 		execopt.Options field CustomPayload []cql.PayloadEntry
@@ -1566,7 +1568,7 @@ package execopt
 		execopt.Options field Hooks observe.Hooks
 		execopt.Options field SessionHooks cql.Option[bool]
 	type execopt.StreamOptions struct
-		execopt.StreamOptions field Incremental cql.Option[execopt.IncrementalLimits]
+		execopt.StreamOptions field Incremental execopt.IncrementalLimits
 		execopt.StreamOptions field DiscardBytes int
 		execopt.StreamOptions field MaxGrowBytes cql.Option[int]
 
@@ -2198,6 +2200,7 @@ package routing
 		routing.Info field Target cql.Option[metadata.Target]
 		routing.Info method (T) Conditional() bool
 	type routing.LatencyOptions struct
+		routing.LatencyOptions field Enabled bool
 		routing.LatencyOptions field ExclusionThreshold float64
 		routing.LatencyOptions field RetryPeriod time.Duration
 	type routing.Learner interface
@@ -2205,11 +2208,15 @@ package routing
 	func routing.Murmur3Partitioner() routing.TokenPartitioner
 	func routing.NewPartitionKey(components ...[]byte) (routing.PartitionKey, error)
 	func routing.NewPolicy(options routing.Options) *routing.Builtin
+	type routing.NowInfo struct
+		routing.NowInfo field Page int
+		routing.NowInfo field Attempt int
+		routing.NowInfo field Speculative bool
 	type routing.Options struct
 		routing.Options field Datacenter string
 		routing.Options field Rack string
 		routing.Options field Remote routing.RemoteOptions
-		routing.Options field Latency cql.Option[routing.LatencyOptions]
+		routing.Options field Latency routing.LatencyOptions
 		routing.Options field NoTokenAware bool
 		routing.Options field FixedReplicaOrder bool
 		routing.Options field NoLeaderAware bool

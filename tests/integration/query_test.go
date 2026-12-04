@@ -46,6 +46,7 @@ import (
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	"github.com/scylladb/gocql/v2/metadata"
 	"github.com/scylladb/gocql/v2/retry"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 func TestQuery(t *testing.T) {
@@ -538,10 +539,10 @@ func TestQuery(t *testing.T) {
 			table := testTableName(t)
 			cassandraDDL(t, session, fmt.Sprintf("CREATE TABLE %s(id int PRIMARY KEY,val text)", table))
 			write := cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s(id,val) VALUES(?,?) USING TTL 20", table))
-			_, err := write.Exec(context.Background(), []cql.Value{cql.IntValue(1), cql.TextValue("val")}, bindOptions(session, execopt.Options{Now: cql.Some(time.Unix(0, 0))}))
+			_, err := write.Exec(context.Background(), []cql.Value{cql.IntValue(1), cql.TextValue("val")}, bindOptions(session, execopt.Options{Now: func(routing.NowInfo) time.Time { return time.Unix(0, 0) }}))
 			require.NoError(t, err)
 			read := cassandraPrepared(t, session, cql.Statement[int32, int32]{CQL: fmt.Sprintf("SELECT TTL(val) FROM %s WHERE id=?", table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.Int32Codec)})
-			require.Equal(t, int32(10), cassandraReadOne(t, session, read, int32(1), execopt.Options{Now: cql.Some(time.Unix(10, 0))}))
+			require.Equal(t, int32(10), cassandraReadOne(t, session, read, int32(1), execopt.Options{Now: func(routing.NowInfo) time.Time { return time.Unix(10, 0) }}))
 		})
 	})
 

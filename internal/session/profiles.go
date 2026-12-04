@@ -21,25 +21,25 @@ import (
 // Options lists execution overrides. Query constructors resolve them once;
 // Session.CompileOptions resolves recurring overrides for one-shot calls.
 type Options struct {
+	Hooks       observe.Hooks
 	Retry       retry.Policy
 	Speculation retry.SpeculationPolicy
-	Hooks       observe.Hooks
 	// Routing replaces the profile's routing policy; nil keeps it.
 	Routing routing.RoutingPolicy
 	// CQLTraceSampler replaces the profile's CQL trace sampler; nil keeps
 	// it.
 	CQLTraceSampler func(context.Context, routing2.Info) bool
-	privateStorage  OptionsStorage
-	CustomPayload   []cql.PayloadEntry
+	// Now, when non-nil, is called for every attempt to get the server's
+	// current time, sent as now_in_seconds.
+	Now            func(routing2.NowInfo) time.Time
+	privateStorage OptionsStorage
+	CustomPayload  []cql.PayloadEntry
 	// Partition routes the execution to a partition's replicas: it sets
 	// the keyspace, table and token of its routing.Info.
 	Partition                                     cql.Option[routing2.Partition]
-	ExecutionTimeout, PageTimeout, AttemptTimeout cql.Option[time.Duration]
+	AttemptTimeout, PageTimeout, ExecutionTimeout cql.Option[time.Duration]
 	Prefetch                                      cql.Option[int]
 	PageSize                                      int
-	// Now is the server's current time in seconds since the Unix epoch,
-	// sent as now_in_seconds.
-	Now cql.Option[int32]
 	// Target pins the execution to a host, and to a shard of it when its
 	// ShardID is set.
 	Target cql.Option[metadata.Target]

@@ -30,20 +30,22 @@ func TestStreamLimitsMaxGrowBytes(t *testing.T) {
 	}
 }
 
-// TestStreamOptionsIncremental checks that only a set Incremental carries
+// TestStreamOptionsIncremental checks that only an enabled Incremental carries
 // the receive limits of IncrementalLimits, so that a buffered stream cannot
 // be given them, and that its zero value takes every default.
 func TestStreamOptionsIncremental(t *testing.T) {
-	limits := execopt.IncrementalLimits{MaxMetadataBytes: 9, ReadAheadBytes: 10, MaxTransformBytes: 11}
-	got := streamLimits(execopt.StreamOptions{Incremental: cql.Some(limits), DiscardBytes: 7})
+	limits := execopt.IncrementalLimits{Enabled: true, MaxMetadataBytes: 9, ReadAheadBytes: 10, MaxTransformBytes: 11}
+	got := streamLimits(execopt.StreamOptions{Incremental: limits, DiscardBytes: 7})
 	if got.MaxMetadataBytes != 9 || got.ReadAheadBytes != 10 || got.MaxTransformBytes != 11 || got.DiscardBytes != 7 {
 		t.Fatalf("incremental limits = %+v", got)
 	}
-	got = streamLimits(execopt.StreamOptions{Incremental: cql.Option[execopt.IncrementalLimits]{Value: limits}})
+	disabled := limits
+	disabled.Enabled = false
+	got = streamLimits(execopt.StreamOptions{Incremental: disabled})
 	if got.MaxMetadataBytes != 0 || got.ReadAheadBytes != 0 || got.MaxTransformBytes != 0 {
-		t.Fatalf("an unset Incremental passed its limits: %+v", got)
+		t.Fatalf("a disabled Incremental passed its limits: %+v", got)
 	}
-	got = streamLimits(execopt.StreamOptions{Incremental: cql.Some(execopt.IncrementalLimits{})})
+	got = streamLimits(execopt.StreamOptions{Incremental: execopt.IncrementalLimits{Enabled: true}})
 	if got.MaxMetadataBytes != 0 || got.ReadAheadBytes != 0 || got.MaxTransformBytes != 0 || got.DiscardBytes != 0 {
 		t.Fatalf("default incremental limits = %+v, want zero fields that take defaults", got)
 	}

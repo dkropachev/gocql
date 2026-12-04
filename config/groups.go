@@ -108,19 +108,6 @@ func applyTLS(settings *implSettings.Config, t TLS) error {
 	return nil
 }
 
-// Off is a set zero duration, cql.Some(time.Duration(0)), for a
-// cql.Option[time.Duration] whose set zero turns something off while unset
-// keeps a default: Heartbeat.Interval (no heartbeats), Metadata.Refresh (no
-// periodic reloads), Metadata.ServerTimeout (no USING TIMEOUT),
-// Builder.WithLogRateLimit
-// (no collapsing of repeated log records), and execopt.Options
-// ExecutionTimeout and PageTimeout (no limit):
-//
-//	config.New(config.ScyllaV4, hosts).
-//		WithHeartbeat(config.Heartbeat{Interval: config.Off()}).
-//		WithMetadata(config.Metadata{Refresh: config.Off()})
-func Off() cql.Option[time.Duration] { return cql.Some(time.Duration(0)) }
-
 // Socket is the TCP socket options of every connection, as
 // Builder.WithSocket sets. The zero Socket is the default.
 //
@@ -205,7 +192,7 @@ func applySocket(settings *implSettings.Config, s Socket) error {
 // Build rejects a negative duration.
 type Heartbeat struct {
 	// Interval is how often an idle connection sends a CQL OPTIONS request.
-	// A set zero (Off) sends none, turning heartbeats off. Unset is 30s.
+	// A set zero, cql.Some[time.Duration](0), sends none, turning heartbeats off. Unset is 30s.
 	Interval cql.Option[time.Duration]
 	// Timeout drops a connection whose heartbeat takes longer. Zero is 30s.
 	Timeout time.Duration
@@ -235,13 +222,13 @@ type Metadata struct {
 	// still takes those kinds; it rejects only event.KindStatus once it is
 	// ignored, since the driver raises no Status event of its own.
 	IgnoreEvents []event.Kind
-	// Refresh reloads metadata at this interval. A set zero (Off) turns periodic
+	// Refresh reloads metadata at this interval. A set zero, cql.Some[time.Duration](0), turns periodic
 	// reloads off; events and schema agreement still refresh it. Unset is
 	// 60s.
 	Refresh cql.Option[time.Duration]
 	// ServerTimeout asks ScyllaDB to bound metadata queries with USING
 	// TIMEOUT, which counts whole milliseconds: a fraction of a millisecond
-	// rounds up. A set zero (Off) sends none. It must be below Timeout, so that
+	// rounds up. A set zero, cql.Some[time.Duration](0), sends none. It must be below Timeout, so that
 	// the server gives up first and answers with its own error. Cassandra
 	// has no USING TIMEOUT, so Build with a Cassandra dialect fails on a
 	// positive value with a cql.ValidationError wrapping a

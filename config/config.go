@@ -51,9 +51,16 @@ type Config struct {
 // An optional feature that is off by default treats zero as off: the read
 // and write stall timeouts and error statement text. A feature that is on by
 // default takes a cql.Option, which keeps its default while unset, and a set
-// zero turns it off: Metadata.Refresh, Heartbeat.Interval, the execution
-// defaults' timeouts, WithLogRateLimit and WithPreparedCacheSize. So a value left unset in a flag, an environment
+// zero turns it off: Metadata.Refresh, Metadata.ServerTimeout,
+// Heartbeat.Interval, the execution defaults' timeouts, WithLogRateLimit and
+// WithPreparedCacheSize. So a value left unset in a flag, an environment
 // variable or a file can be passed as is. Build rejects a negative duration.
+//
+// A set zero is written with the value's type spelled out, because a bare
+// cql.Some(0) is an Option[int]: cql.Some[time.Duration](0) for a duration,
+// as in WithHeartbeat(config.Heartbeat{Interval: cql.Some[time.Duration](0)})
+// to send no heartbeats, and cql.Some(0) for an int, as in
+// WithPreparedCacheSize(cql.Some(0)) to cache no prepared statements.
 // A nil provider, policy or generator restores the driver's default.
 // The timeouts set here bound connections, lookups and metadata requests; a
 // request's own time limits are execution defaults, the ExecutionTimeout and
@@ -419,8 +426,7 @@ func (b *Builder) WithWriteStallTimeout(d time.Duration) *Builder {
 // WithHeartbeat sets the heartbeats that check idle connections, as
 // Heartbeat describes. Each call replaces the whole setting, and the zero
 // Heartbeat is the default: an OPTIONS request every 30s, answered within
-// 30s. WithHeartbeat(config.Heartbeat{Interval: config.Off()}) turns
-// heartbeats off.
+// 30s. A set zero Interval, cql.Some[time.Duration](0), turns heartbeats off.
 func (b *Builder) WithHeartbeat(h Heartbeat) *Builder {
 	defaults := implSettings.DefaultConfig()
 	b.settings.KeepaliveInterval = defaults.KeepaliveInterval
@@ -688,7 +694,9 @@ func (b *Builder) WithPartitioner(name string, partitioner routing.TokenPartitio
 // WithPreparedCacheSize keeps up to n prepared statements, so preparing the
 // same CQL again reuses the cached statement. Unset n keeps the default, and
 // a set zero, cql.Some(0), turns the cache off: every Session.Prepare
-// prepares anew. Build rejects a negative n. Default 1000.
+// prepares anew. Build rejects a negative n. Default 1000. n is a cql.Option
+// so that a value left unset, in a flag or a configuration file, can be passed
+// as it is and keep the default: a plain zero would turn the cache off.
 func (b *Builder) WithPreparedCacheSize(n cql.Option[int]) *Builder {
 	b.settings.PreparedCacheSize = n.Or(implSettings.DefaultConfig().PreparedCacheSize)
 	return b
@@ -758,9 +766,11 @@ func (b *Builder) WithLogger(logger *slog.Logger) *Builder {
 // WithLogRateLimit collapses log records of Info and above that repeat the
 // same level, message and host within window into the first one; the next
 // one after the window carries a suppressed count of those dropped. Debug
-// records are never limited. Unset window keeps the default, and Off(), a
-// set zero, turns the limit off, so every record reaches the logger; Build
-// rejects a negative window. Default 10s.
+// records are never limited. Unset window keeps the default, and a set zero,
+// cql.Some[time.Duration](0), turns the limit off, so every record reaches the logger; Build
+// rejects a negative window. Default 10s. window is a cql.Option so that a
+// value left unset, in a flag or a configuration file, can be passed as it is
+// and keep the default: a plain zero would turn the limit off.
 func (b *Builder) WithLogRateLimit(window cql.Option[time.Duration]) *Builder {
 	b.settings.LogRateLimit = window.Or(implSettings.DefaultConfig().LogRateLimit)
 	return b

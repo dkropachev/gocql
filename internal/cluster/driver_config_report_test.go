@@ -329,7 +329,7 @@ func TestDriverConfigReport(t *testing.T) {
 			},
 			{
 				name:   "latency-aware",
-				policy: builtin(publicRouting.Options{Latency: cql.Some(publicRouting.LatencyOptions{}), FixedReplicaOrder: true, NoLeaderAware: true}),
+				policy: builtin(publicRouting.Options{Latency: publicRouting.LatencyOptions{Enabled: true}, FixedReplicaOrder: true, NoLeaderAware: true}),
 				want:   queryLoadBalancingReport{Policy: latency},
 			},
 			{

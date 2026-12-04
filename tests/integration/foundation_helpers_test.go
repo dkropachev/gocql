@@ -53,7 +53,7 @@ func bindOptions[O fixtureOptions](session *gocql.Session, v O) execopt.Compiled
 // incremental one with the default limits.
 func streamOptions(incremental bool) execopt.StreamOptions {
 	if incremental {
-		return execopt.StreamOptions{Incremental: cql.Some(execopt.IncrementalLimits{})}
+		return execopt.StreamOptions{Incremental: execopt.IncrementalLimits{Enabled: true}}
 	}
 	return execopt.StreamOptions{}
 }

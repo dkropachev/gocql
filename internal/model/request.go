@@ -67,8 +67,9 @@ type ParamsTemplate struct {
 	// PagingAt is the offset in Tail where a paging state goes.
 	PagingAt int
 	// TimestampAt is the offset in Tail of the timestamp, or -1.
-	TimestampAt  int
-	NowInSeconds int32
+	TimestampAt int
+	// NowAt is the offset in Tail of now_in_seconds, or -1.
+	NowAt int
 	// Flags holds the flags of the fixed options.
 	Flags             uint32
 	SerialConsistency cql.Consistency
@@ -83,7 +84,7 @@ func (t *ParamsTemplate) Matches(r *AttemptRequest, protocol byte) bool {
 	if t == nil || t.Protocol != protocol || t.PageSize != r.PageSize || t.SerialConsistency != r.SerialConsistency || t.DefaultTimestamp != r.DefaultTimestamp || t.Keyspace != r.Keyspace {
 		return false
 	}
-	return t.HasNowInSeconds == r.HasNowInSeconds && t.NowInSeconds == r.NowInSeconds
+	return t.HasNowInSeconds == r.HasNowInSeconds
 }
 
 type TypedBatchRequest struct {

@@ -5,9 +5,6 @@ package gocql
 
 import (
 	"errors"
-	"fmt"
-	"math"
-	"time"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/execopt"
@@ -31,32 +28,17 @@ func compileUntracked(s *Session, options execopt.Options) (execopt.CompiledOpti
 	return execopt.CompiledOptions(compiled), err
 }
 
-// internalOptions converts o to the engine's options, validating what only
-// the public form can get wrong: a Now out of the protocol's range.
+// internalOptions converts o to the engine's options. It reports no error
+// today: what only the public form can get wrong, a Now out of the protocol's
+// range, is found when Now is called for an attempt.
 func internalOptions(o execopt.Options) (implSession.Options, error) {
-	v := implSession.Options{
+	return implSession.Options{
 		Retry: o.RetryPolicy, Speculation: o.SpeculationPolicy, Routing: implRouting.EngineOf(o.RoutingPolicy), CQLTraceSampler: o.CQLTraceSampler, Hooks: o.Hooks,
 		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout, AttemptTimeout: o.AttemptTimeout,
 		Prefetch: prefetchPages(o.Prefetch), PageSize: o.PageSize, Target: o.Target, Partition: o.Partition,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
-		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace, SessionHooks: o.SessionHooks,
-	}
-	if o.Now.Set {
-		seconds := o.Now.Value.Unix()
-		if seconds < math.MinInt32 || seconds > math.MaxInt32 {
-			return implSession.Options{}, nowRange(o.Now.Value)
-		}
-		v.Now = cql.Some(int32(seconds))
-	}
-	return v, nil
-}
-
-// nowRange is the error of an execopt.Options.Now whose seconds since the
-// Unix epoch do not fit the protocol's int32.
-//
-//go:noinline
-func nowRange(now time.Time) error {
-	return &cql.ValidationError{Field: "Now", Err: fmt.Errorf("%v is outside the seconds since the Unix epoch an int32 holds", now)}
+		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace, SessionHooks: o.SessionHooks, Now: o.Now,
+	}, nil
 }
 
 // pageSize32 checks a RunPage page size, which the protocol carries as an

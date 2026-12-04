@@ -16,9 +16,10 @@ fail `Builder.Build` and `Session.CompileOptions` with a
 so does the policy's `Validate`, also when a combinator or a
 `routing.Forward` wraps the policy. `Remote.MaxHostsPerDC` with
 `Remote.Fallback` `routing.RemoteNone` would have no effect and fails the
-same way, with `Field` `Options.Remote.Fallback`. `Latency` is a
-`cql.Option`: `cql.Some(routing.LatencyOptions{})` turns latency-aware
-routing on with its defaults, and leaving it unset keeps it off. A local datacenter or rack without eligible
+same way, with `Field` `Options.Remote.Fallback`. `Latency`
+turns latency-aware routing on when its `Enabled` is true:
+`routing.LatencyOptions{Enabled: true}` takes the defaults, and the zero
+`LatencyOptions` keeps it off. A local datacenter or rack without eligible
 hosts fails `Validate` with `Field` `Options.Datacenter` or `Options.Rack`
 when the policy names it, and `WithLocalDatacenter` or `WithLocalRack` when
 it comes from the session. `routing.SingleTarget` pins a typed
@@ -377,7 +378,7 @@ keep the replicas' order and do not rotate the hosts.
   with the hosts.
 - A host the host filter (`config.Builder.WithHostFilter`) skips is in
   no plan, a `SingleTarget` one included, and does not count for `Validate`.
-- With `Latency` set, a host measured much slower than the fastest is
+- With `Latency` enabled, a host measured much slower than the fastest is
   tried after every other host until `RetryPeriod` passes.
 - A table with tablets is placed by its tablets, not by the token ring. A
   token no known tablet holds has no replicas, and the plan starts with the
@@ -441,7 +442,7 @@ tries the leader first, ahead of nearer replicas:
 - The leader is not preferred when the policy would not otherwise use it: a
   host the host filter skips, one outside the local datacenter that the
   request may not fall back to (`Remote.Fallback`), or one that is down or has no connection. With
-  `Latency` set, a leader measured slow is tried last, like any slow
+  `Latency` enabled, a leader measured slow is tried last, like any slow
   host. The plan then
   continues as usual and a replica forwards the request. Retries and
   speculative attempts follow the rest of the plan.

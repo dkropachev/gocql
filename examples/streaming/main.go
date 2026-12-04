@@ -60,8 +60,8 @@ func run() (resultErr error) {
 	}
 	builder := config.New(d, contactPoints...).
 		WithPool(config.PerHost{Connections: 1}).
-		WithHeartbeat(config.Heartbeat{Interval: config.Off()}).
-		WithMetadata(config.Metadata{Refresh: config.Off()})
+		WithHeartbeat(config.Heartbeat{Interval: cql.Some[time.Duration](0)}).
+		WithMetadata(config.Metadata{Refresh: cql.Some[time.Duration](0)})
 	if *password == "" {
 		*password = os.Getenv("GOCQL_PASSWORD")
 	}
@@ -199,7 +199,7 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	var streamOptions execopt.StreamOptions
 	if incremental {
 		// The zero IncrementalLimits takes the default receive limits.
-		streamOptions.Incremental = cql.Some(execopt.IncrementalLimits{})
+		streamOptions.Incremental = execopt.IncrementalLimits{Enabled: true}
 	}
 	worker, err := prepared.With(pinned).Worker(streamOptions)
 	if err != nil {

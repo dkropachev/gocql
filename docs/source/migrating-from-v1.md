@@ -117,7 +117,7 @@ defer session.Close()
 | `cluster.SocketKeepalive` | `WithSocket(config.Socket{Keepalive: period})`. The default changed from 15s to off: set `Keepalive: 15 * time.Second` to keep v1's probes. `Socket` also holds the source address, Nagle's algorithm, linger and buffer sizes |
 | `cluster.DisableShardAwarePort` | `WithPool(config.PerShard{ShardAwarePort: cql.Some(false)})`; `PerShard.SourcePorts` sets the source ports |
 | `cluster.ClientRoutesConfig` | `WithClientRoutes(config.ClientRoute{ConnectionID: id, Hostname: host}, ...)` |
-| `cluster.Logger` | `WithLogger(*slog.Logger)`; `WithLogRateLimit(cql.Some(d))` sets how repeated records are collapsed, `config.Off()` for none |
+| `cluster.Logger` | `WithLogger(*slog.Logger)`; `WithLogRateLimit(cql.Some(d))` sets how repeated records are collapsed, `cql.Some[time.Duration](0)` for none |
 | `cluster.QueryObserver`, `BatchObserver` | `WithHooks(observe.Hooks{...})` |
 | `cluster.DisableInitialHostLookup` (contact points only) | `WithDiscovery(false)` |
 | `cluster.DefaultTimestamp = false` | `WithTimestampGenerator(config.ServerTimestamps)` |
@@ -202,7 +202,7 @@ if !found {
 | `query.PageSize(n)` | `execopt.Options{PageSize: n}`, or the page size argument of `RunPage` |
 | `query.Prefetch(threshold)` | `execopt.Options{Prefetch: cql.Some(on)}`: prefetch is on or off, and when on `Rows`, `Each` and `All` request the next page as soon as a page arrives; the `Prefetch` of `WithDefaults` sets the default, true |
 | `query.Idempotent(true)` | `statement.WithIdempotent(true)` on the `cql.Statement`, or `execopt.Options{Idempotent: cql.Some(true)}` for one execution |
-| a time limit for one query other than the default | `execopt.Options{PageTimeout: cql.Some(d)}`, which replaces the default limit on each page (30s by default) for that execution, `ExecutionTimeout: cql.Some(d)` for a limit on the whole execution (none by default), or `AttemptTimeout: cql.Some(d)` for a limit on each attempt, after which the retry policy decides (none by default); `config.Off()`, a set zero, removes any of them |
+| a time limit for one query other than the default | `execopt.Options{PageTimeout: cql.Some(d)}`, which replaces the default limit on each page (30s by default) for that execution, `ExecutionTimeout: cql.Some(d)` for a limit on the whole execution (none by default), or `AttemptTimeout: cql.Some(d)` for a limit on each attempt, after which the retry policy decides (none by default); `cql.Some[time.Duration](0)`, a set zero, removes any of them |
 | `query.RetryPolicy(p)` | `execopt.Options{RetryPolicy: p}` |
 | `query.WithTimestamp(ts)` | a `USING TIMESTAMP ?` marker bound like any parameter; `execopt.Options` has no timestamp field |
 | `query.MapScanCAS(m)`, `query.ScanCAS(...)` for whether a write applied | `prepared.Apply(ctx, params)`, or `session.UnpreparedApply(ctx, statement, params)` for an occasional one, which return `(applied, result, err)`; `prepared.One` with a `cql.CASRows` decoder reads the previous values too |

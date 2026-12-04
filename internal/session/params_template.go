@@ -37,9 +37,9 @@ func newOptionTemplates(profile *settings.Profile, values *Options, keyspace str
 			if profile.SerialConsistency.Set {
 				w.SerialConsistency = profile.SerialConsistency.Value
 			}
-			if values.Now.Set {
-				w.HasNowInSeconds, w.NowInSeconds = true, values.Now.Value
-			}
+			// The value is patched in per attempt, so the template only
+			// reserves its slot.
+			w.HasNowInSeconds = values.Now != nil
 			// An error leaves the slot empty: the request encodes its
 			// parameters field by field, which reports it.
 			var err error

@@ -40,7 +40,7 @@ func ExampleFetch() {
 		log.Fatal(err)
 	}
 	for _, trace := range result.CQLTraces() {
-		// Fetch waits at most Fetcher.MaxWait, 10s by default.
+		// Fetch waits at most FetcherOptions.MaxWait, 10s by default.
 		info, err := cqltrace.Fetch(ctx, session, trace)
 		if err != nil {
 			log.Fatal(err)

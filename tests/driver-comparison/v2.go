@@ -60,7 +60,7 @@ func connect(hosts []string) (adapter, error) {
 	if *metadataRefresh > 0 {
 		builder.WithMetadata(config.Metadata{Refresh: cql.Some(*metadataRefresh)})
 	} else {
-		builder.WithMetadata(config.Metadata{Refresh: config.Off()})
+		builder.WithMetadata(config.Metadata{Refresh: cql.Some[time.Duration](0)})
 	}
 	c, e := builder.Build()
 	if e != nil {
@@ -223,7 +223,7 @@ func (w *v2Worker) Read(ctx context.Context, k int32, consume consumer) (resultE
 // incremental one with the default limits.
 func streamOptions(incremental bool) execopt.StreamOptions {
 	if incremental {
-		return execopt.StreamOptions{Incremental: cql.Some(execopt.IncrementalLimits{})}
+		return execopt.StreamOptions{Incremental: execopt.IncrementalLimits{Enabled: true}}
 	}
 	return execopt.StreamOptions{}
 }
