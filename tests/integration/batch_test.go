@@ -40,6 +40,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/execopt"
+	"github.com/scylladb/gocql/v2/routing"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 	"github.com/scylladb/gocql/v2/retry"
 )
@@ -297,12 +298,12 @@ func TestBatch(t *testing.T) {
 			require.NoError(t, v2CreateTable(ctx, session, fmt.Sprintf(`CREATE TABLE %s (id int primary key, val text)`, table)))
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
 			cassandraAdd(t, batch, cassandraWritePrepared(t, session, fmt.Sprintf("INSERT INTO %s (id, val) VALUES (?, ?) USING TTL 20", table)), []cql.Value{cql.IntValue(1), cql.TextValue("val")})
-			_, err := batch.Exec(ctx, bindOptions(session, execopt.Options{Now: cql.Some(time.Unix(0, 0))}))
+			_, err := batch.Exec(ctx, bindOptions(session, execopt.Options{Now: func(routing.NowInfo) time.Time { return time.Unix(0, 0) }}))
 			require.NoError(t, err)
 
 			prepared, err := session.Prepare(ctx, cql.Statement[int32, int32]{CQL: fmt.Sprintf(`SELECT TTL(val) FROM %s WHERE id = ?`, table), Params: cql.OneParam(cql.Int32Codec), Rows: cql.OneColumn(cql.Int32Codec)})
 			require.NoError(t, err)
-			rows, err := prepared.Run(ctx, int32(1), bindOptions(session, execopt.Options{Now: cql.Some(time.Unix(10, 0))}))
+			rows, err := prepared.Run(ctx, int32(1), bindOptions(session, execopt.Options{Now: func(routing.NowInfo) time.Time { return time.Unix(10, 0) }}))
 			require.NoError(t, err)
 			defer rows.Close()
 			var ttl int32

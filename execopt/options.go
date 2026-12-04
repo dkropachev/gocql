@@ -27,8 +27,8 @@
 // cql.Some(true).
 //
 // Options.ExecutionTimeout, when set, replaces the default ExecutionTimeout, so it can
-// lengthen the limit as well as shorten it, and config.Off(), a set zero,
-// removes it. The resulting limit and the call's context both bound the whole
+// lengthen the limit as well as shorten it, and a set zero,
+// cql.Some[time.Duration](0), removes it. The resulting limit and the call's context both bound the whole
 // execution, retries, every page Rows fetches and the time the caller spends
 // between pages included, and whichever expires first ends it.
 // Options.PageTimeout replaces the default PageTimeout the same way; it
@@ -68,7 +68,7 @@ import (
 // A value Session.CompileOptions rejects fails with a cql.ValidationError
 // whose Field is the Go name of the field: "Consistency",
 // "SerialConsistency", "ExecutionTimeout", "PageTimeout", "AttemptTimeout",
-// "PageSize", "Now",
+// "PageSize",
 // "Target", "Partition.Table" or "CustomPayload". RoutingPolicy and SpeculationPolicy fail with their
 // policy's own cql.ValidationError, such as that of a routing.NewPolicy
 // option. A RetryPolicy or SpeculationPolicy that implements cql.Validator,
@@ -136,17 +136,34 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// member is or the default is. It is not a session default: Build
 	// rejects it in config.Builder.WithDefaults.
 	Idempotent cql.Option[bool]
-	// Now, when set, is the server's current time for the execution, which
-	// decides TTL and expiry; it is sent in whole seconds since the Unix
-	// epoch, and finer precision is dropped. A time whose seconds do not fit
-	// in an int32, before 1901 or after 2038, is rejected with a
-	// cql.ValidationError. Only native protocol 5 carries it: on a session
-	// of another dialect, Session.CompileOptions and every execution fail
-	// with a cql.ValidationError wrapping a cqlerr.UnsupportedSettingError,
-	// and nothing is sent. There is
-	// no option for a write timestamp: name it in the statement, with USING
+	// Now, when non-nil, is called for every attempt, speculative attempts
+	// and retries included, and each page of a result is fetched by its own
+	// attempts, to get the server's current time for that attempt, which
+	// decides TTL and expiry; nil keeps the session's. The time is sent in
+	// whole seconds since the Unix epoch, and finer precision is dropped.
+	//
+	// The routing.NowInfo says which attempt it is called for, so that a
+	// func can keep one value for all the pages and attempts of an
+	// execution, or read the clock anew for a retry:
+	//
+	//	Now: func(i routing.NowInfo) time.Time {
+	//		if i.Attempt > 1 {
+	//			return time.Now() // a retry
+	//		}
+	//		return started // the page's first attempt
+	//	}
+	//
+	// Speculative attempts run concurrently, so Now must be safe for
+	// concurrent use. A fixed time is func(routing.NowInfo) time.Time
+	// { return t }. A time whose seconds do not fit in an int32, before 1901
+	// or after 2038, fails the attempt with a cql.ValidationError of Field
+	// "Now", before anything is sent. Only native protocol 5
+	// carries it: on a session of another dialect, Session.CompileOptions
+	// and every execution fail with a cql.ValidationError wrapping a
+	// cqlerr.UnsupportedSettingError, and nothing is sent. There is no
+	// option for a write timestamp: name it in the statement, with USING
 	// TIMESTAMP ? bound to a parameter.
-	Now cql.Option[time.Time]
+	Now func(routing.NowInfo) time.Time
 	// CQLTrace, set true, asks the cluster to record a CQL trace session of
 	// every attempt in system_traces. cql.Result.CQLTraces names the
 	// sessions, failed attempts' included; package cqltrace reads them. Set
@@ -260,9 +277,9 @@ func (o CompiledOptions) Values() Options {
 }
 
 // StreamOptions chooses caller-storage decoding and its receive mode. The zero
-// value buffers one response page on a multiplexed connection. A set
+// value buffers one response page on a multiplexed connection. An enabled
 // Incremental reserves a connection for bounded receive scratch, so
-// cql.Some(execopt.IncrementalLimits{}) is an incremental stream with the
+// execopt.IncrementalLimits{Enabled: true} is an incremental stream with the
 // default limits. Both modes decode into the caller's storage, growing it
 // within MaxGrowBytes, and disable prefetch and speculation. Cancelling a
 // stream while it waits for a response never reuses its stream ID early: a
@@ -293,10 +310,10 @@ func (o CompiledOptions) Values() Options {
 // Execution overrides come from the Options of gocql.PreparedStream.With,
 // as for a prepared statement.
 type StreamOptions struct {
-	// Incremental, when set, decodes the response as it arrives on a
-	// reserved connection, within its limits, instead of buffering one
-	// page. Unset buffers one page.
-	Incremental cql.Option[IncrementalLimits]
+	// Incremental, when its Enabled is true, decodes the response as it
+	// arrives on a reserved connection, within its limits, instead of
+	// buffering one page. The zero IncrementalLimits buffers one page.
+	Incremental IncrementalLimits
 	// DiscardBytes is the scratch used to skip unread data, by a buffered
 	// stream as well as an incremental one. Zero takes the default, 32 KiB.
 	DiscardBytes int
@@ -315,10 +332,14 @@ type StreamOptions struct {
 }
 
 // IncrementalLimits bounds the receive scratch of an incremental stream,
-// StreamOptions.Incremental. A zero field takes its default, so the zero
-// IncrementalLimits is ready to use. A negative field, or a
+// StreamOptions.Incremental. Its zero value is off; with Enabled set, a zero
+// field takes its default, so IncrementalLimits{Enabled: true} is ready to
+// use. A negative field, or a
 // MaxTransformBytes below 16, is rejected with a cql.ValidationError.
 type IncrementalLimits struct {
+	// Enabled turns incremental decoding on. The other fields are ignored
+	// while it is false.
+	Enabled bool
 	// MaxMetadataBytes caps a page's result metadata. Default 1 MiB.
 	MaxMetadataBytes int
 	// ReadAheadBytes is how much the stream reads ahead of the decoder.
@@ -332,14 +353,11 @@ type IncrementalLimits struct {
 func publicOptions(o implSession.Options) Options {
 	v := Options{
 		RetryPolicy: o.Retry, SpeculationPolicy: o.Speculation, RoutingPolicy: implRouting.PublicPolicy(o.Routing),
-		CQLTraceSampler: o.CQLTraceSampler, Hooks: o.Hooks,
+		CQLTraceSampler: o.CQLTraceSampler, Hooks: o.Hooks, Now: o.Now,
 		CustomPayload: o.CustomPayload, ExecutionTimeout: o.ExecutionTimeout, PageTimeout: o.PageTimeout, AttemptTimeout: o.AttemptTimeout,
 		Prefetch: prefetchFlag(o.Prefetch), PageSize: o.PageSize, Target: o.Target, Partition: o.Partition,
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
 		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace, SessionHooks: o.SessionHooks,
-	}
-	if o.Now.Set {
-		v.Now = cql.Some(time.Unix(int64(o.Now.Value), 0).UTC())
 	}
 	return v
 }

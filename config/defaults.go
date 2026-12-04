@@ -100,7 +100,7 @@ func defaultsProfile(o execopt.Options) (implSettings.Profile, error) {
 		name string
 		set  bool
 	}{
-		{"WithDefaults.Now", o.Now.Set},
+		{"WithDefaults.Now", o.Now != nil},
 		{"WithDefaults.Target", o.Target.Set},
 		{"WithDefaults.Partition", o.Partition.Set},
 		{"WithDefaults.CQLTrace", o.CQLTrace.Set},

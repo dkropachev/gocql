@@ -335,6 +335,30 @@ func TestTypedFrame(t *testing.T) {
 					t.Fatalf("v%d mask %#x: templated frame differs\n got %x\nwant %x", version, mask, typedTestBytes(t, got), want)
 				}
 
+				// The template holds a slot for now_in_seconds, not its value: a
+				// request with another one, as a retry has, still matches and
+				// sends its own.
+				if r.HasNowInSeconds {
+					later := *r
+					later.NowInSeconds = r.NowInSeconds + 1000
+					if !template.Matches(&later, version) {
+						t.Fatalf("v%d mask %#x: template does not match a request with another now_in_seconds", version, mask)
+					}
+					laterPlain := later
+					laterPlain.Params = nil
+					wantLater, err := settings.BuildTypedRequest(&laterPlain, 9)
+					if err != nil {
+						t.Fatal(version, mask, err)
+					}
+					gotLater, err := settings.BuildTypedRequest(&later, 9)
+					if err != nil {
+						t.Fatal(version, mask, err)
+					}
+					if !bytes.Equal(typedTestBytes(t, gotLater), typedTestBytes(t, wantLater)) {
+						t.Fatalf("v%d mask %#x: templated frame sends the template's now_in_seconds", version, mask)
+					}
+				}
+
 				// A template for another page size, or another protocol, does
 				// not match, so the caller does not attach it.
 				other := *r

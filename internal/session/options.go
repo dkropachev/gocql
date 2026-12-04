@@ -150,7 +150,9 @@ func overlayOptions(base, over Options) Options {
 	overlayOption(&out.PageTimeout, over.PageTimeout)
 	overlayOption(&out.AttemptTimeout, over.AttemptTimeout)
 	overlayOption(&out.Prefetch, over.Prefetch)
-	overlayOption(&out.Now, over.Now)
+	if over.Now != nil {
+		out.Now = over.Now
+	}
 	overlayOption(&out.Consistency, over.Consistency)
 	overlayOption(&out.SerialConsistency, over.SerialConsistency)
 	overlayOption(&out.Idempotent, over.Idempotent)
@@ -311,7 +313,7 @@ func checkDialectOptions(config *settings.Config, values *Options) error {
 			return err
 		}
 	}
-	if values.Now.Set {
+	if values.Now != nil {
 		if err := settings.ProtocolV5Only(config, "Now"); err != nil {
 			return err
 		}

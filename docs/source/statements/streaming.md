@@ -11,7 +11,7 @@ conditional write returning rows, with `cql.NewStreamStatement`, which, as
 a `StreamWorker` for one goroutine. Streaming is always prepared; `Rows` supplies the
 streaming decoder. The worker's `Run(ctx, parameters)` method returns a cursor; `NextInto(&row)` decodes
 into caller storage, which it reuses from row to row. By default it buffers a complete response page on
-normal multiplexed connections. `execopt.StreamOptions{Incremental: cql.Some(execopt.IncrementalLimits{})}` selects
+normal multiplexed connections. `execopt.StreamOptions{Incremental: execopt.IncrementalLimits{Enabled: true}}` selects
 bounded incremental receive through an exclusive connection reservation. The standalone
 [`examples/streaming/main.go`](../../../examples/streaming/main.go) program
 creates and drops its own keyspace, checks exact results and backing identity,

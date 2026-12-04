@@ -120,13 +120,13 @@ func TestConfig(t *testing.T) {
 			}()
 
 			InternalRuntimeFor(s).InternalSetProfile(c.DefaultProfile)
-			options := testOptions(Options{ExecutionTimeout: implCql.Option[time.Duration]{Set: true}, PageTimeout: implCql.Option[time.Duration]{Set: true}, SerialConsistency: implCql.Some(implCql.ConsistencyLocalSerial), Prefetch: implCql.Option[int]{Set: true}, Now: implCql.Option[int32]{Set: true}})
+			options := testOptions(Options{ExecutionTimeout: implCql.Option[time.Duration]{Set: true}, PageTimeout: implCql.Option[time.Duration]{Set: true}, SerialConsistency: implCql.Some(implCql.ConsistencyLocalSerial), Prefetch: implCql.Option[int]{Set: true}, Now: func(routing.NowInfo) time.Time { return time.Unix(1, 0) }})
 			resolved, err := resolveOptions(s, options)
 			if err != nil {
 				t.Fatal(err)
 			}
 			// A set zero timeout option removes the profile's limit.
-			if resolved.InternalProfile.ExecutionTimeout != 0 || resolved.InternalProfile.PageTimeout != 0 || resolved.InternalProfile.Prefetch != 0 || resolved.InternalProfile.SerialConsistency != implCql.Some(implCql.ConsistencyLocalSerial) || !resolved.InternalOptions.Now.Set {
+			if resolved.InternalProfile.ExecutionTimeout != 0 || resolved.InternalProfile.PageTimeout != 0 || resolved.InternalProfile.Prefetch != 0 || resolved.InternalProfile.SerialConsistency != implCql.Some(implCql.ConsistencyLocalSerial) || resolved.InternalOptions.Now == nil {
 				t.Fatal(resolved)
 			}
 		})
@@ -164,7 +164,7 @@ func TestConfig(t *testing.T) {
 		t.Run("CurrentTypedProfile", func(t *testing.T) {
 			config := settings.DefaultConfig("127.0.0.1")
 			profile := *config.DefaultProfile
-			routing, err := implRouting.NewRoutingPolicy(routing.Options{Datacenter: "dc", Rack: "rack", Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}, Latency: implCql.Some(routing.LatencyOptions{}), FixedReplicaOrder: true, NoLeaderAware: true})
+			routing, err := implRouting.NewRoutingPolicy(routing.Options{Datacenter: "dc", Rack: "rack", Remote: routing.RemoteOptions{Fallback: routing.RemoteNonLocal}, Latency: routing.LatencyOptions{Enabled: true}, FixedReplicaOrder: true, NoLeaderAware: true})
 			if err != nil {
 				t.Fatal(err)
 			}

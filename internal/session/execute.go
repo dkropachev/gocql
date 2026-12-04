@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -1665,7 +1666,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 		go func() {
 			defer request.InternalOwner.InternalRelease()
 			started, end := s.beginAttempt(request, conn, miss, index, consistency, speculative)
-			response, err := s.executeTypedAttempt(ctx, conn, request, state, consistency)
+			response, err := s.executeTypedAttempt(ctx, conn, request, state, consistency, index, speculative)
 			outcome := s.attemptOutcome(request, conn, miss, index, started, response, err, consistency, speculative, end)
 			if err == nil && spec.claimWin(outcome, cancel) {
 				return
@@ -1740,7 +1741,7 @@ func (s *InternalSessionRuntime) executePageAttempts(ctx context.Context, reques
 				})
 			}
 			spec.mu.Unlock()
-			response, err := s.executeTypedAttempt(ctx, conn, request, state, consistency)
+			response, err := s.executeTypedAttempt(ctx, conn, request, state, consistency, 1, false)
 			spec.mu.Lock()
 			spec.running = false
 			if spec.timer != nil {
@@ -2047,7 +2048,7 @@ func (s *InternalSessionRuntime) newAttempt(w *model.AttemptRequest, conn *trans
 	if !version.QueryKeyspace && request.keyspace != "" && request.keyspace != implCluster.SessionData(s.Core).InternalCfg.Keyspace && !requestQualifiedForKeyspace(request, request.keyspace) {
 		return cqltype.TypeValidation("keyspace", "protocol v4 requires the session keyspace")
 	}
-	if opts.Now.Set && !version.NowInSeconds {
+	if opts.Now != nil && !version.NowInSeconds {
 		return cqltype.TypeValidation("now in seconds", "requires protocol v5")
 	}
 	*w = model.AttemptRequest{TabletVersionBlock: request.tabletVersionBlock, Statement: request.statement, Values: request.InternalValues.Framed, ValueCount: len(request.InternalValues.Cells), Consistency: consistency, PageSize: int(request.options.InternalProfile.PageSize), Keyspace: request.keyspace, Trace: request.cqlTrace, Payload: opts.CustomPayload, ValueNames: valueNames(request), Timeout: request.options.InternalProfile.AttemptTimeout}
@@ -2064,17 +2065,50 @@ func (s *InternalSessionRuntime) newAttempt(w *model.AttemptRequest, conn *trans
 		w.Timestamp = request.timestamp
 		w.DefaultTimestamp = true
 	}
-	if opts.Now.Set {
-		w.HasNowInSeconds, w.NowInSeconds = true, opts.Now.Value
+	return nil
+}
+
+// attemptNow calls the request's Now option for attempt number attempt of the
+// request's page, and returns the seconds it names since the Unix epoch; it
+// is called once per attempt that sends now_in_seconds. A time the protocol's
+// int32 cannot hold is a cql.ValidationError of Now, which fails the attempt
+// before anything is sent.
+func (r *InternalExecutionRequest) attemptNow(attempt int, speculative bool) (int32, error) {
+	now := r.options.InternalOptions.Now(routing2.NowInfo{Page: int(r.page), Attempt: attempt, Speculative: speculative})
+	seconds := now.Unix()
+	if seconds < math.MinInt32 || seconds > math.MaxInt32 {
+		return 0, nowRange(now)
 	}
+	return int32(seconds), nil
+}
+
+// nowRange is the error of a Now option that names a time whose seconds since
+// the Unix epoch do not fit the protocol's int32.
+//
+//go:noinline
+func nowRange(now time.Time) error {
+	return &cql.ValidationError{Field: "Now", Err: fmt.Errorf("%v is outside the seconds since the Unix epoch an int32 holds", now)}
+}
+
+// setAttemptNow sets now_in_seconds on w when the request's options have a
+// Now.
+func (r *InternalExecutionRequest) setAttemptNow(w *model.AttemptRequest, attempt int, speculative bool) error {
+	if r.options.InternalOptions.Now == nil {
+		return nil
+	}
+	seconds, err := r.attemptNow(attempt, speculative)
+	if err != nil {
+		return err
+	}
+	w.HasNowInSeconds, w.NowInSeconds = true, seconds
 	return nil
 }
 
 // executeTypedAttempt sends one attempt of request on conn. Its error reports
 // the attempt's execution status, a batch's partial application included
 // (see partialBatchError).
-func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *transport.Conn, request *InternalExecutionRequest, state cql.PageState, consistency cql.Consistency) (*transport.InternalResponsePage, error) {
-	response, err := s.sendTypedAttempt(ctx, conn, request, state, consistency)
+func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *transport.Conn, request *InternalExecutionRequest, state cql.PageState, consistency cql.Consistency, attempt int, speculative bool) (*transport.InternalResponsePage, error) {
+	response, err := s.sendTypedAttempt(ctx, conn, request, state, consistency, attempt, speculative)
 	if err != nil && request.batch != nil {
 		err = partialBatchError(err, request)
 	}
@@ -2082,9 +2116,12 @@ func (s *InternalSessionRuntime) executeTypedAttempt(ctx context.Context, conn *
 }
 
 // sendTypedAttempt is executeTypedAttempt before its error is marked.
-func (s *InternalSessionRuntime) sendTypedAttempt(ctx context.Context, conn *transport.Conn, request *InternalExecutionRequest, state cql.PageState, consistency cql.Consistency) (*transport.InternalResponsePage, error) {
+func (s *InternalSessionRuntime) sendTypedAttempt(ctx context.Context, conn *transport.Conn, request *InternalExecutionRequest, state cql.PageState, consistency cql.Consistency, attempt int, speculative bool) (*transport.InternalResponsePage, error) {
 	wireRequest := new(model.AttemptRequest)
 	if err := s.newAttempt(wireRequest, conn, request, state, consistency); err != nil {
+		return nil, err
+	}
+	if err := request.setAttemptNow(wireRequest, attempt, speculative); err != nil {
 		return nil, err
 	}
 	source := request.source()

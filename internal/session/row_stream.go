@@ -566,12 +566,19 @@ func (s *RowStream[R]) acquire(routes *streamRoutes) error {
 		}
 	}
 }
-func (s *RowStream[R]) wireRequest(consistency cql.Consistency) (*model.AttemptRequest, error) {
+func (s *RowStream[R]) wireRequest(consistency cql.Consistency, attempt int, resent *model.AttemptRequest) (*model.AttemptRequest, error) {
 	r := s.privateStorage.request
 	conn := s.privateStorage.reservation.InternalConn
 	rt := InternalRuntimeFor(s.privateStorage.session)
 	w := new(model.AttemptRequest)
 	if err := rt.newAttempt(w, conn, r, s.state, consistency); err != nil {
+		return nil, err
+	}
+	if resent != nil {
+		// An UNPREPARED repair sends the same attempt again: it keeps the
+		// time its Now option gave.
+		w.HasNowInSeconds, w.NowInSeconds = resent.HasNowInSeconds, resent.NowInSeconds
+	} else if err := r.setAttemptNow(w, attempt, false); err != nil {
 		return nil, err
 	}
 	setPrepared(w, s.privateStorage.prepared, conn)
@@ -634,7 +641,7 @@ func (s *RowStream[R]) exchange(ctx context.Context, wireRequest *model.AttemptR
 		if err := s.acquire(routes); err != nil {
 			return nil, observed, wireRequest, true, err
 		}
-		if wireRequest, err = s.wireRequest(consistency); err != nil {
+		if wireRequest, err = s.wireRequest(consistency, 0, wireRequest); err != nil {
 			return nil, observed, wireRequest, true, err
 		}
 	}
@@ -692,7 +699,7 @@ func rowStreamLoadPage[R any](s *RowStream[R], log *attemptLog) error {
 				return err
 			}
 		}
-		wireRequest, err := s.wireRequest(consistency)
+		wireRequest, err := s.wireRequest(consistency, attempt, nil)
 		if err != nil {
 			return err
 		}

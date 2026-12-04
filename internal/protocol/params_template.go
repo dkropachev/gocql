@@ -35,10 +35,7 @@ func AppendParamsTemplate(t *model.ParamsTemplate, buf []byte, r *model.AttemptR
 	if len(r.Keyspace) > math.MaxUint16 {
 		return buf, fmt.Errorf("gocql: oversized Protocol string")
 	}
-	*t = model.ParamsTemplate{Protocol: protocol, PageSize: r.PageSize, SerialConsistency: r.SerialConsistency, DefaultTimestamp: r.DefaultTimestamp, Keyspace: r.Keyspace, TimestampAt: -1}
-	if r.HasNowInSeconds {
-		t.HasNowInSeconds, t.NowInSeconds = true, r.NowInSeconds
-	}
+	*t = model.ParamsTemplate{Protocol: protocol, PageSize: r.PageSize, SerialConsistency: r.SerialConsistency, DefaultTimestamp: r.DefaultTimestamp, Keyspace: r.Keyspace, TimestampAt: -1, NowAt: -1, HasNowInSeconds: r.HasNowInSeconds}
 	if r.PageSize > 0 {
 		t.Flags |= frm.FlagPageSize
 	}
@@ -72,7 +69,8 @@ func AppendParamsTemplate(t *model.ParamsTemplate, buf []byte, r *model.AttemptR
 		tail = append(tail, r.Keyspace...)
 	}
 	if r.HasNowInSeconds {
-		tail = binary.BigEndian.AppendUint32(tail, uint32(r.NowInSeconds))
+		t.NowAt = len(tail) - start
+		tail = binary.BigEndian.AppendUint32(tail, 0)
 	}
 	t.Tail = tail[start:len(tail):len(tail)]
 	return tail, nil
@@ -137,11 +135,16 @@ func (c *Settings) writeTemplatedParams(e *TypedEnvelope, r *model.AttemptReques
 	if t.TimestampAt >= 0 {
 		ts = t.TimestampAt - at
 	}
-	e.copyTail(tail, ts, r.Timestamp)
+	now := -1
+	if t.NowAt >= 0 {
+		now = t.NowAt - at
+	}
+	e.copyTail(tail, ts, r.Timestamp, now, r.NowInSeconds)
 }
 
-// copyTail appends b, writing timestamp at offset ts when ts is not -1.
-func (e *TypedEnvelope) copyTail(b []byte, ts int, timestamp int64) {
+// copyTail appends b, writing timestamp at offset ts when ts is not -1, and
+// now_in_seconds at offset now when now is not -1.
+func (e *TypedEnvelope) copyTail(b []byte, ts int, timestamp int64, now int, nowInSeconds int32) {
 	if len(b) == 0 {
 		return
 	}
@@ -153,5 +156,8 @@ func (e *TypedEnvelope) copyTail(b []byte, ts int, timestamp int64) {
 	copy(p, b)
 	if ts >= 0 {
 		binary.BigEndian.PutUint64(p[ts:], uint64(timestamp))
+	}
+	if now >= 0 {
+		binary.BigEndian.PutUint32(p[now:], uint32(nowInSeconds))
 	}
 }

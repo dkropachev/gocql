@@ -65,8 +65,8 @@ func TestPool(t *testing.T) {
 						WithPool(config.PerHost{Connections: 1}).
 						WithReconnect(noReconnect{}).
 						WithConviction(policy).
-						WithHeartbeat(config.Heartbeat{Interval: config.Off()}).
-						WithMetadata(config.Metadata{Refresh: config.Off()})
+						WithHeartbeat(config.Heartbeat{Interval: cql.Some[time.Duration](0)}).
+						WithMetadata(config.Metadata{Refresh: cql.Some[time.Duration](0)})
 				})
 				cfg.WithDialer(endpoint.DialerFunc(func(ctx context.Context, target endpoint.DialTarget) (net.Conn, error) {
 					if dials.Add(1) > 1 {
@@ -127,7 +127,7 @@ func TestPool(t *testing.T) {
 			compression = "no-compression"
 		}
 		cfg := createV2ClusterWithout(skip)
-		cfg.WithPool(config.PerHost{Connections: 1}).WithHeartbeat(config.Heartbeat{Interval: config.Off()})
+		cfg.WithPool(config.PerHost{Connections: 1}).WithHeartbeat(config.Heartbeat{Interval: cql.Some[time.Duration](0)})
 		if *flagProto < 5 {
 			cfg.WithCompression(config.NoCompression)
 		}
@@ -291,7 +291,7 @@ func TestPool(t *testing.T) {
 		for _, mode := range []string{"host", "shard"} {
 			t.Run(mode, func(t *testing.T) {
 				cfg := createV2ClusterWithout(fixtureTLS)
-				cfg.WithHeartbeat(config.Heartbeat{Interval: config.Off()})
+				cfg.WithHeartbeat(config.Heartbeat{Interval: cql.Some[time.Duration](0)})
 				if mode == "host" {
 					cfg.WithPool(config.PerHost{Connections: 2})
 				} else {

@@ -144,13 +144,13 @@ func TestBuilder(t *testing.T) {
 		} else if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != "WithLogRateLimit" {
 			t.Fatalf("Build = %v, want a WithLogRateLimit ValidationError", err)
 		}
-		// Unset keeps the default, and Off(), a set zero, turns the limit off.
-		for opt, want := range map[cql.Option[time.Duration]]time.Duration{{}: 10 * time.Second, Off(): 0, cql.Some(time.Minute): time.Minute} {
+		// Unset keeps the default, and cql.Some[time.Duration](0), a set zero, turns the limit off.
+		for opt, want := range map[cql.Option[time.Duration]]time.Duration{{}: 10 * time.Second, cql.Some[time.Duration](0): 0, cql.Some(time.Minute): time.Minute} {
 			if c := mustBuildConfig(t, New(ScyllaV4, "h").WithLogRateLimit(opt)).settings; c.LogRateLimit != want {
 				t.Fatalf("WithLogRateLimit(%+v): LogRateLimit = %v, want %v", opt, c.LogRateLimit, want)
 			}
 		}
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithLogRateLimit(Off()).WithLogRateLimit(cql.Option[time.Duration]{})).settings; c.LogRateLimit != 10*time.Second {
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithLogRateLimit(cql.Some[time.Duration](0)).WithLogRateLimit(cql.Option[time.Duration]{})).settings; c.LogRateLimit != 10*time.Second {
 			t.Fatalf("an unset window after Off: LogRateLimit = %v, want the default", c.LogRateLimit)
 		}
 	})
@@ -248,9 +248,9 @@ func TestBuilder(t *testing.T) {
 
 	t.Run("ExclusiveOptionsReplace", func(t *testing.T) {
 		c := mustBuildConfig(t, New(ScyllaV4, "h").
-			WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: time.Second}).WithHeartbeat(Heartbeat{Interval: Off()}).
+			WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: time.Second}).WithHeartbeat(Heartbeat{Interval: cql.Some[time.Duration](0)}).
 			WithPool(PerHost{Connections: 4}).WithPool(PerShard{Connections: 2, ShardAwarePort: cql.Some(false)}).
-			WithMetadata(Metadata{Refresh: cql.Some(time.Second)}).WithMetadata(Metadata{Refresh: Off()}).
+			WithMetadata(Metadata{Refresh: cql.Some(time.Second)}).WithMetadata(Metadata{Refresh: cql.Some[time.Duration](0)}).
 			WithPreparedCacheSize(cql.Some(10)).WithPreparedCacheSize(cql.Some(0)).
 			WithTimestampGenerator(func() time.Time { return time.UnixMicro(1) }).WithTimestampGenerator(ServerTimestamps)).settings
 		if c.KeepaliveInterval != 0 || c.Pool.ConnectionsPerHost != 0 || c.Pool.ConnectionsPerShard != 2 || c.Pool.AdvancedShardAwareness.Enabled ||
@@ -282,7 +282,7 @@ func TestBuilder(t *testing.T) {
 		if c := mustBuildConfig(t, base.Clone().WithTimestampGenerator(nil)).settings; c.Timestamps.Mode() != implSettings.DriverTimestampMode {
 			t.Fatalf("a nil timestamp generator: mode %d, want the default", c.Timestamps.Mode())
 		}
-		c = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: 2 * time.Second}).WithPool(PerShard{Connections: 2}).WithPool(PerHost{Connections: 4})).settings
+		c = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some[time.Duration](0)}).WithHeartbeat(Heartbeat{Interval: cql.Some(time.Second), Timeout: 2 * time.Second}).WithPool(PerShard{Connections: 2}).WithPool(PerHost{Connections: 4})).settings
 		if c.KeepaliveInterval != time.Second || c.KeepaliveTimeout != 2*time.Second || c.Pool.ConnectionsPerHost != 4 {
 			t.Fatalf("reverse order: %+v", c)
 		}
@@ -384,7 +384,7 @@ func TestBuilder(t *testing.T) {
 		if p := c.DefaultProfile; p.ExecutionTimeout != time.Second || p.Prefetch != 0 || p.SerialConsistency != cql.Some(cql.ConsistencySerial) {
 			t.Fatalf("defaults = %+v", *p)
 		}
-		c = mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(execopt.Options{PageTimeout: Off(), Prefetch: cql.Some(true)})).settings
+		c = mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(execopt.Options{PageTimeout: cql.Some[time.Duration](0), Prefetch: cql.Some(true)})).settings
 		if p := c.DefaultProfile; p.PageTimeout != 0 || p.Prefetch != 1 {
 			t.Fatalf("a set zero did not turn the page timeout off: %+v", *p)
 		}
@@ -663,7 +663,7 @@ func TestBuilder(t *testing.T) {
 	})
 
 	t.Run("DefaultsSnapshotAndReplace", func(t *testing.T) {
-		defaults := execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7, PageTimeout: Off()}
+		defaults := execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7, PageTimeout: cql.Some[time.Duration](0)}
 		b := New(ScyllaV4, "h").WithDefaults(defaults)
 		first := mustBuildConfig(t, b).settings
 		if first.DefaultProfile.PageSize != 7 || first.DefaultProfile.PageTimeout != 0 || first.DefaultProfile.Consistency != cql.ConsistencyQuorum {
@@ -687,7 +687,7 @@ func TestBuilder(t *testing.T) {
 
 	t.Run("DefaultsPerExecutionFields", func(t *testing.T) {
 		for field, o := range map[string]execopt.Options{
-			"Now":           {Now: cql.Some(time.Unix(1, 0))},
+			"Now":           {Now: func(routing.NowInfo) time.Time { return time.Unix(1, 0) }},
 			"Target":        {Target: cql.Some(metadata.Target{HostID: cql.UUID{1}})},
 			"Partition":     {Partition: cql.Some(routing.Partition{Table: "t"})},
 			"Idempotent":    {Idempotent: cql.Some(false)},
@@ -733,10 +733,10 @@ func TestBuilder(t *testing.T) {
 			c.Metadata.RequestTimeout != 31*time.Second || c.Metadata.AgreementTimeout != 60*time.Second || c.Metadata.AgreementPoll != 200*time.Millisecond {
 			t.Fatalf("a zero bound did not take its default: %+v", c)
 		}
-		if Off() != cql.Some(time.Duration(0)) {
-			t.Fatalf("Off() = %+v, want a set zero", Off())
+		if cql.Some[time.Duration](0) != cql.Some(time.Duration(0)) {
+			t.Fatalf("cql.Some[time.Duration](0) = %+v, want a set zero", cql.Some[time.Duration](0))
 		}
-		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()})).settings; c.KeepaliveInterval != 0 {
+		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some[time.Duration](0)})).settings; c.KeepaliveInterval != 0 {
 			t.Fatalf("a set zero Heartbeat.Interval left heartbeats on: interval %v", c.KeepaliveInterval)
 		}
 		if c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{})).settings; c.KeepaliveInterval != 30*time.Second || c.KeepaliveTimeout != 30*time.Second {
@@ -777,7 +777,7 @@ func TestBuilder(t *testing.T) {
 	})
 
 	t.Run("DisableMethods", func(t *testing.T) {
-		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithMetadata(Metadata{Refresh: Off()}).WithPreparedCacheSize(cql.Some(0)).WithTimestampGenerator(ServerTimestamps).
+		c := mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some[time.Duration](0)}).WithMetadata(Metadata{Refresh: cql.Some[time.Duration](0)}).WithPreparedCacheSize(cql.Some(0)).WithTimestampGenerator(ServerTimestamps).
 			WithConfigReport(false).WithDiscovery(false).WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitNone}).WithPool(PerShard{ShardAwarePort: cql.Some(false)}).WithSocket(Socket{Nagle: true})).settings
 		if c.KeepaliveInterval != 0 || c.Metadata.PeriodicRefresh != 0 || c.PreparedCacheSize != 0 || c.Timestamps.Mode() != implSettings.GeneratedTimestampMode ||
 			c.ReportConfiguration || c.Metadata.InitialDiscovery || c.Metadata.AutomaticAgreement || c.Metadata.RefreshAfterAgreement || c.Pool.AdvancedShardAwareness.Enabled || c.NoDelay {
@@ -826,7 +826,7 @@ func TestBuilder(t *testing.T) {
 		}
 		// Zeros that mean off print as such, and a Backoff prints the delays
 		// it waits.
-		s = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: Off()}).WithPreparedCacheSize(cql.Some(0)).
+		s = mustBuildConfig(t, New(ScyllaV4, "h").WithHeartbeat(Heartbeat{Interval: cql.Some[time.Duration](0)}).WithPreparedCacheSize(cql.Some(0)).
 			WithReconnect(endpoint.Backoff{Min: 2 * time.Second, Max: time.Second, NoJitter: true}).
 			WithSocket(Socket{Keepalive: 30 * time.Second, Linger: 1500 * time.Millisecond}).
 			WithReadStallTimeout(time.Second)).String()
@@ -845,11 +845,11 @@ func TestBuilder(t *testing.T) {
 			}
 		}
 		s = mustBuildConfig(t, New(ScyllaV4, "h").
-			WithMetadata(Metadata{Keyspaces: []string{"app"}, IgnoreEvents: []event.Kind{event.KindSchema}, Refresh: Off(), ServerTimeout: Off()}).
+			WithMetadata(Metadata{Keyspaces: []string{"app"}, IgnoreEvents: []event.Kind{event.KindSchema}, Refresh: cql.Some[time.Duration](0), ServerTimeout: cql.Some[time.Duration](0)}).
 			WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitNone, Hosts: SchemaAgreementAllHosts, Poll: time.Second, Timeout: 10 * time.Second}).
 			WithLimits(Limits{MaxFrameBytes: 1 << 20, MaxOrphanedStreams: 7}).
 			WithStartup(Startup{ApplicationName: "shop", ApplicationVersion: "1.2", ClientID: "secret-id", CQLVersion: "3.4.0"}).
-			WithLogRateLimit(Off()).WithErrorStatementText(100).WithConfigReport(false).
+			WithLogRateLimit(cql.Some[time.Duration](0)).WithErrorStatementText(100).WithConfigReport(false).
 			WithTimestampGenerator(ServerTimestamps).
 			WithHooks(observe.Hooks{RequestEnd: func(context.Context, observe.RequestEvent) {}})).String()
 		for _, want := range []string{
@@ -1056,8 +1056,8 @@ func TestBuilder(t *testing.T) {
 			{"Options.Remote.MaxHostsPerDC", routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: -1}}},
 			{"Options.Remote.Fallback", routing.Options{Remote: routing.RemoteOptions{MaxHostsPerDC: 1}}},
 			{"Options.Remote.Fallback", routing.Options{Remote: routing.RemoteOptions{Fallback: routing.RemoteAll + 1}}},
-			{"Options.Latency.ExclusionThreshold", routing.Options{Latency: cql.Some(routing.LatencyOptions{ExclusionThreshold: 0.5})}},
-			{"Options.Latency.RetryPeriod", routing.Options{Latency: cql.Some(routing.LatencyOptions{RetryPeriod: -1})}},
+			{"Options.Latency.ExclusionThreshold", routing.Options{Latency: routing.LatencyOptions{Enabled: true, ExclusionThreshold: 0.5}}},
+			{"Options.Latency.RetryPeriod", routing.Options{Latency: routing.LatencyOptions{Enabled: true, RetryPeriod: -1}}},
 		} {
 			field, options := test.field, test.options
 			policy := routing.NewPolicy(options)
@@ -1070,9 +1070,9 @@ func TestBuilder(t *testing.T) {
 			}
 		}
 		for _, options := range []routing.Options{
-			{Latency: cql.Some(routing.LatencyOptions{})},
+			{Latency: routing.LatencyOptions{Enabled: true}},
 			{Remote: routing.RemoteOptions{Fallback: routing.RemoteAll, MaxHostsPerDC: 1}},
-			{Latency: cql.Some(routing.LatencyOptions{ExclusionThreshold: 3, RetryPeriod: time.Second})},
+			{Latency: routing.LatencyOptions{Enabled: true, ExclusionThreshold: 3, RetryPeriod: time.Second}},
 		} {
 			if _, err := New(ScyllaV4, "h").WithDefaults(execopt.Options{RoutingPolicy: routing.NewPolicy(options)}).Build(); err != nil {
 				t.Errorf("valid options %+v: %v", options, err)

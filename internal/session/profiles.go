@@ -37,9 +37,9 @@ type Options struct {
 	ExecutionTimeout, PageTimeout, AttemptTimeout cql.Option[time.Duration]
 	Prefetch                                      cql.Option[int]
 	PageSize                                      int
-	// Now is the server's current time in seconds since the Unix epoch,
-	// sent as now_in_seconds.
-	Now cql.Option[int32]
+	// Now, when non-nil, is called for every attempt to get the server's
+	// current time, sent as now_in_seconds.
+	Now func(routing2.NowInfo) time.Time
 	// Target pins the execution to a host, and to a shard of it when its
 	// ShardID is set.
 	Target cql.Option[metadata.Target]

@@ -19,7 +19,7 @@ func TestLatency(t *testing.T) {
 		t.Run("Range", func(t *testing.T) {
 			for _, test := range deadlineCases() {
 				t.Run(test.name, func(t *testing.T) {
-					policy := &InternalRoutingPolicy{InternalLatency: InternalLatencyTuning{MinimumSamples: 1, Scale: time.Millisecond, UpdateInterval: time.Hour}, InternalOptions: routing.Options{Latency: cql.Some(routing.LatencyOptions{RetryPeriod: test.period}), NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}}
+					policy := &InternalRoutingPolicy{InternalLatency: InternalLatencyTuning{MinimumSamples: 1, Scale: time.Millisecond, UpdateInterval: time.Hour}, InternalOptions: routing.Options{Latency: routing.LatencyOptions{Enabled: true, RetryPeriod: test.period}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}}
 					host := cql.UUID{15: 1}
 					sample := &InternalRoutingLatency{nextProbe: test.now.Add(-time.Nanosecond)}
 					policy.InternalLatencies.Store(host, sample)
@@ -80,7 +80,7 @@ func TestLatency(t *testing.T) {
 		t.Run("Range", func(t *testing.T) {
 			for _, test := range deadlineCases() {
 				t.Run(test.name, func(t *testing.T) {
-					policy := &InternalRoutingPolicy{InternalLatency: InternalLatencyTuning{UpdateInterval: test.period}, InternalOptions: routing.Options{Latency: cql.Option[routing.LatencyOptions]{}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}}
+					policy := &InternalRoutingPolicy{InternalLatency: InternalLatencyTuning{UpdateInterval: test.period}, InternalOptions: routing.Options{Latency: routing.LatencyOptions{}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}}
 					start := make(chan struct{})
 					var group sync.WaitGroup
 					var claims atomic.Int32
@@ -126,7 +126,7 @@ func TestLatency(t *testing.T) {
 	t.Run("ClaimLatencyUpdate", func(t *testing.T) {
 		t.Run("WarmAllocations", func(t *testing.T) {
 			now := time.Now()
-			policy := &InternalRoutingPolicy{InternalLatency: InternalLatencyTuning{UpdateInterval: time.Hour}, InternalOptions: routing.Options{Latency: cql.Option[routing.LatencyOptions]{Value: routing.LatencyOptions{RetryPeriod: time.Minute}}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}}
+			policy := &InternalRoutingPolicy{InternalLatency: InternalLatencyTuning{UpdateInterval: time.Hour}, InternalOptions: routing.Options{Latency: routing.LatencyOptions{RetryPeriod: time.Minute}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}}
 			if !policy.claimLatencyUpdate(now) {
 				t.Fatal("initial publication claim")
 			}
@@ -163,7 +163,7 @@ func TestLatency(t *testing.T) {
 
 	t.Run("Probe", func(t *testing.T) {
 		t.Run("Reservation", func(t *testing.T) {
-			policy := codecTestMust(NewTunedRoutingPolicy(routing.Options{Latency: cql.Some(routing.LatencyOptions{RetryPeriod: time.Minute}), FixedReplicaOrder: true, NoLeaderAware: true}, InternalLatencyTuning{MinimumSamples: 1, UpdateInterval: time.Hour})).(*InternalRoutingPolicy)
+			policy := codecTestMust(NewTunedRoutingPolicy(routing.Options{Latency: routing.LatencyOptions{Enabled: true, RetryPeriod: time.Minute}, FixedReplicaOrder: true, NoLeaderAware: true}, InternalLatencyTuning{MinimumSamples: 1, UpdateInterval: time.Hour})).(*InternalRoutingPolicy)
 			snapshot := v2TestMetadata()
 			slow := cql.UUID{15: 1}
 			healthy := cql.UUID{15: 2}
@@ -224,7 +224,7 @@ func TestLatency(t *testing.T) {
 
 	t.Run("Plan", func(t *testing.T) {
 		t.Run("DeprioritizesAndRetries", func(t *testing.T) {
-			policy, _ := NewTunedRoutingPolicy(routing.Options{Latency: cql.Some(routing.LatencyOptions{RetryPeriod: time.Hour}), NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}, InternalLatencyTuning{MinimumSamples: 1})
+			policy, _ := NewTunedRoutingPolicy(routing.Options{Latency: routing.LatencyOptions{Enabled: true, RetryPeriod: time.Hour}, NoTokenAware: true, FixedReplicaOrder: true, NoLeaderAware: true}, InternalLatencyTuning{MinimumSamples: 1})
 			p := policy.(*InternalRoutingPolicy)
 			m := v2TestMetadata()
 			for i, h := range SnapshotData(m).InternalHosts {

@@ -49,7 +49,7 @@ func TestPublicMethodDocumentation(t *testing.T) {
 		{"github.com/scylladb/gocql/v2/execopt.StreamOptions.Incremental", "Incremental"},
 		{"github.com/scylladb/gocql/v2/observe.Hooks", "Request"},
 		{"github.com/scylladb/gocql/v2/observe.Hooks.Attempt", "Attempt"},
-		{"github.com/scylladb/gocql/v2/cqltrace.Fetcher", "Settle"},
+		{"github.com/scylladb/gocql/v2/cqltrace.FetcherOptions", "Settle"},
 		{"github.com/scylladb/gocql/v2/execopt.Options.CQLTrace", "server-side"},
 		{"github.com/scylladb/gocql/v2/metrics.Snapshot", "Requests"},
 		{"github.com/scylladb/gocql/v2/cql.Statement.Rows", "Rows"},

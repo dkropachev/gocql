@@ -16,9 +16,10 @@ fail `Builder.Build` and `Session.CompileOptions` with a
 so does the policy's `Validate`, also when a combinator or a
 `routing.Forward` wraps the policy. `Remote.MaxHostsPerDC` with
 `Remote.Fallback` `routing.RemoteNone` would have no effect and fails the
-same way, with `Field` `Options.Remote.Fallback`. `Latency` is a
-`cql.Option`: `cql.Some(routing.LatencyOptions{})` turns latency-aware
-routing on with its defaults, and leaving it unset keeps it off. A local datacenter or rack without eligible
+same way, with `Field` `Options.Remote.Fallback`. `Latency`
+turns latency-aware routing on when its `Enabled` is true:
+`routing.LatencyOptions{Enabled: true}` takes the defaults, and the zero
+`LatencyOptions` keeps it off. A local datacenter or rack without eligible
 hosts fails `Validate` with `Field` `Options.Datacenter` or `Options.Rack`
 when the policy names it, and `WithLocalDatacenter` or `WithLocalRack` when
 it comes from the session. `routing.SingleTarget` pins a typed

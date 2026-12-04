@@ -108,19 +108,6 @@ func applyTLS(settings *implSettings.Config, t TLS) error {
 	return nil
 }
 
-// Off is a set zero duration, cql.Some(time.Duration(0)), for a
-// cql.Option[time.Duration] whose set zero turns something off while unset
-// keeps a default: Heartbeat.Interval (no heartbeats), Metadata.Refresh (no
-// periodic reloads), Metadata.ServerTimeout (no USING TIMEOUT),
-// Builder.WithLogRateLimit
-// (no collapsing of repeated log records), and execopt.Options
-// ExecutionTimeout and PageTimeout (no limit):
-//
-//	config.New(config.ScyllaV4, hosts).
-//		WithHeartbeat(config.Heartbeat{Interval: config.Off()}).
-//		WithMetadata(config.Metadata{Refresh: config.Off()})
-func Off() cql.Option[time.Duration] { return cql.Some(time.Duration(0)) }
-
 // Socket is the TCP socket options of every connection, as
 // Builder.WithSocket sets. The zero Socket is the default.
 //

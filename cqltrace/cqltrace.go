@@ -68,7 +68,7 @@ type Info struct {
 	// reference Fetch read it with: its page and attempt numbers, its
 	// coordinator, and whether the attempt failed or was speculative.
 	Ref cql.CQLTraceRef
-	// Settled reports that Events stopped changing for Fetcher.Settle. It is
+	// Settled reports that Events stopped changing for FetcherOptions.Settle. It is
 	// false when Settle is off or ctx ended first: nodes may still have
 	// been writing events, so Events may be incomplete.
 	Settled bool
@@ -137,28 +137,29 @@ func addr(a netip.Addr) string {
 	return a.String()
 }
 
-// Fetcher reads CQL trace sessions. Its zero value reads at consistency ONE,
-// polls every 100ms, settles for 200ms and waits at most 10s.
+// FetcherOptions configures a Fetcher. Its zero value reads at consistency
+// ONE, polls every 100ms, settles for 200ms and waits at most 10s.
 //
-// Its durations are optional, as the config package's are: unset means the
-// default, and config.Off(), a set zero, turns off MaxWait and Settle. Poll
-// cannot be turned off, since Fetch must wait between checks. A set negative
-// duration, or a set zero Poll, fails Fetch with a *cql.ValidationError
-// whose Field names the field.
-type Fetcher struct {
+// NewFetcher checks the options once, so a Fetcher never fails for them.
+// MaxWait and Settle are optional durations, as the config package's are:
+// unset means the default, and cql.Some[time.Duration](0), a set zero, turns them off. Poll
+// is a bound that is always applied, since Fetch must wait between checks, so
+// zero is its default and it has no off. A negative duration fails NewFetcher
+// with a *cql.ValidationError whose Field names the field.
+type FetcherOptions struct {
 	// MaxWait bounds how long Fetch waits for a trace session, settling
 	// included, so that a session the cluster never writes, as when it
 	// sampled the request out or tracing failed, does not keep Fetch polling
-	// until ctx ends. Unset means 10s; config.Off() leaves only ctx to bound
+	// until ctx ends. Unset means 10s; cql.Some[time.Duration](0) leaves only ctx to bound
 	// the wait. A session not ready within it fails with ErrNotReady, which
 	// errors.Is also matches with context.DeadlineExceeded.
 	MaxWait cql.Option[time.Duration]
-	// Poll is the wait between readiness checks. Unset means 100ms; a set
-	// value must be positive.
-	Poll cql.Option[time.Duration]
+	// Poll is the wait between readiness checks. Zero is 100ms. A negative
+	// value is rejected.
+	Poll time.Duration
 	// Settle is how long a ready trace session's event count must stay the
 	// same before Fetch returns, so that events nodes write late are
-	// included. Unset means 200ms; config.Off() returns as soon as the
+	// included. Unset means 200ms; cql.Some[time.Duration](0) returns as soon as the
 	// session is ready. If ctx ends while settling, Fetch returns the events
 	// read so far and no error, with Info.Settled false.
 	Settle cql.Option[time.Duration]
@@ -167,9 +168,27 @@ type Fetcher struct {
 	Consistency cql.Option[cql.Consistency]
 }
 
+// Fetcher reads CQL trace sessions with options NewFetcher has checked. Its
+// zero value is ready to use and takes the defaults of the zero
+// FetcherOptions.
+type Fetcher struct {
+	options FetcherOptions
+}
+
+// NewFetcher returns a Fetcher that reads with options, or a
+// *cql.ValidationError whose Field names the option that cannot be used: a
+// negative MaxWait, Poll or Settle. Fetch and FetchAll then fail only for what
+// is known when they are called, such as a reference that names no session.
+func NewFetcher(options FetcherOptions) (Fetcher, error) {
+	if err := options.check(); err != nil {
+		return Fetcher{}, err
+	}
+	return Fetcher{options: options}, nil
+}
+
 // consistency is the consistency f reads at: Consistency, or ONE when it
 // is unset.
-func (f Fetcher) consistency() cql.Consistency { return f.Consistency.Or(cql.ConsistencyOne) }
+func (f Fetcher) consistency() cql.Consistency { return f.options.Consistency.Or(cql.ConsistencyOne) }
 
 // The defaults of Fetcher's unset durations.
 const (
@@ -178,27 +197,33 @@ const (
 	defaultSettle  = 200 * time.Millisecond
 )
 
-// check reports a Fetcher duration Fetch cannot use, or a ref that names no
-// trace session, as a *cql.ValidationError.
-func (f Fetcher) check(ref cql.CQLTraceRef) error {
+// check reports a duration of o that a Fetcher cannot use as a
+// *cql.ValidationError.
+func (o FetcherOptions) check() error {
 	for _, d := range []struct {
 		field string
 		value cql.Option[time.Duration]
-	}{{"MaxWait", f.MaxWait}, {"Settle", f.Settle}} {
+	}{{"MaxWait", o.MaxWait}, {"Settle", o.Settle}} {
 		if d.value.Set && d.value.Value < 0 {
-			return &cql.ValidationError{Field: d.field, Err: fmt.Errorf("negative duration %v; leave it unset for the default or use config.Off() to turn it off", d.value.Value)}
+			return &cql.ValidationError{Field: d.field, Err: fmt.Errorf("negative duration %v; leave it unset for the default or use cql.Some[time.Duration](0) to turn it off", d.value.Value)}
 		}
 	}
-	if f.Poll.Set && f.Poll.Value <= 0 {
-		return &cql.ValidationError{Field: "Poll", Err: fmt.Errorf("poll interval %v is not positive; leave it unset for 100ms", f.Poll.Value)}
+	if o.Poll < 0 {
+		return &cql.ValidationError{Field: "Poll", Err: fmt.Errorf("negative duration %v; leave it zero for 100ms", o.Poll)}
 	}
+	return nil
+}
+
+// checkRef reports a ref that names no trace session as a
+// *cql.ValidationError.
+func checkRef(ref cql.CQLTraceRef) error {
 	if ref.ID.IsZero() {
 		return &cql.ValidationError{Field: "ref", Err: errors.New("zero trace session ID")}
 	}
 	return nil
 }
 
-// ErrNotReady is returned when ctx ends, or Fetcher.MaxWait passes, before
+// ErrNotReady is returned when ctx ends, or FetcherOptions.MaxWait passes, before
 // the trace session is ready. errors.Is also matches the error that ended
 // the wait, such as context.DeadlineExceeded.
 var ErrNotReady = errors.New("gocql: CQL trace session not ready")
@@ -220,7 +245,7 @@ func FetchAll(ctx context.Context, s *gocql.Session, refs []cql.CQLTraceRef) ([]
 // Ref, and the errors of those sessions joined, each naming its session; a
 // session that fails, such as one a zero reference names, which fails at
 // once as Fetch fails it, does not keep the later ones from being read. Once ctx
-// ends, the remaining sessions fail with ErrNotReady; f.MaxWait bounds each
+// ends, the remaining sessions fail with ErrNotReady; f.options.MaxWait bounds each
 // session's wait apart.
 func (f Fetcher) FetchAll(ctx context.Context, s *gocql.Session, refs []cql.CQLTraceRef) ([]Info, error) {
 	return fetchAll(ctx, refs, func(ctx context.Context, ref cql.CQLTraceRef) (Info, error) { return f.Fetch(ctx, s, ref) })
@@ -247,14 +272,14 @@ var compileUntracked = link.Get[func(*gocql.Session, execopt.Options) (execopt.C
 
 // Fetch reads the trace session ref names, polling until it is ready or ctx
 // ends. A ref with a zero ID names no session: Fetch fails at once with a
-// *cql.ValidationError whose Field is "ref", as it does for a Fetcher
-// duration it cannot use, rather than polling until MaxWait passes.
+// *cql.ValidationError whose Field is "ref", rather than polling until
+// MaxWait passes.
 //
 // The cluster writes a trace session asynchronously, after it answers the
 // traced request. A session is ready once its row records a duration and at
 // least one event is visible. Events can still arrive after that, so Fetch
 // then waits for them to settle; Info.Settled reports whether they did. ctx
-// and f.MaxWait bound the wait; each read also uses the session's default
+// and MaxWait bound the wait; each read also uses the session's default
 // ExecutionTimeout and PageTimeout.
 //
 // The reads go to ref.HostID, the coordinator of the traced attempt, which
@@ -269,7 +294,7 @@ var compileUntracked = link.Get[func(*gocql.Session, execopt.Options) (execopt.C
 func (f Fetcher) Fetch(ctx context.Context, s *gocql.Session, ref cql.CQLTraceRef) (Info, error) {
 	id := ref.ID
 	empty := Info{Ref: ref}
-	if err := f.check(ref); err != nil {
+	if err := checkRef(ref); err != nil {
 		return empty, err
 	}
 	if s == nil {
@@ -340,12 +365,15 @@ func readOptions(consistency cql.Consistency) execopt.Options {
 // with readEvents.
 func (f Fetcher) fetch(ctx context.Context, ref cql.CQLTraceRef, readSession func(context.Context) (sessionRow, bool, error), readEvents func(context.Context) ([]Event, error)) (Info, error) {
 	info := Info{Ref: ref}
-	if maxWait := f.MaxWait.Or(defaultMaxWait); maxWait > 0 {
+	if maxWait := f.options.MaxWait.Or(defaultMaxWait); maxWait > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, maxWait)
 		defer cancel()
 	}
-	poll := f.Poll.Or(defaultPoll)
+	poll := f.options.Poll
+	if poll == 0 {
+		poll = defaultPoll
+	}
 	for {
 		row, found, err := readSession(ctx)
 		if err != nil {
@@ -371,9 +399,9 @@ func (f Fetcher) fetch(ctx context.Context, ref cql.CQLTraceRef, readSession fun
 }
 
 // settle rereads a ready session's events with read until their count stays
-// the same for f.Settle, and sets info.Settled when it does.
+// the same for Settle, and sets info.Settled when it does.
 func (f Fetcher) settle(ctx context.Context, info *Info, read func(context.Context) ([]Event, error)) error {
-	d := f.Settle.Or(defaultSettle)
+	d := f.options.Settle.Or(defaultSettle)
 	if d <= 0 {
 		return nil
 	}

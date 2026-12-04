@@ -38,6 +38,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/cluster"
 	implProtocol "github.com/scylladb/gocql/v2/internal/protocol"
 	"github.com/scylladb/gocql/v2/internal/settings"
+	"github.com/scylladb/gocql/v2/routing"
 )
 
 func BenchmarkExecution(b *testing.B) {
@@ -59,7 +60,7 @@ func BenchmarkExecution(b *testing.B) {
 		for _, c := range []struct {
 			name   string
 			values Options
-		}{{"plain", Options{}}, {"now", Options{Now: cql.Option[int32]{Value: 1, Set: true}}}} {
+		}{{"plain", Options{}}, {"now", Options{Now: func(routing.NowInfo) time.Time { return time.Unix(1, 0) }}}} {
 			b.Run(c.name, func(b *testing.B) {
 				b.ReportAllocs()
 				for i := 0; i < b.N; i++ {

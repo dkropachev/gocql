@@ -37,7 +37,7 @@ func (p *PreparedStream[P, R]) Worker(options ...execopt.StreamOptions) (*Stream
 	default:
 		return nil, tooManyStreamWorkerOptions()
 	}
-	q, err := (*implSession.PreparedStream[P, R])(p).DefaultsQuery(implSession.StreamOptions{Limits: streamLimits(o), Incremental: o.Incremental.Set})
+	q, err := (*implSession.PreparedStream[P, R])(p).DefaultsQuery(implSession.StreamOptions{Limits: streamLimits(o), Incremental: o.Incremental.Enabled})
 	return (*StreamWorker[P, R])(q), err
 }
 
@@ -132,8 +132,8 @@ func streamLimits(o execopt.StreamOptions) implTransport.StreamLimits {
 		grow = int64(o.MaxGrowBytes.Value)
 	}
 	var l execopt.IncrementalLimits
-	if o.Incremental.Set {
-		l = o.Incremental.Value
+	if o.Incremental.Enabled {
+		l = o.Incremental
 	}
 	return implTransport.StreamLimits{
 		MaxMetadataBytes: int64(l.MaxMetadataBytes), ReadAheadBytes: l.ReadAheadBytes,

@@ -1271,11 +1271,12 @@ func (s *RowStream[R]) OutputStarted() bool // a row reached caller storage
 
 // package execopt
 type StreamOptions struct { // overrides come from PreparedStream.With
-    Incremental cql.Option[IncrementalLimits] // set: incremental; Some(IncrementalLimits{}) takes the defaults
+    Incremental IncrementalLimits // Enabled: incremental, IncrementalLimits{Enabled: true} takes the defaults; zero: buffered
     DiscardBytes int
     MaxGrowBytes cql.Option[int] // per-row growth beyond []byte/slice capacity; unset 1 MiB, Some(0) none
 }
-type IncrementalLimits struct { // a zero field takes its default
+type IncrementalLimits struct { // zero: off; with Enabled, a zero field takes its default
+    Enabled bool
     MaxMetadataBytes, ReadAheadBytes, MaxTransformBytes int
 }
 
@@ -1915,7 +1916,7 @@ cql.ValidationError naming WithLocalDatacenter and the datacenters.
 type Options struct { // the zero Options is the default policy
     Datacenter, Rack string // empty, or the session's datacenter without a Rack: the session's local datacenter and rack; a Rack alone is in the session's datacenter
     Remote RemoteOptions // zero: requests stay in the local datacenter
-    Latency cql.Option[LatencyOptions] // set: latency-aware routing, cql.Some(LatencyOptions{}) for the defaults; unset: off
+    Latency LatencyOptions // Enabled: latency-aware routing, LatencyOptions{Enabled: true} for the defaults; zero: off
     NoTokenAware bool
     FixedReplicaOrder bool
     NoLeaderAware bool
@@ -1930,7 +1931,8 @@ const (
     RemoteNonLocal                   // requests not at LOCAL_*, nor conditional at LOCAL_SERIAL; none at the LOCAL_QUORUM default (Connect warns)
     RemoteAll                        // every request, LOCAL_* included
 )
-type LatencyOptions struct { // other tuning stays at the driver's defaults; zero fields take defaults
+type LatencyOptions struct { // other tuning stays at the driver's defaults; zero: off; with Enabled, zero fields take defaults
+    Enabled bool
     ExclusionThreshold float64
     RetryPeriod time.Duration
 }
@@ -2029,7 +2031,7 @@ pages. Failed attempts keep their CQL trace references, marked Failed, on the
 returned Result and ExecutionError.Result, and their trace IDs on
 AttemptFailure.CQLTraceID. Package cqltrace reads trace sessions through the
 public Session API with readiness polling bounded by the context and by
-Fetcher.MaxWait, 10s by default; a session is ready once its duration and at
+FetcherOptions.MaxWait, 10s by default; a session is ready once its duration and at
 least one event are visible.
 
 The safe retry policy only retries unknown-outcome writes when explicitly
@@ -2070,7 +2072,7 @@ type Info struct {
     Parameters map[string]string
     RequestSize, ResponseSize cql.Option[int32] // ScyllaDB only
     Events []Event
-    Settled bool // events stopped changing for Fetcher.Settle
+    Settled bool // events stopped changing for FetcherOptions.Settle
 }
 type Event struct {
     ID cql.TimeUUID
@@ -2080,12 +2082,15 @@ type Event struct {
 }
 func (i Info) Nodes() []netip.Addr
 func (i Info) String() string
-type Fetcher struct {
-    Poll cql.Option[time.Duration]    // unset: 100ms; must be positive
-    Settle cql.Option[time.Duration]  // unset: 200ms; config.Off(): return once ready
-    MaxWait cql.Option[time.Duration] // unset: 10s; config.Off(): only ctx bounds the wait; past it: ErrNotReady
+type FetcherOptions struct {
+    Poll time.Duration                // 0: 100ms; negative is rejected
+    Settle cql.Option[time.Duration]  // unset: 200ms; cql.Some[time.Duration](0): return once ready
+    MaxWait cql.Option[time.Duration] // unset: 10s; cql.Some[time.Duration](0): only ctx bounds the wait; past it: ErrNotReady
     Consistency cql.Option[cql.Consistency] // unset: One
 }
+type Fetcher struct{ /* unexported */ } // the zero Fetcher takes the defaults
+// NewFetcher checks the options once: a negative MaxWait, Poll or Settle is a *cql.ValidationError.
+func NewFetcher(FetcherOptions) (Fetcher, error)
 // Fetch reads from ref.HostID, then from any replica once a read there fails;
 // its reads skip the session's hooks and metrics.
 func (f Fetcher) Fetch(context.Context, *gocql.Session, cql.CQLTraceRef) (Info, error)
@@ -2363,8 +2368,9 @@ is a value of its own is a `cql.Option` (`Heartbeat.Interval`, `Metadata.Refresh
 `Metadata.ServerTimeout`, `Metadata.Mode`, and the
 `Socket` options, where an option set to another value than its default is
 required of a custom dialer's connection, and an unset one, or one set to its
-default, applied best-effort). `config.Off()` is the set
-zero duration, `cql.Some(time.Duration(0))`, that turns off a heartbeat,
+default, applied best-effort). A set zero duration,
+`cql.Some[time.Duration](0)`, written with its type because a bare `cql.Some(0)`
+is an `Option[int]`, turns off a heartbeat,
 periodic refresh, server timeout, the log rate limit or an
 `execopt.Options` timeout; `Socket.ResetOnClose` sets a zero linger, which
 resets connections on close. Cross rules are checked
@@ -2373,7 +2379,7 @@ message the field. An on/off setting takes a bool (`WithDiscovery(false)`),
 a size or interval of a feature that is off by default turns it off at
 zero (`WithErrorStatementText(0)`), and one that is on by default takes a
 `cql.Option` whose unset value keeps the default and whose set zero turns it
-off (`WithPreparedCacheSize(cql.Some(0))`, `WithLogRateLimit(config.Off())`),
+off (`WithPreparedCacheSize(cql.Some(0))`, `WithLogRateLimit(cql.Some[time.Duration](0))`),
 so no setting has a separate `No*` twin. A
 nil provider or policy restores the driver's default in every setter
 (`WithReconnect(nil)`, `WithDialer(nil)`), and a nil `Retry` or `RoutingPolicy` of
@@ -2422,7 +2428,7 @@ func (*Builder) WithPool(Pool) *Builder // PerShard or PerHost; nil: PerShard{}
 func (*Builder) WithConnectRetry(endpoint.ReconnectPolicy) *Builder // nil: Connect tries once
 func (*Builder) WithTLS(TLS) *Builder               // zero: plaintext
 func (*Builder) WithSocket(Socket) *Builder         // zero: the defaults
-func (*Builder) WithHeartbeat(Heartbeat) *Builder   // zero: 30s interval and timeout; Interval Off(): off
+func (*Builder) WithHeartbeat(Heartbeat) *Builder   // zero: 30s interval and timeout; Interval cql.Some[time.Duration](0): off
 func (*Builder) WithMetadata(Metadata) *Builder     // zero: the defaults
 func (*Builder) WithSchemaChange(SchemaChange) *Builder // zero: the defaults
 func (*Builder) WithStartup(Startup) *Builder       // zero: the defaults
@@ -2438,7 +2444,7 @@ func (*Builder) WithLimits(Limits) *Builder // a zero field keeps its default
 func (*Builder) WithTimestampGenerator(next func() time.Time) *Builder // sent in microseconds; nil: default; a zero time: none
 func ServerTimestamps() time.Time // always the zero time: WithTimestampGenerator(ServerTimestamps) sends none
 func (*Builder) WithPreparedCacheSize(n cql.Option[int]) *Builder          // unset: 1000; cql.Some(0): off
-func (*Builder) WithLogRateLimit(window cql.Option[time.Duration]) *Builder // unset: 10s; Off(): off
+func (*Builder) WithLogRateLimit(window cql.Option[time.Duration]) *Builder // unset: 10s; cql.Some[time.Duration](0): off
 type Limits struct {
     MaxFrameBytes, MaxDecompressedBytes, MaxPagingStateBytes int64 // 256 MiB, 256 MiB, 16 MiB
     MaxMetadataDepth, MaxPagingStates int                         // 64, 65536
@@ -2480,7 +2486,6 @@ type PerShard struct {
 }
 type PerHost struct{ Connections int } // 0: 1; never the shard-aware port
 type PortRange struct{ First, Last uint16 }
-func Off() cql.Option[time.Duration] // cql.Some(time.Duration(0))
 func NewTLSFileSource(base *tls.Config, files TLSFiles, interval time.Duration) (*TLSFileSource, error) // 0: one minute
 type ClientRoute struct { ConnectionID, Hostname string }
 

@@ -95,7 +95,7 @@ Zero turns a feature off when off is its default:
 errors ([errors](../errors.md)). A feature that is on by default takes a
 `cql.Option`, whose unset value keeps the default and whose set zero turns it
 off: `WithPreparedCacheSize(cql.Some(0))` caches no prepared statements, and
-`WithLogRateLimit(config.Off())` collapses no repeated log records. On/off settings take a bool: `WithDiscovery`
+`WithLogRateLimit(cql.Some[time.Duration](0))` collapses no repeated log records. On/off settings take a bool: `WithDiscovery`
 and `WithConfigReport`.
 
 Related settings are grouped into one value per setter, as `WithPool` and
@@ -105,9 +105,10 @@ Related settings are grouped into one value per setter, as `WithPool` and
 and `WithStartup(config.Startup{...})`. Each call replaces the whole setting,
 the zero value is the default, and a field left zero or unset keeps its
 default. Where zero would be a value of its own, the field is a `cql.Option`:
-`Metadata{Refresh: config.Off()}` stops periodic metadata
-reloads, `Heartbeat{Interval: config.Off()}` sends no
-heartbeats (`config.Off()` is `cql.Some(time.Duration(0))`, a set zero),
+`Metadata{Refresh: cql.Some[time.Duration](0)}` stops periodic metadata
+reloads, `Heartbeat{Interval: cql.Some[time.Duration](0)}` sends no
+heartbeats (a set zero duration, written with its type because a bare
+`cql.Some(0)` is an `Option[int]`),
 `Socket{ResetOnClose: true}` resets connections on close, `Metadata{Mode: metadata.ModeNone}` loads no schema, and
 `Socket{Nagle: true}` turns Nagle's algorithm on. A `Socket`
 option that differs from its default (`Nagle: true`, a positive `Keepalive`)

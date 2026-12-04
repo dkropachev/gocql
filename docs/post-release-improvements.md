@@ -144,13 +144,6 @@ tests already do internally, would make such tests cheap. Deferred because the
 need is clear but the shape, how responses are scripted and matched, is not,
 and a public package fixes it.
 
-## An execopt.Off for execution timeouts
-
-`execopt.Options.ExecutionTimeout` and `PageTimeout` are `cql.Option`
-durations whose set zero means no limit, which `config.Off()` spells. An
-`execopt.Off()` would let code that sets execution options turn a timeout off
-without importing `config`. Deferred as a compatible addition.
-
 ## A slog request logger built on the hooks
 
 An `observe.Hooks` that logs each request, its attempts and retries through

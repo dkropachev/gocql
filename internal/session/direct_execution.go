@@ -108,7 +108,7 @@ func (s *InternalSessionRuntime) executePageDirect(ctx context.Context, request 
 		if observe {
 			end, observed = startDirectAttempt(request, conn, miss, attempt, consistency)
 		}
-		response, err := s.executeTypedAttempt(ctx, conn, request, state, consistency)
+		response, err := s.executeTypedAttempt(ctx, conn, request, state, consistency, attempt, false)
 		latency := time.Since(started)
 		if observe {
 			s.endDirectAttempt(request, conn, miss, attempt, consistency, observed, response, err, end)
@@ -292,7 +292,7 @@ func mergeResponseResult(result *cql.Result, response *transport.InternalRespons
 // routingObservesLatency reports whether policy learns from attempt latencies.
 func routingObservesLatency(policy routing.RoutingPolicy) bool {
 	p, ok := policy.(*routing.InternalRoutingPolicy)
-	return ok && p.InternalOptions.Latency.Set
+	return ok && p.InternalOptions.Latency.Enabled
 }
 
 // connShard returns the shard of conn, set when its host is shard-aware.

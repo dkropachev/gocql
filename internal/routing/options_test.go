@@ -184,7 +184,7 @@ func TestPolicyOptions(t *testing.T) {
 					options := test.options
 					options.FixedReplicaOrder = !shuffle
 					if variant.slow {
-						options.Latency = cql.Some(routing.LatencyOptions{RetryPeriod: time.Hour})
+						options.Latency = routing.LatencyOptions{Enabled: true, RetryPeriod: time.Hour}
 					}
 					policy := routing.NewPolicy(options)
 					if variant.slow {

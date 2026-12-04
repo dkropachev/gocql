@@ -48,14 +48,15 @@ The cluster writes a trace session after it answers, so `Fetch` polls until
 the session's duration and at least one event are visible, within `ctx` and
 at most 10s. Events can still arrive after that, so `Fetch` then waits until
 the event count stays the same for 200ms; `Info.Settled` reports whether it
-did, and is false when `ctx` or the 10s ended first. A `cqltrace.Fetcher`
-changes that wait with `Settle` (`config.Off()` skips it), `MaxWait`
-(`config.Off()` leaves only `ctx` to bound it), `Poll`, the poll interval,
-and the read consistency, `Consistency`, ONE when unset. The durations are
-`cql.Option`s, as the config package's are: unset is the default, and a
-negative one, or a `Poll` that is not positive, fails `Fetch` with a
-`*cql.ValidationError` naming the field. A reference with a zero ID fails
-at once the same way, with `Field` `"ref"`. Its reads are never CQL traced
+did, and is false when `ctx` or the 10s ended first. A `cqltrace.Fetcher`,
+made by `cqltrace.NewFetcher(cqltrace.FetcherOptions{...})`, changes that wait with `Settle` (`cql.Some[time.Duration](0)` skips it), `MaxWait`
+(`cql.Some[time.Duration](0)` leaves only `ctx` to bound it), `Poll`, the poll interval,
+and the read consistency, `Consistency`, ONE when unset. `MaxWait` and
+`Settle` are `cql.Option`s, as the config package's are: unset is the default.
+`Poll` is a plain duration whose zero is 100ms. A negative duration fails `NewFetcher`, not a later `Fetch`, with a
+`*cql.ValidationError` naming the field; the zero `Fetcher` takes the
+defaults. A reference with a zero ID fails `Fetch` at once the same way, with
+`Field` `"ref"`. Its reads are never CQL traced
 themselves, so no sampler is asked about them, and they never
 speculate.
 When `ctx` ends or `MaxWait` passes before the session is ready, the error
@@ -259,10 +260,10 @@ if err != nil {
 current.Store(session)
 ```
 
-`cqltrace.Fetcher.MaxWait`, 10s by default, bounds how long `Fetch` waits for
+`cqltrace.FetcherOptions.MaxWait`, 10s by default, bounds how long `Fetch` waits for
 a session the cluster has not written, so a hook's goroutine ends even when
-its context has no deadline. `MaxWait: config.Off()` leaves only the
-context to bound the wait, and `Settle: config.Off()` returns as soon as
+its context has no deadline. `MaxWait: cql.Some[time.Duration](0)` leaves only the
+context to bound the wait, and `Settle: cql.Some[time.Duration](0)` returns as soon as
 the session is ready; `Poll` cannot be turned off.
 
 ## Metrics

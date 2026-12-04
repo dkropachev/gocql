@@ -11,6 +11,22 @@ import (
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
+// NowInfo identifies the attempt an execopt.Options.Now func is called for.
+// Its Page and Attempt count as AttemptStart's do, so a func can return the
+// value it chose for the page's first attempt again, or read the clock anew
+// for a retry.
+//
+// The driver fills it; its zero value describes no attempt.
+type NowInfo struct {
+	// Page is the 1-based number of the page the attempt fetches.
+	Page int
+	// Attempt is the 1-based number of the attempt within its page,
+	// speculative attempts and retries included.
+	Attempt int
+	// Speculative reports a speculative attempt.
+	Speculative bool
+}
+
 // Info describes a request for routing: what it reads or writes, and any
 // host or shard it must go to.
 //
