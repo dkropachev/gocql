@@ -32,6 +32,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/execopt"
 )
 
 // ExampleCASBatchRows consumes every typed row returned by a conditional batch.
@@ -75,7 +76,7 @@ func ExampleCASBatchRows() {
 			log.Fatal(err)
 		}
 	}
-	rows, err := batch.RunConditional(ctx, queryPrepared.Statement().Rows)
+	rows, err := batch.RunConditional(ctx, queryPrepared.Statement().Rows, execopt.CompiledOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -128,7 +129,7 @@ func ExampleBatch_Apply() {
 			log.Fatal(err)
 		}
 	}
-	applied, _, err := batch.Apply(ctx)
+	applied, _, err := batch.Apply(ctx, execopt.CompiledOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -90,7 +90,7 @@ func TestScan(t *testing.T) {
 			type nested = []cql.Entry[string, string]
 			want := []nested{{{Key: "key1", Value: "val1"}}, {{Key: "key2", Value: "val2"}}}
 			prepared := cassandraPrepared(t, session, cql.Statement[[]nested, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,val) VALUES('key',?)", table), Params: cql.OneParam(cql.ListEncoder(cql.MapEntriesEncoder(cql.StringCodec, cql.StringCodec)))})
-			_, err := prepared.Exec(context.Background(), want)
+			_, err := prepared.Exec(context.Background(), want, execopt.CompiledOptions{})
 			require.NoError(t, err)
 			row := cassandraUnpreparedOne(t, session, fmt.Sprintf("SELECT val FROM %s WHERE id='key'", table), cql.OneColumn(cql.ListDecoder(cql.MapEntriesDecoder(cql.TextViewCodec, cql.TextViewCodec))), execopt.Options{})
 			var got []nested
@@ -173,7 +173,7 @@ func TestScan(t *testing.T) {
 			}
 			params := cql.Params(cql.Param("testtext", cql.StringCodec, func(v input) string { return v.Text }), cql.Param("testfullname", fullNameCodec{}, func(v input) FullName { return v.Name }), cql.Param("testint", cql.Int32Codec, func(v input) int32 { return v.Number }))
 			prepared := cassandraPrepared(t, session, cql.Statement[input, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(testtext,testfullname,testint) VALUES(?,?,?)", table), Params: params})
-			_, err := prepared.Exec(context.Background(), input{"testtext", FullName{"John", "Doe"}, 100})
+			_, err := prepared.Exec(context.Background(), input{"testtext", FullName{"John", "Doe"}, 100}, execopt.CompiledOptions{})
 			require.NoError(t, err)
 			type output struct {
 				Text   cql.Text
@@ -250,7 +250,7 @@ func TestScan(t *testing.T) {
 			type result struct{ N int32 }
 			decoder := cql.Row(cql.SkipColumn[result]("foo"), cql.Column("bar", cql.Int32Codec, func(r *result) *int32 { return &r.N }))
 			prepared := cassandraPrepared(t, session, cql.Statement[string, result]{CQL: fmt.Sprintf("SELECT * FROM %s WHERE foo=?", table), Params: cql.OneParam(cql.StringCodec), Rows: decoder})
-			rows, err := prepared.Run(context.Background(), "squares")
+			rows, err := prepared.Run(context.Background(), "squares", execopt.CompiledOptions{})
 			require.NoError(t, err)
 			defer rows.Close()
 			var sum int32
@@ -300,7 +300,7 @@ func TestScan(t *testing.T) {
 		require.Len(t, rows, 1)
 		check(rows[0])
 		selectAll := cassandraDynamicPrepared(t, session, "SELECT * FROM "+table)
-		cursor, err := selectAll.Run(context.Background(), nil)
+		cursor, err := selectAll.Run(context.Background(), nil, execopt.CompiledOptions{})
 		require.NoError(t, err)
 		defer cursor.Close()
 		var row cql.DynamicRow

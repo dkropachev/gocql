@@ -29,18 +29,23 @@ with a nil `dst` ends iteration with a `cql.ValidationError`, which `Err`
 returns; `All` accepts a nil `dst`. A `RowStream` never clears `dst`: its rows
 own their storage.
 
-For explicit paging call `RunPage(ctx, parameters, state, pageSize)` with the
+For explicit paging call `RunPage(ctx, parameters, state, options)` with the
 zero `cql.PageState` for the first page, and carry the returned page state to
 the next call:
+
+The page size is the `PageSize` of the options, such as options compiled once
+with `session.CompileOptions(execopt.Options{PageSize: cql.Some(50)})`; unset, it
+is the session's default.
 
 <!-- snippet
 var prepared *gocql.Prepared[int32, string]
 var parameters int32
 var state cql.PageState
+var fifty execopt.CompiledOptions
 func use(*string) {}
 -->
 ```go
-page, err := prepared.RunPage(ctx, parameters, state, 50)
+page, err := prepared.RunPage(ctx, parameters, state, fifty)
 if err != nil {
 	return err
 }
@@ -55,24 +60,24 @@ state = page.State()
 
 `page.State()` resumes after the whole page, not after the last row you
 read: rows a loop leaves behind by breaking early are skipped by the next
-page. Request the page size you will serve and read the page to the end;
+page. Compile the page size you will serve into the options and read the page to the end;
 `page.Remaining()` counts the rows not yet read, also after the page closes.
 `prepared.RunPage` serves
 concurrent handlers, such as a paginated endpoint: keep `page.State()`, not the
 page, or hand out `page.State().Cursor()`. A complete state returns an empty
 page whose state is complete, without sending a request, so a client that
-sends the last cursor back reads no rows instead of an error. The page size is an argument so it can come from each request; zero
-uses the resolved page size. The page size `cql.Unpaged`, as that argument or
-as `execopt.Options{PageSize: cql.Unpaged}`, sends no page size, so the
+sends the last cursor back reads no rows instead of an error. A page size that comes from each request is compiled into options per
+size, or for a few allowed sizes once. The page size `cql.Unpaged`, as
+`execopt.Options{PageSize: cql.Some(cql.Unpaged)}`, sends no page size, so the
 server returns the whole result in one response; `Prefetch` is then ignored,
 since there is no next page. Keep it for small results. Check iteration errors and close all delivered pages.
 
-For a paginated endpoint, `prepared.ReadPage(ctx, parameters, state, pageSize)`
-reads up to `pageSize` rows in one call and returns them, owned, with the state
+For a paginated endpoint, `prepared.ReadPage(ctx, parameters, state, options)`
+reads up to the options' page size, in rows, in one call and returns them, owned, with the state
 after the last of them and the `Result`; there is nothing to close. ScyllaDB
 can return a page shorter than requested, or an empty one, while more rows
 remain; `ReadPage` fetches again for the rows still missing until it has
-`pageSize` rows or the result is complete, so an endpoint asked for 50 items
+that many rows or the result is complete, so an endpoint with a page size of 50 items
 returns 50 unless the result ends first. A failure returns the rows of the pages read
 in full before it, with the state that fetches the failed page again.
 
@@ -81,13 +86,14 @@ var prepared *gocql.Prepared[int32, string]
 var key []byte
 var cursorParam string // the request's cursor parameter
 var uid int32
+var fifty execopt.CompiledOptions
 -->
 ```go
 state, err := cql.OpenPageState(key, cursorParam, []byte(strconv.Itoa(int(uid))))
 if err != nil {
 	return err
 }
-items, next, _, err := prepared.ReadPage(ctx, uid, state, 50)
+items, next, _, err := prepared.ReadPage(ctx, uid, state, fifty)
 if err != nil {
 	return err
 }
@@ -125,7 +131,7 @@ func use(*string) {}
 -->
 ```go
 for !state.Complete() {
-	rows, err := prepared.RunFrom(ctx, parameters, state)
+	rows, err := prepared.RunFrom(ctx, parameters, state, execopt.CompiledOptions{})
 	if err == nil {
 		for row, rerr := range rows.All(nil) {
 			if rerr != nil {

@@ -87,7 +87,9 @@ prepared or bound: one read
 with `cql.CASRows`, or an INSERT, UPDATE, DELETE or BATCH with `IF` in its
 CQL, is conditional, and anything else, a SELECT included, is ordinary (see
 `cql.StatementKind`); ScyllaDB also marks conditional statements in
-prepared metadata.
+prepared metadata. A statement that declares its kind, with
+`Statement.WithKind` or through a `Session.Query()` verb builder, is not
+scanned.
 Conditional statements, requests with SERIAL or LOCAL_SERIAL
 consistency, and batches that hold a conditional member never
 speculate; an idempotent batch of ordinary members can. Streams never

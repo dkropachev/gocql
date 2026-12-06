@@ -45,7 +45,7 @@ if err != nil {
     return err
 }
 var name string
-found, _, err := byID.One(ctx, 42, &name) // one row; nothing to close
+found, _, err := byID.One(ctx, 42, &name, execopt.CompiledOptions{}) // one row; nothing to close
 if err != nil {
     return err
 }
@@ -59,7 +59,7 @@ if err != nil {
 _, err = all.Each(ctx, cql.NoParams, &name, func(n *string) error {
     fmt.Println(*n) // every row, page by page; clone what you keep
     return nil
-})
+}, execopt.CompiledOptions{})
 return err
 ```
 

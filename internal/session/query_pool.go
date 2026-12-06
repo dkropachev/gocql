@@ -343,7 +343,7 @@ func (p *Prepared[P, R]) AddToBatch(batch *Batch, value P) error {
 	if state.InternalColumns.Len() != 0 && routing.StatementKind != cql.ConditionalStatement {
 		return batchMemberColumns()
 	}
-	return batch.addValue(s, preparedSource{state: state}, state.InternalStatement, &routing, p.privateStorage.idempotent, p.privateStorage.params, state.InternalParameters, value, true)
+	return batch.addValue(s, preparedSource{state: state}, state.InternalStatement, &routing, p.privateStorage.idempotent, p.privateStorage.counterUpdate, p.privateStorage.params, state.InternalParameters, value, true)
 }
 
 // batchMemberColumns is the error of a batch member whose prepare metadata

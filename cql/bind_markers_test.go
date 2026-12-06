@@ -231,3 +231,27 @@ func TestInferBindMarkers(t *testing.T) {
 }
 
 type markerStatus string
+
+// TestInferPairedBindMarkers checks a PairParams of positional encoders infers
+// the markers of both sides in order, nested pairs included, and that a Go int
+// is reported.
+func TestInferPairedBindMarkers(t *testing.T) {
+	enc := PairParams(OneParamOf[int32](), PairParams(OneParamOf[string](), OneParamOf[int64]()))
+	columns, ok, err := inferBindMarkers(enc, false)
+	if !ok || err != nil {
+		t.Fatalf("inferBindMarkers = %v, %v, %v", columns, ok, err)
+	}
+	want := []DataType{IntType, TextType, BigIntType}
+	if columns.Len() != len(want) {
+		t.Fatalf("%d markers, want %d", columns.Len(), len(want))
+	}
+	for i, w := range want {
+		if c, _ := columns.At(i); !c.Type.Equal(w) {
+			t.Errorf("marker %d is %v, want %v", i, c.Type, w)
+		}
+	}
+	// An int has no default type: the pair reports it.
+	if _, _, err := inferBindMarkers(PairParams(OneParamOf[int32](), OneParamOf[int]()), false); err == nil {
+		t.Error("a pair with a Go int inferred markers")
+	}
+}

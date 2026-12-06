@@ -70,27 +70,20 @@ func (p *PreparedStream[P, R]) Err() error {
 // over the defaults of a view made by With, as a worker's are. Pass the
 // token to metadata.Snapshot.Replicas, or call Plan for the routes, to pick
 // a replica for execopt.Options.Target. Routing
-// takes no pooled query and is safe for concurrent use. At most one
-// execopt.CompiledOptions may be passed. A view whose Err is set returns
+// takes no pooled query and is safe for concurrent use. A view whose Err is set returns
 // that error, and options another session compiled their
 // cql.ValidationError, as they are; a closed session returns
 // cqlerr.ErrClosed.
-func (p *PreparedStream[P, R]) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return routing.Info{}, tooManyOptions()
-	}
+func (p *PreparedStream[P, R]) Routing(value P, options execopt.CompiledOptions) (routing.Info, error) {
+	o := implSession.CompiledOptions(options)
 	return (*implSession.PreparedStream[P, R])(p).Routing(value, o)
 }
 
 // Plan returns the routes, in order, that an execution of the statement
 // with value and options would try, as Prepared.Plan does, with the options
 // laid over the defaults of a view made by With.
-func (p *PreparedStream[P, R]) Plan(value P, options ...execopt.CompiledOptions) ([]metadata.Route, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return nil, tooManyOptions()
-	}
+func (p *PreparedStream[P, R]) Plan(value P, options execopt.CompiledOptions) ([]metadata.Route, error) {
+	o := implSession.CompiledOptions(options)
 	return (*implSession.PreparedStream[P, R])(p).Plan(value, o)
 }
 

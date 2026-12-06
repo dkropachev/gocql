@@ -79,10 +79,10 @@ func withProfile(o Options, p *settings.Profile) Options {
 	// Paging is set only where p differs from the default profile, since
 	// a batch rejects paging options.
 	defaults := settings.InternalDefaultProfile()
-	if o.PageSize == 0 && p.PageSize != defaults.PageSize {
-		o.PageSize = int(p.PageSize)
+	if !o.PageSize.Set && p.PageSize != defaults.PageSize {
+		o.PageSize = cql.Some(int(p.PageSize))
 	}
-	if !o.Prefetch.Set && p.Prefetch != defaults.Prefetch && o.PageSize != cql.Unpaged {
+	if !o.Prefetch.Set && p.Prefetch != defaults.Prefetch && o.PageSize != cql.Some(cql.Unpaged) {
 		o.Prefetch = cql.Some(p.Prefetch)
 	}
 	if !o.Idempotent.Set && p.Idempotent {

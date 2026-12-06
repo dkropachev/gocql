@@ -73,7 +73,7 @@ var row int32
 ```go
 for attempt := 0; cqlerr.Retryable(err) && attempt < 3; attempt++ {
 	time.Sleep(time.Duration(attempt+1) * 100 * time.Millisecond)
-	_, err = insert.Exec(ctx, row)
+	_, err = insert.Exec(ctx, row, execopt.CompiledOptions{})
 }
 ```
 
@@ -227,7 +227,7 @@ var insert *gocql.Prepared[int32, cql.EmptyRow]
 var row int32
 -->
 ```go
-_, err := insert.Exec(ctx, row)
+_, err := insert.Exec(ctx, row, execopt.CompiledOptions{})
 if failure, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
 	log.Printf("stopped: %v (%s)", failure.Err, failure.ExecutionStatus())
 	for _, a := range failure.Attempts {

@@ -109,7 +109,7 @@ func onePageSize(request *InternalExecutionRequest) {
 // oneRequestPageSize returns the page size One sends with options resolved,
 // and false when it is the resolved one.
 func oneRequestPageSize(resolved *InternalResolvedOptions) (int32, bool) {
-	if resolved.InternalOptions.PageSize != 0 {
+	if resolved.InternalOptions.PageSize.Set {
 		return 0, false
 	}
 	if size := resolved.InternalProfile.PageSize; size > 0 && size <= onePageRows {

@@ -146,7 +146,7 @@ func PrepareStream[P, R any](ctx context.Context, session *implCluster.Core, sta
 			return nil, cqltype.TypeValidation("stream plan", "decoder returned nil plan")
 		}
 	}
-	p := &Prepared[P, cql.EmptyRow]{privateStorage: PreparedStorage[P, cql.EmptyRow]{InternalState: prepared.state, kind: prepared.kind, idempotent: prepared.idempotent, params: prepared.params, rows: execRowsDecoder{}}}
+	p := &Prepared[P, cql.EmptyRow]{privateStorage: PreparedStorage[P, cql.EmptyRow]{InternalState: prepared.state, kind: prepared.kind, idempotent: prepared.idempotent, counterUpdate: prepared.counterUpdate, params: prepared.params, rows: execRowsDecoder{}}}
 	return &PreparedStream[P, R]{prepared: p, decoder: statement.Rows, columns: prepared.columns, plan: plan, statement: statement}, nil
 }
 

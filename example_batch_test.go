@@ -32,6 +32,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/execopt"
 )
 
 // ExampleBatch_Exec builds a batch one statement at a time and sends it.
@@ -72,7 +73,7 @@ func ExampleBatch_Exec() {
 			log.Fatal(err)
 		}
 	}
-	if _, err := batch.Exec(ctx); err != nil {
+	if _, err := batch.Exec(ctx, execopt.CompiledOptions{}); err != nil {
 		log.Fatal(err)
 	}
 	var row item
@@ -80,7 +81,7 @@ func ExampleBatch_Exec() {
 	_, err = session.UnpreparedEach(ctx, selectAll, cql.NoParams, &row, func(v *item) error {
 		fmt.Println(v.PK, v.CK, v.Description)
 		return nil
-	})
+	}, execopt.CompiledOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}

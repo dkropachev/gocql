@@ -39,6 +39,7 @@ import (
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
 	"github.com/scylladb/gocql/v2/endpoint"
+	"github.com/scylladb/gocql/v2/execopt"
 	"github.com/scylladb/gocql/v2/internal/testkit/wirerecord/recorder"
 	"github.com/scylladb/gocql/v2/internal/testkit/wirerecord/replayer"
 )
@@ -93,7 +94,7 @@ func benchConfig(d endpoint.Dialer) config.Config {
 const benchDialect = config.ScyllaV4
 
 func benchExec(ctx context.Context, s *gocql.Session, text string) error {
-	_, e := s.UnpreparedCommand(ctx, text)
+	_, e := s.UnpreparedCommand(ctx, text, execopt.CompiledOptions{})
 	return e
 }
 func InitializeCluster(ctx context.Context, s *gocql.Session) error {

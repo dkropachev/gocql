@@ -124,7 +124,7 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 		return fmt.Errorf("invalid owned namespace %q", namespace)
 	}
 	execContext := func(operation context.Context, text string) error {
-		_, err := s.UnpreparedCommand(operation, text)
+		_, err := s.UnpreparedCommand(operation, text, execopt.CompiledOptions{})
 		return err
 	}
 	runDDL := func(text string) error { return execContext(ctx, text) }
@@ -187,7 +187,7 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 	// under the policy it would use: the stream is pinned to the first,
 	// its host and shard. A statement that binds its partition key gets a
 	// token, so the first route is one of its replicas.
-	routes, err := prepared.Plan(cql.NoParams)
+	routes, err := prepared.Plan(cql.NoParams, execopt.CompiledOptions{})
 	if err != nil {
 		return err
 	}
@@ -195,7 +195,7 @@ func streamTable(ctx context.Context, cfg config.Config, incremental, segments b
 		return fmt.Errorf("no route for %s", table)
 	}
 	// Worker fails with the error of options With could not compile.
-	pinned := execopt.Options{PageSize: 2, Target: cql.Some(routes[0].Target())}
+	pinned := execopt.Options{PageSize: cql.Some(2), Target: cql.Some(routes[0].Target())}
 	var streamOptions execopt.StreamOptions
 	if incremental {
 		// The zero IncrementalLimits takes the default receive limits.

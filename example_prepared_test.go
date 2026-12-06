@@ -11,6 +11,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/execopt"
 )
 
 // ExampleSession_Prepare, assuming example.users(id int PRIMARY KEY, name
@@ -35,7 +36,7 @@ func ExampleSession_Prepare() {
 		log.Fatal(err)
 	}
 	var name string
-	found, _, err := byID.One(ctx, 42, &name)
+	found, _, err := byID.One(ctx, 42, &name, execopt.CompiledOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func ExamplePrepared_One() {
 		log.Fatal(err)
 	}
 	var name string
-	found, result, err := byID.One(ctx, 42, &name)
+	found, result, err := byID.One(ctx, 42, &name, execopt.CompiledOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func ExamplePrepared_All() {
 		log.Fatal(err)
 	}
 	var name string
-	for row, err := range all.All(ctx, cql.NoParams, &name) {
+	for row, err := range all.All(ctx, cql.NoParams, &name, execopt.CompiledOptions{}) {
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -120,7 +121,7 @@ func ExamplePrepared_Exec() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if _, err := insert.Exec(ctx, user{ID: 42, Name: "Ada"}); err != nil {
+	if _, err := insert.Exec(ctx, user{ID: 42, Name: "Ada"}, execopt.CompiledOptions{}); err != nil {
 		log.Fatal(err)
 	}
 }

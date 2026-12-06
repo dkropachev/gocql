@@ -312,7 +312,7 @@ func TestSelectWithoutFrom(t *testing.T) {
 					if _, err := session.UnpreparedEach(context.Background(), statement, cql.EmptyParams{}, &cur, func(r *cql.DynamicRow) error {
 						result = append(result, r.Clone())
 						return nil
-					}); err != nil {
+					}, execopt.CompiledOptions{}); err != nil {
 						t.Fatal(err)
 					}
 					if len(result) == 0 {
@@ -443,7 +443,7 @@ func TestSelectWithoutFrom(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				info, err := p.Routing(tc.values)
+				info, err := p.Routing(tc.values, execopt.CompiledOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -452,7 +452,7 @@ func TestSelectWithoutFrom(t *testing.T) {
 				if info.Token.Set {
 					t.Fatal("no-FROM SELECT invented a partition token")
 				}
-				rows, err := p.Run(context.Background(), tc.values)
+				rows, err := p.Run(context.Background(), tc.values, execopt.CompiledOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}

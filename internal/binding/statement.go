@@ -75,31 +75,40 @@ type Statement[P, R any] struct {
 	BindMarkers cql.Columns
 	Kind        cql.StatementKind
 	Idempotent  bool
+	// CounterUpdate declares a counter update (cql.Statement.CounterUpdate).
+	CounterUpdate bool
 	// SelectBuilt marks a statement cql.Select built; ValidateStatement
 	// rejects one that is not a SELECT.
 	SelectBuilt bool
+	// Declared marks Kind as declared by the statement's builder
+	// (cql.Statement.WithKind): ValidateStatement trusts it and does not scan
+	// the CQL for it.
+	Declared bool
 }
 
 // publicStatement mirrors the layout of cql.Statement (TestPublicStatementLayout).
 type publicStatement[P, R any] struct {
-	CQL         string
-	Params      cql.ParamEncoder[P]
-	Rows        cql.RowDecoder[R]
-	BindMarkers cql.Columns
-	Idempotent  bool
-	selectBuilt bool
+	CQL           string
+	Params        cql.ParamEncoder[P]
+	Rows          cql.RowDecoder[R]
+	BindMarkers   cql.Columns
+	Kind          cql.StatementKind
+	Idempotent    bool
+	CounterUpdate bool
+	selectBuilt   bool
+	declared      bool
 }
 
 // FromPublic returns the engine's form of the public statement s.
 func FromPublic[P, R any](s *cql.Statement[P, R]) Statement[P, R] {
 	m := link.Mirror[publicStatement[P, R]](s)
-	return Statement[P, R]{CQL: m.CQL, Params: m.Params, Rows: m.Rows, BindMarkers: m.BindMarkers, Idempotent: m.Idempotent, SelectBuilt: m.selectBuilt}
+	return Statement[P, R]{CQL: m.CQL, Params: m.Params, Rows: m.Rows, BindMarkers: m.BindMarkers, Idempotent: m.Idempotent, CounterUpdate: m.CounterUpdate, SelectBuilt: m.selectBuilt, Kind: m.Kind, Declared: m.declared}
 }
 
 // ToPublic returns the public form of s, the inverse of FromPublic.
 func ToPublic[P, R any](s *Statement[P, R]) cql.Statement[P, R] {
 	var out cql.Statement[P, R]
-	*link.Mirror[publicStatement[P, R]](&out) = publicStatement[P, R]{CQL: s.CQL, Params: s.Params, Rows: s.Rows, BindMarkers: s.BindMarkers, Idempotent: s.Idempotent, selectBuilt: s.SelectBuilt}
+	*link.Mirror[publicStatement[P, R]](&out) = publicStatement[P, R]{CQL: s.CQL, Params: s.Params, Rows: s.Rows, BindMarkers: s.BindMarkers, Kind: s.Kind, Idempotent: s.Idempotent, CounterUpdate: s.CounterUpdate, selectBuilt: s.SelectBuilt, declared: s.Declared}
 	return out
 }
 
@@ -133,13 +142,79 @@ func ValidateStatement[P, R any](s *Statement[P, R]) error {
 	if err := validateStatement(*s); err != nil {
 		return err
 	}
+	if s.Declared {
+		// The builder declared the kind: trust it, and scan no CQL for it.
+		kind, err := ResolveDeclaredKind(s.Kind, s.Rows)
+		if err != nil {
+			return err
+		}
+		s.Kind = kind
+		if s.SelectBuilt {
+			if err := CheckSelectBuiltDeclared(kind); err != nil {
+				return err
+			}
+		}
+		return checkCounterUpdate(s)
+	}
 	kind, err := ResolveKind(s.Kind, s.CQL, s.Rows)
 	if err != nil {
 		return err
 	}
 	s.Kind = kind
 	if s.SelectBuilt {
-		return CheckSelectBuilt(s.CQL, kind)
+		if err := CheckSelectBuilt(s.CQL, kind); err != nil {
+			return err
+		}
+	}
+	return checkCounterUpdate(s)
+}
+
+// checkCounterUpdate rejects a statement declared CounterUpdate that cannot update a
+// counter: a conditional one, which a counter table does not take, and one
+// cql.Select built, which is a read.
+func checkCounterUpdate[P, R any](s *Statement[P, R]) error {
+	if !s.CounterUpdate {
+		return nil
+	}
+	if s.Kind == cql.ConditionalStatement {
+		return cqltype.TypeValidation("statement counter update", "a counter update cannot be conditional; remove CounterUpdate or the IF condition")
+	}
+	if s.SelectBuilt {
+		return cqltype.TypeValidation("statement counter update", "a statement built by cql.Select or cql.StreamSelect is a read, not a counter update; build it with cql.NewStatement or cql.Write and WithCounterUpdate")
+	}
+	return nil
+}
+
+// ResolveDeclaredKind returns the kind a statement whose builder declared
+// kind executes as, without scanning its CQL: the declaration is trusted. The
+// one check left needs no text, the row decoder: a cql.CASRows decoder returns
+// the [applied] row of a conditional statement, so it is rejected beside a
+// declared OrdinaryStatement or UnknownStatement. A declared UnknownStatement
+// stays unknown: the caller does not classify the statement, and it runs
+// conservatively, as a statement not known to be ordinary does.
+func ResolveDeclaredKind(kind cql.StatementKind, rows any) (cql.StatementKind, error) {
+	switch kind {
+	case cql.OrdinaryStatement:
+		if codec.ConditionalRows(rows) {
+			return 0, cqltype.TypeValidation("statement kind", "a declared OrdinaryStatement with a CASRows decoder is conditional; declare it ConditionalStatement")
+		}
+	case cql.UnknownStatement:
+		if codec.ConditionalRows(rows) {
+			return 0, cqltype.TypeValidation("statement kind", "a declared UnknownStatement with a CASRows decoder is conditional; declare it ConditionalStatement")
+		}
+	case cql.ConditionalStatement:
+	default:
+		return 0, cqltype.TypeValidation("statement kind", "a declared kind must be OrdinaryStatement, ConditionalStatement or UnknownStatement")
+	}
+	return kind, nil
+}
+
+// CheckSelectBuiltDeclared is CheckSelectBuilt for a statement whose kind was
+// declared: it rejects a conditional one, and does not scan the CQL for the
+// first word, so a declared kind that is not a read is the caller's promise.
+func CheckSelectBuiltDeclared(kind cql.StatementKind) error {
+	if kind == cql.ConditionalStatement {
+		return cqltype.TypeValidation("statement", "a statement built by cql.Select or cql.StreamSelect is Idempotent, and this one is conditional; build it with cql.NewStatement or cql.NewStreamStatement")
 	}
 	return nil
 }

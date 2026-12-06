@@ -156,7 +156,7 @@ func overlayOptions(base, over Options) Options {
 	overlayOption(&out.Consistency, over.Consistency)
 	overlayOption(&out.SerialConsistency, over.SerialConsistency)
 	overlayOption(&out.Idempotent, over.Idempotent)
-	if over.PageSize != 0 {
+	if over.PageSize.Set {
 		out.PageSize = over.PageSize
 	}
 	overlayOption(&out.CQLTrace, over.CQLTrace)

@@ -11,6 +11,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/execopt"
 )
 
 // ExampleSession_UnpreparedOne runs a typed select without preparing it. Its
@@ -31,7 +32,7 @@ func ExampleSession_UnpreparedOne() {
 	byName := cql.Select("SELECT replication FROM system_schema.keyspaces WHERE keyspace_name = ?",
 		cql.OneParamOf[string](), cql.OneColumnOf[map[string]string]())
 	var replication map[string]string
-	found, _, err := session.UnpreparedOne(ctx, byName, "system", &replication)
+	found, _, err := session.UnpreparedOne(ctx, byName, "system", &replication, execopt.CompiledOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -50,7 +51,7 @@ func ExampleSession_UnpreparedCommand() {
 	}
 	defer session.Close()
 	// An occasional command needs no preparation, parameters or worker to close.
-	_, err = session.UnpreparedCommand(ctx, "CREATE KEYSPACE IF NOT EXISTS app WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}")
+	_, err = session.UnpreparedCommand(ctx, "CREATE KEYSPACE IF NOT EXISTS app WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}", execopt.CompiledOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}

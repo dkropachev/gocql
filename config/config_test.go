@@ -58,11 +58,11 @@ func TestConfigReadBack(t *testing.T) {
 		t.Fatalf("zero Config: defaults %+v, want the driver's %+v", d, built)
 	}
 	cfg := mustBuildConfig(t, New(ScyllaV4, "h").
-		WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7, RetryPolicy: retry.NeverRetry{}}))
+		WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: cql.Some(7), RetryPolicy: retry.NeverRetry{}}))
 	d := cfg.Defaults()
 	want := execopt.Options{
 		Consistency: cql.Some(cql.ConsistencyQuorum), SerialConsistency: cql.Some(cql.ConsistencyLocalSerial),
-		ExecutionTimeout: cql.Some(time.Duration(0)), PageTimeout: cql.Some(30 * time.Second), AttemptTimeout: cql.Some(time.Duration(0)), PageSize: 7,
+		ExecutionTimeout: cql.Some(time.Duration(0)), PageTimeout: cql.Some(30 * time.Second), AttemptTimeout: cql.Some(time.Duration(0)), PageSize: cql.Some(7),
 		Prefetch: cql.Some(true), RetryPolicy: retry.NeverRetry{}, SpeculationPolicy: retry.NoSpeculation{},
 	}
 	if d.RoutingPolicy == nil {
@@ -75,7 +75,7 @@ func TestConfigReadBack(t *testing.T) {
 	derived := cfg.Defaults()
 	derived.Consistency = cql.Some(cql.ConsistencyOne)
 	again := mustBuildConfig(t, New(ScyllaV4, "h").WithDefaults(derived)).Defaults()
-	if again.Consistency != cql.Some(cql.ConsistencyOne) || again.PageSize != 7 || again.RetryPolicy != (retry.NeverRetry{}) {
+	if again.Consistency != cql.Some(cql.ConsistencyOne) || again.PageSize != cql.Some(7) || again.RetryPolicy != (retry.NeverRetry{}) {
 		t.Fatalf("derived defaults did not round-trip: %+v", again)
 	}
 	if cfg.Defaults().Consistency != cql.Some(cql.ConsistencyQuorum) {
@@ -233,7 +233,7 @@ func TestBuilder(t *testing.T) {
 
 	t.Run("LastCallWins", func(t *testing.T) {
 		c := mustBuildConfig(t, New(ScyllaV4, "h").WithPool(PerShard{Connections: 3}).WithPool(PerShard{Connections: 4, ShardAwarePort: cql.Some(false)}).
-			WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne), PageSize: 9}).
+			WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyOne), PageSize: cql.Some(9)}).
 			WithDefaults(execopt.Options{Consistency: cql.Some(cql.ConsistencyAll)}).
 			WithClientRoutes(ClientRoute{ConnectionID: "c1", Hostname: "a"}, ClientRoute{ConnectionID: "c2", Hostname: "x"}).
 			WithClientRoutes(ClientRoute{ConnectionID: "c1", Hostname: "b"})).settings
@@ -428,7 +428,7 @@ func TestBuilder(t *testing.T) {
 			WithDiscovery(false).WithDiscovery(true).
 			WithConfigReport(false).WithConfigReport(true).
 			WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitNone}).WithSchemaChange(SchemaChange{Wait: SchemaChangeWaitRefresh}).
-			WithDefaults(execopt.Options{PageSize: 41, Prefetch: cql.Some(false)}).WithDefaults(execopt.Options{PageSize: 42})
+			WithDefaults(execopt.Options{PageSize: cql.Some(41), Prefetch: cql.Some(false)}).WithDefaults(execopt.Options{PageSize: cql.Some(42)})
 		c := mustBuildConfig(t, b).settings
 		if c.KeepaliveInterval != 30*time.Second || c.KeepaliveTimeout != 30*time.Second || c.TLS != nil || c.ClientRoutes != nil || !c.Metadata.InitialDiscovery || !c.ReportConfiguration ||
 			!c.Metadata.AutomaticAgreement || !c.Metadata.RefreshAfterAgreement ||
@@ -663,13 +663,13 @@ func TestBuilder(t *testing.T) {
 	})
 
 	t.Run("DefaultsSnapshotAndReplace", func(t *testing.T) {
-		defaults := execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7, PageTimeout: cql.Some[time.Duration](0)}
+		defaults := execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: cql.Some(7), PageTimeout: cql.Some[time.Duration](0)}
 		b := New(ScyllaV4, "h").WithDefaults(defaults)
 		first := mustBuildConfig(t, b).settings
 		if first.DefaultProfile.PageSize != 7 || first.DefaultProfile.PageTimeout != 0 || first.DefaultProfile.Consistency != cql.ConsistencyQuorum {
 			t.Fatal("WithDefaults did not apply every field")
 		}
-		defaults.PageSize = 8
+		defaults.PageSize = cql.Some(8)
 		if got := mustBuildConfig(t, b).settings.DefaultProfile.PageSize; got != 7 {
 			t.Fatalf("a change to the passed options reached the builder: page size %d", got)
 		}
@@ -1012,10 +1012,10 @@ func TestBuilder(t *testing.T) {
 			"SchemaChangeTimeoutNegative":        {New(ScyllaV4, "h").WithSchemaChange(SchemaChange{Timeout: -time.Second}), "WithSchemaChange", "SchemaChange.Timeout"},
 			"StartupVersionWithoutName":          {New(ScyllaV4, "h").WithStartup(Startup{ApplicationVersion: "1"}), "WithStartup", "requires Startup.ApplicationName"},
 			"TLSConfigAndSource":                 {New(ScyllaV4, "h").WithTLS(TLS{Config: &tls.Config{}, Source: staticTLS{config: &tls.Config{}}}), "WithTLS", "not both"},
-			"DefaultsPageSize":                   {New(ScyllaV4, "h").WithDefaults(execopt.Options{PageSize: -1}), "WithDefaults.PageSize", "must be 1 to"},
+			"DefaultsPageSize":                   {New(ScyllaV4, "h").WithDefaults(execopt.Options{PageSize: cql.Some(-1)}), "WithDefaults.PageSize", "must be 1 to"},
 			"DefaultsExecutionTimeout":           {New(ScyllaV4, "h").WithDefaults(execopt.Options{ExecutionTimeout: cql.Some(time.Duration(-1))}), "WithDefaults.ExecutionTimeout", "negative"},
 			"DefaultsPageTimeout":                {New(ScyllaV4, "h").WithDefaults(execopt.Options{PageTimeout: cql.Some(-time.Second)}), "WithDefaults.PageTimeout", "negative"},
-			"DefaultsPageSizeOverInt32":          {New(ScyllaV4, "h").WithDefaults(execopt.Options{PageSize: pageSizeOverInt32()}), "WithDefaults.PageSize", "got"},
+			"DefaultsPageSizeOverInt32":          {New(ScyllaV4, "h").WithDefaults(execopt.Options{PageSize: cql.Some(pageSizeOverInt32())}), "WithDefaults.PageSize", "got"},
 			"DefaultsConsistency":                {New(ScyllaV4, "h").WithDefaults(execopt.Options{Consistency: cql.Some(cql.Consistency(99))}), "WithDefaults.Consistency", "unknown"},
 			"DefaultsRetryBackoffMin":            {New(ScyllaV4, "h").WithDefaults(execopt.Options{RetryPolicy: retry.Backoff{Min: -time.Second}}), "WithDefaults.RetryPolicy", "Backoff.Min must not be negative"},
 			"DefaultsRetryBackoffMax":            {New(ScyllaV4, "h").WithDefaults(execopt.Options{RetryPolicy: &retry.Backoff{Max: -time.Second}}), "WithDefaults.RetryPolicy", "Backoff.Max must not be negative"},
@@ -1306,7 +1306,7 @@ func codecTestMust[T any](v T, err error) T {
 func TestBuilderClone(t *testing.T) {
 	base := New(ScyllaV4, "a", "b").WithKeyspace("ks").WithMetadata(Metadata{Keyspaces: []string{"ks"}, IgnoreEvents: []event.Kind{event.KindStatus}}).
 		WithClientRoutes(ClientRoute{ConnectionID: "c1"}).
-		WithDefaults(execopt.Options{PageSize: 7})
+		WithDefaults(execopt.Options{PageSize: cql.Some(7)})
 	clone := base.Clone().WithKeyspace("other").WithContactPoints("c").WithMetadata(Metadata{Keyspaces: []string{"other"}}).
 		WithClientRoutes(ClientRoute{ConnectionID: "c2"}).
 		WithPartitioner("custom", routing.Murmur3Partitioner())

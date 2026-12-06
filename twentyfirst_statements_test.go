@@ -97,11 +97,16 @@ func newShortPageFixture(t *testing.T) *shortPageFixture {
 	return &shortPageFixture{ctx: ctx, s: s, srv: srv, server: server, p: p}
 }
 
+// pageSize returns options that set the page size to n.
+func (f *shortPageFixture) pageSize(n int) execopt.CompiledOptions {
+	return f.s.MustCompileOptions(execopt.Options{PageSize: cql.Some(n)})
+}
+
 // stateAt returns the page state the server resumes at, as a page returns
 // it: the state after a page of n rows from the start.
 func (f *shortPageFixture) stateAt(t *testing.T, n int) cql.PageState {
 	t.Helper()
-	page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, n)
+	page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, f.pageSize(n))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,26 +186,16 @@ func TestFailedCallHandles(t *testing.T) {
 			t.Fatalf("%s: Result %+v, want the error's %+v", name, page.Result(), failure.Result)
 		}
 	}
-	rows, err := f.p.Run(f.ctx, gridKey)
+	rows, err := f.p.Run(f.ctx, gridKey, execopt.CompiledOptions{})
 	checkRows("Run", rows, err, cql.PageState{})
-	rows, err = f.p.RunFrom(f.ctx, gridKey, at3)
+	rows, err = f.p.RunFrom(f.ctx, gridKey, at3, execopt.CompiledOptions{})
 	checkRows("RunFrom", rows, err, at3)
-	opts, err := f.s.CompileOptions(execopt.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows, err = f.p.RunFrom(f.ctx, gridKey, at3, opts, opts)
-	checkRows("RunFrom, two options", rows, err, at3)
 	rows, err = w.Run(f.ctx, gridKey)
 	checkRows("Worker.Run", rows, err, cql.PageState{})
-	page, err := f.p.RunPage(f.ctx, gridKey, at3, 2)
+	page, err := f.p.RunPage(f.ctx, gridKey, at3, f.pageSize(2))
 	checkPage("RunPage", page, err, at3)
-	page, err = f.p.RunPage(f.ctx, gridKey, at3, -1)
-	checkPage("RunPage, bad size", page, err, at3)
-	page, err = w.RunPage(f.ctx, gridKey, at3, 2)
+	page, err = w.RunPage(f.ctx, gridKey, at3)
 	checkPage("Worker.RunPage", page, err, at3)
-	page, err = w.RunPage(f.ctx, gridKey, at3, -1)
-	checkPage("Worker.RunPage, bad size", page, err, at3)
 
 	// A checkpoint loop keeps the failed call's state and resumes there.
 	f.server.failing("", false)
@@ -213,7 +208,7 @@ func TestFailedCallHandles(t *testing.T) {
 		if attempt > 2 {
 			t.Fatal("the scan did not finish")
 		}
-		rows, err := f.p.RunFrom(f.ctx, gridKey, state)
+		rows, err := f.p.RunFrom(f.ctx, gridKey, state, execopt.CompiledOptions{})
 		if err == nil {
 			for row, rerr := range rows.All(nil) {
 				if rerr != nil {
@@ -239,11 +234,11 @@ func TestFailedCallHandles(t *testing.T) {
 // after its last row, and returns nothing for a complete state without a
 // request; that a failure returns the rows of whole pages before it with the
 // state of the failed page; that a server making no progress fails it; and
-// that a bad n is rejected.
+// that an unpaged size reads everything.
 func TestReadPage(t *testing.T) {
 	f := newShortPageFixture(t)
 	sent := len(f.srv.sent())
-	rows, next, res, err := f.p.ReadPage(f.ctx, gridKey, cql.PageState{}, 5)
+	rows, next, res, err := f.p.ReadPage(f.ctx, gridKey, cql.PageState{}, f.pageSize(5))
 	if err != nil || joinRows(rows) != "abcde" || !next.More() || res.FetchedRows != 5 {
 		t.Fatalf("ReadPage(start, 5) = %q, %v, %d rows fetched, %v", joinRows(rows), next, res.FetchedRows, err)
 	}
@@ -255,19 +250,19 @@ func TestReadPage(t *testing.T) {
 		t.Fatalf("page sizes sent = %v, want [5 2 2]", sizes)
 	}
 	rows[0][0] = 'z' // rows are owned
-	rest, done, _, err := f.p.ReadPage(f.ctx, gridKey, next, 5)
+	rest, done, _, err := f.p.ReadPage(f.ctx, gridKey, next, f.pageSize(5))
 	if err != nil || joinRows(rest) != "fgh" || !done.Complete() {
 		t.Fatalf("ReadPage(next, 5) = %q, %v, %v", joinRows(rest), done, err)
 	}
 	sent = len(f.srv.sent())
-	none, still, _, err := f.p.ReadPage(f.ctx, gridKey, done, 5)
+	none, still, _, err := f.p.ReadPage(f.ctx, gridKey, done, f.pageSize(5))
 	if err != nil || len(none) != 0 || !still.Complete() || len(f.srv.sent()) != sent {
 		t.Fatalf("ReadPage(complete) = %d rows, %v, %v, %d requests", len(none), still, err, len(f.srv.sent())-sent)
 	}
 
 	// A failed fetch keeps the rows of the pages before it.
 	f.server.failing("e3", true)
-	rows, next, res, err = f.p.ReadPage(f.ctx, gridKey, cql.PageState{}, 5)
+	rows, next, res, err = f.p.ReadPage(f.ctx, gridKey, cql.PageState{}, f.pageSize(5))
 	if err == nil || joinRows(rows) != "abc" || !next.More() || res.FetchedRows != 3 {
 		t.Fatalf("failed ReadPage = %q, %v, %d rows fetched, %v", joinRows(rows), next, res.FetchedRows, err)
 	}
@@ -275,28 +270,15 @@ func TestReadPage(t *testing.T) {
 		t.Fatalf("failed ReadPage error %T, want an ExecutionError", err)
 	}
 	f.server.failing("e3", false)
-	rows, _, _, err = f.p.ReadPage(f.ctx, gridKey, next, 2)
+	rows, _, _, err = f.p.ReadPage(f.ctx, gridKey, next, f.pageSize(2))
 	if err != nil || joinRows(rows) != "de" {
 		t.Fatalf("ReadPage from the failed state = %q, %v", joinRows(rows), err)
 	}
 
-	if _, _, _, err := f.p.ReadPage(f.ctx, 9, cql.PageState{}, 5); !errors.Is(err, cqlerr.ErrPagingNoProgress) {
+	if _, _, _, err := f.p.ReadPage(f.ctx, 9, cql.PageState{}, f.pageSize(5)); !errors.Is(err, cqlerr.ErrPagingNoProgress) {
 		t.Fatalf("ReadPage without progress = %v, want ErrPagingNoProgress", err)
 	}
-	for _, pageSize := range []int{0, -1, cql.Unpaged + 1} {
-		var verr *cql.ValidationError
-		if _, st, _, err := f.p.ReadPage(f.ctx, gridKey, next, pageSize); !errors.As(err, &verr) || verr.Field != "pageSize" || !st.Equal(next) || cqlerr.ExecutionStatusOf(err) != cqlerr.NotExecuted {
-			t.Fatalf("ReadPage(pageSize=%d) = %v, %v; want a not-executed ValidationError of pageSize and the state back", pageSize, st, err)
-		}
-	}
-	opts, err := f.s.CompileOptions(execopt.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := f.p.ReadPage(f.ctx, gridKey, next, 1, opts, opts); err == nil {
-		t.Fatal("ReadPage accepted two options")
-	}
-	rows, _, _, err = f.p.ReadPage(f.ctx, gridKey, cql.PageState{}, cql.Unpaged)
+	rows, _, _, err = f.p.ReadPage(f.ctx, gridKey, cql.PageState{}, f.pageSize(cql.Unpaged))
 	if err != nil || joinRows(rows) != "abcdefgh" {
 		t.Fatalf("ReadPage(Unpaged) = %q, %v", joinRows(rows), err)
 	}
@@ -311,7 +293,7 @@ func TestPages(t *testing.T) {
 	for _, prefetch := range []bool{true, false} {
 		t.Run(strconv.FormatBool(prefetch), func(t *testing.T) {
 			f := newShortPageFixture(t)
-			opts, err := f.s.CompileOptions(execopt.Options{PageSize: 3, Prefetch: cql.Some(prefetch)})
+			opts, err := f.s.CompileOptions(execopt.Options{PageSize: cql.Some(3), Prefetch: cql.Some(prefetch)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -376,11 +358,6 @@ func TestPages(t *testing.T) {
 					}
 				}
 			}
-			for page, err := range f.p.Pages(f.ctx, gridKey, last, opts, opts) {
-				if err == nil || !page.State().Equal(last) {
-					t.Fatalf("Pages with two options = %v, %v", page.State(), err)
-				}
-			}
 		})
 	}
 }
@@ -391,7 +368,7 @@ func TestPages(t *testing.T) {
 // package's TestPage/Close/AgainLeavesTheQueryAlone pins it down.
 func TestClosedHandleReuse(t *testing.T) {
 	f := newShortPageFixture(t)
-	opts, err := f.s.CompileOptions(execopt.Options{PageSize: 3})
+	opts, err := f.s.CompileOptions(execopt.Options{PageSize: cql.Some(3)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +379,7 @@ func TestClosedHandleReuse(t *testing.T) {
 			for range 100 {
 				var got string
 				if g%2 == 0 {
-					page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, 3, opts)
+					page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, opts)
 					if err != nil {
 						errs <- err
 						return

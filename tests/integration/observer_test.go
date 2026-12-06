@@ -103,7 +103,7 @@ func TestObserver(t *testing.T) {
 			require.Equal(t, i/10+1, len(attempts), "row %d", i)
 			i++
 			return nil
-		}, bindOptions(session, execopt.Options{PageSize: 10, Prefetch: cql.Some(false), Hooks: hooksOf(observer)}))
+		}, bindOptions(session, execopt.Options{PageSize: cql.Some(10), Prefetch: cql.Some(false), Hooks: hooksOf(observer)}))
 		require.NoError(t, err)
 		require.Equal(t, 50, i)
 		events, attempts := observer.snapshot()

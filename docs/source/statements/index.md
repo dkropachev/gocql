@@ -47,7 +47,7 @@ preparation or execution a statement whose CQL is not a `SELECT`.
 against server metadata. Parameters are copied on admission.
 
 `prepared.Run(ctx, input)` returns `Rows` for pull iteration and
-`prepared.RunPage(ctx, input, state, pageSize)` one `Page` for explicit paging.
+`prepared.RunPage(ctx, input, state, options)` one `Page` for explicit paging.
 Each handle holds one of the statement's pooled queries until it is closed. `Session.Close` stops handles still open, and a handle dropped without `Close` releases its query once collected.
 
 For manual cursor lifetimes, explicit paging, or a worker that runs one
@@ -171,7 +171,7 @@ insert, err := session.Prepare(ctx, cql.Write(
 if err != nil {
     return err
 }
-_, err = insert.Exec(ctx, cql.Pair[User, int32]{First: user, Second: 3600})
+_, err = insert.Exec(ctx, cql.Pair[User, int32]{First: user, Second: 3600}, execopt.CompiledOptions{})
 ```
 
 A marker no field maps fails `Prepare` with an error that names these
@@ -224,7 +224,7 @@ sizes; the driver adds the marker types it inferred to that error, such as
 types from the server and has neither problem.
 
 `Session.UnpreparedCommand(ctx, text)` runs text with nothing to bind and
-no result, such as DDL, without a statement value. They take at most one `execopt.CompiledOptions`,
+no result, such as DDL, without a statement value. They take one `execopt.CompiledOptions`,
 as the prepared calls do. Frequent statements should be prepared
 once and shared. Create workers once per goroutine, rather than once per
 HTTP request, and close each one. A worker dropped without `Close` is closed
@@ -264,6 +264,166 @@ server gives it (see Markers the server names, above). A request-specific payloa
 passed to a one-shot call. Context deadlines
 provide request-specific time limits independently of compiled options.
 
+## Queries built from raw CQL
+
+`session.Query()` is the one entry point to queries built from CQL text. Its
+verbs, `Select`, `Insert`, `Update`, `Delete`, `Create`, `Alter`, `Drop`,
+`Truncate`, `Describe` and `Raw`, each return a builder; the verb says what the
+statement is, so the driver takes its kind from the builder, through
+`cql.Statement.WithKind`, and does not scan the text for an `IF`. A builder is
+an immutable value (its methods return a copy), and `Build(ctx)` ends it. Build
+is the only place a query touches the session: it scans the first word of the
+text once, to check it against the verb and to refuse `USE`, prepares the
+statement, checks the declaration against what the server reports, and compiles
+the query's defaults. What Build returns holds nothing that changes afterwards:
+it needs no lock, and is safe to share.
+
+```go
+q := session.Query()
+
+getUser, err := q.Select("SELECT name FROM example.users WHERE id = ?").Build(ctx)
+row, found, res, err := getUser.One(ctx, cql.IntValue(42)) // row is a cql.DynamicRow
+
+nameOf, err := q.Select("SELECT name FROM example.users WHERE id = ?").Returns[string]().Build(ctx) // one scalar column
+check, err := q.Select("SELECT id FROM example.users WHERE id = ?").PageSize(1).Build(ctx)
+res, err = check.Status(ctx, cql.IntValue(42)) // runs the read, returns only the result
+
+put, err := q.Insert("INSERT INTO example.users (id, name) VALUES (?, ?)").Build(ctx)
+res, err = put.Execute(ctx, cql.IntValue(42), cql.TextValue("Ada"))
+
+create, err := q.Insert("INSERT INTO example.users (id, name) VALUES (?, ?) IF NOT EXISTS").ReturnsApplied[cql.EmptyRow]().Build(ctx)
+result, res, err := create.Execute(ctx, cql.IntValue(42), cql.TextValue("Ada")) // result.Applied; cql.EmptyRow reads [applied] alone
+
+swap, err := q.Update("UPDATE example.users SET name = ? WHERE id = ? IF name = ?").ReturnsApplied[cql.DynamicRow]().Build(ctx)
+swapped, res, err := swap.Execute(ctx, cql.TextValue("Grace"), cql.IntValue(42), cql.TextValue("Ada")) // swapped.Previous is the existing row
+
+bump, err := q.Update("UPDATE example.counters SET hits = hits + ? WHERE id = ?").AsCounterUpdate().Build(ctx)
+res, err = bump.Execute(ctx, cql.BigIntValue(1), cql.IntValue(42))
+
+alter, err := q.Alter("ALTER TABLE example.users ADD phone text").Build(ctx)
+res, err = alter.Execute(ctx)
+
+resp, err := q.Do(ctx, "SELECT name FROM example.users WHERE id = ?", cql.IntValue(42)) // any text but USE
+defer resp.Close()
+```
+
+| Verb | Declared kind | Built type | Methods |
+|---|---|---|---|
+| `Select` | ordinary, idempotent | `*Select[R]` | `One`, `All`, `Status` |
+| `Insert`, `Update`, `Delete` | ordinary | `*Write` | `Execute`, `AddTo` |
+| `Insert`, `Update`, `Delete` with `ReturnsApplied[R]()` | conditional | `*WriteReturning[R]` | `Execute` returning a `cql.CASRow[R]`, `AddTo` |
+| `Update` with `AsCounterUpdate()` | ordinary, counter | `*Write` | `Execute`, `AddTo` |
+| `Batch` of built writes | from its members | `*WriteBatch`, or `*BatchReturning[R]` with `ReturnsApplied[R]()` | `Execute` of one argument list per member; see [batches](batches.md) |
+| `Create`, `Alter`, `Drop`, `Truncate` | unknown | `*Schema` | `Execute` |
+| `Describe` | unknown, idempotent | `*Describe` | `One`, `All` |
+| `Raw`, `Do` | unknown | `*Raw` | `Execute` returning a `Response` |
+
+Every builder has `Options`; the data verbs have `Unprepared`; `Select`,
+`Describe` and `Raw` have `PageSize`, `Select` has `Returns`, and the write verbs
+have `ReturnsApplied`. `Unprepared`
+sends the statement as a plain `QUERY` every time, as `session.UnpreparedOne`
+does. `Options` replaces the query's execution defaults, which a prepared query
+takes as `Prepared.With` does, so call it before `PageSize`, which sets one
+field of them. A page size outside 1 to `cql.Unpaged` fails Build. `Status`
+runs the read as `One` does, so the first page is read and its first row
+decoded into a value it discards. `AddTo` adds the query to a `Batch`.
+
+**What an unknown kind means.** `Create`, `Alter`, `Drop`, `Truncate`,
+`Describe` and `Raw` declare an unknown kind, which the driver runs
+conservatively: no client timestamp, no speculation, replicas in a fixed order,
+and not idempotent by the session's default (`execopt.Options.Idempotent`
+overrides it). After a statement whose response says the schema changed, the
+session waits for schema agreement and refreshes its metadata as configured; a
+failure of that wait is a `*cqlerr.SchemaAgreementError`. `USE` is refused by
+every verb: the keyspace belongs to the session's configuration. `Describe`
+works only against servers that implement `DESCRIBE` as a statement.
+
+**`AsCounterUpdate`** declares an `UPDATE` of a counter column such as
+`SET hits = hits + ?`. The driver recognizes a counter update in a prepared
+statement from the counter columns of its bind markers and checks the
+declaration against them at Build; an unprepared statement has none, so the
+declaration is what tells it. A counter update gets no client timestamp, is not
+idempotent by the session's default, and counts as a counter update in a batch,
+which a logged batch rejects and a counter batch takes. It does not change the
+statement's kind, which stays ordinary, and it has no `ReturnsApplied`.
+
+**`ReturnsApplied[R]`** declares that an `Insert`, `Update` or `Delete` is a
+lightweight transaction and that it returns its `[applied]` row, with the
+existing row decoded into `R`: `cql.EmptyRow` reads `[applied]` alone and
+decodes no existing row, `cql.DynamicRow` reads it untyped, and a struct whose
+fields map to the columns reads it typed, matched by name as `cql.RowOf`
+does. It is the conditional counterpart of `Returns`: both name the type of the
+rows that come back. A plain write has no `[applied]` and no `Previous`: its
+`Execute` returns only a `cql.Result`, and a conditional statement built
+without `ReturnsApplied` is an error, so a condition that did not apply cannot
+go unnoticed. The declaration, not the CQL text, decides routing: a
+`ReturnsApplied` statement gets no client timestamp, is never speculated and
+tries replicas in a fixed order. In a batch, `AddTo` contributes to the batch's
+single `[applied]`; the batch reports one outcome, not one for each member.
+
+**A declaration is checked once, at Build, wherever the server can confirm
+it.** ScyllaDB reports a prepared lightweight transaction when it prepares it,
+so an `Insert`, `Update` or `Delete` without `ReturnsApplied` that the server
+reports conditional, or whose result metadata lists `[applied]`, fails Build
+("statement returns [applied]; use ReturnsApplied"), as does a `ReturnsApplied`
+it reports ordinary ("statement is not conditional"); a counter column among the bind markers of a statement not declared with
+`AsCounterUpdate`, and the declaration with no counter column, fail it too.
+Cassandra reports neither the flag nor a lightweight transaction's result
+columns when preparing, and an unprepared statement has no metadata at all, so
+Build cannot check either way there. A lightweight transaction left undeclared
+is sent as an ordinary write, and the response, which carries an `[applied]`
+column, fails the call with the same message; a `ReturnsApplied` on a statement
+that is not conditional fails its first response ("statement is not
+conditional"). Both checks run on the response's existing error path, after the
+request was sent, so the first call of a wrong declaration was routed as the
+declaration said. A counter update left undeclared is not recognized. The
+driver does not scan for an `IF` and does not prepare an unprepared statement
+to find out.
+
+Arguments are `cql.Value`, one for each bind marker in order, until `Args`
+types them (next section). This version has no per-call options (use
+`session.Prepare` with `Prepared.With` for those) and no struct rows.
+
+### Typed arguments
+
+`Args1[A]()` to `Args4[A, B, C, D]()` declare that the statement takes that many
+positional arguments of those Go types, one for each bind marker in order. The
+built query's verbs then take them as typed parameters, with no `cql.Value` and
+no boxing:
+
+```go
+q := session.Query()
+var batch gocql.Batch
+
+put, err := q.Insert("INSERT INTO example.users (id, name) VALUES (?, ?)").Args2[int32, string]().Build(ctx)
+res, err := put.Execute(ctx, 42, "Ada")
+
+byID, err := q.Select("SELECT name FROM example.users WHERE id = ?").Args1[int32]().Returns[string]().Build(ctx)
+name, found, res, err := byID.One(ctx, 42)
+
+err = put.AddTo(&batch, 43, "Grace") // into a gocql.Batch
+```
+
+`Args` is on every data builder (`Select`, `Insert`, `Update`, `Delete`,
+`ReturnsApplied[R]()` and `AsCounterUpdate()`), and `Returns` and `Args` can come in
+either order. Build is where it is checked, once, so a mistake fails before
+anything is sent:
+
+- A prepared query's bind markers must be as many as the arguments, and each
+  Go type must encode into its marker's CQL type, as `cql.OneParamOf` does. A
+  wrong count fails with the number the server reports and the `Args` that
+  matches it.
+- An unprepared query sends the types of its arguments, so each type must have
+  a default CQL type. Go `int` has none: use `int32` or `int64`.
+
+Four is the limit. A statement with more markers keeps the `cql.Value`
+arguments, or goes through `session.Prepare` with a struct. The wire bytes are
+those of the untyped query with the same values, and a typed call allocates no
+more than the untyped one (`TestArgsWireEqualsUntyped`, `TestArgsAllocs`). The
+code for the four arities is generated: `go generate .` rewrites
+`query_args_gen.go` from `internal/gen/queryargs`, and `TestArgsGeneratedUpToDate`
+fails when it is stale.
+
 ## Workers
 
 A goroutine that runs one statement many times can own a reusable `Worker`:
@@ -273,9 +433,8 @@ pool hand-off, which saves about 2 to 4 percent of client CPU at high
 concurrency. Several workers can share one preparation. A worker has the
 statement's `Exec`, `Apply`, `One`, `Each`, `All`, `Run` and `RunPage`, without
 per-call options; `Run` returns typed rows: check `Rows.Err()` after iteration
-and close the rows. `RunPage` takes the page size as an argument, so a size
-that changes per request needs no new options; zero uses the resolved page
-size, and `cql.Unpaged` requests the whole result in one response.
+and close the rows. `RunPage` has the page size of the worker's resolved options, and
+`cql.Unpaged` requests the whole result in one response.
 
 A worker call while a `Rows` or `Page` of that worker is open, or while another
 goroutine's call runs, returns `cqlerr.ErrBusy`. Close the worker when the

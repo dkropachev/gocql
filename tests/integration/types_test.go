@@ -79,7 +79,7 @@ func TestTypes(t *testing.T) {
 			testNum := 7500.0
 			params := cql.Params(cql.Param("id", cql.Float64Codec, func(v *float64) float64 { return *v }), cql.Param("test", cql.Float64Codec, func(v *float64) float64 { return *v }))
 			prepared := cassandraPrepared(t, session, cql.Statement[*float64, cql.EmptyRow]{CQL: fmt.Sprintf("INSERT INTO %s(id,test) VALUES(?,?)", table), Params: params})
-			_, err := prepared.Exec(context.Background(), &testNum)
+			_, err := prepared.Exec(context.Background(), &testNum, execopt.CompiledOptions{})
 			require.NoError(t, err)
 			got, err := cassandraField(t, cassandraRead(t, session, "SELECT test FROM "+table), "test").Float64()
 			require.NoError(t, err)
@@ -145,7 +145,7 @@ func TestTypes(t *testing.T) {
 			_, err = session.UnpreparedEach(context.Background(), cql.Statement[cql.EmptyParams, int64]{CQL: selectCQL, Rows: cql.OneColumn(cassandraVarintInt64{})}, cql.EmptyParams{}, &narrowed, func(*int64) error {
 				decoded = true
 				return nil
-			})
+			}, execopt.CompiledOptions{})
 			require.False(t, decoded)
 			require.ErrorContains(t, err, "int64 range")
 			absent := cassandraUnpreparedOne(t, session, "SELECT test2 FROM "+table, cql.OneColumn(cql.NullableCodec(cql.VarintCodec)), execopt.Options{})

@@ -222,7 +222,7 @@ func newPreparedQuery[P, R any](p *Prepared[P, R], options CompiledOptions, pool
 	q.bound.privateStorage.rows = &q.rows
 	info := &state.InternalInfo
 	kind := p.privateStorage.kind
-	q.bound.privateStorage.InternalRequest = InternalExecutionRequest{statement: state.InternalStatement, keyspace: state.InternalKeyspace, InternalSource: preparedSource{state: state}, routing: routing2.Info{Keyspace: info.Keyspace, Table: info.Table, StatementKind: kind}, hasCounter: state.hasCounter, idempotent: p.privateStorage.idempotent}
+	q.bound.privateStorage.InternalRequest = InternalExecutionRequest{statement: state.InternalStatement, keyspace: state.InternalKeyspace, InternalSource: preparedSource{state: state}, routing: routing2.Info{Keyspace: info.Keyspace, Table: info.Table, StatementKind: kind}, hasCounter: state.hasCounter || p.privateStorage.counterUpdate, idempotent: p.privateStorage.idempotent}
 	if err := newQueryState(p.privateStorage.InternalState.InternalSession, &q.state, q.retire, pool); err != nil {
 		return nil, err
 	}
@@ -255,7 +255,7 @@ func newUnpreparedQuery[P, R any](s *implCluster.Core, statement binding.Stateme
 	if names != nil {
 		source = &namedCQLText{names: names}
 	}
-	q.bound.privateStorage.InternalRequest = InternalExecutionRequest{statement: statement.CQL, InternalSource: source, routing: routing2.Info{StatementKind: statement.Kind}, hasCounter: hasCounterColumn(columns), idempotent: statement.Idempotent}
+	q.bound.privateStorage.InternalRequest = InternalExecutionRequest{statement: statement.CQL, InternalSource: source, routing: routing2.Info{StatementKind: statement.Kind}, hasCounter: statement.CounterUpdate || hasCounterColumn(columns), idempotent: statement.Idempotent}
 	if err := newQueryState(s, &q.state, q.retire, nil); err != nil {
 		return nil, err
 	}
@@ -474,7 +474,7 @@ func (q *Query[P, R]) AddToBatch(batch *Batch, value P) error {
 		return cqlerr.ErrClosed
 	}
 	request := &q.bound.privateStorage.InternalRequest
-	return batch.addValue(s, request.InternalSource, request.statement, &request.routing, request.idempotent, q.params, q.columns, value, q.allowUnset)
+	return batch.addValue(s, request.InternalSource, request.statement, &request.routing, request.idempotent, request.hasCounter, q.params, q.columns, value, q.allowUnset)
 }
 
 func (s *queryState) close() {

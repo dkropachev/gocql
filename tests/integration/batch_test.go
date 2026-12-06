@@ -204,7 +204,7 @@ func TestBatch(t *testing.T) {
 				Params:      cql.DynamicParams,
 				BindMarkers: cql.NewColumns(cql.ColumnSpec{Name: "val", Type: inet}),
 			}, []cql.Value{cql.NullValue()}))
-			_, err := batch.Exec(ctx)
+			_, err := batch.Exec(ctx, execopt.CompiledOptions{})
 			require.Error(t, err, "expected to get error for invalid query in batch")
 			var server cqlerr.ServerError
 			require.ErrorAs(t, err, &server)
@@ -269,18 +269,18 @@ func TestBatch(t *testing.T) {
 			before := session.Metrics()
 			logged := &gocql.Batch{}
 			require.NoError(t, logged.Add(add, 2))
-			_, err = logged.Exec(ctx)
+			_, err = logged.Exec(ctx, execopt.CompiledOptions{})
 			require.ErrorAs(t, err, new(*cql.ValidationError))
 			require.Contains(t, err.Error(), "cql.CounterBatch")
 			counter := &gocql.Batch{Kind: cql.CounterBatch}
 			require.NoError(t, counter.Add(insert, 1))
-			_, err = counter.Exec(ctx)
+			_, err = counter.Exec(ctx, execopt.CompiledOptions{})
 			require.ErrorAs(t, err, new(*cql.ValidationError))
 			require.Equal(t, before.Requests, session.Metrics().Requests, "a wrong batch kind must be rejected before submission")
 			counter.Reset()
 			require.NoError(t, counter.Add(add, 2))
 			require.NoError(t, counter.Add(add, 3))
-			_, err = counter.Exec(ctx)
+			_, err = counter.Exec(ctx, execopt.CompiledOptions{})
 			require.NoError(t, err)
 			require.Equal(t, int64(5), cassandraInt(t, cassandraRead(t, session, "SELECT c FROM "+table), "c"))
 		})
@@ -324,7 +324,7 @@ func TestBatch(t *testing.T) {
 			batch := &gocql.Batch{Kind: cql.LoggedBatch}
 			cassandraAdd(t, batch, insert, []cql.Value{cql.IntValue(1), cql.TextValue("val")})
 			cassandraAdd(t, batch, insert, []cql.Value{cql.IntValue(2), cql.TextValue("val")})
-			_, err := batch.Exec(ctx)
+			_, err := batch.Exec(ctx, execopt.CompiledOptions{})
 			require.NoError(t, err)
 			for _, id := range []int32{1, 2} {
 				row, err := v2ReadOne(ctx, session, fmt.Sprintf((`SELECT writetime(val) AS written FROM `+fixtureKeyspace("")+`.%s WHERE id = ?`), table), cql.IntValue(id))

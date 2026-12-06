@@ -21,12 +21,12 @@ type gridRow struct {
 }
 
 var gridRows = map[string]gridRow{
-	"Throwaway":    {typ: "Session", prefix: "Unprepared", options: "options ...execopt.CompiledOptions"},
+	"Throwaway":    {typ: "Session", prefix: "Unprepared", options: "options execopt.CompiledOptions"},
 	"Worker-owned": {typ: "Worker"},
-	"Shared":       {typ: "Prepared", options: "options ...execopt.CompiledOptions"},
+	"Shared":       {typ: "Prepared", options: "options execopt.CompiledOptions"},
 	// A batch sends itself. Its one row is whether it applied, and its rows
 	// are those of a conditional batch, so the batch row names those verbs.
-	"Batch": {typ: "Batch", options: "options ...execopt.CompiledOptions", verbs: map[string][]string{
+	"Batch": {typ: "Batch", options: "options execopt.CompiledOptions", verbs: map[string][]string{
 		"None": {"Exec"}, "One row": {"Apply"}, "Many rows": {"RunConditional"},
 	}},
 }
@@ -45,7 +45,7 @@ var gridVerbs = map[string][]string{
 var gridNonExecution = map[string][]string{
 	"Session": {
 		"AwaitSchemaAgreement", "Close", "Closed", "CompileOptions", "DefaultIdempotence", "Defaults", "Dialect",
-		"HostMetrics", "ID", "Keyspace", "Metadata", "Metrics", "MustCompileOptions", "Prepare", "PrepareStream",
+		"HostMetrics", "ID", "Keyspace", "Metadata", "Metrics", "MustCompileOptions", "Prepare", "PrepareStream", "Query",
 		"RefreshMetadata", "RefreshPlacement", "RefreshSchema", "Subscribe", "UnpreparedApply", "UnpreparedCommand", "Wait", "WaitMetadata",
 	},
 	"Worker":   {"Apply", "Close", "Wait"},
@@ -58,17 +58,17 @@ var gridNonExecution = map[string][]string{
 // must end in.
 var gridExceptions = map[string]string{
 	// The throwaway none cell for a statement with nothing to bind.
-	"Session.UnpreparedCommand": "options ...execopt.CompiledOptions",
+	"Session.UnpreparedCommand": "options execopt.CompiledOptions",
 	// The one-row shape of a conditional statement, as Batch.Apply is of a
 	// conditional batch.
-	"Prepared.Apply":          "options ...execopt.CompiledOptions",
+	"Prepared.Apply":          "options execopt.CompiledOptions",
 	"Worker.Apply":            "",
-	"Session.UnpreparedApply": "options ...execopt.CompiledOptions",
+	"Session.UnpreparedApply": "options execopt.CompiledOptions",
 	// The shared many-rows shape started at a saved page state.
-	"Prepared.RunFrom": "options ...execopt.CompiledOptions",
+	"Prepared.RunFrom": "options execopt.CompiledOptions",
 	// The shared pages shape filled across short pages, and iterated.
-	"Prepared.ReadPage": "options ...execopt.CompiledOptions",
-	"Prepared.Pages":    "options ...execopt.CompiledOptions",
+	"Prepared.ReadPage": "options execopt.CompiledOptions",
+	"Prepared.Pages":    "options execopt.CompiledOptions",
 }
 
 // apiMethod matches a method line of testdata/api.txt, which TestPublicAPI

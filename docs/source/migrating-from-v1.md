@@ -199,7 +199,7 @@ if !found {
 | `query.WithContext(ctx)` | `ctx` is the first argument |
 | `query.Consistency(c)` | `execopt.Options{Consistency: cql.Some(c)}` |
 | `query.SerialConsistency(gocql.LocalSerial)` | `execopt.Options{SerialConsistency: cql.Some(cql.ConsistencyLocalSerial)}` |
-| `query.PageSize(n)` | `execopt.Options{PageSize: n}`, or the page size argument of `RunPage` |
+| `query.PageSize(n)` | `execopt.Options{PageSize: cql.Some(n)}` |
 | `query.Prefetch(threshold)` | `execopt.Options{Prefetch: cql.Some(on)}`: prefetch is on or off, and when on `Rows`, `Each` and `All` request the next page as soon as a page arrives; the `Prefetch` of `WithDefaults` sets the default, true |
 | `query.Idempotent(true)` | `statement.WithIdempotent(true)` on the `cql.Statement`, or `execopt.Options{Idempotent: cql.Some(true)}` for one execution |
 | a time limit for one query other than the default | `execopt.Options{PageTimeout: cql.Some(d)}`, which replaces the default limit on each page (30s by default) for that execution, `ExecutionTimeout: cql.Some(d)` for a limit on the whole execution (none by default), or `AttemptTimeout: cql.Some(d)` for a limit on each attempt, after which the retry policy decides (none by default); `cql.Some[time.Duration](0)`, a set zero, removes any of them |
@@ -220,10 +220,15 @@ v1 sent a client timestamp with every request. v2 stamps only ordinary
 statements. A statement is conditional when its rows decode through
 `cql.CASRows` or its CQL is an INSERT, UPDATE, DELETE or BATCH with an `IF`
 condition, and ordinary otherwise, on every server; v1's `Query.IsLWT` knew
-it only from ScyllaDB's prepared metadata. A statement has no kind to
-declare: the driver infers it, and reports it as `PreparedInfo.StatementKind` and
-`retry.Attempt.Routing.StatementKind`. Reading a SELECT through `cql.CASRows` fails
-before it is sent.
+it only from ScyllaDB's prepared metadata. The driver infers the kind, and
+reports it as `PreparedInfo.StatementKind` and
+`retry.Attempt.Routing.StatementKind`, unless the statement declares it with
+`Statement.WithKind`, or is built by a `Session.Query()` verb, whose builder declares it (a conditional write
+with `ReturnsApplied[R]()`) and which is not scanned.
+Reading a SELECT through `cql.CASRows` fails before it is sent. A batch of built writes is
+`session.Query().Batch().Add(...)`: `Build` for ordinary writes, or `ReturnsApplied[R]()` first when a member is
+conditional, whose `Execute` returns `CASBatchRows[R]`; ScyllaDB and Cassandra return different rows for a
+conditional batch (see [batches](statements/batches.md)).
 
 One-shot calls take `execopt.CompiledOptions`, from `session.CompileOptions`;
 compile them once and reuse them. `prepared.With(options)` takes
@@ -291,15 +296,16 @@ explicitly. See [data types](data-types.md).
 ## Paging
 
 v1 resumed with `query.PageState(state)` and read `iter.PageState()`. In v2,
-`RunPage` takes the state and the page size, and returns one `gocql.Page`,
+`RunPage` takes the state and options, and returns one `gocql.Page`,
 a value handle like `Rows`:
 
 <!-- snippet
 var listUsers *gocql.Prepared[cql.EmptyParams, string]
 var state cql.PageState
+var hundred execopt.CompiledOptions // compiled from execopt.Options{PageSize: cql.Some(100)}
 -->
 ```go
-page, err := listUsers.RunPage(ctx, cql.NoParams, state, 100)
+page, err := listUsers.RunPage(ctx, cql.NoParams, state, hundred)
 if err != nil {
 	return err
 }
@@ -319,7 +325,7 @@ returns an empty, complete page without sending a request. v1's raw `PageState()
 no v2 equivalent: they cannot tell the start from completion. The cursor carries server state: authenticate or encrypt it before giving
 it to an untrusted client, with `page.State().NextSealedCursor(key, bind...)`
 and `cql.OpenPageState`. v1 returned short or empty ScyllaDB pages as they
-came; `listUsers.ReadPage(ctx, cql.NoParams, state, 100)` fills a page across
+came; `listUsers.ReadPage(ctx, cql.NoParams, state, hundred)` fills a page across
 them and returns owned rows with nothing to close. See
 [paging](statements/paging.md).
 

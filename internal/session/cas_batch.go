@@ -67,7 +67,7 @@ func tallyApplied(response *transport.InternalResponsePage) (bool, error) {
 	}
 	columns := response.Columns.Len()
 	if columns == 0 {
-		return false, cqltype.TypeValidation("CAS result", "first column must be [applied]")
+		return false, cqltype.TypeValidation("CAS result", "first column must be [applied]: statement is not conditional")
 	}
 	cursor := wire.CursorOver(response.Rows)
 	applied := true

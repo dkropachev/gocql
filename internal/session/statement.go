@@ -92,6 +92,8 @@ type preparedStatement[P any] struct {
 	// transactions, UnknownStatement from one that does not.
 	serverKind cql.StatementKind
 	idempotent bool
+	// counterUpdate is the statement's cql.Statement.CounterUpdate.
+	counterUpdate bool
 }
 
 func prepareStatement[P, R any](ctx context.Context, s *implCluster.Core, statement *binding.Statement[P, R], options PrepareOptions) (preparedStatement[P], error) {
@@ -142,11 +144,15 @@ func prepareStatement[P, R any](ctx context.Context, s *implCluster.Core, statem
 		kind = confirmedKind
 	}
 	if statement.SelectBuilt {
-		if err := binding.CheckSelectBuilt(statement.CQL, kind); err != nil {
-			return empty, err
+		check := binding.CheckSelectBuilt(statement.CQL, kind)
+		if statement.Declared {
+			check = binding.CheckSelectBuiltDeclared(kind)
+		}
+		if check != nil {
+			return empty, check
 		}
 	}
-	return preparedStatement[P]{state: state, params: plan, columns: columns, kind: kind, serverKind: confirmedKind, idempotent: statement.Idempotent}, nil
+	return preparedStatement[P]{state: state, params: plan, columns: columns, kind: kind, serverKind: confirmedKind, idempotent: statement.Idempotent, counterUpdate: statement.CounterUpdate}, nil
 }
 
 func Prepare[P, R any](ctx context.Context, s *implCluster.Core, statement binding.Statement[P, R], options PrepareOptions) (*Prepared[P, R], error) {
@@ -189,6 +195,7 @@ func Prepare[P, R any](ctx context.Context, s *implCluster.Core, statement bindi
 		opaqueStorageValue.privateStorage.kind = kind
 		opaqueStorageValue.privateStorage.statement = &given
 		opaqueStorageValue.privateStorage.idempotent = prepared.idempotent
+		opaqueStorageValue.privateStorage.counterUpdate = prepared.counterUpdate
 		opaqueStorageValue.privateStorage.InternalState = state
 		opaqueStorageValue.privateStorage.params = plan
 		opaqueStorageValue.privateStorage.rows = statement.Rows
@@ -234,6 +241,19 @@ func (p *Prepared[P, R]) Info() PreparedInfo {
 	v.PartitionKeyIndexes = append([]int(nil), v.PartitionKeyIndexes...)
 	return v
 }
+
+// ServerKind returns the kind the server reported when it prepared p's
+// statement: OrdinaryStatement or ConditionalStatement from a server that
+// flags lightweight transactions, as ScyllaDB does, and UnknownStatement from
+// one that does not, which leaves the kind to the driver.
+func (p *Prepared[P, R]) ServerKind() cql.StatementKind {
+	if p == nil || p.privateStorage.InternalState == nil {
+		return cql.UnknownStatement
+	}
+	p.privateStorage.InternalState.InternalMu.RLock()
+	defer p.privateStorage.InternalState.InternalMu.RUnlock()
+	return p.privateStorage.InternalState.InternalInfo.StatementKind
+}
 func BindBorrowed[P, R any](p *Prepared[P, R], value P) (*Bound[R], error) {
 	return bindPrepared(p, value, false)
 }
@@ -260,7 +280,7 @@ func bindPrepared[P, R any](p *Prepared[P, R], value P, owned bool) (*Bound[R], 
 	}
 	return func() *Bound[R] {
 		opaqueStorageValuex := new(Bound[R])
-		opaqueStorageValuex.privateStorage.InternalRequest = InternalExecutionRequest{statement: statement, keyspace: keyspace, InternalSource: preparedSource{state: p.privateStorage.InternalState}, InternalValues: values, InternalOwner: InternalNewInputOwner(), routing: routing2.Info{Keyspace: info.Keyspace, Table: info.Table, Token: token, StatementKind: p.privateStorage.kind}, hasCounter: p.privateStorage.InternalState.hasCounter, idempotent: p.privateStorage.idempotent}
+		opaqueStorageValuex.privateStorage.InternalRequest = InternalExecutionRequest{statement: statement, keyspace: keyspace, InternalSource: preparedSource{state: p.privateStorage.InternalState}, InternalValues: values, InternalOwner: InternalNewInputOwner(), routing: routing2.Info{Keyspace: info.Keyspace, Table: info.Table, Token: token, StatementKind: p.privateStorage.kind}, hasCounter: p.privateStorage.InternalState.hasCounter || p.privateStorage.counterUpdate, idempotent: p.privateStorage.idempotent}
 		opaqueStorageValuex.privateStorage.InternalRows = p.privateStorage.rows
 		opaqueStorageValuex.privateStorage.plans = p.privateStorage.plans
 		return opaqueStorageValuex
@@ -287,7 +307,7 @@ func bindUnprepared[P, R any](s binding.Statement[P, R], columns cql.Columns, va
 	kind := s.Kind
 	return func() *Bound[R] {
 		opaqueStorageValuexx := new(Bound[R])
-		opaqueStorageValuexx.privateStorage.InternalRequest = InternalExecutionRequest{statement: s.CQL, InternalSource: cqlText{}, InternalValues: values, InternalOwner: InternalNewInputOwner(), routing: routing2.Info{StatementKind: kind}, hasCounter: hasCounterColumn(columns), idempotent: s.Idempotent}
+		opaqueStorageValuexx.privateStorage.InternalRequest = InternalExecutionRequest{statement: s.CQL, InternalSource: cqlText{}, InternalValues: values, InternalOwner: InternalNewInputOwner(), routing: routing2.Info{StatementKind: kind}, hasCounter: s.CounterUpdate || hasCounterColumn(columns), idempotent: s.Idempotent}
 		opaqueStorageValuexx.privateStorage.InternalRows = s.Rows
 		opaqueStorageValuexx.privateStorage.plans = &InternalResultPlanCache[R]{}
 		return opaqueStorageValuexx
@@ -346,6 +366,9 @@ type PreparedStorage[P, R any] struct {
 	kind cql.StatementKind
 	// idempotent is the statement's cql.Statement.Idempotent.
 	idempotent bool
+	// counterUpdate is the statement's cql.Statement.CounterUpdate: it makes
+	// the statement a counter write whatever its prepare metadata shows.
+	counterUpdate bool
 }
 
 // With returns a view of p that shares its preparation and its pool of
@@ -364,7 +387,7 @@ func (p *Prepared[P, R]) With(defaults CompiledOptions) *Prepared[P, R] {
 	}
 	s := &p.privateStorage
 	v := new(Prepared[P, R])
-	v.privateStorage = PreparedStorage[P, R]{params: s.params, rows: s.rows, InternalState: s.InternalState, plans: s.plans, kind: s.kind, idempotent: s.idempotent, statement: s.statement, root: root, defaults: s.defaults}
+	v.privateStorage = PreparedStorage[P, R]{params: s.params, rows: s.rows, InternalState: s.InternalState, plans: s.plans, kind: s.kind, idempotent: s.idempotent, counterUpdate: s.counterUpdate, statement: s.statement, root: root, defaults: s.defaults}
 	if s.defaultsErr != nil {
 		v.privateStorage.defaultsErr = s.defaultsErr
 		return v

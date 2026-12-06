@@ -80,7 +80,7 @@ func TestHandleLifetimes(t *testing.T) {
 			t.Fatal(rows.Err())
 		}
 		closeTwice(t, "Rows", rows.Close, nil)
-		page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, 2, f.options)
+		page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, f.options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -146,11 +146,11 @@ func TestHandleLifetimes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, 2, f.options)
+		page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, f.options)
 		if err != nil {
 			t.Fatal(err)
 		}
-		qpage, err := q.RunPage(f.ctx, gridKey, cql.PageState{}, 2)
+		qpage, err := q.RunPage(f.ctx, gridKey, cql.PageState{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -207,7 +207,7 @@ func TestHandleLifetimes(t *testing.T) {
 		if _, err := q.Exec(f.ctx, gridKey); !errors.Is(err, cqlerr.ErrClosed) {
 			t.Errorf("Worker.Exec after Session.Close returned %v, want cqlerr.ErrClosed", err)
 		}
-		if _, err := f.p.Exec(f.ctx, gridKey); !errors.Is(err, cqlerr.ErrClosed) {
+		if _, err := f.p.Exec(f.ctx, gridKey, execopt.CompiledOptions{}); !errors.Is(err, cqlerr.ErrClosed) {
 			t.Errorf("Prepared.Exec after Session.Close returned %v, want cqlerr.ErrClosed", err)
 		}
 		if _, err := f.s.Prepare(f.ctx, gridSelect()); !errors.Is(err, cqlerr.ErrClosed) {
@@ -339,7 +339,7 @@ func TestHandleLifetimes(t *testing.T) {
 					}
 					next, errOf, closeOf = rows.NextInto, rows.Err, rows.Close
 				default:
-					page, err := q.RunPage(f.ctx, gridKey, cql.PageState{}, 2)
+					page, err := q.RunPage(f.ctx, gridKey, cql.PageState{})
 					if err != nil {
 						t.Fatal(err)
 					}

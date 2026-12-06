@@ -12,6 +12,7 @@ import (
 	inf "gopkg.in/inf.v0"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/execopt"
 	fixtureDuration "github.com/scylladb/gocql/v2/internal/tests/valuecases"
 
 	"math"
@@ -34,7 +35,7 @@ func serializationExec[P any](s *gocql.Session, stmt string, encoder cql.ParamEn
 	if err != nil {
 		return err
 	}
-	_, err = p.Exec(ctx, value)
+	_, err = p.Exec(ctx, value, execopt.CompiledOptions{})
 	return err
 }
 
@@ -44,7 +45,7 @@ func serializationRows[R any](s *gocql.Session, stmt string, decoder cql.RowDeco
 	if err != nil {
 		return gocql.Rows[R]{}, err
 	}
-	return p.Run(ctx, values)
+	return p.Run(ctx, values, execopt.CompiledOptions{})
 }
 
 func serializationOne[R any](s *gocql.Session, stmt string, decoder cql.RowDecoder[R], values ...cql.Value) (R, error) {

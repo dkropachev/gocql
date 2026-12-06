@@ -35,7 +35,7 @@ import (
 // The new R of a nil dst has its borrowed fields detached; it costs
 // allocations that a reused dst avoids.
 //
-// Each call ends in options ...execopt.CompiledOptions. The variadic is Go's
+// Each call ends in options execopt.CompiledOptions. The variadic is Go's
 // form of an optional parameter: omit it for the session defaults, as in
 // p.Exec(ctx, v), or for the defaults of a view made by With, or pass
 // exactly one value; a second fails the call with a cql.ValidationError
@@ -61,17 +61,14 @@ func (p *Prepared[P, R]) internal() *implSession.Prepared[P, R] {
 // consistency: to run a SERIAL or LOCAL_SERIAL read only to complete the
 // Paxos rounds in progress on its partition, call One with a nil dst. A
 // conditional statement is rejected the same way: use Apply. Exec is safe
-// for concurrent use. At most one execopt.CompiledOptions may be passed.
+// for concurrent use.
 //
 // A failed execution returns its Result alongside the error: the one the
 // error's cqlerr.ExecutionError carries, whose CQLTraces lists the trace
 // sessions of the attempts that failed, or the zero Result for an error
 // that is not one.
-func (p *Prepared[P, R]) Exec(ctx context.Context, value P, options ...execopt.CompiledOptions) (cql.Result, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return tooManyOptionsResult()
-	}
+func (p *Prepared[P, R]) Exec(ctx context.Context, value P, options execopt.CompiledOptions) (cql.Result, error) {
+	o := implSession.CompiledOptions(options)
 	return p.internal().Exec(ctx, value, o)
 }
 
@@ -83,13 +80,9 @@ func (p *Prepared[P, R]) Exec(ctx context.Context, value P, options ...execopt.C
 // that of the failed execution. A statement known not to be conditional is
 // rejected with a cql.ValidationError before it is sent; run it with Exec.
 // To read the previous values a failed condition returns, decode the row
-// with One and a cql.CASRows decoder. Apply is safe for concurrent use. At
-// most one execopt.CompiledOptions may be passed.
-func (p *Prepared[P, R]) Apply(ctx context.Context, value P, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return tooManyOptionsFound()
-	}
+// with One and a cql.CASRows decoder. Apply is safe for concurrent use.
+func (p *Prepared[P, R]) Apply(ctx context.Context, value P, options execopt.CompiledOptions) (bool, cql.Result, error) {
+	o := implSession.CompiledOptions(options)
 	return p.internal().Apply(ctx, value, o)
 }
 
@@ -104,20 +97,16 @@ func (p *Prepared[P, R]) Apply(ctx context.Context, value P, options ...execopt.
 // the statement applied: it says the server returned the [applied] row,
 // not that the condition held or that a previous row exists. Decode with
 // cql.CASRows and read CASRow.Applied and CASRow.Previous for those.
-// One is safe for concurrent use with independent destinations. At most one
-// execopt.CompiledOptions may be passed.
-func (p *Prepared[P, R]) One(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return tooManyOptionsFound()
-	}
+// One is safe for concurrent use with independent destinations.
+func (p *Prepared[P, R]) One(ctx context.Context, value P, dst *R, options execopt.CompiledOptions) (bool, cql.Result, error) {
+	o := implSession.CompiledOptions(options)
 	return p.internal().One(ctx, value, dst, o)
 }
 
 // Each decodes every row across all pages into dst and calls fn. Borrowed
 // fields are valid only until fn returns; clone any values kept beyond that
 // point. Returning StopIteration stops successfully; other callback errors stop iteration and are returned. Each is safe for concurrent
-// use with independent destinations. At most one execopt.CompiledOptions may be passed.
+// use with independent destinations.
 // dst is decoded into for every row and passed to fn, the same pointer each
 // time: copy a row to keep it. A nil dst decodes each row into a new R with
 // its borrowed fields detached, which fn may keep. With cql.ReuseBuffers, or a [cql.RowWithReset] reset that keeps slices,
@@ -128,11 +117,8 @@ func (p *Prepared[P, R]) One(ctx context.Context, value P, dst *R, options ...ex
 // early, or a call refused before it executes, such as for an invalid
 // argument, leaves dst as it was, and a
 // row left in it has borrowed fields that expired when Each returned.
-func (p *Prepared[P, R]) Each(ctx context.Context, value P, dst *R, fn func(*R) error, options ...execopt.CompiledOptions) (cql.Result, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return tooManyOptionsResult()
-	}
+func (p *Prepared[P, R]) Each(ctx context.Context, value P, dst *R, fn func(*R) error, options execopt.CompiledOptions) (cql.Result, error) {
+	o := implSession.CompiledOptions(options)
 	return p.internal().Each(ctx, value, dst, fn, o)
 }
 
@@ -144,20 +130,15 @@ func (p *Prepared[P, R]) Each(ctx context.Context, value P, dst *R, fn func(*R) 
 // yielded once as (nil, err); breaking out of the loop releases the execution.
 // A successful run's cql.Result, its warnings, CQL trace and achieved
 // consistency, is not available; use Each or Run when the Result matters.
-// All is safe for concurrent use with independent destinations. At most one
-// execopt.CompiledOptions may be passed.
-func (p *Prepared[P, R]) All(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) iter.Seq2[*R, error] {
+// All is safe for concurrent use with independent destinations.
+func (p *Prepared[P, R]) All(ctx context.Context, value P, dst *R, options execopt.CompiledOptions) iter.Seq2[*R, error] {
 	// All stays small enough to inline, so a range loop over it keeps the
 	// iterator and what it captures on the stack.
 	return func(yield func(*R, error) bool) { preparedAll(p, ctx, value, dst, options, yield) }
 }
 
-func preparedAll[P, R any](p *Prepared[P, R], ctx context.Context, value P, dst *R, options []execopt.CompiledOptions, yield func(*R, error) bool) {
-	o, ok := oneOption(options)
-	if !ok {
-		yield(nil, tooManyOptionsUnsent())
-		return
-	}
+func preparedAll[P, R any](p *Prepared[P, R], ctx context.Context, value P, dst *R, options execopt.CompiledOptions, yield func(*R, error) bool) {
+	o := implSession.CompiledOptions(options)
 	p.internal().All(ctx, value, dst, o)(yield)
 }
 
@@ -168,13 +149,9 @@ func preparedAll[P, R any](p *Prepared[P, R], ctx context.Context, value P, dst 
 // rows dropped without Close release their query once the garbage collector
 // finds them. A failed Run returns rows whose Err is its error and whose
 // PageStart is the start state, not the zero Rows, whose PageStart is
-// complete. Run is safe for concurrent use; each Rows is not. At most one
-// execopt.CompiledOptions may be passed.
-func (p *Prepared[P, R]) Run(ctx context.Context, value P, options ...execopt.CompiledOptions) (Rows[R], error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return rowsResult(implSession.Rows[R]{}, tooManyOptionsUnsent(), cql.PageState{})
-	}
+// complete. Run is safe for concurrent use; each Rows is not.
+func (p *Prepared[P, R]) Run(ctx context.Context, value P, options execopt.CompiledOptions) (Rows[R], error) {
+	o := implSession.CompiledOptions(options)
 	rows, err := p.internal().Run(ctx, value, o)
 	return rowsResult(rows, err, cql.PageState{})
 }
@@ -188,19 +165,15 @@ func (p *Prepared[P, R]) Run(ctx context.Context, value P, options ...execopt.Co
 // returns rows whose Err is its error and whose PageStart is state, so a
 // scan that checkpoints PageStart after the call resumes from state again. The rows hold one of the
 // statement's pooled queries until they are closed, as Run's do. RunFrom is
-// safe for concurrent use; each Rows is not. At most one
-// execopt.CompiledOptions may be passed.
-func (p *Prepared[P, R]) RunFrom(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) (Rows[R], error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return rowsResult(implSession.Rows[R]{}, tooManyOptionsUnsent(), state)
-	}
+// safe for concurrent use; each Rows is not.
+func (p *Prepared[P, R]) RunFrom(ctx context.Context, value P, state cql.PageState, options execopt.CompiledOptions) (Rows[R], error) {
+	o := implSession.CompiledOptions(options)
 	rows, err := p.internal().RunFrom(ctx, value, state, o)
 	return rowsResult(rows, err, state)
 }
 
-// RunPage executes one page, resuming from state, as Worker.RunPage does with
-// pageSize: zero uses the resolved page size and cql.Unpaged requests the
+// RunPage executes one page, resuming from state, as Worker.RunPage does: the
+// page has the page size the options resolve to, and cql.Unpaged requests the
 // whole result. ReadPage fills a page that ScyllaDB returned short, and
 // Pages iterates pages with prefetch. It serves stateless pagination from concurrent handlers: keep
 // Page.State, not the page, or its Cursor string. A complete state returns an
@@ -211,26 +184,18 @@ func (p *Prepared[P, R]) RunFrom(ctx context.Context, value P, state cql.PageSta
 // request the page size you will serve and read the page to the end; rows
 // left unread, which Page.Remaining counts, are skipped by the next page. The
 // page holds one of the statement's pooled queries until it is closed, as
-// Run's rows do. RunPage is safe for concurrent use; each Page is not. At
-// most one execopt.CompiledOptions may be passed.
-func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int, options ...execopt.CompiledOptions) (Page[R], error) {
-	size, err := pageSize32(pageSize)
-	if err != nil {
-		return pageResult[R](nil, err, state)
-	}
-	o, ok := oneOption(options)
-	if !ok {
-		return pageResult[R](nil, tooManyOptionsUnsent(), state)
-	}
-	page, err := p.internal().RunPage(ctx, value, state, size, o)
+// Run's rows do. RunPage is safe for concurrent use; each Page is not.
+func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageState, options execopt.CompiledOptions) (Page[R], error) {
+	o := implSession.CompiledOptions(options)
+	page, err := p.internal().RunPage(ctx, value, state, 0, o)
 	return pageResult(page, err, state)
 }
 
-// ReadPage reads up to pageSize rows from state for a paginated endpoint and
+// ReadPage reads up to the options' page size rows from state for a paginated endpoint and
 // returns them with the state after the last of them. ScyllaDB can return a
 // page shorter than requested, or empty, while more rows remain; ReadPage
 // fills the page, fetching again for the rows still missing, until it has
-// pageSize rows or the result is complete. The server never returns more rows
+// that many rows or the result is complete. The server never returns more rows
 // than a request asks for, so next resumes exactly after the last row returned and
 // no row is skipped. The rows are owned copies, with borrowed fields
 // detached, and there is nothing to close. res adds up the results of every
@@ -246,24 +211,17 @@ func (p *Prepared[P, R]) RunPage(ctx context.Context, value P, state cql.PageSta
 // once next is complete:
 //
 //	state, err := cql.OpenPageState(key, r.FormValue("cursor"), uid)
-//	items, next, _, err := listItems.ReadPage(ctx, uid, state, 50)
+//	page50 := session.MustCompileOptions(execopt.Options{PageSize: cql.Some(50)})
+//	items, next, _, err := listItems.ReadPage(ctx, uid, state, page50)
 //	cursor := next.NextSealedCursor(key, uid)
 //
-// Unlike RunPage's, pageSize must be positive, since zero would mean no rows
-// and cql.Unpaged is the most it may be; any other pageSize is rejected with a
-// cql.ValidationError whose Field is "pageSize". ReadPage is safe for
-// concurrent use. At most one execopt.CompiledOptions may be passed.
-func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageState, pageSize int, options ...execopt.CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error) {
-	if pageSize <= 0 || pageSize > cql.Unpaged {
-		err = readPageSizeRange()
-		return nil, state, implSession.InternalExecutionErrorResult(err), err
-	}
-	o, ok := oneOption(options)
-	if !ok {
-		err = tooManyOptionsUnsent()
-		return nil, state, implSession.InternalExecutionErrorResult(err), err
-	}
-	return p.internal().ReadPage(ctx, value, state, int32(pageSize), o)
+// The rows read are the page size the options resolve to, the session's or the
+// view's default when they set none; an unpaged page size, cql.Unpaged, reads
+// the whole remaining result in one response. ReadPage is safe for
+// concurrent use.
+func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageState, options execopt.CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error) {
+	o := implSession.CompiledOptions(options)
+	return p.internal().ReadPage(ctx, value, state, o)
 }
 
 // Pages iterates the pages of the statement from state, each of the page
@@ -287,14 +245,10 @@ func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageSt
 // Each page received counts against the session's paging history limits, as
 // for Each. Breaking out of the loop cancels and discards the page fetched
 // ahead. A complete state yields no page. Pages is safe for concurrent use;
-// each loop is not. At most one execopt.CompiledOptions may be passed.
-func (p *Prepared[P, R]) Pages(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) iter.Seq2[Page[R], error] {
+// each loop is not.
+func (p *Prepared[P, R]) Pages(ctx context.Context, value P, state cql.PageState, options execopt.CompiledOptions) iter.Seq2[Page[R], error] {
 	return func(yield func(Page[R], error) bool) {
-		o, ok := oneOption(options)
-		if !ok {
-			yield(pageResult[R](nil, tooManyOptionsUnsent(), state))
-			return
-		}
+		o := implSession.CompiledOptions(options)
 		for page, err := range p.internal().Pages(ctx, value, state, o) {
 			if !yield(Page[R](implSession.InternalPageHandle(page)), err) {
 				return
@@ -325,15 +279,11 @@ func (p *Prepared[P, R]) Worker() (*Worker[P, R], error) {
 // replicas; Plan returns the routes, in order, that the session would try,
 // under the policy the execution would use. The policy may shuffle or
 // learn, so neither says which replica serves the execution. Routing takes no pooled
-// query and is safe for concurrent use. At most one execopt.CompiledOptions may
-// be passed. Options an execution would reject before sending, such as
+// query and is safe for concurrent use. Options an execution would reject before sending, such as
 // options another session compiled, return the same cql.ValidationError;
 // a closed session returns cqlerr.ErrClosed.
-func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return routing.Info{}, tooManyOptions()
-	}
+func (p *Prepared[P, R]) Routing(value P, options execopt.CompiledOptions) (routing.Info, error) {
+	o := implSession.CompiledOptions(options)
 	return p.internal().Routing(value, o)
 }
 
@@ -348,11 +298,8 @@ func (p *Prepared[P, R]) Routing(value P, options ...execopt.CompiledOptions) (r
 // routes[0].Target() to execopt.Options.Target to pin an execution to the
 // first route, shard included. It fails as Routing does, and with the
 // policy's validation error, as the execution would.
-func (p *Prepared[P, R]) Plan(value P, options ...execopt.CompiledOptions) ([]metadata.Route, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return nil, tooManyOptions()
-	}
+func (p *Prepared[P, R]) Plan(value P, options execopt.CompiledOptions) ([]metadata.Route, error) {
+	o := implSession.CompiledOptions(options)
 	return p.internal().Plan(value, o)
 }
 

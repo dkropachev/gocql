@@ -8,8 +8,11 @@ import "fmt"
 // StatementKind classifies a statement as ordinary or conditional (a
 // lightweight transaction). The driver infers it when the statement is
 // prepared or, unprepared, bound, and reports it as gocql.PreparedInfo.StatementKind,
-// retry.Attempt.Routing.StatementKind and routing.Info.StatementKind; a statement has no kind
-// to declare. The zero StatementKind is UnknownStatement. Later releases may
+// retry.Attempt.Routing.StatementKind and routing.Info.StatementKind. A
+// statement may instead declare its kind with Statement.WithKind, as the
+// builders of Session.Query do: the driver then trusts it and does not scan
+// the CQL. A declared UnknownStatement stays unknown and is run
+// conservatively: see Statement.WithKind. The zero StatementKind is UnknownStatement. Later releases may
 // add values, so a switch over them needs a default case.
 type StatementKind uint8
 

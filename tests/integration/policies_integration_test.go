@@ -112,7 +112,7 @@ func testIfPolicyInitializedProperly(t *testing.T, cluster config.Config, keyspa
 		t.Fatal(err)
 	}
 	key := []cql.Value{cql.IntValue(7)}
-	ri, err := prepared.Routing(key)
+	ri, err := prepared.Routing(key, execopt.CompiledOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

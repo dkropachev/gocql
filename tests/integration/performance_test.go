@@ -58,7 +58,7 @@ func TestPerformance(t *testing.T) {
 		ks := testKeyspaceName(t, fmt.Sprintf("%x", time.Now().UnixNano()))
 		runDDL := func(stmt string) {
 			t.Helper()
-			if e := resendOnGroup0Conflict(ctx, func() error { _, e := s.UnpreparedCommand(ctx, stmt); return e }); e != nil {
+			if e := resendOnGroup0Conflict(ctx, func() error { _, e := s.UnpreparedCommand(ctx, stmt, execopt.CompiledOptions{}); return e }); e != nil {
 				t.Fatal(e)
 			}
 		}
@@ -66,7 +66,7 @@ func TestPerformance(t *testing.T) {
 		defer func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 			defer stop()
-			_, e := s.UnpreparedCommand(cleanup, "DROP KEYSPACE "+ks)
+			_, e := s.UnpreparedCommand(cleanup, "DROP KEYSPACE "+ks, execopt.CompiledOptions{})
 			if e != nil {
 				t.Error(e)
 			}
@@ -78,7 +78,7 @@ func TestPerformance(t *testing.T) {
 		func() {
 			payload := bytes.Repeat([]byte{0x71}, 4096)
 			for id := int32(0); id < 128; id++ {
-				if _, e := insert.Exec(ctx, testInput{4096, id, payload, [][]byte{[]byte("first"), []byte("second")}}); e != nil {
+				if _, e := insert.Exec(ctx, testInput{4096, id, payload, [][]byte{[]byte("first"), []byte("second")}}, execopt.CompiledOptions{}); e != nil {
 					t.Fatal(e)
 				}
 			}
@@ -155,7 +155,7 @@ func TestPerformance(t *testing.T) {
 								return nil
 							}
 							run := func() error {
-								options := execopt.Options{PageSize: 128, Prefetch: cql.Some(false)}
+								options := execopt.Options{PageSize: cql.Some(128), Prefetch: cql.Some(false)}
 								if api == "stream" {
 									query, e := streamPrepared.With(options).Worker(streamOptions(true))
 									if e != nil {
@@ -352,7 +352,7 @@ func TestPerformance(t *testing.T) {
 		ks := testKeyspaceName(t, fmt.Sprintf("%x", time.Now().UnixNano()))
 		runDDL := func(stmt string) {
 			t.Helper()
-			if e := resendOnGroup0Conflict(ctx, func() error { _, e := s.UnpreparedCommand(ctx, stmt); return e }); e != nil {
+			if e := resendOnGroup0Conflict(ctx, func() error { _, e := s.UnpreparedCommand(ctx, stmt, execopt.CompiledOptions{}); return e }); e != nil {
 				t.Fatal(e)
 			}
 		}
@@ -360,7 +360,7 @@ func TestPerformance(t *testing.T) {
 		defer func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 			defer stop()
-			_, e := s.UnpreparedCommand(cleanup, "DROP KEYSPACE "+ks)
+			_, e := s.UnpreparedCommand(cleanup, "DROP KEYSPACE "+ks, execopt.CompiledOptions{})
 			if e != nil {
 				t.Error("owned cleanup", e)
 			}
@@ -374,7 +374,7 @@ func TestPerformance(t *testing.T) {
 			}
 			payload := bytes.Repeat([]byte{0x71}, size)
 			for i := 0; i < count; i++ {
-				if _, e := insert.Exec(ctx, testInput{int32(size), int32(i), payload, [][]byte{[]byte("first"), []byte("second")}}); e != nil {
+				if _, e := insert.Exec(ctx, testInput{int32(size), int32(i), payload, [][]byte{[]byte("first"), []byte("second")}}, execopt.CompiledOptions{}); e != nil {
 					t.Fatal(e)
 				}
 			}
@@ -399,7 +399,7 @@ func TestPerformance(t *testing.T) {
 					for i := range outputs {
 						outputs[i] = testOutput{Payload: make([]byte, 0, shape.Cell), Pieces: [][]byte{make([]byte, 0, 5), make([]byte, 0, 6)}}
 					}
-					options := execopt.Options{PageSize: shape.Page, Prefetch: cql.Some(false)}
+					options := execopt.Options{PageSize: cql.Some(shape.Page), Prefetch: cql.Some(false)}
 					run := func(worker int, sample func()) (int64, int64, error) {
 						dst := &outputs[worker]
 						backing := unsafe.SliceData(dst.Payload[:cap(dst.Payload)])

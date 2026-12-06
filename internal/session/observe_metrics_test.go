@@ -272,7 +272,7 @@ func TestBoundValuesView(t *testing.T) {
 		_ = s.Values.Format(&redacted, func(c cql.ColumnSpec) bool { return c.Name == "secret" })
 		return ctx
 	}}
-	if _, err := Exec(context.Background(), s, b, testOptions(Options{Hooks: hooks, PageSize: 10})); err != nil {
+	if _, err := Exec(context.Background(), s, b, testOptions(Options{Hooks: hooks, PageSize: cql.Some(10)})); err != nil {
 		t.Fatal(err)
 	}
 	if n != 2 || plain.String() != "id=42, secret='hunter2'" || redacted.String() != "id=42, secret=<redacted>" {
@@ -447,7 +447,7 @@ func TestObserverEventsCarryStartAndLocation(t *testing.T) {
 		},
 		AttemptEnd: func(_ context.Context, e routing2.AttemptEvent) { attemptEnd = e },
 	}
-	if _, err := Exec(context.Background(), s, b, testOptions(Options{Hooks: hooks, PageSize: 10})); err != nil {
+	if _, err := Exec(context.Background(), s, b, testOptions(Options{Hooks: hooks, PageSize: cql.Some(10)})); err != nil {
 		t.Fatal(err)
 	}
 	if ended.RequestID == 0 || ended.Statement == "" || ended.PageSize != 10 || ended.Pages != 1 || values != 0 {

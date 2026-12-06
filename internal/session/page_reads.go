@@ -12,20 +12,29 @@ import (
 	"github.com/scylladb/gocql/v2/internal/paging"
 )
 
-// ReadPage reads up to pageSize rows of the statement from state, fetching
-// pages of pageSize rows less those already read until it has pageSize rows
-// or the result is complete, so that the short and empty pages ScyllaDB
-// returns are filled.
+// ReadPage reads up to the page size options resolve to rows of the statement
+// from state, fetching pages of that size less the rows already read until it
+// has them or the result is complete, so that the short and empty pages
+// ScyllaDB returns are filled. An unpaged resolved page size reads the whole
+// remaining result in one response.
 // The rows are owned copies. next resumes after the last row returned. A
 // failure returns the rows of the pages read in full before it, with the
 // state that fetches the failed page again, so that rows and next stay
 // consistent. Each page received is checked against the session's paging
-// history limits, as Each checks it. pageSize must be positive.
-func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageState, pageSize int32, options CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error) {
+// history limits, as Each checks it.
+func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageState, options CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error) {
+	pageSize, err := p.resolvedPageSize(options)
+	if err != nil {
+		return nil, state, InternalExecutionErrorResult(err), err
+	}
 	var history paging.InternalPagingHistory
 	first, tracked := true, false
 	for {
-		page, err := p.RunPage(ctx, value, state, pageSize-int32(len(rows)), options)
+		request := int32(cql.Unpaged)
+		if pageSize != cql.Unpaged {
+			request = pageSize - int32(len(rows))
+		}
+		page, err := p.RunPage(ctx, value, state, request, options)
 		if err != nil {
 			mergeReadResult(&res, InternalExecutionErrorResult(err), first)
 			return rows, state, res, err
@@ -57,6 +66,23 @@ func (p *Prepared[P, R]) ReadPage(ctx context.Context, value P, state cql.PageSt
 		}
 		state = next
 	}
+}
+
+// resolvedPageSize returns the page size options resolve to for p's session
+// with p's defaults laid under them: the rows ReadPage fills, or cql.Unpaged
+// when the resolved size sends none.
+func (p *Prepared[P, R]) resolvedPageSize(options CompiledOptions) (int32, error) {
+	options, err := p.callOptions(options)
+	if err != nil {
+		return 0, err
+	}
+	rt := runtimeOf(p.privateStorage.InternalState.InternalSession)
+	var scratch InternalResolvedOptions
+	size := options.resolve(rt, &scratch).InternalProfile.PageSize
+	if size <= 0 {
+		return cql.Unpaged, nil
+	}
+	return size, nil
 }
 
 // mergeReadResult adds src, the result of one page, to dst, which it

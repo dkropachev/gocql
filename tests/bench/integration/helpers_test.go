@@ -642,7 +642,7 @@ func v2Query(ctx context.Context, session *gocql.Session, stmt string, values ..
 	if err != nil {
 		return gocql.Rows[cql.DynamicRow]{}, err
 	}
-	return prepared.Run(ctx, values)
+	return prepared.Run(ctx, values, execopt.CompiledOptions{})
 }
 
 func v2ReadOne(ctx context.Context, session *gocql.Session, stmt string, values ...cql.Value) (cql.DynamicRow, error) {
@@ -1203,7 +1203,7 @@ func serializationExec[P any](s *gocql.Session, stmt string, encoder cql.ParamEn
 	if err != nil {
 		return err
 	}
-	_, err = p.Exec(ctx, value)
+	_, err = p.Exec(ctx, value, execopt.CompiledOptions{})
 	return err
 }
 
@@ -1213,7 +1213,7 @@ func serializationRows[R any](s *gocql.Session, stmt string, decoder cql.RowDeco
 	if err != nil {
 		return gocql.Rows[R]{}, err
 	}
-	return p.Run(ctx, values)
+	return p.Run(ctx, values, execopt.CompiledOptions{})
 }
 
 func serializationOne[R any](s *gocql.Session, stmt string, decoder cql.RowDecoder[R], values ...cql.Value) (R, error) {
