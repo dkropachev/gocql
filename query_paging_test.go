@@ -172,6 +172,14 @@ func TestSelectPaging(t *testing.T) {
 			if m := s.Metrics(); m.Errors != 0 {
 				t.Fatalf("successful pages counted %d errors", m.Errors)
 			}
+			// A failed call returns a page that keeps the state it was given,
+			// and leaves no query open.
+			dead, stop := context.WithCancel(ctx)
+			stop()
+			failed, err := q.RunPage(dead, state)
+			if err == nil || failed.Err() == nil || failed.State().Cursor() != state.Cursor() {
+				t.Fatalf("canceled RunPage: err %v, page err %v, state kept %v", err, failed.Err(), failed.State().Cursor() == state.Cursor())
+			}
 			var all []int32
 			pages := 0
 			for page, err := range q.Pages(ctx, cql.PageState{}) {

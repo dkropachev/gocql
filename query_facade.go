@@ -363,8 +363,8 @@ func (q *Select[R]) All(ctx context.Context, args ...cql.Value) iter.Seq2[R, err
 }
 
 // RunPage reads one page, resuming from state, as Prepared.RunPage does: the
-// page has the builder's PageSize, cql.Unpaged requests the whole result, and
-// the zero cql.PageState starts at the first row. Keep Page.State, not the
+// page has the builder's PageSize, where cql.Unpaged requests the whole result,
+// and the zero cql.PageState starts at the first row. Keep Page.State, not the
 // page, to resume later, from a handler that serves a page at a time or after
 // a restart; the state must come from the same statement and arguments. A
 // complete state returns an empty page, whose State is complete, without
@@ -380,8 +380,9 @@ func (q *Select[R]) RunPage(ctx context.Context, state cql.PageState, args ...cq
 // Prepared.Pages does, for a loop that works or checkpoints page by page; see
 // RunPage for the state. A prepared query prefetches the next page while the
 // loop body reads the current one, and an Unprepared query reads a page at a
-// time. Each page is closed when the loop body returns for it, and its State
-// stays available. A failure is yielded once, with a page whose State fetches
+// time, building its throwaway query again for each. Each page is closed when
+// the loop body returns for it, and its State stays available. A failure is
+// yielded once, with a page whose State fetches
 // the failed page again, and ends the iteration. A complete state yields no
 // page. Pages is safe for concurrent use; each loop is not.
 func (q *Select[R]) Pages(ctx context.Context, state cql.PageState, args ...cql.Value) iter.Seq2[Page[R], error] {
