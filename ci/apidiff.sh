@@ -47,6 +47,8 @@ neutral_link() {
 # so it is built with the module's toolchain: go run would otherwise pick the
 # oldest one golang.org/x/exp allows, which cannot type-check this module.
 apidiff() {
+	# The apidiff tag leaves out query_returns_method.go, which apidiff cannot load.
+	GOFLAGS="${GOFLAGS:+$GOFLAGS }-tags=apidiff" \
 	GOTOOLCHAIN="$(go env GOVERSION)" go run "golang.org/x/exp/cmd/apidiff@${APIDIFF_VERSION}" "$@"
 }
 
