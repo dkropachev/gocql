@@ -154,7 +154,7 @@ func ExampleQuery_Do() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if resp.Kind() == gocql.ResponseRows {
+	if resp.Kind() == gocql.RowsResponse {
 		for row, err := range resp.All() {
 			if err != nil {
 				log.Fatal(err)
@@ -164,37 +164,6 @@ func ExampleQuery_Do() {
 		}
 	} else {
 		resp.Close()
-	}
-}
-
-// ExampleSelectBuilder_Args1 types the arguments of a built query: Build checks
-// their count and types once, and the calls take them without cql.Value.
-func ExampleSelectBuilder_Args1() {
-	ctx := context.Background()
-	session := exampleQuerySession(ctx)
-	defer session.Close()
-	q := session.Query()
-
-	put, err := q.Insert("INSERT INTO example.users (id, name) VALUES (?, ?)").Args2[int32, string]().Build(ctx)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if _, err := put.Execute(ctx, 42, "Ada"); err != nil {
-		log.Fatal(err)
-	}
-	byID, err := q.Select("SELECT name FROM example.users WHERE id = ?").Args1[int32]().Returns[string]().Build(ctx)
-	if err != nil {
-		log.Fatal(err)
-	}
-	name, found, _, err := byID.One(ctx, 42)
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println(found, name)
-
-	var batch gocql.Batch
-	if err := put.AddTo(&batch, 43, "Grace"); err != nil {
-		log.Fatal(err)
 	}
 }
 

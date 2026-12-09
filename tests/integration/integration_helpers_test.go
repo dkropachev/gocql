@@ -311,13 +311,13 @@ func v2TabletsSupported(ctx context.Context, session *gocql.Session) (bool, erro
 func v2Exec(ctx context.Context, session *gocql.Session, stmt string, values ...cql.Value) (cql.Result, error) {
 	statement := cql.Statement[[]cql.Value, cql.EmptyRow]{CQL: stmt, Params: cql.DynamicParams}
 	if len(values) == 0 {
-		return session.UnpreparedExec(ctx, statement, values, execopt.CompiledOptions{})
+		return session.UnpreparedExec(ctx, statement, values, execopt.Defaults)
 	}
 	prepared, err := session.Prepare(ctx, statement)
 	if err != nil {
 		return cql.Result{}, err
 	}
-	return prepared.Exec(ctx, values, execopt.CompiledOptions{})
+	return prepared.Exec(ctx, values, execopt.Defaults)
 }
 
 // v2Query prepares stmt, because only prepared statements return a cursor.
@@ -327,7 +327,7 @@ func v2Query(ctx context.Context, session *gocql.Session, stmt string, values ..
 	if err != nil {
 		return gocql.Rows[cql.DynamicRow]{}, err
 	}
-	return prepared.Run(ctx, values, execopt.CompiledOptions{})
+	return prepared.Run(ctx, values, execopt.Defaults)
 }
 
 func v2ReadOne(ctx context.Context, session *gocql.Session, stmt string, values ...cql.Value) (cql.DynamicRow, error) {
@@ -342,7 +342,7 @@ func v2ReadOne(ctx context.Context, session *gocql.Session, stmt string, values 
 			}
 			row = r.Clone()
 			return nil
-		}, execopt.CompiledOptions{}); err != nil {
+		}, execopt.Defaults); err != nil {
 			return cql.DynamicRow{}, err
 		}
 		if count == 0 {

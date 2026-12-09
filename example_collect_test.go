@@ -37,7 +37,7 @@ func ExampleCollect() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	items, err := gocql.Collect(partition.All(ctx, 1, nil, execopt.CompiledOptions{}))
+	items, err := gocql.Collect(partition.All(ctx, 1, nil, execopt.Defaults))
 	if err != nil {
 		log.Fatal(err)
 	}

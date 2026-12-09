@@ -4,8 +4,6 @@
 package gocql
 
 import (
-	"errors"
-
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/execopt"
 	implBinding "github.com/scylladb/gocql/v2/internal/binding"
@@ -39,14 +37,6 @@ func internalOptions(o execopt.Options) (implSession.Options, error) {
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
 		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace, SessionHooks: o.SessionHooks, Now: o.Now,
 	}, nil
-}
-
-// tooManyStreamWorkerOptions is the error of a PreparedStream.Worker call
-// given more than one StreamOptions.
-//
-//go:noinline
-func tooManyStreamWorkerOptions() error {
-	return &cql.ValidationError{Field: "options", Err: errors.New("at most one StreamOptions")}
 }
 
 func internalStatement[P, R any](s cql.Statement[P, R]) implBinding.Statement[P, R] {

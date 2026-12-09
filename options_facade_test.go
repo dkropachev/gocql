@@ -83,7 +83,7 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 	if again := bound.Values(); again.CustomPayload[0].Key != "key" {
 		t.Fatal("Values exposed mutable bound storage")
 	}
-	if zero := (execopt.CompiledOptions{}).Values(); !reflect.DeepEqual(zero, execopt.Options{}) {
+	if zero := (execopt.Defaults).Values(); !reflect.DeepEqual(zero, execopt.Options{}) {
 		t.Fatalf("zero bound options do not return zero overrides: %+v", zero)
 	}
 }
@@ -206,7 +206,7 @@ func TestPreparedStreamWith(t *testing.T) {
 		t.Fatalf("With(a).With(b) defaults = %+v, want b's consistency and a's page size", got)
 	}
 	bad := ps.With(a).With(execopt.Options{PageSize: cql.Some(-1)})
-	_, err := bad.Worker()
+	_, err := bad.Worker(execopt.StreamOptions{})
 	// Worker sends nothing: the view's error is the bare ValidationError
 	// Err returns, not an ExecutionError around it.
 	if _, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
@@ -218,7 +218,7 @@ func TestPreparedStreamWith(t *testing.T) {
 	if !isValidationField(err, "PageSize") {
 		t.Fatalf("Worker of a stream view with a negative page size = %v, want a ValidationError of PageSize", err)
 	}
-	if _, again := bad.With(b).Worker(); !errors.Is(again, err) {
+	if _, again := bad.With(b).Worker(execopt.StreamOptions{}); !errors.Is(again, err) {
 		t.Fatalf("With on a broken stream view dropped its error: %v", again)
 	}
 }

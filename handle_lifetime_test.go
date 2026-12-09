@@ -207,7 +207,7 @@ func TestHandleLifetimes(t *testing.T) {
 		if _, err := q.Exec(f.ctx, gridKey); !errors.Is(err, cqlerr.ErrClosed) {
 			t.Errorf("Worker.Exec after Session.Close returned %v, want cqlerr.ErrClosed", err)
 		}
-		if _, err := f.p.Exec(f.ctx, gridKey, execopt.CompiledOptions{}); !errors.Is(err, cqlerr.ErrClosed) {
+		if _, err := f.p.Exec(f.ctx, gridKey, execopt.Defaults); !errors.Is(err, cqlerr.ErrClosed) {
 			t.Errorf("Prepared.Exec after Session.Close returned %v, want cqlerr.ErrClosed", err)
 		}
 		if _, err := f.s.Prepare(f.ctx, gridSelect()); !errors.Is(err, cqlerr.ErrClosed) {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/execopt"
+	implBinding "github.com/scylladb/gocql/v2/internal/binding"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 )
 
@@ -62,7 +63,7 @@ func (q *Write) batchInfo() (*Session, bool, bool) {
 	if q == nil {
 		return nil, false, false
 	}
-	return q.eng.session, false, q.eng.stmt.CounterUpdate
+	return q.eng.session, false, implBinding.FromPublic(&q.eng.stmt).CounterUpdate
 }
 
 func (q *Write) addMember(b *Batch, args []cql.Value) error {

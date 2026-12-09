@@ -52,7 +52,7 @@ func run(ctx context.Context, hosts []string) error {
 		"CREATE KEYSPACE IF NOT EXISTS quickstart WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}",
 		"CREATE TABLE IF NOT EXISTS quickstart.users (id int PRIMARY KEY, name text, email text)",
 	} {
-		if _, err := session.UnpreparedCommand(ctx, ddl, execopt.CompiledOptions{}); err != nil {
+		if _, err := session.UnpreparedCommand(ctx, ddl, execopt.Defaults); err != nil {
 			return err
 		}
 	}
@@ -63,7 +63,7 @@ func run(ctx context.Context, hosts []string) error {
 		return err
 	}
 	for _, u := range []User{{ID: 1, Name: "Ada", Email: "ada@example.com"}, {ID: 2, Name: "Grace", Email: "grace@example.com"}} {
-		if _, err := insert.Exec(ctx, u, execopt.CompiledOptions{}); err != nil {
+		if _, err := insert.Exec(ctx, u, execopt.Defaults); err != nil {
 			return err
 		}
 	}
@@ -74,7 +74,7 @@ func run(ctx context.Context, hosts []string) error {
 		return err
 	}
 	var user User
-	found, _, err := byID.One(ctx, 1, &user, execopt.CompiledOptions{})
+	found, _, err := byID.One(ctx, 1, &user, execopt.Defaults)
 	if err != nil {
 		return err
 	}
@@ -88,10 +88,10 @@ func run(ctx context.Context, hosts []string) error {
 	if _, err := all.Each(ctx, cql.NoParams, &user, func(u *User) error {
 		fmt.Println("each:", *u)
 		return nil
-	}, execopt.CompiledOptions{}); err != nil {
+	}, execopt.Defaults); err != nil {
 		return err
 	}
-	for u, err := range all.All(ctx, cql.NoParams, &user, execopt.CompiledOptions{}) {
+	for u, err := range all.All(ctx, cql.NoParams, &user, execopt.Defaults) {
 		if err != nil {
 			return err
 		}

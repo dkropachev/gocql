@@ -56,7 +56,8 @@ import (
 // response. A counter update left undeclared is not recognized.
 //
 // Arguments are the cql.Value of each bind marker, in order. A query has no
-// per-call options and no typed argument lists yet.
+// per-call options and no typed argument lists: a statement that wants typed
+// parameters goes through Session.Prepare with cql.ParamsOf.
 
 // Query is the entry point to building queries from CQL text; see
 // Session.Query. The zero Query has no session, and every Build of it fails
@@ -527,11 +528,11 @@ func (q *Write) Execute(ctx context.Context, args ...cql.Value) (cql.Result, err
 	return engineExec(ctx, &q.eng, args)
 }
 
-// AddTo adds the write with args to b as a member. A counter update belongs
+// AddTo adds the write with args to batch as a member. A counter update belongs
 // in a batch of kind cql.CounterBatch, and any other write in a logged or
 // unlogged one; Batch.Exec checks the members against the kind.
-func (q *Write) AddTo(b *Batch, args ...cql.Value) error {
-	return engineAddTo(&q.eng, b, args)
+func (q *Write) AddTo(batch *Batch, args ...cql.Value) error {
+	return engineAddTo(&q.eng, batch, args)
 }
 
 // ---------------------------------------------------------------- returns applied
@@ -594,11 +595,11 @@ func (q *WriteReturning[R]) Execute(ctx context.Context, args ...cql.Value) (cql
 	return engineCAS(ctx, &q.eng, args)
 }
 
-// AddTo adds the statement with args to b as a member; any conditional member
+// AddTo adds the statement with args to batch as a member; any conditional member
 // makes the batch conditional, which Batch.Apply and Batch.RunConditional send.
 // A batch reports one [applied] for all its members, not one for each.
-func (q *WriteReturning[R]) AddTo(b *Batch, args ...cql.Value) error {
-	return engineAddTo(&q.eng, b, args)
+func (q *WriteReturning[R]) AddTo(batch *Batch, args ...cql.Value) error {
+	return engineAddTo(&q.eng, batch, args)
 }
 
 // ---------------------------------------------------------------- schema
@@ -829,7 +830,7 @@ func (q *Raw) Execute(ctx context.Context, args ...cql.Value) (Response, error) 
 		}
 		return Response{rows: Rows[cql.DynamicRow](rows), release: release}, nil
 	default:
-		rows, err := e.prepared.Run(ctx, args, execopt.CompiledOptions{})
+		rows, err := e.prepared.Run(ctx, args, execopt.Defaults)
 		if err != nil {
 			rows.Close()
 			return Response{}, err
@@ -855,21 +856,21 @@ type ResponseKind uint8
 // Response kinds, taken from the response: a statement whose result has
 // columns returned rows.
 const (
-	// ResponseVoid is a response with no rows: a write, or DDL. A schema
+	// VoidResponse is a response with no rows: a write, or DDL. A schema
 	// change is void here, as the response carries it to the driver, which
 	// has already waited for schema agreement when configured to.
-	ResponseVoid ResponseKind = iota
-	// ResponseRows is a response whose result has columns, though it may
+	VoidResponse ResponseKind = iota
+	// RowsResponse is a response whose result has columns, though it may
 	// hold no row.
-	ResponseRows
+	RowsResponse
 )
 
 // String returns the kind name.
 func (k ResponseKind) String() string {
 	switch k {
-	case ResponseVoid:
+	case VoidResponse:
 		return "void"
-	case ResponseRows:
+	case RowsResponse:
 		return "rows"
 	default:
 		return fmt.Sprintf("ResponseKind(%d)", uint8(k))
@@ -887,13 +888,13 @@ type Response struct {
 	rows    Rows[cql.DynamicRow]
 }
 
-// Kind reports what the response carries: ResponseRows when its result has
-// columns, else ResponseVoid.
+// Kind reports what the response carries: RowsResponse when its result has
+// columns, else VoidResponse.
 func (r Response) Kind() ResponseKind {
 	if r.rows.Columns().Len() != 0 {
-		return ResponseRows
+		return RowsResponse
 	}
-	return ResponseVoid
+	return VoidResponse
 }
 
 // Columns returns the result's columns, empty for a void response.

@@ -186,9 +186,9 @@ func TestFailedCallHandles(t *testing.T) {
 			t.Fatalf("%s: Result %+v, want the error's %+v", name, page.Result(), failure.Result)
 		}
 	}
-	rows, err := f.p.Run(f.ctx, gridKey, execopt.CompiledOptions{})
+	rows, err := f.p.Run(f.ctx, gridKey, execopt.Defaults)
 	checkRows("Run", rows, err, cql.PageState{})
-	rows, err = f.p.RunFrom(f.ctx, gridKey, at3, execopt.CompiledOptions{})
+	rows, err = f.p.RunFrom(f.ctx, gridKey, at3, execopt.Defaults)
 	checkRows("RunFrom", rows, err, at3)
 	rows, err = w.Run(f.ctx, gridKey)
 	checkRows("Worker.Run", rows, err, cql.PageState{})
@@ -208,7 +208,7 @@ func TestFailedCallHandles(t *testing.T) {
 		if attempt > 2 {
 			t.Fatal("the scan did not finish")
 		}
-		rows, err := f.p.RunFrom(f.ctx, gridKey, state, execopt.CompiledOptions{})
+		rows, err := f.p.RunFrom(f.ctx, gridKey, state, execopt.Defaults)
 		if err == nil {
 			for row, rerr := range rows.All(nil) {
 				if rerr != nil {

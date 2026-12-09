@@ -171,7 +171,7 @@ insert, err := session.Prepare(ctx, cql.Write(
 if err != nil {
     return err
 }
-_, err = insert.Exec(ctx, cql.Pair[User, int32]{First: user, Second: 3600}, execopt.CompiledOptions{})
+_, err = insert.Exec(ctx, cql.Pair[User, int32]{First: user, Second: 3600}, execopt.Defaults)
 ```
 
 A marker no field maps fails `Prepare` with an error that names these
@@ -380,49 +380,38 @@ declaration said. A counter update left undeclared is not recognized. The
 driver does not scan for an `IF` and does not prepare an unprepared statement
 to find out.
 
-Arguments are `cql.Value`, one for each bind marker in order, until `Args`
-types them (next section). This version has no per-call options (use
-`session.Prepare` with `Prepared.With` for those) and no struct rows.
+Arguments are `cql.Value`, one for each bind marker in order. This version has
+no per-call options (use `session.Prepare` with `Prepared.With` for those) and no
+struct rows.
 
-### Typed arguments
+### Performance: prefer a struct for a hot statement
 
-`Args1[A]()` to `Args4[A, B, C, D]()` declare that the statement takes that many
-positional arguments of those Go types, one for each bind marker in order. The
-built query's verbs then take them as typed parameters, with no `cql.Value` and
-no boxing:
+A built query is the convenient form for text you have in hand, and its
+`cql.Value` arguments are boxed on every call. For a statement that runs often,
+prepare it with a struct and call the `Prepared` handle instead:
 
 ```go
-q := session.Query()
-var batch gocql.Batch
+type newUser struct {
+	ID   int32  `cql:"id"`
+	Name string `cql:"name"`
+}
 
-put, err := q.Insert("INSERT INTO example.users (id, name) VALUES (?, ?)").Args2[int32, string]().Build(ctx)
-res, err := put.Execute(ctx, 42, "Ada")
-
-byID, err := q.Select("SELECT name FROM example.users WHERE id = ?").Args1[int32]().Returns[string]().Build(ctx)
-name, found, res, err := byID.One(ctx, 42)
-
-err = put.AddTo(&batch, 43, "Grace") // into a gocql.Batch
+put, err := session.Prepare(ctx, cql.Write(
+	"INSERT INTO example.users (id, name) VALUES (?, ?)", cql.ParamsOf[newUser]()))
+res, err := put.Exec(ctx, newUser{ID: 42, Name: "Ada"}, execopt.Defaults)
 ```
 
-`Args` is on every data builder (`Select`, `Insert`, `Update`, `Delete`,
-`ReturnsApplied[R]()` and `AsCounterUpdate()`), and `Returns` and `Args` can come in
-either order. Build is where it is checked, once, so a mistake fails before
-anything is sent:
+`cql.ParamsOf` reflects the struct once, when the statement is prepared, and
+every call then encodes the fields without boxing and without a limit on how
+many markers there are. On the driver's in-memory benchmark, a prepared
+two-marker insert takes about 5 allocations and 200 B a call through a struct,
+against about 8 and 830 B through `cql.Value` arguments. The time per call is
+within a few percent, so against a real network the gain is less garbage, not
+lower latency. `Prepared` also has `Each`, `RunPage` and `Pages`, and `With`
+for per-call defaults, which a built query does not.
 
-- A prepared query's bind markers must be as many as the arguments, and each
-  Go type must encode into its marker's CQL type, as `cql.OneParamOf` does. A
-  wrong count fails with the number the server reports and the `Args` that
-  matches it.
-- An unprepared query sends the types of its arguments, so each type must have
-  a default CQL type. Go `int` has none: use `int32` or `int64`.
-
-Four is the limit. A statement with more markers keeps the `cql.Value`
-arguments, or goes through `session.Prepare` with a struct. The wire bytes are
-those of the untyped query with the same values, and a typed call allocates no
-more than the untyped one (`TestArgsWireEqualsUntyped`, `TestArgsAllocs`). The
-code for the four arities is generated: `go generate .` rewrites
-`query_args_gen.go` from `internal/gen/queryargs`, and `TestArgsGeneratedUpToDate`
-fails when it is stale.
+Use a built query for DDL, one-off statements and text typed by a user, and a
+`Prepared` struct for the statements on your request path.
 
 ## Workers
 

@@ -131,7 +131,7 @@ func use(*string) {}
 -->
 ```go
 for !state.Complete() {
-	rows, err := prepared.RunFrom(ctx, parameters, state, execopt.CompiledOptions{})
+	rows, err := prepared.RunFrom(ctx, parameters, state, execopt.Defaults)
 	if err == nil {
 		for row, rerr := range rows.All(nil) {
 			if rerr != nil {

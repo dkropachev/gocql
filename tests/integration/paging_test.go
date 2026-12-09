@@ -288,7 +288,7 @@ func TestPaging(t *testing.T) {
 		keyspace := testKeyspaceName(t, fmt.Sprintf("%x", time.Now().UnixNano()))
 		runDDL := func(stmt string) {
 			t.Helper()
-			if _, err := s.UnpreparedCommand(ctx, stmt, execopt.CompiledOptions{}); err != nil {
+			if _, err := s.UnpreparedCommand(ctx, stmt, execopt.Defaults); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -296,7 +296,7 @@ func TestPaging(t *testing.T) {
 		defer func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 			defer stop()
-			_, err := s.UnpreparedCommand(cleanup, "DROP KEYSPACE "+keyspace, execopt.CompiledOptions{})
+			_, err := s.UnpreparedCommand(cleanup, "DROP KEYSPACE "+keyspace, execopt.Defaults)
 			if err != nil {
 				t.Error("unique keyspace cleanup", err)
 			}
@@ -313,7 +313,7 @@ func TestPaging(t *testing.T) {
 		payload := bytes.Repeat([]byte("segment-crossing"), 30000)
 		textPayload := strings.Repeat("stream-🙂-", 24000)
 		for i := 0; i < 5; i++ {
-			if _, err := prepared.Exec(ctx, input{int32(i), payload, [][]byte{[]byte("nested"), []byte("storage")}, textPayload}, execopt.CompiledOptions{}); err != nil {
+			if _, err := prepared.Exec(ctx, input{int32(i), payload, [][]byte{[]byte("nested"), []byte("storage")}, textPayload}, execopt.Defaults); err != nil {
 				t.Fatal(err)
 			}
 		}

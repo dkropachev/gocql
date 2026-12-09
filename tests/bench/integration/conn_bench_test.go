@@ -63,7 +63,7 @@ func BenchmarkConn(b *testing.B) {
 			// Routing encodes the parameter and computes the token without
 			// executing the statement.
 			for i := uint64(0); pb.Next(); i++ {
-				info, err := prepared.Routing(int32(i*worker), execopt.CompiledOptions{})
+				info, err := prepared.Routing(int32(i*worker), execopt.Defaults)
 				if err != nil {
 					b.Error(err)
 					return

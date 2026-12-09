@@ -44,7 +44,7 @@ func TestPageStateResumesOnAnotherSession(t *testing.T) {
 			defer w.Close()
 			page, err = w.RunPage(ctx, gridKey, state)
 		} else {
-			page, err = p.RunPage(ctx, gridKey, state, execopt.CompiledOptions{})
+			page, err = p.RunPage(ctx, gridKey, state, execopt.Defaults)
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -123,13 +123,13 @@ func TestCompletePageStateChecks(t *testing.T) {
 
 	page, err := w.RunPage(cancelled, gridKey, done)
 	check("Worker, cancelled ctx", page, err, context.Canceled)
-	page, err = p.RunPage(cancelled, gridKey, done, execopt.CompiledOptions{})
+	page, err = p.RunPage(cancelled, gridKey, done, execopt.Defaults)
 	check("Prepared, cancelled ctx", page, err, context.Canceled)
 	var nilCtx context.Context
 	if page, err = w.RunPage(nilCtx, gridKey, done); err == nil || page.Err() != err || !page.State().Complete() {
 		t.Errorf("Worker, nil ctx: RunPage returned %v, %v; want an error", page, err)
 	}
-	if page, err = p.RunPage(nilCtx, gridKey, done, execopt.CompiledOptions{}); err == nil || page.Err() != err || !page.State().Complete() {
+	if page, err = p.RunPage(nilCtx, gridKey, done, execopt.Defaults); err == nil || page.Err() != err || !page.State().Complete() {
 		t.Errorf("Prepared, nil ctx: RunPage returned %v, %v; want an error", page, err)
 	}
 
@@ -154,7 +154,7 @@ func TestCompletePageStateChecks(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	page, err = p.RunPage(ctx, gridKey, done, execopt.CompiledOptions{})
+	page, err = p.RunPage(ctx, gridKey, done, execopt.Defaults)
 	check("Prepared, closed session", page, err, cqlerr.ErrClosed)
 }
 

@@ -34,7 +34,7 @@ func isDescribeKeyspaceSupported(t *testing.T, s *gocql.Session) bool {
 	t.Helper()
 
 	var row cql.DynamicRow
-	_, err := s.UnpreparedEach(context.Background(), cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: `DESCRIBE KEYSPACE system WITH INTERNALS`, Rows: cql.DynamicRows}, cql.EmptyParams{}, &row, func(*cql.DynamicRow) error { return nil }, execopt.CompiledOptions{})
+	_, err := s.UnpreparedEach(context.Background(), cql.Statement[cql.EmptyParams, cql.DynamicRow]{CQL: `DESCRIBE KEYSPACE system WITH INTERNALS`, Rows: cql.DynamicRows}, cql.EmptyParams{}, &row, func(*cql.DynamicRow) error { return nil }, execopt.Defaults)
 	if err != nil {
 		if server, ok := errors.AsType[cqlerr.ServerError](err); ok && server.Code() == cqlerr.CodeSyntax {
 			// DESCRIBE KEYSPACE is not supported on older versions of Cassandra and Scylla

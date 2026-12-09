@@ -96,7 +96,7 @@ const (
 
 // memberCounterOf returns what statement, a batch member with bind markers
 // columns, tells of whether it updates a counter: declaredCounter, the
-// member's cql.Statement.CounterUpdate, or a counter column among its bind
+// member's cql.Statement.WithCounterUpdate, or a counter column among its bind
 // markers, which a statement executed without preparation lacks.
 func memberCounterOf(statement string, columns cql.Columns, declaredCounter bool) memberCounter {
 	switch {

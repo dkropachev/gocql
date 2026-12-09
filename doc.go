@@ -40,7 +40,7 @@
 //		return err
 //	}
 //	var name string
-//	found, _, err := byID.One(ctx, 42, &name, execopt.CompiledOptions{})
+//	found, _, err := byID.One(ctx, 42, &name, execopt.Defaults)
 //	if err != nil {
 //		return err
 //	}

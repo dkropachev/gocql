@@ -73,7 +73,7 @@ func ExampleBatch_Exec() {
 			log.Fatal(err)
 		}
 	}
-	if _, err := batch.Exec(ctx, execopt.CompiledOptions{}); err != nil {
+	if _, err := batch.Exec(ctx, execopt.Defaults); err != nil {
 		log.Fatal(err)
 	}
 	var row item
@@ -81,7 +81,7 @@ func ExampleBatch_Exec() {
 	_, err = session.UnpreparedEach(ctx, selectAll, cql.NoParams, &row, func(v *item) error {
 		fmt.Println(v.PK, v.CK, v.Description)
 		return nil
-	}, execopt.CompiledOptions{})
+	}, execopt.Defaults)
 	if err != nil {
 		log.Fatal(err)
 	}

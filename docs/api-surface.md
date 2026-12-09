@@ -85,10 +85,10 @@ takes no options.
   (`p.With(options).Worker()`), or the session defaults; `Worker` takes no
   arguments and its methods take no options. A stream worker's overrides
   are the defaults of `PreparedStream.With`.
-- Shared: each call ends in `options execopt.CompiledOptions`, one
-  parameter whose zero value uses the session defaults (`p.Exec(ctx, v,
-  execopt.CompiledOptions{})`), so a second set of options cannot be passed
-  and there is no runtime check for it. The type is
+- Shared: each call ends in a required `options execopt.CompiledOptions`;
+  `execopt.Defaults`, the zero value, uses the session defaults
+  (`p.Exec(ctx, v, execopt.Defaults)`), so there is no optional-argument
+  count to check at run time. The type is
   `execopt.CompiledOptions`, not `execopt.Options`, because the shared form is the hot path:
   validation, payload copying and default resolution happen once at setup,
   and each call passes a pointer to the frozen result. `Prepared.With`
@@ -317,12 +317,9 @@ declaration against the server and compiles its defaults. The built query's own
 verbs, `Select.One`, `All` and `Status`, `Write.Execute`, `WriteReturning.Execute`,
 `Schema.Execute`, `Describe.One` and `All`, `Raw.Execute` and
 `Query.Do`, run on the prepared statement, or throwaway with `Unprepared`; they
-take `cql.Value` arguments, or, after `Args1` to `Args4`, typed ones (the
-`Select1` to `WriteReturning4` types, generated into `query_args_gen.go`: they
-encode through `cql.PairParams` on the caller's stack and check their count and
-types at Build), and no per-call options in this version, and use the
-grid's rows underneath. `UpdateBuilder.AsCounterUpdate` declares a counter
-update (`cql.Statement.CounterUpdate`), which an unprepared statement needs, as
+take `cql.Value` arguments, with no typed argument lists and no per-call
+options in this version, and use the grid's rows underneath. `UpdateBuilder.AsCounterUpdate` declares a counter
+update (`cql.Statement.WithCounterUpdate`), which an unprepared statement needs, as
 it has no counter column to show it. The write builders' `ReturnsApplied[R]`
 declares a lightweight transaction that returns its `[applied]` row, with the
 existing row decoded into `R`; a plain `Write` has no `[applied]` API at all. `Query.Batch` takes built writes as members (`BatchMember`): `Build` gives a `WriteBatch` whose `Execute` returns a `cql.Result`, and `ReturnsApplied[R]` first gives a `BatchReturning[R]` whose `Execute` returns `CASBatchRows[R]`, with the server-neutral checks at Build (conditional member and `ReturnsApplied` agree, counter updates are not mixed) and the server's own error for what the servers disagree on. A builder's `Options` and `PageSize` are

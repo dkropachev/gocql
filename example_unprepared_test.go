@@ -32,7 +32,7 @@ func ExampleSession_UnpreparedOne() {
 	byName := cql.Select("SELECT replication FROM system_schema.keyspaces WHERE keyspace_name = ?",
 		cql.OneParamOf[string](), cql.OneColumnOf[map[string]string]())
 	var replication map[string]string
-	found, _, err := session.UnpreparedOne(ctx, byName, "system", &replication, execopt.CompiledOptions{})
+	found, _, err := session.UnpreparedOne(ctx, byName, "system", &replication, execopt.Defaults)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func ExampleSession_UnpreparedCommand() {
 	}
 	defer session.Close()
 	// An occasional command needs no preparation, parameters or worker to close.
-	_, err = session.UnpreparedCommand(ctx, "CREATE KEYSPACE IF NOT EXISTS app WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}", execopt.CompiledOptions{})
+	_, err = session.UnpreparedCommand(ctx, "CREATE KEYSPACE IF NOT EXISTS app WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}", execopt.Defaults)
 	if err != nil {
 		log.Fatal(err)
 	}

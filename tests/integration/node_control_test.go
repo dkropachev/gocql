@@ -44,7 +44,7 @@ func TestRunStreamCoordinatorStop(t *testing.T) {
 	defer s.Close()
 	runDDL := func(stmt string) {
 		t.Helper()
-		if err := resendOnGroup0Conflict(ctx, func() error { _, err := s.UnpreparedCommand(ctx, stmt, execopt.CompiledOptions{}); return err }); err != nil {
+		if err := resendOnGroup0Conflict(ctx, func() error { _, err := s.UnpreparedCommand(ctx, stmt, execopt.Defaults); return err }); err != nil {
 			t.Fatal(stmt, err)
 		}
 	}

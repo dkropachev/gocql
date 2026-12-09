@@ -35,13 +35,14 @@ import (
 // The new R of a nil dst has its borrowed fields detached; it costs
 // allocations that a reused dst avoids.
 //
-// Each call ends in options execopt.CompiledOptions. The variadic is Go's
-// form of an optional parameter: omit it for the session defaults, as in
-// p.Exec(ctx, v), or for the defaults of a view made by With, or pass
-// exactly one value; a second fails the call with a cql.ValidationError
-// whose Field is "options", inside a cqlerr.ExecutionError reporting
-// NotExecuted for the calls that execute, as every refusal before sending
-// is, and bare from Routing, which sends nothing. The
+// Each call ends in options execopt.CompiledOptions, a required parameter:
+// pass execopt.Defaults for the session defaults, as in
+// p.Exec(ctx, v, execopt.Defaults), or for the defaults of a view made by With,
+// or pass the result of Session.CompileOptions for a call that changes a
+// setting. Options of another session fail the call with a
+// cql.ValidationError whose Field is "options", inside a cqlerr.ExecutionError
+// reporting NotExecuted for the calls that execute, as every refusal before
+// sending is, and bare from Routing, which sends nothing. The
 // options are execopt.CompiledOptions rather than execopt.Options because these
 // calls are the hot path: Session.CompileOptions validates, copies and
 // resolves the settings once at setup, and each call only passes the frozen

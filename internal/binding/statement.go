@@ -75,7 +75,7 @@ type Statement[P, R any] struct {
 	BindMarkers cql.Columns
 	Kind        cql.StatementKind
 	Idempotent  bool
-	// CounterUpdate declares a counter update (cql.Statement.CounterUpdate).
+	// CounterUpdate declares a counter update (cql.Statement.WithCounterUpdate).
 	CounterUpdate bool
 	// SelectBuilt marks a statement cql.Select built; ValidateStatement
 	// rejects one that is not a SELECT.
@@ -92,23 +92,23 @@ type publicStatement[P, R any] struct {
 	Params        cql.ParamEncoder[P]
 	Rows          cql.RowDecoder[R]
 	BindMarkers   cql.Columns
-	Kind          cql.StatementKind
 	Idempotent    bool
-	CounterUpdate bool
 	selectBuilt   bool
+	kind          cql.StatementKind
 	declared      bool
+	counterUpdate bool
 }
 
 // FromPublic returns the engine's form of the public statement s.
 func FromPublic[P, R any](s *cql.Statement[P, R]) Statement[P, R] {
 	m := link.Mirror[publicStatement[P, R]](s)
-	return Statement[P, R]{CQL: m.CQL, Params: m.Params, Rows: m.Rows, BindMarkers: m.BindMarkers, Idempotent: m.Idempotent, CounterUpdate: m.CounterUpdate, SelectBuilt: m.selectBuilt, Kind: m.Kind, Declared: m.declared}
+	return Statement[P, R]{CQL: m.CQL, Params: m.Params, Rows: m.Rows, BindMarkers: m.BindMarkers, Idempotent: m.Idempotent, CounterUpdate: m.counterUpdate, SelectBuilt: m.selectBuilt, Kind: m.kind, Declared: m.declared}
 }
 
 // ToPublic returns the public form of s, the inverse of FromPublic.
 func ToPublic[P, R any](s *Statement[P, R]) cql.Statement[P, R] {
 	var out cql.Statement[P, R]
-	*link.Mirror[publicStatement[P, R]](&out) = publicStatement[P, R]{CQL: s.CQL, Params: s.Params, Rows: s.Rows, BindMarkers: s.BindMarkers, Kind: s.Kind, Idempotent: s.Idempotent, CounterUpdate: s.CounterUpdate, selectBuilt: s.SelectBuilt, declared: s.Declared}
+	*link.Mirror[publicStatement[P, R]](&out) = publicStatement[P, R]{CQL: s.CQL, Params: s.Params, Rows: s.Rows, BindMarkers: s.BindMarkers, Idempotent: s.Idempotent, selectBuilt: s.SelectBuilt, kind: s.Kind, declared: s.Declared, counterUpdate: s.CounterUpdate}
 	return out
 }
 

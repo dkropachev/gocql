@@ -200,7 +200,7 @@ func (a *v2Adapter) Case(name string, id, n int) (op, error) {
 		return func(ctx context.Context, seq uint64) error {
 			k := pointKey(seq)
 			c.check.reset(false, k, 0)
-			found, _, err := a.s.UnpreparedOne(ctx, statement, k, &c.out, execopt.CompiledOptions{})
+			found, _, err := a.s.UnpreparedOne(ctx, statement, k, &c.out, execopt.Defaults)
 			return c.found(found, err)
 		}, nil
 	case "C1":
@@ -285,7 +285,7 @@ func (a *v2Adapter) Case(name string, id, n int) (op, error) {
 				}
 			}
 			batch.Kind = kind
-			_, err := batch.Exec(ctx, execopt.CompiledOptions{})
+			_, err := batch.Exec(ctx, execopt.Defaults)
 			return err
 		}, nil
 	case "F1":
@@ -346,7 +346,7 @@ func (c *v2Case) preparedOne(p *g.Prepared[int32, row]) op {
 	return func(ctx context.Context, seq uint64) error {
 		k := pointKey(seq)
 		c.check.reset(false, k, 0)
-		found, _, err := p.One(ctx, k, &c.out, execopt.CompiledOptions{})
+		found, _, err := p.One(ctx, k, &c.out, execopt.Defaults)
 		return c.found(found, err)
 	}
 }
@@ -381,7 +381,7 @@ func (c *v2Case) lwt(id, n int) (op, error) {
 	var keys, values [lwtKeysPerWorker]int32
 	for j := range keys {
 		keys[j] = int32(id + n*j)
-		found, _, err := read.One(ctx, keys[j], &values[j], execopt.CompiledOptions{})
+		found, _, err := read.One(ctx, keys[j], &values[j], execopt.Defaults)
 		if err != nil {
 			return nil, err
 		}

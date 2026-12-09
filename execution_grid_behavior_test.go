@@ -208,7 +208,7 @@ func gridQuery[R any](ctx context.Context, s *Session, statement cql.Statement[i
 func gridShared[R any](ctx context.Context, s *Session, statement cql.Statement[int32, R], options execopt.Options) (*Prepared[int32, R], execopt.CompiledOptions, error) {
 	p, err := s.Prepare(ctx, statement)
 	if err != nil {
-		return nil, execopt.CompiledOptions{}, err
+		return nil, execopt.Defaults, err
 	}
 	o, err := s.CompileOptions(options)
 	return p, o, err

@@ -30,7 +30,7 @@ import (
 // them. It sends nothing.
 func TestPreparedRouting(t *testing.T) {
 	f := newLifetimeFixture(t)
-	info, err := f.p.Routing(gridKey, execopt.CompiledOptions{})
+	info, err := f.p.Routing(gridKey, execopt.Defaults)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,13 +72,13 @@ func TestPreparedRouting(t *testing.T) {
 	if info, err := f.p.Routing(gridKey, serial); err != nil || info.StatementKind != cql.OrdinaryStatement || !info.Consistency.IsSerial() {
 		t.Fatalf("Routing of a SERIAL read = %+v, %v; want an ordinary statement at SERIAL", info, err)
 	}
-	if _, err := new(Prepared[int32, []byte]).Routing(gridKey, execopt.CompiledOptions{}); !errors.As(err, new(*cql.ValidationError)) {
+	if _, err := new(Prepared[int32, []byte]).Routing(gridKey, execopt.Defaults); !errors.As(err, new(*cql.ValidationError)) {
 		t.Fatalf("zero Prepared.Routing = %v, want a cql.ValidationError", err)
 	}
 	if err := f.s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.p.Routing(gridKey, execopt.CompiledOptions{}); !errors.Is(err, cqlerr.ErrClosed) {
+	if _, err := f.p.Routing(gridKey, execopt.Defaults); !errors.Is(err, cqlerr.ErrClosed) {
 		t.Fatalf("Routing after Session.Close = %v, want cqlerr.ErrClosed", err)
 	}
 }
@@ -88,11 +88,11 @@ func TestPreparedRouting(t *testing.T) {
 // view's defaults, and returns its errors bare: it sends nothing.
 func TestPreparedStreamRouting(t *testing.T) {
 	f := newLifetimeFixture(t)
-	want, err := f.p.Routing(gridKey, execopt.CompiledOptions{})
+	want, err := f.p.Routing(gridKey, execopt.Defaults)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.ps.Routing(gridKey, execopt.CompiledOptions{})
+	got, err := f.ps.Routing(gridKey, execopt.Defaults)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,18 +122,18 @@ func TestPreparedStreamRouting(t *testing.T) {
 			t.Errorf("%s of another session: %v is an ExecutionError, but Routing sends nothing", name, err)
 		}
 	}
-	if _, err := f.ps.With(quorum).With(execopt.Options{PageSize: cql.Some(-1)}).Routing(gridKey, execopt.CompiledOptions{}); !isValidationField(err, "PageSize") {
+	if _, err := f.ps.With(quorum).With(execopt.Options{PageSize: cql.Some(-1)}).Routing(gridKey, execopt.Defaults); !isValidationField(err, "PageSize") {
 		t.Errorf("Routing of a stream view With could not compile = %v, want a ValidationError of PageSize", err)
 	} else if _, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
 		t.Errorf("Routing of a stream view With could not compile = %v is an ExecutionError, but Routing sends nothing", err)
 	}
-	if _, err := new(PreparedStream[int32, []byte]).Routing(gridKey, execopt.CompiledOptions{}); !errors.As(err, new(*cql.ValidationError)) {
+	if _, err := new(PreparedStream[int32, []byte]).Routing(gridKey, execopt.Defaults); !errors.As(err, new(*cql.ValidationError)) {
 		t.Fatalf("zero PreparedStream.Routing = %v, want a cql.ValidationError", err)
 	}
 	if err := f.s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.ps.Routing(gridKey, execopt.CompiledOptions{}); !errors.Is(err, cqlerr.ErrClosed) {
+	if _, err := f.ps.Routing(gridKey, execopt.Defaults); !errors.Is(err, cqlerr.ErrClosed) {
 		t.Fatalf("Routing after Session.Close = %v, want cqlerr.ErrClosed", err)
 	}
 }
@@ -143,7 +143,7 @@ func TestPreparedStreamRouting(t *testing.T) {
 // default, a view's, then the call's, and a pinned host alone.
 func TestPreparedPlan(t *testing.T) {
 	f := newLifetimeFixture(t)
-	info, err := f.p.Routing(gridKey, execopt.CompiledOptions{})
+	info, err := f.p.Routing(gridKey, execopt.Defaults)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestPreparedPlan(t *testing.T) {
 		"Prepared":       func(o execopt.CompiledOptions) ([]metadata.Route, error) { return f.p.Plan(gridKey, o) },
 		"PreparedStream": func(o execopt.CompiledOptions) ([]metadata.Route, error) { return f.ps.Plan(gridKey, o) },
 	} {
-		got, err := plan(execopt.CompiledOptions{})
+		got, err := plan(execopt.Defaults)
 		if err != nil || !slices.Equal(ids(got), ids(want)) {
 			t.Errorf("%s.Plan = %v, %v; want the default policy's %v", name, got, err, want)
 		}
@@ -175,22 +175,22 @@ func TestPreparedPlan(t *testing.T) {
 	// A view's policy, and over it the call's, decide the routes.
 	none := execopt.Options{RoutingPolicy: routing.PlanFunc(func(routing.Info, *metadata.Snapshot) routing.Plan { return routing.PlanOf() })}
 	builtin := f.s.MustCompileOptions(execopt.Options{RoutingPolicy: routing.NewPolicy(routing.Options{})})
-	if got, err := f.p.With(none).Plan(gridKey, execopt.CompiledOptions{}); err != nil || len(got) != 0 {
+	if got, err := f.p.With(none).Plan(gridKey, execopt.Defaults); err != nil || len(got) != 0 {
 		t.Errorf("Plan of a view routing nowhere = %v, %v; want no routes", got, err)
 	}
 	if got, err := f.p.With(none).Plan(gridKey, builtin); err != nil || len(got) == 0 {
 		t.Errorf("Plan of a call's policy over the view's = %v, %v; want routes", got, err)
 	}
-	if got, err := f.ps.With(none).Plan(gridKey, execopt.CompiledOptions{}); err != nil || len(got) != 0 {
+	if got, err := f.ps.With(none).Plan(gridKey, execopt.Defaults); err != nil || len(got) != 0 {
 		t.Errorf("PreparedStream.Plan of a view routing nowhere = %v, %v; want no routes", got, err)
 	}
-	if _, err := new(PreparedStream[int32, []byte]).Plan(gridKey, execopt.CompiledOptions{}); !errors.As(err, new(*cql.ValidationError)) {
+	if _, err := new(PreparedStream[int32, []byte]).Plan(gridKey, execopt.Defaults); !errors.As(err, new(*cql.ValidationError)) {
 		t.Fatalf("zero PreparedStream.Plan = %v, want a cql.ValidationError", err)
 	}
 	if err := f.s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.p.Plan(gridKey, execopt.CompiledOptions{}); !errors.Is(err, cqlerr.ErrClosed) {
+	if _, err := f.p.Plan(gridKey, execopt.Defaults); !errors.Is(err, cqlerr.ErrClosed) {
 		t.Fatalf("Plan after Session.Close = %v, want cqlerr.ErrClosed", err)
 	}
 }
@@ -268,7 +268,7 @@ func TestApplyBatch(t *testing.T) {
 		{"rows disagree", casAppliedBody(true, false), 2, false},
 	} {
 		answer.Store(&c.body)
-		applied, result, err := batch.Apply(ctx, execopt.CompiledOptions{})
+		applied, result, err := batch.Apply(ctx, execopt.Defaults)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -281,13 +281,13 @@ func TestApplyBatch(t *testing.T) {
 	// cancelled context; either way the call releases its pooled query.
 	empty := casAppliedBody()
 	answer.Store(&empty)
-	if applied, result, err := batch.Apply(ctx, execopt.CompiledOptions{}); err == nil || applied || result.Attempts != 1 {
+	if applied, result, err := batch.Apply(ctx, execopt.Defaults); err == nil || applied || result.Attempts != 1 {
 		t.Fatalf("Batch.Apply of a result with no rows = %v, %+v, %v; want an error after one attempt", applied, result, err)
 	}
 	waitPooledIdle(t, s, "no rows")
 	cancelled, cancelNow := context.WithCancel(ctx)
 	cancelNow()
-	if applied, _, err := batch.Apply(cancelled, execopt.CompiledOptions{}); !errors.Is(err, context.Canceled) || applied {
+	if applied, _, err := batch.Apply(cancelled, execopt.Defaults); !errors.Is(err, context.Canceled) || applied {
 		t.Fatalf("Batch.Apply with a cancelled context = %v, %v; want context.Canceled", applied, err)
 	}
 	waitPooledIdle(t, s, "cancelled")
@@ -301,7 +301,7 @@ func TestApplyBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent := len(srv.sent())
-	if _, _, err := plain.Apply(ctx, execopt.CompiledOptions{}); !errors.As(err, new(*cql.ValidationError)) {
+	if _, _, err := plain.Apply(ctx, execopt.Defaults); !errors.As(err, new(*cql.ValidationError)) {
 		t.Fatalf("Batch.Apply of an ordinary batch = %v, want a cql.ValidationError", err)
 	}
 	if len(srv.sent()) != sent {
@@ -309,7 +309,7 @@ func TestApplyBatch(t *testing.T) {
 	}
 	// A nil decoder is a third way to read [applied] alone: it is rejected,
 	// pointing to cql.CASApplied and Apply, before anything is sent.
-	if _, err := batch.RunConditional[cql.EmptyRow](ctx, nil, execopt.CompiledOptions{}); err == nil || !strings.Contains(err.Error(), "cql.CASApplied") {
+	if _, err := batch.RunConditional[cql.EmptyRow](ctx, nil, execopt.Defaults); err == nil || !strings.Contains(err.Error(), "cql.CASApplied") {
 		t.Fatalf("Batch.RunConditional with a nil decoder = %v, want a cql.ValidationError", err)
 	} else if invalid, ok := errors.AsType[*cql.ValidationError](err); !ok || invalid.Field != "decoder" {
 		t.Fatalf("Batch.RunConditional with a nil decoder = %v, want a cql.ValidationError for decoder", err)
@@ -347,7 +347,7 @@ func TestApplyBatch(t *testing.T) {
 		t.Fatalf("UnpreparedApply = %v, %+v, %v; want not applied after one attempt", applied, result, err)
 	}
 	sent = len(srv.sent())
-	if _, _, err := s.UnpreparedApply(ctx, cql.Write("UPDATE ks.tbl SET v = 1 WHERE k = 0", cql.NoParams), cql.EmptyParams{}, execopt.CompiledOptions{}); !errors.As(err, new(*cql.ValidationError)) {
+	if _, _, err := s.UnpreparedApply(ctx, cql.Write("UPDATE ks.tbl SET v = 1 WHERE k = 0", cql.NoParams), cql.EmptyParams{}, execopt.Defaults); !errors.As(err, new(*cql.ValidationError)) {
 		t.Fatalf("UnpreparedApply of an ordinary statement = %v, want a cql.ValidationError", err)
 	}
 	if len(srv.sent()) != sent {
@@ -356,7 +356,7 @@ func TestApplyBatch(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := batch.Apply(ctx, execopt.CompiledOptions{}); !errors.Is(err, cqlerr.ErrClosed) {
+	if _, _, err := batch.Apply(ctx, execopt.Defaults); !errors.Is(err, cqlerr.ErrClosed) {
 		t.Fatalf("Batch.Apply after Close = %v, want cqlerr.ErrClosed", err)
 	}
 }
@@ -367,13 +367,13 @@ func TestApplyBatch(t *testing.T) {
 func TestEmptyBatch(t *testing.T) {
 	ctx := context.Background()
 	for _, batch := range []*Batch{new(Batch), nil} {
-		if _, err := batch.Exec(ctx, execopt.CompiledOptions{}); !isValidationField(err, "batch") {
+		if _, err := batch.Exec(ctx, execopt.Defaults); !isValidationField(err, "batch") {
 			t.Errorf("Exec of %v = %v, want a batch cql.ValidationError", batch, err)
 		}
-		if applied, _, err := batch.Apply(ctx, execopt.CompiledOptions{}); !isValidationField(err, "batch") || applied {
+		if applied, _, err := batch.Apply(ctx, execopt.Defaults); !isValidationField(err, "batch") || applied {
 			t.Errorf("Apply of %v = %v, %v, want a batch cql.ValidationError", batch, applied, err)
 		}
-		if _, err := batch.RunConditional(ctx, cql.CASApplied, execopt.CompiledOptions{}); !isValidationField(err, "batch") {
+		if _, err := batch.RunConditional(ctx, cql.CASApplied, execopt.Defaults); !isValidationField(err, "batch") {
 			t.Errorf("RunConditional of %v = %v, want a batch cql.ValidationError", batch, err)
 		}
 	}
@@ -388,7 +388,7 @@ func TestPreparedStreamSessionDefaults(t *testing.T) {
 	if defaults.Prefetch != cql.Some(true) {
 		t.Fatalf("Session.Defaults().Prefetch = %+v, want cql.Some(true)", defaults.Prefetch)
 	}
-	w, err := f.ps.With(defaults).Worker()
+	w, err := f.ps.With(defaults).Worker(execopt.StreamOptions{})
 	if err != nil {
 		t.Fatalf("Worker of a view with the session's defaults: %v", err)
 	}
@@ -416,7 +416,7 @@ func TestPreparedStreamSessionDefaults(t *testing.T) {
 // cqlerr.ErrBusy.
 func TestRowStreamAll(t *testing.T) {
 	f := newLifetimeFixture(t)
-	w, err := f.ps.With(gridOptions).Worker()
+	w, err := f.ps.With(gridOptions).Worker(execopt.StreamOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -570,41 +570,41 @@ func TestPreparedWith(t *testing.T) {
 			t.Fatalf("%s sent %+v, want %v with page size %d", what, requests, want, wantPageSize)
 		}
 	}
-	sent("view.One", cql.ConsistencyQuorum, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, execopt.CompiledOptions{}); return err })
+	sent("view.One", cql.ConsistencyQuorum, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, execopt.Defaults); return err })
 	// The call's consistency wins; the view's page size stays.
 	sent("view.One with options", cql.ConsistencyOne, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, one); return err })
 	sent("view.One with options again", cql.ConsistencyOne, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, one); return err })
 	sent("view.One with zero options", cql.ConsistencyQuorum, 7, func() error {
-		_, _, err := view.One(f.ctx, gridKey, &dst, execopt.CompiledOptions{})
+		_, _, err := view.One(f.ctx, gridKey, &dst, execopt.Defaults)
 		return err
 	})
 	// Options that set neither field keep both of the view's.
 	timeout := f.s.MustCompileOptions(execopt.Options{ExecutionTimeout: cql.Some(time.Minute)})
 	sent("view.One with a timeout", cql.ConsistencyQuorum, 7, func() error { _, _, err := view.One(f.ctx, gridKey, &dst, timeout); return err })
 	// One without a page size of its call or view asks for at most two rows.
-	sent("p.One", cql.ConsistencyLocalQuorum, 2, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst, execopt.CompiledOptions{}); return err })
+	sent("p.One", cql.ConsistencyLocalQuorum, 2, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst, execopt.Defaults); return err })
 	sent("p.One with options", cql.ConsistencyOne, 2, func() error { _, _, err := f.p.One(f.ctx, gridKey, &dst, one); return err })
 	sent("view.Each", cql.ConsistencyQuorum, 7, func() error {
-		_, err := view.Each(f.ctx, gridKey, &dst, func(*[]byte) error { return nil }, execopt.CompiledOptions{})
+		_, err := view.Each(f.ctx, gridKey, &dst, func(*[]byte) error { return nil }, execopt.Defaults)
 		return err
 	})
 	// With on a view lays its options over the view's defaults, so the
 	// view's page size stays; With on p replaces them whole.
 	sent("view.With(one).Run", cql.ConsistencyOne, 7, func() error {
-		rows, err := view.With(oneValues).Run(f.ctx, gridKey, execopt.CompiledOptions{})
+		rows, err := view.With(oneValues).Run(f.ctx, gridKey, execopt.Defaults)
 		if err != nil {
 			return err
 		}
 		return rows.Close()
 	})
 	sent("p.With(one).Run", cql.ConsistencyOne, 5000, func() error {
-		rows, err := f.p.With(oneValues).Run(f.ctx, gridKey, execopt.CompiledOptions{})
+		rows, err := f.p.With(oneValues).Run(f.ctx, gridKey, execopt.Defaults)
 		if err != nil {
 			return err
 		}
 		return rows.Close()
 	})
-	if info, err := view.Routing(gridKey, execopt.CompiledOptions{}); err != nil || info.Consistency != cql.ConsistencyQuorum {
+	if info, err := view.Routing(gridKey, execopt.Defaults); err != nil || info.Consistency != cql.ConsistencyQuorum {
 		t.Fatalf("view.Routing = %+v, %v; want QUORUM", info, err)
 	}
 	if info, err := view.Routing(gridKey, one); err != nil || info.Consistency != cql.ConsistencyOne {
@@ -646,11 +646,11 @@ func TestPreparedWith(t *testing.T) {
 	if _, err := invalid.Worker(); !isValidationField(err, "PageSize") {
 		t.Fatalf("Worker of a view given a negative page size = %v, want a ValidationError of PageSize", err)
 	}
-	if _, err := invalid.Routing(gridKey, execopt.CompiledOptions{}); !isValidationField(err, "PageSize") {
+	if _, err := invalid.Routing(gridKey, execopt.Defaults); !isValidationField(err, "PageSize") {
 		t.Fatalf("Routing of a view given a negative page size = %v, want a ValidationError of PageSize", err)
 	}
 	before := len(f.srv.sent())
-	if _, _, err := invalid.One(f.ctx, gridKey, &dst, execopt.CompiledOptions{}); !isValidationField(err, "PageSize") || len(f.srv.sent()) != before {
+	if _, _, err := invalid.One(f.ctx, gridKey, &dst, execopt.Defaults); !isValidationField(err, "PageSize") || len(f.srv.sent()) != before {
 		t.Fatalf("One on a view given a negative page size = %v, sent %d; want a ValidationError of PageSize before sending", err, len(f.srv.sent())-before)
 	}
 	if err := invalid.With(quorumValues).Err(); !isValidationField(err, "PageSize") {
@@ -666,7 +666,7 @@ func TestPreparedWith(t *testing.T) {
 	if _, _, err := view.One(f.ctx, gridKey, &dst, foreign); !isValidationField(err, "options") || len(f.srv.sent()) != before {
 		t.Fatalf("One on a view given another session's call options = %v, sent %d; want a ValidationError of options before sending", err, len(f.srv.sent())-before)
 	}
-	if _, _, err := new(Prepared[int32, []byte]).With(quorumValues).One(f.ctx, gridKey, &dst, execopt.CompiledOptions{}); !errors.As(err, new(*cql.ValidationError)) {
+	if _, _, err := new(Prepared[int32, []byte]).With(quorumValues).One(f.ctx, gridKey, &dst, execopt.Defaults); !errors.As(err, new(*cql.ValidationError)) {
 		t.Fatalf("One on a view of a zero Prepared = %v, want a cql.ValidationError", err)
 	}
 
@@ -675,7 +675,7 @@ func TestPreparedWith(t *testing.T) {
 	speculate := execopt.Options{SpeculationPolicy: retry.FixedSpeculation{After: time.Hour, MaxAttempts: 2}}
 	futile := f.p.With(speculate)
 	before = len(f.srv.sent())
-	if _, _, err := futile.One(f.ctx, gridKey, &dst, execopt.CompiledOptions{}); !errors.As(err, new(*cql.ValidationError)) || len(f.srv.sent()) != before {
+	if _, _, err := futile.One(f.ctx, gridKey, &dst, execopt.Defaults); !errors.As(err, new(*cql.ValidationError)) || len(f.srv.sent()) != before {
 		t.Fatalf("One on a view speculating a non-idempotent statement = %v, sent %d; want a cql.ValidationError before sending", err, len(f.srv.sent())-before)
 	}
 	if _, _, err := futile.One(f.ctx, gridKey, &dst, one); !errors.As(err, new(*cql.ValidationError)) {
@@ -698,10 +698,10 @@ func TestPreparedWith(t *testing.T) {
 		if _, werr := v.Worker(); werr != err {
 			t.Fatalf("Worker of a broken view = %v, want Err's %v", werr, err)
 		}
-		if _, rerr := v.Routing(gridKey, execopt.CompiledOptions{}); rerr != err {
+		if _, rerr := v.Routing(gridKey, execopt.Defaults); rerr != err {
 			t.Fatalf("Routing of a broken view = %v, want Err's %v", rerr, err)
 		}
-		_, _, oerr := v.One(f.ctx, gridKey, &dst, execopt.CompiledOptions{})
+		_, _, oerr := v.One(f.ctx, gridKey, &dst, execopt.Defaults)
 		if e, ok := errors.AsType[*cqlerr.ExecutionError](oerr); !ok || e.ExecutionStatus() != cqlerr.NotExecuted || !errors.Is(oerr, err) {
 			t.Fatalf("One of a broken view = %v, want a not-executed ExecutionError around %v", oerr, err)
 		}
@@ -731,11 +731,11 @@ func TestPreparedWith(t *testing.T) {
 	// speculation off is not checked.
 	speculate.Idempotent = cql.Some(true)
 	sent("speculating idempotent view.One", cql.ConsistencyLocalQuorum, 2, func() error {
-		_, _, err := f.p.With(speculate).One(f.ctx, gridKey, &dst, execopt.CompiledOptions{})
+		_, _, err := f.p.With(speculate).One(f.ctx, gridKey, &dst, execopt.Defaults)
 		return err
 	})
 	sent("NoSpeculation view.One", cql.ConsistencyLocalQuorum, 2, func() error {
-		_, _, err := f.p.With(execopt.Options{SpeculationPolicy: retry.NoSpeculation{}}).One(f.ctx, gridKey, &dst, execopt.CompiledOptions{})
+		_, _, err := f.p.With(execopt.Options{SpeculationPolicy: retry.NoSpeculation{}}).One(f.ctx, gridKey, &dst, execopt.Defaults)
 		return err
 	})
 }
@@ -771,7 +771,7 @@ func TestUnpreparedCommand(t *testing.T) {
 		"INSERT INTO ks.tbl (k, v) VALUES (1, 2)",
 	} {
 		write := cql.Select(text, cql.NoParams, cql.Row[cql.EmptyRow]())
-		if _, err := s.UnpreparedExec(ctx, write, cql.NoParams, execopt.CompiledOptions{}); !errors.As(err, new(*cql.ValidationError)) {
+		if _, err := s.UnpreparedExec(ctx, write, cql.NoParams, execopt.Defaults); !errors.As(err, new(*cql.ValidationError)) {
 			t.Fatalf("UnpreparedExec(Select(%q)) = %v, want a cql.ValidationError", text, err)
 		}
 		if _, err := s.Prepare(ctx, write); !errors.As(err, new(*cql.ValidationError)) {

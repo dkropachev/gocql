@@ -3,24 +3,18 @@
 
 package gocql
 
-//go:generate go run ./internal/gen/queryargs/cmd
-
 import (
 	"context"
 	"errors"
-	"fmt"
 	"iter"
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/execopt"
-	"github.com/scylladb/gocql/v2/internal/codec"
 	implSession "github.com/scylladb/gocql/v2/internal/session"
 )
 
-// The verbs of the built queries run on an engine, whatever the type of the
-// parameter value: the untyped queries pass their []cql.Value, and the typed
-// ones, Select1 to WriteReturning4, the nested cql.Pair of their arguments, built
-// on the caller's stack.
+// The verbs of the built queries run on an engine; the parameter value of every
+// one is the []cql.Value of the call.
 
 // engineOne reads the first row for value into dst, which may be nil.
 func engineOne[P, R any](ctx context.Context, e *engine[P, R], value P, dst *R) (bool, cql.Result, error) {
@@ -31,7 +25,7 @@ func engineOne[P, R any](ctx context.Context, e *engine[P, R], value P, dst *R) 
 	case e.prepared == nil:
 		return e.session.UnpreparedOne(ctx, e.stmt, value, dst, e.options)
 	default:
-		return e.prepared.One(ctx, value, dst, execopt.CompiledOptions{})
+		return e.prepared.One(ctx, value, dst, execopt.Defaults)
 	}
 }
 
@@ -48,7 +42,7 @@ func engineAll[P, R any](ctx context.Context, e *engine[P, R], value P) iter.Seq
 		case e.prepared == nil:
 			seq = e.session.UnpreparedAll(ctx, e.stmt, value, nil, e.options)
 		default:
-			seq = e.prepared.All(ctx, value, nil, execopt.CompiledOptions{})
+			seq = e.prepared.All(ctx, value, nil, execopt.Defaults)
 		}
 		for row, err := range seq {
 			if err != nil {
@@ -71,7 +65,7 @@ func engineExec[P any](ctx context.Context, e *engine[P, cql.EmptyRow], value P)
 	case e.prepared == nil:
 		return e.session.UnpreparedExec(ctx, e.stmt, value, e.options)
 	default:
-		return e.prepared.Exec(ctx, value, execopt.CompiledOptions{})
+		return e.prepared.Exec(ctx, value, execopt.Defaults)
 	}
 }
 
@@ -90,7 +84,7 @@ func engineCAS[P, R any](ctx context.Context, e *engine[P, cql.CASRow[R]], value
 	case e.prepared == nil:
 		found, res, err = e.session.UnpreparedOne(ctx, e.stmt, value, &row, e.options)
 	default:
-		found, res, err = e.prepared.One(ctx, value, &row, execopt.CompiledOptions{})
+		found, res, err = e.prepared.One(ctx, value, &row, execopt.Defaults)
 	}
 	if err != nil {
 		return cql.CASRow[R]{}, res, err
@@ -116,57 +110,5 @@ func engineAddTo[P, R any](e *engine[P, R], b *Batch, value P) error {
 		return b.AddUnprepared(e.session, e.stmt, value)
 	default:
 		return b.Add(e.prepared, value)
-	}
-}
-
-// buildTypedEngine is buildEngine for a statement of arity positional typed
-// arguments. It fails at Build, once, where an untyped query fails at its
-// first call: an unprepared statement whose types have no default CQL type is
-// refused here, as UnpreparedExec would at the call, and a prepared one whose
-// bind markers are not arity in number is refused with the count the server
-// reports.
-func buildTypedEngine[P, R any](ctx context.Context, b spec, stmt cql.Statement[P, R], check crossCheck, arity int) (engine[P, R], error) {
-	if err := b.check(); err != nil {
-		return engine[P, R]{}, err
-	}
-	if b.unprepared {
-		// A statement with parameters sent unprepared takes their types from
-		// the Go types, which Build checks once.
-		if _, ok, err := codec.InferBindMarkers(stmt.Params, false); err != nil {
-			return engine[P, R]{}, err
-		} else if !ok {
-			return engine[P, R]{}, &cql.ValidationError{Field: "statement", Err: fmt.Errorf("the %d argument types have no default CQL type for an unprepared query", arity)}
-		}
-	}
-	e, err := buildEngine(ctx, b, stmt, check)
-	if err == nil || b.unprepared {
-		return e, err
-	}
-	if count, ok := markerCount(ctx, b, stmt.CQL, check.kind); ok && count != arity {
-		return engine[P, R]{}, &cql.ValidationError{Field: "statement", Err: argumentCountError(count, arity)}
-	}
-	return engine[P, R]{}, err
-}
-
-// markerCount asks the server how many bind markers text has, by preparing it
-// with an encoder that takes any number, which Build does only to explain a
-// failure.
-func markerCount(ctx context.Context, b spec, text string, kind cql.StatementKind) (int, bool) {
-	probe := cql.NewStatement(text, cql.DynamicParams, cql.DynamicRows).WithKind(kind)
-	p, err := b.session.Prepare(ctx, probe)
-	if err != nil {
-		return 0, false
-	}
-	return p.internal().BindMarkers().Len(), true
-}
-
-func argumentCountError(markers, arity int) error {
-	switch {
-	case markers == 0:
-		return fmt.Errorf("the statement has no bind markers, but Args%d declares %d arguments: leave out Args%d", arity, arity, arity)
-	case markers <= 4:
-		return fmt.Errorf("the statement has %d bind markers, but Args%d declares %d arguments: use Args%d", markers, arity, arity, markers)
-	default:
-		return fmt.Errorf("the statement has %d bind markers, but Args%d declares %d arguments: typed arguments go up to 4, pass the rest as cql.Value without Args", markers, arity, arity)
 	}
 }

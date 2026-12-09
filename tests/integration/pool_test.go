@@ -158,7 +158,7 @@ func TestPool(t *testing.T) {
 		defer func() {
 			cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
-			_, err := s.UnpreparedExec(cleanup, cql.Write("DROP TABLE IF EXISTS "+qualified, cql.NoParams), cql.EmptyParams{}, execopt.CompiledOptions{})
+			_, err := s.UnpreparedExec(cleanup, cql.Write("DROP TABLE IF EXISTS "+qualified, cql.NoParams), cql.EmptyParams{}, execopt.Defaults)
 			if err != nil {
 				t.Errorf("cleanup unique stream table: %v", err)
 			}
@@ -167,7 +167,7 @@ func TestPool(t *testing.T) {
 		size := 400 << 10
 		for i := 0; i < 4; i++ {
 			payload := bytes.Repeat([]byte{byte(i + 1)}, size)
-			_, err := insert.Exec(ctx, cql.Pair[int32, []byte]{First: int32(i), Second: payload}, execopt.CompiledOptions{})
+			_, err := insert.Exec(ctx, cql.Pair[int32, []byte]{First: int32(i), Second: payload}, execopt.Defaults)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -257,7 +257,7 @@ func TestPool(t *testing.T) {
 			}
 		}
 		var id int32
-		if found, _, err := s.UnpreparedOne(ctx, cql.Statement[cql.EmptyParams, int32]{CQL: "SELECT id FROM " + qualified + " LIMIT 1", Params: cql.NoParams, Rows: cql.OneColumn(cql.Int32Codec)}, cql.EmptyParams{}, &id, execopt.CompiledOptions{}); err != nil || !found {
+		if found, _, err := s.UnpreparedOne(ctx, cql.Statement[cql.EmptyParams, int32]{CQL: "SELECT id FROM " + qualified + " LIMIT 1", Params: cql.NoParams, Rows: cql.OneColumn(cql.Int32Codec)}, cql.EmptyParams{}, &id, execopt.Defaults); err != nil || !found {
 			t.Fatal("shared execution after repair", found, err)
 		}
 		t.Logf("live streaming proto=%d TLS=%v compression=%s rows=%d pages=%d", *flagProto, *flagRunSslTest, compression, len(seen), pages)

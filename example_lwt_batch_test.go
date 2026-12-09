@@ -76,7 +76,7 @@ func ExampleCASBatchRows() {
 			log.Fatal(err)
 		}
 	}
-	rows, err := batch.RunConditional(ctx, queryPrepared.Statement().Rows, execopt.CompiledOptions{})
+	rows, err := batch.RunConditional(ctx, queryPrepared.Statement().Rows, execopt.Defaults)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func ExampleBatch_Apply() {
 			log.Fatal(err)
 		}
 	}
-	applied, _, err := batch.Apply(ctx, execopt.CompiledOptions{})
+	applied, _, err := batch.Apply(ctx, execopt.Defaults)
 	if err != nil {
 		log.Fatal(err)
 	}

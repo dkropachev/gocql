@@ -21,7 +21,7 @@ for _, r := range rows {
 		return err
 	}
 }
-if _, err := batch.Exec(ctx, execopt.CompiledOptions{}); err != nil {
+if _, err := batch.Exec(ctx, execopt.Defaults); err != nil {
 	return err
 }
 batch.Reset()
@@ -150,7 +150,7 @@ batch suits members that share a partition. Sending rejects, with a
 member that binds a counter value in a logged batch, an `INSERT` in a counter
 batch, and both in one unlogged batch. A counter update that adds only literals
 has no counter marker to recognize it by, and nor has one added without
-preparation: mark it with `cql.Statement.CounterUpdate`
+preparation: mark it with `cql.Statement.WithCounterUpdate`
 (`WithCounterUpdate`), which a member then counts as a counter update, so that
 a logged batch rejects it; the server rejects a wrong batch of the others. Prepared metadata, routing,
 parameter schemas and observation remain typed. A batch speculates only when it

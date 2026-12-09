@@ -92,7 +92,7 @@ type preparedStatement[P any] struct {
 	// transactions, UnknownStatement from one that does not.
 	serverKind cql.StatementKind
 	idempotent bool
-	// counterUpdate is the statement's cql.Statement.CounterUpdate.
+	// counterUpdate is the statement's cql.Statement.WithCounterUpdate.
 	counterUpdate bool
 }
 
@@ -366,7 +366,7 @@ type PreparedStorage[P, R any] struct {
 	kind cql.StatementKind
 	// idempotent is the statement's cql.Statement.Idempotent.
 	idempotent bool
-	// counterUpdate is the statement's cql.Statement.CounterUpdate: it makes
+	// counterUpdate is the statement's cql.Statement.WithCounterUpdate: it makes
 	// the statement a counter write whatever its prepare metadata shows.
 	counterUpdate bool
 }

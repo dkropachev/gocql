@@ -44,7 +44,7 @@ func ExamplePrepared_Exec_writeTimestamp() {
 		log.Fatal(err)
 	}
 	w := write{ID: 42, Name: "Ada", TS: time.Now().UnixMicro()}
-	if _, err := insert.Exec(ctx, w, execopt.CompiledOptions{}); err != nil {
+	if _, err := insert.Exec(ctx, w, execopt.Defaults); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -272,6 +272,19 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 // if need be. The zero value belongs to every session.
 type CompiledOptions implSession.CompiledOptions
 
+// Defaults is the CompiledOptions that overrides nothing: a call given it runs
+// with the session's defaults, or with those of the view it is made on. It is
+// the zero CompiledOptions under a name that reads at the call site, as in
+// p.Exec(ctx, v, execopt.Defaults), and like the zero value it belongs to
+// every session. It is a variable only because Go has no constant structs: do
+// not assign to it.
+//
+// Pass Defaults for an ordinary call. For a call that changes a setting, pass
+// the result of Session.CompileOptions, compiled once and reused; for a
+// setting every call of a statement shares, put it in the defaults of a view,
+// Prepared.With, instead of passing it each time.
+var Defaults CompiledOptions
+
 // Values returns an independent copy of the original overrides for deriving
 // another set. It does not include inherited session defaults. Policy and
 // observer objects remain shared and must support concurrent use.

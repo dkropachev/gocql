@@ -38,7 +38,7 @@ func TestStructMapping(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := batch.Exec(ctx, execopt.CompiledOptions{}); err != nil {
+		if _, err := batch.Exec(ctx, execopt.Defaults); err != nil {
 			t.Fatal(err)
 		}
 		var got smRecord
@@ -47,7 +47,7 @@ func TestStructMapping(t *testing.T) {
 			err := recordError(*r, want[n])
 			n++
 			return err
-		}, execopt.CompiledOptions{}); err != nil || n != len(want) {
+		}, execopt.Defaults); err != nil || n != len(want) {
 			t.Fatal(n, err)
 		}
 
@@ -77,7 +77,7 @@ func TestStructMapping(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := batch.Exec(ctx, execopt.CompiledOptions{}); err != nil {
+		if _, err := batch.Exec(ctx, execopt.Defaults); err != nil {
 			t.Fatal(err)
 		}
 		readPrepared, err := f.session.Prepare(ctx, cql.Statement[int32, hit]{
@@ -147,7 +147,7 @@ func TestStructMapping(t *testing.T) {
 		if err := batch.Add(updatePrepared, guard{Bucket: 7, ID: r.ID, Name: "batched", Big: r.Big}); err != nil {
 			t.Fatal(err)
 		}
-		rows, err := batch.RunConditional(ctx, updateRows, execopt.CompiledOptions{})
+		rows, err := batch.RunConditional(ctx, updateRows, execopt.Defaults)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -273,11 +273,11 @@ func TestStructMapping(t *testing.T) {
 		ctx, f := newSMFixture(t)
 		r := smRecordAt(4, 0)
 		r.Maybe, r.Tags, r.Scores, r.Attrs, r.Blob = cql.Nullable[int32]{}, []string{}, nil, nil, []byte{}
-		if _, err := f.insert(t, ctx).Exec(ctx, r, execopt.CompiledOptions{}); err != nil {
+		if _, err := f.insert(t, ctx).Exec(ctx, r, execopt.Defaults); err != nil {
 			t.Fatal(err)
 		}
 		var got smRecord
-		if ok, _, err := f.selectBucket(t, ctx, cql.RowOf[smRecord](smAttrs)).One(ctx, 4, &got, execopt.CompiledOptions{}); err != nil || !ok {
+		if ok, _, err := f.selectBucket(t, ctx, cql.RowOf[smRecord](smAttrs)).One(ctx, 4, &got, execopt.Defaults); err != nil || !ok {
 			t.Fatal(ok, err)
 		}
 		if got.Maybe.Valid || len(got.Tags) != 0 || len(got.Scores) != 0 || len(got.Attrs) != 0 || len(got.Blob) != 0 {
@@ -357,7 +357,7 @@ func TestStructMapping(t *testing.T) {
 		insert := f.insert(t, ctx)
 		want := []smRecord{smRecordAt(1, 0), smRecordAt(1, 1), smRecordAt(1, 2)}
 		for _, r := range want {
-			if _, err := insert.Exec(ctx, r, execopt.CompiledOptions{}); err != nil {
+			if _, err := insert.Exec(ctx, r, execopt.Defaults); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -370,18 +370,18 @@ func TestStructMapping(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got smRecord
-		if ok, _, err := one.One(ctx, smKey{Bucket: 1, ID: want[1].ID}, &got, execopt.CompiledOptions{}); err != nil || !ok {
+		if ok, _, err := one.One(ctx, smKey{Bucket: 1, ID: want[1].ID}, &got, execopt.Defaults); err != nil || !ok {
 			t.Fatal(ok, err)
 		}
 		requireRecord(t, got, want[1])
-		if ok, _, err := one.One(ctx, smKey{Bucket: 1, ID: cql.UUID{}}, &got, execopt.CompiledOptions{}); err != nil || ok {
+		if ok, _, err := one.One(ctx, smKey{Bucket: 1, ID: cql.UUID{}}, &got, execopt.Defaults); err != nil || ok {
 			t.Fatal("missing row:", ok, err)
 		}
 		var all []smRecord
 		_, err = f.selectBucket(t, ctx, cql.RowOf[smRecord](smAttrs)).Each(ctx, 1, &got, func(r *smRecord) error {
 			all = append(all, *r)
 			return nil
-		}, execopt.CompiledOptions{})
+		}, execopt.Defaults)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -411,7 +411,7 @@ func TestStructMapping(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := insertPrepared.Routing(want[0], execopt.CompiledOptions{}); err != nil {
+		if _, err := insertPrepared.Routing(want[0], execopt.Defaults); err != nil {
 			t.Fatal(err)
 		}
 		read, err := f.selectBucket(t, ctx, cql.RowOf[smRecord](smAttrs)).With(execopt.Options{PageSize: cql.Some(2)}).Worker()
@@ -537,7 +537,7 @@ func TestStructMapping(t *testing.T) {
 		for i := range 4 {
 			r := smRecordAt(5, i)
 			want = append(want, r)
-			if _, err := insert.Exec(ctx, r, execopt.CompiledOptions{}); err != nil {
+			if _, err := insert.Exec(ctx, r, execopt.Defaults); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -575,7 +575,7 @@ func TestStructMapping(t *testing.T) {
 		for i := range 5 {
 			r := smRecordAt(9, i)
 			want = append(want, r)
-			if _, err := insert.Exec(ctx, r, execopt.CompiledOptions{}); err != nil {
+			if _, err := insert.Exec(ctx, r, execopt.Defaults); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -639,7 +639,7 @@ func TestStructMapping(t *testing.T) {
 	t.Run("Subset", func(t *testing.T) {
 		ctx, f := newSMFixture(t)
 		r := smRecordAt(3, 0)
-		if _, err := f.insert(t, ctx).Exec(ctx, r, execopt.CompiledOptions{}); err != nil {
+		if _, err := f.insert(t, ctx).Exec(ctx, r, execopt.Defaults); err != nil {
 			t.Fatal(err)
 		}
 		updatePrepared, err := f.session.Prepare(ctx, cql.Statement[smRecord, cql.EmptyRow]{
@@ -694,7 +694,7 @@ func TestStructMapping(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ok, _, err := one.One(ctx, smKey{Bucket: r.Bucket, ID: r.ID}, &full, execopt.CompiledOptions{}); err != nil || !ok {
+		if ok, _, err := one.One(ctx, smKey{Bucket: r.Bucket, ID: r.ID}, &full, execopt.Defaults); err != nil || !ok {
 			t.Fatal(ok, err)
 		}
 		want := r
@@ -711,7 +711,7 @@ func TestStructMapping(t *testing.T) {
 			CQL:         "INSERT INTO " + f.table + " (" + smColumns + ") VALUES (?" + repeatMarkers(21) + ")",
 			Params:      cql.ParamsOf[smRecord](smAttrs),
 			BindMarkers: prepared.BindMarkers(),
-		}, r, execopt.CompiledOptions{}); err != nil {
+		}, r, execopt.Defaults); err != nil {
 			t.Fatal(err)
 		}
 		keyMarkers := cql.NewColumns(
@@ -724,7 +724,7 @@ func TestStructMapping(t *testing.T) {
 			Params:      cql.ParamsOf[smKey](),
 			Rows:        cql.RowOf[smRecord](smAttrs),
 			BindMarkers: keyMarkers,
-		}, smKey{Bucket: 8, ID: r.ID}, &got, execopt.CompiledOptions{}); err != nil || !ok {
+		}, smKey{Bucket: 8, ID: r.ID}, &got, execopt.Defaults); err != nil || !ok {
 			t.Fatal(ok, err)
 		}
 		requireRecord(t, got, r)
@@ -750,21 +750,21 @@ func TestUnpreparedByName(t *testing.T) {
 	}
 	note := "n"
 	// The markers name label, id and note; the fields go id, label, note.
-	if _, err := session.UnpreparedExec(ctx, cql.Write("INSERT INTO "+table+" (label, id, note) VALUES (?, ?, ?)", cql.ParamsOf[entry]()), entry{ID: 1, Label: "anonymous", Note: &note}, execopt.CompiledOptions{}); err != nil {
+	if _, err := session.UnpreparedExec(ctx, cql.Write("INSERT INTO "+table+" (label, id, note) VALUES (?, ?, ?)", cql.ParamsOf[entry]()), entry{ID: 1, Label: "anonymous", Note: &note}, execopt.Defaults); err != nil {
 		t.Fatal(err)
 	}
 	type named struct {
 		ID    int32  `cql:"k"`
 		Label string `cql:"x"`
 	}
-	if _, err := session.UnpreparedExec(ctx, cql.Write("INSERT INTO "+table+" (id, label) VALUES (:k, :x)", cql.ParamsOf[named]()), named{ID: 2, Label: "named"}, execopt.CompiledOptions{}); err != nil {
+	if _, err := session.UnpreparedExec(ctx, cql.Write("INSERT INTO "+table+" (id, label) VALUES (:k, :x)", cql.ParamsOf[named]()), named{ID: 2, Label: "named"}, execopt.Defaults); err != nil {
 		t.Fatal(err)
 	}
 	type key struct{ ID int32 }
 	read := cql.NewStatement("SELECT id, label, note FROM "+table+" WHERE id = ?", cql.ParamsOf[key](), cql.RowOf[entry]())
 	for id, want := range map[int32]entry{1: {ID: 1, Label: "anonymous", Note: &note}, 2: {ID: 2, Label: "named"}} {
 		var got entry
-		found, _, err := session.UnpreparedOne(ctx, read, key{ID: id}, &got, execopt.CompiledOptions{})
+		found, _, err := session.UnpreparedOne(ctx, read, key{ID: id}, &got, execopt.Defaults)
 		if err != nil || !found {
 			t.Fatalf("row %d: found %v, %v", id, found, err)
 		}

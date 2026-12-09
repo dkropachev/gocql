@@ -43,7 +43,7 @@ var flagExamplesCluster = flag.String("examples.cluster", os.Getenv("GOCQL_EXAMP
 func setupCommand(ctx context.Context, t *testing.T, s *gocql.Session, stmt string) error {
 	t.Helper()
 	for attempt := 1; ; attempt++ {
-		_, err := s.UnpreparedCommand(ctx, stmt, execopt.CompiledOptions{})
+		_, err := s.UnpreparedCommand(ctx, stmt, execopt.Defaults)
 		server, ok := errors.AsType[cqlerr.ServerError](err)
 		if !ok || server.Message() != "Failed to apply group 0 change due to concurrent modification" || attempt == 4 {
 			return err
@@ -140,7 +140,7 @@ func TestClusterExamples(t *testing.T) {
 		// read in the callback.
 		var row, n int64
 		_, err := s.UnpreparedEach(ctx, cql.Select(query, cql.NoParams, cql.OneColumn(cql.Int64Codec)),
-			cql.NoParams, &row, func(r *int64) error { n = *r; return nil }, execopt.CompiledOptions{})
+			cql.NoParams, &row, func(r *int64) error { n = *r; return nil }, execopt.Defaults)
 		if err != nil {
 			t.Fatalf("%s: %v", query, err)
 		}

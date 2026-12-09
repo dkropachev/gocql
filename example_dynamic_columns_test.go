@@ -93,7 +93,7 @@ func Example_dynamicColumns() {
 		}
 		fmt.Println()
 		return nil
-	}, execopt.CompiledOptions{})
+	}, execopt.Defaults)
 	if err != nil {
 		log.Fatal(err)
 	}

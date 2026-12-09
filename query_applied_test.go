@@ -192,14 +192,6 @@ func TestReturnsAppliedDecodes(t *testing.T) {
 	if prev, ok := gotTyped.Previous.Get(); !ok || prev != (previousRow{K: 1, V: 7}) {
 		t.Fatalf("struct Previous = %+v, %v", gotTyped.Previous, ok)
 	}
-
-	typedArgs, err := q.Insert(appliedInsert).ReturnsApplied[previousRow]().Args1[int32]().Unprepared().Build(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, _, err := typedArgs.Execute(ctx, 1); err != nil || got.Applied {
-		t.Fatalf("Args1: %+v, %v", got, err)
-	}
 }
 
 // TestReturnsAppliedOnPlainWrite checks the response-based errors: a

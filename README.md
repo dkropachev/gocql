@@ -37,7 +37,7 @@ type Person struct {
 insert, err := session.Prepare(ctx, cql.Write(
     "INSERT INTO app.users (id, name) VALUES (?, ?)", cql.ParamsOf[Person]()))
 if err != nil { return err }
-if _, err := insert.Exec(ctx, Person{ID: 42, Name: "Ada"}, execopt.CompiledOptions{}); err != nil {
+if _, err := insert.Exec(ctx, Person{ID: 42, Name: "Ada"}, execopt.Defaults); err != nil {
     return err
 }
 
@@ -46,7 +46,7 @@ byID, err := session.Prepare(ctx, cql.Select("SELECT name FROM app.users WHERE i
     cql.OneParamOf[int32](), cql.OneColumnOf[string]()))
 if err != nil { return err }
 var name string
-found, _, err := byID.One(ctx, 42, &name, execopt.CompiledOptions{})
+found, _, err := byID.One(ctx, 42, &name, execopt.Defaults)
 if err != nil { return err }
 fmt.Println(found, name)
 
@@ -57,7 +57,7 @@ if err != nil { return err }
 _, err = all.Each(ctx, cql.NoParams, &name, func(n *string) error {
     fmt.Println(*n)
     return nil
-}, execopt.CompiledOptions{})
+}, execopt.Defaults)
 return err
 ```
 
@@ -84,7 +84,7 @@ insert, err := session.Prepare(ctx, cql.Write(
     "INSERT INTO app.accounts (id, name, email, tags) VALUES (?, ?, ?, ?)",
     cql.ParamsOf[User]()))
 if err != nil { return err }
-if _, err := insert.Exec(ctx, User{ID: id, Name: "Ada", Email: "ada@example.com"}, execopt.CompiledOptions{}); err != nil {
+if _, err := insert.Exec(ctx, User{ID: id, Name: "Ada", Email: "ada@example.com"}, execopt.Defaults); err != nil {
     return err
 }
 
@@ -93,7 +93,7 @@ byID, err := session.Prepare(ctx, cql.Select(
     cql.OneParamOf[cql.UUID](), cql.RowOf[User]()))
 if err != nil { return err }
 var user User
-found, _, err := byID.One(ctx, id, &user, execopt.CompiledOptions{})
+found, _, err := byID.One(ctx, id, &user, execopt.Defaults)
 if err != nil { return err }
 if !found {
     return errors.New("no such user")

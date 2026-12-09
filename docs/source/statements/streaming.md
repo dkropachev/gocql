@@ -7,7 +7,7 @@ a `cql.ValidationError`, before anything is sent, when its CQL is not a
 `SELECT` or is conditional. Build any other streaming statement, such as a
 conditional write returning rows, with `cql.NewStreamStatement`, which, as
 `cql.NewStatement`, is not idempotent until `WithIdempotent(true)`. Its immutable
-`PreparedStream` handle can be shared; `prepared.Worker()` creates
+`PreparedStream` handle can be shared; `prepared.Worker(execopt.StreamOptions{})` creates
 a `StreamWorker` for one goroutine. Streaming is always prepared; `Rows` supplies the
 streaming decoder. The worker's `Run(ctx, parameters)` method returns a cursor; `NextInto(&row)` decodes
 into caller storage, which it reuses from row to row. By default it buffers a complete response page on
@@ -32,7 +32,7 @@ var row Download
 prepared, err := session.PrepareStream(ctx, cql.StreamSelect(
     "SELECT id,payload,pieces FROM app.downloads", cql.NoParams, cql.StreamRowOf[Download]()))
 if err != nil { return err }
-worker, err := prepared.Worker()
+worker, err := prepared.Worker(execopt.StreamOptions{})
 if err != nil { return err }
 defer worker.Close()
 stream, err := worker.Run(ctx, cql.NoParams)

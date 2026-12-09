@@ -222,7 +222,7 @@ func TestSelectBuilt(t *testing.T) {
 
 // TestDeclaredKind checks that a kind declared with cql.Statement.WithKind
 // survives FromPublic and ToPublic, is trusted without a scan of the CQL, and
-// that a Kind set in a literal stays a hint checked by the scan as before.
+// that a statement without a declaration is still classified by the scan.
 func TestDeclaredKind(t *testing.T) {
 	const withIF = "UPDATE ks.t SET v = 1 WHERE k = 1 IF v = 0"
 	ordinary := cql.NewStatement(withIF, cql.NoParams, cql.Row[cql.EmptyRow]())
@@ -255,12 +255,6 @@ func TestDeclaredKind(t *testing.T) {
 		if err := ValidateStatement(&s); err != nil || s.Kind != cql.OrdinaryStatement {
 			t.Fatalf("declared ordinary = %v, %v", s.Kind, err)
 		}
-		hint := ordinary
-		hint.Kind = cql.OrdinaryStatement // a hint, not a declaration
-		h := FromPublic(&hint)
-		if err := ValidateStatement(&h); !errors.As(err, new(*cql.ValidationError)) {
-			t.Fatalf("an undeclared Kind hint skipped the scan: %v", err)
-		}
 	})
 
 	t.Run("ConditionalIsTrustedWithoutScan", func(t *testing.T) {
@@ -271,11 +265,10 @@ func TestDeclaredKind(t *testing.T) {
 		if err := ValidateStatement(&s); err != nil || s.Kind != cql.ConditionalStatement {
 			t.Fatalf("declared conditional = %v, %v", s.Kind, err)
 		}
-		hint := sel
-		hint.Kind = cql.ConditionalStatement
-		h := FromPublic(&hint)
-		if err := ValidateStatement(&h); !errors.As(err, new(*cql.ValidationError)) {
-			t.Fatalf("an undeclared Kind hint skipped the scan: %v", err)
+		undeclared := sel
+		u := FromPublic(&undeclared)
+		if err := ValidateStatement(&u); err != nil || u.Kind != cql.OrdinaryStatement {
+			t.Fatalf("an undeclared SELECT = %v, %v", u.Kind, err)
 		}
 	})
 

@@ -52,7 +52,7 @@ func ExampleParamsOf() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if _, err := insert.Exec(ctx, Tweet{ID: cql.UUID(cql.NewTimeUUID()), Timeline: "me", Text: "hello world"}, execopt.CompiledOptions{}); err != nil {
+	if _, err := insert.Exec(ctx, Tweet{ID: cql.UUID(cql.NewTimeUUID()), Timeline: "me", Text: "hello world"}, execopt.Defaults); err != nil {
 		log.Fatal(err)
 	}
 
@@ -64,7 +64,7 @@ func ExampleParamsOf() {
 	_, err = selectTweets.Each(ctx, "me", &row, func(row *Tweet) error {
 		fmt.Println(row.ID, row.Text)
 		return nil
-	}, execopt.CompiledOptions{})
+	}, execopt.Defaults)
 	if err != nil {
 		log.Fatal(err)
 	}

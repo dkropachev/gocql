@@ -58,7 +58,7 @@ func Example() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if _, err := insertPrepared.Exec(ctx, tweet{cql.UUID(cql.NewTimeUUID()), "me", "hello world"}, execopt.CompiledOptions{}); err != nil {
+	if _, err := insertPrepared.Exec(ctx, tweet{cql.UUID(cql.NewTimeUUID()), "me", "hello world"}, execopt.Defaults); err != nil {
 		log.Fatal(err)
 	}
 	selectTweetsPrepared, err := session.Prepare(ctx, cql.Select("SELECT id,timeline,text FROM tweet WHERE timeline = ?",
@@ -70,7 +70,7 @@ func Example() {
 	_, err = selectTweetsPrepared.Each(ctx, "me", &row, func(row *tweet) error {
 		fmt.Println(row.ID, row.Text)
 		return nil
-	}, execopt.CompiledOptions{})
+	}, execopt.Defaults)
 	if err != nil {
 		log.Fatal(err)
 	}

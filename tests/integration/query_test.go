@@ -29,23 +29,39 @@ func TestSessionQueries(t *testing.T) {
 			ctx := t.Context()
 			q := session.Query()
 
-			writeB := q.Insert(fmt.Sprintf("INSERT INTO %s(id, v) VALUES (?, ?)", table))
-			readB := q.Select(fmt.Sprintf("SELECT v FROM %s WHERE id = ?", table))
-			scalarB := q.Select(fmt.Sprintf("SELECT v FROM %s WHERE id = ?", table)).Returns[int32]()
-			allB := q.Select(fmt.Sprintf("SELECT id, v FROM %s", table)).PageSize(1)
-			createB := q.Insert(fmt.Sprintf("INSERT INTO %s(id, v) VALUES (?, ?) IF NOT EXISTS", table)).ReturnsApplied[cql.EmptyRow]()
+			insertSQL := fmt.Sprintf("INSERT INTO %s(id, v) VALUES (?, ?)", table)
+			selectSQL := fmt.Sprintf("SELECT v FROM %s WHERE id = ?", table)
+			allSQL := fmt.Sprintf("SELECT id, v FROM %s", table)
+			createSQL := fmt.Sprintf("INSERT INTO %s(id, v) VALUES (?, ?) IF NOT EXISTS", table)
+			var (
+				write  *gocql.Write
+				read   *gocql.Select[cql.DynamicRow]
+				scalar *gocql.Select[int32]
+				all    *gocql.Select[cql.DynamicRow]
+				create *gocql.WriteReturning[cql.EmptyRow]
+				err    error
+			)
 			if unprepared {
-				writeB, readB, scalarB, allB, createB = writeB.Unprepared(), readB.Unprepared(), scalarB.Unprepared(), allB.Unprepared(), createB.Unprepared()
+				write, err = q.Insert(insertSQL).Unprepared().Build(ctx)
+				require.NoError(t, err)
+				read, err = q.Select(selectSQL).Unprepared().Build(ctx)
+				require.NoError(t, err)
+				scalar, err = q.Select(selectSQL).Unprepared().Returns[int32]().Build(ctx)
+				require.NoError(t, err)
+				all, err = q.Select(allSQL).Unprepared().PageSize(1).Build(ctx)
+				require.NoError(t, err)
+				create, err = q.Insert(createSQL).ReturnsApplied[cql.EmptyRow]().Unprepared().Build(ctx)
+			} else {
+				write, err = q.Insert(insertSQL).Build(ctx)
+				require.NoError(t, err)
+				read, err = q.Select(selectSQL).Build(ctx)
+				require.NoError(t, err)
+				scalar, err = q.Select(selectSQL).Returns[int32]().Build(ctx)
+				require.NoError(t, err)
+				all, err = q.Select(allSQL).PageSize(1).Build(ctx)
+				require.NoError(t, err)
+				create, err = q.Insert(createSQL).ReturnsApplied[cql.EmptyRow]().Build(ctx)
 			}
-			write, err := writeB.Build(ctx)
-			require.NoError(t, err)
-			read, err := readB.Build(ctx)
-			require.NoError(t, err)
-			scalar, err := scalarB.Build(ctx)
-			require.NoError(t, err)
-			all, err := allB.Build(ctx)
-			require.NoError(t, err)
-			create, err := createB.Build(ctx)
 			require.NoError(t, err)
 
 			_, err = write.Execute(ctx, cql.IntValue(1), cql.IntValue(10))
@@ -149,12 +165,12 @@ func TestRawQueries(t *testing.T) {
 
 	resp, err := q.Do(ctx, fmt.Sprintf("INSERT INTO %s(id, v) VALUES (?, ?)", table), cql.IntValue(1), cql.IntValue(10))
 	require.NoError(t, err)
-	require.Equal(t, gocql.ResponseVoid, resp.Kind())
+	require.Equal(t, gocql.VoidResponse, resp.Kind())
 	require.NoError(t, resp.Close())
 
 	resp, err = q.Do(ctx, fmt.Sprintf("SELECT v FROM %s WHERE id = ?", table), cql.IntValue(1))
 	require.NoError(t, err)
-	require.Equal(t, gocql.ResponseRows, resp.Kind())
+	require.Equal(t, gocql.RowsResponse, resp.Kind())
 	n := 0
 	for _, err := range resp.All() {
 		require.NoError(t, err)
