@@ -84,10 +84,10 @@ func (q *WriteReturning[R]) addMember(b *Batch, args []cql.Value) error {
 // batchSpec is the immutable state of a batch builder. Its methods return a
 // changed copy, never touching the members' slice a caller still holds.
 type batchSpec struct {
-	session     *Session
 	err         error
-	members     []BatchMember
+	session     *Session
 	defaults    execopt.Options
+	members     []BatchMember
 	unlogged    bool
 	hasDefaults bool
 }
@@ -106,8 +106,8 @@ func (b batchSpec) withDefaults(defaults execopt.Options) batchSpec {
 // batchEngine is what a built batch holds, set once at Build.
 type batchEngine struct {
 	session *Session
-	members []BatchMember
 	options execopt.CompiledOptions
+	members []BatchMember
 	kind    cql.BatchKind
 }
 

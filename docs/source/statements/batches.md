@@ -47,7 +47,7 @@ makes the batch conditional, and a member that declares its kind
 A write built by `session.Query()` joins a batch with `AddTo`, or the batch is
 built with `session.Query().Batch()`, below.
 
-### Building a batch with `session.Query().Batch()`
+## Building a batch with `session.Query().Batch()`
 
 `Query().Batch()` takes built writes as members: the `*Write` and
 `*WriteReturning[R]` of `Build`. Each `Execute` passes the arguments of every

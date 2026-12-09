@@ -75,11 +75,11 @@ func (s *Session) Query() Query { return Query{session: s} }
 // defaults. The first error of a builder chain is kept in err and returned
 // by Build.
 type spec struct {
-	session     *Session
 	err         error
+	session     *Session
+	defaults    execopt.Options
 	text        string
 	verbs       []string
-	defaults    execopt.Options
 	hasDefaults bool
 	unprepared  bool
 }
@@ -213,8 +213,8 @@ func explainApplied(ctx context.Context, b spec, text string) error {
 type engine[P, R any] struct {
 	session  *Session
 	prepared *Prepared[P, R]
-	stmt     cql.Statement[P, R]
 	options  execopt.CompiledOptions
+	stmt     cql.Statement[P, R]
 }
 
 // build is Build: it prepares stmt, checks the declaration against the
@@ -643,8 +643,8 @@ func (b SchemaBuilder) Options(defaults execopt.Options) SchemaBuilder {
 // cql.ValidationError.
 type Schema struct {
 	session *Session
-	stmt    cql.Statement[cql.EmptyParams, cql.EmptyRow]
 	options execopt.CompiledOptions
+	stmt    cql.Statement[cql.EmptyParams, cql.EmptyRow]
 }
 
 // Build scans the text and compiles the defaults, once, and returns the
@@ -708,8 +708,8 @@ func (b DescribeBuilder) PageSize(n int) DescribeBuilder {
 // cql.ValidationError.
 type Describe struct {
 	session *Session
-	stmt    cql.Statement[cql.EmptyParams, cql.DynamicRow]
 	options execopt.CompiledOptions
+	stmt    cql.Statement[cql.EmptyParams, cql.DynamicRow]
 }
 
 // Build scans the text and compiles the defaults, once, and returns the
