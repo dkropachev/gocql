@@ -246,7 +246,7 @@ func TestFetchReadiness(t *testing.T) {
 			return make([]Event, n), nil
 		}, calls
 	}
-	fast := Fetcher{options: FetcherOptions{Poll: time.Millisecond, Settle: cql.Some(time.Millisecond)}}
+	fast := Fetcher{options: FetcherOptions{Poll: cql.Some(time.Millisecond), Settle: cql.Some(time.Millisecond)}}
 	id := cql.NewRandomUUID()
 	bounded := func(t *testing.T) context.Context {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -360,19 +360,24 @@ func TestFetchReadiness(t *testing.T) {
 }
 
 // TestFetcherDurations checks that NewFetcher accepts unset durations, which
-// Fetch reads as their defaults, cql.Some[time.Duration](0) for MaxWait and Settle, and a
-// zero Poll, and rejects a negative duration by field name before any Fetch.
+// Fetch reads as their defaults, cql.Some[time.Duration](0) for MaxWait and Settle, and
+// rejects a negative duration, and a zero Poll, by field name before any Fetch.
 func TestFetcherDurations(t *testing.T) {
-	for _, o := range []FetcherOptions{{}, {MaxWait: cql.Some[time.Duration](0), Settle: cql.Some[time.Duration](0), Poll: time.Millisecond}, {MaxWait: cql.Some(time.Second), Settle: cql.Some(time.Second)}} {
+	for _, o := range []FetcherOptions{{}, {MaxWait: cql.Some[time.Duration](0), Settle: cql.Some[time.Duration](0), Poll: cql.Some(time.Millisecond)}, {MaxWait: cql.Some(time.Second), Settle: cql.Some(time.Second)}} {
 		if _, err := NewFetcher(o); err != nil {
 			t.Errorf("%+v: %v", o, err)
 		}
 	}
-	for field, o := range map[string]FetcherOptions{
-		"MaxWait": {MaxWait: cql.Some(-time.Second)},
-		"Settle":  {Settle: cql.Some(-time.Second)},
-		"Poll":    {Poll: -time.Millisecond},
+	for _, c := range []struct {
+		field string
+		o     FetcherOptions
+	}{
+		{"MaxWait", FetcherOptions{MaxWait: cql.Some(-time.Second)}},
+		{"Settle", FetcherOptions{Settle: cql.Some(-time.Second)}},
+		{"Poll", FetcherOptions{Poll: cql.Some(-time.Millisecond)}},
+		{"Poll", FetcherOptions{Poll: cql.Some[time.Duration](0)}},
 	} {
+		field, o := c.field, c.o
 		f, err := NewFetcher(o)
 		if v, ok := errors.AsType[*cql.ValidationError](err); !ok || v.Field != field {
 			t.Errorf("%s: err %v", field, err)

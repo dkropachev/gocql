@@ -154,9 +154,10 @@ type FetcherOptions struct {
 	// the wait. A session not ready within it fails with ErrNotReady, which
 	// errors.Is also matches with context.DeadlineExceeded.
 	MaxWait cql.Option[time.Duration]
-	// Poll is the wait between readiness checks. Zero is 100ms. A negative
-	// value is rejected.
-	Poll time.Duration
+	// Poll is the wait between readiness checks. Unset means 100ms. A set
+	// value must be positive: zero would poll without pause, so it and a
+	// negative value are rejected.
+	Poll cql.Option[time.Duration]
 	// Settle is how long a ready trace session's event count must stay the
 	// same before Fetch returns, so that events nodes write late are
 	// included. Unset means 200ms; cql.Some[time.Duration](0) returns as soon as the
@@ -177,7 +178,7 @@ type Fetcher struct {
 
 // NewFetcher returns a Fetcher that reads with options, or a
 // *cql.ValidationError whose Field names the option that cannot be used: a
-// negative MaxWait, Poll or Settle. Fetch and FetchAll then fail only for what
+// negative MaxWait or Settle, or a Poll that is not positive. Fetch and FetchAll then fail only for what
 // is known when they are called, such as a reference that names no session.
 func NewFetcher(options FetcherOptions) (Fetcher, error) {
 	if err := options.check(); err != nil {
@@ -208,8 +209,8 @@ func (o FetcherOptions) check() error {
 			return &cql.ValidationError{Field: d.field, Err: fmt.Errorf("negative duration %v; leave it unset for the default or use cql.Some[time.Duration](0) to turn it off", d.value.Value)}
 		}
 	}
-	if o.Poll < 0 {
-		return &cql.ValidationError{Field: "Poll", Err: fmt.Errorf("negative duration %v; leave it zero for 100ms", o.Poll)}
+	if o.Poll.Set && o.Poll.Value <= 0 {
+		return &cql.ValidationError{Field: "Poll", Err: fmt.Errorf("duration %v is not positive; leave it unset for 100ms", o.Poll.Value)}
 	}
 	return nil
 }
@@ -370,10 +371,7 @@ func (f Fetcher) fetch(ctx context.Context, ref cql.CQLTraceRef, readSession fun
 		ctx, cancel = context.WithTimeout(ctx, maxWait)
 		defer cancel()
 	}
-	poll := f.options.Poll
-	if poll == 0 {
-		poll = defaultPoll
-	}
+	poll := f.options.Poll.Or(defaultPoll)
 	for {
 		row, found, err := readSession(ctx)
 		if err != nil {
