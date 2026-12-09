@@ -15,6 +15,7 @@ import (
 	"github.com/scylladb/gocql/v2/internal/binding"
 	"github.com/scylladb/gocql/v2/internal/codec"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
+	"github.com/scylladb/gocql/v2/internal/paging"
 )
 
 // UnpreparedExec executes one CQL text command and owns its query's cleanup.
@@ -199,4 +200,65 @@ func unpreparedMarkers[P, R any](statement *binding.Statement[P, R], value P, by
 		names[i] = column.Name
 	}
 	return names, nil
+}
+
+// UnpreparedRunPage executes one page of an unprepared statement, resuming
+// from state, as Prepared.RunPage does with pageSize. The page holds its
+// throwaway query until it is closed, which closes the query. A complete state
+// returns an empty, complete page, and a failure returns none, with the query
+// already closed.
+func (s *Session) UnpreparedRunPage[P, R any](ctx context.Context, statement binding.Statement[P, R], value P, state cql.PageState, pageSize int32, options ...CompiledOptions) (*Page[R], error) {
+	q, inferred, err := unpreparedCall(s, statement, value, options)
+	if err != nil {
+		return nil, err
+	}
+	page, err := q.RunPage(ctx, value, state, pageSize)
+	if err != nil || state.Complete() {
+		q.state.close()
+		return page, inferredMarkersError(err, inferred)
+	}
+	// Closing the query closes the pages it ran, so it waits for this one.
+	page.privateStorage.release = q.state.close
+	return page, nil
+}
+
+// UnpreparedPages iterates the pages of an unprepared statement from state,
+// as Prepared.Pages does, one request after another: it does not prefetch.
+// Each page is closed when the loop body returns for it. A failure, or a
+// paging history limit, is yielded once with a page whose State fetches the
+// failed page again, and ends the iteration. A complete state yields no page.
+func (s *Session) UnpreparedPages[P, R any](ctx context.Context, statement binding.Statement[P, R], value P, from cql.PageState, options ...CompiledOptions) iter.Seq2[*Page[R], error] {
+	return func(yield func(*Page[R], error) bool) {
+		if from.Complete() {
+			return
+		}
+		var history paging.InternalPagingHistory
+		if rt := runtimeOf(s.Core()); rt != nil {
+			limits := rt.config.Limits
+			history = paging.InternalPagingHistory{InternalMaxCount: limits.MaxPagingStates, InternalMaxBytes: limits.MaxPagingStateBytes}
+		}
+		state := from
+		for {
+			page, err := s.UnpreparedRunPage(ctx, statement, value, state, 0, options...)
+			if err != nil {
+				yield(InternalFailedPage[R](err, state), err)
+				return
+			}
+			next := page.State()
+			var limit error
+			if next.More() {
+				limit = history.InternalAdd(next)
+			}
+			ok := yield(page, nil)
+			_ = page.Close()
+			if !ok || !next.More() {
+				return
+			}
+			state = next
+			if limit != nil {
+				yield(InternalFailedPage[R](limit, state), limit)
+				return
+			}
+		}
+	}
 }

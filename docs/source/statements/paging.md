@@ -196,3 +196,14 @@ number of rows on the page.
 Use `RowWithReset` with `ByteSliceCodec` for reusable owned buffered destinations.
 See [streaming](streaming.md) for storage-reusing streaming decoders and explicit
 incremental receive before a complete page arrives.
+
+## Paging a `Query().Select`
+
+A built `Session.Query().Select(...)` pages too, with the same state and the
+same rules, but untyped: `q.RunPage(ctx, state, args...)` reads one page of
+the builder's `PageSize`, and `q.Pages(ctx, state, args...)` ranges over the
+pages. Keep `page.State()` to resume from a handler or after a restart; pass
+the zero `cql.PageState` to start. A prepared query prefetches the next page
+in `Pages`, and an `Unprepared` one reads a page at a time. `ReadPage`,
+`RunFrom` and the other helpers above exist on `Prepared` only, as does
+paging a `Raw`.

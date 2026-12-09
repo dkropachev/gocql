@@ -161,6 +161,8 @@ package gocql
 	type gocql.Select[R any] struct
 		gocql.Select method (*T) All(ctx context.Context, args ...cql.Value) iter.Seq2[R, error]
 		gocql.Select method (*T) One(ctx context.Context, args ...cql.Value) (R, bool, cql.Result, error)
+		gocql.Select method (*T) Pages(ctx context.Context, state cql.PageState, args ...cql.Value) iter.Seq2[gocql.Page[R], error]
+		gocql.Select method (*T) RunPage(ctx context.Context, state cql.PageState, args ...cql.Value) (gocql.Page[R], error)
 		gocql.Select method (*T) Status(ctx context.Context, args ...cql.Value) (cql.Result, error)
 	type gocql.SelectBuilder[R any] struct
 		gocql.SelectBuilder method (T) Build(ctx context.Context) (*gocql.Select[R], error)
