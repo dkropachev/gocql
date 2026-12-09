@@ -370,8 +370,9 @@ func (q *Select[R]) All(ctx context.Context, args ...cql.Value) iter.Seq2[R, err
 // complete state returns an empty page, whose State is complete, without
 // sending a request. A failed RunPage returns a page whose Err is its error
 // and whose State is state. Page.State resumes after the whole page, so read
-// the page to the end. An Unprepared query reads the page with a plain QUERY.
-// RunPage is safe for concurrent use; each Page is not.
+// the page to the end, or close it: it holds a query until then. An Unprepared
+// query reads the page with a plain QUERY, and still checks its arguments
+// before it looks at state. RunPage is safe for concurrent use; each Page is not.
 func (q *Select[R]) RunPage(ctx context.Context, state cql.PageState, args ...cql.Value) (Page[R], error) {
 	return engineRunPage(ctx, &q.eng, args, state)
 }
@@ -380,11 +381,12 @@ func (q *Select[R]) RunPage(ctx context.Context, state cql.PageState, args ...cq
 // Prepared.Pages does, for a loop that works or checkpoints page by page; see
 // RunPage for the state. A prepared query prefetches the next page while the
 // loop body reads the current one, and an Unprepared query reads a page at a
-// time, building its throwaway query again for each. Each page is closed when
-// the loop body returns for it, and its State stays available. A failure is
-// yielded once, with a page whose State fetches
-// the failed page again, and ends the iteration. A complete state yields no
-// page. Pages is safe for concurrent use; each loop is not.
+// time, building its throwaway query again for each, and ignoring
+// execopt.Options.Prefetch. Each page is closed when the loop body returns for
+// it, and its State stays available. A failure is yielded once, with a page
+// whose State fetches the failed page again, and ends the iteration. A
+// complete state yields no page. Pages is safe for concurrent use; each loop
+// is not.
 func (q *Select[R]) Pages(ctx context.Context, state cql.PageState, args ...cql.Value) iter.Seq2[Page[R], error] {
 	return enginePages(ctx, &q.eng, args, state)
 }
