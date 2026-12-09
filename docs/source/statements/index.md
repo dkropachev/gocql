@@ -309,7 +309,7 @@ defer resp.Close()
 
 | Verb | Declared kind | Built type | Methods |
 |---|---|---|---|
-| `Select` | ordinary, idempotent | `*Select[R]` | `One`, `All`, `Status` |
+| `Select` | ordinary, idempotent | `*Select[R]` | `One`, `All`, `Status`, `RunPage`, `Pages` (see [paging](paging.md)) |
 | `Insert`, `Update`, `Delete` | ordinary | `*Write` | `Execute`, `AddTo` |
 | `Insert`, `Update`, `Delete` with `ReturnsApplied[R]()` | conditional | `*WriteReturning[R]` | `Execute` returning a `cql.CASRow[R]`, `AddTo` |
 | `Update` with `AsCounterUpdate()` | ordinary, counter | `*Write` | `Execute`, `AddTo` |

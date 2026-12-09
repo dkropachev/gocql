@@ -314,7 +314,7 @@ over CQL text; the verb declares the statement's kind
 (`cql.Statement.WithKind`), so the driver does not scan the text beyond its
 first word. `Build(ctx)` is the one place a query prepares, cross-checks its
 declaration against the server and compiles its defaults. The built query's own
-verbs, `Select.One`, `All` and `Status`, `Write.Execute`, `WriteReturning.Execute`,
+verbs, `Select.One`, `All`, `Status`, `RunPage` and `Pages`, `Write.Execute`, `WriteReturning.Execute`,
 `Schema.Execute`, `Describe.One` and `All`, `Raw.Execute` and
 `Query.Do`, run on the prepared statement, or throwaway with `Unprepared`; they
 take `cql.Value` arguments, with no typed argument lists and no per-call

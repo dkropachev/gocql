@@ -57,6 +57,43 @@ func engineAll[P, R any](ctx context.Context, e *engine[P, R], value P) iter.Seq
 	}
 }
 
+// engineRunPage reads one page for value, resuming from state, as
+// Prepared.RunPage does; an unprepared query reads it with a plain QUERY.
+func engineRunPage[P, R any](ctx context.Context, e *engine[P, R], value P, state cql.PageState) (Page[R], error) {
+	switch {
+	case e.session == nil:
+		return pageResult[R](nil, implSession.InternalNotSent(errQuerySession()), state)
+	case e.prepared == nil:
+		page, err := e.session.internal().UnpreparedRunPage(ctx, internalStatement(e.stmt), value, state, 0, implSession.CompiledOptions(e.options))
+		return pageResult(page, err, state)
+	default:
+		return e.prepared.RunPage(ctx, value, state, execopt.Defaults)
+	}
+}
+
+// enginePages iterates the pages for value from state, as Prepared.Pages does:
+// a prepared query prefetches, an unprepared one reads a page at a time.
+func enginePages[P, R any](ctx context.Context, e *engine[P, R], value P, state cql.PageState) iter.Seq2[Page[R], error] {
+	switch {
+	case e.session == nil:
+		return func(yield func(Page[R], error) bool) {
+			page, err := pageResult[R](nil, implSession.InternalNotSent(errQuerySession()), state)
+			yield(page, err)
+		}
+	case e.prepared == nil:
+		return func(yield func(Page[R], error) bool) {
+			o := implSession.CompiledOptions(e.options)
+			for page, err := range e.session.internal().UnpreparedPages(ctx, internalStatement(e.stmt), value, state, o) {
+				if !yield(Page[R](implSession.InternalPageHandle(page)), err) {
+					return
+				}
+			}
+		}
+	default:
+		return e.prepared.Pages(ctx, value, state, execopt.Defaults)
+	}
+}
+
 // engineExec sends the write for value.
 func engineExec[P any](ctx context.Context, e *engine[P, cql.EmptyRow], value P) (cql.Result, error) {
 	switch {
