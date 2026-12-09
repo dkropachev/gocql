@@ -169,6 +169,9 @@ func TestSelectPaging(t *testing.T) {
 				t.Fatalf("complete state: err %v, requests %d -> %d", err, sent, node.requests)
 			}
 
+			if m := s.Metrics(); m.Errors != 0 {
+				t.Fatalf("successful pages counted %d errors", m.Errors)
+			}
 			var all []int32
 			pages := 0
 			for page, err := range q.Pages(ctx, cql.PageState{}) {
@@ -197,6 +200,27 @@ func TestSelectPaging(t *testing.T) {
 			}
 			for range q.Pages(ctx, cql.PageState{}) {
 				break // stops after the first page
+			}
+			func() {
+				defer func() {
+					if recover() == nil {
+						t.Error("the panic of a loop body did not propagate")
+					}
+				}()
+				for range q.Pages(ctx, cql.PageState{}) {
+					panic("body")
+				}
+			}()
+			if m := s.Metrics(); m.Errors != 0 {
+				t.Fatalf("pages ended early counted %d errors", m.Errors)
+			}
+			// A closed query's session must close at once: no page left open.
+			done := make(chan struct{})
+			go func() { _ = s.Close(); close(done) }()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("Session.Close waits for a page that was left open")
 			}
 		})
 	}

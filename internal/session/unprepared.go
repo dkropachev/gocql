@@ -217,8 +217,16 @@ func (s *Session) UnpreparedRunPage[P, R any](ctx context.Context, statement bin
 		q.state.close()
 		return page, inferredMarkersError(err, inferred)
 	}
-	// Closing the query closes the pages it ran, so it waits for this one.
-	page.privateStorage.release = q.state.close
+	// Closing the query closes the pages it ran, so it waits for this one. The
+	// page's own release, which finishes the request, runs first: closing the
+	// query first would end the execution as closed.
+	release := page.privateStorage.release
+	page.privateStorage.release = func() {
+		if release != nil {
+			release()
+		}
+		q.state.close()
+	}
 	return page, nil
 }
 
@@ -249,8 +257,7 @@ func (s *Session) UnpreparedPages[P, R any](ctx context.Context, statement bindi
 			if next.More() {
 				limit = history.InternalAdd(next)
 			}
-			ok := yield(page, nil)
-			_ = page.Close()
+			ok := yieldPage(yield, page)
 			if !ok || !next.More() {
 				return
 			}
@@ -261,4 +268,11 @@ func (s *Session) UnpreparedPages[P, R any](ctx context.Context, statement bindi
 			}
 		}
 	}
+}
+
+// yieldPage yields page and closes it when the loop body returns, or panics,
+// as Prepared.Pages does, so that its throwaway query is not left open.
+func yieldPage[R any](yield func(*Page[R], error) bool, page *Page[R]) bool {
+	defer func() { _ = page.Close() }()
+	return yield(page, nil)
 }
