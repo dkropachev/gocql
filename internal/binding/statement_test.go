@@ -219,3 +219,159 @@ func TestSelectBuilt(t *testing.T) {
 		})
 	}
 }
+
+// TestDeclaredKind checks that a kind declared with cql.Statement.WithKind
+// survives FromPublic and ToPublic, is trusted without a scan of the CQL, and
+// that a statement without a declaration is still classified by the scan.
+func TestDeclaredKind(t *testing.T) {
+	const withIF = "UPDATE ks.t SET v = 1 WHERE k = 1 IF v = 0"
+	ordinary := cql.NewStatement(withIF, cql.NoParams, cql.Row[cql.EmptyRow]())
+
+	t.Run("RoundTrip", func(t *testing.T) {
+		decl := ordinary.WithKind(cql.ConditionalStatement)
+		s := FromPublic(&decl)
+		if !s.Declared || s.Kind != cql.ConditionalStatement {
+			t.Fatalf("FromPublic = Declared %v, Kind %v", s.Declared, s.Kind)
+		}
+		back := ToPublic(&s)
+		again := FromPublic(&back)
+		if !again.Declared || again.Kind != cql.ConditionalStatement || back.CQL != withIF {
+			t.Fatalf("ToPublic(FromPublic) = %+v", back)
+		}
+		undeclared := ordinary
+		if u := FromPublic(&undeclared); u.Declared || u.Kind != cql.UnknownStatement {
+			t.Fatalf("an undeclared statement came back Declared %v, Kind %v", u.Declared, u.Kind)
+		}
+		if got := ordinary.WithKind(cql.UnknownStatement); !FromPublic(&got).Declared {
+			t.Fatal("WithKind(UnknownStatement) did not declare a kind")
+		}
+	})
+
+	t.Run("OrdinaryIsTrustedWithoutScan", func(t *testing.T) {
+		// The text has an IF; a scan would call it conditional and reject an
+		// OrdinaryStatement. A declaration is not scanned.
+		decl := ordinary.WithKind(cql.OrdinaryStatement)
+		s := FromPublic(&decl)
+		if err := ValidateStatement(&s); err != nil || s.Kind != cql.OrdinaryStatement {
+			t.Fatalf("declared ordinary = %v, %v", s.Kind, err)
+		}
+	})
+
+	t.Run("ConditionalIsTrustedWithoutScan", func(t *testing.T) {
+		// A SELECT cannot be conditional; a scan rejects the declaration.
+		sel := cql.NewStatement("SELECT v FROM ks.t WHERE k = 1", cql.NoParams, cql.Row[cql.EmptyRow]())
+		decl := sel.WithKind(cql.ConditionalStatement)
+		s := FromPublic(&decl)
+		if err := ValidateStatement(&s); err != nil || s.Kind != cql.ConditionalStatement {
+			t.Fatalf("declared conditional = %v, %v", s.Kind, err)
+		}
+		undeclared := sel
+		u := FromPublic(&undeclared)
+		if err := ValidateStatement(&u); err != nil || u.Kind != cql.OrdinaryStatement {
+			t.Fatalf("an undeclared SELECT = %v, %v", u.Kind, err)
+		}
+	})
+
+	t.Run("CASRowsNeedsConditional", func(t *testing.T) {
+		stmt := cql.NewStatement(withIF, cql.NoParams, cql.CASApplied).WithKind(cql.OrdinaryStatement)
+		s := FromPublic(&stmt)
+		if err := ValidateStatement(&s); !errors.As(err, new(*cql.ValidationError)) {
+			t.Fatalf("declared ordinary with CASRows = %v", err)
+		}
+	})
+
+	t.Run("SelectBuiltKeepsConditionalCheck", func(t *testing.T) {
+		read := cql.Select("SELECT v FROM ks.t WHERE k = 1", cql.NoParams, cql.Row[cql.EmptyRow]())
+		if s := (func() Statement[cql.EmptyParams, cql.EmptyRow] {
+			d := read.WithKind(cql.OrdinaryStatement)
+			return FromPublic(&d)
+		})(); ValidateStatement(&s) != nil {
+			t.Fatal("a declared ordinary Select was rejected")
+		}
+		d := read.WithKind(cql.ConditionalStatement)
+		s := FromPublic(&d)
+		if err := ValidateStatement(&s); !errors.As(err, new(*cql.ValidationError)) {
+			t.Fatalf("a declared conditional Select = %v", err)
+		}
+	})
+
+	t.Run("UseStillRejected", func(t *testing.T) {
+		use := cql.NewStatement("USE ks", cql.NoParams, cql.Row[cql.EmptyRow]()).WithKind(cql.OrdinaryStatement)
+		s := FromPublic(&use)
+		if err := ValidateStatement(&s); err == nil {
+			t.Fatal("a declared USE was accepted")
+		}
+	})
+}
+
+// TestCounterUpdate checks that a statement's CounterUpdate declaration
+// survives FromPublic and ToPublic and the With methods, that an ordinary
+// statement may carry it, declared or scanned, and that a conditional one,
+// declared or found by the scan, and one cql.Select built are rejected with a
+// ValidationError.
+func TestCounterUpdate(t *testing.T) {
+	const counter = "UPDATE ks.c SET n = n + 1 WHERE k = 1"
+	plain := cql.NewStatement(counter, cql.NoParams, cql.Row[cql.EmptyRow]())
+
+	t.Run("RoundTrip", func(t *testing.T) {
+		marked := plain.WithCounterUpdate()
+		s := FromPublic(&marked)
+		if !s.CounterUpdate || s.Kind != cql.UnknownStatement {
+			t.Fatalf("FromPublic = CounterUpdate %v, Kind %v", s.CounterUpdate, s.Kind)
+		}
+		back := ToPublic(&s)
+		if again := FromPublic(&back); !again.CounterUpdate || back.CQL != counter {
+			t.Fatalf("ToPublic(FromPublic) = %+v", back)
+		}
+		copied := marked.WithIdempotent(true).WithKind(cql.OrdinaryStatement).WithBindMarkers()
+		if c := FromPublic(&copied); !c.CounterUpdate {
+			t.Fatal("With methods dropped the CounterUpdate mark")
+		}
+		if u := FromPublic(&plain); u.CounterUpdate {
+			t.Fatal("WithCounterUpdate changed the statement it was called on")
+		}
+	})
+
+	t.Run("OrdinaryIsAccepted", func(t *testing.T) {
+		for name, statement := range map[string]cql.Statement[cql.EmptyParams, cql.EmptyRow]{
+			"Scanned":  plain.WithCounterUpdate(),
+			"Declared": plain.WithCounterUpdate().WithKind(cql.OrdinaryStatement),
+		} {
+			t.Run(name, func(t *testing.T) {
+				s := FromPublic(&statement)
+				if err := ValidateStatement(&s); err != nil || s.Kind != cql.OrdinaryStatement || !s.CounterUpdate {
+					t.Fatalf("ValidateStatement = Kind %v, CounterUpdate %v, %v", s.Kind, s.CounterUpdate, err)
+				}
+			})
+		}
+	})
+
+	t.Run("ConditionalIsRejected", func(t *testing.T) {
+		conditional := plain.WithCounterUpdate()
+		conditional.CQL = counter + " IF n = 0"
+		declared := plain.WithCounterUpdate().WithKind(cql.ConditionalStatement)
+		for name, statement := range map[string]cql.Statement[cql.EmptyParams, cql.EmptyRow]{"Scanned": conditional, "Declared": declared} {
+			t.Run(name, func(t *testing.T) {
+				s := FromPublic(&statement)
+				err := ValidateStatement(&s)
+				var v *cql.ValidationError
+				if !errors.As(err, &v) || !strings.Contains(err.Error(), "counter update") {
+					t.Fatalf("ValidateStatement = %v, want a counter update ValidationError", err)
+				}
+			})
+		}
+	})
+
+	t.Run("SelectBuiltIsRejected", func(t *testing.T) {
+		read := cql.Select("SELECT n FROM ks.c WHERE k = 1", cql.NoParams, cql.Row[cql.EmptyRow]()).WithCounterUpdate()
+		for name, statement := range map[string]cql.Statement[cql.EmptyParams, cql.EmptyRow]{"Scanned": read, "Declared": read.WithKind(cql.OrdinaryStatement)} {
+			t.Run(name, func(t *testing.T) {
+				s := FromPublic(&statement)
+				err := ValidateStatement(&s)
+				if !errors.As(err, new(*cql.ValidationError)) || !strings.Contains(err.Error(), "counter update") {
+					t.Fatalf("ValidateStatement = %v, want a counter update ValidationError", err)
+				}
+			})
+		}
+	})
+}

@@ -153,15 +153,11 @@ func (s *Session) MustCompileOptions(options execopt.Options) execopt.CompiledOp
 // name and every marker a field: a statement that binds one column twice, or
 // a struct with a field the statement does not bind, needs BindMarkers. A Go
 // type without a default fails with a cql.ValidationError before anything is
-// sent; set BindMarkers with WithBindMarkers. At most one
-// execopt.CompiledOptions may be passed; omitting it uses the session defaults.
+// sent; set BindMarkers with WithBindMarkers. The zero execopt.CompiledOptions uses the session defaults.
 // A failed execution returns its Result alongside the error, as
 // Prepared.Exec does.
-func (s *Session) UnpreparedExec[P any](ctx context.Context, statement cql.Statement[P, cql.EmptyRow], value P, options ...execopt.CompiledOptions) (cql.Result, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return tooManyOptionsResult()
-	}
+func (s *Session) UnpreparedExec[P any](ctx context.Context, statement cql.Statement[P, cql.EmptyRow], value P, options execopt.CompiledOptions) (cql.Result, error) {
+	o := implSession.CompiledOptions(options)
 	return s.internal().UnpreparedExec(ctx, internalStatement(statement), value, o)
 }
 
@@ -170,13 +166,9 @@ func (s *Session) UnpreparedExec[P any](ctx context.Context, statement cql.State
 // UnpreparedExec(ctx, cql.Write(statement, cql.NoParams), cql.NoParams, options...)
 // without the statement and parameter values to spell out, and so a
 // documented exception to the execution grid: the none cell of the throwaway
-// row for a statement with nothing to bind. At most one execopt.CompiledOptions may
-// be passed, as for UnpreparedExec.
-func (s *Session) UnpreparedCommand(ctx context.Context, statement string, options ...execopt.CompiledOptions) (cql.Result, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return tooManyOptionsResult()
-	}
+// row for a statement with nothing to bind.
+func (s *Session) UnpreparedCommand(ctx context.Context, statement string, options execopt.CompiledOptions) (cql.Result, error) {
+	o := implSession.CompiledOptions(options)
 	return s.internal().UnpreparedExec(ctx, internalStatement(cql.Write(statement, cql.NoParams)), cql.NoParams, o)
 }
 
@@ -187,13 +179,9 @@ func (s *Session) UnpreparedCommand(ctx context.Context, statement string, optio
 // dst it only reports whether a row exists; on a conditional statement a nil
 // dst is rejected with a cql.ValidationError before anything is sent: use
 // UnpreparedApply. On a conditional statement found is always true, as for
-// Prepared.One. At most one execopt.CompiledOptions may be
-// passed; omitting it uses the session defaults.
-func (s *Session) UnpreparedOne[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return tooManyOptionsFound()
-	}
+// Prepared.One. The zero execopt.CompiledOptions uses the session defaults.
+func (s *Session) UnpreparedOne[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options execopt.CompiledOptions) (bool, cql.Result, error) {
+	o := implSession.CompiledOptions(options)
 	return s.internal().UnpreparedOne(ctx, internalStatement(statement), value, dst, o)
 }
 
@@ -207,27 +195,19 @@ func (s *Session) UnpreparedOne[P, R any](ctx context.Context, statement cql.Sta
 // with a cql.ValidationError before it is sent; run it with UnpreparedExec.
 // Parameters are described by statement.BindMarkers, as for UnpreparedExec.
 // A conditional write that runs often is prepared once and run with
-// Prepared.Apply. At most one execopt.CompiledOptions may be passed; omitting
-// it uses the session defaults.
-func (s *Session) UnpreparedApply[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return tooManyOptionsFound()
-	}
+// Prepared.Apply. The zero execopt.CompiledOptions uses the session defaults.
+func (s *Session) UnpreparedApply[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, options execopt.CompiledOptions) (bool, cql.Result, error) {
+	o := implSession.CompiledOptions(options)
 	return s.internal().UnpreparedApply(ctx, internalStatement(statement), value, o)
 }
 
 // UnpreparedEach executes an occasional statement, calling fn for every row
 // across all pages. Borrowed fields are valid only during fn. Returning StopIteration
 // from fn stops successfully; other callback errors are returned. There is no worker or cursor to close. Parameters are
-// described by statement.BindMarkers, as for UnpreparedExec. At most one
-// execopt.CompiledOptions may be passed; omitting it uses the session defaults. dst is decoded into as for Worker.Each: the
+// described by statement.BindMarkers, as for UnpreparedExec. The zero execopt.CompiledOptions uses the session defaults. dst is decoded into as for Worker.Each: the
 // same pointer for every row, or a new R for each row when dst is nil.
-func (s *Session) UnpreparedEach[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, fn func(*R) error, options ...execopt.CompiledOptions) (cql.Result, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return tooManyOptionsResult()
-	}
+func (s *Session) UnpreparedEach[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, fn func(*R) error, options execopt.CompiledOptions) (cql.Result, error) {
+	o := implSession.CompiledOptions(options)
 	return s.internal().UnpreparedEach(ctx, internalStatement(statement), value, dst, fn, o)
 }
 
@@ -237,13 +217,9 @@ func (s *Session) UnpreparedEach[P, R any](ctx context.Context, statement cql.St
 // A successful run's cql.Result, its warnings, CQL trace and achieved
 // consistency, is not available; use UnpreparedEach when the Result
 // matters. Parameters are described by statement.BindMarkers, as for
-// UnpreparedExec. At most one
-// execopt.CompiledOptions may be passed; omitting it uses the session defaults.
-func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) iter.Seq2[*R, error] {
-	o, ok := oneOption(options)
-	if !ok {
-		return func(yield func(*R, error) bool) { yield(nil, tooManyOptionsUnsent()) }
-	}
+// UnpreparedExec. The zero execopt.CompiledOptions uses the session defaults.
+func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options execopt.CompiledOptions) iter.Seq2[*R, error] {
+	o := implSession.CompiledOptions(options)
 	return s.internal().UnpreparedAll(ctx, internalStatement(statement), value, dst, o)
 }
 

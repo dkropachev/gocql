@@ -11,6 +11,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/execopt"
 )
 
 // ExampleCollect reads every row of a partition into a slice. All is given a
@@ -36,7 +37,7 @@ func ExampleCollect() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	items, err := gocql.Collect(partition.All(ctx, 1, nil))
+	items, err := gocql.Collect(partition.All(ctx, 1, nil, execopt.Defaults))
 	if err != nil {
 		log.Fatal(err)
 	}

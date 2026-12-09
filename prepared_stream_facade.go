@@ -23,21 +23,12 @@ type PreparedStream[P, R any] implSession.PreparedStream[P, R]
 
 // Worker creates a reusable stream execution with fixed options. Close the
 // worker when its goroutine finishes, and close each execution cursor before
-// reusing it. At most one execopt.StreamOptions may be passed; omitting it
-// buffers one page. Execution overrides are the defaults of a view made by
+// reusing it. The zero execopt.StreamOptions buffers one page. Execution overrides are the defaults of a view made by
 // With, or else the session defaults. A view whose defaults With could not
 // compile, or lay over those of the view it was called on, fails Worker
 // with the error Err returns.
-func (p *PreparedStream[P, R]) Worker(options ...execopt.StreamOptions) (*StreamWorker[P, R], error) {
-	var o execopt.StreamOptions
-	switch len(options) {
-	case 0:
-	case 1:
-		o = options[0]
-	default:
-		return nil, tooManyStreamWorkerOptions()
-	}
-	q, err := (*implSession.PreparedStream[P, R])(p).DefaultsQuery(implSession.StreamOptions{Limits: streamLimits(o), Incremental: o.Incremental.Enabled})
+func (p *PreparedStream[P, R]) Worker(options execopt.StreamOptions) (*StreamWorker[P, R], error) {
+	q, err := (*implSession.PreparedStream[P, R])(p).DefaultsQuery(implSession.StreamOptions{Limits: streamLimits(options), Incremental: options.Incremental.Enabled})
 	return (*StreamWorker[P, R])(q), err
 }
 
@@ -70,27 +61,20 @@ func (p *PreparedStream[P, R]) Err() error {
 // over the defaults of a view made by With, as a worker's are. Pass the
 // token to metadata.Snapshot.Replicas, or call Plan for the routes, to pick
 // a replica for execopt.Options.Target. Routing
-// takes no pooled query and is safe for concurrent use. At most one
-// execopt.CompiledOptions may be passed. A view whose Err is set returns
+// takes no pooled query and is safe for concurrent use. A view whose Err is set returns
 // that error, and options another session compiled their
 // cql.ValidationError, as they are; a closed session returns
 // cqlerr.ErrClosed.
-func (p *PreparedStream[P, R]) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return routing.Info{}, tooManyOptions()
-	}
+func (p *PreparedStream[P, R]) Routing(value P, options execopt.CompiledOptions) (routing.Info, error) {
+	o := implSession.CompiledOptions(options)
 	return (*implSession.PreparedStream[P, R])(p).Routing(value, o)
 }
 
 // Plan returns the routes, in order, that an execution of the statement
 // with value and options would try, as Prepared.Plan does, with the options
 // laid over the defaults of a view made by With.
-func (p *PreparedStream[P, R]) Plan(value P, options ...execopt.CompiledOptions) ([]metadata.Route, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return nil, tooManyOptions()
-	}
+func (p *PreparedStream[P, R]) Plan(value P, options execopt.CompiledOptions) ([]metadata.Route, error) {
+	o := implSession.CompiledOptions(options)
 	return (*implSession.PreparedStream[P, R])(p).Plan(value, o)
 }
 

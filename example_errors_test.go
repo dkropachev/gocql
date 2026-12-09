@@ -13,6 +13,7 @@ import (
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	"github.com/scylladb/gocql/v2/execopt"
 )
 
 // Example_errors shows how to tell whether a failed write changed data.
@@ -32,7 +33,7 @@ func Example_errors() {
 		log.Fatal(err)
 	}
 
-	_, err = insert.Exec(ctx, "hello")
+	_, err = insert.Exec(ctx, "hello", execopt.Defaults)
 	switch cqlerr.ExecutionStatusOf(err) {
 	case cqlerr.NotExecuted:
 		// Nothing was applied, e.g. Unavailable or a syntax error: retrying
@@ -55,7 +56,7 @@ func Example_errors() {
 	}
 	for attempt := 0; cqlerr.Retryable(err) && attempt < 3; attempt++ {
 		time.Sleep(time.Duration(attempt+1) * 100 * time.Millisecond)
-		_, err = insert.Exec(ctx, "hello")
+		_, err = insert.Exec(ctx, "hello", execopt.Defaults)
 	}
 
 	// Server errors keep their code and details.

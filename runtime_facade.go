@@ -131,18 +131,14 @@ func (b *Batch) AddUnprepared[P, R any](s *Session, statement cql.Statement[P, R
 // before anything is sent. A batch known to be conditional is rejected with
 // a cql.ValidationError whose Field is "Exec" before it is sent; send it
 // with Apply, or with
-// RunConditional to read its rows. At most one execopt.CompiledOptions may
-// be passed. A BATCH response is a single page, so the paging options,
+// RunConditional to read its rows. A BATCH response is a single page, so the paging options,
 // execopt.Options.PageSize and Prefetch, do not apply and are ignored: the
 // options compiled for statements serve batches too. Options are
 // compiled once with Session.CompileOptions and reused, for a one-off batch
 // too, so that sending resolves nothing. Do not modify b until the call
 // returns. A reused batch sends without allocating.
-func (b *Batch) Exec(ctx context.Context, options ...execopt.CompiledOptions) (cql.Result, error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return tooManyOptionsResult()
-	}
+func (b *Batch) Exec(ctx context.Context, options execopt.CompiledOptions) (cql.Result, error) {
+	o := implSession.CompiledOptions(options)
 	return b.internal().Exec(ctx, o)
 }
 
@@ -162,11 +158,8 @@ func (b *Batch) Exec(ctx context.Context, options ...execopt.CompiledOptions) (c
 // a pooled query until they are closed, as Prepared.Run's do. Once they are
 // closed, a batch sent again with the same X and decoder reuses their
 // storage and allocates nothing.
-func (b *Batch) RunConditional[X any](ctx context.Context, decoder cql.RowDecoder[cql.CASRow[X]], options ...execopt.CompiledOptions) (CASBatchRows[X], error) {
-	o, ok := oneOption(options)
-	if !ok {
-		return CASBatchRows[X]{}, tooManyOptionsUnsent()
-	}
+func (b *Batch) RunConditional[X any](ctx context.Context, decoder cql.RowDecoder[cql.CASRow[X]], options execopt.CompiledOptions) (CASBatchRows[X], error) {
+	o := implSession.CompiledOptions(options)
 	rows, err := b.internal().RunConditional(ctx, decoder, o)
 	return CASBatchRows[X](rows), err
 }
@@ -179,8 +172,8 @@ func (b *Batch) RunConditional[X any](ctx context.Context, decoder cql.RowDecode
 // for Exec. A batch whose members are all known not to be conditional is
 // rejected before it is sent, as by RunConditional. An empty batch,
 // execopt.CompiledOptions and batch ownership are as for Exec.
-func (b *Batch) Apply(ctx context.Context, options ...execopt.CompiledOptions) (bool, cql.Result, error) {
-	rows, err := b.RunConditional(ctx, codec.CASApplied, options...)
+func (b *Batch) Apply(ctx context.Context, options execopt.CompiledOptions) (bool, cql.Result, error) {
+	rows, err := b.RunConditional(ctx, codec.CASApplied, options)
 	if err != nil {
 		return false, implSession.InternalExecutionErrorResult(err), err
 	}

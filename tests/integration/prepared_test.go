@@ -156,7 +156,7 @@ func TestPrepared(t *testing.T) {
 			info := prepared.Info()
 			tests.AssertEqual(t, "prepared.Keyspace", keyspace, info.Keyspace)
 			tests.AssertEqual(t, "prepared.Table", table, info.Table)
-			route, err := prepared.Routing([]cql.Value{cql.IntValue(1)})
+			route, err := prepared.Routing([]cql.Value{cql.IntValue(1)}, execopt.Defaults)
 			if err != nil {
 				t.Fatal(err)
 			}

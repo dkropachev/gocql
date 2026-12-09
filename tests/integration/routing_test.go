@@ -338,7 +338,7 @@ func TestRouting(t *testing.T) {
 			info := routingTestInfo(t, prepared, input{"routing-key", 5})
 			require.True(t, info.Token.Set)
 			require.Equal(t, murmur.Murmur3H1([]byte("routing-key")), info.Token.Value)
-			_, err := prepared.Exec(context.Background(), input{"routing-key", 5})
+			_, err := prepared.Exec(context.Background(), input{"routing-key", 5}, execopt.Defaults)
 			require.NoError(t, err)
 		})
 		// Integration test of the routing key calculation
@@ -592,7 +592,7 @@ func TestRouting(t *testing.T) {
 			read := codecTestMust(s.Prepare(ctx, cql.Statement[int32, cql.DynamicRow]{CQL: "SELECT pk,v FROM " + keyspace + ".records WHERE pk=?", Params: cql.OneParam(cql.Int32Codec), Rows: cql.DynamicRows}))
 			feedback := 0
 			for key := int32(0); key < 8; key++ {
-				result, err := insert.Exec(ctx, key)
+				result, err := insert.Exec(ctx, key, execopt.Defaults)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -747,7 +747,7 @@ func TestRouting(t *testing.T) {
 			session := createV2SessionFromConfig(createV2ClusterWithout(fixtureConsistency, func(c *config.Builder) {
 				c.WithPool(config.PerHost{Connections: 1})
 				// The row is read back at ONE: write it at ALL so any replica has it.
-				editDefaults(c, func(o *execopt.Options) { o.PageSize = 1; o.Consistency = cql.Some(cql.ConsistencyAll) })
+				editDefaults(c, func(o *execopt.Options) { o.PageSize = cql.Some(1); o.Consistency = cql.Some(cql.ConsistencyAll) })
 			}), t, false)
 			defer session.Close()
 			conns := waitForHostConns(t, session)
@@ -789,7 +789,7 @@ func TestRouting(t *testing.T) {
 // routingTestInfo returns the routing p computes for value.
 func routingTestInfo[P, R any](t testing.TB, p *gocql.Prepared[P, R], value P) routing.Info {
 	t.Helper()
-	info, err := p.Routing(value)
+	info, err := p.Routing(value, execopt.Defaults)
 	if err != nil {
 		t.Fatal(err)
 	}

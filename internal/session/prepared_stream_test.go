@@ -269,7 +269,7 @@ func TestPreparedStream(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compiled, err := NewCompiledOptions(s, Options{PageSize: 3})
+		compiled, err := NewCompiledOptions(s, Options{PageSize: cql.Some(3)})
 		if err != nil {
 			t.Fatal(err)
 		}

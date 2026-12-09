@@ -3,12 +3,26 @@ package gocql
 		gocql.Batch field Kind cql.BatchKind
 		gocql.Batch method (*T) Add[P, R any](p *gocql.Prepared[P, R], value P) error
 		gocql.Batch method (*T) AddUnprepared[P, R any](s *gocql.Session, statement cql.Statement[P, R], value P) error
-		gocql.Batch method (*T) Apply(ctx context.Context, options ...execopt.CompiledOptions) (bool, cql.Result, error)
-		gocql.Batch method (*T) Exec(ctx context.Context, options ...execopt.CompiledOptions) (cql.Result, error)
+		gocql.Batch method (*T) Apply(ctx context.Context, options execopt.CompiledOptions) (bool, cql.Result, error)
+		gocql.Batch method (*T) Exec(ctx context.Context, options execopt.CompiledOptions) (cql.Result, error)
 		gocql.Batch method (*T) Len() int
 		gocql.Batch method (*T) Reset()
-		gocql.Batch method (*T) RunConditional[X any](ctx context.Context, decoder cql.RowDecoder[cql.CASRow[X]], options ...execopt.CompiledOptions) (gocql.CASBatchRows[X], error)
+		gocql.Batch method (*T) RunConditional[X any](ctx context.Context, decoder cql.RowDecoder[cql.CASRow[X]], options execopt.CompiledOptions) (gocql.CASBatchRows[X], error)
 		gocql.Batch method (*T) Size() int
+	type gocql.BatchBuilder struct
+		gocql.BatchBuilder method (T) Add(members ...gocql.BatchMember) gocql.BatchBuilder
+		gocql.BatchBuilder method (T) Build(ctx context.Context) (*gocql.WriteBatch, error)
+		gocql.BatchBuilder method (T) Options(defaults execopt.Options) gocql.BatchBuilder
+		gocql.BatchBuilder method (T) ReturnsApplied[R any]() gocql.BatchReturningBuilder[R]
+		gocql.BatchBuilder method (T) Unlogged() gocql.BatchBuilder
+	type gocql.BatchMember interface (sealed)
+	type gocql.BatchReturning[R any] struct
+		gocql.BatchReturning method (*T) Execute(ctx context.Context, args ...[]cql.Value) (gocql.CASBatchRows[R], cql.Result, error)
+	type gocql.BatchReturningBuilder[R any] struct
+		gocql.BatchReturningBuilder method (T) Add(members ...gocql.BatchMember) gocql.BatchReturningBuilder[R]
+		gocql.BatchReturningBuilder method (T) Build(ctx context.Context) (*gocql.BatchReturning[R], error)
+		gocql.BatchReturningBuilder method (T) Options(defaults execopt.Options) gocql.BatchReturningBuilder[R]
+		gocql.BatchReturningBuilder method (T) Unlogged() gocql.BatchReturningBuilder[R]
 	type gocql.CASBatchRows[X any] struct
 		gocql.CASBatchRows method (T) All(dst *cql.CASRow[X]) iter.Seq2[*cql.CASRow[X], error]
 		gocql.CASBatchRows method (T) Applied() (bool, error)
@@ -21,6 +35,27 @@ package gocql
 		gocql.CASBatchRows method (T) Retain() (*gocql.PageLease, error)
 	func gocql.Collect[R any](seq iter.Seq2[*R, error]) (#rv1 []R, #rv2 error)
 	func gocql.Connect(ctx context.Context, cfg config.Config) (*gocql.Session, error)
+	type gocql.CounterUpdateBuilder struct
+		gocql.CounterUpdateBuilder method (T) Build(ctx context.Context) (*gocql.Write, error)
+		gocql.CounterUpdateBuilder method (T) Options(defaults execopt.Options) gocql.CounterUpdateBuilder
+		gocql.CounterUpdateBuilder method (T) Unprepared() gocql.CounterUpdateBuilder
+	type gocql.DeleteBuilder struct
+		gocql.DeleteBuilder method (T) Build(ctx context.Context) (*gocql.Write, error)
+		gocql.DeleteBuilder method (T) Options(defaults execopt.Options) gocql.DeleteBuilder
+		gocql.DeleteBuilder method (T) ReturnsApplied[R any]() gocql.WriteReturningBuilder[R]
+		gocql.DeleteBuilder method (T) Unprepared() gocql.DeleteBuilder
+	type gocql.Describe struct
+		gocql.Describe method (*T) All(ctx context.Context) iter.Seq2[cql.DynamicRow, error]
+		gocql.Describe method (*T) One(ctx context.Context) (cql.DynamicRow, bool, cql.Result, error)
+	type gocql.DescribeBuilder struct
+		gocql.DescribeBuilder method (T) Build(ctx context.Context) (*gocql.Describe, error)
+		gocql.DescribeBuilder method (T) Options(defaults execopt.Options) gocql.DescribeBuilder
+		gocql.DescribeBuilder method (T) PageSize(n int) gocql.DescribeBuilder
+	type gocql.InsertBuilder struct
+		gocql.InsertBuilder method (T) Build(ctx context.Context) (*gocql.Write, error)
+		gocql.InsertBuilder method (T) Options(defaults execopt.Options) gocql.InsertBuilder
+		gocql.InsertBuilder method (T) ReturnsApplied[R any]() gocql.WriteReturningBuilder[R]
+		gocql.InsertBuilder method (T) Unprepared() gocql.InsertBuilder
 	const gocql.MaxBatchStatements untyped int = 65535
 	type gocql.Page[R any] struct
 		gocql.Page method (T) All(dst *R) iter.Seq2[*R, error]
@@ -36,22 +71,22 @@ package gocql
 	type gocql.PageLease struct
 		gocql.PageLease method (*T) Close() error
 	type gocql.Prepared[P any, R any] struct
-		gocql.Prepared method (*T) All(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) iter.Seq2[*R, error]
-		gocql.Prepared method (*T) Apply(ctx context.Context, value P, options ...execopt.CompiledOptions) (bool, cql.Result, error)
+		gocql.Prepared method (*T) All(ctx context.Context, value P, dst *R, options execopt.CompiledOptions) iter.Seq2[*R, error]
+		gocql.Prepared method (*T) Apply(ctx context.Context, value P, options execopt.CompiledOptions) (bool, cql.Result, error)
 		gocql.Prepared method (*T) BindMarkers() cql.Columns
 		gocql.Prepared method (*T) Columns() cql.Columns
-		gocql.Prepared method (*T) Each(ctx context.Context, value P, dst *R, fn func(*R) error, options ...execopt.CompiledOptions) (cql.Result, error)
+		gocql.Prepared method (*T) Each(ctx context.Context, value P, dst *R, fn func(*R) error, options execopt.CompiledOptions) (cql.Result, error)
 		gocql.Prepared method (*T) Err() error
-		gocql.Prepared method (*T) Exec(ctx context.Context, value P, options ...execopt.CompiledOptions) (cql.Result, error)
+		gocql.Prepared method (*T) Exec(ctx context.Context, value P, options execopt.CompiledOptions) (cql.Result, error)
 		gocql.Prepared method (*T) Info() gocql.PreparedInfo
-		gocql.Prepared method (*T) One(ctx context.Context, value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error)
-		gocql.Prepared method (*T) Pages(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) iter.Seq2[gocql.Page[R], error]
-		gocql.Prepared method (*T) Plan(value P, options ...execopt.CompiledOptions) ([]metadata.Route, error)
-		gocql.Prepared method (*T) ReadPage(ctx context.Context, value P, state cql.PageState, pageSize int, options ...execopt.CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error)
-		gocql.Prepared method (*T) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error)
-		gocql.Prepared method (*T) Run(ctx context.Context, value P, options ...execopt.CompiledOptions) (gocql.Rows[R], error)
-		gocql.Prepared method (*T) RunFrom(ctx context.Context, value P, state cql.PageState, options ...execopt.CompiledOptions) (gocql.Rows[R], error)
-		gocql.Prepared method (*T) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int, options ...execopt.CompiledOptions) (gocql.Page[R], error)
+		gocql.Prepared method (*T) One(ctx context.Context, value P, dst *R, options execopt.CompiledOptions) (bool, cql.Result, error)
+		gocql.Prepared method (*T) Pages(ctx context.Context, value P, state cql.PageState, options execopt.CompiledOptions) iter.Seq2[gocql.Page[R], error]
+		gocql.Prepared method (*T) Plan(value P, options execopt.CompiledOptions) ([]metadata.Route, error)
+		gocql.Prepared method (*T) ReadPage(ctx context.Context, value P, state cql.PageState, options execopt.CompiledOptions) (rows []R, next cql.PageState, res cql.Result, err error)
+		gocql.Prepared method (*T) Routing(value P, options execopt.CompiledOptions) (routing.Info, error)
+		gocql.Prepared method (*T) Run(ctx context.Context, value P, options execopt.CompiledOptions) (gocql.Rows[R], error)
+		gocql.Prepared method (*T) RunFrom(ctx context.Context, value P, state cql.PageState, options execopt.CompiledOptions) (gocql.Rows[R], error)
+		gocql.Prepared method (*T) RunPage(ctx context.Context, value P, state cql.PageState, options execopt.CompiledOptions) (gocql.Page[R], error)
 		gocql.Prepared method (*T) Statement() cql.Statement[P, R]
 		gocql.Prepared method (*T) With(defaults execopt.Options) *gocql.Prepared[P, R]
 		gocql.Prepared method (*T) Worker() (*gocql.Worker[P, R], error)
@@ -65,11 +100,40 @@ package gocql
 		gocql.PreparedStream method (*T) Columns() cql.Columns
 		gocql.PreparedStream method (*T) Err() error
 		gocql.PreparedStream method (*T) Info() gocql.PreparedInfo
-		gocql.PreparedStream method (*T) Plan(value P, options ...execopt.CompiledOptions) ([]metadata.Route, error)
-		gocql.PreparedStream method (*T) Routing(value P, options ...execopt.CompiledOptions) (routing.Info, error)
+		gocql.PreparedStream method (*T) Plan(value P, options execopt.CompiledOptions) ([]metadata.Route, error)
+		gocql.PreparedStream method (*T) Routing(value P, options execopt.CompiledOptions) (routing.Info, error)
 		gocql.PreparedStream method (*T) Statement() cql.StreamStatement[P, R]
 		gocql.PreparedStream method (*T) With(defaults execopt.Options) *gocql.PreparedStream[P, R]
-		gocql.PreparedStream method (*T) Worker(options ...execopt.StreamOptions) (*gocql.StreamWorker[P, R], error)
+		gocql.PreparedStream method (*T) Worker(options execopt.StreamOptions) (*gocql.StreamWorker[P, R], error)
+	type gocql.Query struct
+		gocql.Query method (T) Alter(text string) gocql.SchemaBuilder
+		gocql.Query method (T) Batch() gocql.BatchBuilder
+		gocql.Query method (T) Create(text string) gocql.SchemaBuilder
+		gocql.Query method (T) Delete(text string) gocql.DeleteBuilder
+		gocql.Query method (T) Describe(text string) gocql.DescribeBuilder
+		gocql.Query method (T) Do(ctx context.Context, text string, args ...cql.Value) (gocql.Response, error)
+		gocql.Query method (T) Drop(text string) gocql.SchemaBuilder
+		gocql.Query method (T) Insert(text string) gocql.InsertBuilder
+		gocql.Query method (T) Raw(text string) gocql.RawBuilder
+		gocql.Query method (T) Select(text string) gocql.SelectBuilder[cql.DynamicRow]
+		gocql.Query method (T) Truncate(text string) gocql.SchemaBuilder
+		gocql.Query method (T) Update(text string) gocql.UpdateBuilder
+	type gocql.Raw struct
+		gocql.Raw method (*T) Execute(ctx context.Context, args ...cql.Value) (gocql.Response, error)
+	type gocql.RawBuilder struct
+		gocql.RawBuilder method (T) Build(ctx context.Context) (*gocql.Raw, error)
+		gocql.RawBuilder method (T) Options(defaults execopt.Options) gocql.RawBuilder
+		gocql.RawBuilder method (T) PageSize(n int) gocql.RawBuilder
+		gocql.RawBuilder method (T) Unprepared() gocql.RawBuilder
+	type gocql.Response struct
+		gocql.Response method (T) All() iter.Seq2[cql.DynamicRow, error]
+		gocql.Response method (T) Close() error
+		gocql.Response method (T) Columns() cql.Columns
+		gocql.Response method (T) Err() error
+		gocql.Response method (T) Kind() gocql.ResponseKind
+		gocql.Response method (T) Result() cql.Result
+	type gocql.ResponseKind uint8
+		gocql.ResponseKind method (T) String() string
 	type gocql.RowStream[R any] struct
 		gocql.RowStream method (*T) All(dst *R) iter.Seq2[*R, error]
 		gocql.RowStream method (*T) Close() error
@@ -88,6 +152,22 @@ package gocql
 		gocql.Rows method (T) PageStart() cql.PageState
 		gocql.Rows method (T) Result() cql.Result
 		gocql.Rows method (T) Retain() (*gocql.PageLease, error)
+	const gocql.RowsResponse gocql.ResponseKind = 1
+	type gocql.Schema struct
+		gocql.Schema method (*T) Execute(ctx context.Context) (cql.Result, error)
+	type gocql.SchemaBuilder struct
+		gocql.SchemaBuilder method (T) Build(ctx context.Context) (*gocql.Schema, error)
+		gocql.SchemaBuilder method (T) Options(defaults execopt.Options) gocql.SchemaBuilder
+	type gocql.Select[R any] struct
+		gocql.Select method (*T) All(ctx context.Context, args ...cql.Value) iter.Seq2[R, error]
+		gocql.Select method (*T) One(ctx context.Context, args ...cql.Value) (R, bool, cql.Result, error)
+		gocql.Select method (*T) Status(ctx context.Context, args ...cql.Value) (cql.Result, error)
+	type gocql.SelectBuilder[R any] struct
+		gocql.SelectBuilder method (T) Build(ctx context.Context) (*gocql.Select[R], error)
+		gocql.SelectBuilder method (T) Options(defaults execopt.Options) gocql.SelectBuilder[R]
+		gocql.SelectBuilder method (T) PageSize(n int) gocql.SelectBuilder[R]
+		gocql.SelectBuilder method (T) Returns[T any]() gocql.SelectBuilder[T]
+		gocql.SelectBuilder method (T) Unprepared() gocql.SelectBuilder[R]
 	type gocql.Session struct
 		gocql.Session method (*T) AwaitSchemaAgreement(ctx context.Context) (cql.UUID, error)
 		gocql.Session method (*T) Close() error
@@ -104,16 +184,17 @@ package gocql
 		gocql.Session method (*T) MustCompileOptions(options execopt.Options) execopt.CompiledOptions
 		gocql.Session method (*T) Prepare[P, R any](ctx context.Context, statement cql.Statement[P, R]) (*gocql.Prepared[P, R], error)
 		gocql.Session method (*T) PrepareStream[P, R any](ctx context.Context, statement cql.StreamStatement[P, R]) (*gocql.PreparedStream[P, R], error)
+		gocql.Session method (*T) Query() gocql.Query
 		gocql.Session method (*T) RefreshMetadata(ctx context.Context) (*metadata.Snapshot, error)
 		gocql.Session method (*T) RefreshPlacement(ctx context.Context, keyspace string, table string) (*metadata.Snapshot, error)
 		gocql.Session method (*T) RefreshSchema(ctx context.Context, keyspace string) (*metadata.Snapshot, error)
 		gocql.Session method (*T) Subscribe(filter event.Filter) (*event.Subscription, error)
-		gocql.Session method (*T) UnpreparedAll[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) iter.Seq2[*R, error]
-		gocql.Session method (*T) UnpreparedApply[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, options ...execopt.CompiledOptions) (bool, cql.Result, error)
-		gocql.Session method (*T) UnpreparedCommand(ctx context.Context, statement string, options ...execopt.CompiledOptions) (cql.Result, error)
-		gocql.Session method (*T) UnpreparedEach[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, fn func(*R) error, options ...execopt.CompiledOptions) (cql.Result, error)
-		gocql.Session method (*T) UnpreparedExec[P any](ctx context.Context, statement cql.Statement[P, cql.EmptyRow], value P, options ...execopt.CompiledOptions) (cql.Result, error)
-		gocql.Session method (*T) UnpreparedOne[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options ...execopt.CompiledOptions) (bool, cql.Result, error)
+		gocql.Session method (*T) UnpreparedAll[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options execopt.CompiledOptions) iter.Seq2[*R, error]
+		gocql.Session method (*T) UnpreparedApply[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, options execopt.CompiledOptions) (bool, cql.Result, error)
+		gocql.Session method (*T) UnpreparedCommand(ctx context.Context, statement string, options execopt.CompiledOptions) (cql.Result, error)
+		gocql.Session method (*T) UnpreparedEach[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, fn func(*R) error, options execopt.CompiledOptions) (cql.Result, error)
+		gocql.Session method (*T) UnpreparedExec[P any](ctx context.Context, statement cql.Statement[P, cql.EmptyRow], value P, options execopt.CompiledOptions) (cql.Result, error)
+		gocql.Session method (*T) UnpreparedOne[P, R any](ctx context.Context, statement cql.Statement[P, R], value P, dst *R, options execopt.CompiledOptions) (bool, cql.Result, error)
 		gocql.Session method (*T) Wait(ctx context.Context) error
 		gocql.Session method (*T) WaitMetadata(ctx context.Context, pred func(*metadata.Snapshot) bool) (*metadata.Snapshot, error)
 	var gocql.StopIteration error
@@ -121,6 +202,13 @@ package gocql
 		gocql.StreamWorker method (*T) Close() error
 		gocql.StreamWorker method (*T) Run(ctx context.Context, value P) (*gocql.RowStream[R], error)
 		gocql.StreamWorker method (*T) Wait(ctx context.Context) error
+	type gocql.UpdateBuilder struct
+		gocql.UpdateBuilder method (T) AsCounterUpdate() gocql.CounterUpdateBuilder
+		gocql.UpdateBuilder method (T) Build(ctx context.Context) (*gocql.Write, error)
+		gocql.UpdateBuilder method (T) Options(defaults execopt.Options) gocql.UpdateBuilder
+		gocql.UpdateBuilder method (T) ReturnsApplied[R any]() gocql.WriteReturningBuilder[R]
+		gocql.UpdateBuilder method (T) Unprepared() gocql.UpdateBuilder
+	const gocql.VoidResponse gocql.ResponseKind = 0
 	type gocql.Worker[P any, R any] struct
 		gocql.Worker method (*T) All(ctx context.Context, value P, dst *R) iter.Seq2[*R, error]
 		gocql.Worker method (*T) Apply(ctx context.Context, value P) (bool, cql.Result, error)
@@ -129,8 +217,20 @@ package gocql
 		gocql.Worker method (*T) Exec(ctx context.Context, value P) (cql.Result, error)
 		gocql.Worker method (*T) One(ctx context.Context, value P, dst *R) (bool, cql.Result, error)
 		gocql.Worker method (*T) Run(ctx context.Context, value P) (gocql.Rows[R], error)
-		gocql.Worker method (*T) RunPage(ctx context.Context, value P, state cql.PageState, pageSize int) (gocql.Page[R], error)
+		gocql.Worker method (*T) RunPage(ctx context.Context, value P, state cql.PageState) (gocql.Page[R], error)
 		gocql.Worker method (*T) Wait(ctx context.Context) error
+	type gocql.Write struct
+		gocql.Write method (*T) AddTo(batch *gocql.Batch, args ...cql.Value) error
+		gocql.Write method (*T) Execute(ctx context.Context, args ...cql.Value) (cql.Result, error)
+	type gocql.WriteBatch struct
+		gocql.WriteBatch method (*T) Execute(ctx context.Context, args ...[]cql.Value) (cql.Result, error)
+	type gocql.WriteReturning[R any] struct
+		gocql.WriteReturning method (*T) AddTo(batch *gocql.Batch, args ...cql.Value) error
+		gocql.WriteReturning method (*T) Execute(ctx context.Context, args ...cql.Value) (cql.CASRow[R], cql.Result, error)
+	type gocql.WriteReturningBuilder[R any] struct
+		gocql.WriteReturningBuilder method (T) Build(ctx context.Context) (*gocql.WriteReturning[R], error)
+		gocql.WriteReturningBuilder method (T) Options(defaults execopt.Options) gocql.WriteReturningBuilder[R]
+		gocql.WriteReturningBuilder method (T) Unprepared() gocql.WriteReturningBuilder[R]
 
 package auth
 	var auth.ErrNoProvider error
@@ -744,7 +844,9 @@ package cql
 		cql.Statement field BindMarkers cql.Columns
 		cql.Statement field Idempotent bool
 		cql.Statement method (T) WithBindMarkers(markers ...cql.ColumnSpec) cql.Statement[P, R]
+		cql.Statement method (T) WithCounterUpdate() cql.Statement[P, R]
 		cql.Statement method (T) WithIdempotent(idempotent bool) cql.Statement[P, R]
+		cql.Statement method (T) WithKind(kind cql.StatementKind) cql.Statement[P, R]
 	type cql.StatementKind uint8
 		cql.StatementKind method (T) String() string
 	var cql.StreamAddr cql.StreamDecoder[net/netip.Addr]
@@ -1542,6 +1644,7 @@ package event
 package execopt
 	type execopt.CompiledOptions struct
 		execopt.CompiledOptions method (T) Values() execopt.Options
+	var execopt.Defaults execopt.CompiledOptions
 	type execopt.IncrementalLimits struct
 		execopt.IncrementalLimits field Enabled bool
 		execopt.IncrementalLimits field MaxMetadataBytes int
@@ -1553,7 +1656,7 @@ package execopt
 		execopt.Options field ExecutionTimeout cql.Option[time.Duration]
 		execopt.Options field PageTimeout cql.Option[time.Duration]
 		execopt.Options field AttemptTimeout cql.Option[time.Duration]
-		execopt.Options field PageSize int
+		execopt.Options field PageSize cql.Option[int]
 		execopt.Options field Prefetch cql.Option[bool]
 		execopt.Options field Idempotent cql.Option[bool]
 		execopt.Options field Now func(routing.NowInfo) time.Time

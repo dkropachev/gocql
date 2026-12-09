@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/execopt"
 )
 
 // TestUDTAlterTypeAdd decodes a UDT value written before ALTER TYPE ADD
@@ -76,7 +77,7 @@ func TestRepeatedPositionalMarkers(t *testing.T) {
 	}
 	var got []int32
 	var ck int32
-	if _, err := p.Each(ctx, bounds{PK: 1, Low: 1, High: 4}, &ck, func(v *int32) error { got = append(got, *v); return nil }); err != nil {
+	if _, err := p.Each(ctx, bounds{PK: 1, Low: 1, High: 4}, &ck, func(v *int32) error { got = append(got, *v); return nil }, execopt.Defaults); err != nil {
 		t.Fatal(err)
 	}
 	if fmt.Sprint(got) != "[2 3]" {

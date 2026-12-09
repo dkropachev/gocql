@@ -45,7 +45,7 @@ func TestOnePageSize(t *testing.T) {
 			p := oneShotPrepare(t, s, peers[0], requests)
 			var options CompiledOptions
 			if tc.call != 0 {
-				options = testOptions(Options{PageSize: tc.call})
+				options = testOptions(Options{PageSize: cql.Some(tc.call)})
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -103,7 +103,7 @@ func TestOnePageSizeTemplates(t *testing.T) {
 	if paramsTemplate(&InternalResolvedOptions{templates: defaults.oneTemplates}, w, 4) == nil {
 		t.Fatal("no One template matches a One request")
 	}
-	own, err := NewCompiledOptions(s, Options{PageSize: 50})
+	own, err := NewCompiledOptions(s, Options{PageSize: cql.Some(50)})
 	if err != nil {
 		t.Fatal(err)
 	}

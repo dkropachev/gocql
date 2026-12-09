@@ -125,6 +125,37 @@ func (c paramsCodec[P]) inferNamedMarkers() (Columns, error) {
 	return NewColumns(specs...), nil
 }
 
+// inferMarkers concatenates the markers of both sides, a's first, as Compile
+// binds them. A side that cannot infer its markers makes the pair unable to.
+func (c pairedParams[A, B]) inferMarkers(byName bool) (Columns, error) {
+	left, ok := c.a.(markerInferrer)
+	if !ok {
+		return Columns{}, errors.New("a paired encoder has no default bind markers when one side has none; set BindMarkers with WithBindMarkers")
+	}
+	right, ok := c.b.(markerInferrer)
+	if !ok {
+		return Columns{}, errors.New("a paired encoder has no default bind markers when one side has none; set BindMarkers with WithBindMarkers")
+	}
+	l, err := left.inferMarkers(byName)
+	if err != nil {
+		return Columns{}, err
+	}
+	r, err := right.inferMarkers(byName)
+	if err != nil {
+		return Columns{}, err
+	}
+	specs := make([]ColumnSpec, 0, l.Len()+r.Len())
+	for i := range l.Len() {
+		spec, _ := l.At(i)
+		specs = append(specs, spec)
+	}
+	for i := range r.Len() {
+		spec, _ := r.At(i)
+		specs = append(specs, spec)
+	}
+	return NewColumns(specs...), nil
+}
+
 func (c mappedParams[A, B]) inferMarkers(byName bool) (Columns, error) {
 	if inferrer, ok := c.codec.(markerInferrer); ok {
 		return inferrer.inferMarkers(byName)

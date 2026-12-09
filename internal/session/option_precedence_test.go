@@ -70,10 +70,10 @@ func TestOptionPrecedence(t *testing.T) {
 	if r, err = resolveOptionValues(&session, Options{}); err != nil || r.InternalProfile.PageSize != 7 {
 		t.Errorf("zero PageSize: page size %d, %v, want the profile's 7", r.InternalProfile.PageSize, err)
 	}
-	if r, err = resolveOptionValues(&session, Options{PageSize: 3}); err != nil || r.InternalProfile.PageSize != 3 {
+	if r, err = resolveOptionValues(&session, Options{PageSize: cql.Some(3)}); err != nil || r.InternalProfile.PageSize != 3 {
 		t.Errorf("PageSize 3: page size %d, %v, want 3", r.InternalProfile.PageSize, err)
 	}
-	if _, err = resolveOptionValues(&session, Options{PageSize: -2}); err == nil {
+	if _, err = resolveOptionValues(&session, Options{PageSize: cql.Some(-2)}); err == nil {
 		t.Error("negative PageSize accepted")
 	}
 }

@@ -92,7 +92,7 @@ func TestPaging(t *testing.T) {
 		t.Run("AutoPagination", func(t *testing.T) {
 			for _, c := range []cql.Consistency{cql.ConsistencyOne, cql.ConsistencyQuorum} {
 				t.Run(c.String(), func(t *testing.T) {
-					validate(t, cassandraUnpreparedAll(t, session, selectCQL, cql.DynamicRows, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: c, Set: true}, PageSize: pageSize}))
+					validate(t, cassandraUnpreparedAll(t, session, selectCQL, cql.DynamicRows, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: c, Set: true}, PageSize: cql.Some(pageSize)}))
 				})
 			}
 		})
@@ -102,7 +102,7 @@ func TestPaging(t *testing.T) {
 					var result []cql.DynamicRow
 					state := cql.PageState{}
 					for {
-						page, err := prepared.RunPage(context.Background(), cql.EmptyParams{}, state, 0, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: c, Set: true}, PageSize: pageSize}))
+						page, err := prepared.RunPage(context.Background(), cql.EmptyParams{}, state, bindOptions(session, execopt.Options{Consistency: cql.Option[cql.Consistency]{Value: c, Set: true}, PageSize: cql.Some(pageSize)}))
 						require.NoError(t, err)
 						defer page.Close()
 						next := page.State()
@@ -144,7 +144,7 @@ func TestPaging(t *testing.T) {
 			for i := int32(0); i < 100; i++ {
 				cassandraWrite(t, session, fmt.Sprintf("INSERT INTO %s (id) VALUES (?)", table), cql.IntValue(i))
 			}
-			rows := cassandraUnpreparedAll(t, session, fmt.Sprintf("SELECT id FROM %s", table), cql.DynamicRows, execopt.Options{PageSize: 10})
+			rows := cassandraUnpreparedAll(t, session, fmt.Sprintf("SELECT id FROM %s", table), cql.DynamicRows, execopt.Options{PageSize: cql.Some(10)})
 			require.Len(t, rows, 100)
 		})
 		t.Run("ReusedPrepared", func(t *testing.T) {
@@ -159,7 +159,7 @@ func TestPaging(t *testing.T) {
 			prepared := cassandraPrepared(t, session, cql.Statement[[]cql.Value, cql.DynamicRow]{CQL: fmt.Sprintf("SELECT val FROM %s WHERE id=? AND val<?", table), Params: cql.DynamicParams, Rows: cql.DynamicRows})
 			first := []cql.Value{cql.IntValue(1), cql.IntValue(50)}
 			second := []cql.Value{cql.IntValue(1), cql.IntValue(20)}
-			options := execopt.Options{PageSize: 10}
+			options := execopt.Options{PageSize: cql.Some(10)}
 			require.Len(t, cassandraRows(t, session, prepared, first, options), 50)
 			require.Len(t, cassandraRows(t, session, prepared, second, options), 20)
 			require.Len(t, cassandraRows(t, session, prepared, first, options), 50, "later values must not leak into an earlier execution")
@@ -181,7 +181,7 @@ func TestPaging(t *testing.T) {
 		state := cql.PageState{}
 		fetched := 0
 		for {
-			page, err := prepared.RunPage(context.Background(), cql.EmptyParams{}, state, 0, bindOptions(session, execopt.Options{PageSize: 2}))
+			page, err := prepared.RunPage(context.Background(), cql.EmptyParams{}, state, bindOptions(session, execopt.Options{PageSize: cql.Some(2)}))
 			require.NoError(t, err)
 			defer page.Close()
 			var row cql.DynamicRow
@@ -237,7 +237,7 @@ func TestPaging(t *testing.T) {
 			}
 			churn <- nil
 		}()
-		rows := codecTestMust(prepared.Run(ctx, int32(1), bindOptions(session, execopt.Options{PageSize: 3})))
+		rows := codecTestMust(prepared.Run(ctx, int32(1), bindOptions(session, execopt.Options{PageSize: cql.Some(3)})))
 		defer rows.Close()
 		var dst liveDestination
 		var retained *gocql.PageLease
@@ -288,7 +288,7 @@ func TestPaging(t *testing.T) {
 		keyspace := testKeyspaceName(t, fmt.Sprintf("%x", time.Now().UnixNano()))
 		runDDL := func(stmt string) {
 			t.Helper()
-			if _, err := s.UnpreparedCommand(ctx, stmt); err != nil {
+			if _, err := s.UnpreparedCommand(ctx, stmt, execopt.Defaults); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -296,7 +296,7 @@ func TestPaging(t *testing.T) {
 		defer func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 			defer stop()
-			_, err := s.UnpreparedCommand(cleanup, "DROP KEYSPACE "+keyspace)
+			_, err := s.UnpreparedCommand(cleanup, "DROP KEYSPACE "+keyspace, execopt.Defaults)
 			if err != nil {
 				t.Error("unique keyspace cleanup", err)
 			}
@@ -313,7 +313,7 @@ func TestPaging(t *testing.T) {
 		payload := bytes.Repeat([]byte("segment-crossing"), 30000)
 		textPayload := strings.Repeat("stream-🙂-", 24000)
 		for i := 0; i < 5; i++ {
-			if _, err := prepared.Exec(ctx, input{int32(i), payload, [][]byte{[]byte("nested"), []byte("storage")}, textPayload}); err != nil {
+			if _, err := prepared.Exec(ctx, input{int32(i), payload, [][]byte{[]byte("nested"), []byte("storage")}, textPayload}, execopt.Defaults); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -326,7 +326,7 @@ func TestPaging(t *testing.T) {
 			Text   []byte
 		}
 		decoder := cql.StreamRowWithReset(func(*output) {}, cql.StreamColumn("id", cql.StreamInt32, func(r *output) *int32 { return &r.ID }), cql.StreamColumn("value", cql.StreamByteSlice, func(r *output) *[]byte { return &r.Value }), cql.StreamColumn("pieces", cql.StreamList(cql.StreamByteSlice), func(r *output) *[][]byte { return &r.Pieces }), cql.StreamColumn("txt", cql.StreamTextBytes, func(r *output) *[]byte { return &r.Text }))
-		options := execopt.Options{PageSize: 2}
+		options := execopt.Options{PageSize: cql.Some(2)}
 		streamStatement := cql.StreamStatement[cql.EmptyParams, output]{CQL: statement.CQL, Params: cql.NoParams, Rows: decoder}
 		streamPrepared, err := s.PrepareStream(ctx, streamStatement)
 		if err != nil {
@@ -442,7 +442,7 @@ func TestPaging(t *testing.T) {
 
 		// Change a SELECT * result while its pull-driven continuation is live. The
 		// existing stream must select a new streaming plan from real server metadata.
-		changed, err := pagingRunStream(ctx, t, s, changedPrepared, cql.EmptyParams{}, true, execopt.Options{PageSize: 1})
+		changed, err := pagingRunStream(ctx, t, s, changedPrepared, cql.EmptyParams{}, true, execopt.Options{PageSize: cql.Some(1)})
 		if err != nil {
 			t.Fatal(err)
 		}

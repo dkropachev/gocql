@@ -11,6 +11,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/execopt"
 )
 
 // Tweet maps to example.tweet by column name. Running
@@ -51,7 +52,7 @@ func ExampleParamsOf() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if _, err := insert.Exec(ctx, Tweet{ID: cql.UUID(cql.NewTimeUUID()), Timeline: "me", Text: "hello world"}); err != nil {
+	if _, err := insert.Exec(ctx, Tweet{ID: cql.UUID(cql.NewTimeUUID()), Timeline: "me", Text: "hello world"}, execopt.Defaults); err != nil {
 		log.Fatal(err)
 	}
 
@@ -63,7 +64,7 @@ func ExampleParamsOf() {
 	_, err = selectTweets.Each(ctx, "me", &row, func(row *Tweet) error {
 		fmt.Println(row.ID, row.Text)
 		return nil
-	})
+	}, execopt.Defaults)
 	if err != nil {
 		log.Fatal(err)
 	}

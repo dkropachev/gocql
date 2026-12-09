@@ -44,7 +44,7 @@ func TestRunStreamCoordinatorStop(t *testing.T) {
 	defer s.Close()
 	runDDL := func(stmt string) {
 		t.Helper()
-		if err := resendOnGroup0Conflict(ctx, func() error { _, err := s.UnpreparedCommand(ctx, stmt); return err }); err != nil {
+		if err := resendOnGroup0Conflict(ctx, func() error { _, err := s.UnpreparedCommand(ctx, stmt, execopt.Defaults); return err }); err != nil {
 			t.Fatal(stmt, err)
 		}
 	}
@@ -76,7 +76,7 @@ func TestRunStreamCoordinatorStop(t *testing.T) {
 	}
 	decoder := cql.StreamRowWithReset(func(*output) {}, cql.StreamColumn("id", cql.StreamInt32, func(r *output) *int32 { return &r.ID }), cql.StreamColumn("value", cql.StreamByteSlice, func(r *output) *[]byte { return &r.Value }))
 	streamOptions := pinned
-	streamOptions.PageSize = 1
+	streamOptions.PageSize = cql.Some(1)
 	streamPrepared := codecTestMust(s.PrepareStream(ctx, cql.StreamStatement[cql.EmptyParams, output]{CQL: statement.CQL, Params: cql.NoParams, Rows: decoder}))
 	interrupted, err := pagingRunStream(ctx, t, s, streamPrepared, cql.EmptyParams{}, true, streamOptions)
 	if err != nil {

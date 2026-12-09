@@ -9,7 +9,8 @@ package cql
 // BindMarkers supplies parameter metadata for unprepared execution; Prepare
 // takes that metadata from the server. Idempotent marks a statement safe to
 // run more than once. The driver classifies a statement as ordinary or
-// conditional from its CQL and Rows; see StatementKind.
+// conditional from its CQL and Rows, unless WithKind declares its Kind; see
+// StatementKind.
 //
 // The zero Statement has no CQL, which preparation and execution reject with a
 // ValidationError.
@@ -53,6 +54,14 @@ type Statement[P, R any] struct {
 	// unprepared execution reject one that is not a SELECT. Copies and the
 	// With methods keep it.
 	selectBuilt bool
+	// kind is the kind WithKind declared; declared marks it as set, so that
+	// the driver trusts it. Left undeclared, the driver infers the kind when
+	// the statement is prepared or bound: from Rows and from a scan of CQL for
+	// an IF (see StatementKind).
+	kind     StatementKind
+	declared bool
+	// counterUpdate is what WithCounterUpdate declared.
+	counterUpdate bool
 }
 
 // NoParams is the one spelling of "no parameters", at both ends: pass it to
@@ -94,6 +103,40 @@ func Select[P, R any](text string, params ParamEncoder[P], rows RowDecoder[R]) S
 // Idempotent; use WithIdempotent when running it twice is safe.
 func Write[P any](text string, params ParamEncoder[P]) Statement[P, EmptyRow] {
 	return Statement[P, EmptyRow]{CQL: text, Params: params, Rows: emptyRows}
+}
+
+// WithKind returns a copy of s with its kind declared as kind: the driver
+// trusts the kind and does not scan the CQL for an IF. A declared kind is a
+// promise the driver cannot check for a statement executed without
+// preparation; a prepared statement that the server reports as conditional, as
+// ScyllaDB does, is conditional whatever was declared. Declare
+// OrdinaryStatement for a statement that is not conditional,
+// ConditionalStatement for a lightweight transaction, and UnknownStatement
+// for a statement the caller cannot or will not classify, such as DDL or
+// text typed by a user: it stays unknown, is not inferred, and the driver
+// runs it as it runs any statement not known to be ordinary, with no client
+// timestamp, no speculation, replicas in a fixed order, and not idempotent by
+// the session's default. A statement left undeclared, never passed to
+// WithKind, is classified by the driver as StatementKind describes.
+func (s Statement[P, R]) WithKind(kind StatementKind) Statement[P, R] {
+	s.kind = kind
+	s.declared = true
+	return s
+}
+
+// WithCounterUpdate returns a copy of s that declares it updates a counter, an
+// UPDATE of a counter column such as SET n = n + ?. The driver recognizes a
+// counter update by the counter columns of a prepared statement's bind
+// markers; a statement executed without preparation has no column types to
+// show it, so only this declaration tells the driver. A counter statement gets
+// no client timestamp, is not idempotent by the session's default (only
+// Idempotent or execopt.Options.Idempotent makes it so), and as a batch member
+// it is a counter update. A counter update is ordinary: the declaration does
+// not change the kind. It is rejected with a ValidationError on a conditional
+// statement, declared or inferred, and on one Select built.
+func (s Statement[P, R]) WithCounterUpdate() Statement[P, R] {
+	s.counterUpdate = true
+	return s
 }
 
 // WithIdempotent returns a copy of s with Idempotent set to idempotent.

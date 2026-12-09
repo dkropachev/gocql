@@ -85,10 +85,10 @@ takes no options.
   (`p.With(options).Worker()`), or the session defaults; `Worker` takes no
   arguments and its methods take no options. A stream worker's overrides
   are the defaults of `PreparedStream.With`.
-- Shared: each call ends in `options ...execopt.CompiledOptions`. The variadic is Go's form of an optional
-  parameter, so the common call carries no options at all (`p.Exec(ctx, v)`)
-  and uses the session defaults. At most one value is accepted; a second
-  fails the call at once with a validation error. The type is
+- Shared: each call ends in a required `options execopt.CompiledOptions`;
+  `execopt.Defaults`, the zero value, uses the session defaults
+  (`p.Exec(ctx, v, execopt.Defaults)`), so there is no optional-argument
+  count to check at run time. The type is
   `execopt.CompiledOptions`, not `execopt.Options`, because the shared form is the hot path:
   validation, payload copying and default resolution happen once at setup,
   and each call passes a pointer to the frozen result. `Prepared.With`
@@ -103,8 +103,8 @@ takes no options.
   a statement that cannot speculate (conditional, or not idempotent) fails
   every call, its `Worker` included, with a `cql.ValidationError` before
   sending, so `With` keeps its one-result form.
-- Throwaway: each call ends in `options ...execopt.CompiledOptions`, the same
-  optional parameter with at most one value, used as compiled.
+- Throwaway: each call ends in `options execopt.CompiledOptions`, the same
+  single parameter, used as compiled; its zero value uses the session defaults.
 
 A new cell follows the options form of its row.
 
@@ -148,12 +148,13 @@ page state. Explicit paging is the pages column only.
   open, so `Session.Close` stops the handle instead of waiting for it, and a
   `runtime.AddCleanup` releases the query if the handle is dropped unclosed.
 - A setting that changes how a cell executes (consistency, timeouts) is an
-  option, not a new method. The page size of the pages column is the
-  exception: it is a `RunPage` argument, because a paginated endpoint takes it
-  from each request, and an option would mean compiling options per request.
-  Zero uses the resolved page size. Unpaged execution is the page size
-  `cql.Unpaged`, as an option, as that argument or as a session default
-  (`config.Builder.WithDefaults`); all three are `int`. Prefetch, in `execopt.Options`, is a `cql.Option[bool]`:
+  option, not a new method, and so is the page size of the pages column:
+  `RunPage`, `ReadPage` and `Worker.RunPage` take it from
+  `execopt.Options.PageSize`, a `cql.Option[int]` like every other optional
+  setting, so a size that changes per request is compiled into options for each
+  size, or for a few sizes once. Unpaged execution is the page size
+  `cql.Unpaged`, as an option or as a session default
+  (`config.Builder.WithDefaults`). Prefetch, in `execopt.Options`, is a `cql.Option[bool]`:
   unset keeps the default, and a set value turns prefetch on or off.
 - The none column (`Exec`, `UnpreparedExec`, `Batch.Exec`) rejects a statement
   or batch the driver knows to be conditional with a `cql.ValidationError`
@@ -240,7 +241,7 @@ and no options.
     statements: on ScyllaDB the row counter is the statement index, and on
     Cassandra rows are partition rows, so the mapping is documented, not
     computed.
-- **Options.** As for the shared form: an optional `execopt.CompiledOptions`, so the
+- **Options.** As for the shared form: one `execopt.CompiledOptions`, so the
   send resolves nothing per call. The paging options, `PageSize` and
   `Prefetch`, are ignored, since a BATCH response is a single page, so the
   options compiled for statements serve batches too.
@@ -277,7 +278,7 @@ removes boilerplate from a common call without adding a way to execute.
   bind markers and no result columns, such as DDL. It is the
   throwaway none cell, `UnpreparedExec`, with `cql.Write(statement, cql.NoParams)` and
   the value `cql.NoParams` filled in, so it takes the throwaway row's
-  `...execopt.CompiledOptions`. Schema setup and occasional commands are most of the
+  `execopt.CompiledOptions`. Schema setup and occasional commands are most of the
   throwaway calls, and spelling the statement type and the empty parameters
   out in each one hid the CQL.
 - `Prepared.Apply` and `Worker.Apply` run a conditional statement and return
@@ -303,6 +304,26 @@ removes boilerplate from a common call without adding a way to execute.
 - `Prepared.Pages` is the shared pages cell as an iterator, `RunPage` in a
   loop with `Run`'s prefetch, for a loop that works or checkpoints page by
   page. It takes the shared row's options form.
+
+## Session queries
+
+`Session.Query` is not a cell of the grid: it executes nothing. It returns the
+entry point whose verbs, `Select`, `Insert`, `Update`, `Delete`, `Create`,
+`Alter`, `Drop`, `Truncate`, `Describe` and `Raw`, return immutable builders
+over CQL text; the verb declares the statement's kind
+(`cql.Statement.WithKind`), so the driver does not scan the text beyond its
+first word. `Build(ctx)` is the one place a query prepares, cross-checks its
+declaration against the server and compiles its defaults. The built query's own
+verbs, `Select.One`, `All` and `Status`, `Write.Execute`, `WriteReturning.Execute`,
+`Schema.Execute`, `Describe.One` and `All`, `Raw.Execute` and
+`Query.Do`, run on the prepared statement, or throwaway with `Unprepared`; they
+take `cql.Value` arguments, with no typed argument lists and no per-call
+options in this version, and use the grid's rows underneath. `UpdateBuilder.AsCounterUpdate` declares a counter
+update (`cql.Statement.WithCounterUpdate`), which an unprepared statement needs, as
+it has no counter column to show it. The write builders' `ReturnsApplied[R]`
+declares a lightweight transaction that returns its `[applied]` row, with the
+existing row decoded into `R`; a plain `Write` has no `[applied]` API at all. `Query.Batch` takes built writes as members (`BatchMember`): `Build` gives a `WriteBatch` whose `Execute` returns a `cql.Result`, and `ReturnsApplied[R]` first gives a `BatchReturning[R]` whose `Execute` returns `CASBatchRows[R]`, with the server-neutral checks at Build (conditional member and `ReturnsApplied` agree, counter updates are not mixed) and the server's own error for what the servers disagree on. A builder's `Options` and `PageSize` are
+defaults laid over the session's, as `Prepared.With` lays them.
 
 ## Current deviations
 

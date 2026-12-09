@@ -31,6 +31,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/execopt"
 
 	"log"
 )
@@ -92,7 +93,7 @@ func Example_dynamicColumns() {
 		}
 		fmt.Println()
 		return nil
-	})
+	}, execopt.Defaults)
 	if err != nil {
 		log.Fatal(err)
 	}

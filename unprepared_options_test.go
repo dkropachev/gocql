@@ -45,7 +45,7 @@ func TestUnpreparedCompiledOptions(t *testing.T) {
 	if _, _, err := s.UnpreparedOne(ctx, gridSelect(), gridKey, &dst, foreign); !isValidationField(err, "options") {
 		t.Fatalf("UnpreparedOne with another session's options = %v, want a ValidationError of options", err)
 	}
-	if _, _, err := s.UnpreparedOne(ctx, gridSelect(), gridKey, &dst, execopt.CompiledOptions{}); err != nil {
+	if _, _, err := s.UnpreparedOne(ctx, gridSelect(), gridKey, &dst, execopt.Defaults); err != nil {
 		t.Fatalf("UnpreparedOne with the zero options: %v", err)
 	}
 	if sent := srv.sent(); len(sent) != 2 {

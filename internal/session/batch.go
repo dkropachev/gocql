@@ -95,10 +95,12 @@ const (
 )
 
 // memberCounterOf returns what statement, a batch member with bind markers
-// columns, tells of whether it updates a counter.
-func memberCounterOf(statement string, columns cql.Columns) memberCounter {
+// columns, tells of whether it updates a counter: declaredCounter, the
+// member's cql.Statement.WithCounterUpdate, or a counter column among its bind
+// markers, which a statement executed without preparation lacks.
+func memberCounterOf(statement string, columns cql.Columns, declaredCounter bool) memberCounter {
 	switch {
-	case hasCounterColumn(columns):
+	case declaredCounter || hasCounterColumn(columns):
 		return counterUpdate
 	case binding.InternalFirstWordIs(statement, "INSERT"):
 		return notCounter
@@ -222,7 +224,7 @@ func validateBatch(s *implCluster.Core, batch *Batch) error {
 
 // add appends one statement whose encoded values are values, copying them
 // into the batch. r is the statement's routing.
-func (b *Batch) add(s *implCluster.Core, source statementSource, statement string, r *routing.Info, idempotent bool, values model.EncodedValues) error {
+func (b *Batch) add(s *implCluster.Core, source statementSource, statement string, r *routing.Info, idempotent, declaredCounter bool, values model.EncodedValues) error {
 	if err := b.admit(s, r); err != nil {
 		return err
 	}
@@ -233,7 +235,7 @@ func (b *Batch) add(s *implCluster.Core, source statementSource, statement strin
 		b.values = b.values[:start]
 		return err
 	}
-	b.appendEntry(s, source, statement, r, idempotent, values, start)
+	b.appendEntry(s, source, statement, r, idempotent, declaredCounter, values, start)
 	return nil
 }
 
@@ -241,7 +243,7 @@ func (b *Batch) add(s *implCluster.Core, source statementSource, statement strin
 // appends the statement. template is the statement's routing; the token is
 // computed from the encoded values. b.params keeps viewing the entry's bytes
 // until the next add; nothing reads them through it.
-func (b *Batch) addValue[P any](s *implCluster.Core, source statementSource, statement string, template *routing.Info, idempotent bool, plan cql.CompiledParams[P], columns cql.Columns, value P, allowUnset bool) error {
+func (b *Batch) addValue[P any](s *implCluster.Core, source statementSource, statement string, template *routing.Info, idempotent, declaredCounter bool, plan cql.CompiledParams[P], columns cql.Columns, value P, allowUnset bool) error {
 	if err := b.admit(s, template); err != nil {
 		return err
 	}
@@ -254,7 +256,7 @@ func (b *Batch) addValue[P any](s *implCluster.Core, source statementSource, sta
 	r.Token, err = source.token(values.Cells)
 	if err == nil {
 		b.values = storage
-		b.appendEntry(s, source, statement, &r, idempotent, values, start)
+		b.appendEntry(s, source, statement, &r, idempotent, declaredCounter, values, start)
 	}
 	return err
 }
@@ -274,8 +276,8 @@ func (b *Batch) admit(s *implCluster.Core, r *routing.Info) error {
 }
 
 // appendEntry records a statement whose values are b.values[start:].
-func (b *Batch) appendEntry(s *implCluster.Core, source statementSource, statement string, r *routing.Info, idempotent bool, values model.EncodedValues, start int) {
-	counter := memberCounterOf(statement, values.Columns)
+func (b *Batch) appendEntry(s *implCluster.Core, source statementSource, statement string, r *routing.Info, idempotent, declaredCounter bool, values model.EncodedValues, start int) {
+	counter := memberCounterOf(statement, values.Columns, declaredCounter)
 	b.entries = append(b.entries, batchEntry{
 		source:    source,
 		statement: statement,
@@ -332,7 +334,7 @@ func InternalAddBound[R any](batch *Batch, s *implCluster.Core, bound *Bound[R])
 		return err
 	}
 	defer request.InternalOwner.InternalRelease()
-	return batch.add(s, request.InternalSource, request.statement, &request.routing, request.idempotent, request.InternalValues)
+	return batch.add(s, request.InternalSource, request.statement, &request.routing, request.idempotent, request.hasCounter, request.InternalValues)
 }
 
 // queryExec prepares the batch's request for an execution on query q,

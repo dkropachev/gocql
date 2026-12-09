@@ -55,7 +55,7 @@ func TestLayeredOptionsSpeculationWithTrace(t *testing.T) {
 func TestLayeredOptionsCache(t *testing.T) {
 	view := testOptions(Options{Consistency: cql.Some(cql.ConsistencyQuorum)})
 	other := testOptions(Options{Consistency: cql.Some(cql.ConsistencyTwo)})
-	call := testOptions(Options{PageSize: 3})
+	call := testOptions(Options{PageSize: cql.Some(3)})
 	var viewCache, otherCache layerCache
 	first, err := viewCache.layered(view, call)
 	if err != nil {
@@ -65,7 +65,7 @@ func TestLayeredOptionsCache(t *testing.T) {
 		t.Fatal("the same options over the same view compiled again")
 	}
 	second, _ := otherCache.layered(other, call)
-	if second.p == first.p || second.Values().Consistency.Value != cql.ConsistencyTwo || second.Values().PageSize != 3 {
+	if second.p == first.p || second.Values().Consistency.Value != cql.ConsistencyTwo || second.Values().PageSize != cql.Some(3) {
 		t.Fatalf("options over another view = %+v", second.Values())
 	}
 	if allocs := testing.AllocsPerRun(100, func() {
@@ -79,7 +79,7 @@ func TestLayeredOptionsCache(t *testing.T) {
 	}
 	// More distinct options than slots evict the oldest, without growing.
 	for i := range layerSlots {
-		_, _ = viewCache.layered(view, testOptions(Options{PageSize: 10 + i}))
+		_, _ = viewCache.layered(view, testOptions(Options{PageSize: cql.Some(10 + i)}))
 	}
 	if again, _ := viewCache.layered(view, call); again.p == first.p {
 		t.Fatal("the cache kept more options than it has slots")
@@ -92,7 +92,7 @@ func TestLayeredOptionsCache(t *testing.T) {
 	}
 	// Prefetch over an unpaged view is ignored, since an unpaged result has
 	// no next page.
-	unpaged := testOptions(Options{PageSize: cql.Unpaged})
+	unpaged := testOptions(Options{PageSize: cql.Some(cql.Unpaged)})
 	prefetch := testOptions(Options{Prefetch: cql.Some(1)})
 	var unpagedCache layerCache
 	if _, err := unpagedCache.layered(unpaged, prefetch); err != nil {
@@ -100,7 +100,7 @@ func TestLayeredOptionsCache(t *testing.T) {
 	}
 	// A combination that fails, options of two sessions, is cached too, and
 	// fails before sending.
-	own, foreign := foreignOptions(t, Options{PageSize: 5}, Options{Prefetch: cql.Some(1)})
+	own, foreign := foreignOptions(t, Options{PageSize: cql.Some(5)}, Options{Prefetch: cql.Some(1)})
 	var foreignCache layerCache
 	_, err = foreignCache.layered(own, foreign)
 	if !hasErrorType[*ExecutionError](err) || !isOptionsValidation(err) {
@@ -145,12 +145,12 @@ func TestOverlayOptionFlags(t *testing.T) {
 func TestOverlayOptions(t *testing.T) {
 	hostA, hostB := cql.UUID{1}, cql.UUID{2}
 	base := Options{
-		PageSize: 10, Consistency: cql.Some(cql.ConsistencyQuorum), SerialConsistency: cql.Some(cql.ConsistencyLocalSerial),
+		PageSize: cql.Some(10), Consistency: cql.Some(cql.ConsistencyQuorum), SerialConsistency: cql.Some(cql.ConsistencyLocalSerial),
 		Target:   cql.Some(metadata.Target{HostID: hostA, ShardID: cql.Some(uint32(1)), AnyShardFallback: true}),
 		CQLTrace: cql.Some(true), Idempotent: cql.Some(true), CustomPayload: []cql.PayloadEntry{{Key: "a"}},
 	}
 	out := overlayOptions(base, Options{Consistency: cql.Some(cql.ConsistencyOne), Target: cql.Some(metadata.Target{HostID: hostB})})
-	if out.Consistency.Value != cql.ConsistencyOne || out.PageSize != 10 || out.SerialConsistency != cql.Some(cql.ConsistencyLocalSerial) {
+	if out.Consistency.Value != cql.ConsistencyOne || out.PageSize != cql.Some(10) || out.SerialConsistency != cql.Some(cql.ConsistencyLocalSerial) {
 		t.Fatalf("overlay = %+v", out)
 	}
 	if out.Target != cql.Some(metadata.Target{HostID: hostB}) {

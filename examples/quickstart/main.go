@@ -16,6 +16,7 @@ import (
 	"github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/execopt"
 )
 
 // User maps a row of quickstart.users by column name: ParamsOf binds its
@@ -51,7 +52,7 @@ func run(ctx context.Context, hosts []string) error {
 		"CREATE KEYSPACE IF NOT EXISTS quickstart WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}",
 		"CREATE TABLE IF NOT EXISTS quickstart.users (id int PRIMARY KEY, name text, email text)",
 	} {
-		if _, err := session.UnpreparedCommand(ctx, ddl); err != nil {
+		if _, err := session.UnpreparedCommand(ctx, ddl, execopt.Defaults); err != nil {
 			return err
 		}
 	}
@@ -62,7 +63,7 @@ func run(ctx context.Context, hosts []string) error {
 		return err
 	}
 	for _, u := range []User{{ID: 1, Name: "Ada", Email: "ada@example.com"}, {ID: 2, Name: "Grace", Email: "grace@example.com"}} {
-		if _, err := insert.Exec(ctx, u); err != nil {
+		if _, err := insert.Exec(ctx, u, execopt.Defaults); err != nil {
 			return err
 		}
 	}
@@ -73,7 +74,7 @@ func run(ctx context.Context, hosts []string) error {
 		return err
 	}
 	var user User
-	found, _, err := byID.One(ctx, 1, &user)
+	found, _, err := byID.One(ctx, 1, &user, execopt.Defaults)
 	if err != nil {
 		return err
 	}
@@ -87,10 +88,10 @@ func run(ctx context.Context, hosts []string) error {
 	if _, err := all.Each(ctx, cql.NoParams, &user, func(u *User) error {
 		fmt.Println("each:", *u)
 		return nil
-	}); err != nil {
+	}, execopt.Defaults); err != nil {
 		return err
 	}
-	for u, err := range all.All(ctx, cql.NoParams, &user) {
+	for u, err := range all.All(ctx, cql.NoParams, &user, execopt.Defaults) {
 		if err != nil {
 			return err
 		}

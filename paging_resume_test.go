@@ -11,6 +11,7 @@ import (
 
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	"github.com/scylladb/gocql/v2/execopt"
 	"github.com/scylladb/gocql/v2/internal/cqltype"
 )
 
@@ -34,15 +35,16 @@ func TestPageStateResumesOnAnotherSession(t *testing.T) {
 			t.Fatal(err)
 		}
 		var page Page[[]byte]
+		p = p.With(execopt.Options{PageSize: cql.Some(2)})
 		if worker {
 			w, werr := p.Worker()
 			if werr != nil {
 				t.Fatal(werr)
 			}
 			defer w.Close()
-			page, err = w.RunPage(ctx, gridKey, state, 2)
+			page, err = w.RunPage(ctx, gridKey, state)
 		} else {
-			page, err = p.RunPage(ctx, gridKey, state, 2)
+			page, err = p.RunPage(ctx, gridKey, state, execopt.Defaults)
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -119,15 +121,15 @@ func TestCompletePageStateChecks(t *testing.T) {
 		}
 	}
 
-	page, err := w.RunPage(cancelled, gridKey, done, 2)
+	page, err := w.RunPage(cancelled, gridKey, done)
 	check("Worker, cancelled ctx", page, err, context.Canceled)
-	page, err = p.RunPage(cancelled, gridKey, done, 2)
+	page, err = p.RunPage(cancelled, gridKey, done, execopt.Defaults)
 	check("Prepared, cancelled ctx", page, err, context.Canceled)
 	var nilCtx context.Context
-	if page, err = w.RunPage(nilCtx, gridKey, done, 2); err == nil || page.Err() != err || !page.State().Complete() {
+	if page, err = w.RunPage(nilCtx, gridKey, done); err == nil || page.Err() != err || !page.State().Complete() {
 		t.Errorf("Worker, nil ctx: RunPage returned %v, %v; want an error", page, err)
 	}
-	if page, err = p.RunPage(nilCtx, gridKey, done, 2); err == nil || page.Err() != err || !page.State().Complete() {
+	if page, err = p.RunPage(nilCtx, gridKey, done, execopt.Defaults); err == nil || page.Err() != err || !page.State().Complete() {
 		t.Errorf("Prepared, nil ctx: RunPage returned %v, %v; want an error", page, err)
 	}
 
@@ -135,24 +137,24 @@ func TestCompletePageStateChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err = w.RunPage(ctx, gridKey, done, 2)
+	page, err = w.RunPage(ctx, gridKey, done)
 	check("Worker, open Rows", page, err, cqlerr.ErrBusy)
 	if err := rows.Close(); err != nil {
 		t.Fatal(err)
 	}
-	page, err = w.RunPage(ctx, gridKey, done, 2)
+	page, err = w.RunPage(ctx, gridKey, done)
 	if err != nil || !page.State().Complete() {
 		t.Fatalf("Worker after Rows.Close: RunPage returned %v, %v; want a complete page", page, err)
 	}
 	page.Close()
 
 	w.Close()
-	page, err = w.RunPage(ctx, gridKey, done, 2)
+	page, err = w.RunPage(ctx, gridKey, done)
 	check("Worker, closed", page, err, cqlerr.ErrClosed)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	page, err = p.RunPage(ctx, gridKey, done, 2)
+	page, err = p.RunPage(ctx, gridKey, done, execopt.Defaults)
 	check("Prepared, closed session", page, err, cqlerr.ErrClosed)
 }
 

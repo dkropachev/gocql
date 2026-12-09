@@ -82,7 +82,7 @@ func TestOptions(t *testing.T) {
 	t.Run("NewOptions", func(t *testing.T) {
 		t.Run("FreezesValues", func(t *testing.T) {
 			payload := []byte("value")
-			values := Options{PageSize: 10, CustomPayload: []cql.PayloadEntry{{Key: "k", Value: payload}}}
+			values := Options{PageSize: cql.Some(10), CustomPayload: []cql.PayloadEntry{{Key: "k", Value: payload}}}
 			o, err := NewCompiledOptions(nil, values)
 			if err != nil {
 				t.Fatal(err)
@@ -90,12 +90,12 @@ func TestOptions(t *testing.T) {
 			payload[0] = 'X'
 			values.CustomPayload[0].Key = "changed"
 			got := o.Values()
-			if got.PageSize != 10 || got.CustomPayload[0].Key != "k" || string(got.CustomPayload[0].Value) != "value" {
+			if got.PageSize != cql.Some(10) || got.CustomPayload[0].Key != "k" || string(got.CustomPayload[0].Value) != "value" {
 				t.Fatalf("frozen options changed: page size %d, payload %q=%q", got.PageSize, got.CustomPayload[0].Key, got.CustomPayload[0].Value)
 			}
-			got.PageSize = 30
+			got.PageSize = cql.Some(30)
 			got.CustomPayload[0].Key = "other"
-			if again := o.Values(); again.PageSize != 10 || again.CustomPayload[0].Key != "k" {
+			if again := o.Values(); again.PageSize != cql.Some(10) || again.CustomPayload[0].Key != "k" {
 				t.Fatal("Values exposed frozen storage")
 			}
 		})
@@ -107,7 +107,7 @@ func TestOptions(t *testing.T) {
 				"SerialConsistency": {SerialConsistency: cql.Some(cql.ConsistencyQuorum)},
 				"ExecutionTimeout":  {ExecutionTimeout: cql.Option[time.Duration]{Set: true, Value: -1}},
 				"PageTimeout":       {PageTimeout: cql.Option[time.Duration]{Set: true, Value: -1}},
-				"PageSize":          {PageSize: -1},
+				"PageSize":          {PageSize: cql.Some(-1)},
 				"Prefetch":          {Prefetch: cql.Option[int]{Set: true, Value: 2}},
 				"Target":            {Target: cql.Some(metadata.Target{ShardID: cql.Some[uint32](1)})},
 				"CustomPayload":     {CustomPayload: []cql.PayloadEntry{{Key: "k"}, {Key: "k"}}},
@@ -122,7 +122,7 @@ func TestOptions(t *testing.T) {
 			if _, err := NewCompiledOptions(nil, fallback); err == nil {
 				t.Error("AnyShardFallback without a shard accepted")
 			}
-			if _, err := NewCompiledOptions(nil, Options{PageSize: cql.Unpaged}); err != nil {
+			if _, err := NewCompiledOptions(nil, Options{PageSize: cql.Some(cql.Unpaged)}); err != nil {
 				t.Errorf("cql.Unpaged rejected: %v", err)
 			}
 		})

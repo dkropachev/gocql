@@ -52,7 +52,7 @@ func TestCursorColumns(t *testing.T) {
 		wantColumns(t, "Rows.Columns", rows.Columns(), gridValueColumn)
 	})
 	t.Run("Page", func(t *testing.T) {
-		page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, 2, f.options)
+		page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, f.options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,7 +145,7 @@ func TestCASBatchRows(t *testing.T) {
 	if batch.Len() != 2 || batch.Size() == 0 {
 		t.Fatalf("batch of 2 members: Len %d, Size %d", batch.Len(), batch.Size())
 	}
-	rows, err := batch.RunConditional(ctx, cql.CASRows(cql.OneColumn(cql.BytesViewCodec)))
+	rows, err := batch.RunConditional(ctx, cql.CASRows(cql.OneColumn(cql.BytesViewCodec)), execopt.Defaults)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestCursorAll(t *testing.T) {
 	})
 	t.Run("Page", func(t *testing.T) {
 		f := newLifetimeFixture(t)
-		page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, 2, f.options)
+		page, err := f.p.RunPage(f.ctx, gridKey, cql.PageState{}, f.options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -268,7 +268,7 @@ func TestCursorAll(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		rows, err := batch.RunConditional(ctx, cql.CASRows(cql.OneColumn(cql.BytesViewCodec)))
+		rows, err := batch.RunConditional(ctx, cql.CASRows(cql.OneColumn(cql.BytesViewCodec)), execopt.Defaults)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -104,18 +104,20 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 	// attempt. A set zero means no limit. An incremental stream
 	// (StreamOptions.Incremental enabled) ignores it.
 	AttemptTimeout cql.Option[time.Duration]
-	// PageSize is the rows per page; zero keeps the default, and
-	// cql.Unpaged requests the whole result in one response. A negative
-	// value, or one above cql.Unpaged, the largest the protocol carries, is
-	// rejected with a cql.ValidationError. One, which reads one row, sends
-	// this page size when the call's or the view's options set it, and
-	// otherwise the default capped at 2, an unpaged default included, so
+	// PageSize is the rows per page when set; unset keeps the default, and
+	// cql.Some(cql.Unpaged) requests the whole result in one response. A set
+	// value below 1, or one above cql.Unpaged, the largest the protocol
+	// carries, is rejected with a cql.ValidationError. One, which reads one
+	// row, sends this page size when the call's or the view's options set it,
+	// and otherwise the default capped at 2, an unpaged default included, so
 	// the server reads no rows One discards. Exec, Apply and the batch
-	// calls read no further page. RunPage takes its
-	// page size as an argument, and uses this one when that is zero. An
-	// unpaged result has no next page, so a Prefetch laid under or over
-	// cql.Unpaged, the session's, a view's or the call's, is ignored.
-	PageSize int
+	// calls read no further page. RunPage and Worker.RunPage read one page of
+	// this size, and ReadPage fills this many rows; a page size that changes
+	// per request is compiled into options for each size, or for a few
+	// sizes once. An unpaged result has no next page, so a Prefetch laid
+	// under or over cql.Unpaged, the session's, a view's or the call's, is
+	// ignored.
+	PageSize cql.Option[int]
 	// Prefetch, when set, chooses whether Rows, Each, All and Pages request
 	// the next page as soon as a page arrives (true), so they hold at most two
 	// response pages, one of them in flight, or only when the current one
@@ -269,6 +271,19 @@ type Options struct { //nolint:govet // field order is the reading order of the 
 // anything is sent; compile the Options again for each session, from Values
 // if need be. The zero value belongs to every session.
 type CompiledOptions implSession.CompiledOptions
+
+// Defaults is the CompiledOptions that overrides nothing: a call given it runs
+// with the session's defaults, or with those of the view it is made on. It is
+// the zero CompiledOptions under a name that reads at the call site, as in
+// p.Exec(ctx, v, execopt.Defaults), and like the zero value it belongs to
+// every session. It is a variable only because Go has no constant structs: do
+// not assign to it.
+//
+// Pass Defaults for an ordinary call. For a call that changes a setting, pass
+// the result of Session.CompileOptions, compiled once and reused; for a
+// setting every call of a statement shares, put it in the defaults of a view,
+// Prepared.With, instead of passing it each time.
+var Defaults CompiledOptions
 
 // Values returns an independent copy of the original overrides for deriving
 // another set. It does not include inherited session defaults. Policy and

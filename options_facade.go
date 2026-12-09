@@ -4,8 +4,6 @@
 package gocql
 
 import (
-	"errors"
-
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/execopt"
 	implBinding "github.com/scylladb/gocql/v2/internal/binding"
@@ -39,89 +37,6 @@ func internalOptions(o execopt.Options) (implSession.Options, error) {
 		SerialConsistency: o.SerialConsistency, Consistency: o.Consistency,
 		Idempotent: o.Idempotent, CQLTrace: o.CQLTrace, SessionHooks: o.SessionHooks, Now: o.Now,
 	}, nil
-}
-
-// pageSize32 checks a RunPage page size, which the protocol carries as an
-// int32: a negative one, or one above cql.Unpaged, is a cql.ValidationError
-// inside a not-executed cqlerr.ExecutionError, as RunPage refuses the call
-// before sending anything.
-func pageSize32(pageSize int) (int32, error) {
-	if pageSize < 0 || pageSize > cql.Unpaged {
-		return 0, pageSizeRange()
-	}
-	return int32(pageSize), nil
-}
-
-// pageSizeRange is the error of a page size out of range.
-//
-//go:noinline
-func pageSizeRange() error {
-	return implSession.InternalNotSent(&cql.ValidationError{Field: "pageSize", Err: errors.New("must not be negative or above cql.Unpaged")})
-}
-
-// readPageSizeRange is the error of a ReadPage pageSize out of range.
-//
-//go:noinline
-func readPageSizeRange() error {
-	return implSession.InternalNotSent(&cql.ValidationError{Field: "pageSize", Err: errors.New("must be positive and at most cql.Unpaged")})
-}
-
-// tooManyStreamWorkerOptions is the error of a PreparedStream.Worker call
-// given more than one StreamOptions.
-//
-//go:noinline
-func tooManyStreamWorkerOptions() error {
-	return &cql.ValidationError{Field: "options", Err: errors.New("at most one StreamOptions")}
-}
-
-// oneOption returns the optional execopt.CompiledOptions of a call, the zero
-// one when it passes none, and false when it passes more than one.
-func oneOption(options []execopt.CompiledOptions) (implSession.CompiledOptions, bool) {
-	switch len(options) {
-	case 0:
-		return implSession.CompiledOptions{}, true
-	case 1:
-		return implSession.CompiledOptions(options[0]), true
-	default:
-		return implSession.CompiledOptions{}, false
-	}
-}
-
-// tooManyOptions is the error of a call that sends nothing, such as
-// Prepared.Routing, given more than one CompiledOptions: the bare
-// cql.ValidationError. It and the helpers below stay out of line to keep the
-// error path out of the facade methods.
-//
-//go:noinline
-func tooManyOptions() error {
-	return &cql.ValidationError{Field: "options", Err: errors.New("at most one CompiledOptions")}
-}
-
-// tooManyOptionsUnsent is the error of an execution given more than one
-// CompiledOptions: tooManyOptions inside a not-executed
-// cqlerr.ExecutionError, as for every refusal before a request is sent.
-//
-//go:noinline
-func tooManyOptionsUnsent() error {
-	return implSession.InternalNotSent(tooManyOptions())
-}
-
-// tooManyOptionsResult returns tooManyOptionsUnsent with its execution
-// result.
-//
-//go:noinline
-func tooManyOptionsResult() (cql.Result, error) {
-	err := tooManyOptionsUnsent()
-	return implSession.InternalExecutionErrorResult(err), err
-}
-
-// tooManyOptionsFound returns tooManyOptionsResult for a call that reports
-// whether a row was found.
-//
-//go:noinline
-func tooManyOptionsFound() (bool, cql.Result, error) {
-	r, err := tooManyOptionsResult()
-	return false, r, err
 }
 
 func internalStatement[P, R any](s cql.Statement[P, R]) implBinding.Statement[P, R] {

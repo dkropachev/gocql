@@ -208,7 +208,7 @@ func gridQuery[R any](ctx context.Context, s *Session, statement cql.Statement[i
 func gridShared[R any](ctx context.Context, s *Session, statement cql.Statement[int32, R], options execopt.Options) (*Prepared[int32, R], execopt.CompiledOptions, error) {
 	p, err := s.Prepare(ctx, statement)
 	if err != nil {
-		return nil, execopt.CompiledOptions{}, err
+		return nil, execopt.Defaults, err
 	}
 	o, err := s.CompileOptions(options)
 	return p, o, err
@@ -299,7 +299,7 @@ var gridModes = []gridMode{
 			if err != nil {
 				return Page[[]byte]{}, func() {}, err
 			}
-			page, err := q.RunPage(ctx, gridKey, state, 0)
+			page, err := q.RunPage(ctx, gridKey, state)
 			return page, func() { _ = q.Close() }, err
 		},
 	},
@@ -346,7 +346,7 @@ var gridModes = []gridMode{
 			if err != nil {
 				return Page[[]byte]{}, func() {}, err
 			}
-			page, err := p.RunPage(ctx, gridKey, state, 0, co)
+			page, err := p.RunPage(ctx, gridKey, state, co)
 			return page, func() {}, err
 		},
 	},
@@ -378,7 +378,7 @@ func gridUpdate(kind cql.StatementKind) cql.Statement[int32, cql.EmptyRow] {
 // gridOptions are the options every grid call runs with, so the requests
 // show whether each row applies them the same way. Prefetch is off so that
 // the requests a call sends do not depend on timing.
-var gridOptions = execopt.Options{Consistency: cql.Some(cql.ConsistencyThree), PageSize: 2, Prefetch: cql.Some(false)}
+var gridOptions = execopt.Options{Consistency: cql.Some(cql.ConsistencyThree), PageSize: cql.Some(2), Prefetch: cql.Some(false)}
 
 // gridPages answers the first page with a and b and a page state, and the
 // page resumed from that state with c.
@@ -785,77 +785,6 @@ func gridOutcomeEqual(a, b gridOutcome) bool {
 	a.sent, b.sent = nil, nil
 	return sent && reflect.DeepEqual(a, b)
 }
-
-// TestExecutionGridTooManyOptions checks that every cell taking optional
-// options rejects a second value before sending anything.
-func TestExecutionGridTooManyOptions(t *testing.T) {
-	s, _, peers := runtimeTestSession(t, 1)
-	srv := newGridServer(t, peers[0], gridPages(t))
-	defer srv.stop(t, peers[0])
-	defer func() { _ = s.Close() }()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	sel, upd := gridSelect(), gridUpdate(cql.OrdinaryStatement)
-	p, err := s.Prepare(ctx, sel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pu, err := s.Prepare(ctx, upd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := execopt.CompiledOptions{}
-	var dst []byte
-	nop := func(*[]byte) error { return nil }
-	firstErr := func(seq iter.Seq2[*[]byte, error]) error {
-		_, err := gridRowsOf(seq, 0)
-		return err
-	}
-	for name, err := range map[string]error{
-		"Session.UnpreparedExec": gridErr2(s.UnpreparedExec(ctx, upd, gridKey, c, c)),
-		"Session.UnpreparedOne":  gridErr3(s.UnpreparedOne(ctx, sel, gridKey, &dst, c, c)),
-		"Session.UnpreparedEach": gridErr2(s.UnpreparedEach(ctx, sel, gridKey, &dst, nop, c, c)),
-		"Session.UnpreparedAll":  firstErr(s.UnpreparedAll(ctx, sel, gridKey, &dst, c, c)),
-		"Prepared.Exec":          gridErr2(pu.Exec(ctx, gridKey, c, c)),
-		"Prepared.One":           gridErr3(p.One(ctx, gridKey, &dst, c, c)),
-		"Prepared.Each":          gridErr2(p.Each(ctx, gridKey, &dst, nop, c, c)),
-		"Prepared.All":           firstErr(p.All(ctx, gridKey, &dst, c, c)),
-		"Prepared.Run":           gridErr2(p.Run(ctx, gridKey, c, c)),
-		"Prepared.RunPage":       gridErr2(p.RunPage(ctx, gridKey, cql.PageState{}, 0, c, c)),
-		"Prepared.RunFrom":       gridErr2(p.RunFrom(ctx, gridKey, cql.PageState{}, c, c)),
-		"Prepared.ReadPage":      gridErr4(p.ReadPage(ctx, gridKey, cql.PageState{}, 1, c, c)),
-		"Prepared.Pages":         gridFirstPageErr(p.Pages(ctx, gridKey, cql.PageState{}, c, c)),
-	} {
-		var validation *cql.ValidationError
-		if !errors.As(err, &validation) {
-			t.Errorf("%s with two options: err = %v, want a cql.ValidationError", name, err)
-		}
-		if status := cqlerr.ExecutionStatusOf(err); status != cqlerr.NotExecuted {
-			t.Errorf("%s with two options: status %v, want NotExecuted", name, status)
-		}
-	}
-	if sent := srv.sent(); len(sent) != 0 {
-		t.Fatalf("calls with two options sent %d requests", len(sent))
-	}
-}
-
-// gridErr2 and gridErr3 keep the error of a call with two or three results.
-func gridErr2[A any](_ A, err error) error { return err }
-
-// gridErr4 keeps the error of a call with four results.
-func gridErr4[A, B, C any](_ A, _ B, _ C, err error) error { return err }
-
-// gridFirstPageErr returns the first error pages yields.
-func gridFirstPageErr[R any](pages iter.Seq2[Page[R], error]) error {
-	for _, err := range pages {
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func gridErr3[A, B any](_ A, _ B, err error) error { return err }
 
 // TestRowDestinationAfterLastRow checks the rule every call that decodes into
 // a dst follows: rows that run out clear dst, as a false Rows.NextInto does,

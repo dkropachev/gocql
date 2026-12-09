@@ -81,6 +81,23 @@ func (s *Session) UnpreparedAll[P, R any](ctx context.Context, statement binding
 	}
 }
 
+// UnpreparedRun executes one statement and returns an iterator over its rows
+// with the function that releases its throwaway query. Close the rows first,
+// then call release; both are safe to call again. A failure releases the query
+// itself and returns no release function.
+func (s *Session) UnpreparedRun[P, R any](ctx context.Context, statement binding.Statement[P, R], value P, options ...CompiledOptions) (Rows[R], func(), error) {
+	q, inferred, err := unpreparedCall(s, statement, value, options)
+	if err != nil {
+		return Rows[R]{}, nil, err
+	}
+	rows, err := q.Run(ctx, value)
+	if err != nil {
+		q.state.close()
+		return Rows[R]{}, nil, inferredMarkersError(err, inferred)
+	}
+	return rows, q.state.close, nil
+}
+
 // unpreparedCall builds the query that runs a throwaway call with its
 // compiled options, used as they are. inferred holds the bind markers the
 // driver inferred, and is empty when the statement had its own.

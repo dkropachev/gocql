@@ -12,6 +12,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/event"
+	"github.com/scylladb/gocql/v2/execopt"
 	"github.com/scylladb/gocql/v2/metadata"
 )
 
@@ -47,7 +48,7 @@ func ExampleSession_WaitMetadata() {
 		"CREATE KEYSPACE IF NOT EXISTS app WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}",
 		"CREATE TABLE IF NOT EXISTS app.events (id int PRIMARY KEY, body text)",
 	} {
-		if _, err := session.UnpreparedCommand(ctx, stmt); err != nil {
+		if _, err := session.UnpreparedCommand(ctx, stmt, execopt.Defaults); err != nil {
 			log.Fatal(err)
 		}
 		if _, err := session.AwaitSchemaAgreement(ctx); err != nil {

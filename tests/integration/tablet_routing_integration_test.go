@@ -45,7 +45,7 @@ func tabletAuthority(t *testing.T, ctx context.Context, s *gocql.Session, table 
 		info, err := s.UnpreparedEach(ctx, statement, parameters{table, token}, &cur, func(r *cql.DynamicRow) error {
 			rows = append(rows, r.Clone())
 			return nil
-		}, bindOptions(s, execopt.Options{Target: cql.Some(metadata.Target{HostID: host.HostID}), PageSize: cql.Unpaged}))
+		}, bindOptions(s, execopt.Options{Target: cql.Some(metadata.Target{HostID: host.HostID}), PageSize: cql.Some(cql.Unpaged)}))
 		if err != nil {
 			t.Fatal(err)
 		}

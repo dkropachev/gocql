@@ -38,7 +38,7 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 		RoutingPolicy:    snapshotRouting{"own"},
 		CustomPayload:    []cql.PayloadEntry{{Key: "key", Value: payload}},
 		ExecutionTimeout: cql.Some(time.Second), PageTimeout: cql.Some(2 * time.Second),
-		Prefetch: cql.Some(false), PageSize: 5,
+		Prefetch: cql.Some(false), PageSize: cql.Some(5),
 		SerialConsistency: cql.Some(cql.ConsistencySerial), Consistency: cql.Some(cql.ConsistencyOne),
 		Target: cql.Some(metadata.Target{
 			HostID:  cql.MustParseUUID("00112233-4455-4677-8899-aabbccddeeff"),
@@ -83,7 +83,7 @@ func TestPublicOptionsSnapshot(t *testing.T) {
 	if again := bound.Values(); again.CustomPayload[0].Key != "key" {
 		t.Fatal("Values exposed mutable bound storage")
 	}
-	if zero := (execopt.CompiledOptions{}).Values(); !reflect.DeepEqual(zero, execopt.Options{}) {
+	if zero := (execopt.Defaults).Values(); !reflect.DeepEqual(zero, execopt.Options{}) {
 		t.Fatalf("zero bound options do not return zero overrides: %+v", zero)
 	}
 }
@@ -189,105 +189,24 @@ func TestPublicOptionFields(t *testing.T) {
 	}
 }
 
-// A second option fails every call before the handle is touched, with the same
-// validation error: inside a not-executed ExecutionError for the calls that
-// execute, bare for Routing, which sends nothing.
-func TestTooManyOptions(t *testing.T) {
-	ctx := context.Background()
-	var p *Prepared[int32, []byte]
-	var dst []byte
-	two := []execopt.CompiledOptions{{}, {}}
-	check := func(name string, err error) {
-		t.Helper()
-		if ve, ok := errors.AsType[*cql.ValidationError](err); !ok || ve.Field != "options" || ve.Err.Error() != "at most one CompiledOptions" {
-			t.Errorf("%s: error %v", name, err)
-		}
-		if _, ok := errors.AsType[*cqlerr.ExecutionError](err); !ok || cqlerr.ExecutionStatusOf(err) != cqlerr.NotExecuted {
-			t.Errorf("%s: %v is not a not-executed ExecutionError (status %v)", name, err, cqlerr.ExecutionStatusOf(err))
-		}
-	}
-	_, err := p.Routing(1, two...)
-	if ve, ok := errors.AsType[*cql.ValidationError](err); !ok || ve.Field != "options" {
-		t.Errorf("Routing: error %v", err)
-	}
-	if _, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
-		t.Errorf("Routing sends nothing, but returned an ExecutionError: %v", err)
-	}
-	var s *Session
-	_, err = s.UnpreparedExec(ctx, cql.Write("INSERT", cql.NoParams), cql.NoParams, two...)
-	check("UnpreparedExec", err)
-	_, err = s.UnpreparedCommand(ctx, "x", two...)
-	check("UnpreparedCommand", err)
-	_, _, err = s.UnpreparedOne(ctx, cql.Statement[cql.EmptyParams, []byte]{CQL: "SELECT", Params: cql.NoParams, Rows: cql.OneColumn(cql.ByteSliceCodec)}, cql.NoParams, &dst, two...)
-	check("UnpreparedOne", err)
-	_, _, err = s.UnpreparedApply(ctx, cql.Statement[cql.EmptyParams, []byte]{CQL: "UPDATE", Params: cql.NoParams, Rows: cql.OneColumn(cql.ByteSliceCodec)}, cql.NoParams, two...)
-	check("UnpreparedApply", err)
-	_, err = s.UnpreparedEach(ctx, cql.Statement[cql.EmptyParams, []byte]{CQL: "SELECT", Params: cql.NoParams, Rows: cql.OneColumn(cql.ByteSliceCodec)}, cql.NoParams, &dst, func(*[]byte) error { return nil }, two...)
-	check("UnpreparedEach", err)
-	for _, err := range s.UnpreparedAll(ctx, cql.Statement[cql.EmptyParams, []byte]{CQL: "SELECT", Params: cql.NoParams, Rows: cql.OneColumn(cql.ByteSliceCodec)}, cql.NoParams, &dst, two...) {
-		check("UnpreparedAll", err)
-	}
-	_, _, err = p.Apply(ctx, 1, two...)
-	check("Apply", err)
-	_, err = p.Exec(ctx, 1, two...)
-	check("Exec", err)
-	_, _, err = p.One(ctx, 1, &dst, two...)
-	check("One", err)
-	_, err = p.Each(ctx, 1, &dst, func(*[]byte) error { return nil }, two...)
-	check("Each", err)
-	yields := 0
-	for row, err := range p.All(ctx, 1, &dst, two...) {
-		yields++
-		if row != nil {
-			t.Error("All yielded a row")
-		}
-		check("All", err)
-	}
-	if yields != 1 {
-		t.Errorf("All: %d yields, want 1", yields)
-	}
-	_, err = p.Run(ctx, 1, two...)
-	check("Run", err)
-	_, err = p.RunPage(ctx, 1, cql.PageState{}, 0, two...)
-	check("RunPage", err)
-	for _, size := range []int{-1, cql.Unpaged + 1} {
-		_, err = p.RunPage(ctx, 1, cql.PageState{}, size)
-		if !isValidationField(err, "pageSize") || cqlerr.ExecutionStatusOf(err) != cqlerr.NotExecuted {
-			t.Errorf("RunPage with page size %d: %v (status %v), want a not-executed pageSize ValidationError", size, err, cqlerr.ExecutionStatusOf(err))
-		}
-		var w *Worker[int32, []byte]
-		_, err = w.RunPage(ctx, 1, cql.PageState{}, size)
-		if !isValidationField(err, "pageSize") || cqlerr.ExecutionStatusOf(err) != cqlerr.NotExecuted {
-			t.Errorf("Worker.RunPage with page size %d: %v (status %v), want a not-executed pageSize ValidationError", size, err, cqlerr.ExecutionStatusOf(err))
-		}
-	}
-	var batch *Batch
-	_, err = batch.Exec(ctx, two...)
-	check("Batch.Exec", err)
-	_, _, err = batch.Apply(ctx, two...)
-	check("Batch.Apply", err)
-	_, err = batch.RunConditional[[]byte](ctx, nil, two...)
-	check("Batch.RunConditional", err)
-}
-
 // TestPreparedStreamWith checks that With on a PreparedStream view lays its
 // defaults over the view's, keeping the fields the new defaults leave unset,
 // and that defaults With cannot compile are kept by later views and fail
 // Worker before the handle is touched.
 func TestPreparedStreamWith(t *testing.T) {
 	ps := new(PreparedStream[cql.EmptyParams, cql.EmptyRow])
-	a := execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: 7}
+	a := execopt.Options{Consistency: cql.Some(cql.ConsistencyQuorum), PageSize: cql.Some(7)}
 	b := execopt.Options{Consistency: cql.Some(cql.ConsistencyOne)}
 	view := ps.With(a).With(b)
 	internal := (*implSession.PreparedStream[cql.EmptyParams, cql.EmptyRow])(view)
 	if err := internal.DefaultsError(); err != nil {
 		t.Fatal(err)
 	}
-	if got := internal.Defaults().Values(); got.Consistency != cql.Some(cql.ConsistencyOne) || got.PageSize != 7 {
+	if got := internal.Defaults().Values(); got.Consistency != cql.Some(cql.ConsistencyOne) || got.PageSize != cql.Some(7) {
 		t.Fatalf("With(a).With(b) defaults = %+v, want b's consistency and a's page size", got)
 	}
-	bad := ps.With(a).With(execopt.Options{PageSize: -1})
-	_, err := bad.Worker()
+	bad := ps.With(a).With(execopt.Options{PageSize: cql.Some(-1)})
+	_, err := bad.Worker(execopt.StreamOptions{})
 	// Worker sends nothing: the view's error is the bare ValidationError
 	// Err returns, not an ExecutionError around it.
 	if _, ok := errors.AsType[*cqlerr.ExecutionError](err); ok {
@@ -299,7 +218,24 @@ func TestPreparedStreamWith(t *testing.T) {
 	if !isValidationField(err, "PageSize") {
 		t.Fatalf("Worker of a stream view with a negative page size = %v, want a ValidationError of PageSize", err)
 	}
-	if _, again := bad.With(b).Worker(); !errors.Is(again, err) {
+	if _, again := bad.With(b).Worker(execopt.StreamOptions{}); !errors.Is(again, err) {
 		t.Fatalf("With on a broken stream view dropped its error: %v", again)
+	}
+}
+
+// TestCompileOptionsPageSizeRange checks that a set page size outside 1 to
+// cql.Unpaged is a ValidationError of PageSize, and that the bounds compile.
+func TestCompileOptionsPageSizeRange(t *testing.T) {
+	s, _, _ := runtimeTestSession(t, 1)
+	defer func() { _ = s.Close() }()
+	for _, size := range []int{0, -1, cql.Unpaged + 1} {
+		if _, err := s.CompileOptions(execopt.Options{PageSize: cql.Some(size)}); !isValidationField(err, "PageSize") {
+			t.Errorf("CompileOptions with page size %d: %v, want a ValidationError of PageSize", size, err)
+		}
+	}
+	for _, size := range []int{1, cql.Unpaged} {
+		if _, err := s.CompileOptions(execopt.Options{PageSize: cql.Some(size)}); err != nil {
+			t.Errorf("CompileOptions with page size %d: %v", size, err)
+		}
 	}
 }

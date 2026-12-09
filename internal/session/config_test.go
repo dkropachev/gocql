@@ -138,7 +138,7 @@ func TestConfig(t *testing.T) {
 			b := runtimeQuery(t)
 			defer b.Close()
 			// An unpaged result has no next page: its prefetch is ignored.
-			unpaged, err := InternalCompileOptions(s, Options{PageSize: implCql.Unpaged, Prefetch: implCql.Option[int]{Set: true, Value: 1}})
+			unpaged, err := InternalCompileOptions(s, Options{PageSize: implCql.Some(implCql.Unpaged), Prefetch: implCql.Option[int]{Set: true, Value: 1}})
 			if err != nil || InternalResolveFor(s, unpaged).InternalProfile.Prefetch != 0 {
 				t.Fatal("unpaged with prefetch", err)
 			}
@@ -153,7 +153,7 @@ func TestConfig(t *testing.T) {
 			if err := InternalAddBound(&batch, s, b); err != nil {
 				t.Fatal(err)
 			}
-			_, err = InternalWrapSession(s).RunBatch(context.Background(), &batch, implCql.Row[implCql.EmptyRow](), testOptions(Options{PageSize: 1}))
+			_, err = InternalWrapSession(s).RunBatch(context.Background(), &batch, implCql.Row[implCql.EmptyRow](), testOptions(Options{PageSize: implCql.Some(1)}))
 			if hasErrorType[*implCql.ValidationError](err) || !errors.Is(err, cqlerr.ErrNoConnections) {
 				t.Fatal("batch with a page size:", err)
 			}
@@ -375,7 +375,7 @@ func TestConfig(t *testing.T) {
 			}
 			conditional := codecTestMust(BindUnpreparedBorrowed(binding.Statement[implCql.EmptyParams, implCql.Bytes]{Kind: implCql.ConditionalStatement, CQL: "UPDATE ks.tbl SET value = 0x01 WHERE k = 0 IF EXISTS", Params: implCql.NoParams, Rows: implCql.OneColumn(implCql.BytesViewCodec)}, implCql.NewColumns(), implCql.NoParams))
 			unpaged := options.Values()
-			unpaged.PageSize = implCql.Unpaged
+			unpaged.PageSize = implCql.Some(implCql.Unpaged)
 			page := codecTestMust(RunPage(ctx, s, conditional, implCql.PageState{}, 0, testOptions(unpaged)))
 			if err := page.Close(); err != nil {
 				t.Fatal(err)

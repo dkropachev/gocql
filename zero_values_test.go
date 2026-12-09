@@ -124,7 +124,7 @@ func TestZeroValuesRejected(t *testing.T) {
 	_, err = new(config.Builder).Build()
 	requireValidation(t, "zero Builder.Build", err)
 	_, err = new(config.Builder).
-		WithDefaults(execopt.Options{PageSize: 10}).
+		WithDefaults(execopt.Options{PageSize: cql.Some(10)}).
 		WithPartitioner("p", nil).
 		Build()
 	requireValidation(t, "zero Builder with settings", err)
@@ -177,22 +177,22 @@ func TestZeroValuesRejected(t *testing.T) {
 	_, err = session.CompileOptions(execopt.Options{})
 	requireValidation(t, "zero Session.CompileOptions", err)
 	stmt := cql.Statement[cql.EmptyParams, cql.EmptyRow]{CQL: "SELECT now() FROM system.local"}
-	_, err = session.UnpreparedExec(ctx, stmt, cql.EmptyParams{})
+	_, err = session.UnpreparedExec(ctx, stmt, cql.EmptyParams{}, execopt.Defaults)
 	requireValidation(t, "zero Session.UnpreparedExec", err)
 	_, err = session.Prepare(ctx, stmt)
 	requireValidation(t, "zero Session.Prepare", err)
 	requireValidation(t, "zero Session in Batch.AddUnprepared", new(gocql.Batch).AddUnprepared(&session, stmt, cql.EmptyParams{}))
-	_, _, err = session.UnpreparedOne(ctx, stmt, cql.EmptyParams{}, new(cql.EmptyRow))
+	_, _, err = session.UnpreparedOne(ctx, stmt, cql.EmptyParams{}, new(cql.EmptyRow), execopt.Defaults)
 	requireValidation(t, "zero Session.UnpreparedOne", err)
-	_, err = session.UnpreparedEach(ctx, stmt, cql.EmptyParams{}, new(cql.EmptyRow), func(*cql.EmptyRow) error { return nil })
+	_, err = session.UnpreparedEach(ctx, stmt, cql.EmptyParams{}, new(cql.EmptyRow), func(*cql.EmptyRow) error { return nil }, execopt.Defaults)
 	requireValidation(t, "zero Session.UnpreparedEach", err)
-	for _, err = range session.UnpreparedAll(ctx, stmt, cql.EmptyParams{}, new(cql.EmptyRow)) {
+	for _, err = range session.UnpreparedAll(ctx, stmt, cql.EmptyParams{}, new(cql.EmptyRow), execopt.Defaults) {
 		break
 	}
 	requireValidation(t, "zero Session.UnpreparedAll", err)
 
 	var prepared gocql.Prepared[cql.EmptyParams, cql.EmptyRow]
-	_, err = prepared.Exec(ctx, cql.EmptyParams{})
+	_, err = prepared.Exec(ctx, cql.EmptyParams{}, execopt.Defaults)
 	requireValidation(t, "zero Prepared.Exec", err)
 	_, err = prepared.Worker()
 	requireValidation(t, "zero Prepared.Worker", err)

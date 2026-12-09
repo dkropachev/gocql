@@ -359,8 +359,7 @@ per-member marker in the migration guide.
 
 ## Combine several per-call CompiledOptions
 
-Every execution call takes `...execopt.CompiledOptions` and fails with a
-`cql.ValidationError` of `Field` "options" when given more than one, so a
+Every execution call takes one `execopt.CompiledOptions`, so a
 caller with orthogonal option sets, such as one that traces and one that
 reads at ONE, compiles each combination. A call could instead lay the
 values left to right, field by field, by the rule a `Prepared.With` view

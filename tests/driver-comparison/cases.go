@@ -94,7 +94,7 @@ func (a *v2Adapter) Case(name string, id, n int) (op, error) {
 		case "B5":
 			opts = execopt.Options{Prefetch: cql.Some(true)}
 		case "B7":
-			opts = execopt.Options{PageSize: 5000}
+			opts = execopt.Options{PageSize: cql.Some(5000)}
 		}
 		o, err := a.options(opts)
 		if err != nil {
@@ -173,7 +173,7 @@ func (a *v2Adapter) Case(name string, id, n int) (op, error) {
 			return c.check.done(want, errors.Join(err, rs.Err(), rs.Close()))
 		}, nil
 	case "A6", "B6":
-		o, err := a.options(execopt.Options{PageSize: cql.Unpaged})
+		o, err := a.options(execopt.Options{PageSize: cql.Some(cql.Unpaged)})
 		if err != nil {
 			return nil, err
 		}
@@ -188,7 +188,7 @@ func (a *v2Adapter) Case(name string, id, n int) (op, error) {
 		return func(ctx context.Context, seq uint64) error {
 			k := c.key(paged, seq)
 			c.check.reset(paged, k, 0)
-			page, err := q.RunPage(ctx, k, cql.PageState{}, 0)
+			page, err := q.RunPage(ctx, k, cql.PageState{})
 			if err != nil {
 				return err
 			}
@@ -200,7 +200,7 @@ func (a *v2Adapter) Case(name string, id, n int) (op, error) {
 		return func(ctx context.Context, seq uint64) error {
 			k := pointKey(seq)
 			c.check.reset(false, k, 0)
-			found, _, err := a.s.UnpreparedOne(ctx, statement, k, &c.out)
+			found, _, err := a.s.UnpreparedOne(ctx, statement, k, &c.out, execopt.Defaults)
 			return c.found(found, err)
 		}, nil
 	case "C1":
@@ -217,7 +217,7 @@ func (a *v2Adapter) Case(name string, id, n int) (op, error) {
 			if err != nil {
 				return err
 			}
-			page, err := q.RunPage(ctx, cursor.k, state, 0)
+			page, err := q.RunPage(ctx, cursor.k, state)
 			if err != nil {
 				return err
 			}
@@ -285,7 +285,7 @@ func (a *v2Adapter) Case(name string, id, n int) (op, error) {
 				}
 			}
 			batch.Kind = kind
-			_, err := batch.Exec(ctx)
+			_, err := batch.Exec(ctx, execopt.Defaults)
 			return err
 		}, nil
 	case "F1":
@@ -346,7 +346,7 @@ func (c *v2Case) preparedOne(p *g.Prepared[int32, row]) op {
 	return func(ctx context.Context, seq uint64) error {
 		k := pointKey(seq)
 		c.check.reset(false, k, 0)
-		found, _, err := p.One(ctx, k, &c.out)
+		found, _, err := p.One(ctx, k, &c.out, execopt.Defaults)
 		return c.found(found, err)
 	}
 }
@@ -381,7 +381,7 @@ func (c *v2Case) lwt(id, n int) (op, error) {
 	var keys, values [lwtKeysPerWorker]int32
 	for j := range keys {
 		keys[j] = int32(id + n*j)
-		found, _, err := read.One(ctx, keys[j], &values[j])
+		found, _, err := read.One(ctx, keys[j], &values[j], execopt.Defaults)
 		if err != nil {
 			return nil, err
 		}

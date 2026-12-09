@@ -45,7 +45,7 @@ func TestPreparedWithSharesPool(t *testing.T) {
 // defaults that would run the statement.
 func TestPreparedWithBrokenView(t *testing.T) {
 	p := new(Prepared[int32, []byte])
-	unpaged, foreign := foreignOptions(t, Options{PageSize: cql.Unpaged}, Options{Prefetch: cql.Some(1)})
+	unpaged, foreign := foreignOptions(t, Options{PageSize: cql.Some(cql.Unpaged)}, Options{Prefetch: cql.Some(1)})
 	bad := p.With(unpaged).With(foreign)
 	want := bad.DefaultsError()
 	if want == nil {
@@ -55,7 +55,7 @@ func TestPreparedWithBrokenView(t *testing.T) {
 	if err := view.DefaultsError(); !errors.Is(err, want) {
 		t.Fatalf("With on a broken view: DefaultsError = %v, want %v", err, want)
 	}
-	if v := view.Defaults().Values(); v.PageSize != 0 || v.Prefetch.Set || v.Consistency.Set {
+	if v := view.Defaults().Values(); v.PageSize.Set || v.Prefetch.Set || v.Consistency.Set {
 		t.Fatalf("With on a broken view laid its defaults over the broken ones: %+v", v)
 	}
 }

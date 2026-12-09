@@ -254,7 +254,7 @@ func TestSession(t *testing.T) {
 			created := false
 			runDDL := func(stmt string) {
 				t.Helper()
-				if _, e := s.UnpreparedCommand(ctx, stmt); e != nil {
+				if _, e := s.UnpreparedCommand(ctx, stmt, execopt.Defaults); e != nil {
 					t.Fatal(e)
 				}
 			}
@@ -272,7 +272,7 @@ func TestSession(t *testing.T) {
 					return
 				}
 				defer cleanupSession.Close()
-				_, e = cleanupSession.UnpreparedCommand(cleanup, "DROP KEYSPACE "+ks)
+				_, e = cleanupSession.UnpreparedCommand(cleanup, "DROP KEYSPACE "+ks, execopt.Defaults)
 				if e != nil {
 					t.Error(e)
 				}
@@ -282,7 +282,7 @@ func TestSession(t *testing.T) {
 			write := func(value byte) {
 				t.Helper()
 				payload := bytes.Repeat([]byte{value}, 1<<20)
-				if _, e := insert.Exec(ctx, payload); e != nil {
+				if _, e := insert.Exec(ctx, payload, execopt.Defaults); e != nil {
 					t.Fatal(e)
 				}
 			}
@@ -371,7 +371,7 @@ func TestSession(t *testing.T) {
 				(*implSession.Session)(opaqueStorageValue).Data().InternalLogger = logging.Nop()
 				return opaqueStorageValue
 			}()
-			profileOptions, err := resolveOptions(session, execopt.Options{Consistency: cql.Some(cql.ConsistencyAll), PageSize: 100})
+			profileOptions, err := resolveOptions(session, execopt.Options{Consistency: cql.Some(cql.ConsistencyAll), PageSize: cql.Some(100)})
 			require.NoError(t, err)
 			runtimeFor(session).InternalSetProfile(&profileOptions.InternalProfile)
 			defer session.Close()
@@ -392,16 +392,16 @@ func TestSession(t *testing.T) {
 			// An incomplete session now reports ErrNoConnections from the typed path.
 			// It does not construct the old mutable Query/Iter error holder.
 			var row cql.EmptyRow
-			_, err = session.UnpreparedEach(ctx, statement, int32(1), &row, func(*cql.EmptyRow) error { return nil })
+			_, err = session.UnpreparedEach(ctx, statement, int32(1), &row, func(*cql.EmptyRow) error { return nil }, execopt.Defaults)
 			require.ErrorIs(t, err, cqlerr.ErrNoConnections)
-			_, err = batch.Exec(ctx)
+			_, err = batch.Exec(ctx, execopt.Defaults)
 			require.ErrorIs(t, err, cqlerr.ErrNoConnections)
 			require.NoError(t, session.Close())
 			require.True(t, session.Closed())
 			require.NoError(t, session.Close())
-			_, err = batch.Exec(ctx)
+			_, err = batch.Exec(ctx, execopt.Defaults)
 			require.ErrorIs(t, err, cqlerr.ErrClosed)
-			_, err = session.UnpreparedExec(ctx, statement, int32(1))
+			_, err = session.UnpreparedExec(ctx, statement, int32(1), execopt.Defaults)
 			require.ErrorIs(t, err, cqlerr.ErrClosed)
 		})
 	})
@@ -941,7 +941,7 @@ func TestSession(t *testing.T) {
 		info, err := session.UnpreparedEach(ctx, cql.Statement[cql.EmptyParams, cql.TimeUUID]{CQL: "SELECT now() FROM system.local", Params: cql.NoParams, Rows: cql.OneColumn(cql.TimeUUIDCodec)}, cql.EmptyParams{}, &now, func(n *cql.TimeUUID) error {
 			nows = append(nows, *n)
 			return nil
-		})
+		}, execopt.Defaults)
 		require.NoError(t, err)
 		require.Len(t, nows, 1)
 		require.False(t, cql.UUID(nows[0]).IsZero())
@@ -1029,13 +1029,13 @@ func TestSession(t *testing.T) {
 		keyspace := fmt.Sprintf("v2_runtime_%x", time.Now().UnixNano())
 		runDDL := func(stmt string) {
 			t.Helper()
-			if _, err := session.UnpreparedExec(ctx, cql.Write(stmt, cql.NoParams), cql.EmptyParams{}); err != nil {
+			if _, err := session.UnpreparedExec(ctx, cql.Write(stmt, cql.NoParams), cql.EmptyParams{}, execopt.Defaults); err != nil {
 				t.Fatal(err)
 			}
 		}
 		runDDL("CREATE KEYSPACE " + keyspace + " WITH replication = {'class':'NetworkTopologyStrategy','replication_factor':1}")
 		defer func() {
-			if _, err := session.UnpreparedExec(context.Background(), cql.Write("DROP KEYSPACE "+keyspace, cql.NoParams), cql.EmptyParams{}); err != nil {
+			if _, err := session.UnpreparedExec(context.Background(), cql.Write("DROP KEYSPACE "+keyspace, cql.NoParams), cql.EmptyParams{}, execopt.Defaults); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -1060,7 +1060,7 @@ func TestSession(t *testing.T) {
 			t.Fatal(err)
 		}
 		for id := int32(1); id <= 3; id++ {
-			info, err := prepared.Routing(input{ID: id, Value: payload})
+			info, err := prepared.Routing(input{ID: id, Value: payload}, execopt.Defaults)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1080,7 +1080,7 @@ func TestSession(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := selectPrepared.Run(ctx, cql.EmptyParams{}, bindOptions(session, execopt.Options{PageSize: 1}))
+		result, err := selectPrepared.Run(ctx, cql.EmptyParams{}, bindOptions(session, execopt.Options{PageSize: cql.Some(1)}))
 		if err != nil {
 			t.Fatal(err)
 		}

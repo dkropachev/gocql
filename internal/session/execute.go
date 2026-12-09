@@ -1321,6 +1321,16 @@ func execRowsError() error {
 	return cqltype.TypeValidation("Exec", "the statement returns rows; read them with One, Each, All or Run, or run it for its effect alone with One(ctx, value, nil)")
 }
 
+// execRowsErrorFor is execRowsError for a result with columns: one that leads
+// with [applied] is a lightweight transaction's, and the error says so. It
+// runs only when the result has columns, which an Exec does not expect.
+func execRowsErrorFor(columns cql.Columns) error {
+	if first, ok := columns.At(0); ok && first.Name == "[applied]" {
+		return cqltype.TypeValidation("Exec", "statement returns [applied]; use ReturnsApplied (a Query), or Apply, One, Each, All or Run to read it")
+	}
+	return execRowsError()
+}
+
 // conditionalExec rejects an Exec of a statement known to be conditional
 // before it is sent. It stays out of line so that the check costs exec
 // nothing but a compare.

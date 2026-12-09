@@ -249,7 +249,8 @@ func (r *InternalExecutionRequest) routedKind() cql.StatementKind {
 // isIdempotent reports whether r may run more than once: its options'
 // Idempotent when set, else whether its statement or its profile is. The
 // profile's Idempotent does not mark a conditional request, a SERIAL read
-// included, or a counter write, which are never safe to replay: only the
+// included, a statement not known to be ordinary (UnknownStatement) or a
+// counter write, which are never safe to replay by default: only the
 // statement's own flag or the options' do. A statement's own flag is an
 // explicit opt-in: cql.Select sets it, but preparation and unprepared
 // binding reject a Select-built statement that is not a SELECT
@@ -264,7 +265,7 @@ func (r *InternalExecutionRequest) isIdempotent() bool {
 	if r.idempotent {
 		return true
 	}
-	return r.options.InternalProfile.Idempotent && r.routedKind() != cql.ConditionalStatement && !r.hasCounter
+	return r.options.InternalProfile.Idempotent && r.routedKind() == cql.OrdinaryStatement && !r.hasCounter
 }
 
 // batchKind returns the kind of batch r sends, unset when r is not a batch.

@@ -60,7 +60,7 @@ func (casRows[R]) conditionalRows() {}
 func (c casRows[R]) Compile(columns Columns) (CompiledRow[CASRow[R]], error) {
 	first, ok := columns.At(0)
 	if !ok || first.Name != "[applied]" {
-		return nil, typeValidation("CAS result", "first column must be [applied]")
+		return nil, typeValidation("CAS result", "first column must be [applied]: statement is not conditional")
 	}
 	if err := builtinBool.CheckType(first.Type); err != nil {
 		return nil, columnError(CodecStageCompile, 0, first.Name, err)

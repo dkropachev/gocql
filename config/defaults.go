@@ -128,8 +128,8 @@ func defaultsProfile(o execopt.Options) (implSettings.Profile, error) {
 	if v, ok := o.AttemptTimeout.Get(); ok {
 		p.AttemptTimeout = v
 	}
-	if o.PageSize != 0 {
-		p.InternalSetPageSize(o.PageSize)
+	if o.PageSize.Set {
+		p.InternalSetPageSize(o.PageSize.Value)
 	}
 	if v, ok := o.Prefetch.Get(); ok {
 		p.Prefetch = prefetchPages(v)
@@ -163,7 +163,7 @@ func defaultsOf(p *implSettings.Profile) execopt.Options {
 		ExecutionTimeout:  cql.Some(p.ExecutionTimeout),
 		PageTimeout:       cql.Some(p.PageTimeout),
 		AttemptTimeout:    cql.Some(p.AttemptTimeout),
-		PageSize:          int(p.PageSize),
+		PageSize:          cql.Some(int(p.PageSize)),
 		Prefetch:          cql.Some(p.Prefetch != 0),
 		RetryPolicy:       p.Retry,
 		RoutingPolicy:     implRouting.PublicPolicy(p.Routing),

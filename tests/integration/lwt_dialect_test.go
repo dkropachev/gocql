@@ -16,6 +16,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/cql"
 	"github.com/scylladb/gocql/v2/cqlerr"
+	"github.com/scylladb/gocql/v2/execopt"
 )
 
 // TestLWTDialect pins what each server returns for conditional statements and
@@ -61,9 +62,9 @@ func TestLWTDialect(t *testing.T) {
 			cql.Param("w", cql.StringCodec, func(r row) string { return r.W }),
 		),
 	})
-	_, err := insert.Exec(ctx, row{K: 1, C: 1, V: 10, W: "x"})
+	_, err := insert.Exec(ctx, row{K: 1, C: 1, V: 10, W: "x"}, execopt.Defaults)
 	require.NoError(t, err)
-	_, err = insert.Exec(ctx, row{K: 1, C: 2, V: 20, W: "y"})
+	_, err = insert.Exec(ctx, row{K: 1, C: 2, V: 20, W: "y"}, execopt.Defaults)
 	require.NoError(t, err)
 
 	t.Run("ExecRejected", func(t *testing.T) {
@@ -71,7 +72,7 @@ func TestLWTDialect(t *testing.T) {
 		conditional := cassandraPrepared(t, session, cql.Statement[update, cql.EmptyRow]{
 			CQL: updateCQL, Params: updateParams,
 		})
-		_, err := conditional.Exec(ctx, update{K: 1, C: 1, V: 11, Expect: 10})
+		_, err := conditional.Exec(ctx, update{K: 1, C: 1, V: 11, Expect: 10}, execopt.Defaults)
 		requireExecValidation(t, err)
 		require.Equal(t, cqlerr.NotExecuted, cqlerr.ExecutionStatusOf(err))
 	})
@@ -79,7 +80,7 @@ func TestLWTDialect(t *testing.T) {
 	t.Run("Single", func(t *testing.T) {
 		var result cql.CASRow[row]
 		// Applied: only ScyllaDB returns the previous values.
-		found, _, err := conditional.One(ctx, update{K: 1, C: 1, V: 11, Expect: 10}, &result)
+		found, _, err := conditional.One(ctx, update{K: 1, C: 1, V: 11, Expect: 10}, &result, execopt.Defaults)
 		skipIfTabletsReject(t, err)
 		require.NoError(t, err)
 		require.True(t, found && result.Applied)
@@ -88,12 +89,12 @@ func TestLWTDialect(t *testing.T) {
 			require.Equal(t, int32(10), result.Previous.Value.V)
 		}
 		// Not applied: both return the current value of the condition column.
-		found, _, err = conditional.One(ctx, update{K: 1, C: 1, V: 12, Expect: 10}, &result)
+		found, _, err = conditional.One(ctx, update{K: 1, C: 1, V: 12, Expect: 10}, &result, execopt.Defaults)
 		require.NoError(t, err)
 		require.True(t, found && !result.Applied && result.Previous.Set)
 		require.Equal(t, int32(11), result.Previous.Value.V)
 		// Not applied to a missing row: no previous row on either server.
-		found, _, err = conditional.One(ctx, update{K: 9, C: 9, V: 1, Expect: 1}, &result)
+		found, _, err = conditional.One(ctx, update{K: 9, C: 9, V: 1, Expect: 1}, &result, execopt.Defaults)
 		require.NoError(t, err)
 		require.True(t, found && !result.Applied && !result.Previous.Set)
 	})
@@ -116,9 +117,9 @@ func TestLWTDialect(t *testing.T) {
 			// its row, which no other member covers, and the table has no
 			// static row to fall back to, so it has no previous values.
 			require.NoError(t, batch.Add(insert, row{K: 1, C: 3, V: 30}))
-			_, err := batch.Exec(ctx)
+			_, err := batch.Exec(ctx, execopt.Defaults)
 			requireExecValidation(t, err)
-			rows, err := batch.RunConditional(ctx, decoder)
+			rows, err := batch.RunConditional(ctx, decoder, execopt.Defaults)
 			skipIfTabletsReject(t, err)
 			require.NoError(t, err)
 			defer rows.Close()

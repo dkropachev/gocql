@@ -39,7 +39,7 @@ type Options struct {
 	Partition                                     cql.Option[routing2.Partition]
 	AttemptTimeout, PageTimeout, ExecutionTimeout cql.Option[time.Duration]
 	Prefetch                                      cql.Option[int]
-	PageSize                                      int
+	PageSize                                      cql.Option[int]
 	// Target pins the execution to a host, and to a shard of it when its
 	// ShardID is set.
 	Target cql.Option[metadata.Target]
@@ -107,11 +107,11 @@ func resolveOptionValues(base *settings.Profile, options Options) (InternalResol
 	if options.AttemptTimeout.Set {
 		p.AttemptTimeout = options.AttemptTimeout.Value
 	}
-	if options.PageSize < 0 || options.PageSize > cql.Unpaged {
-		return InternalResolvedOptions{}, cqltype.TypeValidation("PageSize", "must not be negative or above cql.Unpaged")
-	}
-	if options.PageSize != 0 {
-		p.PageSize = int32(options.PageSize)
+	if options.PageSize.Set {
+		if options.PageSize.Value < 1 || options.PageSize.Value > cql.Unpaged {
+			return InternalResolvedOptions{}, cqltype.TypeValidation("PageSize", "must be 1 to %d (cql.Unpaged), got %d", cql.Unpaged, options.PageSize.Value)
+		}
+		p.PageSize = int32(options.PageSize.Value)
 	}
 	if options.Prefetch.Set {
 		p.Prefetch = options.Prefetch.Value

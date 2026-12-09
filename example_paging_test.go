@@ -32,6 +32,7 @@ import (
 	gocql "github.com/scylladb/gocql/v2"
 	"github.com/scylladb/gocql/v2/config"
 	"github.com/scylladb/gocql/v2/cql"
+	"github.com/scylladb/gocql/v2/execopt"
 )
 
 // Example_paging fetches a table two rows at a time. Each RunPage call sends
@@ -54,13 +55,14 @@ func Example_paging() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	twoRows := s.MustCompileOptions(execopt.Options{PageSize: cql.Some(2)})
 	cursor := "" // empty: the first page
 	for {
 		state, err := cql.ParsePageState(cursor)
 		if err != nil {
 			log.Fatal(err)
 		}
-		page, err := p.RunPage(ctx, cql.NoParams, state, 2)
+		page, err := p.RunPage(ctx, cql.NoParams, state, twoRows)
 		if err != nil {
 			log.Fatal(err)
 		}

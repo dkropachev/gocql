@@ -40,7 +40,7 @@
 //		return err
 //	}
 //	var name string
-//	found, _, err := byID.One(ctx, 42, &name)
+//	found, _, err := byID.One(ctx, 42, &name, execopt.Defaults)
 //	if err != nil {
 //		return err
 //	}
@@ -76,9 +76,9 @@
 //
 // Prepared.Exec, One and Each execute a prepared statement once. They are safe
 // for concurrent use and run on queries the statement keeps for them, so they
-// allocate no per-call execution state. Every call takes at most one
-// execopt.CompiledOptions, made once by Session.CompileOptions; passing none
-// uses the session's defaults (config.Builder.WithDefaults), or the defaults of a view made by Prepared.With,
+// allocate no per-call execution state. Every call takes one
+// execopt.CompiledOptions, made once by Session.CompileOptions; the zero
+// value uses the session's defaults (config.Builder.WithDefaults), or the defaults of a view made by Prepared.With,
 // over which a call's options are laid field by field. Prepared.Apply runs a
 // conditional statement and reports whether it applied.
 // Exec and Each return (cql.Result, error) and One returns (bool, cql.Result, error),
@@ -88,9 +88,9 @@
 // range form of Each: a for-range loop over All yields every row, valid until
 // the next iteration, and any error once; breaking out releases the execution.
 // Prepared.Run returns Rows to iterate with NextInto and close, and
-// Prepared.RunPage returns one Page from a saved cql.PageState with a page size
-// argument; each handle holds a pooled query until it is closed.
-// Prepared.ReadPage reads up to pageSize owned rows from a saved state,
+// Prepared.RunPage returns one Page from a saved cql.PageState, of the page size
+// the options resolve to; each handle holds a pooled query until it is closed.
+// Prepared.ReadPage reads up to a page size of owned rows from a saved state,
 // filling the short pages ScyllaDB returns, and Prepared.Pages ranges over
 // pages with prefetch. Borrowed fields of a Rows or Page row expire on
 // advancement or Close unless a PageLease from Retain keeps their page.

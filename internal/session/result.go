@@ -325,7 +325,7 @@ func (r *rowsImpl[R]) advance(dst *R) bool {
 	}
 	for {
 		if r.privateStorage.rejectColumns && r.privateStorage.page != nil && r.privateStorage.page.Columns().Len() != 0 && r.privateStorage.terminalErr == nil {
-			r.privateStorage.terminalErr = execRowsError()
+			r.privateStorage.terminalErr = execRowsErrorFor(r.privateStorage.page.Columns())
 		}
 		if r.privateStorage.page.NextInto(dst) {
 			// Session.Close cancels the context of every open Rows, so

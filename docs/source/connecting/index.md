@@ -177,7 +177,7 @@ derived configuration stops retrying and speculating ordinary statements:
 
 ```go
 defaults := session.Defaults()
-defaults.PageSize = 1000
+defaults.PageSize = cql.Some(1000)
 cfg, err := config.New(config.ScyllaV4, "10.0.0.1").
 	WithDefaults(defaults).
 	WithDefaultIdempotence(session.DefaultIdempotence()).

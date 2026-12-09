@@ -55,7 +55,7 @@ func TestConditional(t *testing.T) {
 		applied, _, err := insert.Apply(t.Context(), values, options)
 		require.NoError(t, err)
 		require.True(t, applied)
-		applied, _, err = insert.Apply(t.Context(), values)
+		applied, _, err = insert.Apply(t.Context(), values, execopt.Defaults)
 		require.NoError(t, err)
 		require.False(t, applied)
 		worker, err := insert.Worker()
@@ -100,7 +100,7 @@ func TestConditional(t *testing.T) {
 		incompatible := cql.Row(cql.Column("last_modified", cql.Int32Codec, func(r *modifiedAsInt) *int32 { return &r.Modified }))
 		invalid, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASRow[modifiedAsInt]]{CQL: deleteCQL, Params: cql.DynamicParams, Rows: cql.CASRows(incompatible)})
 		if err == nil {
-			rows, e := invalid.Run(context.Background(), []cql.Value{cql.TextValue(title), revValue, cql.TimestampValue((modified + 10000).Time())})
+			rows, e := invalid.Run(context.Background(), []cql.Value{cql.TextValue(title), revValue, cql.TimestampValue((modified + 10000).Time())}, execopt.Defaults)
 			defer rows.Close()
 			err = e
 		}
@@ -111,7 +111,7 @@ func TestConditional(t *testing.T) {
 		}
 		runCASBatch := func(batch *gocql.Batch, wantApplied bool, wantRows int) {
 			t.Helper()
-			rows, err := batch.RunConditional(context.Background(), cql.CASRows(cql.DynamicRows))
+			rows, err := batch.RunConditional(context.Background(), cql.CASRows(cql.DynamicRows), execopt.Defaults)
 			require.NoError(t, err)
 			defer rows.Close()
 			count := 0
@@ -153,7 +153,7 @@ func TestConditional(t *testing.T) {
 		_, err = session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASRow[cql.DynamicRow]]{CQL: fmt.Sprintf("SELECT revid FROM %s WHERE title=?", table), Params: cql.DynamicParams, Rows: cql.CASRows(cql.DynamicRows)})
 		require.Error(t, err)
 		for i := 0; i < 2; i++ {
-			rows, err := seed.RunConditional(context.Background(), cql.CASRows(cql.DynamicRows))
+			rows, err := seed.RunConditional(context.Background(), cql.CASRows(cql.DynamicRows), execopt.Defaults)
 			rows.Close()
 			require.Error(t, err)
 		}
@@ -164,7 +164,7 @@ func TestConditional(t *testing.T) {
 			if batch {
 				b := &gocql.Batch{Kind: cql.LoggedBatch}
 				cassandraAdd(t, b, cassandraDynamicPrepared(t, session, updateCQL), updateValues)
-				rows, e := b.RunConditional(context.Background(), badDecoder)
+				rows, e := b.RunConditional(context.Background(), badDecoder, execopt.Defaults)
 				rows.Close()
 				require.Error(t, e)
 			} else {
@@ -172,7 +172,7 @@ func TestConditional(t *testing.T) {
 				// a mismatched previous-value decoder succeeds and Run fails.
 				bad, err := session.Prepare(context.Background(), cql.Statement[[]cql.Value, cql.CASRow[bool]]{CQL: updateCQL, Params: cql.DynamicParams, Rows: badDecoder})
 				require.NoError(t, err)
-				rows, e := bad.Run(context.Background(), updateValues)
+				rows, e := bad.Run(context.Background(), updateValues, execopt.Defaults)
 				rows.Close()
 				require.Error(t, e)
 			}

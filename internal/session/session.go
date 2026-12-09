@@ -149,7 +149,7 @@ func (s *Session) UnpreparedAddToBatch[P, R any](batch *Batch, statement binding
 		return err
 	}
 	routing := routing2.Info{StatementKind: statement.Kind}
-	return batch.addValue(core, cqlText{}, statement.CQL, &routing, statement.Idempotent, plan, statement.BindMarkers, value, true)
+	return batch.addValue(core, cqlText{}, statement.CQL, &routing, statement.Idempotent, statement.CounterUpdate, plan, statement.BindMarkers, value, true)
 }
 
 // ID returns the globally unique identifier of this session. The driver sends

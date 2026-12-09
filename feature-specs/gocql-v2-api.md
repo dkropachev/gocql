@@ -889,44 +889,44 @@ type PreparedInfo struct {
     StatementKind cql.StatementKind
 }
 
-// One-shot calls, safe for concurrent use; at most one execopt.CompiledOptions.
-func (p *Prepared[P, R]) Exec(context.Context, P, ...execopt.CompiledOptions) (Result, error) // rejects result columns (any SELECT) before sending
-func (p *Prepared[P, R]) Apply(context.Context, P, ...execopt.CompiledOptions) (applied bool, Result, error) // conditional only
-func (p *Prepared[P, R]) One(context.Context, P, *R, ...execopt.CompiledOptions) (bool, Result, error) // nil dst rejected on a conditional statement
-func (p *Prepared[P, R]) Each(context.Context, P, *R, func(*R) error, ...execopt.CompiledOptions) (Result, error)
-func (p *Prepared[P, R]) All(context.Context, P, *R, ...execopt.CompiledOptions) iter.Seq2[*R, error]
-func (p *Prepared[P, R]) Run(context.Context, P, ...execopt.CompiledOptions) (Rows[R], error)                // holds a pooled query until closed
-func (p *Prepared[P, R]) RunPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) (Page[R], error) // 0..cql.Unpaged
-func (p *Prepared[P, R]) RunFrom(context.Context, P, cql.PageState, ...execopt.CompiledOptions) (Rows[R], error) // Run from a saved state, with prefetch
-func (p *Prepared[P, R]) ReadPage(context.Context, P, cql.PageState, int, ...execopt.CompiledOptions) ([]R, cql.PageState, Result, error) // up to pageSize owned rows across short pages
-func (p *Prepared[P, R]) Pages(context.Context, P, cql.PageState, ...execopt.CompiledOptions) iter.Seq2[Page[R], error] // RunPage loop with prefetch
-func (p *Prepared[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error)
-func (p *Prepared[P, R]) Plan(P, ...execopt.CompiledOptions) ([]metadata.Route, error) // routing.RoutesFor of Routing under the call's, view's or session's policy
+// One-shot calls, safe for concurrent use; each ends in a required execopt.CompiledOptions (execopt.Defaults for none).
+func (p *Prepared[P, R]) Exec(context.Context, P, execopt.CompiledOptions) (Result, error) // rejects result columns (any SELECT) before sending
+func (p *Prepared[P, R]) Apply(context.Context, P, execopt.CompiledOptions) (applied bool, Result, error) // conditional only
+func (p *Prepared[P, R]) One(context.Context, P, *R, execopt.CompiledOptions) (bool, Result, error) // nil dst rejected on a conditional statement
+func (p *Prepared[P, R]) Each(context.Context, P, *R, func(*R) error, execopt.CompiledOptions) (Result, error)
+func (p *Prepared[P, R]) All(context.Context, P, *R, execopt.CompiledOptions) iter.Seq2[*R, error]
+func (p *Prepared[P, R]) Run(context.Context, P, execopt.CompiledOptions) (Rows[R], error)                // holds a pooled query until closed
+func (p *Prepared[P, R]) RunPage(context.Context, P, cql.PageState, execopt.CompiledOptions) (Page[R], error) // one page of the options' PageSize, up to cql.Unpaged
+func (p *Prepared[P, R]) RunFrom(context.Context, P, cql.PageState, execopt.CompiledOptions) (Rows[R], error) // Run from a saved state, with prefetch
+func (p *Prepared[P, R]) ReadPage(context.Context, P, cql.PageState, execopt.CompiledOptions) ([]R, cql.PageState, Result, error) // up to the options' PageSize owned rows across short pages
+func (p *Prepared[P, R]) Pages(context.Context, P, cql.PageState, execopt.CompiledOptions) iter.Seq2[Page[R], error] // RunPage loop with prefetch
+func (p *Prepared[P, R]) Routing(P, execopt.CompiledOptions) (routing.Info, error)
+func (p *Prepared[P, R]) Plan(P, execopt.CompiledOptions) ([]metadata.Route, error) // routing.RoutesFor of Routing under the call's, view's or session's policy
 func (p *Prepared[P, R]) With(execopt.Options) *Prepared[P, R] // a view with its own defaults, compiled on p's session (error via Err), sharing the preparation and pool; call options are laid over them field by field
 func (p *Prepared[P, R]) Err() error // the cql.ValidationError every call of a view whose defaults cannot run fails with, or nil
 
 // Worker-owned reusable executions.
 func (p *Prepared[P, R]) Worker() (*Worker[P, R], error) // the view's defaults: p.With(o).Worker()
-func (s *Session) UnpreparedCommand(context.Context, string, ...execopt.CompiledOptions) (Result, error) // UnpreparedExec of cql.Write(text, cql.NoParams)
-func (s *Session) UnpreparedExec[P any](context.Context, cql.Statement[P, cql.EmptyRow], P, ...execopt.CompiledOptions) (Result, error)
-func (s *Session) UnpreparedOne[P, R any](context.Context, cql.Statement[P, R], P, *R, ...execopt.CompiledOptions) (bool, Result, error)
-func (s *Session) UnpreparedEach[P, R any](context.Context, cql.Statement[P, R], P, *R, func(*R) error, ...execopt.CompiledOptions) (Result, error)
-func (s *Session) UnpreparedAll[P, R any](context.Context, cql.Statement[P, R], P, *R, ...execopt.CompiledOptions) iter.Seq2[*R, error]
-func (s *Session) UnpreparedApply[P, R any](context.Context, cql.Statement[P, R], P, ...execopt.CompiledOptions) (applied bool, Result, error)
+func (s *Session) UnpreparedCommand(context.Context, string, execopt.CompiledOptions) (Result, error) // UnpreparedExec of cql.Write(text, cql.NoParams)
+func (s *Session) UnpreparedExec[P any](context.Context, cql.Statement[P, cql.EmptyRow], P, execopt.CompiledOptions) (Result, error)
+func (s *Session) UnpreparedOne[P, R any](context.Context, cql.Statement[P, R], P, *R, execopt.CompiledOptions) (bool, Result, error)
+func (s *Session) UnpreparedEach[P, R any](context.Context, cql.Statement[P, R], P, *R, func(*R) error, execopt.CompiledOptions) (Result, error)
+func (s *Session) UnpreparedAll[P, R any](context.Context, cql.Statement[P, R], P, *R, execopt.CompiledOptions) iter.Seq2[*R, error]
+func (s *Session) UnpreparedApply[P, R any](context.Context, cql.Statement[P, R], P, execopt.CompiledOptions) (applied bool, Result, error)
 func (w *Worker[P, R]) Exec(context.Context, P) (Result, error)
 func (w *Worker[P, R]) Each(context.Context, P, *R, func(*R) error) (Result, error)
 func (w *Worker[P, R]) One(context.Context, P, *R) (bool, Result, error)
 func (w *Worker[P, R]) Apply(context.Context, P) (applied bool, Result, error)
 func (w *Worker[P, R]) All(context.Context, P, *R) iter.Seq2[*R, error]
 func (w *Worker[P, R]) Run(context.Context, P) (Rows[R], error)
-func (w *Worker[P, R]) RunPage(context.Context, P, cql.PageState, int) (Page[R], error) // page size: 0 resolved, cql.Unpaged
+func (w *Worker[P, R]) RunPage(context.Context, P, cql.PageState) (Page[R], error) // one page of the worker's resolved PageSize, up to cql.Unpaged
 func (w *Worker[P, R]) Close() error                 // stop at once; returns nil
 func (w *Worker[P, R]) Wait(context.Context) error   // join the drain
 
 // A batch sends itself on the session of its members; an empty batch is rejected.
-func (b *Batch) Exec(context.Context, ...execopt.CompiledOptions) (Result, error)          // sends b.Kind; PageSize and Prefetch ignored
-func (b *Batch) Apply(context.Context, ...execopt.CompiledOptions) (bool, Result, error)
-func (b *Batch) RunConditional[X any](context.Context, cql.RowDecoder[cql.CASRow[X]], ...execopt.CompiledOptions) (CASBatchRows[X], error) // cql.CASApplied: [applied] alone
+func (b *Batch) Exec(context.Context, execopt.CompiledOptions) (Result, error)          // sends b.Kind; PageSize and Prefetch ignored
+func (b *Batch) Apply(context.Context, execopt.CompiledOptions) (bool, Result, error)
+func (b *Batch) RunConditional[X any](context.Context, cql.RowDecoder[cql.CASRow[X]], execopt.CompiledOptions) (CASBatchRows[X], error) // cql.CASApplied: [applied] alone
 ```
 
 A view made by Prepared.With keeps its execopt.CompiledOptions as defaults, and
@@ -1252,11 +1252,11 @@ func (p *PreparedStream[P, R]) BindMarkers() cql.Columns
 func (p *PreparedStream[P, R]) Columns() cql.Columns // the result metadata last adopted for the statement
 func (p *PreparedStream[P, R]) Statement() cql.StreamStatement[P, R] // a copy of the statement prepared
 func (p *PreparedStream[P, R]) Info() PreparedInfo
-func (p *PreparedStream[P, R]) Worker(...execopt.StreamOptions) (*StreamWorker[P, R], error) // at most one StreamOptions
+func (p *PreparedStream[P, R]) Worker(execopt.StreamOptions) (*StreamWorker[P, R], error) // the zero StreamOptions buffers one page
 func (p *PreparedStream[P, R]) With(execopt.Options) *PreparedStream[P, R] // a view whose workers use these overrides, compiled on p's session (error via Err)
 func (p *PreparedStream[P, R]) Err() error // the cql.ValidationError Worker of a view fails with, or nil
-func (p *PreparedStream[P, R]) Routing(P, ...execopt.CompiledOptions) (routing.Info, error) // as Prepared.Routing, over the view's defaults
-func (p *PreparedStream[P, R]) Plan(P, ...execopt.CompiledOptions) ([]metadata.Route, error) // as Prepared.Plan
+func (p *PreparedStream[P, R]) Routing(P, execopt.CompiledOptions) (routing.Info, error) // as Prepared.Routing, over the view's defaults
+func (p *PreparedStream[P, R]) Plan(P, execopt.CompiledOptions) ([]metadata.Route, error) // as Prepared.Plan
 func (w *StreamWorker[P, R]) Run(context.Context, P) (*RowStream[R], error)
 func (w *StreamWorker[P, R]) Close() error // returns nil
 func (w *StreamWorker[P, R]) Wait(context.Context) error
@@ -1548,6 +1548,7 @@ func (s *Session) Defaults() execopt.Options // the session's defaults, every fi
 
 // package execopt
 type CompiledOptions struct { /* frozen, resolved options */ }
+var Defaults CompiledOptions // the zero CompiledOptions under a name: the session's defaults; do not assign to it
 func (CompiledOptions) Values() Options          // a copy, to derive other options
 
 type Options struct {
@@ -1555,7 +1556,7 @@ type Options struct {
     SerialConsistency cql.Option[cql.Consistency] // cql.ConsistencySerial or cql.ConsistencyLocalSerial; unset inherits
     ExecutionTimeout cql.Option[time.Duration]    // replaces the default execution timeout; Some(0): no limit
     PageTimeout cql.Option[time.Duration]         // replaces the default page timeout; Some(0): no limit
-    PageSize int                                  // 0 inherits; cql.Unpaged: whole result; above it rejected; One unset: min(default, 2)
+    PageSize cql.Option[int]                      // unset inherits; Some(cql.Unpaged): whole result; below 1 or above it rejected; One unset: min(default, 2)
     Prefetch cql.Option[bool]                     // replaces the default prefetch of Rows, Each and All; ignored when unpaged
     Idempotent cql.Option[bool]                   // overrides cql.Statement.Idempotent and WithDefaultIdempotence; not a WithDefaults field
     Now func(routing.NowInfo) time.Time          // server's now per attempt, sent in Unix seconds; nil inherits; outside int32 fails the attempt
