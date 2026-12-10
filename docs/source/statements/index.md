@@ -307,6 +307,11 @@ resp, err := q.Do(ctx, "SELECT name FROM example.users WHERE id = ?", cql.IntVal
 defer resp.Close()
 ```
 
+`Select` returns untyped rows: a `cql.DynamicRow`, or one scalar column with
+`Returns[T]()`. A struct row, such as `[]User`, is read through
+`Session.Prepare` with `cql.RowOf[User]()`, which also checks the columns
+against the result metadata once; `Query` has no typed-row option.
+
 | Verb | Declared kind | Built type | Methods |
 |---|---|---|---|
 | `Select` | ordinary, idempotent | `*Select[R]` | `One`, `All`, `Status`, `RunPage`, `Pages` (see [paging](paging.md)) |
