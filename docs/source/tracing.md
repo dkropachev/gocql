@@ -53,7 +53,7 @@ made by `cqltrace.NewFetcher(cqltrace.FetcherOptions{...})`, changes that wait w
 (`cql.Some[time.Duration](0)` leaves only `ctx` to bound it), `Poll`, the poll interval,
 and the read consistency, `Consistency`, ONE when unset. `MaxWait` and
 `Settle` are `cql.Option`s, as the config package's are: unset is the default.
-`Poll` is a plain duration whose zero is 100ms. A negative duration fails `NewFetcher`, not a later `Fetch`, with a
+`Poll` is a `cql.Option` too: unset is 100ms, and a set value must be positive. A negative `MaxWait` or `Settle`, or a `Poll` of zero or less, fails `NewFetcher`, not a later `Fetch`, with a
 `*cql.ValidationError` naming the field; the zero `Fetcher` takes the
 defaults. A reference with a zero ID fails `Fetch` at once the same way, with
 `Field` `"ref"`. Its reads are never CQL traced

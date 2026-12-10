@@ -1471,7 +1471,7 @@ package cqltrace
 		cqltrace.Fetcher method (T) FetchAll(ctx context.Context, s *gocql.Session, refs []cql.CQLTraceRef) ([]cqltrace.Info, error)
 	type cqltrace.FetcherOptions struct
 		cqltrace.FetcherOptions field MaxWait cql.Option[time.Duration]
-		cqltrace.FetcherOptions field Poll time.Duration
+		cqltrace.FetcherOptions field Poll cql.Option[time.Duration]
 		cqltrace.FetcherOptions field Settle cql.Option[time.Duration]
 		cqltrace.FetcherOptions field Consistency cql.Option[cql.Consistency]
 	type cqltrace.Info struct

@@ -2084,13 +2084,13 @@ type Event struct {
 func (i Info) Nodes() []netip.Addr
 func (i Info) String() string
 type FetcherOptions struct {
-    Poll time.Duration                // 0: 100ms; negative is rejected
+    Poll cql.Option[time.Duration]    // unset: 100ms; must be positive when set
     Settle cql.Option[time.Duration]  // unset: 200ms; cql.Some[time.Duration](0): return once ready
     MaxWait cql.Option[time.Duration] // unset: 10s; cql.Some[time.Duration](0): only ctx bounds the wait; past it: ErrNotReady
     Consistency cql.Option[cql.Consistency] // unset: One
 }
 type Fetcher struct{ /* unexported */ } // the zero Fetcher takes the defaults
-// NewFetcher checks the options once: a negative MaxWait, Poll or Settle is a *cql.ValidationError.
+// NewFetcher checks the options once: a negative MaxWait or Settle, or a Poll not positive, is a *cql.ValidationError.
 func NewFetcher(FetcherOptions) (Fetcher, error)
 // Fetch reads from ref.HostID, then from any replica once a read there fails;
 // its reads skip the session's hooks and metrics.
