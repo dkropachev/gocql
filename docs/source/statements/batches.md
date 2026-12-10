@@ -50,7 +50,10 @@ built with `session.Query().Batch()`, below.
 ## Building a batch with `session.Query().Batch()`
 
 `Query().Batch()` takes built writes as members: the `*Write` and
-`*WriteReturning[R]` of `Build`. Each `Execute` passes the arguments of every
+`*WriteReturning[R]` of `Build`. They are the only types that satisfy
+`gocql.BatchMember`, which is sealed: a `Select`, a `Schema` statement, a
+`Describe`, a `Raw` and a built batch are not members, so passing one to `Add`
+is a compile error, not a runtime one. Each `Execute` passes the arguments of every
 member, one list each, in the order the members were added:
 
 <!-- snippet
